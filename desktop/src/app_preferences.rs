@@ -46,6 +46,11 @@ pub struct State {
     pub exporting_logs: bool,
     /// What the export row says after the save panel closes.
     pub log_export_status: Option<String>,
+    /// `account.billing` (balance, Fennec plan, hours left), read when
+    /// Settings opens.
+    pub billing: Option<Value>,
+    /// The Runta dashboard, where plans are chosen and changed.
+    pub dashboard_url: Option<String>,
 }
 impl State {
     pub fn load() -> Self {
@@ -154,6 +159,184 @@ impl FennecWindow {
     }
     /// The daemon zips the last seven days of logs (THI-145); the user picks
     /// where the archive goes, and Finder shows it.
+    /// Reads the account's billing and plan for Settings › Billing & plan.
+    pub(crate) fn load_billing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::preview::active() {
+            return;
+        }
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let (billing, settings) = cx
+                .background_spawn(async move {
+                    (
+                        crate::control::call("account.billing", json!({})).ok(),
+                        crate::control::call("settings.get", json!({})).ok(),
+                    )
+                })
+                .await;
+            let dashboard = settings
+                .and_then(|s| s["dashboard_url"].as_str().map(str::to_owned))
+                .filter(|url| url.starts_with("https://"));
+            let _ = this.update(cx, |this, cx| {
+                this.app_preferences.billing = billing;
+                this.app_preferences.dashboard_url = dashboard;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Settings › Billing & plan: the plan, the hours left this month and the
+    /// balance, with a link to the Runta billing page. Nothing is shown until
+    /// billing loads, or when the account cannot read billing.
+    fn billing_section(&self) -> Option<AnyElement> {
+        let billing = self.app_preferences.billing.as_ref()?;
+        if billing["web_only"] == true || billing["reauth_required"] == true || billing["offline"] == true {
+            return None;
+        }
+        let plan = billing["plan"].as_str();
+        let plan_name = |plan: &str| match plan {
+            "starter" => Some(t("plan_starter")),
+            "pro" => Some(t("plan_pro")),
+            _ => None,
+        };
+        let row = |label: String, value: AnyElement| {
+            h_flex()
+                .min_h(px(44.0))
+                .gap(px(14.0))
+                .child(div().flex_1().text_size(px(13.0)).child(label))
+                .child(value)
+        };
+        let muted = |text: String| {
+            div()
+                .text_size(px(12.5))
+                .text_color(c("f_muted"))
+                .child(text)
+                .into_any_element()
+        };
+        let mut rows: Vec<Div> = Vec::new();
+        let badge = plan
+            .and_then(plan_name)
+            .unwrap_or_else(|| t("pay_as_you_go"));
+        rows.push(row(
+            t("plan_label"),
+            div()
+                .px(px(9.0))
+                .py(px(2.0))
+                .rounded(px(10.0))
+                .bg(c("f_line"))
+                .text_size(px(12.0))
+                .child(badge)
+                .into_any_element(),
+        ));
+        if let Some(cents) = billing["balance"].as_i64() {
+            rows.push(row(
+                t("available_balance"),
+                muted(format!("${}.{:02}", cents / 100, (cents % 100).abs())),
+            ));
+        }
+        if plan.is_some_and(|p| !p.is_empty()) {
+            let date = billing["plan_period_end"]
+                .as_str()
+                .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
+                .map(|d| d.format("%Y-%m-%d").to_string());
+            if let Some(date) = date {
+                let status = if let Some(next) = billing["plan_next"].as_str().and_then(plan_name) {
+                    t("plan_changes_on").replace("{plan}", &next).replace("{date}", &date)
+                } else if billing["plan_cancel_at_period_end"] == true {
+                    t("plan_ends_on").replace("{date}", &date)
+                } else {
+                    t("plan_renews_on").replace("{date}", &date)
+                };
+                rows.push(row(t("plan_status"), muted(status)));
+            }
+            for allowance in billing["plan_allowances"].as_array().into_iter().flatten() {
+                let label = match allowance["resource"].as_str() {
+                    Some("cpu") => "CPU".to_owned(),
+                    Some("memory") => t("memory"),
+                    Some("storage") => t("disk"),
+                    _ => continue,
+                };
+                let number = |key: &str| {
+                    allowance[key]
+                        .as_str()
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .unwrap_or(0.0)
+                };
+                let (left, included) = (number("remaining").max(0.0), number("included"));
+                let unit = allowance["unit"].as_str().unwrap_or("");
+                let share = if included > 0.0 { (left / included).clamp(0.0, 1.0) } else { 0.0 };
+                rows.push(row(
+                    label,
+                    v_flex()
+                        .w(px(220.0))
+                        .gap(px(5.0))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(c("f_muted"))
+                                .child(format!("{} / {} {unit}", group(left), group(included))),
+                        )
+                        .child(
+                            div()
+                                .h(px(4.0))
+                                .w_full()
+                                .rounded(px(2.0))
+                                .bg(c("f_line"))
+                                .child(div().h_full().w(relative(share as f32)).rounded(px(2.0)).bg(c("orange"))),
+                        )
+                        .into_any_element(),
+                ));
+            }
+        }
+        let has_plan = plan.is_some_and(|p| !p.is_empty());
+        if plan.is_some() {
+            let url = self.app_preferences.dashboard_url.clone();
+            rows.push(row(
+                t(if has_plan { "plan_change_hint" } else { "plan_offer" }),
+                div()
+                    .id("billing-plan-action")
+                    .h(px(28.0))
+                    .px(px(12.0))
+                    .rounded(px(7.0))
+                    .border_1()
+                    .border_color(c("f_field"))
+                    .flex()
+                    .items_center()
+                    .text_size(px(12.5))
+                    .opacity(if url.is_some() { 1.0 } else { 0.45 })
+                    .on_click(move |_, _, cx| {
+                        if let Some(url) = &url {
+                            cx.open_url(&format!("{}/billing", url.trim_end_matches('/')));
+                        }
+                    })
+                    .child(t(if has_plan { "manage_plan" } else { "choose_plan" }))
+                    .into_any_element(),
+            ));
+        }
+        Some(
+            v_flex()
+                .gap(px(14.0))
+                .child(
+                    div()
+                        .text_size(px(17.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t("billing_plan")),
+                )
+                .child(
+                    v_flex()
+                        .px(px(14.0))
+                        .py(px(4.0))
+                        .bg(c("f_card"))
+                        .rounded(px(11.0))
+                        .border_1()
+                        .border_color(c("f_line"))
+                        .children(rows.into_iter().enumerate().map(|(i, r)| {
+                            r.when(i > 0, |r| r.border_t_1().border_color(c("f_line")))
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn export_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.app_preferences.exporting_logs || crate::preview::active() {
             return;
@@ -343,6 +526,7 @@ impl FennecWindow {
                             .px(px(28.0))
                             .py(px(20.0))
                             .gap(px(14.0))
+                            .children(self.billing_section())
                             .child(
                                 div()
                                     .text_size(px(17.0))
@@ -577,4 +761,28 @@ fn archive_row(
             )
             .child(ui::icon("forward", 13.0, c("f_muted"))),
     )
+}
+
+/// 12345.6 → "12,346": whole hours with thousands separators.
+fn group(value: f64) -> String {
+    let digits = format!("{:.0}", value.round().max(0.0));
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+#[cfg(test)]
+mod billing_tests {
+    #[test]
+    fn hours_group_by_thousands() {
+        assert_eq!(super::group(5990.4), "5,990");
+        assert_eq!(super::group(150000.0), "150,000");
+        assert_eq!(super::group(12.0), "12");
+        assert_eq!(super::group(-3.0), "0");
+    }
 }

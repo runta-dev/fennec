@@ -33,9 +33,19 @@ final class AccountUsage {
         var disk: String?
         var web_only: Bool?
         var reauth_required: Bool?
+        var access_state: String?
+        var restriction_reason: String?
         /// "starter", "pro", or "" without a plan; nil where plans are off.
         var plan: String?
+        var plan_next: String?
+        var plan_cancel_at_period_end: Bool?
+        /// RFC 3339: when the plan renews, ends or changes.
+        var plan_period_end: String?
         var plan_allowances: [PlanAllowance]?
+
+        /// Out of credits: the cloud computer cannot run until the user picks a
+        /// plan or adds credits.
+        var outOfCredits: Bool { access_state == "restricted" && restriction_reason == "balance_exhausted" }
     }
 
     struct PlanAllowance: Decodable, Hashable {
@@ -203,12 +213,28 @@ struct BillingCard: View {
     /// Opens the Runta billing page, where plans are chosen and changed.
     var openBilling: () -> Void = {}
 
-    private var planName: String? {
-        switch billing?.plan {
+    private var planName: String? { Self.planName(billing?.plan) }
+
+    static func planName(_ plan: String?) -> String? {
+        switch plan {
         case "starter": L10n.text("ui.plan_starter")
         case "pro": L10n.text("ui.plan_pro")
         default: nil
         }
+    }
+
+    /// "Renews on Dec 28", "Ends on Dec 28" or "Changes to Starter on Dec 28".
+    private var planStatus: String? {
+        guard let text = billing?.plan_period_end,
+              let date = ISO8601DateFormatter().date(from: text) else { return nil }
+        let day = date.formatted(.dateTime.month(.abbreviated).day())
+        if let next = Self.planName(billing?.plan_next) {
+            return L10n.text("ui.plan_changes_on", values: ["plan": next, "date": day])
+        }
+        if billing?.plan_cancel_at_period_end == true {
+            return L10n.text("ui.plan_ends_on", values: ["date": day])
+        }
+        return L10n.text("ui.plan_renews_on", values: ["date": day])
     }
 
     private func quantity(_ value: String) -> String {
@@ -271,15 +297,26 @@ struct BillingCard: View {
     @ViewBuilder
     private func planSection(hasPlan: Bool) -> some View {
         let labels = ["cpu": "CPU", "memory": L10n.text("ui.memory"), "storage": L10n.text("ui.disk")]
-        if hasPlan, let allowances = billing?.plan_allowances, !allowances.isEmpty {
+        if hasPlan, let status = planStatus {
             Divider().overlay(Theme.line)
-            Text(L10n.text("ui.plan_included_this_month")).font(.system(size: 13)).foregroundStyle(Theme.fg2)
+            Text(status).font(.system(size: 13)).foregroundStyle(Theme.fg2)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12)
+        }
+        if hasPlan, let allowances = billing?.plan_allowances, !allowances.isEmpty {
+            if planStatus == nil { Divider().overlay(Theme.line) }
+            Text(L10n.text("ui.plan_included_this_month")).font(.system(size: 13)).foregroundStyle(Theme.fg2)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 8)
             ForEach(allowances, id: \.self) { allowance in
-                HStack {
-                    Text(labels[allowance.resource] ?? allowance.resource)
-                    Spacer(minLength: 8)
-                    Text("\(quantity(allowance.remaining)) / \(quantity(allowance.included)) \(allowance.unit)").monospacedDigit()
+                let included = Double(allowance.included) ?? 0
+                let remaining = max(0, Double(allowance.remaining) ?? 0)
+                VStack(spacing: 5) {
+                    HStack {
+                        Text(labels[allowance.resource] ?? allowance.resource)
+                        Spacer(minLength: 8)
+                        Text("\(quantity(String(remaining))) / \(quantity(allowance.included)) \(allowance.unit)").monospacedDigit()
+                    }
+                    ProgressView(value: included > 0 ? min(remaining, included) : 0, total: max(included, 1))
+                        .tint(remaining / max(included, 1) < 0.15 ? .orange : Theme.accent)
                 }
                 .font(.system(size: 14.5)).padding(.horizontal, 16).padding(.vertical, 8)
             }
@@ -321,5 +358,32 @@ struct BillingCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 12)
+    }
+}
+
+/// Shown above the cloud computer when credits have run out: the computer is
+/// paused until the user picks a plan or adds credits on the Runta billing page.
+struct OutOfCreditsCard: View {
+    var hasPlan: Bool
+    var openBilling: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.text("ios.cloud_computer_paused")).font(.system(size: 15.5, weight: .semibold))
+            Text(L10n.text("ui.choose_plan_or_add_credits_to_create_cloud_computer"))
+                .font(.system(size: 14)).foregroundStyle(Theme.fg2).fixedSize(horizontal: false, vertical: true)
+            Button(action: openBilling) {
+                Text(L10n.text(hasPlan ? "ui.add_credits" : "ui.choose_a_plan"))
+                    .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .foregroundStyle(Color.black.opacity(0.85))
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("out-of-credits-action")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.accent.opacity(0.35)))
     }
 }

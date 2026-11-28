@@ -94,6 +94,11 @@ struct AccountView: View {
                 }
                 .padding(.horizontal, 2)
                 // Governance and agent settings live on the Mac; here, what the account is using.
+                if let billing = usage.billing, billing.outOfCredits {
+                    OutOfCreditsCard(hasPlan: !(billing.plan ?? "").isEmpty) {
+                        if let url = URL(string: auth.core.dashboardURL()) { openURL(url.appendingPathComponent("billing")) }
+                    }
+                }
                 CloudComputerCard(metrics: usage.metrics)
                 BillingCard(billing: usage.billing, failed: usage.billingFailed) {
                     if let url = URL(string: auth.core.dashboardURL()) { openURL(url) }

@@ -1742,6 +1742,7 @@ impl FennecWindow {
             self.app_preferences.previous = self.route.clone();
         }
         self.go(Route::AppSettings, window, cx);
+        self.load_billing(window, cx);
         self.focus.focus(window, cx);
     }
 
