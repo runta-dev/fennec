@@ -322,34 +322,59 @@ pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
     }
 }
 
-/// A project's mark: its color at 18% with its initial, as on the panel.
+/// A project's mark when it has no artwork (FEN-247): a small app-icon tile
+/// in the project's color, like the Fennec fox tile next to it. A vertical
+/// gradient from a lighter to a deeper shade, a bright top edge, a soft drop
+/// shadow and the uppercase initial in bold white.
 pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
     let tint = crate::settings::parse_hex(color).unwrap_or(c("orange"));
+    let shade = |dl: f32, ds: f32| Hsla {
+        l: (tint.l + dl).clamp(0.0, 1.0),
+        s: (tint.s + ds).clamp(0.0, 1.0),
+        ..tint
+    };
     let initial: String = name
         .chars()
-        .next()
-        .map(|ch| ch.to_string())
+        .find(|ch| ch.is_alphanumeric())
+        .map(|ch| ch.to_uppercase().collect())
         .unwrap_or_default();
+    let radius = if size >= 40.0 {
+        10.0
+    } else if size > 24.0 {
+        8.0
+    } else {
+        5.0
+    };
     div()
         .size(px(size))
         .flex_none()
-        .rounded(px(if size >= 40.0 {
-            10.0
-        } else if size > 24.0 {
-            8.0
-        } else {
-            5.0
-        }))
-        .bg(tint.opacity(0.18))
-        .text_color(tint)
-        .text_size(px(if size >= 40.0 {
-            19.0
-        } else if size > 24.0 {
-            15.0
-        } else {
-            11.0
-        }))
-        .font_weight(FontWeight::MEDIUM)
+        .rounded(px(radius))
+        .bg(linear_gradient(
+            180.0,
+            linear_color_stop(shade(0.10, 0.04), 0.0),
+            linear_color_stop(shade(-0.08, 0.02), 1.0),
+        ))
+        .border_1()
+        .border_color(hsla(0.0, 0.0, 1.0, 0.16))
+        .shadow(vec![
+            BoxShadow {
+                color: shade(-0.25, 0.0).opacity(0.35),
+                offset: point(px(0.0), px(size * 0.06)),
+                blur_radius: px(size * 0.16),
+                spread_radius: px(0.0),
+                inset: false,
+            },
+            BoxShadow {
+                color: hsla(0.0, 0.0, 1.0, 0.22),
+                offset: point(px(0.0), px(1.0)),
+                blur_radius: px(0.0),
+                spread_radius: px(0.0),
+                inset: true,
+            },
+        ])
+        .text_color(hsla(0.0, 0.0, 1.0, 0.97))
+        .text_size(px((size * 0.46).round()))
+        .font_weight(FontWeight::BOLD)
         .flex()
         .items_center()
         .justify_center()
