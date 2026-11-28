@@ -108,7 +108,9 @@ func (c *Client) Stop(ctx context.Context, id string) error {
 			return err
 		}
 		switch r.Status {
-		case "shutdown", "stopped":
+		// Fennec's connection may start the runtime again as soon as it sees
+		// it stopped; a runtime already starting again was stopped too.
+		case "shutdown", "stopped", "starting", "provisioning":
 			return nil
 		case "deleted", "deleting", "failed", "error", "crashed":
 			return fmt.Errorf("runtime %s while stopping", r.Status)

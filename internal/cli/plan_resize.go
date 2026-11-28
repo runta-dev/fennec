@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"fennec/internal/runta"
@@ -25,8 +26,9 @@ import (
 
 const (
 	planResizeInterval = 5 * time.Minute
-	// planIdleChecks consecutive idle checks are required before a restart.
-	planIdleChecks = 2
+	// planIdleChecks consecutive idle checks, 5 minutes apart, are required
+	// before a restart: the machine has been idle for at least 10 minutes.
+	planIdleChecks = 3
 )
 
 type planShapeState struct {
@@ -35,7 +37,12 @@ type planShapeState struct {
 	// Pending is true from when the size is set until the restart that
 	// applies it.
 	Pending bool `json:"pending"`
+	// DiskAttempts counts restarts made only to grow the disk, so a disk that
+	// Runta refuses to grow does not restart the machine again and again.
+	DiskAttempts int `json:"disk_attempts,omitempty"`
 }
+
+const planDiskAttempts = 3
 
 func planShapePath(home string) string {
 	return filepath.Join(home, ".config", "fennec", "plan-shape.json")
@@ -77,32 +84,70 @@ func planShapeName(plan string, r runta.Runtime) string {
 	return ""
 }
 
-// sessionsIdle reports whether a session listing proves that no agent is
-// working or waiting for input. An unloaded or unreadable listing is not idle.
+// sessionsIdle reports whether a session listing proves that nothing is
+// running: no agent working or waiting for input, no background shell or
+// monitor an agent left running, and no command running in a plain terminal.
+// An unloaded or unreadable listing is not idle.
 func sessionsIdle(raw json.RawMessage) bool {
 	var listing struct {
-		Loaded    bool `json:"loaded"`
-		Terminals []struct {
-			Status json.RawMessage `json:"status"`
-		} `json:"terminals"`
+		Loaded    bool              `json:"loaded"`
+		Terminals []json.RawMessage `json:"terminals"`
 	}
 	if json.Unmarshal(raw, &listing) != nil || !listing.Loaded {
 		return false
 	}
 	for _, terminal := range listing.Terminals {
-		var status string
-		if json.Unmarshal(terminal.Status, &status) != nil {
-			var object struct {
-				State string `json:"state"`
-			}
-			_ = json.Unmarshal(terminal.Status, &object)
-			status = object.State
-		}
-		if status == "working" || status == "blocked" {
+		if terminalBusy(terminal) {
 			return false
 		}
 	}
 	return true
+}
+
+var idleShells = map[string]bool{"bash": true, "zsh": true, "sh": true, "fish": true, "dash": true, "login": true}
+
+func terminalBusy(raw json.RawMessage) bool {
+	var terminal struct {
+		Status     json.RawMessage `json:"status"`
+		Records    json.RawMessage `json:"records"`
+		Foreground struct {
+			Argv []string `json:"argv"`
+		} `json:"foreground"`
+	}
+	if json.Unmarshal(raw, &terminal) != nil {
+		return true
+	}
+	var state string
+	if json.Unmarshal(terminal.Status, &state) != nil {
+		var object struct {
+			State string `json:"state"`
+		}
+		_ = json.Unmarshal(terminal.Status, &object)
+		state = object.State
+	}
+	if state == "working" || state == "blocked" {
+		return true
+	}
+	if state != "" {
+		// A finished agent turn can leave background shells or monitors
+		// working (Claude Code: "1 shell still running").
+		var records map[string]struct {
+			State string `json:"state"`
+		}
+		_ = json.Unmarshal(terminal.Records, &records)
+		for _, record := range records {
+			if record.State == "working" {
+				return true
+			}
+		}
+		return false
+	}
+	// A plain terminal: busy while its foreground program is not a shell.
+	if len(terminal.Foreground.Argv) == 0 {
+		return false
+	}
+	program := filepath.Base(strings.TrimPrefix(terminal.Foreground.Argv[0], "-"))
+	return !idleShells[program]
 }
 
 func installPlanResize(ctx context.Context, s *daemonServices) {
@@ -172,12 +217,20 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 	}
 	if name := planShapeName(plan, r); name != "" {
 		shape := runta.ShapeForPlan(name)
+		if runta.HasShape(r, shape) && name == "pro" && r.Resources.Requests.DiskGiB < shape.DiskGiB &&
+			!state.Pending && state.DiskAttempts < planDiskAttempts {
+			// The size is set but the disk is not: it grows at the next restart.
+			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true, DiskAttempts: state.DiskAttempts + 1}
+			if err := savePlanShape(s.home, state); err != nil {
+				return 0, err
+			}
+		}
 		if !runta.HasShape(r, shape) {
 			if _, err := client.SetShape(checkCtx, r, shape); err != nil {
 				return 0, err
 			}
 			log.Printf("plan resize: runtime %s set to the %s size; it restarts when idle", runtimeID, name)
-			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true}
+			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true, DiskAttempts: state.DiskAttempts}
 			if err := savePlanShape(s.home, state); err != nil {
 				return 0, err
 			}
@@ -199,11 +252,25 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 	if err := client.Stop(restartCtx, runtimeID); err != nil {
 		return 0, err
 	}
-	// The connection to the cloud computer may start the runtime itself once
-	// it sees it stopped; a failed start is fine when it is already starting.
-	if err := client.Start(restartCtx, runtimeID); err != nil {
-		if current, getErr := client.Get(restartCtx, runtimeID); getErr != nil || (current.Status != "starting" && current.Status != "running" && current.Status != "provisioning") {
-			return 0, err
+	// Disk can only grow while the runtime is fully shut down, so it is set
+	// here, between stop and start. Fennec's own connection may already have
+	// started the runtime again; then the disk waits for the next restart.
+	stopped, err := client.Get(restartCtx, runtimeID)
+	if err != nil {
+		return 0, err
+	}
+	if stopped.Status == "shutdown" || stopped.Status == "stopped" {
+		shape := runta.ShapeForPlan(state.Shape)
+		if stopped.Resources != nil && stopped.Resources.Requests.DiskGiB < shape.DiskGiB {
+			if _, err := client.SetShape(restartCtx, stopped, shape); err != nil {
+				log.Printf("plan resize: disk for runtime %s not changed: %v", runtimeID, err)
+			}
+		}
+		if err := client.Start(restartCtx, runtimeID); err != nil {
+			current, getErr := client.Get(restartCtx, runtimeID)
+			if getErr != nil || (current.Status != "starting" && current.Status != "running" && current.Status != "provisioning") {
+				return 0, err
+			}
 		}
 	}
 	if err := client.WaitReady(restartCtx, runtimeID, func(runta.Runtime) {}); err != nil {

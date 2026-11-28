@@ -916,7 +916,8 @@ window.renderPreparation = state => {
   if (billing) {
     // Out of credits: retrying alone cannot succeed, so lead with topping up.
     const topUp = document.createElement('button');
-    topUp.textContent = "[[i18n:ui.choose_a_plan]]";
+    // Someone who has a plan and used up its hours needs credits, not a plan.
+    topUp.textContent = lastBillingPayload && lastBillingPayload.plan ? "[[i18n:ui.add_credits]]" : "[[i18n:ui.choose_a_plan]]";
     topUp.onclick = () => send('open-billing');
     panel.append(topUp);
   }
@@ -1238,7 +1239,7 @@ function drawRuntimeMetrics() {
    btn.type = 'button';
    btn.className = 'version-action';
    if (st === 'billing_restricted') {
-    btn.textContent = t('[[i18n:ui.choose_a_plan]]');
+    btn.textContent = lastBillingPayload && lastBillingPayload.plan ? t('[[i18n:ui.add_credits]]') : t('[[i18n:ui.choose_a_plan]]');
     btn.onclick = () => send('open-billing');
    } else {
     btn.textContent = t('[[i18n:ui.create]]');

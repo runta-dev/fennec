@@ -79,3 +79,25 @@ func TestSetShapeRetriesWithoutARefusedDisk(t *testing.T) {
 		t.Fatalf("bodies %q", bodies)
 	}
 }
+
+func TestStopAcceptsARuntimeAlreadyStartingAgain(t *testing.T) {
+	polls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			fmt.Fprint(w, `{"data":{}}`)
+		default:
+			polls++
+			status := "running"
+			if polls > 1 {
+				status = "starting"
+			}
+			fmt.Fprintf(w, `{"data":{"id":"rt","revision":3,"status":%q}}`, status)
+		}
+	}))
+	defer server.Close()
+	c := Client{Endpoint: server.URL, Token: "secret"}
+	if err := c.Stop(context.Background(), "rt"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -9,12 +9,16 @@ import (
 
 func TestSessionsIdle(t *testing.T) {
 	cases := map[string]bool{
-		`{"loaded":true,"terminals":[]}`:                                               true,
-		`{"loaded":true,"terminals":[{"status":"idle"},{"status":{"state":"error"}}]}`: true,
-		`{"loaded":true,"terminals":[{"status":"working"}]}`:                           false,
-		`{"loaded":true,"terminals":[{"status":{"state":"blocked"}}]}`:                 false,
-		`{"loaded":false,"terminals":[]}`:                                              false,
-		`not json`:                                                                     false,
+		`{"loaded":true,"terminals":[]}`:                                                                     true,
+		`{"loaded":true,"terminals":[{"status":"idle"},{"status":{"state":"error"}}]}`:                       true,
+		`{"loaded":true,"terminals":[{"status":"working"}]}`:                                                 false,
+		`{"loaded":true,"terminals":[{"status":{"state":"blocked"}}]}`:                                       false,
+		`{"loaded":true,"terminals":[{"status":{"state":"done"},"records":{"bash-1":{"state":"working"}}}]}`: false,
+		`{"loaded":true,"terminals":[{"status":{"state":"done"},"records":{"bash-1":{"state":"done"}}}]}`:    true,
+		`{"loaded":true,"terminals":[{"foreground":{"argv":["-zsh"]}}]}`:                                     true,
+		`{"loaded":true,"terminals":[{"foreground":{"argv":["make","build"]}}]}`:                             false,
+		`{"loaded":false,"terminals":[]}`:                                                                    false,
+		`not json`:                                                                                           false,
 	}
 	for raw, want := range cases {
 		if got := sessionsIdle(json.RawMessage(raw)); got != want {
