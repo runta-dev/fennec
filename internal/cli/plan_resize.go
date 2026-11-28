@@ -40,6 +40,9 @@ type planShapeState struct {
 	// DiskAttempts counts restarts made only to grow the disk, so a disk that
 	// Runta refuses to grow does not restart the machine again and again.
 	DiskAttempts int `json:"disk_attempts,omitempty"`
+	// Plan is the last plan seen ("pro", "starter" or ""), so a runtime that
+	// is created again starts at the plan's size.
+	Plan string `json:"plan,omitempty"`
 }
 
 const planDiskAttempts = 3
@@ -150,6 +153,18 @@ func terminalBusy(raw json.RawMessage) bool {
 	return !idleShells[program]
 }
 
+// guestVCPUs is the vCPU count the cloud computer itself reports (nproc), 0
+// when no recent sample is cached for runtimeID.
+func (s *daemonServices) guestVCPUs(runtimeID string) int {
+	s.metricsAPIMu.Lock()
+	defer s.metricsAPIMu.Unlock()
+	if s.metricsCache == nil || s.metricsCache["runtime_id"] != runtimeID || time.Since(s.metricsCacheAt) > time.Minute {
+		return 0
+	}
+	value, _ := s.metricsCache["guest_vcpus"].(int)
+	return value
+}
+
 func installPlanResize(ctx context.Context, s *daemonServices) {
 	go func() {
 		timer := time.NewTimer(time.Minute)
@@ -213,14 +228,20 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 	}
 	state := loadPlanShape(s.home)
 	if state.RuntimeID != runtimeID {
-		state = planShapeState{RuntimeID: runtimeID}
+		state = planShapeState{RuntimeID: runtimeID, Plan: state.Plan}
+	}
+	if state.Plan != plan {
+		state.Plan = plan
+		if err := savePlanShape(s.home, state); err != nil {
+			return 0, err
+		}
 	}
 	if name := planShapeName(plan, r); name != "" {
 		shape := runta.ShapeForPlan(name)
 		if runta.HasShape(r, shape) && name == "pro" && r.Resources.Requests.DiskGiB < shape.DiskGiB &&
 			!state.Pending && state.DiskAttempts < planDiskAttempts {
 			// The size is set but the disk is not: it grows at the next restart.
-			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true, DiskAttempts: state.DiskAttempts + 1}
+			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true, DiskAttempts: state.DiskAttempts + 1, Plan: plan}
 			if err := savePlanShape(s.home, state); err != nil {
 				return 0, err
 			}
@@ -230,7 +251,16 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 				return 0, err
 			}
 			log.Printf("plan resize: runtime %s set to the %s size; it restarts when idle", runtimeID, name)
-			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true, DiskAttempts: state.DiskAttempts}
+			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true, DiskAttempts: state.DiskAttempts, Plan: plan}
+			if err := savePlanShape(s.home, state); err != nil {
+				return 0, err
+			}
+		}
+		// The guest's own vCPU count shows whether the size is in effect, so
+		// a restart is still owed after this file was lost, or when the size
+		// was set from another Mac.
+		if guest := s.guestVCPUs(runtimeID); guest > 0 && runta.HasShape(r, shape) && uint32(guest) != shape.MaxVCPUs && !state.Pending {
+			state = planShapeState{RuntimeID: runtimeID, Shape: name, Pending: true, DiskAttempts: state.DiskAttempts, Plan: plan}
 			if err := savePlanShape(s.home, state); err != nil {
 				return 0, err
 			}

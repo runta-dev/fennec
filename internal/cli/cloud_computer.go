@@ -86,6 +86,8 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 	client.SharedAllowed = lifecycleStore.Check
 	client.CreationGeneration = lifecycleStore.Generation
 	client.RetireCreation = lifecycleStore.RecordRetiredCreation
+	// A re-created runtime starts at the size of the last plan seen.
+	client.CreateShape = runta.ShapeForPlan(loadPlanShape(c.home).Plan)
 	var hint struct {
 		RuntimeID string `json:"runtime_id"`
 	}

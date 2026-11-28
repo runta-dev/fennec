@@ -3475,6 +3475,7 @@
       "zh-TW": "連線環境"
     },
     "ui.add_credits": {"en-GB": "Add credits", "en-US": "Add credits", "ja": "クレジットを追加", "ko": "크레딧 충전", "zh-CN": "充值", "zh-TW": "儲值"},
+    "ui.new_size_after_idle_restart": {"en-GB": "new size after an idle restart", "en-US": "new size after an idle restart", "ja": "アイドル時の再起動後に新しいサイズ", "ko": "유휴 시 재시작 후 새 사양 적용", "zh-CN": "空闲重启后生效新规格", "zh-TW": "閒置重新啟動後套用新規格"},
     "ui.choose_a_plan": {"en-GB": "Choose a plan", "en-US": "Choose a plan", "ja": "プランを選択", "ko": "요금제 선택", "zh-CN": "选择套餐", "zh-TW": "選擇方案"},
     "ui.manage_plan": {"en-GB": "Manage plan", "en-US": "Manage plan", "ja": "プランを管理", "ko": "요금제 관리", "zh-CN": "管理套餐", "zh-TW": "管理方案"},
     "ui.plan_starter": {"en-GB": "Starter", "en-US": "Starter", "ja": "Starter", "ko": "Starter", "zh-CN": "Starter", "zh-TW": "Starter"},

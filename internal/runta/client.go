@@ -81,6 +81,9 @@ type Client struct {
 	// RetainSSHHome opts the daemon's initial connection into a private local
 	// carrier that survives daemon replacement. Recovery can still dial fresh.
 	RetainSSHHome string
+	// CreateShape sizes a newly created shared runtime (the plan's machine).
+	// The zero value means StarterShape.
+	CreateShape Shape
 }
 
 // APIError is a non-2xx answer. Code is the Runta JSON error code ("" when the
@@ -351,7 +354,7 @@ func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, 
 		Data Runtime `json:"data"`
 	}
 	var err error
-	intents := sharedCreateIntents()
+	intents := sharedCreateIntents(c.CreateShape)
 	for i, body := range intents {
 		var encodedIntent []byte
 		if encodedIntent, err = json.Marshal(body); err != nil {
@@ -404,19 +407,22 @@ func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, 
 // first: dynamic 2-8 vCPU, then fixed 4 vCPU for an API without limits.vcpus,
 // then without disk_gib for an API that cannot size the overlay. Each shape has
 // its own idempotency key because the key digests the body.
-func sharedCreateIntents() []map[string]any {
+func sharedCreateIntents(create Shape) []map[string]any {
+	if create == (Shape{}) {
+		create = StarterShape
+	}
 	shape := func(dynamicVCPU, disk bool) map[string]any {
 		vcpus := fixedSharedRuntimeVCPUs
 		if dynamicVCPU {
-			vcpus = SharedRuntimeVCPUs
+			vcpus = int(create.VCPUs)
 		}
-		requests := map[string]any{"vcpus": vcpus, "memory_mib": SharedRuntimeBaselineMemoryMiB}
+		requests := map[string]any{"vcpus": vcpus, "memory_mib": create.MemoryMiB}
 		if disk {
-			requests["disk_gib"] = SharedRuntimeDiskGiB
+			requests["disk_gib"] = create.DiskGiB
 		}
-		limits := map[string]any{"memory_mib": SharedRuntimeMaxMemoryMiB}
+		limits := map[string]any{"memory_mib": create.MaxMemoryMiB}
 		if dynamicVCPU {
-			limits["vcpus"] = SharedRuntimeMaxVCPUs
+			limits["vcpus"] = create.MaxVCPUs
 		}
 		return map[string]any{
 			"name":                  "Fennec",

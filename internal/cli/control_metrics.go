@@ -98,6 +98,9 @@ func (s *daemonServices) fetchMetricsFromTransport(opCtx context.Context, transp
 	if json.Unmarshal(raw, &metrics) != nil {
 		return nil, false
 	}
+	// What the guest itself runs on; the Runta API's limit can be ahead of it
+	// until the next restart (a plan's new size).
+	guestVCPUs := metrics.VCPUs
 	// A Runta computer has a known shape; a self-hosted one reports only what
 	// the terminal service measures.
 	if _, isRunta := principal.RuntaToken(); isRunta {
@@ -143,7 +146,7 @@ func (s *daemonServices) fetchMetricsFromTransport(opCtx context.Context, transp
 		if s.metricsMaxMiB > 0 {
 			metrics.MemoryMaxMiB = s.metricsMaxMiB
 		}
-		if s.metricsVCPUs > 0 {
+		if s.metricsVCPUs > 0 && guestVCPUs <= 0 {
 			metrics.VCPUs = s.metricsVCPUs
 		}
 	}
@@ -152,6 +155,8 @@ func (s *daemonServices) fetchMetricsFromTransport(opCtx context.Context, transp
 		"runtime_id":         runtimeID,
 		"cpu_percent":        metrics.CPUPercent,
 		"vcpus":              metrics.VCPUs,
+		"guest_vcpus":        guestVCPUs,
+		"configured_vcpus":   s.metricsVCPUs,
 		"memory_used_mib":    metrics.MemoryUsedMiB,
 		"memory_used_bytes":  metrics.MemoryUsedBytes,
 		"memory_current_mib": metrics.MemoryCurrentMiB,

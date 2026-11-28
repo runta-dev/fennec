@@ -101,3 +101,19 @@ func TestStopAcceptsARuntimeAlreadyStartingAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCreateIntentsUseThePlanShape(t *testing.T) {
+	resources := func(intent map[string]any) (map[string]any, map[string]any) {
+		r := intent["resources"].(map[string]any)
+		return r["requests"].(map[string]any), r["limits"].(map[string]any)
+	}
+	requests, limits := resources(sharedCreateIntents(ProShape)[0])
+	if requests["vcpus"] != 8 || requests["memory_mib"] != uint64(16384) || requests["disk_gib"] != uint32(200) ||
+		limits["vcpus"] != uint32(16) || limits["memory_mib"] != uint64(32768) {
+		t.Fatalf("pro intent %v %v", requests, limits)
+	}
+	requests, limits = resources(sharedCreateIntents(Shape{})[0])
+	if requests["vcpus"] != 2 || limits["vcpus"] != uint32(8) || requests["disk_gib"] != uint32(100) {
+		t.Fatalf("default intent %v %v", requests, limits)
+	}
+}
