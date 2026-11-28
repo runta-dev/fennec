@@ -557,5 +557,32 @@
       "status_ms": 1795069649539,
       "title": "Weekly report data"
     }
-  ]
+  ],
+  "billing": {
+    "balance": 3240,
+    "plan": "pro",
+    "plan_next": null,
+    "plan_cancel_at_period_end": false,
+    "plan_period_end": "2026-12-28T00:00:00Z",
+    "plan_allowances": [
+      {
+        "resource": "cpu",
+        "unit": "vCPU-h",
+        "included": "12000",
+        "remaining": "8412.5"
+      },
+      {
+        "resource": "memory",
+        "unit": "GiB-h",
+        "included": "24000",
+        "remaining": "17320"
+      },
+      {
+        "resource": "storage",
+        "unit": "GiB-h",
+        "included": "150000",
+        "remaining": "104210"
+      }
+    ]
+  }
 }

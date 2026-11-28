@@ -53,6 +53,16 @@ pub struct State {
     pub dashboard_url: Option<String>,
 }
 impl State {
+    /// Keeps the last billing when a later read fails (offline, daemon
+    /// restarting), so the plan label does not blink away.
+    pub fn set_billing(&mut self, billing: Option<Value>, dashboard: Option<String>) {
+        if billing.is_some() {
+            self.billing = billing;
+        }
+        if dashboard.is_some() {
+            self.dashboard_url = dashboard;
+        }
+    }
     pub fn load() -> Self {
         let value = std::env::var_os("HOME")
             .and_then(|home| {
@@ -157,31 +167,68 @@ impl FennecWindow {
             });
         }));
     }
-    /// The daemon zips the last seven days of logs (THI-145); the user picks
-    /// where the archive goes, and Finder shows it.
     /// Reads the account's billing and plan for Settings › Billing & plan.
     pub(crate) fn load_billing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if crate::preview::active() {
             return;
         }
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let (billing, settings) = cx
-                .background_spawn(async move {
-                    (
-                        crate::control::call("account.billing", json!({})).ok(),
-                        crate::control::call("settings.get", json!({})).ok(),
-                    )
-                })
-                .await;
-            let dashboard = settings
-                .and_then(|s| s["dashboard_url"].as_str().map(str::to_owned))
-                .filter(|url| url.starts_with("https://"));
+            let (billing, dashboard) = cx.background_spawn(async move { fetch_billing() }).await;
             let _ = this.update(cx, |this, cx| {
-                this.app_preferences.billing = billing;
-                this.app_preferences.dashboard_url = dashboard;
+                this.app_preferences.set_billing(billing, dashboard);
                 cx.notify();
             });
         }));
+    }
+
+    /// FEN-246: keeps billing fresh for the title bar's plan label, reading it
+    /// at start and then every ten minutes.
+    pub(crate) fn follow_billing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let (billing, dashboard) = cx.background_spawn(async move { fetch_billing() }).await;
+                let updated = this.update(cx, |this, cx| {
+                    this.app_preferences.set_billing(billing, dashboard);
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(std::time::Duration::from_secs(600)).await;
+            }
+        }));
+    }
+
+    /// FEN-246: the title bar's plan label (Starter, Pro, Pay as you go or
+    /// Out of credits). It opens Settings › Billing & plan. Nothing is shown
+    /// until billing loads, or where Runta has no plans.
+    pub(crate) fn plan_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (label, kind) = plan_chip_label(self.app_preferences.billing.as_ref()?)?;
+        let (bg, fg, border) = match kind {
+            ChipKind::Plan => (c("orange").opacity(0.16), c("f_text"), c("orange").opacity(0.35)),
+            ChipKind::PayAsYouGo => (gpui::transparent_black(), c("f_muted"), c("f_line")),
+            ChipKind::OutOfCredits => (gpui::transparent_black(), c("bug"), c("bug").opacity(0.5)),
+        };
+        Some(
+            div()
+                .id("titlebar-plan")
+                .debug_selector(|| "titlebar-plan".into())
+                .flex_none()
+                .h(px(22.0))
+                .px(px(9.0))
+                .flex()
+                .items_center()
+                .rounded(px(11.0))
+                .border_1()
+                .border_color(border)
+                .bg(bg)
+                .text_color(fg)
+                .text_size(px(11.5))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, window, cx| this.open_app_settings(window, cx)))
+                .child(label)
+                .into_any_element(),
+        )
     }
 
     /// Settings › Billing & plan: the plan, the hours left this month and the
@@ -776,8 +823,73 @@ fn group(value: f64) -> String {
     out
 }
 
+/// `account.billing` and the Runta dashboard URL, read from the daemon.
+fn fetch_billing() -> (Option<Value>, Option<String>) {
+    let billing = crate::control::call("account.billing", json!({})).ok();
+    let dashboard = crate::control::call("settings.get", json!({}))
+        .ok()
+        .and_then(|s| s["dashboard_url"].as_str().map(str::to_owned))
+        .filter(|url| url.starts_with("https://"));
+    (billing, dashboard)
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum ChipKind {
+    Plan,
+    PayAsYouGo,
+    OutOfCredits,
+}
+
+/// What the title bar's plan label says, or None when it is hidden: billing
+/// is not readable here, or this Runta has no plans (no `plan` key). The
+/// account is out of credits when its balance is used up and it has no plan,
+/// or its plan's hours for one resource are used up too.
+pub(crate) fn plan_chip_label(billing: &Value) -> Option<(String, ChipKind)> {
+    if billing["web_only"] == true || billing["reauth_required"] == true || billing["offline"] == true {
+        return None;
+    }
+    let plan = billing["plan"].as_str()?;
+    let number = |v: &Value| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()));
+    let exhausted = billing["plan_allowances"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|a| number(&a["remaining"]).is_some_and(|left| left <= 0.0));
+    let broke = billing["balance"].as_i64().is_some_and(|cents| cents <= 0);
+    let named = match plan {
+        "starter" => Some(t("plan_starter")),
+        "pro" => Some(t("plan_pro")),
+        _ => None,
+    };
+    Some(if broke && (named.is_none() || exhausted) {
+        (t("out_of_credits"), ChipKind::OutOfCredits)
+    } else if let Some(name) = named {
+        (name, ChipKind::Plan)
+    } else {
+        (t("pay_as_you_go"), ChipKind::PayAsYouGo)
+    })
+}
+
 #[cfg(test)]
 mod billing_tests {
+    use super::{ChipKind, plan_chip_label};
+    use serde_json::json;
+
+    #[test]
+    fn plan_chip_follows_plan_and_balance() {
+        let kind = |v| plan_chip_label(&v).map(|(_, k)| k);
+        assert_eq!(kind(json!({"balance": 500})), None, "no plans in this Runta");
+        assert_eq!(kind(json!({"plan": "pro", "offline": true})), None);
+        assert_eq!(kind(json!({"plan": "", "balance": 500})), Some(ChipKind::PayAsYouGo));
+        assert_eq!(kind(json!({"plan": "", "balance": 0})), Some(ChipKind::OutOfCredits));
+        assert_eq!(kind(json!({"plan": "pro", "balance": 0,
+            "plan_allowances": [{"resource": "cpu", "remaining": "12"}]})), Some(ChipKind::Plan));
+        assert_eq!(kind(json!({"plan": "starter", "balance": 0,
+            "plan_allowances": [{"resource": "cpu", "remaining": "0"}]})), Some(ChipKind::OutOfCredits));
+        assert_eq!(kind(json!({"plan": "starter", "balance": 900,
+            "plan_allowances": [{"resource": "cpu", "remaining": 0}]})), Some(ChipKind::Plan));
+    }
+
     #[test]
     fn hours_group_by_thousands() {
         assert_eq!(super::group(5990.4), "5,990");

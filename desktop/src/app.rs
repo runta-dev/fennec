@@ -458,8 +458,11 @@ impl FennecWindow {
             this.start_activity(window, cx);
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
+            this.follow_billing(window, cx);
         }
         if crate::preview::active() {
+            this.app_preferences.billing = crate::preview::billing();
+            this.app_preferences.dashboard_url = Some("https://dashboard.runta.com".into());
             this.request_images.by_queue=crate::preview::request_images();
             this.sessions = sessions::from_terminals(&crate::preview::terminals());
             this.shells = crate::preview::shells();
@@ -1737,7 +1740,7 @@ impl FennecWindow {
             });
         }));
     }
-    fn open_app_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_app_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.route != Some(Route::AppSettings) {
             self.app_preferences.previous = self.route.clone();
         }

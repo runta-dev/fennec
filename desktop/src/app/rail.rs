@@ -297,7 +297,11 @@ impl FennecWindow {
                     .flex_1()
                     .min_w_0()
                     .pl(px(8.0))
-                    .child(self.knowledge_button(cx)),
+                    .gap(px(8.0))
+                    .child(self.knowledge_button(cx))
+                    // FEN-246: the Fennec plan, at the title bar's right end.
+                    .child(div().flex_1())
+                    .children(self.plan_chip(cx)),
             )
     }
 

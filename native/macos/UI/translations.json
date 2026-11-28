@@ -5,6 +5,7 @@
     "desktop.plan_status": {"en-GB": "Status", "en-US": "Status", "zh-CN": "状态"},
     "desktop.plan_starter": {"en-GB": "Starter", "en-US": "Starter", "zh-CN": "Starter"},
     "desktop.plan_pro": {"en-GB": "Pro", "en-US": "Pro", "zh-CN": "Pro"},
+    "desktop.out_of_credits": {"en-GB": "Out of credits", "en-US": "Out of credits", "zh-CN": "额度已用完"},
     "desktop.pay_as_you_go": {"en-GB": "Pay as you go", "en-US": "Pay as you go", "zh-CN": "按量付费"},
     "desktop.available_balance": {"en-GB": "Available balance", "en-US": "Available balance", "zh-CN": "剩余余额"},
     "desktop.plan_renews_on": {"en-GB": "Renews on {date}", "en-US": "Renews on {date}", "zh-CN": "{date} 续费"},

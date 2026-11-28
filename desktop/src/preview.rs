@@ -50,3 +50,7 @@ pub fn call(method: &str, path: &str) -> Option<anyhow::Result<Value>> {
             .ok_or_else(|| anyhow::anyhow!("No preview fixture for {path}"))
     })
 }
+/// Optional `account.billing` reply for the plan label and Settings › Billing & plan.
+pub fn billing() -> Option<Value> {
+    FIXTURE.as_ref().map(|f| f["billing"].clone()).filter(|v| !v.is_null())
+}
