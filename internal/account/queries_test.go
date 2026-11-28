@@ -26,6 +26,10 @@ func TestBillingAggregationAndPublicProfile(t *testing.T) {
 			data = map[string]any{"currency": "USD", "access_state": "active", "credit_balance": map[string]any{"amount_minor": 123, "freshness": "stale"}}
 		case "/v2/organizations/org/billing/usage":
 			data = map[string]any{"freshness": "fresh", "breakdown": []any{map[string]any{"amount_minor": 20}, map[string]any{"amount_minor": 30}}, "quantities": []any{map[string]any{"metric": "runta_vcpu_hours", "quantity_decimal": "1.25"}}}
+		case "/v2/organizations/org/billing/plan":
+			data = map[string]any{"plan": "starter", "next_plan": nil, "period_start": "2026-11-28T12:00:00Z", "period_end": "2026-12-28T12:00:00Z", "cancel_at_period_end": false, "allowances": []any{
+				map[string]any{"resource": "cpu", "unit": "vCPU-h", "included_quantity_decimal": "6000", "remaining_quantity_decimal": "5990"},
+			}}
 		default:
 			t.Error("unexpected path", r.URL.Path)
 			w.WriteHeader(404)
@@ -56,6 +60,49 @@ func TestBillingAggregationAndPublicProfile(t *testing.T) {
 	}
 	if result["memory"] != "0.00 GiB-h" || result["disk"] != "0.00 GiB-h" {
 		t.Fatalf("expected omitted fresh metrics to report 0.00 instead of missing: %+v", result)
+	}
+	allowances, _ := result["plan_allowances"].([]map[string]any)
+	if result["plan"] != "starter" || result["plan_period_end"] != "2026-12-28T12:00:00Z" || result["plan_cancel_at_period_end"] != false ||
+		len(allowances) != 1 || allowances[0]["remaining"] != "5990" || allowances[0]["included"] != "6000" || allowances[0]["unit"] != "vCPU-h" {
+		t.Fatalf("plan: %+v", result)
+	}
+	if _, found := result["plan_next"]; found {
+		t.Fatalf("no scheduled plan expected: %+v", result)
+	}
+}
+
+func TestBillingWithoutPlansKeepsTheBillingCard(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		switch r.URL.Path {
+		case "/v2/me":
+			data = map[string]any{"user_id": "owner", "organization_id": "org", "role": "owner", "scopes": []string{"billing:read"}}
+		case "/v2/organizations/org/billing/account":
+			data = map[string]any{"currency": "USD", "access_state": "active", "credit_balance": map[string]any{"amount_minor": 5000, "freshness": "fresh"}}
+		case "/v2/organizations/org/billing/usage":
+			data = map[string]any{"freshness": "fresh", "breakdown": []any{}, "quantities": []any{}}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{token: "private"}, server.URL)
+	if err := m.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	result, err := m.billing(ctx, server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["balance"] != int64(5000) {
+		t.Fatal(result)
+	}
+	if _, found := result["plan"]; found {
+		t.Fatalf("no plan fields expected without the plan endpoint: %+v", result)
 	}
 }
 

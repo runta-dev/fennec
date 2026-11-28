@@ -223,6 +223,17 @@ func (m *Manager) billing(parent context.Context, apiOrigin string) (map[string]
 	results := make([]map[string]any, len(paths))
 	errs := make([]error, len(paths))
 	var wg sync.WaitGroup
+	// The Fennec plan is optional: environments without plans, and older APIs,
+	// answer with an error, and the rest of the billing card still shows.
+	var plan map[string]any
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		response, err := m.get(ctx, token, base+"/billing/plan", epoch)
+		if err == nil {
+			plan, _ = response["data"].(map[string]any)
+		}
+	}()
 	for i, path := range paths {
 		wg.Add(1)
 		go func(i int, path string) {
@@ -303,7 +314,47 @@ func (m *Manager) billing(parent context.Context, apiOrigin string) (map[string]
 			result[measure.field] = fmt.Sprintf("%.2f %s", total, measure.unit)
 		}
 	}
+	addPlan(result, plan)
 	return result, nil
+}
+
+// addPlan copies the Fennec plan into the billing result: plan ("starter",
+// "pro" or "" without a plan), plan_next, plan_cancel_at_period_end,
+// plan_period_end (RFC 3339) and plan_allowances.
+func addPlan(result, plan map[string]any) {
+	if plan == nil {
+		return
+	}
+	name, _ := plan["plan"].(string)
+	result["plan"] = name
+	if next, _ := plan["next_plan"].(string); next != "" {
+		result["plan_next"] = next
+	}
+	if cancel, ok := plan["cancel_at_period_end"].(bool); ok {
+		result["plan_cancel_at_period_end"] = cancel
+	}
+	if end, _ := plan["period_end"].(string); end != "" {
+		result["plan_period_end"] = end
+	}
+	allowances := []map[string]any{}
+	rows, _ := plan["allowances"].([]any)
+	for _, row := range rows {
+		item, ok := row.(map[string]any)
+		if !ok {
+			continue
+		}
+		resource, _ := item["resource"].(string)
+		unit, _ := item["unit"].(string)
+		included, _ := item["included_quantity_decimal"].(string)
+		remaining, _ := item["remaining_quantity_decimal"].(string)
+		if resource == "" || included == "" || remaining == "" {
+			continue
+		}
+		allowances = append(allowances, map[string]any{
+			"resource": resource, "unit": unit, "included": included, "remaining": remaining,
+		})
+	}
+	result["plan_allowances"] = allowances
 }
 
 // meFresh is how long the signed-in identity is reused. Opening the popup asks

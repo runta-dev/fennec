@@ -1511,6 +1511,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
             }
         case "open-dashboard": if let url = URL(string: activeDashboardURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
+        // Fennec plans and top-ups live on the Runta dashboard billing page.
+        case "open-billing":
+            if let base = URL(string: activeDashboardURL), base.scheme == "https" { NSWorkspace.shared.open(base.appendingPathComponent("billing")) }
         case "update-check": mutate("update.check") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
         case "update-download": mutate("update.download") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
         case "update-install": mutate("update.install") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.render("renderUpdateInstallFailed") } }

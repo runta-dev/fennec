@@ -855,7 +855,7 @@ window.renderPreparation = state => {
   const titles = {checking_resources:"[[i18n:ui.verifying_cloud_computer_resources]]", installing_session_service:"[[i18n:ui.preparing_session_service]]", restoring_model_accounts:"[[i18n:ui.restoring_model_accounts]]", configuring_routes:"[[i18n:ui.configuring_agent_models]]", installing_model_plugins:"[[i18n:ui.configuring_model_plugins]]", migrating_credentials:"[[i18n:ui.migrating_model_credentials]]", discovering_providers:"[[i18n:ui.loading_model_configuration]]", waiting_credentials:"[[i18n:ui.reading_sign_in_credentials]]", credentials_required:"[[i18n:ui.sign_in_again_to_continue_setup]]", installing_pi:"[[i18n:ui.installing_pi]]",installing_kimi:"[[i18n:ui.installing_kimi]]", installing_opencode:"[[i18n:ui.installing_opencode]]", starting_magpie:"[[i18n:ui.starting_model_gateway]]", installing_node:"[[i18n:ui.installing_runtime_tools]]", installing_magpie:"[[i18n:ui.installing_model_gateway]]", detecting_versions:"[[i18n:ui.discovering_available_agents]]", syncing_versions:"[[i18n:ui.checking_cloud_agents]]", installing_claude:"[[i18n:ui.installing_claude_code]]", installing_codex:"[[i18n:ui.installing_codex]]", agents_installed:"[[i18n:ui.waiting_for_model_gateway_configuration]]", allocating:"[[i18n:ui.allocating_cloud_computer]]", starting:"[[i18n:ui.starting_cloud_computer]]", connecting:"[[i18n:ui.connecting_to_cloud_computer]]", runtime_ready:"[[i18n:ui.environment_started_agent_installation_pending]]", offline:"[[i18n:ui.offline_waiting_for_network]]", failed:"[[i18n:ui.environment_preparation_failed]]"};
   const row = document.createElement('div'); row.className = 'preparation-row';
   const title = document.createElement('span'); title.className = 'preparation-title';
-  const reasons = {network_offline:"[[i18n:ui.offline_waiting_for_network]]", cloud_unreachable:"[[i18n:ui.cant_reach_cloud_computer]]", server_unreachable:"[[i18n:ui.cant_reach_your_server]]", native_credentials_need_attention:"[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]",model_routes_need_attention:"[[i18n:ui.some_agent_models_need_configuration]]", routes_configured_inference_pending:"[[i18n:ui.models_configured_verification_pending]]", no_local_model_credentials:"[[i18n:ui.no_local_model_credentials_configured]]", no_model_providers:"[[i18n:ui.no_model_providers_configured]]", no_compatible_model_providers:"[[i18n:ui.no_compatible_model_configuration]]", provider_catalog_unavailable:"[[i18n:ui.unable_to_load_model_configuration]]", provider_selection_required:"[[i18n:ui.waiting_for_model_provider_selection]]", billing_restricted:"[[i18n:ui.add_credits_in_runta_to_create_cloud_computer]]"};
+  const reasons = {network_offline:"[[i18n:ui.offline_waiting_for_network]]", cloud_unreachable:"[[i18n:ui.cant_reach_cloud_computer]]", server_unreachable:"[[i18n:ui.cant_reach_your_server]]", native_credentials_need_attention:"[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]",model_routes_need_attention:"[[i18n:ui.some_agent_models_need_configuration]]", routes_configured_inference_pending:"[[i18n:ui.models_configured_verification_pending]]", no_local_model_credentials:"[[i18n:ui.no_local_model_credentials_configured]]", no_model_providers:"[[i18n:ui.no_model_providers_configured]]", no_compatible_model_providers:"[[i18n:ui.no_compatible_model_configuration]]", provider_catalog_unavailable:"[[i18n:ui.unable_to_load_model_configuration]]", provider_selection_required:"[[i18n:ui.waiting_for_model_provider_selection]]", billing_restricted:"[[i18n:ui.choose_plan_or_add_credits_to_create_cloud_computer]]"};
   title.textContent = reasons[state.status] || titles[state.stage] || "[[i18n:ui.preparing_2]]";
   const indicator = document.createElement('span'); indicator.className = 'preparation-indicator';
   // Unreachable reads like offline: nothing to do but wait, and no progress.
@@ -916,8 +916,8 @@ window.renderPreparation = state => {
   if (billing) {
     // Out of credits: retrying alone cannot succeed, so lead with topping up.
     const topUp = document.createElement('button');
-    topUp.textContent = "[[i18n:ui.add_credits]]";
-    topUp.onclick = () => send('open-dashboard');
+    topUp.textContent = "[[i18n:ui.choose_a_plan]]";
+    topUp.onclick = () => send('open-billing');
     panel.append(topUp);
   }
   if (needsAction) {
@@ -957,7 +957,7 @@ function renderBillingRows(payload,loading){
  if(currentProfileName){planLabel.textContent=currentProfileName;planLabel.title=currentProfileName;}
  else{planLabel.setAttribute('data-i18n','ui.account');planLabel.textContent="[[i18n:ui.account]]";}
  planTitle.append(planIcon,planLabel);
- const planBadge=document.createElement('span');planBadge.className='billing-plan-badge';planBadge.textContent="[[i18n:ui.pay_as_you_go]]";
+ const planBadge=document.createElement('span');planBadge.className='billing-plan-badge';planBadge.textContent=planName(payload.plan)||"[[i18n:ui.pay_as_you_go]]";
  planRow.append(planTitle,planBadge);
  content.append(planRow);
  const resources=document.createElement('div');resources.className='billing-resources';
@@ -979,6 +979,7 @@ function renderBillingRows(payload,loading){
   if(money)content.append(row);else resources.append(row);
  }
  content.append(resources);
+ if(!loading)renderPlanRows(content,payload);
  const reauthRequired=payload.reauth_required===true;
  const webOnly=payload.web_only===true;
  const offline=payload.offline===true;
@@ -1002,6 +1003,44 @@ function renderBillingRows(payload,loading){
   }
   footer.append(status,retry);content.append(footer);
  }
+}
+function planName(plan){return plan==='starter'?"[[i18n:ui.plan_starter]]":plan==='pro'?"[[i18n:ui.plan_pro]]":'';}
+// The Fennec plan: what is left of this month's hours and a way to change the
+// plan in the Runta dashboard. Hidden when the environment has no plans
+// (payload.plan is absent).
+function renderPlanRows(content,payload){
+ if(typeof payload.plan!=='string')return;
+ const plan=document.createElement('div');plan.className='billing-plan-detail';
+ const formatDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'}).format(date);};
+ if(payload.plan){
+  const date=formatDate(payload.plan_period_end);
+  const status=document.createElement('div');status.className='billing-status';
+  // Translate before filling placeholders: the token is replaced as a whole.
+  const tr=token=>(typeof translate==='function'?translate(token):token);
+  status.textContent=payload.plan_next?tr("[[i18n:ui.plan_changes_on]]").replace('{plan}',tr(planName(payload.plan_next))).replace('{date}',date)
+   :payload.plan_cancel_at_period_end?tr("[[i18n:ui.plan_ends_on]]").replace('{date}',date)
+   :tr("[[i18n:ui.plan_renews_on]]").replace('{date}',date);
+  if(date)plan.append(status);
+  const allowances=Array.isArray(payload.plan_allowances)?payload.plan_allowances:[];
+  if(allowances.length){
+   const heading=document.createElement('div');heading.className='billing-field-label billing-plan-heading';heading.textContent="[[i18n:ui.plan_included_this_month]]";
+   plan.append(heading);
+   const number=value=>{const parsed=Number(value);return Number.isFinite(parsed)?new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:0}).format(parsed):String(value);};
+   const labels={cpu:'CPU',memory:"[[i18n:ui.memory]]",storage:"[[i18n:ui.disk]]"};
+   for(const allowance of allowances){
+    const row=document.createElement('div');row.className='billing-row';
+    const label=document.createElement('span');label.className='billing-field-label';label.textContent=labels[allowance.resource]||allowance.resource;
+    const value=document.createElement('span');value.className='billing-value';
+    value.textContent=`${number(allowance.remaining)} / ${number(allowance.included)} ${allowance.unit||''}`.trim();
+    row.append(label,value);plan.append(row);
+   }
+  }
+ }
+ const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
+ action.textContent=payload.plan?"[[i18n:ui.manage_plan]]":"[[i18n:ui.choose_a_plan]]";
+ action.onclick=()=>send('open-billing');
+ plan.append(action);
+ content.append(plan);
 }
 window.renderBillingLoading = () => { if (!selfHosted) renderBillingRows(lastBillingPayload,true); };
 window.renderBilling = payload => {lastBillingPayload=payload;if(!selfHosted)renderBillingRows(payload,false);};
@@ -1184,7 +1223,7 @@ function drawRuntimeMetrics() {
   emptyRow.className = 'runtime-metrics-empty';
   const msg = document.createElement('span');
   msg.textContent = st === 'billing_restricted'
-   ? t('[[i18n:ui.add_credits_in_runta_to_create_cloud_computer]]')
+   ? t('[[i18n:ui.choose_plan_or_add_credits_to_create_cloud_computer]]')
    : st === 'creating'
     ? t('[[i18n:ui.preparing_cloud_computer]]')
     : st === 'offline'
@@ -1199,8 +1238,8 @@ function drawRuntimeMetrics() {
    btn.type = 'button';
    btn.className = 'version-action';
    if (st === 'billing_restricted') {
-    btn.textContent = t('[[i18n:ui.open_in_browser]]');
-    btn.onclick = () => send('open-dashboard');
+    btn.textContent = t('[[i18n:ui.choose_a_plan]]');
+    btn.onclick = () => send('open-billing');
    } else {
     btn.textContent = t('[[i18n:ui.create]]');
     btn.onclick = () => {

@@ -358,7 +358,7 @@
 
   function stageLabel(st, status) {
     if (st === 'offline' || status === 'network_offline') return t('[[i18n:ui.offline_waiting_for_network]]');
-    if (status === 'billing_restricted') return t('[[i18n:ui.add_credits_in_runta_to_create_cloud_computer]]');
+    if (status === 'billing_restricted') return t('[[i18n:ui.choose_plan_or_add_credits_to_create_cloud_computer]]');
     if (st === 'failed') return t('[[i18n:ui.environment_preparation_failed]]');
     if (st === 'agents_installed') return t('[[i18n:ui.cloud_computer_ready]]');
     return t('[[i18n:ui.preparing_cloud_computer]]');
@@ -552,10 +552,11 @@
     }
 
     if (isBilling) {
-      // No credits: send the user to top up, then let them retry here.
+      // No credits: offer a plan (the billing page also has top-ups), then let
+      // the user retry here.
       actionBtn.hidden = false;
-      actionBtn.textContent = t('[[i18n:ui.add_credits]]');
-      actionBtn.onclick = () => send('open-dashboard');
+      actionBtn.textContent = t('[[i18n:ui.choose_a_plan]]');
+      actionBtn.onclick = () => send('open-billing');
       if (secondaryBtn) {
         secondaryBtn.hidden = false;
         secondaryBtn.textContent = t('[[i18n:ui.retry]]');

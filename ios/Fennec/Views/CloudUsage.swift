@@ -33,6 +33,16 @@ final class AccountUsage {
         var disk: String?
         var web_only: Bool?
         var reauth_required: Bool?
+        /// "starter", "pro", or "" without a plan; nil where plans are off.
+        var plan: String?
+        var plan_allowances: [PlanAllowance]?
+    }
+
+    struct PlanAllowance: Decodable, Hashable {
+        var resource: String
+        var unit: String
+        var included: String
+        var remaining: String
     }
 
     private(set) var metrics: Metrics?
@@ -190,6 +200,21 @@ struct BillingCard: View {
     var billing: AccountUsage.Billing?
     var failed: Bool
     var openDashboard: () -> Void
+    /// Opens the Runta billing page, where plans are chosen and changed.
+    var openBilling: () -> Void = {}
+
+    private var planName: String? {
+        switch billing?.plan {
+        case "starter": L10n.text("ui.plan_starter")
+        case "pro": L10n.text("ui.plan_pro")
+        default: nil
+        }
+    }
+
+    private func quantity(_ value: String) -> String {
+        guard let number = Double(value) else { return value }
+        return number.formatted(.number.precision(.fractionLength(0)))
+    }
 
     private func money(_ minor: Int64?) -> String? {
         guard let minor else { return nil }
@@ -205,7 +230,7 @@ struct BillingCard: View {
                 Image(systemName: "creditcard").regularIconWeight().foregroundStyle(Theme.fg2).frame(width: 20)
                 Text(L10n.text("ios.billing")).font(.system(size: 15.5, weight: .medium))
                 Spacer(minLength: 8)
-                Text(L10n.text("ui.pay_as_you_go")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.accent)
+                Text(planName ?? L10n.text("ui.pay_as_you_go")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.accent)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Theme.accent.opacity(0.12), in: Capsule())
             }
@@ -234,10 +259,42 @@ struct BillingCard: View {
                     usage(icon: "internaldrive", title: L10n.text("ui.disk"), value: billing?.disk)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                if let plan = billing?.plan {
+                    planSection(hasPlan: !plan.isEmpty)
+                }
             }
         }
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line))
+    }
+
+    @ViewBuilder
+    private func planSection(hasPlan: Bool) -> some View {
+        let labels = ["cpu": "CPU", "memory": L10n.text("ui.memory"), "storage": L10n.text("ui.disk")]
+        if hasPlan, let allowances = billing?.plan_allowances, !allowances.isEmpty {
+            Divider().overlay(Theme.line)
+            Text(L10n.text("ui.plan_included_this_month")).font(.system(size: 13)).foregroundStyle(Theme.fg2)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12)
+            ForEach(allowances, id: \.self) { allowance in
+                HStack {
+                    Text(labels[allowance.resource] ?? allowance.resource)
+                    Spacer(minLength: 8)
+                    Text("\(quantity(allowance.remaining)) / \(quantity(allowance.included)) \(allowance.unit)").monospacedDigit()
+                }
+                .font(.system(size: 14.5)).padding(.horizontal, 16).padding(.vertical, 8)
+            }
+        }
+        Divider().overlay(Theme.line)
+        Button(action: openBilling) {
+            HStack {
+                Text(L10n.text(hasPlan ? "ui.manage_plan" : "ui.choose_a_plan")).foregroundStyle(Theme.accent)
+                Spacer()
+                Image(systemName: "arrow.up.right").regularIconWeight().font(.system(size: 12)).foregroundStyle(Theme.accent)
+            }
+            .font(.system(size: 15)).padding(.horizontal, 16).padding(.vertical, 13)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("billing-plan-action")
     }
 
     private func row(icon: String, title: String, value: String?) -> some View {

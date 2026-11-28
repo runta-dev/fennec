@@ -97,6 +97,8 @@ struct AccountView: View {
                 CloudComputerCard(metrics: usage.metrics)
                 BillingCard(billing: usage.billing, failed: usage.billingFailed) {
                     if let url = URL(string: auth.core.dashboardURL()) { openURL(url) }
+                } openBilling: {
+                    if let url = URL(string: auth.core.dashboardURL()) { openURL(url.appendingPathComponent("billing")) }
                 }
                 systemSettings
                 GroupHeader(title: L10n.text("ios.notify_when")).padding(.horizontal, -18)

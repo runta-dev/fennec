@@ -264,6 +264,11 @@ nav .tab-indicator{position:absolute;left:0;top:0;z-index:0;border:1px solid var
 .billing-resources .billing-skeleton-value{width:52px;max-width:100%}
 .billing-card .billing-footnote{margin:8px 0 0;font-size:10.5px}
 .billing-card .billing-footer{min-height:34px;margin-top:5px}
+.billing-plan-detail{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);margin-top:2px;padding-top:10px}
+.billing-plan-detail>.billing-status{margin-bottom:4px}
+.billing-plan-heading{font-size:11px;color:var(--muted);margin-top:2px}
+.billing-plan-detail>.billing-row .billing-value{font-variant-numeric:tabular-nums}
+.billing-plan-action{align-self:flex-start;margin-top:8px;padding:5px 12px;border-radius:7px}
 .billing-card .billing-status{font-size:10.5px;line-height:14px}
 .billing-card .billing-plan{margin-bottom:5px}
 /* Match Magpie's restrained system typography and antialiased rendering. */
