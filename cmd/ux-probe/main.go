@@ -635,7 +635,11 @@ func (p *probe) phoneReads(client *ssh.Client) {
 // `fennec-terminal serve` transport instead of one SSH channel per read.
 func (p *probe) phoneResidentReads(ctx context.Context, client *ssh.Client) {
 	started := time.Now()
-	transport, err := terminalstream.StartSSHContext(ctx, client, "exec "+terminal+" serve")
+	program := terminal
+	if *watcher != "" {
+		program = *watcher
+	}
+	transport, err := terminalstream.StartSSHContext(ctx, client, "exec "+program+" serve")
 	if err == nil {
 		err = transport.Ready(ctx)
 	}
