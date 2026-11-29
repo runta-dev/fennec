@@ -579,6 +579,19 @@ func (s *Sessions) run(script func(runtimeID string) (string, error)) ([]byte, s
 
 // runInput is run with bytes for the command's standard input.
 func (s *Sessions) runInput(script func(runtimeID string) (string, error), stdin []byte) ([]byte, string, error) {
+	return s.runOn(script, stdin, false)
+}
+
+// commandSession is what runOn needs of a command: a resident one
+// (commandstream) or a plain SSH channel.
+type commandSession interface {
+	Output(command string) ([]byte, error)
+	Close() error
+}
+
+// runOn runs a command; plain puts it on its own SSH channel rather than the
+// resident server, for large replies (see requestList).
+func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []byte, plain bool) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	var lastErr error
@@ -605,18 +618,33 @@ func (s *Sessions) runInput(script func(runtimeID string) (string, error), stdin
 				s.timingMu.Unlock()
 			}
 		}()
-		session, err := commandstream.NewSession(ctx, client)
+		var stderr strings.Builder
+		var session commandSession
+		if plain {
+			var channel *ssh.Session
+			if channel, err = client.NewSession(); err == nil {
+				channel.Stderr = &stderr
+				if stdin != nil {
+					channel.Stdin = bytes.NewReader(stdin)
+				}
+				session = channel
+			}
+		} else {
+			var resident *commandstream.Session
+			if resident, err = commandstream.NewSession(ctx, client); err == nil {
+				resident.Stderr = &stderr
+				if stdin != nil {
+					resident.Stdin = bytes.NewReader(stdin)
+				}
+				session = resident
+			}
+		}
 		if err != nil {
 			s.drop(client)
 			lastErr = err
 			continue
 		}
 		stop := context.AfterFunc(ctx, func() { session.Close() })
-		var stderr strings.Builder
-		session.Stderr = &stderr
-		if stdin != nil {
-			session.Stdin = bytes.NewReader(stdin)
-		}
 		output, err := session.Output(command)
 		stop()
 		session.Close()
@@ -630,6 +658,17 @@ func (s *Sessions) runInput(script func(runtimeID string) (string, error), stdin
 		return output, runtimeID, nil
 	}
 	return nil, "", lastErr
+}
+
+// runReadPlain is runRead on its own SSH channel (see requestList).
+func (s *Sessions) runReadPlain(script func(runtimeID string) (string, error)) ([]byte, string, error) {
+	for attempt := 1; ; attempt++ {
+		output, runtimeID, err := s.runOn(script, nil, true)
+		if err == nil || attempt == 3 || !transient(err) {
+			return output, runtimeID, err
+		}
+		time.Sleep(time.Duration(attempt) * 700 * time.Millisecond)
+	}
 }
 
 // runRead runs a script that only reads, reconnecting and trying again when
