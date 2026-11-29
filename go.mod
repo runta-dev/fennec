@@ -37,3 +37,7 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+// Fennec maintains golang.org/x/crypto (SSH client patches, FEN-248):
+// third_party/golang.org/x/crypto/FENNEC.md.
+replace golang.org/x/crypto => ./third_party/golang.org/x/crypto
