@@ -46,8 +46,10 @@ import (
 	"time"
 
 	"fennec/internal/board"
+	"fennec/internal/commandstream"
 	"fennec/internal/control"
 	"fennec/internal/runta"
+	"fennec/internal/terminalstream"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -155,6 +157,8 @@ func main() {
 			p.phone()
 		case "desktop":
 			p.desktop()
+		case "reads":
+			p.reads()
 		}
 	}
 	r.Samples = p.samples
@@ -469,6 +473,7 @@ func (p *probe) phone() {
 	for i := 0; i < *iterations; i++ {
 		p.phoneReads(client)
 	}
+	p.phoneResidentReads(ctx, client)
 	if *writeQueue != "" {
 		p.phoneSends(ctx, client)
 	}
@@ -623,6 +628,62 @@ func (p *probe) phoneReads(client *ssh.Client) {
 		s.Error = err.Error()
 	}
 	p.record(s)
+}
+
+// phoneResidentReads: the same reads the way the app sends them once its
+// resident server is up (mobile warmResident): commandstream over the
+// `fennec-terminal serve` transport instead of one SSH channel per read.
+func (p *probe) phoneResidentReads(ctx context.Context, client *ssh.Client) {
+	started := time.Now()
+	transport, err := terminalstream.StartSSHContext(ctx, client, "exec "+terminal+" serve")
+	if err == nil {
+		err = transport.Ready(ctx)
+	}
+	if err != nil {
+		p.record(sample{Persona: "phone", Scenario: "resident_start", Error: err.Error()})
+		return
+	}
+	defer transport.Close()
+	p.record(sample{Persona: "phone", Scenario: "resident_start", Total: ms(time.Since(started))})
+	reads := []struct{ scenario, command string }{
+		{"resident_read_projects", "exec " + terminal + " board-call GET '/v1/projects'"},
+		{"resident_read_request_list", "exec " + terminal + " board-call GET '/v1/projects/" + p.queue + "/requests'"},
+		{"resident_open_thread", fmt.Sprintf("exec %s board-call GET '/v1/projects/%s/requests/%d'", terminal, p.queue, p.thread)},
+		{"resident_sessions_list", "exec " + terminal + " list"},
+	}
+	for i := 0; i < *iterations; i++ {
+		for _, read := range reads {
+			started := time.Now()
+			var out []byte
+			session, err := commandstream.NewSession(ctx, client)
+			if err == nil {
+				out, err = session.Output(read.command)
+				session.Close()
+			}
+			s := sample{Persona: "phone", Scenario: read.scenario, Total: ms(time.Since(started)), Bytes: len(out)}
+			if err != nil {
+				s.Error = err.Error()
+			}
+			p.record(s)
+		}
+	}
+}
+
+// reads: only the read scenarios, plain channel and resident, on one
+// connection (quick before/after checks).
+func (p *probe) reads() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	client, err := p.dial(ctx, map[string]float64{})
+	if err != nil {
+		p.record(sample{Persona: "phone", Scenario: "connect", Error: err.Error()})
+		return
+	}
+	defer client.Close()
+	for i := 0; i < *iterations; i++ {
+		p.phoneReads(client)
+	}
+	p.phoneResidentReads(ctx, client)
 }
 
 // phoneSends: posting a new request and a reply from one phone, until the
