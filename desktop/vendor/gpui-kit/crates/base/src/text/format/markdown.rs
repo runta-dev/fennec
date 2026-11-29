@@ -151,10 +151,21 @@ fn mask_cjk_punctuation_at_delimiters(source: &str) -> Option<(String, Vec<char>
         let before = start.checked_sub(1).map(|b| chars[b].1);
         let after = chars.get(ix).map(|(_, c)| *c);
         if let (Some(b), Some(a)) = (before, after) {
-            if is_cjk_punctuation(b) && is_letter(a) {
-                masked.push(start - 1);
+            let punctuation = if is_cjk_punctuation(b) && is_letter(a) {
+                Some(start - 1)
             } else if is_cjk_punctuation(a) && is_letter(b) {
-                masked.push(ix);
+                Some(ix)
+            } else {
+                None
+            };
+            // In `**bold**（**bold**` the `（` sits between two runs and is
+            // found by both; masking it twice sliced the source backwards and
+            // crashed the app (FEN-259). Positions only grow, so checking the
+            // last one is enough.
+            if let Some(m) = punctuation {
+                if masked.last() != Some(&m) {
+                    masked.push(m);
+                }
             }
         }
     }
@@ -1435,6 +1446,25 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cjk_punctuation_between_two_bold_runs_is_masked_once() {
+        // FEN-259: `（` touches the closing `**` of one bold run and the
+        // opening `**` of the next; this used to panic.
+        let source = "后面的 **the human bandwidth**（**人“说出需求”的带宽**）前后呼应";
+        let mut cx = NodeContext::default();
+        let document = parse(source, &mut cx).unwrap();
+        let paragraph = document
+            .blocks
+            .iter()
+            .find_map(first_paragraph)
+            .expect("expected paragraph");
+        let text = paragraph.text();
+        assert_eq!(text, "后面的 the human bandwidth（人“说出需求”的带宽）前后呼应");
+        let (masked, originals) = mask_cjk_punctuation_at_delimiters("中**，**中").unwrap();
+        assert_eq!(masked.len(), "中**，**中".len());
+        assert_eq!(originals, vec!['，']);
+    }
+
     use super::*;
     use gpui::ParentElement;
 
