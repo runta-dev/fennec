@@ -2,6 +2,7 @@
 *
 !go.mod
 !go.sum
+!third_party/golang.org/x/crypto
 !cmd/fennec-cloud
 !internal/cloudimage
 !deploy/byoc
