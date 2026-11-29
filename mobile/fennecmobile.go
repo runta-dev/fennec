@@ -247,6 +247,8 @@ type Sessions struct {
 
 	timingMu sync.Mutex
 	timing   listTiming
+
+	lists boardLists // request lists board-watch sent (FEN-248)
 }
 
 // listTiming is how long the last session list took, by stage, for the

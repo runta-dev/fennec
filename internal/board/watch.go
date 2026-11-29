@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +26,11 @@ import (
 // line, whenever what it shows changes:
 //
 //	{"project":"fennec-c98514","thread":60}   // thread 0 or absent: no thread
+//	{"project":"p","have":{"60":"3f2a9c01d4e5",...}}
+//	    the rows the client still has from an earlier stream, by number,
+//	    with WatchRowDigest of each: the first list is then a delta against
+//	    them (order + changed), not the whole list again (FEN-248)
+//	{"project":"p","reset":true}   // start over: send the whole list again
 //
 // Watch writes events to out, one JSON object per line:
 //
@@ -32,6 +39,9 @@ import (
 //	{"type":"requests","project":"p","order":[3,1,2],"changed":[...]}
 //	    rows that changed or are new, and the list's numbers in order;
 //	    numbers missing from order are gone
+//	Request rows carry only their latest run (runs: [last]); the thread
+//	has all of them. The phone reads nothing else from runs, and the run
+//	history was half of a long list's bytes (FEN-248).
 //	{"type":"thread","project":"p","number":60,"thread":{...}}  same as GET /v1/projects/p/requests/60
 //	{"type":"thread","project":"p","number":60,"error":"not found"}
 //	{"type":"ping"}                                              every WatchPing with nothing else to say
@@ -43,12 +53,12 @@ import (
 func Watch(ctx context.Context, home string, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	w := &watcher{store: Store{Home: home, Role: "cloud"}, out: out, rows: map[int][]byte{}}
+	w := &watcher{store: Store{Home: home, Role: "cloud"}, out: out, rows: map[int]string{}}
 	subs := make(chan watchSub, 1)
 	go func() {
 		defer cancel()
 		scanner := bufio.NewScanner(in)
-		scanner.Buffer(make([]byte, 4096), 64<<10)
+		scanner.Buffer(make([]byte, 4096), 1<<20) // "have" lists every row
 		for scanner.Scan() {
 			var sub watchSub
 			if json.Unmarshal(scanner.Bytes(), &sub) != nil || (sub.Project != "" && !projectID.MatchString(sub.Project)) || sub.Thread < 0 {
@@ -102,8 +112,10 @@ var (
 )
 
 type watchSub struct {
-	Project string `json:"project"`
-	Thread  int    `json:"thread,omitempty"`
+	Project string            `json:"project"`
+	Thread  int               `json:"thread,omitempty"`
+	Have    map[string]string `json:"have,omitempty"`
+	Reset   bool              `json:"reset,omitempty"`
 }
 
 type watcher struct {
@@ -112,9 +124,10 @@ type watcher struct {
 	mu       sync.Mutex
 	sub      watchSub
 	projects []byte
-	// rows are the open queue's rows as last sent, by number; order is
-	// their order. listed says a full list was sent for sub.Project.
-	rows   map[int][]byte
+	// rows are the digests of the open queue's rows as last sent (or as the
+	// client says it has them), by number; order is their order. listed
+	// says the client has a list for sub.Project to apply changes to.
+	rows   map[int]string
 	order  []int
 	listed bool
 	thread []byte
@@ -122,17 +135,60 @@ type watcher struct {
 
 // subscribe switches what is watched; true when it differs.
 func (w *watcher) subscribe(sub watchSub) bool {
-	if sub == w.sub {
+	if !sub.Reset && sub.Project == w.sub.Project && sub.Thread == w.sub.Thread {
 		return false
 	}
-	if sub.Project != w.sub.Project {
-		w.rows, w.order, w.listed = map[int][]byte{}, nil, false
+	if sub.Reset || sub.Project != w.sub.Project {
+		w.rows, w.order, w.listed = map[int]string{}, nil, false
+		for key, digest := range sub.Have {
+			if n, err := strconv.Atoi(key); err == nil && n > 0 && digest != "" {
+				w.rows[n] = digest
+			}
+		}
+		// The client keeps what it has and takes only the changes. An order
+		// no list has makes the first scan send one, even when it is empty.
+		if w.listed = len(w.rows) > 0; w.listed {
+			w.order = []int{-1}
+		}
 	}
-	if sub.Project != w.sub.Project || sub.Thread != w.sub.Thread {
+	if sub.Reset || sub.Project != w.sub.Project || sub.Thread != w.sub.Thread {
 		w.thread = nil
 	}
-	w.sub = sub
+	w.sub = watchSub{Project: sub.Project, Thread: sub.Thread}
 	return true
+}
+
+// WatchRowDigest names one request row's contents, as board-watch sends it,
+// for "have" (FEN-248). Both ends compute it on the compacted, escaped JSON
+// so whitespace and escaping can't make equal rows differ.
+func WatchRowDigest(raw []byte) string {
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		b.Reset()
+		b.Write(raw)
+	}
+	var escaped bytes.Buffer
+	json.HTMLEscape(&escaped, b.Bytes())
+	sum := sha256.Sum256(escaped.Bytes())
+	return hex.EncodeToString(sum[:6])
+}
+
+// latestRunOnly drops all but a row's latest run (see Watch).
+func latestRunOnly(raw json.RawMessage) json.RawMessage {
+	var row map[string]json.RawMessage
+	if json.Unmarshal(raw, &row) != nil {
+		return raw
+	}
+	var runs []json.RawMessage
+	if json.Unmarshal(row["runs"], &runs) != nil || len(runs) < 2 {
+		return raw
+	}
+	row["runs"], _ = json.Marshal(runs[len(runs)-1:])
+	out, err := json.Marshal(row)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // scan reads the board and sends what changed since the last scan.
@@ -185,8 +241,9 @@ func (w *watcher) requests(project string, body []byte) (bool, error) {
 	if json.Unmarshal(body, &list) != nil {
 		return false, nil
 	}
-	rows := make(map[int][]byte, len(list))
+	rows := make(map[int]string, len(list))
 	order := make([]int, 0, len(list))
+	all := make([]json.RawMessage, 0, len(list))
 	var changed []json.RawMessage
 	for _, raw := range list {
 		var head struct {
@@ -195,9 +252,12 @@ func (w *watcher) requests(project string, body []byte) (bool, error) {
 		if json.Unmarshal(raw, &head) != nil || head.Number < 1 {
 			continue
 		}
-		rows[head.Number] = raw
+		raw = latestRunOnly(raw)
+		digest := WatchRowDigest(raw)
+		rows[head.Number] = digest
 		order = append(order, head.Number)
-		if !bytes.Equal(w.rows[head.Number], raw) {
+		all = append(all, raw)
+		if w.rows[head.Number] != digest {
 			changed = append(changed, raw)
 		}
 	}
@@ -211,7 +271,7 @@ func (w *watcher) requests(project string, body []byte) (bool, error) {
 	}
 	w.rows, w.order, w.listed = rows, order, true
 	if reset {
-		return true, w.send(map[string]any{"type": "requests", "project": project, "reset": true, "requests": json.RawMessage(body)})
+		return true, w.send(map[string]any{"type": "requests", "project": project, "reset": true, "requests": all})
 	}
 	if changed == nil {
 		changed = []json.RawMessage{}

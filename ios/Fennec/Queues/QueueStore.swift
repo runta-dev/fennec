@@ -167,6 +167,10 @@ final class QueueStore {
     @ObservationIgnored private var sink: BoardSink?
     /// True while changes arrive by push; the views then poll rarely.
     var live: Bool { watch != nil && lastPush.map { Date.now.timeIntervalSince($0) < 45 } == true }
+    /// A stream is opening and hasn't said anything yet. Its first events
+    /// are the projects and the whole list, so reading them as well would
+    /// fetch the list twice over the same slow link (FEN-248).
+    var watchPending: Bool { watchStarting || (watch != nil && lastPush == nil) }
 
     /// Opens the stream if it isn't open. Safe to call often.
     func startWatching() {

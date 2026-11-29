@@ -66,15 +66,24 @@ struct QueuesView: View {
             .refreshable { await queues.refresh() }
             .task(id: refreshTick) {
                 // FEN-60: the board pushes changes over one stream while the
-                // app is in front (QueueStore.startWatching). Read once now
-                // anyway, then poll only as a fallback: rarely while pushes
-                // arrive, otherwise every 2 s on the list and 5 s under a
-                // thread. Back from the background, or back on the list,
-                // restarts this, so nothing waits for the next tick.
+                // app is in front (QueueStore.startWatching). Polling is only
+                // the fallback: rarely while pushes arrive, otherwise every
+                // 2 s on the list and 5 s under a thread. Back from the
+                // background, or back on the list, restarts this, so nothing
+                // waits for the next tick.
                 guard scenePhase == .active else { return }
                 queues.startWatching()
                 while !Task.isCancelled {
-                    if !queues.live || path.isEmpty { await queues.refresh() }
+                    // FEN-248: an opening stream sends the whole list first.
+                    // Reading it as well downloaded it twice at the moment the
+                    // link is slowest (a new connection), so wait for the
+                    // stream and read only if it doesn't answer. While it is
+                    // live, it keeps the list current: no reads.
+                    let deadline = Date.now.addingTimeInterval(6)
+                    while queues.watchPending, Date.now < deadline, !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    if !queues.live { await queues.refresh() }
                     // The board can't be read: ask the cloud client why
                     // (signed out, computer stopped, no network), for the banner.
                     if queues.unavailable { await store.refresh(transcripts: false) }

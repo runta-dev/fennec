@@ -158,6 +158,15 @@ type BoardWatch struct {
 	mu      sync.Mutex
 	once    sync.Once
 	closed  bool
+
+	// The request list kept from earlier streams (FEN-248): lists and token
+	// are the Sessions' cache and its account; project is the queue followed
+	// and listed whether the app has its whole list from this stream yet.
+	lists   *boardLists
+	token   string
+	project string
+	thread  int
+	listed  bool
 }
 
 // WatchBoard opens a board-watch stream: the board pushes changes to the
@@ -173,6 +182,9 @@ func (s *Sessions) WatchBoard(out BoardEvents) (out0 *BoardWatch, err error) {
 	if err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	token := s.token
+	s.mu.Unlock()
 	session, err := client.NewSession()
 	if err != nil {
 		s.drop(client)
@@ -199,13 +211,13 @@ func (s *Sessions) WatchBoard(out BoardEvents) (out0 *BoardWatch, err error) {
 		session.Close()
 		return nil, err
 	}
-	watch := &BoardWatch{session: session, stdin: stdin}
+	watch := &BoardWatch{session: session, stdin: stdin, lists: &s.lists, token: token}
 	go func() {
 		reader := bufio.NewReaderSize(stdout, 64<<10)
 		for {
 			line, err := reader.ReadBytes('\n')
-			if len(bytes.TrimSpace(line)) > 0 {
-				out.Event(string(bytes.TrimSpace(line)))
+			if line = bytes.TrimSpace(line); len(line) > 0 {
+				out.Event(string(watch.received(line)))
 			}
 			if err != nil {
 				break
@@ -232,17 +244,64 @@ func (s *Sessions) WatchBoard(out BoardEvents) (out0 *BoardWatch, err error) {
 
 // Follow says what to watch: a queue, and a thread in it (0 for none).
 func (w *BoardWatch) Follow(project string, thread int) error {
-	line, err := json.Marshal(map[string]any{"project": project, "thread": thread})
-	if err != nil {
-		return err
-	}
+	sub := map[string]any{"project": project, "thread": thread}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
 		return errors.New("board watch closed")
 	}
+	w.thread = thread
+	if project != w.project {
+		// A new queue on this stream: what the phone kept of it, so the
+		// cloud sends only the changes (FEN-248).
+		w.project, w.listed = project, false
+		if have := w.lists.have(w.token, project); have != nil {
+			sub["have"] = have
+		}
+	}
+	return w.subscribe(sub)
+}
+
+// subscribe writes one subscription line; w.mu is held.
+func (w *BoardWatch) subscribe(sub map[string]any) error {
+	line, err := json.Marshal(sub)
+	if err != nil {
+		return err
+	}
 	_, err = w.stdin.Write(append(line, '\n'))
 	return err
+}
+
+// received keeps the followed queue's list up to date and returns the event
+// for the app: a delta the app has no list for yet comes out as the whole
+// list (boardLists.apply).
+func (w *BoardWatch) received(line []byte) []byte {
+	if !bytes.Contains(line, []byte(`"requests"`)) {
+		return line
+	}
+	var event requestsEvent
+	if json.Unmarshal(line, &event) != nil || event.Type != "requests" {
+		return line
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if event.Project != w.project {
+		return line // for a queue followed before; the app drops it
+	}
+	whole, ok := w.lists.apply(w.token, event, !w.listed && !event.Reset)
+	if !ok {
+		// Not what was kept after all: ask for the whole list again and
+		// let the app wait for it.
+		if !w.closed {
+			w.subscribe(map[string]any{"project": w.project, "thread": w.thread, "reset": true})
+		}
+		return []byte(`{"type":"ping"}`)
+	}
+	w.listed = true
+	if whole != nil {
+		return whole
+	}
+	return line
 }
 
 // Close ends the stream.
