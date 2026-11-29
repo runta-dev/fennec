@@ -10,7 +10,7 @@ import (
 )
 
 // closeUsage explains `queue reply … done`, which needs a reason (FEN-220).
-const closeUsage = `usage: queue reply <queue> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that needed no code change; work that changed code is reported with resolved`
+const closeUsage = `usage: queue reply <queue> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
 const agentUsage = "usage: queue read <queue> <number> | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue tag <queue> <number> <agent> <run> <tag>[,<tag>...] | queue new <queue> <number> <agent> <run> <tag>[,<tag>...]|auto (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
 
@@ -116,6 +116,9 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		}
 	} else {
 		r, err = s.Complete(args[1], n, args[4], args[3], string(b), args[5])
+	}
+	if errors.Is(err, ErrOwnerRequest) {
+		return fmt.Errorf("%s %d was posted by the project's owner, not through a channel, so an agent cannot close it. Report resolved with your answer instead (or you for a question); the owner marks it done: queue reply %s %d %s %s resolved", args[1], n, args[1], n, args[3], args[4])
 	}
 	if errors.Is(err, ErrFeedbackPending) {
 		return fmt.Errorf("%s %d is a Feedback request and still needs %s before it can go to review: publish the fix, run `queue released`, then reply to the feedback authors through their channel. If it needs no code change, close it with a reason instead: queue reply %s %d %s %s done \"<reason>\"", args[1], n, FeedbackMissing(r), args[1], n, args[3], args[4])

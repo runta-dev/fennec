@@ -354,6 +354,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, message = http.StatusBadRequest, "invalid"
 	case errors.Is(err, ErrConflict):
 		code, message = http.StatusConflict, "conflict"
+	case errors.Is(err, ErrOwnerRequest):
+		code, message = http.StatusConflict, "only requests from a channel can be closed by an agent; report resolved so the owner marks it done"
 	case errors.Is(err, ErrFeedbackPending):
 		code, message = http.StatusConflict, "a Feedback request needs a release (queue released) and a reply to its feedback authors before resolved"
 	}

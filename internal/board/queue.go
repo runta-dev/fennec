@@ -300,6 +300,10 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 		status = Review
 	case Done:
 		status = Resolved
+		// Only requests from a channel may be closed by their agent (FEN-255).
+		if !r.FromChannel() {
+			return r, ErrOwnerRequest
+		}
 		// A repeated close (a retried command) changes nothing.
 		if c := r.Closed; r.Status == Resolved && c != nil && c.By == agent && c.Run == session && c.Reason == reason {
 			return r, nil

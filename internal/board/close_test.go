@@ -15,11 +15,74 @@ func workingRun(t *testing.T) (Store, Project, Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := store.CreateRequest(p.ID, "me", "Spins after login", "", "Stuck on the loading screen")
+	// Only requests from a channel may be closed by their agent (FEN-255).
+	r, err := store.PostFeedback(p.ID, External{Name: "Edward", Channel: "discord"}, "Spins after login", "Stuck on the loading screen")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)
 	}
 	return store, p, r
+}
+
+func ownerRun(t *testing.T) (Store, Project, Request) {
+	t.Helper()
+	store := Store{Home: t.TempDir()}
+	p, err := store.CreateProject(Project{Name: "Close", Queue: 1, Tags: append(append([]Tag{}, DefaultTags...), FeedbackTag)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.CreateRequestWith(p.ID, "me", "Why is the sky blue?", []string{"feedback"}, "Just curious", nil, Choice{})
+	if err != nil || !r.IsFeedback() {
+		t.Fatal("owner request tagged Feedback", err)
+	}
+	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	return store, p, r
+}
+
+// FEN-255: a request the owner posted (Desktop, iOS) is never closed by its
+// agent, even when it needed no code change and even if it is tagged
+// Feedback; the agent reports resolved and the owner marks it done.
+func TestAgentCannotCloseOwnerRequest(t *testing.T) {
+	store, p, r := ownerRun(t)
+	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "Rayleigh scattering.", "Discussion, answered"); !errors.Is(err, ErrOwnerRequest) {
+		t.Fatal("closed an owner request", err)
+	}
+	got, _ := store.Request(p.ID, r.Number)
+	if got.Status != Working || got.Closed != nil || len(got.Messages) != len(r.Messages) {
+		t.Fatalf("refused close changed the request: %s %+v", got.Status, got.Closed)
+	}
+	err := AgentCommand(store.Home, []string{"reply", p.ID, strconv.Itoa(r.Number), "claude", "calm-fox", "done", "Discussion, answered"}, strings.NewReader("Rayleigh scattering."), &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "resolved") {
+		t.Fatal("command closed an owner request", err)
+	}
+	prompt := RunPrompt(p, r, "fennec-terminal queue")
+	if strings.Contains(prompt, "done \"<reason>\"") || !strings.Contains(prompt, "never close it yourself") {
+		t.Fatal(prompt)
+	}
+	if got := SteerPrompt(p, r, []Message{{Body: "and sunsets?"}}, "fennec-terminal queue"); strings.Contains(got, "<reason>") || !strings.Contains(got, "do not close it") {
+		t.Fatal(got)
+	}
+	if got, err := store.Complete(p.ID, r.Number, "calm-fox", "claude", "Rayleigh scattering.", NeedsYou); err != nil || got.Status != NeedsYou {
+		t.Fatalf("handed back: %s %v", got.Status, err)
+	}
+}
+
+// An untagged owner request that needed no code change goes to review.
+func TestOwnerRequestWithoutCodeGoesToReview(t *testing.T) {
+	store := Store{Home: t.TempDir()}
+	p, _ := store.CreateProject(Project{Name: "Close", Queue: 1})
+	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "", "Discuss")
+	r, _ = store.Claim(p.ID, r.Number, "calm-fox", "claude")
+	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "", "Answered"); !errors.Is(err, ErrOwnerRequest) {
+		t.Fatal(err)
+	}
+	if got, err := store.Complete(p.ID, r.Number, "calm-fox", "claude", "Yes, because…", Resolved); err != nil || got.Status != Review {
+		t.Fatalf("resolved: %s %v", got.Status, err)
+	}
 }
 
 // FEN-220: an agent closes a request that needed no code change itself,
