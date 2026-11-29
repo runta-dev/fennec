@@ -20,6 +20,7 @@ import (
 type Transport struct {
 	capabilities         map[string]bool
 	initialized          atomic.Bool
+	commandSockets       atomic.Int32 // open command sockets (DialSocket)
 	mu                   sync.Mutex
 	writes               *writeScheduler
 	stopWrites           context.CancelFunc

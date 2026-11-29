@@ -205,3 +205,78 @@ func TestDeviceRelayRejectsUnscopedTargets(t *testing.T) {
 		}
 	}
 }
+
+// FEN-248: a command socket doesn't wait for the receipt. DialSocket returns
+// while the target is still opening, the request written at once reaches it
+// when it opens, and the answer comes back.
+func TestCommandSocketSendsBeforeTheReceipt(t *testing.T) {
+	release := make(chan struct{})
+	opened := make(chan net.Conn, 1)
+	transport := socketTransport(t, func(ctx context.Context, target string) (net.Conn, error) {
+		<-release // a slow target: the receipt waits for this
+		local, remote := net.Pipe()
+		opened <- remote
+		return local, nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := transport.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !transport.Supports(CapabilitySocketEarlyInput) {
+		t.Fatal("service does not advertise early socket input")
+	}
+	dialed := make(chan net.Conn, 1)
+	go func() {
+		conn, err := transport.DialSocket(ctx, SocketCommand, "")
+		if err != nil {
+			t.Error(err)
+		}
+		dialed <- conn
+	}()
+	var conn net.Conn
+	select {
+	case conn = <-dialed:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("DialSocket waited for the receipt")
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("request")); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	remote := <-opened
+	defer remote.Close()
+	got := make([]byte, len("request"))
+	if _, err := io.ReadFull(remote, got); err != nil || string(got) != "request" {
+		t.Fatalf("target got %q, %v", got, err)
+	}
+	go remote.Write([]byte("answer"))
+	answer := make([]byte, len("answer"))
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.ReadFull(conn, answer); err != nil || string(answer) != "answer" {
+		t.Fatalf("client got %q, %v", answer, err)
+	}
+}
+
+// A refused command socket ends the connection instead of hanging.
+func TestCommandSocketRefusedAfterEarlyInputEnds(t *testing.T) {
+	transport := socketTransport(t, func(context.Context, string) (net.Conn, error) {
+		return nil, io.ErrUnexpectedEOF
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := transport.DialSocket(ctx, SocketCommand, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.Write([]byte("request"))
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := conn.Read(make([]byte, 8)); err == nil {
+		t.Fatal("read from a refused socket succeeded")
+	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatal("refused socket hung until the deadline")
+	}
+}

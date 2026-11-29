@@ -44,16 +44,36 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 	if err != nil {
 		return nil, err
 	}
-	frame, err := session.Next(ctx)
-	if err == nil {
-		err = ctx.Err()
+	// A command needs no answer from the open before it is sent: with
+	// CapabilitySocketEarlyInput the request goes right behind it, and the
+	// receipt (or the refusal) is read with the output. That is one round
+	// trip per command instead of two (FEN-248). Other targets keep waiting
+	// for the receipt, which some of them use (compression, stream labels).
+	// Near the service's command allowance (16 per connection) the open may
+	// be refused; that has to come back from DialSocket, as before, not as a
+	// failed read later, so wait for the receipt there.
+	if target == SocketCommand {
+		t.commandSockets.Add(1)
 	}
-	if err != nil || frame.Type != "receipt" {
-		session.Close()
-		if err == nil {
-			err = fmt.Errorf("resident socket open failed")
+	release := func() {
+		if target == SocketCommand {
+			t.commandSockets.Add(-1)
 		}
-		return nil, err
+	}
+	early := target == SocketCommand && t.Supports(CapabilitySocketEarlyInput) && t.commandSockets.Load() <= earlyCommandSockets
+	if !early {
+		frame, err := session.Next(ctx)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil || frame.Type != "receipt" {
+			session.Close()
+			release()
+			if err == nil {
+				err = fmt.Errorf("resident socket open failed")
+			}
+			return nil, err
+		}
 	}
 	local, remote := net.Pipe()
 	life, cancel := context.WithCancel(context.Background())
@@ -73,6 +93,17 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 				return
 			}
 			switch frame.Type {
+			case "receipt":
+				if !early {
+					cancel()
+					return
+				}
+				early = false // only one, before any output
+			case "error":
+				// The open was refused (early): the command never ran.
+				received.close(fmt.Errorf("resident socket open failed: %s", frame.Message))
+				window.Close()
+				return
 			case "data":
 				if err = received.push(frame.Data); err != nil {
 					cancel()
@@ -135,9 +166,14 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 			}
 		}
 	}()
-	go func() { workers.Wait(); stop(); session.Close() }()
+	go func() { workers.Wait(); stop(); session.Close(); release() }()
 	return conn, nil
 }
+
+// earlyCommandSockets is how many command sockets may be open at once and
+// still skip the receipt; the service allows 16, and a closed one leaves its
+// count there a little later than here.
+const earlyCommandSockets = 12
 
 type socketConn struct {
 	net.Conn

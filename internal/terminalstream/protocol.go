@@ -98,6 +98,12 @@ const (
 	// it (codex app-server drops a connection whose request arrives together
 	// with frames), so the Mac may complete the handshake for ChatGPT itself.
 	CapabilityCodexAppServerEarlyInput = "codex_app_server_early_input"
+	// CapabilitySocketEarlyInput: the service keeps input that arrives for a
+	// socket stream before its receipt (it registers the stream before it
+	// dials the target and pumps the queue once the target is open), so a
+	// client may send a command right behind the open instead of waiting a
+	// round trip for the receipt (FEN-248).
+	CapabilitySocketEarlyInput = "socket_early_input_v1"
 )
 
 // A socket stream opened with Term SocketCompressionZstd receives its output as
