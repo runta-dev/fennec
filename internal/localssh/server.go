@@ -231,7 +231,15 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	paired := func(key ssh.PublicKey) bool { return authorizedKey(filepath.Join(directory, "authorized_keys"), key) }
+	// Shutdown waits for handlers so their commands' process groups are
+	// killed before the connector exits; otherwise they outlive it.
+	var handlers activeHandlers
 	server := &ssh.Server{PublicKeyHandler: func(_ ssh.Context, key ssh.PublicKey) bool { return paired(key) }, Handler: func(session ssh.Session) {
+		if !handlers.enter() {
+			session.Exit(126)
+			return
+		}
+		defer handlers.leave()
 		operation, cancelOperation := context.WithCancel(session.Context())
 		defer cancelOperation()
 		watchPairing(operation, cancelOperation, func() bool { return paired(session.PublicKey()) }, time.Second)
@@ -415,7 +423,15 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		"session":      ssh.DefaultSessionHandler,
 		"direct-tcpip": directForward(ctx, paired, broker, requireApproval),
 	}
-	server.SubsystemHandlers = map[string]ssh.SubsystemHandler{"sftp": fileTransfer(ctx, paired, broker, requireApproval)}
+	sftp := fileTransfer(ctx, paired, broker, requireApproval)
+	server.SubsystemHandlers = map[string]ssh.SubsystemHandler{"sftp": func(session ssh.Session) {
+		if !handlers.enter() {
+			session.Exit(126)
+			return
+		}
+		defer handlers.leave()
+		sftp(session)
+	}}
 	reverse := reverseForward(ctx, paired, broker, requireApproval)
 	health := connectionHealth(ctx, paired)
 	server.RequestHandlers = map[string]ssh.RequestHandler{
@@ -447,10 +463,45 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 	go func() { <-ctx.Done(); server.Close() }()
 	broker.emit(Event{Type: "listening", Address: listener.Addr().String(), Fingerprint: crypto.FingerprintSHA256(signer.PublicKey())})
 	err = server.Serve(listener)
-	if ctx.Err() != nil {
+	requested := ctx.Err() != nil
+	cancel()
+	handlers.wait(10 * time.Second)
+	if requested {
 		return nil
 	}
 	return fmt.Errorf("SSH service stopped: %w", err)
+}
+
+// activeHandlers counts running session handlers; once wait starts it
+// refuses new ones, so wait cannot miss a late arrival.
+type activeHandlers struct {
+	mu      sync.Mutex
+	closed  bool
+	running sync.WaitGroup
+}
+
+func (a *activeHandlers) enter() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return false
+	}
+	a.running.Add(1)
+	return true
+}
+
+func (a *activeHandlers) leave() { a.running.Done() }
+
+func (a *activeHandlers) wait(limit time.Duration) {
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
+	done := make(chan struct{})
+	go func() { a.running.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+	}
 }
 
 // Re-read pairing on every exec, including requests on an existing connection.
