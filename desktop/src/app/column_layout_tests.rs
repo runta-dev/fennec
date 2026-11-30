@@ -43,7 +43,9 @@ fn rail_holds_terminal_queues_and_settings(cx: &mut TestAppContext) {
     assert_eq!(title.size.width, px(1200.0));
     assert!(rail.top() >= title.bottom(), "the rail starts under the title bar");
     let search = cx.debug_bounds("titlebar-search").expect("search in the title bar");
-    assert!((search.center().x - px(600.0)).abs() < px(1.0), "search is centered");
+    // FEN-287: centred over the content right of the sidebar, not the window.
+    let content_center = (RAIL_WIDTH + 12.0 + 1200.0 - 12.0) / 2.0;
+    assert!((search.center().x - px(content_center)).abs() < px(1.0), "search is centered");
     assert!(terminal.bottom() <= fennec.top() && fennec.bottom() <= website.top());
     assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
     let column = cx.debug_bounds("queue-column").expect("queue column");
