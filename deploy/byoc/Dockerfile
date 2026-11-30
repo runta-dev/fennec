@@ -6,8 +6,9 @@ ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
-# go.mod replaces golang.org/x/crypto with this maintained copy.
-COPY third_party/golang.org/x/crypto ./third_party/golang.org/x/crypto
+# go.mod replaces modules with local copies under third_party (x/crypto,
+# oksvg, ...); copy all of it so a new replace does not break this build.
+COPY third_party ./third_party
 RUN go mod download
 COPY cmd/fennec-cloud ./cmd/fennec-cloud
 COPY internal/cloudimage ./internal/cloudimage
