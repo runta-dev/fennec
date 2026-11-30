@@ -352,6 +352,28 @@ final class FennecTests: XCTestCase {
         XCTAssertEqual(blocks[4], .code("go test"))
     }
 
+    func testMermaidFencesBecomeDiagramsOnlyWhenClosed() {
+        XCTAssertEqual(MarkdownBlock.parse("```mermaid\ngraph TD\n  A-->B\n```"), [.mermaid("graph TD\n  A-->B")])
+        XCTAssertEqual(MarkdownBlock.parse("``` Mermaid\ngraph TD\n```"), [.mermaid("graph TD")])
+        XCTAssertEqual(MarkdownBlock.parse("```mermaidx\ngraph TD\n```"), [.code("graph TD")])
+        // Still streaming: no closing fence yet.
+        XCTAssertEqual(MarkdownBlock.parse("```mermaid\ngraph TD\n  A-->"), [.code("graph TD\n  A-->")])
+    }
+
+    @MainActor
+    func testMermaidDrawsADiagramAndRejectsBrokenSource() async throws {
+        let renderer = MermaidRenderer.shared
+        let drawn = await renderer.draw(.init(source: "flowchart LR\n  A[Start] --> B{Ok?}\n  B -->|yes| C[Done]", dark: false))
+        let image = try XCTUnwrap(drawn)
+        XCTAssertGreaterThan(image.size.width, 50)
+        XCTAssertGreaterThan(image.size.height, 20)
+        XCTAssertGreaterThan(image.image.size.width * image.image.scale, image.size.width * 2)
+        let dark = await renderer.draw(.init(source: "sequenceDiagram\n  A->>B: hi", dark: true))
+        XCTAssertNotNil(dark)
+        let broken = await renderer.draw(.init(source: "flowchart LR\n  A[unclosed -->", dark: false))
+        XCTAssertNil(broken)
+    }
+
     func testPreviewDropsMarkdown() {
         XCTAssertEqual(Session.plainLine("\n查到了，主要是**项目产物**和 `go` 缓存。\n| a | b |"), "查到了，主要是项目产物和 go 缓存。")
         XCTAssertEqual(Session.plainLine("## Done"), "Done")

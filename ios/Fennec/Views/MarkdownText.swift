@@ -28,6 +28,8 @@ enum MarkdownBlock: Equatable {
     case list([ListItem])
     case quote(String)
     case code(String)
+    /// A ```mermaid fence, drawn as its diagram (FEN-264).
+    case mermaid(String)
     case table(header: [String], alignments: [HorizontalAlignment], rows: [[String]])
     case rule
 
@@ -211,12 +213,16 @@ enum MarkdownBlock: Equatable {
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 flush()
                 let fence = String(trimmed.prefix(3))
+                let language = trimmed.dropFirst(3).split(separator: " ").first.map { $0.lowercased() } ?? ""
                 var code: [String] = []
                 i += 1
                 while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
                     code.append(lines[i]); i += 1
                 }
-                blocks.append(.code(code.joined(separator: "\n")))
+                // An unclosed fence (a reply still streaming in) stays code until it's whole.
+                let closed = i < lines.count
+                let body = code.joined(separator: "\n")
+                blocks.append(language == "mermaid" && closed ? .mermaid(body) : .code(body))
                 i += 1
                 continue
             }
@@ -304,10 +310,9 @@ private struct BlockView: View {
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 2) }
         case .code(let code):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(code).font(.system(size: 13, design: .monospaced)).fixedSize().padding(12)
-            }
-            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            CodeBlock(code: code)
+        case .mermaid(let source):
+            MermaidBlock(source: source)
         case .table(let header, let alignments, let rows):
             // A table that fits keeps the screen's width; a wider one scrolls
             // inside its own block instead of widening the conversation.

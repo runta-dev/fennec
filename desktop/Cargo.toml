@@ -41,6 +41,8 @@ fancy-regex = "0.19"
 regex = "1"
 notify = "7"
 sha2 = "0.10"
+# Mermaid fences in Markdown, drawn without a browser (FEN-264).
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.8", features = ["test-support"] }

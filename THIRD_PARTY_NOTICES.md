@@ -129,3 +129,14 @@ On macOS the daemon encodes with `github.com/chai2010/webp` v1.4.0
 (BSD-3-Clause), which compiles libwebp 1.4.0 (BSD) into the binary.
 License texts: `docs/licenses/chai2010-webp-BSD.txt` and
 `docs/licenses/libwebp-BSD.txt`.
+
+## Mermaid diagrams
+
+Fennec draws ```mermaid fences in Markdown as diagrams (FEN-264).
+
+- Fennec Terminal (desktop window): mermaid-rs-renderer 0.3.1
+  (https://github.com/1jehuang/mermaid-rs-renderer), MIT, a Rust crate built
+  into `fennec-desktop` (`desktop/Cargo.toml`).
+- Fennec for iPhone: mermaid 12.4.0 (https://github.com/mermaid-js/mermaid),
+  MIT, `dist/mermaid.min.js` copied unchanged into `ios/Vendor/mermaid/` with
+  its license in `ios/Vendor/mermaid/LICENSE`.

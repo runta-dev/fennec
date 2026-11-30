@@ -662,6 +662,7 @@ impl FennecWindow {
                             SharedString::from(format!("{key}:instead")),
                             answer.text.clone(),
                         )
+                        .plugin(crate::mermaid::MermaidPlugin)
                         .style(ui::markdown_style())
                         .text_size(px(13.0))
                         .text_color(c("f_text")),

@@ -2933,6 +2933,7 @@ impl FennecWindow {
                                         }
                                     }
                                 })
+                                .plugin(crate::mermaid::MermaidPlugin)
                                 .style(ui::markdown_style())
                                 .text_size(px(13.5))
                                 .text_color(c("f_text")),
