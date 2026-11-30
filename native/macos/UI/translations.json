@@ -1635,6 +1635,14 @@
       "zh-CN": "在这台 Mac 上登录 Antigravity CLI 后，Fennec 会把登录信息迁移到云电脑。",
       "zh-TW": "在這台 Mac 上登入 Antigravity CLI 後，Fennec 會把登入資訊遷移到雲端電腦。"
     },
+    "ui.inkwell_model_hint": {
+      "en-GB": "inkwell runs on a local model. On the cloud computer Fennec points it at Magpie's local model; change the model in ~/.inkwell/config.json.",
+      "en-US": "inkwell runs on a local model. On the cloud computer Fennec points it at Magpie's local model; change the model in ~/.inkwell/config.json.",
+      "ja": "inkwell はローカルモデルで動きます。クラウドコンピューターでは Fennec が Magpie のローカルモデルを設定します。モデルは ~/.inkwell/config.json で変更できます。",
+      "ko": "inkwell은 로컬 모델로 실행됩니다. 클라우드 컴퓨터에서는 Fennec이 Magpie의 로컬 모델을 연결하며, 모델은 ~/.inkwell/config.json에서 바꿀 수 있습니다.",
+      "zh-CN": "inkwell 运行在本地模型上。在云端电脑上，Fennec 会把它接到 Magpie 的本地模型；要换模型，请改 ~/.inkwell/config.json。",
+      "zh-TW": "inkwell 執行在本機模型上。在雲端電腦上，Fennec 會把它接到 Magpie 的本機模型；要換模型，請改 ~/.inkwell/config.json。"
+    },
     "ui.gcp_project": {
       "en-GB": "GCP Project",
       "en-US": "GCP Project",

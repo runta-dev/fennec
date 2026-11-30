@@ -45,6 +45,7 @@ function gatewayProviderIconSpec(provider) {
     xai: { src: 'icons/xai.svg', mono: true },
     grok: { src: 'icons/xai.svg', mono: true },
     agy: { src: 'icons/antigravity.svg', mono: false },
+    inkwell: { src: 'icons/inkwell.svg', mono: true },
     devin: { src: 'icons/devin.svg', mono: false },
     copilot: { src: 'icons/copilot-color.svg', mono: false },
     'github-copilot': { src: 'icons/copilot-color.svg', mono: false },
@@ -222,9 +223,12 @@ window.renderAgents = agents => {
     // agy only uses its own (the Mac's) Google sign-in: through Magpie it would be a
     // reverse proxy of Google's Gemini service, which can get the account suspended.
     const nativeOnly = configAgent === 'cursor' || configAgent === 'agy';
-    const nativeModelPicker = !['cursor','grok','opencode','agy'].includes(configAgent);
+    // inkwell has no account and no Magpie switch: it uses the model its own
+    // config names, which Fennec points at the Magpie gateway on first launch.
+    const plainAgent = configAgent === 'inkwell';
+    const nativeModelPicker = !['cursor','grok','opencode','agy','inkwell'].includes(configAgent);
     // Magpie can be on in Settings yet turned off for this agent alone.
-    const magpieAvailable = magpieEnabled && !nativeOnly;
+    const magpieAvailable = magpieEnabled && !nativeOnly && !plainAgent;
     const agentMagpie = magpieAvailable && !magpieOffAgents.has(configAgent);
     if(!agent.cloudSupported){
       head.disabled=true;
@@ -250,7 +254,7 @@ window.renderAgents = agents => {
     head.onclick = () => {
       expandedAgent = expandedAgent === agent.id ? null : agent.id;
       if(expandedAgent && agentMagpie && !takeoverAgents.has(agent.id))loadLocalGatewayModel(configAgent);
-      if(expandedAgent && !agentMagpie){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
+      if(expandedAgent && !agentMagpie && !plainAgent){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
       list.querySelectorAll('.agent-head').forEach(button => {
         const body = document.getElementById(button.getAttribute('aria-controls'));
         if (!body) return;
@@ -343,7 +347,8 @@ window.renderAgents = agents => {
         const toggle=document.createElement('button');toggle.className='switch';toggle.type='button';toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','Magpie');toggle.setAttribute('aria-checked',String(agentMagpie));
         toggle.onclick=()=>toggleAgentMagpie(configAgent,!agentMagpie);
         if(icon)row.append(icon);row.append(label);if(info)row.append(info);row.append(toggle);detail.append(row);      }
-      if(!agentMagpie){
+      if(plainAgent){const hint=document.createElement('div');hint.className='agent-account-hint';hint.textContent="[[i18n:ui.inkwell_model_hint]]";detail.append(hint);}
+      if(!agentMagpie && !plainAgent){
         const location=enabled?'cloud':'local';const key=configAgent+':'+location;const account=nativeAccountStates.get(key);
         if(expandedAgent===agent.id&&!account&&!nativeAccountPending.has(key))loadNativeAccount(configAgent,location);
         statusNode.hidden=true;statusNode.textContent='';
@@ -625,7 +630,7 @@ window.renderRuntimes = (rows, message) => {
       item.append(disclosure);
     }
     info.append(name);
-    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",kimi:"kimi-color.svg",devin:"devin.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity.svg"};
+    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",kimi:"kimi-color.svg",devin:"devin.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity.svg",inkwell:"inkwell.svg"};
     const identity=document.createElement('span');identity.className='session-agent-identity';
     if(agentIcons[row.agent]){const icon=document.createElement("img");icon.className="agent-icon session-agent-icon";icon.src="icons/"+agentIcons[row.agent];icon.alt=row.agent;icon.title=row.agent;icon.draggable=false;identity.append(icon);}
     else{identity.innerHTML='<svg class="session-agent-fallback" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m5 7 3 3-3 3m6 0h4"/></svg>';}

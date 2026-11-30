@@ -65,6 +65,8 @@ func launchScript(id, agent, cwd string, arguments []string, version string, att
 		"opencode": {"opencode"},
 		// Never Ask: Kimi decides tool calls itself; plans still wait.
 		"kimi": {"kimi", "--auto"},
+		// inkwell has no permission gate; its tools run as the session user.
+		"inkwell": {"inkwell"},
 	}
 	command, ok := commands[agent]
 	if !ok || !sessionIDPattern.MatchString(id) {

@@ -79,7 +79,7 @@ func (request LocalLaunch) Validate() error {
 		(request.LocalDirectory != "" && !filepath.IsAbs(request.LocalDirectory)) || strings.ContainsAny(request.LocalDirectory, "\x00\r\n") {
 		return fmt.Errorf("invalid local session identity")
 	}
-	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true}[request.Agent] {
+	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}[request.Agent] {
 		return fmt.Errorf("unsupported agent")
 	}
 	size := 0
@@ -210,6 +210,13 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		// Fennec made this folder: trust it, as agy otherwise stops at
 		// "trust this folder?" before the first prompt (like Kimi).
 		if err := setup.TrustAgyWorkspace(runtime.Home, cwd); err != nil {
+			return LocalTerminal{}, err
+		}
+	}
+	if request.Agent == "inkwell" {
+		// inkwell reads its server from ~/.inkwell/config.json; point a missing
+		// one at the Magpie gateway, as Magpie does for the agents it wires.
+		if err := setup.PrepareInkwell(ctx, runtime.Home); err != nil {
 			return LocalTerminal{}, err
 		}
 	}
