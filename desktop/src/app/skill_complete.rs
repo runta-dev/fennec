@@ -5,7 +5,9 @@
 //! list until the next `$`. Codex reads `$name` itself; the board's prompt
 //! asks every other agent to load the skills named this way.
 //!
-//! FEN-271: the cloud asks Claude Code and Codex for their own lists, so
+//! FEN-271: the thread's Reply box ("Message the agent") offers the same
+//! list, for the agent that works on the request, opening above the box.
+//! The cloud asks Claude Code and Codex for their own lists, so
 //! built-in, personal, plugin and project skills all show, labelled by where
 //! they come from. While the list loads, or when the agent has none, a note
 //! row says so instead of `$` doing nothing.
@@ -73,6 +75,15 @@ pub(super) fn skill_insert(name: &str, after: &str) -> String {
     format!("${name}{space}")
 }
 
+/// The text box a `$` list belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SkillBox {
+    /// The New Request box.
+    Composer,
+    /// The open thread's Reply box.
+    Reply,
+}
+
 /// Skills read from the cloud, per (agent, project).
 #[derive(Default)]
 pub(crate) struct SkillLists {
@@ -80,12 +91,13 @@ pub(crate) struct SkillLists {
     loading: std::collections::HashSet<(String, String)>,
     /// The highlighted suggestion.
     pub pick: usize,
-    /// The `$` whose suggestions Esc hid.
-    pub closed: Option<usize>,
+    /// The `$` whose suggestions Esc hid, and its box.
+    pub closed: Option<(SkillBox, usize)>,
 }
 
 /// The open suggestion list.
 pub(super) struct SkillMenu {
+    which: SkillBox,
     /// The `$query` text to replace.
     range: Range<usize>,
     rows: Vec<SkillOption>,
@@ -105,56 +117,78 @@ fn source_label(source: &str) -> Option<&'static str> {
 }
 
 impl FennecWindow {
-    fn skill_key_for(&self) -> Option<(String, String)> {
-        Some((self.agent_choice().agent, self.project_id()?))
+    fn skill_input(&self, which: SkillBox) -> &Entity<TextareaState> {
+        match which {
+            SkillBox::Composer => &self.composer,
+            SkillBox::Reply => &self.reply,
+        }
     }
 
-    /// The list for the caret's `$query`, while the New Request box has focus.
-    pub(super) fn skill_menu(&self, window: &Window, cx: &App) -> Option<SkillMenu> {
-        let state = self.composer.read(cx);
-        if !state.focus_handle(cx).is_focused(window) {
-            return None;
+    /// The focused box and the (agent, project) its skills are read for:
+    /// the picked agent in the New Request box, the request's own agent in
+    /// the Reply box.
+    fn skill_target(&self, window: &Window, cx: &App) -> Option<(SkillBox, (String, String))> {
+        let project = self.project_id()?;
+        if self.composer.read(cx).focus_handle(cx).is_focused(window) {
+            return Some((SkillBox::Composer, (self.agent_choice().agent, project)));
         }
+        if self.reply.read(cx).focus_handle(cx).is_focused(window) {
+            let n = self.open?;
+            let agent = self
+                .requests
+                .get(&project)
+                .and_then(|list| list.iter().find(|r| r.number == n))
+                .map(|r| r.agent.clone())
+                .filter(|a| !a.is_empty())
+                .unwrap_or_else(|| self.agent_choice().agent);
+            return Some((SkillBox::Reply, (agent, project)));
+        }
+        None
+    }
+
+    /// The list for the caret's `$query` in the focused box.
+    pub(super) fn skill_menu(&self, window: &Window, cx: &App) -> Option<SkillMenu> {
+        let (which, key) = self.skill_target(window, cx)?;
+        let state = self.skill_input(which).read(cx);
         let range = state.selected_range();
         if !range.is_empty() {
             return None;
         }
         let text = state.value();
         let (dollar, query) = skill_query(&text, range.end)?;
-        if self.skills.closed == Some(dollar) {
+        if self.skills.closed == Some((which, dollar)) {
             return None;
         }
         let range = dollar..range.end;
-        let key = self.skill_key_for()?;
         let Some((_, list)) = self.skills.lists.get(&key) else {
             return self
                 .skills
                 .loading
                 .contains(&key)
-                .then(|| SkillMenu { range, rows: Vec::new(), note: Some("skill_loading") });
+                .then(|| SkillMenu { which, range, rows: Vec::new(), note: Some("skill_loading") });
         };
         if list.is_empty() {
-            return Some(SkillMenu { range, rows: Vec::new(), note: Some("skill_none") });
+            return Some(SkillMenu { which, range, rows: Vec::new(), note: Some("skill_none") });
         }
         let rows: Vec<_> = skill_candidates(list, query).into_iter().cloned().collect();
         if rows.is_empty() {
             return None;
         }
-        Some(SkillMenu { range, rows, note: None })
+        Some(SkillMenu { which, range, rows, note: None })
     }
 
-    /// After the New Request box changed: read the agent's skills when the
-    /// caret is in a `$query` and no recent list is at hand.
+    /// After the New Request or Reply box changed: read the agent's skills
+    /// when the caret is in a `$query` and no recent list is at hand.
     pub(super) fn skills_on_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.skills.pick = 0;
-        let state = self.composer.read(cx);
+        let Some((which, key)) = self.skill_target(window, cx) else {
+            return;
+        };
+        let state = self.skill_input(which).read(cx);
         let range = state.selected_range();
         if skill_query(&state.value(), range.end).is_none() {
             return;
         }
-        let Some(key) = self.skill_key_for() else {
-            return;
-        };
         let fresh = self
             .skills
             .lists
@@ -196,9 +230,10 @@ impl FennecWindow {
         let Some(skill) = menu.rows.get(ix.min(menu.rows.len().saturating_sub(1))) else {
             return;
         };
-        let after = self.composer.read(cx).value()[menu.range.end..].to_string();
+        let input = self.skill_input(menu.which).clone();
+        let after = input.read(cx).value()[menu.range.end..].to_string();
         let text = skill_insert(&skill.name, &after);
-        self.composer.update(cx, |s, cx| {
+        input.update(cx, |s, cx| {
             s.set_selected_range(menu.range.clone(), cx);
             s.replace(text, window, cx);
         });
@@ -213,7 +248,8 @@ impl FennecWindow {
             return false;
         };
         if self
-            .composer
+            .skill_input(menu.which)
+            .clone()
             .update(cx, |s, cx| s.marked_text_range(window, cx).is_some())
         {
             return false;
@@ -224,7 +260,7 @@ impl FennecWindow {
             if !matches!(key, RefKey::Close) {
                 return false;
             }
-            self.skills.closed = Some(menu.range.start);
+            self.skills.closed = Some((menu.which, menu.range.start));
             cx.notify();
             return true;
         }
@@ -232,15 +268,48 @@ impl FennecWindow {
             RefKey::Up => self.skills.pick = (self.skills.pick.min(n - 1) + n - 1) % n,
             RefKey::Down => self.skills.pick = (self.skills.pick.min(n - 1) + 1) % n,
             RefKey::Pick => self.skill_pick_row(self.skills.pick, window, cx),
-            RefKey::Close => self.skills.closed = Some(menu.range.start),
+            RefKey::Close => self.skills.closed = Some((menu.which, menu.range.start)),
         }
         cx.notify();
         true
     }
 
-    /// The suggestions under the New Request box.
-    pub(super) fn skill_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let menu = self.skill_menu(window, cx)?;
+    /// The Reply box's text, with the keys the `$` list takes first.
+    pub(super) fn reply_box(&self, cx: &mut Context<Self>) -> Div {
+        use gpui_base::input::{Enter, Escape, IndentInline, MoveDown, MoveUp};
+        let this = cx.entity().downgrade();
+        let on = move |key: RefKey| {
+            let this = this.clone();
+            move |window: &mut Window, cx: &mut App| {
+                let taken = this
+                    .upgrade()
+                    .is_some_and(|this| this.update(cx, |this, cx| this.skill_key(key, window, cx)));
+                if taken {
+                    cx.stop_propagation();
+                }
+            }
+        };
+        let (up, down, tab, esc, enter) =
+            (on(RefKey::Up), on(RefKey::Down), on(RefKey::Pick), on(RefKey::Close), on(RefKey::Pick));
+        div()
+            .w_full()
+            .flex_none()
+            .capture_action(move |_: &MoveUp, w, cx| up(w, cx))
+            .capture_action(move |_: &MoveDown, w, cx| down(w, cx))
+            .capture_action(move |_: &IndentInline, w, cx| tab(w, cx))
+            .capture_action(move |_: &Escape, w, cx| esc(w, cx))
+            .capture_action(move |e: &Enter, w, cx| {
+                if !e.shift && !e.secondary {
+                    enter(w, cx)
+                }
+            })
+            .child(Textarea::new(&self.reply))
+    }
+
+    /// The suggestions for `which`: under the New Request box, above the
+    /// Reply box (it sits at the bottom of the window).
+    pub(super) fn skill_list(&self, which: SkillBox, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.skill_menu(window, cx).filter(|m| m.which == which)?;
         let pick = self.skills.pick.min(menu.rows.len().saturating_sub(1));
         let note = menu.note.map(|key| {
             div()
@@ -256,9 +325,9 @@ impl FennecWindow {
             deferred(
                 v_flex()
                     .absolute()
-                    .top(relative(1.0))
+                    .when(which == SkillBox::Composer, |d| d.top(relative(1.0)).mt(px(4.0)))
+                    .when(which == SkillBox::Reply, |d| d.bottom(relative(1.0)).mb(px(4.0)))
                     .left(px(0.0))
-                    .mt(px(4.0))
                     .w(px(460.0))
                     .max_w(relative(1.0))
                     .p(px(4.0))
