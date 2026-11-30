@@ -9,6 +9,7 @@
 //! panel on it, and rail buttons grow under the pointer. A selected queue
 //! gets a ring and a selected button a lighter square, with no pill at the
 //! rail's edge.
+use crate::ui::Hairline as _;
 use super::*;
 use std::time::Instant;
 
@@ -128,8 +129,7 @@ pub(crate) fn panel_frame() -> impl IntoElement {
                 .absolute()
                 .inset_0()
                 .rounded(px(PANEL_RADIUS))
-                .border_1()
-                .border_color(c("f_line")),
+                .sep(),
         )
 }
 

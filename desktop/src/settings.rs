@@ -160,6 +160,8 @@ fn fennec_colors(dark: bool) -> BTreeMap<String, String> {
             ("f_text", "#eeeef0"),
             ("f_muted", "#9c9ca6"),
             ("f_line", "#ffffff12"),
+            // FEN-273: hairline separators (ui::Hairline), as faint as WeChat's.
+            ("f_sep", "#ffffff0b"),
             ("f_field", "#ffffff1f"),
         ]
     } else {
@@ -177,6 +179,7 @@ fn fennec_colors(dark: bool) -> BTreeMap<String, String> {
             ("f_text", "#1c1c21"),
             ("f_muted", "#85858d"),
             ("f_line", "#00000012"),
+            ("f_sep", "#00000014"),
             ("f_field", "#0000001f"),
         ]
     };

@@ -3,6 +3,7 @@
 //! instead of switching the whole window to the session. Behind it, a blurred
 //! copy of the window: gpui has no backdrop filter, so the last frame is read
 //! back once (`render_to_image`), shrunk and box-blurred off the main thread.
+use crate::ui::Hairline as _;
 use super::*;
 use gpui::{ImageSource, ObjectFit, RenderImage};
 
@@ -155,8 +156,7 @@ impl FennecWindow {
             .gap(px(8.0))
             .rounded_t(px(INNER_RADIUS))
             .bg(c("f_bg"))
-            .border_b_1()
-            .border_color(c("f_line"))
+            .sep_b()
             .when(!agent.is_empty(), |d| d.child(ui::agent_icon(&agent, 16.0)))
             .child(
                 div()

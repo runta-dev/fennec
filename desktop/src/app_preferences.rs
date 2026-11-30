@@ -1,7 +1,7 @@
 //! Preferences owned by the native desktop, independent of the menu bar.
 use crate::app::{FennecWindow, Route};
 use crate::i18n::t;
-use crate::ui::{self, c};
+use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::{h_flex, v_flex};
@@ -377,7 +377,7 @@ impl FennecWindow {
                         .border_1()
                         .border_color(c("f_line"))
                         .children(rows.into_iter().enumerate().map(|(i, r)| {
-                            r.when(i > 0, |r| r.border_t_1().border_color(c("f_line")))
+                            r.when(i > 0, |r| r.sep_t())
                         })),
                 )
                 .into_any_element(),
@@ -524,7 +524,7 @@ impl FennecWindow {
                 .border_1()
                 .border_color(c("f_line"))
                 .children(rows.into_iter().enumerate().map(|(i, r)| {
-                    r.when(i > 0, |r| r.border_t_1().border_color(c("f_line")))
+                    r.when(i > 0, |r| r.sep_t())
                 }))
         };
         v_flex()
@@ -538,8 +538,7 @@ impl FennecWindow {
                     .flex_none()
                     .px(px(18.0))
                     .gap(px(11.0))
-                    .border_b_1()
-                    .border_color(c("f_line"))
+                    .sep_b()
                     .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
                     .pl(px(18.0))
                     .child(

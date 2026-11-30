@@ -3,6 +3,7 @@
 //! you" card listing the question and its options. Picking an option (or
 //! typing in the reply box) answers it: the board stores the answer and the
 //! scheduler running the session types it there, so no new run starts.
+use crate::ui::Hairline as _;
 use super::*;
 use crate::board::{PermissionAnswer, Question};
 
@@ -722,8 +723,7 @@ impl FennecWindow {
                         // The line hangs from the dot (centre of the 32 px column).
                         .ml(px(15.5))
                         .pl(px(28.0))
-                        .border_l_1()
-                        .border_color(c("f_line"))
+                        .sep_l()
                         .mb(px(4.0))
                         .children(calls.into_iter().map(|(call, time)| {
                             let (tool, what) = match call {

@@ -407,7 +407,7 @@ impl FennecWindow {
                     v_flex()
                         .when(
                             index > 0 && item.action.separated(),
-                            |d| d.child(div().mx(px(7.0)).my(px(4.0)).h(px(1.0)).bg(c("border"))),
+                            |d| d.child(div().mx(px(7.0)).my(px(4.0)).h(px(ui::HAIRLINE)).bg(c("f_sep"))),
                         )
                         .child(
                             h_flex()

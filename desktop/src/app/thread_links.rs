@@ -9,6 +9,7 @@
 //! KEY-n in any message. A mention row shows where it was written: who, when,
 //! and the line holding the reference. What this thread mentions itself is
 //! not a row; each KEY-n in its text is a link instead (`link_refs`).
+use crate::ui::Hairline as _;
 use super::*;
 use crate::board::{Mention, Related};
 use std::collections::HashSet;
@@ -428,8 +429,7 @@ impl FennecWindow {
                 .id("thread-links")
                 .mb(px(6.0))
                 .pb(px(10.0))
-                .border_b_1()
-                .border_color(c("f_line"))
+                .sep_b()
                 .child(
                     div()
                         .px(px(8.0))

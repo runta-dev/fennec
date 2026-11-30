@@ -15,7 +15,7 @@
 use crate::app::{FennecWindow, primary_button, secondary_button};
 use crate::board::{Channel, Project, Tag};
 use crate::i18n::{t, tf};
-use crate::ui::{self, c};
+use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::input::{Input, InputState};
@@ -417,8 +417,7 @@ impl FennecWindow {
             .px(px(14.0))
             .py(px(14.0))
             .gap(px(12.0))
-            .border_b_1()
-            .border_color(c("f_line"))
+            .sep_b()
             .bg(c("f_expanded"))
             .child(
                 h_flex()
@@ -558,8 +557,7 @@ impl FennecWindow {
                 .px(px(14.0))
                 .py(px(10.0))
                 .gap(px(12.0))
-                .border_b_1()
-                .border_color(c("f_line"))
+                .sep_b()
         };
         let form = self.settings.channel_form.as_ref();
         let editing = |id: &str| form.is_some_and(|f| f.id == id);
@@ -728,8 +726,7 @@ impl FennecWindow {
                             div()
                                 .px(px(14.0))
                                 .py(px(16.0))
-                                .border_b_1()
-                                .border_color(c("f_line"))
+                                .sep_b()
                                 .text_size(px(12.5))
                                 .text_color(c("f_muted"))
                                 .child(t("channels_none")),

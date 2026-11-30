@@ -9,6 +9,31 @@ pub fn c(name: &str) -> Hsla {
     crate::settings::color(name)
 }
 
+/// FEN-273: separators are hairlines, like WeChat's: one device pixel on
+/// Retina (0.5pt) in the faint `f_sep` color. Use these for divider lines
+/// only; outlined fields and cards keep `f_line` / `f_field` at 1pt.
+pub const HAIRLINE: f32 = 0.5;
+
+pub trait Hairline: Styled + Sized {
+    fn sep(self) -> Self {
+        self.border(px(HAIRLINE)).border_color(c("f_sep"))
+    }
+    fn sep_t(self) -> Self {
+        self.border_t(px(HAIRLINE)).border_color(c("f_sep"))
+    }
+    fn sep_b(self) -> Self {
+        self.border_b(px(HAIRLINE)).border_color(c("f_sep"))
+    }
+    fn sep_l(self) -> Self {
+        self.border_l(px(HAIRLINE)).border_color(c("f_sep"))
+    }
+    fn sep_r(self) -> Self {
+        self.border_r(px(HAIRLINE)).border_color(c("f_sep"))
+    }
+}
+
+impl<T: Styled> Hairline for T {}
+
 /// Keep rich-text surfaces in sync with Fennec's palette on every render.
 pub fn markdown_style() -> gpui_base::text::TextViewStyle {
     gpui_base::text::TextViewStyle::default()

@@ -5,7 +5,7 @@
 //! export in app_preferences.rs).
 use crate::app::{FennecWindow, primary_button, secondary_button};
 use crate::i18n::{t, tf};
-use crate::ui::{self, c};
+use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::{h_flex, v_flex};
@@ -487,7 +487,7 @@ impl FennecWindow {
                 .border_color(c("f_line"))
                 .children(rows.into_iter().enumerate().map(|(i, r)| {
                     div()
-                        .when(i > 0, |d| d.border_t_1().border_color(c("f_line")))
+                        .when(i > 0, |d| d.sep_t())
                         .child(r)
                 }))
         };

@@ -46,7 +46,7 @@ use crate::hc::{Core, EventLines, Stream};
 use crate::i18n::{t, tf};
 use crate::sessions::{self, Session, State, thread_sessions_to_end};
 use crate::terminal::{TerminalEvent, TerminalView};
-use crate::ui::{self, c};
+use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState, TextareaState};
@@ -2564,8 +2564,7 @@ impl FennecWindow {
             .h_full()
             .flex_none()
             .bg(c("background"))
-            .border_r_1()
-            .border_color(c("f_line"))
+            .sep_r()
             // FEN-149: no queue header. The rail already shows the queue's icon
             // and name, and its right-click menu opens the queue's settings. The
             // offline badge (FEN-75) is the only thing kept, on its own line.
@@ -2848,8 +2847,7 @@ impl FennecWindow {
                     .when(i == 0, |d| {
                         d.pb(px(16.0))
                             .mb(px(6.0))
-                            .border_b_1()
-                            .border_color(c("f_line"))
+                            .sep_b()
                     })
                     .child(if agent {
                         div()
@@ -3034,8 +3032,7 @@ impl FennecWindow {
                     .flex_none()
                     .px(px(18.0))
                     .gap(px(8.0))
-                    .border_b_1()
-                    .border_color(c("f_line"))
+                    .sep_b()
                     .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
                     .child(
                         div()
@@ -3282,8 +3279,7 @@ impl FennecWindow {
                     .px(px(10.0))
                     .gap(px(8.0))
                     .bg(c("f_bg"))
-                    .border_b_1()
-                    .border_color(c("f_line"))
+                    .sep_b()
                     .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
                     .child(self.tab_strip(address, cx))
                     .child(div().flex_1())
@@ -3712,8 +3708,7 @@ fn thread_closure(closure: &board::Closure) -> Div {
     v_flex()
         .mt(px(2.0))
         .pt(px(14.0))
-        .border_t_1()
-        .border_color(c("f_line"))
+        .sep_t()
         .gap(px(8.0))
         .child(
             // FEN-245: same 32 px tile and 12 px gap as the message avatars above,

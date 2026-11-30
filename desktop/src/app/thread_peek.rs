@@ -2,6 +2,7 @@
 //! through herdr-core, drawn in the terminal's own colors. Local agents are
 //! watched on this core (a watch-only attach); cloud agents with `sessions.peek`,
 //! which watches them on the cloud computer the same way.
+use crate::ui::Hairline as _;
 use super::*;
 use crate::vt::{Cell, Rgb, Vt};
 use serde_json::json;
@@ -305,8 +306,7 @@ impl FennecWindow {
                                     d.child(
                                         v_flex()
                                             .bg(bg)
-                                            .border_b_1()
-                                            .border_color(c("f_line"))
+                                            .sep_b()
                                             .px(px(10.0))
                                             .py(px(7.0))
                                             .font_family(font.clone())

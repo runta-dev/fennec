@@ -7,7 +7,7 @@
 use crate::app::{FennecWindow, Route, secondary_button};
 use crate::board::{self, Concept, Project, QueueProject, Tag};
 use crate::i18n::{t, tf};
-use crate::ui::{self, c};
+use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState};
@@ -303,8 +303,7 @@ impl FennecWindow {
                             .flex_none()
                             .px(px(8.0))
                             .py(px(12.0))
-                            .border_r_1()
-                            .border_color(c("f_line"))
+                            .sep_r()
                             .children(tabs),
                     )
                     .child(
@@ -365,8 +364,7 @@ impl FennecWindow {
         .flex_none()
         .px(px(18.0))
         .gap(px(11.0))
-        .border_b_1()
-        .border_color(c("f_line"))
+        .sep_b()
         .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
         .pl(px(18.0))
         .child(
@@ -461,8 +459,7 @@ impl FennecWindow {
                 .min_h(px(46.0))
                 .py(px(8.0))
                 .gap(px(14.0))
-                .border_t_1()
-                .border_color(c("f_line"))
+                .sep_t()
                 .child(
                     div()
                         .w(px(150.0))
@@ -649,8 +646,7 @@ impl FennecWindow {
                         div()
                             .id("reset-tags")
                             .py(px(10.0))
-                            .border_t_1()
-                            .border_color(c("f_line"))
+                            .sep_t()
                             .text_size(px(12.0))
                             .text_color(c("f_muted"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -844,8 +840,7 @@ impl FennecWindow {
                     v_flex()
                         .pb(px(14.0))
                         .gap(px(6.0))
-                        .border_b_1()
-                        .border_color(c("f_line"))
+                        .sep_b()
                         .children(facts.into_iter().filter(|(_, v)| !v.is_empty()).map(
                             |(label, value)| {
                                 h_flex()
@@ -900,8 +895,7 @@ impl FennecWindow {
                         .flex_1()
                         .min_h_0()
                         .items_stretch()
-                        .border_t_1()
-                        .border_color(c("f_line"))
+                        .sep_t()
                         .child(
                             div()
                                 .id("knowledge-list")
@@ -910,8 +904,7 @@ impl FennecWindow {
                                 .h_full()
                                 .pr(px(10.0))
                                 .pb(px(24.0))
-                                .border_r_1()
-                                .border_color(c("f_line"))
+                                .sep_r()
                                 .overflow_y_scroll()
                                 .children(sections.iter().map(|(folder, list)| {
                                     v_flex()
@@ -1175,15 +1168,13 @@ fn knowledge_skeleton() -> impl IntoElement {
                 .flex_1()
                 .min_h_0()
                 .items_stretch()
-                .border_t_1()
-                .border_color(c("f_line"))
+                .sep_t()
                 .child(
                     v_flex()
                         .w(px(300.0))
                         .flex_none()
                         .pr(px(10.0))
-                        .border_r_1()
-                        .border_color(c("f_line"))
+                        .sep_r()
                         .child(div().px(px(10.0)).pt(px(18.0)).pb(px(8.0)).child(bar(px(72.0).into(), 9.0)))
                         .children(TITLES.iter().map(|w| {
                             v_flex()
