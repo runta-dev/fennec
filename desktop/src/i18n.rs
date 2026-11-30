@@ -111,6 +111,10 @@ mod tests {
                     if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == ':') {
                         continue;
                     }
+                    let line = &source[source[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+                    if line.trim_start().starts_with("//") {
+                        continue;
+                    }
                     let rest = &source[at + call.len()..];
                     let key = &rest[..rest.find('"').unwrap()];
                     if CATALOG[format!("desktop.{key}")].is_null() {
