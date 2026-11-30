@@ -78,9 +78,16 @@ var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}$`)
 // Mac's local board never has it. It is always read in the cloud.
 var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/knowledge(?:/|$)`)
 
-// forPath sends knowledge requests to the cloud board even from a local client.
+// agentsPath is the composer's agent list (FEN-145): the agents ready on the
+// cloud computer, where requests run. Answered by the Mac's local board, it
+// listed the agents ready on this Mac instead, and agents that only the cloud
+// computer has (inkwell, or Cursor signed in there) could not be picked (JAR-9).
+const agentsPath = "/v1/agents"
+
+// forPath sends knowledge and agent-list requests to the cloud board even from
+// a local client.
 func (b boardClient) forPath(path string) boardClient {
-	if b.local && knowledgePath.MatchString(path) {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath) {
 		b.local = false
 	}
 	return b
