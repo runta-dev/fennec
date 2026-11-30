@@ -128,6 +128,9 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	if errors.Is(err, ErrFeedbackPending) {
 		return fmt.Errorf("%s %d is a Feedback request and still needs %s before it can go to review: publish the fix, run `queue released`, then reply to the feedback authors through their channel. If it needs no code change, close it with a reason instead: queue reply %s %d %s %s done \"<reason>\"", args[1], n, FeedbackMissing(r), args[1], n, args[3], args[4])
 	}
+	if errors.Is(err, ErrConflict) {
+		return fmt.Errorf("%s %d is %s and this run no longer owns it: a newer run took it over, or the person decided it", args[1], n, r.Status)
+	}
 	if err != nil {
 		return err
 	}

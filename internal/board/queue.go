@@ -316,6 +316,13 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 			}
 		}
 	}
+	// The run that just reported may add to its reply while no newer run has
+	// taken the request (FEN-263): a message the person typed into its
+	// session near the end counts as delivered to this run, so the answer to
+	// it can only come from this run, after its first reply.
+	if outcome != Done && r.reportedBy(session) {
+		return s.addReply(project, n, r, agent, body, outcome)
+	}
 	// A stalled run's agent may still answer late (e.g. after a background
 	// build it was waiting on); its reply supersedes the stall.
 	if r.Status != Working && r.Status != Unknown && !r.Stalled() {
@@ -552,4 +559,57 @@ func (s Store) Reclaimed(project string, n int) error {
 	}
 	r.Reclaim = false
 	return s.commit(s.requestPath(project, n), r)
+}
+
+// reportedBy reports whether run session is the latest run and has already
+// replied (resolved, failed or needs-you), with the request still waiting on
+// the person or queued for its next run, so nothing else owns it yet.
+func (r Request) reportedBy(session string) bool {
+	if len(r.Runs) == 0 {
+		return false
+	}
+	last := r.Runs[len(r.Runs)-1]
+	if last.ID != session || last.Finished == nil {
+		return false
+	}
+	switch last.State {
+	case Resolved, Failed, NeedsYou:
+	default:
+		return false
+	}
+	switch r.Status {
+	case Review, NeedsYou, Failed, Queued:
+		return true
+	}
+	return false
+}
+
+// addReply appends another reply from the run that already reported. Its
+// outcome replaces the earlier one, except that a request queued for a
+// pending follow-up stays queued: the next run still has to read it.
+func (s Store) addReply(project string, n int, r Request, agent, body, outcome string) (Request, error) {
+	if outcome != NeedsYou && outcome != Resolved && outcome != Failed {
+		return r, ErrInvalid
+	}
+	if !validText(body, maxBody) || len(r.Messages) >= 2000 {
+		return r, ErrInvalid
+	}
+	if outcome == Resolved && FeedbackMissing(r) != "" {
+		return r, ErrFeedbackPending
+	}
+	now := s.now()
+	id := len(r.Messages) + 1
+	session := r.Runs[len(r.Runs)-1].ID
+	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now})
+	r.Updated = now
+	if r.Status != Queued {
+		status := outcome
+		if outcome == Resolved {
+			status = Review
+		}
+		r.Status, r.Failure, r.Delivered = status, "", id
+		clearQuestion(&r)
+		recordRun(&r, outcome, now)
+	}
+	return r, s.commit(s.requestPath(project, n), r)
 }
