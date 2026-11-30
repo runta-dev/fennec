@@ -13,32 +13,31 @@ use crate::ui::Hairline as _;
 use super::*;
 use std::time::Instant;
 
-/// The rail's width; it lines up with the traffic lights (x 16–68) above it.
-pub(crate) const RAIL_WIDTH: f32 = 72.0;
+/// The sidebar's width. FEN-287: a list of rows (icon, then the name and a
+/// second line beside it, like a chat app's conversation list); it was a
+/// 72 pt rail of icons lined up under the traffic lights.
+pub(crate) const RAIL_WIDTH: f32 = 232.0;
 /// The title bar's height; the traffic lights (y 17–29) sit in its middle.
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
-/// The square a rail button's icon sits in, with room for it to grow under
-/// the pointer and for the needs-you dot.
+/// The square a row's icon sits in, with room for it to grow under the
+/// pointer and for the needs-you dot.
 const RAIL_ITEM: f32 = 34.0;
-/// A queue icon, and a button's highlight, at rest. FEN-287: small icons with
-/// the name under each (was a 36 pt icon in a 44 pt square, name on hover).
-const RAIL_ICON: f32 = 28.0;
-/// The name under a rail icon (FEN-287): its line height and the gap above.
-const LABEL_HEIGHT: f32 = 14.0;
-const LABEL_GAP: f32 = 1.0;
-/// A whole rail button: icon square plus its name.
-const RAIL_ITEM_HEIGHT: f32 = RAIL_ITEM + LABEL_GAP + LABEL_HEIGHT;
+/// A project icon, and a button's tile, at rest.
+const RAIL_ICON: f32 = 30.0;
+/// A project row (name and description) and a button row (name only).
+const ROW_HEIGHT: f32 = 48.0;
+const BUTTON_ROW_HEIGHT: f32 = 38.0;
+/// The rows' inset from the sidebar's edges.
+const ROW_INSET: f32 = 8.0;
 /// How much a hovered button grows (FEN-125).
 const GROW: f32 = 0.1;
-/// The opacity of a queue that isn't shown and isn't hovered (FEN-125).
-const DIMMED: f32 = 0.45;
 const GROW_IN: Duration = Duration::from_millis(140);
 const GROW_OUT: Duration = Duration::from_millis(180);
 
 /// The rail's queue list: its top padding and the gap between icons, for
 /// finding the slot under a dragged queue (FEN-281).
 const QUEUES_PAD: f32 = 4.0;
-const QUEUES_GAP: f32 = 6.0;
+const QUEUES_GAP: f32 = 2.0;
 
 /// The gap between the content panel and the window's right and bottom edges.
 pub(crate) const PANEL_INSET: f32 = 6.0;
@@ -56,20 +55,16 @@ impl Render for ProjectDrag {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // Drawn where the icon was picked up (gpui keeps the pointer's offset
         // in the dragged element), lifted by a shadow.
-        v_flex()
-            .w(px(RAIL_WIDTH))
-            .h(px(RAIL_ITEM_HEIGHT))
-            .items_center()
-            .child(
-                div().size(px(RAIL_ITEM)).flex().items_center().justify_center().child(
-                    div()
-                        .size(px(RAIL_ICON))
-                        .rounded(px(7.0))
-                        .shadow_lg()
-                        .child(ui::project_icon(&self.project, RAIL_ICON)),
-                ),
-            )
-            .child(rail_label(self.project.display_name().into(), true))
+        rail_row(
+            ROW_HEIGHT,
+            div().size(px(RAIL_ICON)).rounded(px(7.0)).shadow_lg().child(ui::project_icon(&self.project, RAIL_ICON)),
+            self.project.display_name().into(),
+            Some(self.project.display_description().into()),
+            true,
+        )
+        .w(px(RAIL_WIDTH - 2.0 * ROW_INSET))
+        .bg(c("f_field"))
+        .shadow_lg()
     }
 }
 
@@ -191,22 +186,41 @@ pub(crate) fn panel_frame() -> impl IntoElement {
         )
 }
 
-/// FEN-287: a rail button's name, under its icon, as in Slack's sidebar.
-/// It replaces FEN-119's hover bubble beside the button. Long names end in
-/// an ellipsis; the shown item's name is brighter.
-fn rail_label(name: SharedString, bright: bool) -> Div {
-    div()
-        .w_full()
-        .h(px(LABEL_HEIGHT))
-        .px(px(4.0))
-        .flex_none()
-        .text_center()
-        .text_size(px(10.5))
-        .line_height(px(LABEL_HEIGHT))
-        .truncate()
-        .when(bright, |d| d.font_weight(FontWeight::MEDIUM))
-        .text_color(if bright { c("f_text") } else { c("f_muted") })
-        .child(name)
+/// FEN-287: a sidebar row, as in a chat app's conversation list: the icon,
+/// then the name with an optional second line (a project's description)
+/// beside it. Long text ends in an ellipsis. It replaces FEN-119's hover
+/// bubble, since the name is always shown.
+fn rail_row(
+    height: f32,
+    icon: impl IntoElement,
+    name: SharedString,
+    detail: Option<SharedString>,
+    bright: bool,
+) -> Div {
+    let detail = detail.filter(|d| !d.trim().is_empty());
+    h_flex()
+        .h(px(height))
+        .px(px(6.0))
+        .gap(px(10.0))
+        .rounded(px(8.0))
+        .child(div().size(px(RAIL_ITEM)).flex_none().flex().items_center().justify_center().child(icon))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(1.0))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if bright { c("f_text") } else { c("f_muted") })
+                        .child(name),
+                )
+                .children(detail.map(|d| {
+                    div().truncate().text_size(px(12.0)).text_color(c("f_muted")).child(d)
+                })),
+        )
 }
 
 impl FennecWindow {
@@ -300,7 +314,9 @@ impl FennecWindow {
             .w_full()
             .h(px(TITLEBAR_HEIGHT))
             .flex_none()
-            .px(px(RAIL_WIDTH + 12.0))
+            // FEN-287: search is centred over the content, right of the sidebar.
+            .pl(px(RAIL_WIDTH + 12.0))
+            .pr(px(12.0))
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
             // FEN-203: back and forward sit just left of search, which stays centred.
             .child(
@@ -389,6 +405,7 @@ impl FennecWindow {
         &self,
         id: SharedString,
         name: SharedString,
+        detail: Option<SharedString>,
         selected: bool,
         content: impl FnOnce(f32, bool) -> AnyElement,
         now: Instant,
@@ -400,7 +417,8 @@ impl FennecWindow {
             window.request_animation_frame();
         }
         let hovered = self.rail_hover.is_hovered(&id);
-        v_flex()
+        let height = if detail.is_some() { ROW_HEIGHT } else { BUTTON_ROW_HEIGHT };
+        div()
             .id(id.clone())
             .debug_selector({
                 let id = id.clone();
@@ -408,10 +426,8 @@ impl FennecWindow {
             })
             .relative()
             .w_full()
-            .h(px(RAIL_ITEM_HEIGHT))
+            .px(px(ROW_INSET))
             .flex_none()
-            .items_center()
-            .gap(px(LABEL_GAP))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_hover(cx.listener({
                 let id = id.clone();
@@ -421,14 +437,10 @@ impl FennecWindow {
                 }
             }))
             .child(
-                div()
-                    .size(px(RAIL_ITEM))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(content(scale, hovered)),
+                rail_row(height, content(scale, hovered), name, detail, selected || hovered)
+                    .when(selected, |d| d.bg(c("f_field")))
+                    .when(!selected && hovered, |d| d.bg(c("f_line"))),
             )
-            .child(rail_label(name, selected || hovered))
     }
 
     /// A glyph for the rail's own buttons.
@@ -487,9 +499,7 @@ impl FennecWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(selected, |d| d.bg(c("f_field")))
-                .when(!selected && (hovered || filled), |d| d.bg(c("f_line")))
-                .when(filled && !hovered, |d| d.opacity(DIMMED))
+                .when(filled, |d| d.bg(c("f_line")))
                 .child(icon(
                     16.0 * scale,
                     if selected || hovered { c("f_text") } else { c("f_muted") },
@@ -509,7 +519,7 @@ impl FennecWindow {
             event.event.position.y - event.bounds.top() - self.rail_drag.scroll.offset().y,
         );
         // Each queue owns its icon and half the gap on either side.
-        let slot = ((y - QUEUES_PAD + QUEUES_GAP / 2.0).max(0.0) / (RAIL_ITEM_HEIGHT + QUEUES_GAP))
+        let slot = ((y - QUEUES_PAD + QUEUES_GAP / 2.0).max(0.0) / (ROW_HEIGHT + QUEUES_GAP))
             .floor() as usize;
         let next = Some((drag, slot.min(count.saturating_sub(1))));
         if self.rail_drag.hover != next {
@@ -594,7 +604,7 @@ impl FennecWindow {
                 let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) if id == &p.id);
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
-                let icon = move |scale: f32, hovered: bool| {
+                let icon = move |scale: f32, _hovered: bool| {
                     let size = RAIL_ICON * scale;
                     let radius = px(7.0);
                     div()
@@ -612,7 +622,6 @@ impl FennecWindow {
                                 // FEN-125: the other queues are dimmed, the
                                 // shown one stays in full color, lifted by a
                                 // soft shadow and a faint edge. No ring.
-                                .when(!selected && !hovered, |d| d.opacity(DIMMED))
                                 .when(selected, |d| d.shadow_md())
                                 .child(ui::project_icon(p, size))
                                 .when(selected, |d| {
@@ -648,6 +657,12 @@ impl FennecWindow {
                     self.rail_item(
                         SharedString::from(format!("rail-queue-{}", p.id)),
                         p.display_name().into(),
+                        // A project row always has two lines, so drag slots
+                        // stay one height.
+                        Some(match p.display_description() {
+                            d if d.trim().is_empty() => " ".into(),
+                            d => d.into(),
+                        }),
                         selected,
                         icon,
                         now,
@@ -672,7 +687,7 @@ impl FennecWindow {
         // FEN-159: a hairline, one device pixel tall (0.5 pt on Retina). The
         // margin grows by what the line lost, so the rail keeps its spacing.
         let hairline = px(1.0 / window.scale_factor());
-        let separator = move || div().w(px(32.0)).h(hairline).my((px(6.0) - hairline) / 2.0).bg(c("f_line")).flex_none();
+        let separator = move || div().w(px(RAIL_WIDTH - 4.0 * ROW_INSET)).h(hairline).my((px(6.0) - hairline) / 2.0).bg(c("f_line")).flex_none();
         v_flex()
             .id("rail")
             .debug_selector(|| "rail".into())
@@ -685,6 +700,7 @@ impl FennecWindow {
                 self.rail_item(
                     "rail-terminal".into(),
                     t("terminal").into(),
+                    None,
                     terminal_shown,
                     self.rail_terminal_icon(terminal_shown),
                     now,
@@ -716,7 +732,8 @@ impl FennecWindow {
                     .child(
                         self.rail_item(
                             "rail-new-queue".into(),
-                            t("rail_new_project").into(),
+                            t("new_project").into(),
+                    None,
                             false,
                             Self::rail_glyph("plus", false, true),
                             now,
@@ -731,6 +748,7 @@ impl FennecWindow {
                     self.rail_item(
                         "rail-settings".into(),
                         t("settings").into(),
+                    None,
                         settings_shown,
                         Self::rail_glyph("gear", settings_shown, false),
                         now,

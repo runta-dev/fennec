@@ -336,7 +336,6 @@
       "en-US": "New project",
       "zh-CN": "新建项目"
     },
-    "desktop.rail_new_project": {"en-US": "New", "zh-CN": "新建"},
     "desktop.new_request": {"en-US": "New request", "zh-CN": "新建请求"},
     "desktop.new_session": {"en-US": "New session", "zh-CN": "新建会话"},
     "desktop.new_tab": {"en-US": "New tab (local shell)", "zh-CN": "新标签页（本地 shell）"},
