@@ -347,7 +347,6 @@ window.renderAgents = agents => {
         const toggle=document.createElement('button');toggle.className='switch';toggle.type='button';toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','Magpie');toggle.setAttribute('aria-checked',String(agentMagpie));
         toggle.onclick=()=>toggleAgentMagpie(configAgent,!agentMagpie);
         if(icon)row.append(icon);row.append(label);if(info)row.append(info);row.append(toggle);detail.append(row);      }
-      if(plainAgent){const hint=document.createElement('div');hint.className='agent-account-hint';hint.textContent="[[i18n:ui.inkwell_model_hint]]";detail.append(hint);}
       if(!agentMagpie && !plainAgent){
         const location=enabled?'cloud':'local';const key=configAgent+':'+location;const account=nativeAccountStates.get(key);
         if(expandedAgent===agent.id&&!account&&!nativeAccountPending.has(key))loadNativeAccount(configAgent,location);
