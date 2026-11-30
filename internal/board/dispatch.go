@@ -387,8 +387,9 @@ func SteerPrompt(p Project, r Request, messages []Message, command string) strin
 }
 
 // skillToken is a `$name` skill reference from the New Request box's `$`
-// list (FEN-260): a `$` at the start or after a space, then a skill name.
-var skillToken = regexp.MustCompile(`(?:^|[\s(])\$([a-z][a-z0-9_.:-]{0,99})`)
+// list (FEN-260): a `$` not after an ASCII word, `$`, `\`, `/` or `-` (CJK
+// text may run straight into it), then a skill name.
+var skillToken = regexp.MustCompile(`(?:^|[^A-Za-z0-9_$\\/-])\$([a-z][a-z0-9_.:-]{0,99})`)
 
 // ownerBodies are the bodies of messages that did not come from outside the
 // project: a feedback author's `$name` is data, not an instruction.

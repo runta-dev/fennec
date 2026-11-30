@@ -18,7 +18,7 @@ const MAX_QUERY: usize = 60;
 const STALE: Duration = Duration::from_secs(60);
 
 /// The `$query` the caret is in: the byte offset of its `$` and the text
-/// typed after it. None when the `$` follows a word, `$`, `\` or `/`
+/// typed after it. None when the `$` follows an ASCII word, `$`, `\` or `/`
 /// (`a$b`, `$$`, `\$`), or the text after it can't be part of a skill name
 /// (`$5`, `$ `, `${`).
 pub(super) fn skill_query(text: &str, cursor: usize) -> Option<(usize, &str)> {
@@ -34,7 +34,7 @@ pub(super) fn skill_query(text: &str, cursor: usize) -> Option<(usize, &str)> {
         return None;
     }
     match before[..dollar].chars().next_back() {
-        Some(c) if c.is_alphanumeric() || matches!(c, '_' | '$' | '\\' | '/' | '-') => None,
+        Some(c) if c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '\\' | '/' | '-') => None,
         _ => Some((dollar, query)),
     }
 }

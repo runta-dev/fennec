@@ -12,6 +12,8 @@ func TestSkillsNote(t *testing.T) {
 		"costs $5 and $HOME":                     "",
 		"a$b":                                    "",
 		"$brand-kit\nmore":                       "$brand-kit",
+		"\u7528$pdf":                             "$pdf",
+		"a/$x \\$y":                              "",
 	}
 	for body, want := range cases {
 		got := skillsNote([]string{body})
