@@ -132,6 +132,16 @@ type Store struct {
 	Now       func() time.Time
 	mu        sync.Mutex
 	lastPrune time.Time
+	// shards caches each day file's counts, keyed by its size and mtime, so
+	// a query reads only the files whose entries it returns (FEN-275: the
+	// menu bar's state poll re-parsed the whole week twice a second).
+	shards map[string]shardStats
+}
+
+type shardStats struct {
+	size, mtime    int64
+	total, blocked int
+	latestMS       int64
 }
 
 func NewStore(home string) *Store {
@@ -310,31 +320,58 @@ func (s *Store) Query(opts QueryOptions) (QueryResult, error) {
 	// oldest[i] is the earliest timestamp folded into res.Entries[i].
 	var oldest []int64
 
+	if s.shards == nil {
+		s.shards = map[string]shardStats{}
+	}
+	live := map[string]bool{}
 	for _, name := range shards {
+		live[name] = true
 		shardDate := strings.TrimSuffix(name, ".jsonl")
-		raw, readErr := os.ReadFile(filepath.Join(s.Directory, name))
-		if readErr != nil {
+		path := filepath.Join(s.Directory, name)
+		info, statErr := os.Stat(path)
+		if statErr != nil {
 			continue
 		}
+		stats, cached := s.shards[name]
+		cached = cached && stats.size == info.Size() && stats.mtime == info.ModTime().UnixNano()
+		// Entries are needed while rows are missing, or while this day's
+		// newest entry could still fold into the last row.
+		needEntries := len(res.Entries) < limit
+		if n := len(res.Entries); !needEntries && n > 0 && (!cached || oldest[n-1]-stats.latestMS <= RepeatWindow.Milliseconds()) {
+			needEntries = true
+		}
 		var dayEntries []Entry
-		scanner := bufio.NewScanner(bytes.NewReader(raw))
-		scanner.Buffer(make([]byte, 4096), 256<<10)
-		for scanner.Scan() {
-			var e Entry
-			if json.Unmarshal(scanner.Bytes(), &e) != nil || connectivityProbe(e) {
+		if !cached || needEntries {
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
 				continue
 			}
-			res.Summary.Total7d++
-			if shardDate == todayStr {
-				res.Summary.TodayCount++
+			stats = shardStats{size: info.Size(), mtime: info.ModTime().UnixNano()}
+			scanner := bufio.NewScanner(bytes.NewReader(raw))
+			scanner.Buffer(make([]byte, 4096), 256<<10)
+			for scanner.Scan() {
+				var e Entry
+				if json.Unmarshal(scanner.Bytes(), &e) != nil || connectivityProbe(e) {
+					continue
+				}
+				stats.total++
+				if e.Blocked {
+					stats.blocked++
+				}
+				if e.TimestampMS > stats.latestMS {
+					stats.latestMS = e.TimestampMS
+				}
+				dayEntries = append(dayEntries, e)
 			}
-			if e.Blocked {
-				res.Summary.Blocked7d++
-			}
-			if e.TimestampMS > res.Summary.LatestMS {
-				res.Summary.LatestMS = e.TimestampMS
-			}
-			dayEntries = append(dayEntries, e)
+			s.shards[name] = stats
+		}
+		res.Summary.Total7d += stats.total
+		if shardDate == todayStr {
+			res.Summary.TodayCount += stats.total
+		}
+		res.Summary.Blocked7d += stats.blocked
+		if stats.latestMS > res.Summary.LatestMS {
+			res.Summary.LatestMS = stats.latestMS
 		}
 		for i := len(dayEntries) - 1; i >= 0; i-- {
 			e := dayEntries[i]
@@ -353,6 +390,11 @@ func (s *Store) Query(opts QueryOptions) (QueryResult, error) {
 			e.Count = 1
 			res.Entries = append(res.Entries, e)
 			oldest = append(oldest, e.TimestampMS)
+		}
+	}
+	for name := range s.shards {
+		if !live[name] {
+			delete(s.shards, name)
 		}
 	}
 	s.mu.Unlock()

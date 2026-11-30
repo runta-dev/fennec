@@ -609,11 +609,11 @@ func (s Store) Requests(project string) ([]Summary, error) {
 		if err != nil || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		r, err := s.Request(project, n)
+		sum, _, err := s.summary(project, n)
 		if err != nil {
 			continue
 		}
-		list = append(list, summarize(r))
+		list = append(list, sum)
 	}
 	p, _ := s.Project(project)
 	sortRequests(list, p.Order)

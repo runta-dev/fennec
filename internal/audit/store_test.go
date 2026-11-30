@@ -3,6 +3,7 @@ package audit
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -165,4 +166,51 @@ func TestFindAndReasonRedaction(t *testing.T) {
 	if _, ok := store.Find("missing"); ok {
 		t.Fatal("unknown id must not be found")
 	}
+}
+
+// FEN-275: per-day counts are cached; a query on the warm cache answers the
+// same as a fresh store after new entries, folding and deleted days.
+func TestQueryCacheMatchesFreshRead(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
+	now := base
+	clock := func() time.Time { return now }
+	warm := NewStore(dir)
+	warm.Now = clock
+	tool := Entry{Kind: "exec", Command: "tool", SandboxMode: "full", Decision: "auto_sandbox"}
+	record := func(at time.Duration, e Entry) {
+		now = base.Add(at)
+		e.TimestampMS = now.UnixMilli()
+		if err := warm.Record(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(step string) {
+		for _, opts := range []QueryOptions{{Limit: 1}, {Limit: 100}, {Filter: "blocked", Limit: 1}} {
+			got, err := warm.Query(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fresh := NewStore(dir)
+			fresh.Now = clock
+			want, _ := fresh.Query(opts)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s %+v:\n got %+v\nwant %+v", step, opts, got, want)
+			}
+		}
+	}
+	record(0, tool)
+	record(time.Hour, Entry{Kind: "exec", Command: "rm", Blocked: true, Decision: "denied"})
+	check("one day")
+	record(24*time.Hour, tool)
+	check("second day")
+	record(24*time.Hour+time.Minute, tool) // folds into the row above
+	record(48*time.Hour-time.Minute, tool)
+	check("folding")
+	record(48*time.Hour, tool) // next day, within the repeat window of the last
+	check("fold across days")
+	if err := os.Remove(filepath.Join(warm.Directory, "2026-11-13.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	check("deleted day")
 }

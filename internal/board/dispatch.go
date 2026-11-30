@@ -72,7 +72,10 @@ func (s Store) SyncStatus() string {
 	if readJSON(filepath.Join(s.root(), "sync-status.json"), &report) != nil || s.now().Sub(report.At) > 15*time.Second {
 		return "offline"
 	}
-	state, err := s.replica()
+	state, err := s.replicaHeader()
+	if err == ErrNotFound {
+		state, err = replicaHeader{Seen: map[string]uint64{}}, nil
+	}
 	if err != nil {
 		return "offline"
 	}

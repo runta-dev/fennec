@@ -409,13 +409,18 @@ func (s Store) recoverReplica() error {
 	if _, err := os.Stat(s.replicaPath()); os.IsNotExist(err) {
 		return nil
 	}
-	state, err := s.replica()
+	// FEN-275: compare counts without parsing the whole journal each time.
+	header, err := s.replicaHeader()
 	if err != nil {
 		return err
 	}
 	var applied int
-	if readJSON(filepath.Join(s.root(), "replica-applied.json"), &applied) == nil && applied == len(state.Events) {
+	if readJSON(filepath.Join(s.root(), "replica-applied.json"), &applied) == nil && applied == header.Events {
 		return nil
+	}
+	state, err := s.replica()
+	if err != nil {
+		return err
 	}
 	return s.materialize(state)
 }

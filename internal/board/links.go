@@ -211,18 +211,7 @@ func (s Store) projectRequests(project string) (map[int]Request, error) {
 
 // Related lists request n's links and backlinks.
 func (s Store) Related(project string, n int) ([]Related, error) {
-	p, err := s.Project(project)
-	if err != nil {
-		return nil, err
-	}
-	requests, err := s.projectRequests(project)
-	if err != nil {
-		return nil, err
-	}
-	if _, ok := requests[n]; !ok {
-		return nil, ErrNotFound
-	}
-	return relatedFor(n, requests, edges(p, requests)), nil
+	return s.related(project, n)
 }
 
 // RefNumber reads a reference to a request of p: "THI-42", "thi-42", "#42"

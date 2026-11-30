@@ -26,6 +26,11 @@ func (s Store) QueuePendingFollowUps() error {
 			if item.Status != NeedsYou && item.Status != Review && item.Status != Failed && item.Status != Resolved {
 				continue
 			}
+			// The cached summary says whether a follow-up is pending, so only
+			// those requests are read in full (FEN-275).
+			if _, pending, err := s.summary(p.ID, item.Number); err != nil || !pending {
+				continue
+			}
 			r, err := s.Request(p.ID, item.Number)
 			if err != nil {
 				return err
