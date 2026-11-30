@@ -774,3 +774,8 @@ nav button{padding:3px 7px}
 :root[data-theme=dark] .tailnet-primary-badge{color:#f5bc7e}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .tailnet-primary-badge{color:#f5bc7e}}
 .tailnet-info{margin-left:0}.tailnet-info .setting-info-button{height:20px}.tailnet-card,#tailnet-card .tailnet-card-top{overflow:visible}
 .tailnet-info .setting-tooltip{max-width:180px}
+/* JAR-13: Add my own agent, the agent list's last row. */
+.agent-add-icon{color:var(--muted)}
+.agent-add-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.agent-add .agent-name{color:var(--muted)}
+.agent-add .agent-head:hover .agent-name,.agent-add .agent-head:hover .agent-add-icon{color:var(--text)}

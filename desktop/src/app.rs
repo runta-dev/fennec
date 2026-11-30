@@ -527,6 +527,16 @@ impl FennecWindow {
             }));
         }
         if connect {this.follow_board(window, cx); this.follow_thread_peek(window, cx);}
+        // What the menu bar app asks (commands.rs): Add my own agent (JAR-13).
+        if let Some(commands) = connect.then(crate::commands::take).flatten() {
+            this._tasks.push(cx.spawn_in(window, async move |this, cx| {
+                while let Ok(command) = commands.recv().await {
+                    if this.update_in(cx, |this, window, cx| this.run_command(command, window, cx)).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
         // Toasts the terminal core asks for (a refused file drop).
         this._tasks.push(cx.spawn_in(window, async move |this, cx| {
             while let Ok(crate::mods::Request::OpenOverlay { spec, id: _ }) = requests.recv().await

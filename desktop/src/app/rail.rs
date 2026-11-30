@@ -246,6 +246,30 @@ impl FennecWindow {
         cx.notify();
     }
 
+    /// What the menu bar app asks (commands.rs). New request: the panel's Add
+    /// my own agent row (JAR-13) lands in the New Request box, started with
+    /// the catalog's starter text when the box holds no draft of its own.
+    pub(super) fn run_command(
+        &mut self,
+        command: crate::commands::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            crate::commands::Command::NewRequest { starter } => {
+                self.focus_new_request(window, cx);
+                if !starter.is_empty() && self.composer.read(cx).value().trim().is_empty() {
+                    let text = crate::i18n::t(&starter);
+                    self.composer.update(cx, |s, cx| {
+                        s.set_value("", window, cx);
+                        s.insert(text, window, cx);
+                    });
+                }
+                window.activate_window();
+            }
+        }
+    }
+
     /// ⌘K: search the queue's requests.
     pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.route, Some(Route::Project(_))) {

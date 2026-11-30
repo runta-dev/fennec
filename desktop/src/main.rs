@@ -44,6 +44,7 @@ mod app_archive;
 mod app_preferences;
 mod preview;
 mod board;
+mod commands;
 mod control;
 mod cursor;
 mod dispatch_env;
@@ -92,6 +93,7 @@ fn main() {
             } else { dark };
             settings::set_dark(dark);
             let requests = mods::requests();
+            commands::listen();
             // The window opens filling the screen's visible area (below the menu
             // bar, beside the Dock), like WeChat; macOS animates it in from 98%.
             let screen = cx

@@ -201,6 +201,7 @@
     "desktop.skill_loading": {"en-GB": "Loading skills…", "en-US": "Loading skills…", "zh-CN": "正在加载 skills…"},
     "desktop.skill_none": {"en-GB": "This agent has no skills on your cloud computer", "en-US": "This agent has no skills on your cloud computer", "zh-CN": "这个 agent 在云电脑上没有可用的 skill"},
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
+    "desktop.add_own_agent_draft": {"en-US": "Add my own agent to Fennec: ", "zh-CN": "在 Fennec 里添加我自己的 agent："},
     "desktop.agents": {"en-US": "Agents", "zh-CN": "Agents"},
     "desktop.agents_hint": {
       "en-GB": "The first enabled agent handles new requests using its Run location",
@@ -3498,6 +3499,7 @@
       "zh-TW": "連線環境"
     },
     "ui.add_credits": {"en-GB": "Add credits", "en-US": "Add credits", "ja": "クレジットを追加", "ko": "크레딧 충전", "zh-CN": "充值", "zh-TW": "儲值"},
+    "ui.add_my_own_agent": {"en-GB": "Add my own agent", "en-US": "Add my own agent", "ja": "自分のエージェントを追加", "ko": "내 에이전트 추가", "zh-CN": "添加我自己的 agent", "zh-TW": "新增我自己的 agent"},
     "ui.new_size_after_idle_restart": {"en-GB": "new size after an idle restart", "en-US": "new size after an idle restart", "ja": "アイドル時の再起動後に新しいサイズ", "ko": "유휴 시 재시작 후 새 사양 적용", "zh-CN": "空闲重启后生效新规格", "zh-TW": "閒置重新啟動後套用新規格"},
     "ios.cloud_computer_paused": {"en-GB": "Cloud computer paused", "en-US": "Cloud computer paused", "ja": "クラウドコンピュータは一時停止中です", "ko": "클라우드 컴퓨터 일시 중지됨", "zh-CN": "云电脑已暂停", "zh-TW": "雲端電腦已暫停"},
     "ui.choose_a_plan": {"en-GB": "Choose a plan", "en-US": "Choose a plan", "ja": "プランを選択", "ko": "요금제 선택", "zh-CN": "选择套餐", "zh-TW": "選擇方案"},

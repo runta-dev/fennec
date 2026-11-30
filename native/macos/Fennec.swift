@@ -1510,6 +1510,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     self?.render("renderMagpiePanelResult", [opened])
                 }
             }
+        // JAR-13: Add my own agent opens the Fennec window's New Request box.
+        case "add-own-agent":
+            if fennecTerminalOn {
+                popupPresentationID = nil
+                popup.orderOut(nil)
+                pushDesktopState()
+                desktop.newRequest(starter: "add_own_agent_draft")
+            }
         case "open-dashboard": if let url = URL(string: activeDashboardURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
         // Fennec plans and top-ups live on the Runta dashboard billing page.
         case "open-billing":

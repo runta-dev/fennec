@@ -10,6 +10,8 @@ final class DesktopWindow: NSObject {
     var openPanel: () -> Void = {}
     var refreshSessions: () -> Void = {}
     private var process: Process?
+    // The window's stdin: one JSON command per line (desktop/src/commands.rs).
+    private var commands: FileHandle?
 
     init(control: ControlClient, fen: @escaping () -> URL) {
         self.control = control
@@ -42,17 +44,35 @@ final class DesktopWindow: NSObject {
         environment["FENNEC_LOCAL_HC"] = contents.appendingPathComponent("Resources/fennec-hc-local").path
         environment["FENNEC_LANGUAGE"] = Locale.preferredLanguages.first ?? "en-US"
         process.environment = environment
-        process.standardInput = FileHandle.nullDevice
+        let input = Pipe()
+        process.standardInput = input
         process.terminationHandler = { [weak self] ended in
-            DispatchQueue.main.async { if self?.process === ended { self?.process = nil } }
+            DispatchQueue.main.async { if self?.process === ended { self?.process = nil; self?.commands = nil } }
         }
         do {
             try process.run()
             self.process = process
+            commands = input.fileHandleForWriting
+            // A window that just quit must not take Fennec down with SIGPIPE.
+            _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
             refreshSessions()
         } catch {
             NSLog("Fennec: cannot open the desktop window: \(error.localizedDescription)")
         }
+    }
+
+    // Brings the window to the front with its New Request box focused, holding
+    // the catalog's desktop.<starter> text unless the box already has a draft.
+    // A window just started reads the command once it is up.
+    func newRequest(starter: String) {
+        show()
+        send(["command": "new-request", "starter": starter])
+    }
+
+    private func send(_ command: [String: String]) {
+        guard let commands, var line = try? JSONSerialization.data(withJSONObject: command) else { return }
+        line.append(0x0A)
+        do { try commands.write(contentsOf: line) } catch { NSLog("Fennec: cannot reach the desktop window: \(error.localizedDescription)") }
     }
 
     // The native window owns its preferences independently of menu bar state.

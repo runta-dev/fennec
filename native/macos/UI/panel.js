@@ -446,6 +446,17 @@ window.renderAgents = agents => {
     article.append(head, fold);
     list.append(article);
   }
+  // JAR-13: the last row asks for an agent Fennec does not list yet. It opens
+  // the Fennec window's New Request box, where the person describes the agent.
+  const add = document.createElement('article');
+  add.className = 'agent agent-add';
+  const addHead = document.createElement('button');
+  addHead.type = 'button';
+  addHead.className = 'agent-head';
+  addHead.innerHTML = `<span class="agent-icon agent-add-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg></span><span class="agent-name">[[i18n:ui.add_my_own_agent]]</span><span class="chevron" style="margin-left:auto">${chevron}</span>`;
+  addHead.onclick = () => send('add-own-agent');
+  add.append(addHead);
+  list.append(add);
 };
 window.renderLogin = (message, busy) => {
   const notice = document.querySelector('#notice');
