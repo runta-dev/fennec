@@ -45,7 +45,7 @@ function gatewayProviderIconSpec(provider) {
     xai: { src: 'icons/xai.svg', mono: true },
     grok: { src: 'icons/xai.svg', mono: true },
     agy: { src: 'icons/antigravity.svg', mono: false },
-    inkwell: { src: 'icons/inkwell.svg', mono: true },
+    inkwell: { src: 'icons/inkwell.svg', mono: false },
     devin: { src: 'icons/devin.svg', mono: false },
     copilot: { src: 'icons/copilot-color.svg', mono: false },
     'github-copilot': { src: 'icons/copilot-color.svg', mono: false },
