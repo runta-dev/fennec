@@ -87,3 +87,38 @@ pub fn tf(key: &str, args: &[(&str, &str)]) -> String {
     args.iter()
         .fold(t(key), |s, (k, v)| s.replace(&format!("{{{k}}}"), v))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CATALOG;
+
+    /// Every literal `t("…")` / `tf("…")` key in the window's source names a
+    /// catalog row. `t` adds the `desktop.` prefix itself, so a key written
+    /// with it (FEN-265: `t("desktop.owner_badge")`) showed the raw key.
+    #[test]
+    fn literal_keys_exist() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let mut missing = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            for call in ["t(\"", "tf(\""] {
+                for (at, _) in source.match_indices(call) {
+                    let before = source[..at].chars().next_back();
+                    if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == ':') {
+                        continue;
+                    }
+                    let rest = &source[at + call.len()..];
+                    let key = &rest[..rest.find('"').unwrap()];
+                    if CATALOG[format!("desktop.{key}")].is_null() {
+                        missing.push(format!("{}: {key}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "keys missing from translations.json: {missing:#?}");
+    }
+}

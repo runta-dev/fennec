@@ -3662,7 +3662,7 @@ fn owner_badge() -> Div {
         .bg(color.opacity(0.12))
         .flex()
         .items_center()
-        .child(t("desktop.owner_badge"))
+        .child(t("owner_badge"))
 }
 
 /// The Mac shows its replica of the board. While the cloud is unreachable that
