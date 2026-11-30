@@ -16,6 +16,7 @@ mod pending_request;
 mod ref_complete;
 mod row_motion;
 mod segment_slide;
+mod skill_complete;
 mod session_modal;
 mod request_attachments;
 mod tab_close;
@@ -159,6 +160,8 @@ pub struct FennecWindow {
     ref_pick: usize,
     /// The `#` whose suggestions Esc hid.
     ref_closed: Option<usize>,
+    /// FEN-260: the `$` skill list in the New Request box.
+    skills: skill_complete::SkillLists,
     /// THI-93: sent replies the board hasn't confirmed yet, drawn at once.
     pending_replies: Vec<pending_reply::PendingReply>,
     /// Numbers the next pending reply.
@@ -300,6 +303,7 @@ impl FennecWindow {
                     InputEvent::PressEnter { shift: false, .. } => this.post(window, cx),
                     InputEvent::Change => {
                         this.ref_pick = 0;
+                        this.skills_on_change(window, cx);
                         cx.notify()
                     }
                     _ => {}
@@ -402,6 +406,7 @@ impl FennecWindow {
             thread_jump_frames: Default::default(),
             ref_pick: 0,
             ref_closed: None,
+            skills: Default::default(),
             pending_replies: Vec::new(),
             reply_token: 0,
             fresh_messages: Default::default(),
@@ -2281,6 +2286,7 @@ impl FennecWindow {
         let image_status = self.request_image_status(&p.id);
         let composer_box = self.composer_box(cx);
         let ref_list = self.ref_list(window, cx);
+        let skill_list = self.skill_list(window, cx);
         let agent_pill = self.agent_pill(cx);
         let agent_popover = self.agent_popover(cx);
         let composer_has = !self.composer.read(cx).value().trim().is_empty()
@@ -2597,6 +2603,7 @@ impl FennecWindow {
                             .line_height(relative(1.6))
                             .child(composer_box)
                             .children(ref_list)
+                            .children(skill_list)
                             .children(agent_popover)
                             .when_some(self.draft_images(&p.id,cx),|d,images|d.child(images))
                             .when(image_status.is_none(), |d| d.child(agent_pill))

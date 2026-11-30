@@ -726,6 +726,34 @@ pub fn agents() -> Result<Vec<AgentOption>> {
     Ok(list.agents)
 }
 
+/// A skill the `$` list in the New Request box offers (FEN-260).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SkillOption {
+    pub name: String,
+    pub description: String,
+    pub source: String,
+}
+
+/// The skills `agent` can load on the cloud computer, the project's own
+/// first. An older cloud computer without `GET /v1/skills` answers an error.
+pub fn skills(agent: &str, project: &str) -> Result<Vec<SkillOption>> {
+    #[derive(Deserialize)]
+    struct List {
+        skills: Vec<SkillOption>,
+    }
+    let safe = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !safe(agent) || !safe(project) {
+        bail!("invalid agent or project");
+    }
+    let list: List = serde_json::from_value(call(
+        "GET",
+        &format!("/v1/skills?agent={agent}&project={project}"),
+        None,
+    )?)?;
+    Ok(list.skills)
+}
+
 pub fn continue_request(
     project: &str,
     n: u64,

@@ -1,0 +1,319 @@
+//! FEN-260: `$` completion in the New Request box. Typing `$` lists the
+//! skills the picked agent can load on the cloud computer (`GET /v1/skills`),
+//! the project's own included. Text after it narrows by name, then by
+//! description. ↑/↓ choose, Enter or Tab insert `$name `, and Esc hides the
+//! list until the next `$`. Codex reads `$name` itself; the board's prompt
+//! asks every other agent to load the skills named this way.
+use super::*;
+use super::ref_complete::RefKey;
+use crate::board::SkillOption;
+use std::ops::Range;
+use std::time::{Duration, Instant};
+
+/// Suggestions shown at once.
+const SHOWN: usize = 8;
+/// Skill names are short; a longer run after `$` is something else.
+const MAX_QUERY: usize = 60;
+/// A list is read again from the cloud after this long.
+const STALE: Duration = Duration::from_secs(60);
+
+/// The `$query` the caret is in: the byte offset of its `$` and the text
+/// typed after it. None when the `$` follows a word, `$`, `\` or `/`
+/// (`a$b`, `$$`, `\$`), or the text after it can't be part of a skill name
+/// (`$5`, `$ `, `${`).
+pub(super) fn skill_query(text: &str, cursor: usize) -> Option<(usize, &str)> {
+    let before = text.get(..cursor)?;
+    let dollar = before.rfind('$')?;
+    let query = &before[dollar + 1..];
+    if query.chars().count() > MAX_QUERY
+        || !query
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+        || query.starts_with(|c: char| !c.is_ascii_alphabetic())
+    {
+        return None;
+    }
+    match before[..dollar].chars().next_back() {
+        Some(c) if c.is_alphanumeric() || matches!(c, '_' | '$' | '\\' | '/' | '-') => None,
+        _ => Some((dollar, query)),
+    }
+}
+
+/// The skills matching `query`: names starting with it, then names
+/// containing it, then descriptions containing it, alphabetical in each
+/// group (the cloud sends them sorted).
+pub(super) fn skill_candidates<'a>(list: &'a [SkillOption], query: &str) -> Vec<&'a SkillOption> {
+    let q = query.to_lowercase();
+    let rank = |s: &SkillOption| -> Option<u8> {
+        let name = s.name.to_lowercase();
+        if name.starts_with(&q) {
+            Some(0)
+        } else if name.contains(&q) {
+            Some(1)
+        } else if s.description.to_lowercase().contains(&q) {
+            Some(2)
+        } else {
+            None
+        }
+    };
+    let mut rows: Vec<(u8, &SkillOption)> = list.iter().filter_map(|s| Some((rank(s)?, s))).collect();
+    rows.sort_by_key(|r| r.0);
+    rows.truncate(SHOWN);
+    rows.into_iter().map(|(_, s)| s).collect()
+}
+
+/// What a picked skill becomes: `$name`, plus a space unless one follows.
+pub(super) fn skill_insert(name: &str, after: &str) -> String {
+    let space = if after.starts_with(char::is_whitespace) { "" } else { " " };
+    format!("${name}{space}")
+}
+
+/// Skills read from the cloud, per (agent, project).
+#[derive(Default)]
+pub(crate) struct SkillLists {
+    lists: HashMap<(String, String), (Instant, Vec<SkillOption>)>,
+    loading: std::collections::HashSet<(String, String)>,
+    /// The highlighted suggestion.
+    pub pick: usize,
+    /// The `$` whose suggestions Esc hid.
+    pub closed: Option<usize>,
+}
+
+/// The open suggestion list.
+pub(super) struct SkillMenu {
+    /// The `$query` text to replace.
+    range: Range<usize>,
+    rows: Vec<SkillOption>,
+}
+
+impl FennecWindow {
+    fn skill_key_for(&self) -> Option<(String, String)> {
+        Some((self.agent_choice().agent, self.project_id()?))
+    }
+
+    /// The list for the caret's `$query`, while the New Request box has focus.
+    pub(super) fn skill_menu(&self, window: &Window, cx: &App) -> Option<SkillMenu> {
+        let state = self.composer.read(cx);
+        if !state.focus_handle(cx).is_focused(window) {
+            return None;
+        }
+        let range = state.selected_range();
+        if !range.is_empty() {
+            return None;
+        }
+        let text = state.value();
+        let (dollar, query) = skill_query(&text, range.end)?;
+        if self.skills.closed == Some(dollar) {
+            return None;
+        }
+        let (_, list) = self.skills.lists.get(&self.skill_key_for()?)?;
+        let rows: Vec<_> = skill_candidates(list, query).into_iter().cloned().collect();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(SkillMenu { range: dollar..range.end, rows })
+    }
+
+    /// After the New Request box changed: read the agent's skills when the
+    /// caret is in a `$query` and no recent list is at hand.
+    pub(super) fn skills_on_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.skills.pick = 0;
+        let state = self.composer.read(cx);
+        let range = state.selected_range();
+        if skill_query(&state.value(), range.end).is_none() {
+            return;
+        }
+        let Some(key) = self.skill_key_for() else {
+            return;
+        };
+        let fresh = self
+            .skills
+            .lists
+            .get(&key)
+            .is_some_and(|(at, _)| at.elapsed() < STALE);
+        if fresh || self.skills.loading.contains(&key) {
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else {
+            return;
+        };
+        self.skills.loading.insert(key.clone());
+        let (agent, project) = key.clone();
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let listed = cx
+                .background_spawn(async move { worker_scope.run(|| board::skills(&agent, &project)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.skills.loading.remove(&key);
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                let list = listed.unwrap_or_else(|e| {
+                    tracing::info!("skill list unavailable: {e:#}");
+                    Vec::new()
+                });
+                this.skills.lists.insert(key, (Instant::now(), list));
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Replaces the `$query` with `$name `.
+    fn skill_pick_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.skill_menu(window, cx) else {
+            return;
+        };
+        let Some(skill) = menu.rows.get(ix.min(menu.rows.len() - 1)) else {
+            return;
+        };
+        let after = self.composer.read(cx).value()[menu.range.end..].to_string();
+        let text = skill_insert(&skill.name, &after);
+        self.composer.update(cx, |s, cx| {
+            s.set_selected_range(menu.range.clone(), cx);
+            s.replace(text, window, cx);
+        });
+        self.skills.pick = 0;
+        cx.notify();
+    }
+
+    /// Keys while the list is open; false leaves them to the `#` list and
+    /// the box.
+    pub(super) fn skill_key(&mut self, key: RefKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(menu) = self.skill_menu(window, cx) else {
+            return false;
+        };
+        if self
+            .composer
+            .update(cx, |s, cx| s.marked_text_range(window, cx).is_some())
+        {
+            return false;
+        }
+        let n = menu.rows.len();
+        match key {
+            RefKey::Up => self.skills.pick = (self.skills.pick.min(n - 1) + n - 1) % n,
+            RefKey::Down => self.skills.pick = (self.skills.pick.min(n - 1) + 1) % n,
+            RefKey::Pick => self.skill_pick_row(self.skills.pick, window, cx),
+            RefKey::Close => self.skills.closed = Some(menu.range.start),
+        }
+        cx.notify();
+        true
+    }
+
+    /// The suggestions under the New Request box.
+    pub(super) fn skill_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.skill_menu(window, cx)?;
+        let pick = self.skills.pick.min(menu.rows.len() - 1);
+        Some(
+            deferred(
+                v_flex()
+                    .absolute()
+                    .top(relative(1.0))
+                    .left(px(0.0))
+                    .mt(px(4.0))
+                    .w(px(460.0))
+                    .max_w(relative(1.0))
+                    .p(px(4.0))
+                    .rounded(px(9.0))
+                    .bg(c("f_card"))
+                    .border_1()
+                    .border_color(c("f_field"))
+                    .shadow_lg()
+                    .occlude()
+                    .children(menu.rows.into_iter().enumerate().map(|(ix, s)| {
+                        h_flex()
+                            .id(SharedString::from(format!("skill-option-{}", s.name)))
+                            .h(px(30.0))
+                            .px(px(8.0))
+                            .gap(px(8.0))
+                            .rounded(px(5.0))
+                            .when(ix == pick, |d| d.bg(c("f_expanded")))
+                            .hover(|st| st.bg(c("f_expanded")))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.composer.read(cx).focus_handle(cx).focus(window, cx);
+                                this.skill_pick_row(ix, window, cx)
+                            }))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .max_w(px(200.0))
+                                    .truncate()
+                                    .text_size(px(12.5))
+                                    .text_color(c("f_text"))
+                                    .child(format!("${}", s.name)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.0))
+                                    .text_color(c("f_muted"))
+                                    .child(s.description),
+                            )
+                            .when(s.source == "project", |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(11.0))
+                                        .text_color(c("f_muted"))
+                                        .child(t("skill_project")),
+                                )
+                            })
+                    })),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{skill_candidates, skill_insert, skill_query};
+    use crate::board::SkillOption;
+    use std::prelude::v1::test;
+
+    fn skill(name: &str, description: &str) -> SkillOption {
+        SkillOption { name: name.into(), description: description.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn query_starts_at_a_free_dollar() {
+        assert_eq!(skill_query("$", 1), Some((0, "")));
+        assert_eq!(skill_query("use $pd", 7), Some((4, "pd")));
+        assert_eq!(skill_query("\u{7528}$pdf", "\u{7528}$pdf".len()), Some(("\u{7528}".len(), "pdf")));
+        assert_eq!(skill_query("($tools:li", 10), Some((1, "tools:li")));
+        assert_eq!(skill_query("a$b", 3), None);
+        assert_eq!(skill_query("$$", 2), None);
+        assert_eq!(skill_query("\\$x", 3), None);
+        assert_eq!(skill_query("costs $5", 8), None);
+        assert_eq!(skill_query("$pdf now", 8), None);
+        assert_eq!(skill_query("$pdf now", 4), Some((0, "pdf")));
+        assert_eq!(skill_query("${HOME}", 3), None);
+        assert_eq!(skill_query("no dollar", 9), None);
+    }
+
+    #[test]
+    fn names_first_then_descriptions() {
+        let list = [
+            skill("deploy", "Ship a release"),
+            skill("pdf", "Read PDFs"),
+            skill("release-notes", "Write notes"),
+            skill("tools:lint", "Lint code"),
+        ];
+        let names = |q: &str| skill_candidates(&list, q).iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names("re"), vec!["release-notes", "deploy", "pdf"]);
+        assert_eq!(names("lint"), vec!["tools:lint"]);
+        assert_eq!(names("PDF"), vec!["pdf"]);
+        assert_eq!(names("").len(), 4);
+        assert!(names("zzz").is_empty());
+    }
+
+    #[test]
+    fn insert_adds_one_space() {
+        assert_eq!(skill_insert("pdf", ""), "$pdf ");
+        assert_eq!(skill_insert("pdf", " x"), "$pdf");
+    }
+}

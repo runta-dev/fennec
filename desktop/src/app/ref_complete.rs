@@ -153,7 +153,11 @@ impl FennecWindow {
             move |window: &mut Window, cx: &mut App| {
                 let taken = this
                     .upgrade()
-                    .is_some_and(|this| this.update(cx, |this, cx| this.ref_key(key, window, cx)));
+                    .is_some_and(|this| {
+                        this.update(cx, |this, cx| {
+                            this.skill_key(key, window, cx) || this.ref_key(key, window, cx)
+                        })
+                    });
                 if taken {
                     cx.stop_propagation();
                 }
@@ -242,7 +246,7 @@ impl FennecWindow {
 }
 
 #[derive(Clone, Copy)]
-enum RefKey {
+pub(super) enum RefKey {
     Up,
     Down,
     Pick,

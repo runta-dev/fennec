@@ -128,6 +128,28 @@ func (s Store) Handler() http.Handler {
 		}
 		reply(w, map[string]any{"agents": AgentModels(r.Context(), s.Home)}, nil)
 	})
+	// FEN-260: the skills `$` offers in the New Request box, for one agent
+	// and (optionally) the project whose checkout adds its own skills.
+	mux.HandleFunc("GET /v1/skills", func(w http.ResponseWriter, r *http.Request) {
+		if Skills == nil {
+			writeError(w, ErrNotFound)
+			return
+		}
+		agent := r.URL.Query().Get("agent")
+		if !Agents[agent] {
+			writeError(w, ErrInvalid)
+			return
+		}
+		var p Project
+		if id := r.URL.Query().Get("project"); id != "" {
+			var err error
+			if p, err = s.Project(id); err != nil {
+				writeError(w, err)
+				return
+			}
+		}
+		reply(w, map[string]any{"skills": Skills(r.Context(), s.Home, agent, p)}, nil)
+	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.Requests(r.PathValue("id"))
 		reply(w, list, err)
@@ -418,3 +440,7 @@ func (pipeAddr) String() string  { return "board" }
 // their models and efforts (FEN-145). The program sets it; the board has no
 // access to agent configuration of its own.
 var AgentModels func(ctx context.Context, home string) any
+
+// Skills lists the skills an agent can load on this computer, with the
+// project's own when it has a checkout here (FEN-260). The program sets it.
+var Skills func(ctx context.Context, home, agent string, p Project) any

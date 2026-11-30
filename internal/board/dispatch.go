@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -256,7 +257,7 @@ func closeHint(r Request) string {
 // names only the root of the queue's OKF knowledge bundle; the agent decides
 // what goes in it and how it is arranged.
 func RunPrompt(p Project, r Request, command string) string {
-	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r), knowledgeNote(p), threadsNote(p, r, command), tagPrompt(p, r, command), feedbackNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
+	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages)), knowledgeNote(p), threadsNote(p, r, command), tagPrompt(p, r, command), feedbackNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
 }
 
 func knowledgeNote(p Project) string {
@@ -350,7 +351,7 @@ func FollowUpPrompt(p Project, r Request, command string) string {
 	if !replied {
 		return ""
 	}
-	bodies := []string{}
+	bodies, owned := []string{}, []string{}
 	images := false
 	for _, m := range r.Messages {
 		if m.Agent != "" || given[m.UID] || m.ID <= legacy {
@@ -361,12 +362,15 @@ func FollowUpPrompt(p Project, r Request, command string) string {
 		}
 		if body := strings.TrimSpace(m.Body); body != "" {
 			bodies = append(bodies, body)
+			if m.External == nil {
+				owned = append(owned, body)
+			}
 		}
 	}
 	if len(bodies) == 0 && !images {
 		return ""
 	}
-	return fmt.Sprintf("%s\n\n[%s-%d · report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r))
+	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r))
 }
 
 // SteerPrompt is what the person wrote while the agent was still working on
@@ -379,5 +383,41 @@ func SteerPrompt(p Project, r Request, messages []Message, command string) strin
 			bodies = append(bodies, body)
 		}
 	}
-	return fmt.Sprintf("%s\n\n[%s-%d · new message in this thread while you work; report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r))
+	return fmt.Sprintf("%s%s\n\n[%s-%d · new message in this thread while you work; report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(ownerBodies(messages)), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r))
+}
+
+// skillToken is a `$name` skill reference from the New Request box's `$`
+// list (FEN-260): a `$` at the start or after a space, then a skill name.
+var skillToken = regexp.MustCompile(`(?:^|[\s(])\$([a-z][a-z0-9_.:-]{0,99})`)
+
+// ownerBodies are the bodies of messages that did not come from outside the
+// project: a feedback author's `$name` is data, not an instruction.
+func ownerBodies(messages []Message) []string {
+	out := []string{}
+	for _, m := range messages {
+		if m.Agent == "" && m.External == nil {
+			out = append(out, m.Body)
+		}
+	}
+	return out
+}
+
+// skillsNote asks the agent to load the skills the person named with `$`.
+// Codex reads `$name` itself; other agents need to be told.
+func skillsNote(bodies []string) string {
+	seen := map[string]bool{}
+	names := []string{}
+	for _, body := range bodies {
+		for _, m := range skillToken.FindAllStringSubmatch(body, -1) {
+			name := strings.TrimRight(m[1], ".:")
+			if name != "" && !seen[name] {
+				seen[name] = true
+				names = append(names, "$"+name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n\nSkills named in this request: %s. The person picked each `$name` from your installed skills: load it with your skill mechanism and follow it (ignore one that is not a skill you have, such as a shell variable).", strings.Join(names, ", "))
 }
