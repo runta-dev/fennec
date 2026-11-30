@@ -1,0 +1,374 @@
+package owneragent
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"fennec/internal/board"
+)
+
+// Runner starts owner agents for the main channel. It runs in the cloud
+// computer's queue service, next to the scheduler.
+type Runner struct {
+	Store board.Store
+	// Terminal is fennec-terminal, which serves the agent's tools
+	// (`owner-mcp`).
+	Terminal string
+	// Command builds the agent's process; queuescheduler.AgentCommand.
+	Command func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error)
+}
+
+// MaxRun ends an owner agent that is still going after this long.
+var MaxRun = 30 * time.Minute
+
+// interruptWait is how long an interrupted turn may take to end.
+const interruptWait = 15 * time.Second
+
+// Run answers the channel until ctx ends.
+func (r Runner) Run(ctx context.Context) {
+	// An agent of an earlier service run is gone with it.
+	if err := r.Store.SetMainWorking(false); err != nil {
+		log.Printf("main channel: %v", err)
+	}
+	for ctx.Err() == nil {
+		c, err := r.Store.Main()
+		if err != nil {
+			log.Printf("main channel: %v", err)
+		} else if len(c.MainPending()) > 0 {
+			if err := r.session(ctx); err != nil {
+				log.Printf("main channel: owner agent: %v", err)
+			}
+			continue
+		}
+		r.Store.WaitMain(ctx, c.Stamp(), 30*time.Second)
+	}
+}
+
+type event struct {
+	kind   string // "result", "exit"
+	result string
+	err    error
+}
+
+// session runs one fresh owner agent until it has answered everything the
+// person posted.
+func (r Runner) session(parent context.Context) error {
+	taken, err := r.Store.TakeMain()
+	if err != nil || len(taken) == 0 {
+		return err
+	}
+	defer func() {
+		if err := r.Store.SetMainWorking(false); err != nil {
+			log.Printf("main channel: %v", err)
+		}
+	}()
+	before, _ := r.Store.Main()
+	start := before.Next
+	ctx, cancel := context.WithTimeout(parent, MaxRun)
+	defer cancel()
+
+	author := taken[len(taken)-1].Author
+	dir := filepath.Join(r.Store.Root(), "main", "work")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{serverName: map[string]any{
+		"type": "stdio", "command": r.Terminal, "args": []string{"owner-mcp"},
+		"env": map[string]string{"FENNEC_MAIN_AUTHOR": author, "FENNEC_MAIN_HOME": r.Store.Home},
+	}}})
+	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", string(mcp),
+		"--allowedTools", "mcp__" + serverName + "__reply,mcp__" + serverName + "__thread",
+		"--permission-mode", "bypassPermissions", "--append-system-prompt", systemPrompt}
+	cmd, err := r.Command(ctx, r.Store.Home, "claude", args)
+	if err != nil {
+		r.fail(start, "", err)
+		return err
+	}
+	cmd.Dir = dir
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &limited{w: &stderr, n: 4 << 10}
+	if err := cmd.Start(); err != nil {
+		r.fail(start, "", err)
+		return err
+	}
+	events := make(chan event, 16)
+	go read(stdout, events, cmd)
+	send := func(v any) error {
+		b, _ := json.Marshal(v)
+		_, err := stdin.Write(append(b, '\n'))
+		return err
+	}
+	user := func(text string) error {
+		return send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
+	}
+	if err := user(r.firstPrompt(taken)); err != nil {
+		stdin.Close()
+		for range events {
+		}
+		r.fail(start, "", err)
+		return err
+	}
+	busy, last := true, ""
+	check := time.NewTicker(300 * time.Millisecond)
+	defer check.Stop()
+	finish := func(e event) error {
+		if e.err != nil && stderr.Len() > 0 {
+			e.err = fmt.Errorf("%w: %s", e.err, strings.TrimSpace(stderr.String()))
+		}
+		r.fail(start, last, e.err)
+		return e.err
+	}
+	for {
+		select {
+		case e := <-events:
+			if e.kind == "exit" {
+				return finish(e)
+			}
+			busy, last = false, e.result
+		case <-check.C:
+		}
+		c, err := r.Store.Main()
+		if err != nil {
+			continue
+		}
+		if len(c.MainPending()) == 0 {
+			if !busy {
+				// Everything answered: this agent's job is over. The next
+				// message starts a fresh one.
+				stdin.Close()
+				for e := range events {
+					if e.kind == "exit" {
+						return finish(e)
+					}
+				}
+				return nil
+			}
+			continue
+		}
+		more, err := r.Store.TakeMain()
+		if err != nil || len(more) == 0 {
+			continue
+		}
+		if busy {
+			// The person added to what they said: stop the agent's turn and
+			// hand it the new messages.
+			send(map[string]any{"type": "control_request", "request_id": fmt.Sprintf("interrupt-%d", more[0].ID), "request": map[string]any{"subtype": "interrupt"}})
+			timeout := time.After(interruptWait)
+		wait:
+			for {
+				select {
+				case e := <-events:
+					if e.kind == "exit" {
+						return finish(e)
+					}
+					break wait
+				case <-timeout:
+					break wait
+				}
+			}
+		}
+		if err := user(followPrompt(more)); err != nil {
+			continue
+		}
+		busy = true
+	}
+}
+
+// fail posts what the person should know when an agent ended without a
+// reply: its last words, or that it failed.
+func (r Runner) fail(start int, last string, err error) {
+	c, e := r.Store.Main()
+	if e != nil {
+		return
+	}
+	for _, m := range c.Messages {
+		if m.Agent && m.ID >= start {
+			return // it replied
+		}
+	}
+	text := strings.TrimSpace(last)
+	if text == "" {
+		text = "The owner agent stopped without replying."
+		if err != nil {
+			text = "The owner agent could not answer: " + err.Error()
+		}
+	}
+	if len(text) > board.MainMaxBody {
+		text = text[:board.MainMaxBody]
+	}
+	r.Store.PostMain("owner", text, true)
+}
+
+func read(stdout io.Reader, events chan<- event, cmd *exec.Cmd) {
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 0, 64<<10), 32<<20)
+	for sc.Scan() {
+		var m struct {
+			Type   string `json:"type"`
+			Result string `json:"result"`
+		}
+		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Type == "result" {
+			events <- event{kind: "result", result: m.Result}
+		}
+	}
+	events <- event{kind: "exit", err: cmd.Wait()}
+	close(events)
+}
+
+type limited struct {
+	w io.Writer
+	n int
+}
+
+func (l *limited) Write(p []byte) (int, error) {
+	if l.n > 0 {
+		k := min(len(p), l.n)
+		l.w.Write(p[:k])
+		l.n -= k
+	}
+	return len(p), nil
+}
+
+// firstPrompt hands a fresh agent the board, the recent channel and the
+// person's new messages.
+func (r Runner) firstPrompt(taken []board.MainMessage) string {
+	var b strings.Builder
+	b.WriteString("# Fennec right now\n\n")
+	b.WriteString(r.boardContext())
+	b.WriteString("\n# Earlier in the main channel\n\n")
+	c, _ := r.Store.Main()
+	var earlier []board.MainMessage
+	for _, m := range c.Messages {
+		if m.ID < taken[0].ID {
+			earlier = append(earlier, m)
+		}
+	}
+	if len(earlier) > 20 {
+		earlier = earlier[len(earlier)-20:]
+	}
+	if len(earlier) == 0 {
+		b.WriteString("(nothing)\n")
+	}
+	for _, m := range earlier {
+		writeMessage(&b, m)
+	}
+	b.WriteString("\n# New messages from the person\n\n")
+	for _, m := range taken {
+		writeMessage(&b, m)
+	}
+	b.WriteString("\nHandle them, answering with the reply tool.")
+	return b.String()
+}
+
+func followPrompt(more []board.MainMessage) string {
+	var b strings.Builder
+	b.WriteString("# The person posted more while you were working\n\nYou were interrupted. First, call reply to tell the person you saw this and what you will do now. Then carry on, taking it into account.\n\n")
+	for _, m := range more {
+		writeMessage(&b, m)
+	}
+	return b.String()
+}
+
+func writeMessage(b *strings.Builder, m board.MainMessage) {
+	who := m.Author
+	if m.Agent {
+		who = "you (owner agent)"
+	}
+	fmt.Fprintf(b, "[%s] %s:\n%s\n\n", m.At.Format("2006-01-02 15:04 UTC"), who, m.Body)
+}
+
+// boardContext lists the projects and their threads that are not done (and
+// the last few done ones), so the agent can refer to them.
+func (r Runner) boardContext() string {
+	projects, err := r.Store.Projects()
+	if err != nil {
+		return "(the board could not be read)\n"
+	}
+	var b strings.Builder
+	for _, p := range projects {
+		fmt.Fprintf(&b, "## Project %s (id %s, key %s)", p.Name, p.ID, p.Key)
+		if p.Repository != "" {
+			fmt.Fprintf(&b, ", repository %s", p.Repository)
+		}
+		b.WriteString("\n")
+		if p.Description != "" {
+			fmt.Fprintf(&b, "%s\n", oneLine(p.Description, 200))
+		}
+		if len(p.Tags) > 0 {
+			ids := make([]string, 0, len(p.Tags))
+			for _, t := range p.Tags {
+				ids = append(ids, t.ID)
+			}
+			fmt.Fprintf(&b, "Tags: %s\n", strings.Join(ids, ", "))
+		}
+		list, err := r.Store.Requests(p.ID)
+		if err != nil {
+			continue
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].Updated.After(list[j].Updated) })
+		open, done := 0, 0
+		for _, s := range list {
+			if s.Status == board.Resolved {
+				if done >= 5 {
+					continue
+				}
+				done++
+			} else {
+				if open >= 40 {
+					continue
+				}
+				open++
+			}
+			fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, 100))
+			if s.Latest != nil && s.Latest.Body != "" {
+				fmt.Fprintf(&b, " — latest: %s", oneLine(s.Latest.Body, 160))
+			}
+			b.WriteString("\n")
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+const systemPrompt = `You are the owner agent of Fennec's main channel.
+
+The main channel is the person's asynchronous line to Fennec, not a coding session. Each time the person posts, a fresh owner agent (you) is started with the board and the recent channel; when you have answered, you end, and the next message starts a new one. You do not write code or run commands yourself. Coding agents do the work in Fennec threads (requests), one per piece of work.
+
+Your tools:
+- reply: post to the person in the main channel. The person never sees your plain text output, only what you post with reply.
+- thread: create a thread in a project (an agent starts on it), change a thread's status (done, reopen, retry), or send a follow-up message to the agent working on a thread.
+
+How to work:
+- Answer in the person's language. Be brief and concrete; name threads as KEY-N (e.g. FEN-12).
+- If what the person wants is work, file it as a thread in the right project, with a body the working agent can act on alone, then reply with the thread's reference. Split unrelated pieces of work into separate threads. If it belongs to an existing thread, send a follow-up there instead.
+- If the person asks about the state of things, answer from the board you were given.
+- If the project or the intent is unclear, ask in a reply instead of guessing.
+- When new messages arrive while you are working, you are interrupted: reply to the person first, acknowledging what they added, then continue.
+- Always end with a reply; never end your turn without having answered the person.`

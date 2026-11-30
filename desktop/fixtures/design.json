@@ -476,7 +476,39 @@
       ]
     },
     "/v1/projects/website/requests": [],
-    "/v1/queue": []
+    "/v1/queue": [],
+    "/v1/main": {
+      "working": true,
+      "next": 5,
+      "messages": [
+        {
+          "id": 1,
+          "author": "shiqimei",
+          "body": "The iPhone app logs me out after a day. Can you look into it? Also the website pricing page still says $15.",
+          "at": "2026-11-30T09:12:00Z"
+        },
+        {
+          "id": 2,
+          "author": "owner",
+          "agent": true,
+          "body": "Filed two threads in Fennec:\n\n- **FEN-301** iPhone app signs out after a day: check token refresh in the background\n- **FEN-302** Pricing page shows $15 instead of $20",
+          "at": "2026-11-30T09:12:20Z"
+        },
+        {
+          "id": 3,
+          "author": "shiqimei",
+          "body": "FEN-302 is done, close it. And tell the FEN-301 agent to check the keychain access group too.",
+          "at": "2026-11-30T09:20:00Z"
+        },
+        {
+          "id": 4,
+          "author": "owner",
+          "agent": true,
+          "body": "Got it: marking FEN-302 done and passing the keychain note to FEN-301's agent.",
+          "at": "2026-11-30T09:20:05Z"
+        }
+      ]
+    }
   },
   "terminals": [
     {

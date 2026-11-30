@@ -84,10 +84,14 @@ var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/knowledge(?:/|$)`)
 // computer has (inkwell, or Cursor signed in there) could not be picked (JAR-9).
 const agentsPath = "/v1/agents"
 
-// forPath sends knowledge and agent-list requests to the cloud board even from
+// mainPath is the main channel (FEN-291): it lives on the cloud computer,
+// where its owner agents run, and is not replicated.
+var mainPath = regexp.MustCompile(`^/v1/main(?:/|$)`)
+
+// forPath sends knowledge, agent-list and main channel requests to the cloud board even from
 // a local client.
 func (b boardClient) forPath(path string) boardClient {
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath) {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || mainPath.MatchString(path)) {
 		b.local = false
 	}
 	return b
@@ -322,7 +326,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 				}
 				store := board.Store{Home: s.home, Role: "local", Namespace: params.Scope}
 				service.store, service.scope = &store, ""
-				if knowledgePath.MatchString(params.Path) {
+				if knowledgePath.MatchString(params.Path) || mainPath.MatchString(params.Path) {
 					return nil, board.ErrInvalid
 				}
 			}

@@ -908,3 +908,53 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 pub const AGENTS: &[&str] = &[
     "claude", "codex", "kimi", "opencode", "cursor", "grok", "pi", "agy", "inkwell",
 ];
+
+/// One line of the main channel (FEN-291): the person's message, or the
+/// owner agent's answer (`agent`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainMessage {
+    pub id: u64,
+    pub author: String,
+    pub agent: bool,
+    pub body: String,
+    pub at: String,
+}
+
+/// The main channel as the cloud board keeps it; `working` while an owner
+/// agent handles it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainChannel {
+    pub messages: Vec<MainMessage>,
+    pub working: bool,
+    pub next: u64,
+}
+
+impl MainChannel {
+    /// What the board's `/v1/main/wait/{stamp}` compares against.
+    pub fn stamp(&self) -> String {
+        format!("{}-{}", self.next.max(1), u8::from(self.working))
+    }
+}
+
+/// Reads the main channel; with `since`, waits (up to 20 s) until it
+/// differs from that stamp.
+pub fn main_channel(since: Option<&str>) -> Result<MainChannel> {
+    let path = match since {
+        Some(stamp) if stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-') => {
+            format!("/v1/main/wait/{stamp}")
+        }
+        _ => "/v1/main".to_owned(),
+    };
+    Ok(serde_json::from_value(call("GET", &path, None)?)?)
+}
+
+/// Posts the person's message to the main channel, which wakes an owner agent.
+pub fn post_main(author: &str, body: &str) -> Result<MainMessage> {
+    Ok(serde_json::from_value(call(
+        "POST",
+        "/v1/main/messages",
+        Some(json!({"author": author, "body": body.trim()})),
+    )?)?)
+}

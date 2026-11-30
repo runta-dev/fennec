@@ -388,6 +388,24 @@ func (s Store) Handler() http.Handler {
 		list, err := s.Knowledge(r.PathValue("id"))
 		reply(w, list, err)
 	})
+	// FEN-291: the main channel. GET reads it; /wait/{stamp} answers once
+	// it differs from that stamp (or after 20 s); POST adds the person's
+	// message, which wakes an owner agent.
+	mux.HandleFunc("GET /v1/main", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.Main()
+		reply(w, c, err)
+	})
+	mux.HandleFunc("GET /v1/main/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.WaitMain(r.Context(), r.PathValue("stamp"), 20*time.Second)
+		reply(w, c, err)
+	})
+	mux.HandleFunc("POST /v1/main/messages", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Author, Body string }
+		if decode(w, r, &body) {
+			m, err := s.PostMain(body.Author, body.Body, false)
+			reply(w, m, err)
+		}
+	})
 	mux.HandleFunc("GET /v1/queue", func(w http.ResponseWriter, r *http.Request) {
 		queue, err := s.Queue()
 		reply(w, queue, err)

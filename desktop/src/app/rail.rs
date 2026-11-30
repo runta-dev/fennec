@@ -684,6 +684,7 @@ impl FennecWindow {
             .collect();
         let terminal_shown = matches!(route, Some(Route::Session(_)));
         let settings_shown = route == Some(Route::AppSettings);
+        let main_shown = route == Some(Route::Main);
         // FEN-159: a hairline, one device pixel tall (0.5 pt on Retina). The
         // margin grows by what the line lost, so the rail keeps its spacing.
         let hairline = px(1.0 / window.scale_factor());
@@ -708,6 +709,20 @@ impl FennecWindow {
                     cx,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_local_terminal(window, cx))),
+            )
+            // FEN-291: the Main channel, the person's line to the owner agent.
+            .child(
+                self.rail_item(
+                    "rail-main".into(),
+                    t("main_channel").into(),
+                    None,
+                    main_shown,
+                    Self::rail_glyph("message-circle", main_shown, false),
+                    now,
+                    window,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.go(Route::Main, window, cx))),
             )
             .child(separator())
             .child(

@@ -1,0 +1,298 @@
+//! FEN-291: the Main channel page. It is not an agent session: the person
+//! posts into an asynchronous channel kept on the cloud computer, and each
+//! message (or burst of them) wakes a fresh owner agent there, which answers
+//! in the channel and files or steers Fennec threads. Messages posted while
+//! it works interrupt it. The page long-polls the channel while it is shown.
+use super::*;
+
+pub(crate) struct MainState {
+    pub(super) channel: board::MainChannel,
+    pub(super) loaded: bool,
+    pub(super) input: Entity<TextareaState>,
+    /// Messages on their way to the board, shown faded until it has them.
+    pending: Vec<String>,
+    /// A poll loop is running (it ends when the page is left).
+    polling: bool,
+    scroll: ScrollHandle,
+    /// The newest message id the list was scrolled to.
+    seen: u64,
+}
+
+impl MainState {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<FennecWindow>) -> Self {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 10)
+                .submit_on_enter(true)
+                .placeholder(t("main_placeholder"))
+        });
+        Self {
+            channel: board::MainChannel::default(),
+            loaded: false,
+            input,
+            pending: Vec::new(),
+            polling: false,
+            scroll: ScrollHandle::new(),
+            seen: 0,
+        }
+    }
+}
+
+impl FennecWindow {
+    pub(super) fn main_subscription(input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+        cx.subscribe_in(input, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::PressEnter { shift: false, .. } => this.send_main(window, cx),
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        })
+    }
+
+    /// Starts reading the channel while the page is shown: once at once, then
+    /// a wait for each change.
+    pub(super) fn open_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+        self.main.scroll.scroll_to_bottom();
+        if self.main.polling {
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else { return };
+        self.main.polling = true;
+        let preview = crate::preview::active();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let mut since: Option<String> = None;
+            loop {
+                let worker_scope = scope.clone();
+                let wait = since.clone();
+                let read = cx
+                    .background_spawn(async move { worker_scope.run(|| board::main_channel(wait.as_deref())) })
+                    .await;
+                let keep = this
+                    .update(cx, |this, cx| {
+                        if this.board_scope.as_ref() != Some(&scope) || this.route != Some(Route::Main) {
+                            this.main.polling = false;
+                            return false;
+                        }
+                        match &read {
+                            Ok(channel) => {
+                                since = Some(channel.stamp());
+                                this.show_main(channel.clone(), cx);
+                            }
+                            Err(e) => tracing::warn!("main channel: {e:#}"),
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    return;
+                }
+                if read.is_err() || preview {
+                    cx.background_executor().timer(Duration::from_secs(if preview { 3600 } else { 2 })).await;
+                }
+            }
+        }));
+    }
+
+    fn show_main(&mut self, channel: board::MainChannel, cx: &mut Context<Self>) {
+        // A message on its way shows until the board has it.
+        for m in channel.messages.iter().filter(|m| !m.agent) {
+            if let Some(i) = self.main.pending.iter().position(|p| p.trim() == m.body.trim()) {
+                self.main.pending.remove(i);
+            }
+        }
+        let newest = channel.messages.last().map_or(0, |m| m.id);
+        if newest != self.main.seen {
+            self.main.seen = newest;
+            self.main.scroll.scroll_to_bottom();
+        }
+        self.main.channel = channel;
+        self.main.loaded = true;
+        cx.notify();
+    }
+
+    pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.main.input.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else { return };
+        self.main.pending.push(text.clone());
+        self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.main.scroll.scroll_to_bottom();
+        cx.notify();
+        let me = self.me.clone();
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let sent = cx
+                .background_spawn(async move { worker_scope.run(|| board::post_main(&me, &text)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(e) = sent {
+                    this.main.pending.clear();
+                    this.say(format!("{e:#}"), cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn main_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let mut items: Vec<AnyElement> = Vec::new();
+        for m in &self.main.channel.messages {
+            let name = if m.agent { t("main_owner_agent") } else { m.author.clone() };
+            items.push(main_message(m.id.to_string(), m.agent, name, crate::local_time::clock(&m.at), &m.body, false));
+        }
+        for (i, body) in self.main.pending.iter().enumerate() {
+            items.push(main_message(format!("pending-{i}"), false, self.me.clone(), String::new(), body, true));
+        }
+        let working = self.main.channel.working || !self.main.pending.is_empty();
+        let empty = self.main.loaded && items.is_empty();
+        let has_text = !self.main.input.read(cx).value().trim().is_empty();
+        let focused = self.main.input.read(cx).focus_handle(cx).is_focused(window);
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(c("background"))
+            .child(
+                h_flex()
+                    .id("main-head")
+                    .h(px(58.0))
+                    .flex_none()
+                    .px(px(18.0))
+                    .gap(px(8.0))
+                    .sep_b()
+                    .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c("f_text"))
+                            .child(t("main_channel")),
+                    )
+                    .child(div().text_size(px(12.0)).text_color(c("f_muted")).truncate().child(t("main_subtitle"))),
+            )
+            .child(
+                v_flex()
+                    .id("main-messages")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.main.scroll)
+                    .px(px(22.0))
+                    .py(px(14.0))
+                    .when(empty, |d| {
+                        d.justify_center().items_center().child(
+                            div()
+                                .max_w(px(420.0))
+                                .text_center()
+                                .text_size(px(13.0))
+                                .text_color(c("f_muted"))
+                                .child(t("main_empty")),
+                        )
+                    })
+                    .children(items)
+                    .when(working, |d| {
+                        d.child(
+                            h_flex()
+                                .gap(px(8.0))
+                                .py(px(8.0))
+                                .text_size(px(12.0))
+                                .text_color(c("f_muted"))
+                                .child(ui::icon("message-circle", 13.0, c("f_muted")))
+                                .child(t("main_working")),
+                        )
+                    }),
+            )
+            .child(
+                div().flex_none().px(px(18.0)).pb(px(16.0)).child(
+                    v_flex()
+                        .relative()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| this.main.input.read(cx).focus_handle(cx).focus(window, cx)),
+                        )
+                        .rounded(px(10.0))
+                        .bg(c("f_card"))
+                        .border_1()
+                        .border_color(if focused { c("f_text").opacity(0.22) } else { c("f_field") })
+                        .px(px(13.0))
+                        .py(px(9.0))
+                        .min_h(px(42.0))
+                        .text_size(px(13.5))
+                        .line_height(relative(1.6))
+                        .pb(px(38.0))
+                        .child(div().w_full().flex_none().debug_selector(|| "main-input".into()).child(Textarea::new(&self.main.input)))
+                        .when(!has_text, |d| d.child(send_newline_hints()))
+                        .child(
+                            h_flex()
+                                .absolute()
+                                .right(px(8.0))
+                                .bottom(px(8.0))
+                                .when(has_text, |d| {
+                                    d.child(
+                                        primary_button("main-send", t("send"))
+                                            .on_click(cx.listener(|this, _, window, cx| this.send_main(window, cx))),
+                                    )
+                                }),
+                        ),
+                ),
+            )
+            .into_any_element()
+    }
+}
+
+/// One message: the owner agent's with the channel icon, the person's with
+/// their initial, like a thread's messages.
+fn main_message(key: String, agent: bool, name: String, time: String, body: &str, pending: bool) -> AnyElement {
+    let avatar = if agent {
+        div()
+            .size(px(32.0))
+            .flex_none()
+            .rounded(px(9.0))
+            .bg(c("f_expanded"))
+            .border_1()
+            .border_color(c("f_line"))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(ui::icon("message-circle", 17.0, c("f_text")))
+    } else {
+        div()
+            .size(px(32.0))
+            .flex_none()
+            .rounded(px(9.0))
+            .bg(c("orange"))
+            .text_color(white())
+            .text_size(px(14.0))
+            .font_weight(FontWeight::MEDIUM)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default())
+    };
+    h_flex()
+        .items_start()
+        .gap(px(12.0))
+        .py(px(10.0))
+        .when(pending, |d| d.opacity(0.55))
+        .child(avatar)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(3.0))
+                .child(
+                    h_flex()
+                        .gap(px(6.0))
+                        .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(name))
+                        .child(div().text_size(px(11.0)).text_color(c("f_muted")).child(time)),
+                )
+                .child(
+                    gpui_base::text::TextView::markdown(SharedString::from(format!("main:{key}")), body.to_owned())
+                        .style(ui::markdown_style())
+                        .text_size(px(13.5))
+                        .text_color(c("f_text")),
+                ),
+        )
+        .into_any_element()
+}

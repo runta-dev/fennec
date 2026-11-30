@@ -10,6 +10,7 @@ mod context_menu;
 mod glide;
 mod knowledge_links;
 mod local_state;
+mod main_channel;
 mod modal_enter;
 mod pending_reply;
 mod pending_request;
@@ -65,6 +66,8 @@ pub(crate) enum Route {
     Settings(String, crate::project_settings::Tab),
     /// A project's knowledge, opened from the book right of search (FEN-211).
     Knowledge(String),
+    /// The main channel (FEN-291): the person's line to the owner agent.
+    Main,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,6 +105,8 @@ impl Render for QueuedRequestDrag {
 }
 
 pub struct FennecWindow {
+    /// The Main channel page (FEN-291).
+    main: main_channel::MainState,
     activity_send: Option<async_channel::Sender<(serde_json::Value, Option<Arc<Core>>)>>,
     activity_input: serde_json::Value,
     activity: serde_json::Value,
@@ -295,7 +300,9 @@ impl FennecWindow {
                 .submit_on_enter(true)
                 .placeholder(t("reply"))
         });
+        let main = main_channel::MainState::new(window, cx);
         let mut subs = vec![
+            Self::main_subscription(&main.input, window, cx),
             cx.subscribe_in(&search, window, |_, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     cx.notify();
@@ -446,6 +453,7 @@ impl FennecWindow {
             confirmed_session: None,
             prefix: false,
             close_others: None,
+            main,
             me: std::env::var("USER").unwrap_or_else(|_| "me".into()),
             menu: None,
             context_menu: None,
@@ -999,7 +1007,11 @@ impl FennecWindow {
             if let Route::Session(address) = &route {
                 self.pending_focus = Some(self.shown_tab(address));
             }
+            let main = route == Route::Main;
             self.route = Some(route);
+            if main {
+                self.open_main(window, cx);
+            }
             self.refresh_now(window, cx);
         }
         cx.notify();
@@ -3426,6 +3438,7 @@ impl Render for FennecWindow {
         }
         let main = match &route {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
+            Some(Route::Main) => self.main_page(window, cx),
             // FEN-289: the thread in the middle, the queue column on the right.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                 Some(p) => h_flex()
