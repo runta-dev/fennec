@@ -923,8 +923,20 @@ impl FennecWindow {
     pub(crate) fn project_id(&self) -> Option<String> {
         match &self.route {
             Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) => Some(id.clone()),
+            // FEN-291: the Main page shows a project's thread list beside the channel.
+            Some(Route::Main) => self.main_project(),
             _ => None,
         }
+    }
+
+    /// The project whose threads the Main page lists: the one shown last,
+    /// else the first.
+    pub(crate) fn main_project(&self) -> Option<String> {
+        self.local_state
+            .last_queue
+            .clone()
+            .filter(|id| self.projects.iter().any(|p| &p.id == id))
+            .or_else(|| self.visible_projects().first().map(|p| p.id.clone()))
     }
 
     pub(crate) fn refresh_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -998,7 +1010,7 @@ impl FennecWindow {
             if let Route::Settings(id, _) | Route::Knowledge(id) = &route {
                 self.open_settings(id.clone(), window, cx);
             }
-            if let Route::Project(_) = route {
+            if let Route::Project(_) | Route::Main = route {
                 self.open = None;
                 self.opening = None;
                 self.thread = None;
@@ -1026,6 +1038,10 @@ impl FennecWindow {
         let Some(project) = self.project_id() else {
             return;
         };
+        // FEN-291: a card in the Main page's list opens its thread in its project.
+        if self.route == Some(Route::Main) {
+            self.go(Route::Project(project.clone()), window, cx);
+        }
         self.thread_jump = None;
         // Opening a thread puts the cursor in its reply box (THI-99), except
         // right after posting a new request, where the composer keeps focus.
@@ -1215,7 +1231,8 @@ impl FennecWindow {
                         if !list.iter().any(|old| old.number == r.number) {
                             list.insert(0, r.clone());
                         }
-                        if this.project_id().as_deref() == Some(&submitted_project) {
+                        // On the Main page the new card just shows in the list.
+                        if this.route != Some(Route::Main) && this.project_id().as_deref() == Some(&submitted_project) {
                             // FEN-131: and it becomes the selected thread, shown
                             // beside the list, instead of the one open before.
                             // `open_request` leaves the composer focused.
@@ -3432,13 +3449,23 @@ impl Render for FennecWindow {
             self.last_terminal = Some(address.clone());
         }
         self.note_place();
-        if !matches!(route, Some(Route::Project(_))) {
+        if !matches!(route, Some(Route::Project(_) | Route::Main)) {
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         }
         let main = match &route {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
-            Some(Route::Main) => self.main_page(window, cx),
+            // FEN-291: the channel in the middle, a project's threads on the right.
+            Some(Route::Main) => match self.project_id().and_then(|id| self.projects.iter().find(|p| p.id == id).cloned()) {
+                Some(p) => h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(self.main_page(window, cx))
+                    .child(self.project(&p, window, cx))
+                    .into_any_element(),
+                None => self.main_page(window, cx),
+            },
             // FEN-289: the thread in the middle, the queue column on the right.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                 Some(p) => h_flex()

@@ -248,7 +248,7 @@ impl FennecWindow {
     /// ⌘N: the New request box, from anywhere (FEN-106). An open thread
     /// stays open beside it.
     pub(super) fn focus_new_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.route, Some(Route::Project(_))) {
+        if !matches!(self.route, Some(Route::Project(_) | Route::Main)) {
             self.go_home(window, cx);
         }
         self.menu = None;
@@ -283,7 +283,7 @@ impl FennecWindow {
 
     /// ⌘K: search the queue's requests.
     pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.route, Some(Route::Project(_))) {
+        if !matches!(self.route, Some(Route::Project(_) | Route::Main)) {
             self.go_home(window, cx);
         }
         self.menu = None;
