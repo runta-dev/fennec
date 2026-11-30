@@ -850,6 +850,12 @@ pub fn create_project(
     )?)?)
 }
 
+/// Puts the projects in this order (FEN-281, dragged in the rail).
+pub fn reorder_projects(order: &[String]) -> Result<()> {
+    call("POST", "/v1/projects/order", Some(json!({ "order": order })))?;
+    Ok(())
+}
+
 /// Changes some of a project's settings (only the fields in `change`).
 pub fn update_project(id: &str, change: Value) -> Result<Project> {
     Ok(serde_json::from_value(call(

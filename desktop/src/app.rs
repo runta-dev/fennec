@@ -216,6 +216,7 @@ pub struct FennecWindow {
     last_terminal: Option<String>,
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
     rail_hover: rail::RailHover,
+    rail_drag: rail::RailDrag,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
     /// Queue cards easing to a new place after their status moved them.
@@ -428,6 +429,7 @@ impl FennecWindow {
             notice: None,
             last_terminal: None,
             rail_hover: Default::default(),
+            rail_drag: Default::default(),
             history: Default::default(),
             queue_glide: Default::default(),
             status_slide: Default::default(),
@@ -887,7 +889,13 @@ impl FennecWindow {
     }
 
     pub(crate) fn visible_projects(&self) -> Vec<&Project> {
-        self.projects.iter().collect()
+        let mut list: Vec<&Project> = self.projects.iter().collect();
+        // FEN-281: an order just dragged in the rail shows until the board
+        // has it, so a refresh already on its way can't undo the drop.
+        if let Some(order) = &self.rail_drag.pending {
+            list.sort_by_key(|p| order.iter().position(|id| id == &p.id).unwrap_or(usize::MAX));
+        }
+        list
     }
 
     /// Whether the board has loaded far enough to draw the window as it will
@@ -3478,6 +3486,8 @@ impl Render for FennecWindow {
             }))
             .on_drag_move::<queue_resize::QueueDrag>(cx.listener(Self::drag_queue))
             .on_drop(cx.listener(|this,_:&queue_resize::QueueDrag,window,cx|this.finish_queue_resize(window,cx)))
+            // FEN-281: a queue dragged off the rail goes back to its place.
+            .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
                 if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);}
             }))

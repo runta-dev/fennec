@@ -104,6 +104,16 @@ func (s Store) Handler() http.Handler {
 			reply(w, p, err)
 		}
 	})
+	// FEN-281: the project list in a new order (dragged in the desktop rail).
+	mux.HandleFunc("POST /v1/projects/order", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Order []string `json:"order"`
+		}
+		if decode(w, r, &body) {
+			projects, err := s.ReorderProjects(body.Order)
+			reply(w, projects, err)
+		}
+	})
 	mux.HandleFunc("GET /v1/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.Project(r.PathValue("id"))
 		reply(w, p, err)

@@ -29,10 +29,60 @@ const DIMMED: f32 = 0.45;
 const GROW_IN: Duration = Duration::from_millis(140);
 const GROW_OUT: Duration = Duration::from_millis(180);
 
+/// The rail's queue list: its top padding and the gap between icons, for
+/// finding the slot under a dragged queue (FEN-281).
+const QUEUES_PAD: f32 = 4.0;
+const QUEUES_GAP: f32 = 8.0;
+
 /// The gap between the content panel and the window's right and bottom edges.
 pub(crate) const PANEL_INSET: f32 = 6.0;
 /// The content panel's corner radius.
 pub(crate) const PANEL_RADIUS: f32 = 10.0;
+
+/// A queue being dragged to a new place in the rail (FEN-281).
+#[derive(Clone)]
+pub(crate) struct ProjectDrag {
+    id: String,
+    project: Project,
+}
+
+impl Render for ProjectDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // Drawn where the icon was picked up (gpui keeps the pointer's offset
+        // in the dragged element), lifted by a shadow.
+        div()
+            .size(px(RAIL_ITEM))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .size(px(RAIL_ICON))
+                    .rounded(px(8.0))
+                    .shadow_lg()
+                    .child(ui::project_icon(&self.project, RAIL_ICON)),
+            )
+    }
+}
+
+/// Dragging queues in the rail to reorder them (FEN-281).
+#[derive(Default)]
+pub(crate) struct RailDrag {
+    /// The dragged queue and the slot it would land in.
+    hover: Option<(String, usize)>,
+    /// The order just dropped, shown until the board has it.
+    pub(crate) pending: Option<Vec<String>>,
+    scroll: ScrollHandle,
+}
+
+/// `ids` with `drag` moved to `slot` (counted without it).
+fn moved(mut ids: Vec<String>, drag: &str, slot: usize) -> Vec<String> {
+    if let Some(from) = ids.iter().position(|id| id == drag) {
+        let id = ids.remove(from);
+        ids.insert(slot.min(ids.len()), id);
+    }
+    ids
+}
 
 /// The hovered rail button, and the one shrinking back after the pointer
 /// left it: (id, start, the scale it started from).
@@ -499,13 +549,99 @@ impl FennecWindow {
         }
     }
 
+    /// The slot under a queue dragged over the rail's queue list.
+    fn hover_project_slot(&mut self, event: &DragMoveEvent<ProjectDrag>, cx: &mut Context<Self>) {
+        if !event.bounds.contains(&event.event.position) {
+            return;
+        }
+        let drag = event.drag(cx).id.clone();
+        let count = self.visible_projects().len();
+        let y = f32::from(
+            event.event.position.y - event.bounds.top() - self.rail_drag.scroll.offset().y,
+        );
+        // Each queue owns its icon and half the gap on either side.
+        let slot = ((y - QUEUES_PAD + QUEUES_GAP / 2.0).max(0.0) / (RAIL_ITEM + QUEUES_GAP))
+            .floor() as usize;
+        let next = Some((drag, slot.min(count.saturating_sub(1))));
+        if self.rail_drag.hover != next {
+            self.rail_drag.hover = next;
+            cx.notify();
+        }
+    }
+
+    /// A queue dropped outside the rail's queue list stays where it was.
+    pub(super) fn cancel_project_drag(&mut self, cx: &mut Context<Self>) {
+        if self.rail_drag.hover.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// A dragged queue dropped on the rail: keep the new order and tell the
+    /// board, which every device shows it in.
+    fn drop_project(&mut self, drag: &ProjectDrag, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, slot)) = self.rail_drag.hover.take().filter(|(id, _)| id == &drag.id) else {
+            return;
+        };
+        let ids: Vec<String> = self.visible_projects().iter().map(|p| p.id.clone()).collect();
+        let order = moved(ids.clone(), &id, slot);
+        cx.notify();
+        if order == ids {
+            return;
+        }
+        self.rail_drag.pending = Some(order.clone());
+        if crate::preview::active() {
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else { return };
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let sent = order.clone();
+            let result = cx
+                .background_spawn(async move { worker_scope.run(|| board::reorder_projects(&sent)) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.board_scope.as_ref() != Some(&scope)
+                    || this.rail_drag.pending.as_ref() != Some(&order)
+                {
+                    return;
+                }
+                match result {
+                    Ok(()) => {
+                        this.projects.sort_by_key(|p| {
+                            order.iter().position(|id| id == &p.id).unwrap_or(usize::MAX)
+                        });
+                        this.rail_drag.pending = None;
+                        this.refresh_now(window, cx);
+                    }
+                    Err(error) => {
+                        tracing::warn!("reordering projects failed: {error:#}");
+                        this.rail_drag.pending = None;
+                        this.say(t("try_again"), cx);
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
     pub(super) fn rail(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let route = self.route.clone();
         let now = Instant::now();
-        let queues: Vec<AnyElement> = self
-            .visible_projects()
+        // FEN-281: while a queue is dragged, the others make room for it at
+        // the slot under the pointer, and it shows there as a faint ghost.
+        // A drop anywhere clears `hover` (`cancel_project_drag`), and a stale
+        // one never shows without a drag going on.
+        let dragging = self.rail_drag.hover.clone().filter(|_| cx.has_active_drag());
+        let mut projects = self.visible_projects();
+        if let Some((id, slot)) = &dragging {
+            let order = moved(projects.iter().map(|p| p.id.clone()).collect(), id, *slot);
+            projects.sort_by_key(|p| order.iter().position(|o| o == &p.id).unwrap_or(usize::MAX));
+        }
+        let queues: Vec<AnyElement> = projects
             .into_iter()
             .map(|p| {
+                let ghost = dragging.as_ref().is_some_and(|(id, _)| id == &p.id);
+                let drag = ProjectDrag { id: p.id.clone(), project: p.clone() };
                 let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) if id == &p.id);
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
@@ -571,6 +707,8 @@ impl FennecWindow {
                     context_menu::Target::Project(p.id.clone()),
                     cx,
                 )
+                .when(ghost, |d| d.opacity(0.3))
+                .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if !event.is_right_click() && !event.modifiers().control {
                         this.go(Route::Project(id.clone()), window, cx);
@@ -611,10 +749,18 @@ impl FennecWindow {
                     .w_full()
                     .flex_1()
                     .min_h_0()
+                    .track_scroll(&self.rail_drag.scroll)
                     .overflow_y_scroll()
                     .items_center()
-                    .gap(px(8.0))
-                    .py(px(4.0))
+                    .gap(px(QUEUES_GAP))
+                    .py(px(QUEUES_PAD))
+                    .on_drag_move::<ProjectDrag>(cx.listener(|this, event: &DragMoveEvent<ProjectDrag>, _, cx| {
+                        this.hover_project_slot(event, cx)
+                    }))
+                    .on_drop(cx.listener(|this, drag: &ProjectDrag, window, cx| {
+                        cx.stop_propagation();
+                        this.drop_project(drag, window, cx)
+                    }))
                     .children(queues)
                     .child(
                         self.rail_item(
@@ -660,5 +806,25 @@ impl FennecWindow {
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
             .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("loading")))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved;
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    // FEN-281: the slot counts the other queues, so dropping on the last slot
+    // puts the dragged one at the end, and an unknown id changes nothing.
+    #[test]
+    fn moving_a_queue_to_a_slot() {
+        assert_eq!(moved(ids(&["a", "b", "c"]), "a", 2), ids(&["b", "c", "a"]));
+        assert_eq!(moved(ids(&["a", "b", "c"]), "c", 0), ids(&["c", "a", "b"]));
+        assert_eq!(moved(ids(&["a", "b", "c"]), "b", 1), ids(&["a", "b", "c"]));
+        assert_eq!(moved(ids(&["a", "b", "c"]), "b", 9), ids(&["a", "c", "b"]));
+        assert_eq!(moved(ids(&["a", "b"]), "x", 0), ids(&["a", "b"]));
     }
 }

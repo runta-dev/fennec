@@ -86,6 +86,10 @@ type Project struct {
 	// Channels are where outside messages become this project's requests
 	// (FEN-228, Settings › Channels).
 	Channels []Channel `json:"channels,omitempty"`
+	// Position is where the project sits in the project list, from 1; 0 is
+	// unplaced, after the placed ones by creation time (FEN-281: dragged in
+	// the desktop rail).
+	Position int       `json:"position,omitempty"`
 	Created  time.Time `json:"created"`
 }
 
@@ -318,8 +322,64 @@ func (s Store) Projects() ([]Project, error) {
 			projects = append(projects, p)
 		}
 	}
-	sort.Slice(projects, func(i, j int) bool { return projects[i].Created.Before(projects[j].Created) })
+	sortProjects(projects)
 	return projects, nil
+}
+
+// sortProjects orders projects the way the list shows them: placed ones by
+// Position, then the rest (new ones) by creation time (FEN-281).
+func sortProjects(projects []Project) {
+	sort.SliceStable(projects, func(i, j int) bool {
+		a, b := projects[i], projects[j]
+		if (a.Position > 0) != (b.Position > 0) {
+			return a.Position > 0
+		}
+		if a.Position != b.Position {
+			return a.Position < b.Position
+		}
+		return a.Created.Before(b.Created)
+	})
+}
+
+// ReorderProjects puts the projects in the order of ids (FEN-281). Projects
+// ids leaves out keep their relative order after the named ones, unknown ids
+// are ignored, and only projects whose position changed are written.
+func (s Store) ReorderProjects(ids []string) ([]Project, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	projects, err := s.Projects()
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]Project{}
+	for _, p := range projects {
+		byID[p.ID] = p
+	}
+	ordered := []Project{}
+	for _, id := range ids {
+		if p, ok := byID[id]; ok {
+			ordered = append(ordered, p)
+			delete(byID, id)
+		}
+	}
+	for _, p := range projects {
+		if _, ok := byID[p.ID]; ok {
+			ordered = append(ordered, p)
+		}
+	}
+	for i := range ordered {
+		if ordered[i].Position == i+1 {
+			continue
+		}
+		ordered[i].Position = i + 1
+		if err := s.commit(filepath.Join(s.projectDir(ordered[i].ID), "project.json"), ordered[i]); err != nil {
+			return nil, err
+		}
+	}
+	return ordered, nil
 }
 
 func (s Store) Project(id string) (Project, error) {
@@ -576,6 +636,7 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 		return p, ErrInvalid
 	}
 	next.ID, next.Next, next.Created, next.Order = p.ID, p.Next, p.Created, p.Order
+	next.Position = p.Position // ReorderProjects owns it (FEN-281)
 	next.Slots = p.Slots
 	next.Deleted = p.Deleted
 	next.Channels = pruneChannelTags(next.Channels, next.Tags)
