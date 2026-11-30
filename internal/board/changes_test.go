@@ -134,3 +134,32 @@ func TestSyncWaitAnswersOnChange(t *testing.T) {
 		t.Fatalf("backlog: %d events in %v", len(out.Events), took)
 	}
 }
+
+// FEN-275: a write by this process wakes waiters at once, not on the next
+// (now 250 ms) poll, which is left for other processes' writes.
+func TestWaitChangeWakesOnLocalWrite(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	p, err := s.CreateProject(Project{Name: "Q"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := s.ChangeStamp()
+	woke := make(chan time.Time, 1)
+	go func() {
+		s.WaitChange(context.Background(), since, 5*time.Second)
+		woke <- time.Now()
+	}()
+	time.Sleep(20 * time.Millisecond) // let the waiter start waiting
+	if _, err = s.CreateRequest(p.ID, "me", "Title", "", "body"); err != nil {
+		t.Fatal(err)
+	}
+	written := time.Now()
+	select {
+	case at := <-woke:
+		if at.Sub(written) > 100*time.Millisecond {
+			t.Fatalf("woke %v after the write", at.Sub(written))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("waiter never woke")
+	}
+}

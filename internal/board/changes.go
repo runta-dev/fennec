@@ -6,11 +6,37 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
-// ChangePoll is how often WaitChange looks at the board for a new change.
-const ChangePoll = 50 * time.Millisecond
+// ChangePoll is how often WaitChange looks at the board for a change made by
+// another process. Changes this process makes wake waiters at once
+// (notifyChanged), so the poll only covers other writers, such as agents
+// running `queue reply` (FEN-275: at 50 ms, every waiter's polling was about
+// a third of the idle Mac daemon's CPU).
+const ChangePoll = 250 * time.Millisecond
+
+var (
+	changedMu sync.Mutex
+	changed   = make(chan struct{})
+)
+
+// changedSignal is closed by the next notifyChanged.
+func changedSignal() <-chan struct{} {
+	changedMu.Lock()
+	defer changedMu.Unlock()
+	return changed
+}
+
+// notifyChanged wakes every WaitChange in this process; called after a write
+// has replaced replica-applied.json.
+func notifyChanged() {
+	changedMu.Lock()
+	close(changed)
+	changed = make(chan struct{})
+	changedMu.Unlock()
+}
 
 // MaxSyncWait caps how long a /v1/sync request may wait for a change (FEN-193).
 const MaxSyncWait = 5 * time.Second
@@ -39,7 +65,7 @@ func (s Store) ChangeStamp() string {
 
 // WaitChange returns the board's stamp as soon as it differs from since, or
 // after at most wait (or ctx ending) with the stamp unchanged. A stat every
-// ChangePoll is what it costs; nothing is read until something changed.
+// ChangePoll (or on a local write) is what it costs.
 func (s Store) WaitChange(ctx context.Context, since string, wait time.Duration) string {
 	stamp := s.ChangeStamp()
 	if stamp != since || wait <= 0 {
@@ -50,15 +76,18 @@ func (s Store) WaitChange(ctx context.Context, since string, wait time.Duration)
 	tick := time.NewTicker(ChangePoll)
 	defer tick.Stop()
 	for {
+		// Taken before the check, so a write landing in between still wakes us.
+		signal := changedSignal()
+		if stamp = s.ChangeStamp(); stamp != since {
+			return stamp
+		}
 		select {
 		case <-ctx.Done():
 			return stamp
 		case <-deadline.C:
 			return stamp
 		case <-tick.C:
-			if stamp = s.ChangeStamp(); stamp != since {
-				return stamp
-			}
+		case <-signal:
 		}
 	}
 }

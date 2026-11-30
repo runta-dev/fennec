@@ -316,7 +316,11 @@ func (s Store) materialize(state ReplicaState) error {
 		}
 	}
 	s.mirrorThreads(objects, mirror)
-	return writeJSON(filepath.Join(s.root(), "replica-applied.json"), len(state.Events))
+	if err := writeJSON(filepath.Join(s.root(), "replica-applied.json"), len(state.Events)); err != nil {
+		return err
+	}
+	notifyChanged()
+	return nil
 }
 
 // Sync is private to the paired resident channel. Contiguous per-origin batches

@@ -15,7 +15,10 @@ import (
 // never sends traffic or opens SSH. Notifications are coalesced and bounded;
 // callers keep their normal backoff as the fallback when events are unavailable.
 func WatchChanges(ctx context.Context) <-chan struct{} {
-	return watchChanges(ctx, watchRouteChanges(ctx), networkFingerprint, time.Second, 300*time.Millisecond, time.Second)
+	// Routing events report changes at once; the fingerprint poll only
+	// catches what they miss, so it runs every 5 s rather than every second
+	// (FEN-275: it showed up in the idle Mac daemon's profile).
+	return watchChanges(ctx, watchRouteChanges(ctx), networkFingerprint, 5*time.Second, 300*time.Millisecond, time.Second)
 }
 
 func networkFingerprint() string {

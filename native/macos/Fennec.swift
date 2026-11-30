@@ -41,6 +41,9 @@ final class PermissionScroller: NSScroller {
 final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private let control = ControlClient()
     private var stateTimer: Timer?
+    // FEN-275: while the popup is hidden the timer polls state every 2 s, not
+    // every 0.5 s; explicit refreshes still poll at once.
+    private var lastTimerStatePoll = Date.distantPast
     private var stateLoading = false
     private var restartPending = false
 	private var controlReady = false
@@ -147,7 +150,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        self.installedApplicationPath=application
 	        self.installationPending=false
 	        self.connectControl()
-	        self.stateTimer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true){[weak self] _ in guard let self else{return};if self.controlReady{self.pollState()}else{self.connectControl()}}
+	        self.stateTimer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true){[weak self] _ in guard let self else{return};if self.controlReady{if self.popup.isVisible || Date().timeIntervalSince(self.lastTimerStatePoll) >= 2.0 {self.lastTimerStatePoll = Date();self.pollState()}}else{self.connectControl()}}
 	        // With Fennec Terminal in the bundle, Fennec opens to its window once
 	        // the saved settings are read (see the preferences in pollState).
 	    }
