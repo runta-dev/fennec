@@ -17,11 +17,17 @@ use std::time::Instant;
 pub(crate) const RAIL_WIDTH: f32 = 72.0;
 /// The title bar's height; the traffic lights (y 17–29) sit in its middle.
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
-/// A rail button's square.
-const RAIL_ITEM: f32 = 44.0;
-/// A queue icon, and a button's highlight, at rest; the ring of a selected
-/// queue goes around it in the rest of `RAIL_ITEM`.
-const RAIL_ICON: f32 = 36.0;
+/// The square a rail button's icon sits in, with room for it to grow under
+/// the pointer and for the needs-you dot.
+const RAIL_ITEM: f32 = 34.0;
+/// A queue icon, and a button's highlight, at rest. FEN-287: small icons with
+/// the name under each (was a 36 pt icon in a 44 pt square, name on hover).
+const RAIL_ICON: f32 = 28.0;
+/// The name under a rail icon (FEN-287): its line height and the gap above.
+const LABEL_HEIGHT: f32 = 14.0;
+const LABEL_GAP: f32 = 1.0;
+/// A whole rail button: icon square plus its name.
+const RAIL_ITEM_HEIGHT: f32 = RAIL_ITEM + LABEL_GAP + LABEL_HEIGHT;
 /// How much a hovered button grows (FEN-125).
 const GROW: f32 = 0.1;
 /// The opacity of a queue that isn't shown and isn't hovered (FEN-125).
@@ -32,7 +38,7 @@ const GROW_OUT: Duration = Duration::from_millis(180);
 /// The rail's queue list: its top padding and the gap between icons, for
 /// finding the slot under a dragged queue (FEN-281).
 const QUEUES_PAD: f32 = 4.0;
-const QUEUES_GAP: f32 = 8.0;
+const QUEUES_GAP: f32 = 6.0;
 
 /// The gap between the content panel and the window's right and bottom edges.
 pub(crate) const PANEL_INSET: f32 = 6.0;
@@ -50,18 +56,20 @@ impl Render for ProjectDrag {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // Drawn where the icon was picked up (gpui keeps the pointer's offset
         // in the dragged element), lifted by a shadow.
-        div()
-            .size(px(RAIL_ITEM))
-            .flex()
+        v_flex()
+            .w(px(RAIL_WIDTH))
+            .h(px(RAIL_ITEM_HEIGHT))
             .items_center()
-            .justify_center()
             .child(
-                div()
-                    .size(px(RAIL_ICON))
-                    .rounded(px(8.0))
-                    .shadow_lg()
-                    .child(ui::project_icon(&self.project, RAIL_ICON)),
+                div().size(px(RAIL_ITEM)).flex().items_center().justify_center().child(
+                    div()
+                        .size(px(RAIL_ICON))
+                        .rounded(px(7.0))
+                        .shadow_lg()
+                        .child(ui::project_icon(&self.project, RAIL_ICON)),
+                ),
             )
+            .child(rail_label(self.project.display_name().into(), true))
     }
 }
 
@@ -183,83 +191,22 @@ pub(crate) fn panel_frame() -> impl IntoElement {
         )
 }
 
-/// The arrow's length; it points at the rail button from the tooltip's left.
-const TOOLTIP_ARROW: f32 = 6.0;
-
-/// FEN-119: a rail button's name, as in Discord: a dark bubble to the right
-/// of the button, centred on it, with an arrow pointing back at it. Shown at
-/// once while the button is hovered (`group`), not after gpui's tooltip delay
-/// at the mouse.
-fn rail_tooltip(name: SharedString, group: SharedString) -> impl IntoElement {
-    let dark = crate::settings::get().dark;
-    let bg = if dark { rgb(0x111214).into() } else { c("f_card") };
-    let border = c("f_field");
-    let arrow = canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let o = bounds.origin;
-            let (w, h) = (bounds.size.width, bounds.size.height);
-            let tip = point(o.x, o.y + h / 2.0);
-            let top = point(o.x + w, o.y);
-            let bottom = point(o.x + w, o.y + h);
-            let mut body = PathBuilder::fill();
-            body.move_to(tip);
-            body.line_to(top);
-            body.line_to(bottom);
-            body.close();
-            if let Ok(path) = body.build() {
-                window.paint_path(path, bg);
-            }
-            let mut edge = PathBuilder::stroke(px(1.0));
-            edge.move_to(top);
-            edge.line_to(tip);
-            edge.line_to(bottom);
-            if let Ok(path) = edge.build() {
-                window.paint_path(path, border);
-            }
-        },
-    )
-    // One pixel more than the arrow, to cover the bubble's border under it.
-    .w(px(TOOLTIP_ARROW + 1.0))
-    .h(px(TOOLTIP_ARROW * 2.0));
-    deferred(
-        h_flex()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            // The button's right edge, plus a gap, plus the arrow.
-            .left(px((RAIL_WIDTH + RAIL_ITEM) / 2.0 + 6.0 + TOOLTIP_ARROW))
-            .items_center()
-            .invisible()
-            .group_hover(group, |s| s.visible())
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .px(px(12.0))
-                    .py(px(7.0))
-                    .rounded(px(8.0))
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .shadow_lg()
-                    .whitespace_nowrap()
-                    .text_size(px(14.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(c("f_text"))
-                    .child(name)
-                    .child(
-                        h_flex()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left(px(-TOOLTIP_ARROW))
-                            .items_center()
-                            .child(arrow),
-                    ),
-            ),
-    )
-    .with_priority(2)
+/// FEN-287: a rail button's name, under its icon, as in Slack's sidebar.
+/// It replaces FEN-119's hover bubble beside the button. Long names end in
+/// an ellipsis; the shown item's name is brighter.
+fn rail_label(name: SharedString, bright: bool) -> Div {
+    div()
+        .w_full()
+        .h(px(LABEL_HEIGHT))
+        .px(px(4.0))
+        .flex_none()
+        .text_center()
+        .text_size(px(10.5))
+        .line_height(px(LABEL_HEIGHT))
+        .truncate()
+        .when(bright, |d| d.font_weight(FontWeight::MEDIUM))
+        .text_color(if bright { c("f_text") } else { c("f_muted") })
+        .child(name)
 }
 
 impl FennecWindow {
@@ -434,35 +381,37 @@ impl FennecWindow {
             .child(div().text_size(px(11.0)).text_color(c("f_muted")).child("⌘K"))
     }
 
-    /// One rail button, with its name on hover. `content` draws it at a
-    /// scale: it grows while hovered (FEN-125), in place, so nothing moves.
+    /// One rail button: its icon with its name under it (FEN-287). `content`
+    /// draws the icon at a scale: it grows while hovered (FEN-125), in place,
+    /// so nothing moves. `selected` brightens the name.
+    #[allow(clippy::too_many_arguments)]
     fn rail_item(
         &self,
         id: SharedString,
         name: SharedString,
+        selected: bool,
         content: impl FnOnce(f32, bool) -> AnyElement,
         now: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let group = SharedString::from(format!("{id}-group"));
         let (scale, moving) = self.rail_hover.scale(&id, now);
         if moving {
             window.request_animation_frame();
         }
         let hovered = self.rail_hover.is_hovered(&id);
-        h_flex()
+        v_flex()
             .id(id.clone())
             .debug_selector({
                 let id = id.clone();
                 move || id.to_string()
             })
-            .group(group.clone())
             .relative()
             .w_full()
-            .h(px(RAIL_ITEM))
+            .h(px(RAIL_ITEM_HEIGHT))
             .flex_none()
-            .justify_center()
+            .items_center()
+            .gap(px(LABEL_GAP))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_hover(cx.listener({
                 let id = id.clone();
@@ -479,7 +428,7 @@ impl FennecWindow {
                     .justify_center()
                     .child(content(scale, hovered)),
             )
-            .child(rail_tooltip(name, group))
+            .child(rail_label(name, selected || hovered))
     }
 
     /// A glyph for the rail's own buttons.
@@ -534,7 +483,7 @@ impl FennecWindow {
         move |scale, hovered| {
             div()
                 .size(px(RAIL_ICON))
-                .rounded(px(10.0))
+                .rounded(px(8.0))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -542,7 +491,7 @@ impl FennecWindow {
                 .when(!selected && (hovered || filled), |d| d.bg(c("f_line")))
                 .when(filled && !hovered, |d| d.opacity(DIMMED))
                 .child(icon(
-                    18.0 * scale,
+                    16.0 * scale,
                     if selected || hovered { c("f_text") } else { c("f_muted") },
                 ))
                 .into_any_element()
@@ -560,7 +509,7 @@ impl FennecWindow {
             event.event.position.y - event.bounds.top() - self.rail_drag.scroll.offset().y,
         );
         // Each queue owns its icon and half the gap on either side.
-        let slot = ((y - QUEUES_PAD + QUEUES_GAP / 2.0).max(0.0) / (RAIL_ITEM + QUEUES_GAP))
+        let slot = ((y - QUEUES_PAD + QUEUES_GAP / 2.0).max(0.0) / (RAIL_ITEM_HEIGHT + QUEUES_GAP))
             .floor() as usize;
         let next = Some((drag, slot.min(count.saturating_sub(1))));
         if self.rail_drag.hover != next {
@@ -647,7 +596,7 @@ impl FennecWindow {
                 let needs_you = p.needs_you;
                 let icon = move |scale: f32, hovered: bool| {
                     let size = RAIL_ICON * scale;
-                    let radius = px(if size >= 40.0 { 10.0 } else { 8.0 });
+                    let radius = px(7.0);
                     div()
                         .relative()
                         .size(px(RAIL_ITEM))
@@ -683,9 +632,9 @@ impl FennecWindow {
                                     d.child(
                                         div()
                                             .absolute()
-                                            .top(px(-4.0))
-                                            .right(px(-4.0))
-                                            .size(px(12.0))
+                                            .top(px(-3.0))
+                                            .right(px(-3.0))
+                                            .size(px(10.0))
                                             .rounded_full()
                                             .bg(c("orange"))
                                             .border_2()
@@ -699,6 +648,7 @@ impl FennecWindow {
                     self.rail_item(
                         SharedString::from(format!("rail-queue-{}", p.id)),
                         p.display_name().into(),
+                        selected,
                         icon,
                         now,
                         window,
@@ -735,6 +685,7 @@ impl FennecWindow {
                 self.rail_item(
                     "rail-terminal".into(),
                     t("terminal").into(),
+                    terminal_shown,
                     self.rail_terminal_icon(terminal_shown),
                     now,
                     window,
@@ -765,7 +716,8 @@ impl FennecWindow {
                     .child(
                         self.rail_item(
                             "rail-new-queue".into(),
-                            t("new_project").into(),
+                            t("rail_new_project").into(),
+                            false,
                             Self::rail_glyph("plus", false, true),
                             now,
                             window,
@@ -779,6 +731,7 @@ impl FennecWindow {
                     self.rail_item(
                         "rail-settings".into(),
                         t("settings").into(),
+                        settings_shown,
                         Self::rail_glyph("gear", settings_shown, false),
                         now,
                         window,
