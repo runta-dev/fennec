@@ -4,6 +4,11 @@
 //! description. ↑/↓ choose, Enter or Tab insert `$name `, and Esc hides the
 //! list until the next `$`. Codex reads `$name` itself; the board's prompt
 //! asks every other agent to load the skills named this way.
+//!
+//! FEN-271: the cloud asks Claude Code and Codex for their own lists, so
+//! built-in, personal, plugin and project skills all show, labelled by where
+//! they come from. While the list loads, or when the agent has none, a note
+//! row says so instead of `$` doing nothing.
 use super::*;
 use super::ref_complete::RefKey;
 use crate::board::SkillOption;
@@ -84,6 +89,19 @@ pub(super) struct SkillMenu {
     /// The `$query` text to replace.
     range: Range<usize>,
     rows: Vec<SkillOption>,
+    /// Shown instead of rows: the list is loading, or the agent has none.
+    note: Option<&'static str>,
+}
+
+/// The label after a skill: where it comes from.
+fn source_label(source: &str) -> Option<&'static str> {
+    match source {
+        "project" => Some("skill_project"),
+        "built-in" => Some("skill_builtin"),
+        "plugin" => Some("skill_plugin"),
+        "user" => Some("skill_user"),
+        _ => None,
+    }
 }
 
 impl FennecWindow {
@@ -106,12 +124,23 @@ impl FennecWindow {
         if self.skills.closed == Some(dollar) {
             return None;
         }
-        let (_, list) = self.skills.lists.get(&self.skill_key_for()?)?;
+        let range = dollar..range.end;
+        let key = self.skill_key_for()?;
+        let Some((_, list)) = self.skills.lists.get(&key) else {
+            return self
+                .skills
+                .loading
+                .contains(&key)
+                .then(|| SkillMenu { range, rows: Vec::new(), note: Some("skill_loading") });
+        };
+        if list.is_empty() {
+            return Some(SkillMenu { range, rows: Vec::new(), note: Some("skill_none") });
+        }
         let rows: Vec<_> = skill_candidates(list, query).into_iter().cloned().collect();
         if rows.is_empty() {
             return None;
         }
-        Some(SkillMenu { range: dollar..range.end, rows })
+        Some(SkillMenu { range, rows, note: None })
     }
 
     /// After the New Request box changed: read the agent's skills when the
@@ -164,7 +193,7 @@ impl FennecWindow {
         let Some(menu) = self.skill_menu(window, cx) else {
             return;
         };
-        let Some(skill) = menu.rows.get(ix.min(menu.rows.len() - 1)) else {
+        let Some(skill) = menu.rows.get(ix.min(menu.rows.len().saturating_sub(1))) else {
             return;
         };
         let after = self.composer.read(cx).value()[menu.range.end..].to_string();
@@ -190,6 +219,15 @@ impl FennecWindow {
             return false;
         }
         let n = menu.rows.len();
+        if n == 0 {
+            // A note row: only Esc is for it; Enter still sends the request.
+            if !matches!(key, RefKey::Close) {
+                return false;
+            }
+            self.skills.closed = Some(menu.range.start);
+            cx.notify();
+            return true;
+        }
         match key {
             RefKey::Up => self.skills.pick = (self.skills.pick.min(n - 1) + n - 1) % n,
             RefKey::Down => self.skills.pick = (self.skills.pick.min(n - 1) + 1) % n,
@@ -203,7 +241,17 @@ impl FennecWindow {
     /// The suggestions under the New Request box.
     pub(super) fn skill_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.skill_menu(window, cx)?;
-        let pick = self.skills.pick.min(menu.rows.len() - 1);
+        let pick = self.skills.pick.min(menu.rows.len().saturating_sub(1));
+        let note = menu.note.map(|key| {
+            div()
+                .h(px(30.0))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .text_size(px(12.0))
+                .text_color(c("f_muted"))
+                .child(t(key))
+        });
         Some(
             deferred(
                 v_flex()
@@ -220,6 +268,7 @@ impl FennecWindow {
                     .border_color(c("f_field"))
                     .shadow_lg()
                     .occlude()
+                    .children(note)
                     .children(menu.rows.into_iter().enumerate().map(|(ix, s)| {
                         h_flex()
                             .id(SharedString::from(format!("skill-option-{}", s.name)))
@@ -252,13 +301,13 @@ impl FennecWindow {
                                     .text_color(c("f_muted"))
                                     .child(s.description),
                             )
-                            .when(s.source == "project", |d| {
+                            .when_some(source_label(&s.source), |d, label| {
                                 d.child(
                                     div()
                                         .flex_none()
                                         .text_size(px(11.0))
                                         .text_color(c("f_muted"))
-                                        .child(t("skill_project")),
+                                        .child(t(label)),
                                 )
                             })
                     })),
@@ -309,6 +358,17 @@ mod tests {
         assert_eq!(names("PDF"), vec!["pdf"]);
         assert_eq!(names("").len(), 4);
         assert!(names("zzz").is_empty());
+    }
+
+    #[test]
+    fn notes_and_labels_have_copy() {
+        let keys = ["project", "built-in", "plugin", "user"].map(|s| super::source_label(s).unwrap());
+        for key in keys.into_iter().chain(["skill_loading", "skill_none"]) {
+            for language in ["en-US", "zh-CN"] {
+                assert_ne!(crate::i18n::text_in(key, language), key, "{key} {language}");
+            }
+        }
+        assert_eq!(super::source_label("other"), None);
     }
 
     #[test]

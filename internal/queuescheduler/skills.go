@@ -23,7 +23,7 @@ func init() { board.Skills = agentSkills }
 type skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	// Where it comes from: "project", "user" or "plugin".
+	// Where it comes from: "project", "user", "plugin" or "built-in".
 	Source string `json:"source"`
 }
 
@@ -98,6 +98,20 @@ func projectCheckout(home, repository string) string {
 func agentSkills(ctx context.Context, home, agent string, p board.Project) any {
 	seen := map[string]bool{}
 	out := []skill{}
+	dir := projectCheckout(home, p.Repository)
+	if dir == "" {
+		dir = home
+	}
+	if listed, ok := listedSkills(ctx, home, agent, dir); ok {
+		for _, s := range listed {
+			if validSkillName(s.Name) && !seen[s.Name] {
+				seen[s.Name] = true
+				out = append(out, s)
+			}
+		}
+		sortSkills(out)
+		return out
+	}
 	for _, root := range skillRoots(home, agent, p) {
 		if ctx.Err() != nil {
 			break
@@ -109,8 +123,20 @@ func agentSkills(ctx context.Context, home, agent string, p board.Project) any {
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sortSkills(out)
 	return out
+}
+
+// sortSkills orders the list like Codex's `$` menu: the project's own skills,
+// then the user's, plugins', and the agent's built-in ones, by name in each.
+func sortSkills(out []skill) {
+	rank := map[string]int{"project": 0, "user": 1, "plugin": 2, "built-in": 3}
+	sort.SliceStable(out, func(i, j int) bool {
+		if a, b := rank[out[i].Source], rank[out[j].Source]; a != b {
+			return a < b
+		}
+		return out[i].Name < out[j].Name
+	})
 }
 
 func readSkills(root skillRoot) []skill {

@@ -3,8 +3,10 @@ package queuescheduler
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"fennec/internal/board"
@@ -65,5 +67,74 @@ func TestProjectCheckout(t *testing.T) {
 		if got := projectCheckout(home, r); got != "" {
 			t.Errorf("%q: got %q", r, got)
 		}
+	}
+}
+
+// stubAgent is a command that ignores its input and prints lines.
+func stubAgent(t *testing.T, lines ...string) *exec.Cmd {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "out.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", `cat >/dev/null & cat "$0"`, path)
+	cmd.Dir = t.TempDir()
+	return cmd
+}
+
+// FEN-271: Claude Code's own list, built-in skills included.
+func TestClaudeSkills(t *testing.T) {
+	cmd := stubAgent(t,
+		`not json`,
+		`{"type":"control_response","response":{"response":{"commands":[{"name":"simplify","description":"Review the changed code","builtin":true},{"name":"clear","description":"Start over","builtin":true},{"name":"release","description":"Ship it (project)"},{"name":"pdf","description":"Read PDFs (user)"}]}}}`,
+		`{"type":"system","subtype":"init","skills":["release","pdf","simplify","anthropic-skills:xlsx"]}`,
+		`{"type":"system","subtype":"commands_changed","commands":[{"name":"xlsx","description":"Spreadsheets\nmore (claude.ai sync)","aliases":["anthropic-skills:xlsx"]}]}`,
+		`{"type":"result","subtype":"success"}`,
+	)
+	got, err := claudeSkills(context.Background(), cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []skill{
+		{Name: "release", Description: "Ship it", Source: "project"},
+		{Name: "pdf", Description: "Read PDFs", Source: "user"},
+		{Name: "simplify", Description: "Review the changed code", Source: "built-in"},
+		{Name: "anthropic-skills:xlsx", Description: "Spreadsheets", Source: "plugin"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	if _, err := claudeSkills(context.Background(), stubAgent(t, `{"type":"result"}`)); err == nil {
+		t.Fatal("no init message: want an error")
+	}
+}
+
+// FEN-271: Codex's `skills/list`, as Codex CLI and desktop show it.
+func TestCodexSkills(t *testing.T) {
+	cmd := stubAgent(t,
+		`{"id":1,"result":{}}`,
+		`{"id":2,"result":{"data":[{"cwd":"/x","skills":[`+
+			`{"name":"skill-installer","description":"long","scope":"system","enabled":true,"interface":{"shortDescription":"Install curated skills"}},`+
+			`{"name":"deploy","description":"Deploy it","scope":"repo","enabled":true},`+
+			`{"name":"mine","description":"Mine","scope":"user","enabled":true},`+
+			`{"name":"off","description":"Off","scope":"user","enabled":false},`+
+			`{"name":"sites:remix","description":"Remix a Site","scope":"user","enabled":true}]}]}}`,
+	)
+	got, err := codexSkills(context.Background(), cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sortSkills(got)
+	want := []skill{
+		{Name: "deploy", Description: "Deploy it", Source: "project"},
+		{Name: "mine", Description: "Mine", Source: "user"},
+		{Name: "sites:remix", Description: "Remix a Site", Source: "plugin"},
+		{Name: "skill-installer", Description: "Install curated skills", Source: "built-in"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	if _, err := codexSkills(context.Background(), stubAgent(t, `{"id":2,"error":{"message":"nope"}}`)); err == nil {
+		t.Fatal("error answer: want an error")
 	}
 }

@@ -195,6 +195,11 @@
     "ui.open_fennec_window": {"en-US": "Open Fennec window", "zh-CN": "打开 Fennec 窗口"},
     "desktop.add_tag": {"en-US": "Add tag, press Return", "zh-CN": "添加标签，按回车"},
     "desktop.skill_project": {"en-GB": "Project", "en-US": "Project", "zh-CN": "项目"},
+    "desktop.skill_builtin": {"en-GB": "Built-in", "en-US": "Built-in", "zh-CN": "内置"},
+    "desktop.skill_plugin": {"en-GB": "Plugin", "en-US": "Plugin", "zh-CN": "插件"},
+    "desktop.skill_user": {"en-GB": "Personal", "en-US": "Personal", "zh-CN": "个人"},
+    "desktop.skill_loading": {"en-GB": "Loading skills…", "en-US": "Loading skills…", "zh-CN": "正在加载 skills…"},
+    "desktop.skill_none": {"en-GB": "This agent has no skills on your cloud computer", "en-US": "This agent has no skills on your cloud computer", "zh-CN": "这个 agent 在云电脑上没有可用的 skill"},
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
     "desktop.agents": {"en-US": "Agents", "zh-CN": "Agents"},
     "desktop.agents_hint": {
