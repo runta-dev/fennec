@@ -128,6 +128,26 @@ func (s Store) Handler() http.Handler {
 		}
 		reply(w, map[string]any{"agents": AgentModels(r.Context(), s.Home)}, nil)
 	})
+	// FEN-271: the same list with the project and agent in the path. The
+	// desktop's daemon only forwards paths without a query string (cli
+	// boardPath), so `/v1/skills?…` never reached the board from the app.
+	mux.HandleFunc("GET /v1/projects/{id}/skills/{agent}", func(w http.ResponseWriter, r *http.Request) {
+		if Skills == nil {
+			writeError(w, ErrNotFound)
+			return
+		}
+		agent := r.PathValue("agent")
+		if !Agents[agent] {
+			writeError(w, ErrInvalid)
+			return
+		}
+		p, err := s.Project(r.PathValue("id"))
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		reply(w, map[string]any{"skills": Skills(r.Context(), s.Home, agent, p)}, nil)
+	})
 	// FEN-260: the skills `$` offers in the New Request box, for one agent
 	// and (optionally) the project whose checkout adds its own skills.
 	mux.HandleFunc("GET /v1/skills", func(w http.ResponseWriter, r *http.Request) {

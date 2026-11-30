@@ -199,6 +199,7 @@
     "desktop.skill_plugin": {"en-GB": "Plugin", "en-US": "Plugin", "zh-CN": "插件"},
     "desktop.skill_user": {"en-GB": "Personal", "en-US": "Personal", "zh-CN": "个人"},
     "desktop.skill_loading": {"en-GB": "Loading skills…", "en-US": "Loading skills…", "zh-CN": "正在加载 skills…"},
+    "desktop.skill_failed": {"en-GB": "Couldn't load skills from your cloud computer", "en-US": "Couldn't load skills from your cloud computer", "zh-CN": "无法从云电脑读取 skills"},
     "desktop.skill_none": {"en-GB": "This agent has no skills on your cloud computer", "en-US": "This agent has no skills on your cloud computer", "zh-CN": "这个 agent 在云电脑上没有可用的 skill"},
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
     "desktop.add_own_agent_draft": {"en-US": "Add my own agent to Fennec: ", "zh-CN": "在 Fennec 里添加我自己的 agent："},

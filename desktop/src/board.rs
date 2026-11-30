@@ -748,7 +748,8 @@ pub fn skills(agent: &str, project: &str) -> Result<Vec<SkillOption>> {
     }
     let list: List = serde_json::from_value(call(
         "GET",
-        &format!("/v1/skills?agent={agent}&project={project}"),
+        // No query string: the daemon forwards only plain paths (FEN-271).
+        &format!("/v1/projects/{project}/skills/{agent}"),
         None,
     )?)?;
     Ok(list.skills)

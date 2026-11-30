@@ -89,6 +89,8 @@ pub(crate) enum SkillBox {
 pub(crate) struct SkillLists {
     lists: HashMap<(String, String), (Instant, Vec<SkillOption>)>,
     loading: std::collections::HashSet<(String, String)>,
+    /// Lists that could not be read: said so, not shown as "no skills".
+    failed: std::collections::HashSet<(String, String)>,
     /// The highlighted suggestion.
     pub pick: usize,
     /// The `$` whose suggestions Esc hid, and its box.
@@ -168,7 +170,8 @@ impl FennecWindow {
                 .then(|| SkillMenu { which, range, rows: Vec::new(), note: Some("skill_loading") });
         };
         if list.is_empty() {
-            return Some(SkillMenu { which, range, rows: Vec::new(), note: Some("skill_none") });
+            let note = if self.skills.failed.contains(&key) { "skill_failed" } else { "skill_none" };
+            return Some(SkillMenu { which, range, rows: Vec::new(), note: Some(note) });
         }
         let rows: Vec<_> = skill_candidates(list, query).into_iter().cloned().collect();
         if rows.is_empty() {
@@ -212,10 +215,17 @@ impl FennecWindow {
                 if this.board_scope.as_ref() != Some(&scope) {
                     return;
                 }
-                let list = listed.unwrap_or_else(|e| {
-                    tracing::info!("skill list unavailable: {e:#}");
-                    Vec::new()
-                });
+                let list = match listed {
+                    Ok(list) => {
+                        this.skills.failed.remove(&key);
+                        list
+                    }
+                    Err(e) => {
+                        tracing::warn!("skill list unavailable: {e:#}");
+                        this.skills.failed.insert(key.clone());
+                        Vec::new()
+                    }
+                };
                 this.skills.lists.insert(key, (Instant::now(), list));
                 cx.notify();
             });
@@ -432,7 +442,7 @@ mod tests {
     #[test]
     fn notes_and_labels_have_copy() {
         let keys = ["project", "built-in", "plugin", "user"].map(|s| super::source_label(s).unwrap());
-        for key in keys.into_iter().chain(["skill_loading", "skill_none"]) {
+        for key in keys.into_iter().chain(["skill_loading", "skill_none", "skill_failed"]) {
             for language in ["en-US", "zh-CN"] {
                 assert_ne!(crate::i18n::text_in(key, language), key, "{key} {language}");
             }
