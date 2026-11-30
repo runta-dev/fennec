@@ -2577,7 +2577,7 @@ impl FennecWindow {
             .h_full()
             .flex_none()
             .bg(c("background"))
-            .sep_r()
+            .sep_l()
             // FEN-149: no queue header. The rail already shows the queue's icon
             // and name, and its right-click menu opens the queue's settings. The
             // offline badge (FEN-75) is the only thing kept, on its own line.
@@ -2697,8 +2697,10 @@ impl FennecWindow {
                                     .text_size(px(12.0))
                                     .text_color(c("f_text"))
                                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                        // FEN-289: the button sits at the window's
+                                        // right edge now; open the 170 pt menu leftwards.
                                         this.menu_anchor = point(
-                                            event.position().x - px(70.0),
+                                            event.position().x - px(150.0),
                                             event.position().y + px(18.0),
                                         );
                                         this.menu = if this.menu == Some(Menu::RequestTag) {
@@ -2754,6 +2756,7 @@ impl FennecWindow {
             // still moves the window and zooms it on double-click (THI-151).
             return v_flex()
                 .flex_1()
+                .min_w_0()
                 .h_full()
                 .relative()
                 .bg(c("background"))
@@ -3423,14 +3426,14 @@ impl Render for FennecWindow {
         }
         let main = match &route {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
-            // The queue column and the thread beside it, right of the rail.
+            // FEN-289: the thread in the middle, the queue column on the right.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                 Some(p) => h_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.project(&p, window, cx))
                     .child(self.thread(&p, window, cx))
+                    .child(self.project(&p, window, cx))
                     .into_any_element(),
                 None => self.no_queue(window, cx),
             },

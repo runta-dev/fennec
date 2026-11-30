@@ -47,7 +47,9 @@ fn rail_holds_terminal_queues_and_settings(cx: &mut TestAppContext) {
     assert!(terminal.bottom() <= fennec.top() && fennec.bottom() <= website.top());
     assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
     let column = cx.debug_bounds("queue-column").expect("queue column");
-    assert_eq!(column.left(), px(RAIL_WIDTH));
+    // FEN-289: the thread is in the middle and the queue column on the right.
+    assert_eq!(column.right(), px(1200.0 - PANEL_INSET));
+    assert!(column.left() > px(RAIL_WIDTH));
     assert!(column.top() >= title.bottom());
     assert!(cx.debug_bounds("new-request").is_some());
     // FEN-125: the content is a panel inset from the window's right and

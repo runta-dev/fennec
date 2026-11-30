@@ -1,4 +1,4 @@
-//! Resizing the queue's request list against the thread beside it, using the
+//! Resizing the queue's request list against the thread left of it (FEN-289), using the
 //! same GPUI resize band as Herdr. The width persists through the daemon's
 //! `desktop.settings` as `queue_width` (THI-153). FEN-106 replaced the sidebar
 //! (whose width used to be resized here too) with a fixed rail.
@@ -50,7 +50,7 @@ impl FennecWindow {
     }
     pub(super) fn queue_resize_handle(&self, cx: &Context<Self>) -> impl IntoElement {
         resize_handle("queue-resize", Axis::Horizontal)
-            .inside(HandleEdge::Trailing)
+            .inside(HandleEdge::Leading)
             // The column already paints its themed hairline. Reuse only the
             // handle's hit area and cursor, without a second default-theme line.
             .with_appearance(std::rc::Rc::new(|_, _, _| {
@@ -87,7 +87,9 @@ impl FennecWindow {
         let Some((start, width)) = self.queue_resize.drag else {
             return;
         };
-        let width = (width as f32 + f32::from(event.event.position.x) - start)
+        // FEN-289: the column sits on the right, so dragging its left edge
+        // leftwards widens it.
+        let width = (width as f32 + start - f32::from(event.event.position.x))
             .clamp(QUEUE_MIN, self.queue_max(window))
             .round() as u16;
         if width != self.app_preferences.value.queue_width {
