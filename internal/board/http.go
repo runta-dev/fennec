@@ -266,6 +266,18 @@ func (s Store) Handler() http.Handler {
 			reply(w, req, err)
 		}
 	})
+	// The run working on request n sets its project's description and/or icon
+	// (`queue describe`, `queue icon`; FEN-267). The icon arrives rendered.
+	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/project", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Session, Agent    string
+			Description, Icon *string
+		}
+		if n, ok := number(w, r); ok && decode(w, r, &body) {
+			p, err := s.SetProjectInfo(r.PathValue("id"), n, body.Session, body.Agent, body.Description, body.Icon)
+			reply(w, p, err)
+		}
+	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/claim", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Session, Agent, Location string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {

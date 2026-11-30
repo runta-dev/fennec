@@ -11,13 +11,17 @@ require (
 	github.com/klauspost/compress v1.18.2
 	github.com/pelletier/go-toml/v2 v2.2.3
 	github.com/pkg/sftp v1.13.7
+	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
+	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
 	github.com/tailscale/hujson v0.0.0-20221223112325-20486734a56a
 	golang.org/x/crypto v0.31.0
 	golang.org/x/sys v0.49.0
 	golang.org/x/term v0.27.0
-	golang.org/x/text v0.21.0
+	golang.org/x/text v0.43.0
 	modernc.org/sqlite v1.38.2
 )
+
+require golang.org/x/image v0.47.0 // indirect
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
@@ -41,3 +45,7 @@ require (
 // Fennec maintains golang.org/x/crypto (SSH client patches, FEN-248):
 // third_party/golang.org/x/crypto/FENNEC.md.
 replace golang.org/x/crypto => ./third_party/golang.org/x/crypto
+
+// Fennec maintains a copy of oksvg without its x/net dependency (FEN-267):
+// third_party/github.com/srwiley/oksvg/FENNEC.md.
+replace github.com/srwiley/oksvg => ./third_party/github.com/srwiley/oksvg

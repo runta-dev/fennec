@@ -22,6 +22,7 @@ import (
 	"fennec/internal/magpieweb"
 	"fennec/internal/preview"
 	"fennec/internal/project"
+	"fennec/internal/projecticon"
 	"fennec/internal/queuescheduler"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/setup"
@@ -178,6 +179,7 @@ func run() (int, error) {
 		return 0, output.Flush()
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
+		board.RenderIcon = projecticon.FromSVGFile // `queue icon` (FEN-267)
 		return 0, board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
 	}
 	// External feedback intake (FEN-224): the public server and reply().

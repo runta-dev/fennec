@@ -49,8 +49,13 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	if len(args) == 2 && args[0] == "list" {
 		return fenQueueList(method, scope, args[1], output)
 	}
+	// fen queue project|describe|icon: the project's description and icon
+	// (FEN-267).
+	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || len(args) == 6 && args[0] == "icon" {
+		return fenQueueProject(method, scope, args, output)
+	}
 	if len(args) != 3 && len(args) != 6 && len(args) != 7 {
-		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> <tag>[,<tag>...]|auto (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | threads <queue> | list <queue> | retry <queue> <number>")
+		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> <tag>[,<tag>...]|auto (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> | threads <queue> | list <queue> | retry <queue> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {
@@ -184,4 +189,48 @@ func fenQueueList(method, scope, project string, output io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(output).Encode(board.QueueItems(p, list))
+}
+
+// fenQueueProject runs `fen queue project|describe|icon` through the daemon:
+// the SVG is rendered here, and the board checks that the run owns the
+// request.
+func fenQueueProject(method, scope string, args []string, output io.Writer) error {
+	verb, path := "GET", "/v1/projects/"+args[1]
+	var body map[string]any
+	if args[0] != "project" {
+		n, err := strconv.Atoi(args[2])
+		if err != nil || n < 1 {
+			return fmt.Errorf("invalid request number")
+		}
+		if !board.Agents[args[3]] {
+			return fmt.Errorf("invalid agent")
+		}
+		verb, path = "POST", fmt.Sprintf("%s/requests/%d/project", path, n)
+		body = map[string]any{"agent": args[3], "session": args[4]}
+		if args[0] == "describe" {
+			text, err := io.ReadAll(io.LimitReader(os.Stdin, (64<<10)+1))
+			if err != nil {
+				return err
+			}
+			body["description"] = string(text)
+		} else {
+			icon, err := board.IconFromFile(args[5])
+			if err != nil {
+				return err
+			}
+			body["icon"] = icon
+		}
+	}
+	socket, err := controlSocket()
+	if err != nil {
+		return err
+	}
+	var p board.Project
+	if err := (control.Client{Socket: socket}).Call(context.Background(), method, map[string]any{"method": verb, "path": path, "body": body, "scope": scope}, &p); err != nil {
+		return err
+	}
+	if p.ID == "" {
+		return fmt.Errorf("invalid project reply")
+	}
+	return json.NewEncoder(output).Encode(board.ProjectInfoFor(p))
 }

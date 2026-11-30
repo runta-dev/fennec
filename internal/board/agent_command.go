@@ -12,7 +12,7 @@ import (
 // closeUsage explains `queue reply … done`, which needs a reason (FEN-220).
 const closeUsage = `usage: queue reply <queue> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
-const agentUsage = "usage: queue read <queue> <number> | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue tag <queue> <number> <agent> <run> <tag>[,<tag>...] | queue new <queue> <number> <agent> <run> <tag>[,<tag>...]|auto (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
+const agentUsage = "usage: queue read <queue> <number> | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue tag <queue> <number> <agent> <run> <tag>[,<tag>...] | queue new <queue> <number> <agent> <run> <tag>[,<tag>...]|auto (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
 
 // QueueItem is one request in `queue list`: enough to see what is
 // waiting, running or stuck, without its thread (read that with queue read).
@@ -41,6 +41,11 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	// queue list <queue>: every request of the queue with its status.
 	if len(args) == 2 && args[0] == "list" {
 		return agentList(s, args[1], out)
+	}
+	// queue project / describe / icon: the project's description and icon
+	// (FEN-267).
+	if ok, err := agentProjectCommand(s, args, in, out); ok {
+		return err
 	}
 	if len(args) != 3 && len(args) != 6 && len(args) != 7 {
 		return errors.New(agentUsage)

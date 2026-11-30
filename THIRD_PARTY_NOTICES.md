@@ -130,6 +130,17 @@ On macOS the daemon encodes with `github.com/chai2010/webp` v1.4.0
 License texts: `docs/licenses/chai2010-webp-BSD.txt` and
 `docs/licenses/libwebp-BSD.txt`.
 
+## SVG project icons
+
+`fen` and `fennec-terminal` render the SVG icon an agent draws for a project
+(`queue icon`, FEN-267) with `github.com/srwiley/oksvg`
+v0.0.0-20221011165216-be6e8873101c (BSD-3-Clause; Fennec keeps a patched copy
+in `third_party/github.com/srwiley/oksvg`, see its `FENNEC.md`),
+`github.com/srwiley/rasterx` v0.0.0-20220730225603-2ab79fcdd4ef
+(BSD-3-Clause) and `golang.org/x/image` v0.47.0 (BSD-3-Clause).
+License texts: `docs/licenses/oksvg-BSD.txt`, `docs/licenses/rasterx-BSD.txt`
+and `docs/licenses/golang-x-image-BSD.txt`.
+
 ## Mermaid diagrams
 
 Fennec draws ```mermaid fences in Markdown as diagrams (FEN-264).
