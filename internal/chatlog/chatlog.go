@@ -361,3 +361,58 @@ func ParseKeptLines(raw []byte, offset, limit int64) (size, start int64, items [
 	}
 	return size, start, items, start + consumed, nil
 }
+
+// Cursor is where Since stopped reading a session's log.
+type Cursor struct {
+	Path   string `json:"path"`
+	Offset int64  `json:"offset"`
+}
+
+// Since returns what the session's log recorded after cursor, and the cursor
+// to pass next. A zero cursor starts at the log's current end and returns
+// nothing, so a first look never replays history. A cursor on another log
+// (the agent began a new conversation) reads the new log from its start. A
+// log that shrank was replaced: reading resumes at its end.
+func (r *Reader) Since(address, sessionID string, c Cursor) ([]transcript.Item, Cursor, error) {
+	path, err := r.path(address, sessionID)
+	if err != nil || path == "" {
+		return nil, c, err
+	}
+	if c.Path == "" {
+		raw, err := r.Run(`stat -c %s ` + ShellQuote(path))
+		if err != nil {
+			r.forget(address, sessionID)
+			return nil, c, err
+		}
+		size, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+		if err != nil {
+			return nil, c, errors.New("unreadable conversation log")
+		}
+		return nil, Cursor{Path: path, Offset: size}, nil
+	}
+	offset := c.Offset
+	if c.Path != path {
+		offset = 0
+	}
+	raw, err := r.ReadPath(address, sessionID, path, offset)
+	if err != nil {
+		return nil, c, err
+	}
+	var read struct {
+		Items  []transcript.Item `json:"items"`
+		Offset int64             `json:"offset"`
+		Reset  bool              `json:"reset"`
+		Path   string            `json:"path"`
+	}
+	if err = json.Unmarshal([]byte(raw), &read); err != nil {
+		return nil, c, err
+	}
+	if read.Path == "" {
+		return nil, c, nil // the log is not there yet
+	}
+	next := Cursor{Path: read.Path, Offset: read.Offset}
+	if read.Reset {
+		return nil, next, nil
+	}
+	return read.Items, next, nil
+}

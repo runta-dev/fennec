@@ -158,6 +158,9 @@ type Scheduler struct {
 	Command  string
 	OnError  func(error)
 	Now      func() time.Time // nil means time.Now; tests move the clock
+	// Typed, when set, copies what the person types straight into a
+	// request's session into its thread (FEN-279).
+	Typed *TypedMirror
 }
 
 func (s Scheduler) report(err error) {
@@ -212,13 +215,24 @@ func (s Scheduler) Step(ctx context.Context) error {
 		}
 		return false
 	}
-	sort.SliceStable(queues, func(i, j int) bool { return hasFollowUp(queues[i]) && !hasFollowUp(queues[j]) })
 	var states map[string]string
 	// A failed listing is never treated as an empty authoritative snapshot.
 	listed, err := s.Executor.List(ctx)
 	if err != nil {
 		return err
 	}
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	// Messages typed straight into a session join its thread (and may put
+	// the request back to running) before this pass looks at the queue.
+	if s.mirrorTyped(listed, now) {
+		if queues, err = s.Store.Queue(); err != nil {
+			return err
+		}
+	}
+	sort.SliceStable(queues, func(i, j int) bool { return hasFollowUp(queues[i]) && !hasFollowUp(queues[j]) })
 	states, titles, agents := map[string]string{}, map[string]string{}, map[string]string{}
 	since := map[string]time.Time{}
 	apps := map[string]string{}
@@ -237,10 +251,6 @@ func (s Scheduler) Step(ctx context.Context) error {
 		sessions[v.ID] = v
 	}
 	s.reclaim(ctx, listed)
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
-	}
 	routing := s.Store.Routing()
 	control := s.Store.LocalControl()
 	for _, q := range queues {

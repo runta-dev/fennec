@@ -111,6 +111,9 @@ type Message struct {
 	// to the request's feedback authors. See feedback_rules.go.
 	Release       string         `json:"release,omitempty"`
 	FeedbackReply *FeedbackReply `json:"feedback_reply,omitempty"`
+	// InSession marks a message the person typed straight into the agent's
+	// session rather than the thread (FEN-279, see typed.go).
+	InSession bool `json:"in_session,omitempty"`
 }
 
 // PermissionAnswer is what a person decided about a permission prompt.

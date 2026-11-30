@@ -222,6 +222,8 @@ func run() (int, error) {
 		store := board.Store{Home: home, Role: "cloud"}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " queue", OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
+		// Prompts typed straight into a request's session join its thread (FEN-279).
+		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
 		scheduler.Run(ctx)
 		return 0, nil
 	}
