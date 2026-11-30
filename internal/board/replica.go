@@ -51,19 +51,7 @@ func randomID() string {
 	return hex.EncodeToString(b[:])
 }
 func (s Store) replicaPath() string { return filepath.Join(s.root(), "replica.json") }
-func (s Store) replica() (ReplicaState, error) {
-	var state ReplicaState
-	err := readJSON(s.replicaPath(), &state)
-	if err == ErrNotFound {
-		state = ReplicaState{ID: randomID(), Seen: map[string]uint64{}}
-		err = nil
-	}
-	if state.Seen == nil {
-		state.Seen = map[string]uint64{}
-	}
-	return state, err
-}
-func newer(a, b Version) bool { return a.Clock > b.Clock || a.Clock == b.Clock && a.Origin > b.Origin }
+func newer(a, b Version) bool       { return a.Clock > b.Clock || a.Clock == b.Clock && a.Origin > b.Origin }
 func validObject(object string) bool {
 	if object == "routing.json" || object == "local-control.json" {
 		return true
@@ -187,7 +175,7 @@ func (s Store) commit(path string, value any) error {
 		state.Events = append(state.Events, Mutation{Version: Version{state.Clock, state.ID}, Object: object, Fields: part})
 	}
 	state.Seen[state.ID] = state.Clock
-	if err = writeJSON(s.replicaPath(), state); err != nil {
+	if err = s.saveReplica(state); err != nil {
 		return err
 	}
 	return s.materialize(state)
@@ -376,7 +364,7 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 		changed = true
 	}
 	if changed {
-		if err = writeJSON(s.replicaPath(), state); err != nil {
+		if err = s.saveReplica(state); err != nil {
 			return Exchange{}, err
 		}
 		if err = s.materialize(state); err != nil {
@@ -437,7 +425,10 @@ func (s Store) Recover() error {
 // seedObjects commits pre-journal objects once, under the board lock.
 // Snapshots never overwrite a peer's fields.
 func (s Store) seedObjects() error {
-	state, err := s.replica()
+	state, err := s.loadReplica()
+	if err == ErrNotFound {
+		state, err = ReplicaState{}, nil
+	}
 	if err != nil {
 		return err
 	}

@@ -155,7 +155,7 @@ func (s Store) TransferIdle(project, to string) error {
 	if err != nil {
 		return err
 	}
-	list, err := s.Requests(project)
+	list, err := s.sharedRequests(project)
 	if err != nil {
 		return err
 	}

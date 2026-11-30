@@ -967,7 +967,7 @@ func (s Store) Queue() ([]QueueProject, error) {
 	}
 	queue := []QueueProject{}
 	for _, p := range projects {
-		list, err := s.Requests(p.ID)
+		list, err := s.sharedRequests(p.ID)
 		if err != nil {
 			continue
 		}
@@ -979,7 +979,9 @@ func (s Store) Queue() ([]QueueProject, error) {
 					q.Active = append(q.Active, active)
 				}
 			}
-			if sum.Status == NeedsYou {
+			// The summary carries the runs, so only stalled requests are
+			// read in full.
+			if sum.Status == NeedsYou && sum.Stalled() {
 				if r, err := s.Request(p.ID, sum.Number); err == nil && r.Stalled() {
 					q.Stalled = append(q.Stalled, r)
 				}

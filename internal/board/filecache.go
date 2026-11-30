@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -49,98 +51,224 @@ type replicaHeader struct {
 	Events int
 }
 
-type cachedHeader struct {
-	key    fileKey
-	header replicaHeader
+type cachedReplica struct {
+	key   fileKey
+	state ReplicaState
 }
 
-var replicaHeaders sync.Map // replica path -> cachedHeader
+var replicas sync.Map // replica path -> cachedReplica
 
-// replicaHeader reads the replica's ID, Seen and event count, parsing the file
-// only when it changed since the last read. Callers must not modify Seen.
-func (s Store) replicaHeader() (replicaHeader, error) {
+// loadReplica returns the parsed journal, parsing replica.json only when it
+// changed since the last read. The result is shared: callers must not modify
+// it (replica() hands out a safe copy).
+func (s Store) loadReplica() (ReplicaState, error) {
 	path := s.replicaPath()
 	key, err := statKey(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return replicaHeader{}, ErrNotFound
+		return ReplicaState{}, ErrNotFound
 	}
 	if err != nil {
-		return replicaHeader{}, err
+		return ReplicaState{}, err
 	}
-	if cached, ok := replicaHeaders.Load(path); ok && cached.(cachedHeader).key == key {
-		return cached.(cachedHeader).header, nil
+	if cached, ok := replicas.Load(path); ok && cached.(cachedReplica).key == key {
+		return cached.(cachedReplica).state, nil
 	}
-	var raw struct {
-		ID     string            `json:"id"`
-		Seen   map[string]uint64 `json:"seen"`
-		Events []struct{}        `json:"events"`
+	var state ReplicaState
+	if err = readJSON(path, &state); err != nil {
+		return state, err
 	}
-	if err = readJSON(path, &raw); err != nil {
-		return replicaHeader{}, err
-	}
-	header := replicaHeader{ID: raw.ID, Seen: raw.Seen, Events: len(raw.Events)}
-	if header.Seen == nil {
-		header.Seen = map[string]uint64{}
+	if state.Seen == nil {
+		state.Seen = map[string]uint64{}
 	}
 	// Stored under the key taken before the read: if the file was replaced in
 	// between, the next stat sees the new key and reads again.
-	replicaHeaders.Store(path, cachedHeader{key, header})
-	return header, nil
+	replicas.Store(path, cachedReplica{key, state})
+	return state, nil
 }
 
-// cachedSummary is one request file's summary, kept as JSON so every caller
-// gets its own copy (summaries carry slices and pointers).
+// replica returns a copy of the journal the caller may change: Seen is its
+// own map, and Events has no spare capacity, so appending reallocates rather
+// than writing into the cached array. Existing events are never modified.
+func (s Store) replica() (ReplicaState, error) {
+	state, err := s.loadReplica()
+	if err == ErrNotFound {
+		return ReplicaState{ID: randomID(), Seen: map[string]uint64{}}, nil
+	}
+	if err != nil {
+		return state, err
+	}
+	state.Seen = maps.Clone(state.Seen)
+	state.Events = slices.Clip(state.Events)
+	return state, nil
+}
+
+// saveReplica writes the journal and keeps it as the cached copy, so the
+// next lock does not parse what this process just wrote.
+func (s Store) saveReplica(state ReplicaState) error {
+	path := s.replicaPath()
+	if err := writeJSON(path, state); err != nil {
+		replicas.Delete(path)
+		return err
+	}
+	if key, err := statKey(path); err == nil {
+		state.Seen = maps.Clone(state.Seen)
+		state.Events = slices.Clip(state.Events)
+		replicas.Store(path, cachedReplica{key, state})
+	}
+	return nil
+}
+
+// replicaHeader reads the replica's ID, Seen and event count from the cached
+// journal. Callers must not modify Seen.
+func (s Store) replicaHeader() (replicaHeader, error) {
+	state, err := s.loadReplica()
+	if err != nil {
+		return replicaHeader{}, err
+	}
+	return replicaHeader{ID: state.ID, Seen: state.Seen, Events: len(state.Events)}, nil
+}
+
+// cachedSummary is one request file's summary. data is the summary as JSON,
+// so callers outside the package get their own copy (summaries carry slices
+// and pointers); sum is the decoded value read-only code here shares.
 type cachedSummary struct {
-	key      fileKey
-	data     []byte
-	deleted  bool
-	followUp bool
+	key         fileKey
+	data        []byte
+	sum         Summary
+	deleted     bool
+	followUp    bool
+	attachments []Attachment
 }
 
 var summaries sync.Map // request path -> cachedSummary
 
-// summary returns request n's summary and whether it has a pending follow-up,
-// reading the request file only when it changed since the last call.
-func (s Store) summary(project string, n int) (Summary, bool, error) {
+// summaryEntry returns request n's cached summary, reading the request file
+// only when it changed since the last call. The entry is shared: read only.
+func (s Store) summaryEntry(project string, n int) (cachedSummary, error) {
 	if !projectID.MatchString(project) || n < 1 {
-		return Summary{}, false, ErrNotFound
+		return cachedSummary{}, ErrNotFound
 	}
 	path := s.requestPath(project, n)
 	key, err := statKey(path)
 	if errors.Is(err, os.ErrNotExist) {
 		summaries.Delete(path)
-		return Summary{}, false, ErrNotFound
+		return cachedSummary{}, ErrNotFound
 	}
 	if err != nil {
-		return Summary{}, false, err
+		return cachedSummary{}, err
 	}
 	if v, ok := summaries.Load(path); ok && v.(cachedSummary).key == key {
 		c := v.(cachedSummary)
 		if c.deleted {
-			return Summary{}, false, ErrNotFound
+			return cachedSummary{}, ErrNotFound
 		}
-		var sum Summary
-		if err = json.Unmarshal(c.data, &sum); err != nil {
-			return Summary{}, false, err
-		}
-		return sum, c.followUp, nil
+		return c, nil
 	}
 	var r Request
 	if err = readJSON(path, &r); err != nil {
-		return Summary{}, false, err
+		return cachedSummary{}, err
 	}
 	if r.Deleted {
 		summaries.Store(path, cachedSummary{key: key, deleted: true})
-		return Summary{}, false, ErrNotFound
+		return cachedSummary{}, ErrNotFound
 	}
-	followUp := r.HasPendingFollowUp()
-	sum := summarize(r)
-	data, err := json.Marshal(sum)
+	c := cachedSummary{key: key, followUp: r.HasPendingFollowUp(), attachments: RequestAttachments(r)}
+	if c.data, err = json.Marshal(summarize(r)); err != nil {
+		return cachedSummary{}, err
+	}
+	// Decode the stored JSON rather than keep summarize's value, which still
+	// points into r.
+	if err = json.Unmarshal(c.data, &c.sum); err != nil {
+		return cachedSummary{}, err
+	}
+	summaries.Store(path, c)
+	return c, nil
+}
+
+// summary returns a copy of request n's summary the caller may change, and
+// whether it has a pending follow-up.
+func (s Store) summary(project string, n int) (Summary, bool, error) {
+	c, err := s.summaryEntry(project, n)
 	if err != nil {
-		return sum, followUp, nil
+		return Summary{}, false, err
 	}
-	summaries.Store(path, cachedSummary{key: key, data: data, followUp: followUp})
-	return sum, followUp, nil
+	var sum Summary
+	if err = json.Unmarshal(c.data, &sum); err != nil {
+		return Summary{}, false, err
+	}
+	return sum, c.followUp, nil
+}
+
+// requestEntries lists a project's live requests' cached entries, in no
+// particular order. Read only.
+func (s Store) requestEntries(project string) ([]cachedSummary, error) {
+	if _, err := s.Project(project); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(filepath.Join(s.projectDir(project), "requests"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]cachedSummary, 0, len(entries))
+	for _, entry := range entries {
+		n, err := strconv.Atoi(strings.TrimSuffix(entry.Name(), ".json"))
+		if err != nil || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		if c, err := s.summaryEntry(project, n); err == nil {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// sharedRequests is Requests for read-only code in this package: the same
+// list in the same order, without copying each summary (FEN-275: the
+// scheduler lists every project several times a step).
+func (s Store) sharedRequests(project string) ([]Summary, error) {
+	entries, err := s.requestEntries(project)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]Summary, 0, len(entries))
+	for _, c := range entries {
+		list = append(list, c.sum)
+	}
+	p, _ := s.Project(project)
+	sortRequests(list, p.Order)
+	return list, nil
+}
+
+type cachedAttachment struct {
+	key  fileKey
+	meta Attachment
+}
+
+var attachmentsPresent sync.Map // attachment ID -> cachedAttachment
+
+// hasAttachmentCached is HasAttachment that remembers a present attachment
+// while its data file is unchanged, instead of reading its metadata file on
+// every sync exchange.
+func (s Store) hasAttachmentCached(a Attachment) bool {
+	if !validAttachment(a) {
+		return false
+	}
+	info, err := os.Lstat(s.AttachmentPath(a))
+	if err != nil || !info.Mode().IsRegular() || info.Size() != a.Size {
+		return false
+	}
+	key := keyOf(info)
+	if v, ok := attachmentsPresent.Load(a.ID); ok && v.(cachedAttachment).key == key && v.(cachedAttachment).meta == a {
+		return true
+	}
+	if !s.HasAttachment(a) {
+		return false
+	}
+	attachmentsPresent.Store(a.ID, cachedAttachment{key, a})
+	return true
 }
 
 // cachedGraph is a project's link graph with the titles and statuses its

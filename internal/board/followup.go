@@ -18,7 +18,7 @@ func (s Store) QueuePendingFollowUps() error {
 		return err
 	}
 	for _, p := range projects {
-		list, err := s.Requests(p.ID)
+		list, err := s.sharedRequests(p.ID)
 		if err != nil {
 			return err
 		}
@@ -28,7 +28,7 @@ func (s Store) QueuePendingFollowUps() error {
 			}
 			// The cached summary says whether a follow-up is pending, so only
 			// those requests are read in full (FEN-275).
-			if _, pending, err := s.summary(p.ID, item.Number); err != nil || !pending {
+			if c, err := s.summaryEntry(p.ID, item.Number); err != nil || !c.followUp {
 				continue
 			}
 			r, err := s.Request(p.ID, item.Number)

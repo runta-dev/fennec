@@ -402,14 +402,16 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	seen := map[string]bool{}
 	projects, _ := s.Projects()
 	for _, p := range projects {
-		list, _ := s.Requests(p.ID)
+		// Cached per request file; present attachments are remembered
+		// (FEN-275: this ran on every sync exchange over every request).
+		list, _ := s.sharedRequests(p.ID)
 		for _, sum := range list {
-			r, err := s.Request(p.ID, sum.Number)
+			c, err := s.summaryEntry(p.ID, sum.Number)
 			if err != nil {
 				continue
 			}
-			for _, a := range RequestAttachments(r) {
-				if !validAttachment(a) || seen[a.ID] || s.HasAttachment(a) {
+			for _, a := range c.attachments {
+				if !validAttachment(a) || seen[a.ID] || s.hasAttachmentCached(a) {
 					continue
 				}
 				seen[a.ID] = true

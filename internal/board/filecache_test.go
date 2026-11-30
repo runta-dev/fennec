@@ -129,3 +129,36 @@ func TestRelatedFollowsNewMentions(t *testing.T) {
 		t.Fatalf("deleted request still related: %+v", rel)
 	}
 }
+
+// FEN-275: replica() hands out copies of the cached journal; changing one
+// never changes what the next caller reads, and a rewrite by another writer
+// is read again.
+func TestReplicaCacheHandsOutCopies(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	p, err := s.CreateProject(Project{Name: "Q"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CreateRequest(p.ID, "me", "Title", "", "body"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.replica()
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, clock := len(first.Events), first.Seen[first.ID]
+	first.Seen[first.ID] = 999
+	first.Events = append(first.Events, Mutation{Object: "x"})
+	again, _ := s.replica()
+	if len(again.Events) != events || again.Seen[again.ID] != clock {
+		t.Fatalf("cached journal changed: %d events, clock %d", len(again.Events), again.Seen[again.ID])
+	}
+	// Another process writes the journal behind this one's back.
+	again.Events = again.Events[:events-1]
+	if err = writeJSON(s.replicaPath(), again); err != nil {
+		t.Fatal(err)
+	}
+	if reread, _ := s.replica(); len(reread.Events) != events-1 {
+		t.Fatalf("stale journal: %d events, want %d", len(reread.Events), events-1)
+	}
+}
