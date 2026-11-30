@@ -458,18 +458,32 @@ impl StyledText {
         let mut runs = Vec::new();
         let mut ix = 0;
         for (range, highlight) in highlights {
-            if ix < range.start {
-                debug_assert!(text.is_char_boundary(range.start));
-                runs.push(default_style.clone().to_run(range.start - ix));
+            // FENNEC: runs are laid end to end, so a highlight that overlaps
+            // the previous one, is out of order, runs past the text or splits
+            // a character shifted every later run, and the platform text
+            // system panicked slicing the text mid-character. One caller's bad
+            // range took the whole app down; keep only its well-formed part.
+            let start = ceil_char_boundary(text, range.start.max(ix));
+            let end = ceil_char_boundary(text, range.end);
+            if start != range.start || end != range.end {
+                log::warn!(
+                    "dropping the malformed part of highlight {range:?} (text is {} bytes, runs reach {ix})",
+                    text.len()
+                );
             }
-            debug_assert!(text.is_char_boundary(range.end));
+            if start >= end {
+                continue;
+            }
+            if ix < start {
+                runs.push(default_style.clone().to_run(start - ix));
+            }
             runs.push(
                 default_style
                     .clone()
                     .highlight(highlight)
-                    .to_run(range.len()),
+                    .to_run(end - start),
             );
-            ix = range.end;
+            ix = end;
         }
         if ix < text.len() {
             runs.push(default_style.to_run(text.len() - ix));
@@ -1313,9 +1327,47 @@ impl IntoElement for InteractiveText {
     }
 }
 
+/// FENNEC: the first character boundary at or after `ix`, at most `text.len()`.
+fn ceil_char_boundary(text: &str, ix: usize) -> usize {
+    let mut ix = ix.min(text.len());
+    while !text.is_char_boundary(ix) {
+        ix += 1;
+    }
+    ix
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FENNEC: a nested, out-of-order, mid-character or overlong highlight
+    /// still yields runs that tile the text on character boundaries.
+    #[test]
+    fn malformed_highlights_still_tile_the_text() {
+        let text = "粗体 $ 粗体，后面";
+        let bold = HighlightStyle {
+            font_weight: Some(crate::FontWeight::BOLD),
+            ..Default::default()
+        };
+        let dollar = text.find('$').unwrap();
+        let comma = text.find('，').unwrap();
+        for highlights in [
+            // Code nested inside bold: what crashed Fennec on launch.
+            vec![(0..comma, bold), (dollar..dollar + 1, bold)],
+            vec![(comma + 1..text.len(), bold)],
+            vec![(4..2, bold), (0..text.len() + 9, bold)],
+            vec![(comma..comma + 1, bold), (0..1, bold)],
+        ] {
+            let runs = StyledText::compute_runs(text, &TextStyle::default(), highlights.clone());
+            let mut end = 0;
+            for run in &runs {
+                assert!(run.len > 0, "{highlights:?}");
+                end += run.len;
+                assert!(text.is_char_boundary(end), "{highlights:?} -> {runs:?}");
+            }
+            assert_eq!(end, text.len(), "{highlights:?} -> {runs:?}");
+        }
+    }
 
     #[test]
     fn test_into_element_for() {

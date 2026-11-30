@@ -32,34 +32,77 @@ impl Preview {
     pub fn styled(self) -> gpui::StyledText {
         use crate::ui::c;
         use gpui::{FontStyle, FontWeight, HighlightStyle, StrikethroughStyle, px};
-        let highlights = self.marks.into_iter().map(|(range, mark)| {
-            let style = match mark {
-                // Weight only: bold keeps the line's muted color (THI-171).
-                Mark::Bold => HighlightStyle {
-                    font_weight: Some(FontWeight::SEMIBOLD),
-                    ..Default::default()
-                },
-                Mark::Italic => HighlightStyle {
-                    font_style: Some(FontStyle::Italic),
-                    ..Default::default()
-                },
-                // Same chip as inline code in thread messages (ui::markdown_style).
-                Mark::Code => HighlightStyle {
-                    color: Some(c("f_text")),
-                    background_color: Some(c("f_line")),
-                    ..Default::default()
-                },
-                Mark::Strike => HighlightStyle {
-                    strikethrough: Some(StrikethroughStyle {
-                        thickness: px(1.0),
-                        color: None,
-                    }),
-                    ..Default::default()
-                },
-            };
-            (range, style)
-        });
-        gpui::StyledText::new(self.text).with_highlights(highlights.collect::<Vec<_>>())
+        let style = |mark: Mark| match mark {
+            // Weight only: bold keeps the line's muted color (THI-171).
+            Mark::Bold => HighlightStyle {
+                font_weight: Some(FontWeight::SEMIBOLD),
+                ..Default::default()
+            },
+            Mark::Italic => HighlightStyle {
+                font_style: Some(FontStyle::Italic),
+                ..Default::default()
+            },
+            // Same chip as inline code in thread messages (ui::markdown_style).
+            Mark::Code => HighlightStyle {
+                color: Some(c("f_text")),
+                background_color: Some(c("f_line")),
+                ..Default::default()
+            },
+            Mark::Strike => HighlightStyle {
+                strikethrough: Some(StrikethroughStyle {
+                    thickness: px(1.0),
+                    color: None,
+                }),
+                ..Default::default()
+            },
+        };
+        let highlights = self
+            .flat_marks()
+            .into_iter()
+            .map(|(range, marks)| {
+                let merged = marks
+                    .into_iter()
+                    .fold(HighlightStyle::default(), |acc, mark| acc.highlight(style(mark)));
+                (range, merged)
+            })
+            .collect::<Vec<_>>();
+        gpui::StyledText::new(self.text).with_highlights(highlights)
+    }
+
+    /// The marks as sorted, non-overlapping ranges on character boundaries,
+    /// each with every mark that covers it.
+    ///
+    /// Marks nest: `**see `$` here**` is bold around code. `StyledText` lays
+    /// its highlights end to end, so a nested range shifted every run after it
+    /// by the code span's length. After `**…`$`…**，` the shifted run ended one
+    /// byte into the three-byte `，`, CoreText panicked slicing it, and the
+    /// queue card drawn at launch crashed the desktop app on every start.
+    fn flat_marks(&self) -> Vec<(Range<usize>, Vec<Mark>)> {
+        let text = &self.text;
+        let marks: Vec<&(Range<usize>, Mark)> = self
+            .marks
+            .iter()
+            .filter(|(r, _)| {
+                r.start < r.end
+                    && r.end <= text.len()
+                    && text.is_char_boundary(r.start)
+                    && text.is_char_boundary(r.end)
+            })
+            .collect();
+        let mut cuts: Vec<usize> = marks.iter().flat_map(|(r, _)| [r.start, r.end]).collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.windows(2)
+            .filter_map(|w| {
+                let range = w[0]..w[1];
+                let covering: Vec<Mark> = marks
+                    .iter()
+                    .filter(|(r, _)| r.start <= range.start && range.end <= r.end)
+                    .map(|(_, m)| *m)
+                    .collect();
+                (!covering.is_empty()).then_some((range, covering))
+            })
+            .collect()
     }
 }
 
@@ -316,5 +359,55 @@ mod tests {
         let p = preview("**open** and **unclosed");
         assert_eq!(p.text, "open and **unclosed");
         assert_eq!(styled(&p), vec![("open", Mark::Bold)]);
+    }
+
+    /// Highlights as `StyledText` lays them out: sorted, disjoint, on
+    /// character boundaries, inside the text.
+    fn assert_well_formed(p: &Preview) {
+        let mut end = 0;
+        for (r, marks) in p.flat_marks() {
+            assert!(r.start >= end && r.start < r.end && r.end <= p.text.len(), "{r:?} in {:?}", p.text);
+            assert!(p.text.is_char_boundary(r.start) && p.text.is_char_boundary(r.end), "{r:?} in {:?}", p.text);
+            assert!(!marks.is_empty());
+            end = r.end;
+        }
+    }
+
+    #[test]
+    fn code_inside_bold_before_cjk_punctuation_is_split_into_disjoint_runs() {
+        // This latest reply crashed the desktop app on launch: the code mark
+        // nested in the bold one shifted the run after it into the `，`.
+        let p = preview(
+            "找到原因了：切到 Codex 也显示\"没有 skills\"，不是 Codex 的问题。**app 里的 `$` 列表从 FEN-260 起就从来没请求成功过**，Claude 也一样。已修好（256c49a），MacBook 已装 **0.3.11301722-dev**，请再输入一次 `$` 试试。",
+        );
+        assert_well_formed(&p);
+        let flat: Vec<(&str, Vec<Mark>)> =
+            p.flat_marks().into_iter().map(|(r, m)| (&p.text[r], m)).collect();
+        assert_eq!(
+            flat,
+            vec![
+                ("app 里的 ", vec![Mark::Bold]),
+                ("$", vec![Mark::Bold, Mark::Code]),
+                (" 列表从 FEN-260 起就从来没请求成功过", vec![Mark::Bold]),
+                ("0.3.11301722-dev", vec![Mark::Bold]),
+                ("$", vec![Mark::Code]),
+            ]
+        );
+    }
+
+    #[test]
+    fn nested_and_adjacent_marks_stay_well_formed() {
+        for body in [
+            "**粗体 *斜体* 粗体**，后面",
+            "***全部***，后面",
+            "~~删掉 `代码` 删掉~~。后面",
+            "**[链接 `代码`](https://x.y)**（括号）",
+            "**a**`b`*c*~~d~~，",
+            "**未闭合 `代码`，后面",
+            "`代码` **粗体 `代码` 粗体** `代码`。",
+            "**🦊 emoji `🦊` 🦊**，🦊",
+        ] {
+            assert_well_formed(&preview(body));
+        }
     }
 }

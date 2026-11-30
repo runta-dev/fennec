@@ -699,7 +699,7 @@ impl LineLayoutCache {
             let text = SharedString::from(text);
             let mut layout = self
                 .platform_text_system
-                .layout_line(&text, font_size, runs);
+                .layout_line(&text, font_size, &fit_font_runs(&text, runs));
 
             if let Some(force_width) = force_width {
                 apply_force_width_to_layout(&mut layout, force_width);
@@ -850,7 +850,7 @@ impl LineLayoutCache {
         let text = materialize_text();
         let mut layout = self
             .platform_text_system
-            .layout_line(&text, font_size, runs);
+            .layout_line(&text, font_size, &fit_font_runs(&text, runs));
 
         if let Some(force_width) = force_width {
             apply_force_width_to_layout(&mut layout, force_width);
@@ -1069,10 +1069,88 @@ impl AsCacheKeyRef for CacheKeyRef<'_> {
     }
 }
 
+/// FENNEC: `runs` cut to tile `text` exactly, every boundary on a character.
+///
+/// Platform text systems slice `text` run by run (CoreText with `split_at`)
+/// and panic on a run that splits a character or reaches past the end. That
+/// panic happens while the window draws, so a caller's bad range, such as
+/// overlapping highlights shifting every later run into a `，`, crashed the
+/// app on every launch. Repair the runs and log instead: a bad style range
+/// costs a misstyled character, not the app.
+fn fit_font_runs<'a>(text: &str, runs: &'a [FontRun]) -> std::borrow::Cow<'a, [FontRun]> {
+    let mut end = 0;
+    let fits = runs.iter().all(|run| {
+        end += run.len;
+        end <= text.len() && text.is_char_boundary(end)
+    }) && end == text.len();
+    if fits || runs.is_empty() {
+        return std::borrow::Cow::Borrowed(runs);
+    }
+    log::warn!(
+        "font runs do not tile a {}-byte line on character boundaries; repairing {runs:?}",
+        text.len()
+    );
+    let mut fitted: Vec<FontRun> = Vec::with_capacity(runs.len());
+    let (mut start, mut requested_end) = (0, 0);
+    for run in runs {
+        requested_end += run.len;
+        let mut end = requested_end.min(text.len());
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        if end > start {
+            fitted.push(FontRun {
+                len: end - start,
+                font_id: run.font_id,
+            });
+            start = end;
+        }
+    }
+    if start < text.len() {
+        match fitted.last_mut() {
+            Some(last) => last.len += text.len() - start,
+            None => fitted.push(FontRun {
+                len: text.len(),
+                font_id: runs[runs.len() - 1].font_id,
+            }),
+        }
+    }
+    std::borrow::Cow::Owned(fitted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::GlyphId;
+
+    /// FENNEC: the runs handed to the platform always tile the text on
+    /// character boundaries, whatever the caller passed.
+    #[test]
+    fn font_runs_are_fitted_to_the_text() {
+        let text = "，Claude 也一样。";
+        let font = |len| FontRun {
+            len,
+            font_id: FontId(1),
+        };
+        for runs in [
+            vec![font(1), font(text.len())],
+            vec![font(2)],
+            vec![font(text.len() + 7)],
+            vec![font(0), font(4), font(0)],
+            vec![font(text.len())],
+        ] {
+            let fitted = fit_font_runs(text, &runs);
+            let mut end = 0;
+            for run in fitted.iter() {
+                assert!(run.len > 0, "{runs:?} -> {fitted:?}");
+                end += run.len;
+                assert!(text.is_char_boundary(end), "{runs:?} -> {fitted:?}");
+            }
+            assert_eq!(end, text.len(), "{runs:?} -> {fitted:?}");
+        }
+        let exact = [font(3), font(text.len() - 3)];
+        assert!(matches!(fit_font_runs(text, &exact), std::borrow::Cow::Borrowed(_)));
+    }
 
     fn glyph_at(x: f32, index: usize) -> ShapedGlyph {
         ShapedGlyph {
