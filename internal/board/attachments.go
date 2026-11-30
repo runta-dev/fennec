@@ -84,6 +84,13 @@ func (s Store) ImportAttachment(path string) (Attachment, error) {
 	if err != nil {
 		return Attachment{}, err
 	}
+	return s.ImportImage(data)
+}
+
+// ImportImage stores image bytes (PNG, JPEG, GIF or WebP) the way an import
+// does: compressed to WebP, content-addressed, with a thumbnail. Importing
+// the same image again returns the same attachment.
+func (s Store) ImportImage(data []byte) (Attachment, error) {
 	data, decoded, err := pasteimage.CompressImage(data)
 	if err != nil {
 		return Attachment{}, err

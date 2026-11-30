@@ -1,6 +1,10 @@
 package queuescheduler
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/png"
 	"testing"
 	"time"
 
@@ -150,5 +154,45 @@ func TestTypedMirrorReadsOnlyOnStatusChange(t *testing.T) {
 	step(t, s)
 	if log.reads != reads+1 {
 		t.Fatal("missed a status change", log.reads-reads)
+	}
+}
+
+func pngDataURL(t *testing.T, w, h int) string {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i * 7)
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())
+}
+
+// FEN-279: images pasted into the TUI join the thread as attachments, also
+// when the message has no text at all.
+func TestTypedInSessionKeepsImages(t *testing.T) {
+	store, p, request, _, log, s := typedFixture(t)
+	now := time.Now().UnixMilli()
+	log.add(request.Session,
+		transcript.Item{Kind: "user", Images: []string{pngDataURL(t, 40, 30)}, Time: now},
+		transcript.Item{Kind: "user", Text: "this one is broken", Images: []string{pngDataURL(t, 20, 20), "data:image/png;base64,bm90IGFuIGltYWdl"}, Time: now + 1})
+	before, _ := store.Request(p.ID, request.Number)
+	step(t, s)
+	got, _ := store.Request(p.ID, request.Number)
+	added := got.Messages[len(before.Messages):]
+	if len(added) != 2 {
+		t.Fatalf("%+v", added)
+	}
+	only, both := added[0], added[1]
+	if !only.InSession || only.Body != "" || len(only.Attachments) != 1 || only.Attachments[0].Width != 40 || !store.HasAttachment(only.Attachments[0]) {
+		t.Fatalf("image-only message: %+v", only)
+	}
+	if both.Body != "this one is broken" || len(both.Attachments) != 1 || both.Attachments[0].Width != 20 {
+		t.Fatalf("text and images: %+v", both)
+	}
+	if got.HasPendingFollowUp() {
+		t.Fatal("pasted images would be typed in again")
 	}
 }

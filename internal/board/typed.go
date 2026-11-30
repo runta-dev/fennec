@@ -8,10 +8,12 @@ import (
 
 // Typed is a message the person typed straight into the agent's session
 // (its TUI, or the phone's session composer) instead of the thread's reply
-// box: its text and when the agent's log recorded it.
+// box: its text, the images pasted with it (already stored, see
+// ImportImage), and when the agent's log recorded it.
 type Typed struct {
-	Body string
-	At   time.Time
+	Body   string
+	Images []Attachment
+	At     time.Time
 }
 
 // SessionInput reports whether text in the agent's log is something Fennec
@@ -68,12 +70,19 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	uids := []string{}
 	for _, t := range typed {
 		body := strings.TrimSpace(t.Body)
-		if body == "" || !validText(body, maxBody) || len(r.Messages) >= 2000 {
+		if body == "" && len(t.Images) == 0 || body != "" && !validText(body, maxBody) || len(r.Messages) >= 2000 {
 			continue
+		}
+		images, err := s.validateAttachments(t.Images)
+		if err != nil {
+			// An image that cannot be stored is dropped; the text still counts.
+			if images = nil; body == "" {
+				continue
+			}
 		}
 		seen := false
 		for _, m := range r.Messages {
-			if m.InSession && m.Body == body && m.At.Equal(t.At) {
+			if m.InSession && m.Body == body && m.At.Equal(t.At) && len(m.Attachments) == len(images) {
 				seen = true
 				break
 			}
@@ -86,7 +95,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 			at = now
 		}
 		id := len(r.Messages) + 1
-		m := Message{UID: randomID(), FollowUp: true, InSession: true, ID: id, Author: author, Body: body, At: at}
+		m := Message{UID: randomID(), FollowUp: true, InSession: true, ID: id, Author: author, Body: body, Attachments: images, At: at}
 		r.Messages = append(r.Messages, m)
 		uids = append(uids, m.UID)
 		r.Delivered = id

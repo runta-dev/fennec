@@ -1,9 +1,12 @@
 package queuescheduler
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -152,7 +155,7 @@ func (s Scheduler) mirrorTyped(listed []Session, now time.Time) bool {
 					at = time.Time{}
 				}
 				if item.Kind == "user" && !board.SessionInput(o.project, r, item.Text, at) {
-					typed = append(typed, board.Typed{Body: item.Text, At: at})
+					typed = append(typed, board.Typed{Body: item.Text, Images: s.importImages(item.Images), At: at})
 				}
 			}
 		}
@@ -168,4 +171,32 @@ func (s Scheduler) mirrorTyped(listed []Session, now time.Time) bool {
 		s.report(m.save(v.ID, next))
 	}
 	return changed
+}
+
+// importImages stores the images of a message from the agent's log (data:
+// URLs, as Claude Code and Codex record pasted images) as board attachments,
+// so the thread shows what was pasted in the TUI. One that cannot be read is
+// left out; the rest of the message still joins the thread.
+func (s Scheduler) importImages(urls []string) []board.Attachment {
+	out := []board.Attachment{}
+	for _, u := range urls {
+		if len(out) == board.MaxAttachments {
+			break
+		}
+		meta, payload, ok := strings.Cut(u, ",")
+		if !ok || !strings.HasPrefix(meta, "data:image/") || !strings.HasSuffix(meta, ";base64") {
+			s.report(errors.New("typed in session: image is not a data URL"))
+			continue
+		}
+		data, err := base64.StdEncoding.DecodeString(payload)
+		if err == nil {
+			var a board.Attachment
+			if a, err = s.Store.ImportImage(data); err == nil {
+				out = append(out, a)
+				continue
+			}
+		}
+		s.report(errors.New("typed in session: image skipped: " + err.Error()))
+	}
+	return out
 }
