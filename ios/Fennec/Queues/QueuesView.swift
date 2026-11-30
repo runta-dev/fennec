@@ -45,8 +45,12 @@ struct QueuesView: View {
     @Environment(RuntaAuth.self) private var auth
     @State private var path: [QueueRoute] = []
     @State private var searching = false
-    /// The agent home's + starts a request with (FEN-184).
+    /// The agent home's + started a request with before FEN-285, one for
+    /// every queue. Now only the fallback for a queue with no pick of its own.
     @AppStorage("newRequestAgent") private var newRequestAgent = ""
+    /// FEN-285: the agent picked for each queue, as JSON `{project id: agent}`.
+    /// Picking one in a queue leaves the other queues' picks alone.
+    @AppStorage("newRequestAgentByQueue") private var newRequestAgentByQueue = ""
     @State private var reordering = false
     @State private var creatingQueue = false
     @State private var linking: BoardRequest?
@@ -148,11 +152,27 @@ struct QueuesView: View {
 
     // MARK: New request (33)
 
-    /// The agent a new request runs with: the one last picked at the bottom
-    /// left, while it's still offered, else the first offered (FEN-184).
+    /// The agent a new request in the open queue runs with: the one last
+    /// picked in this queue at the bottom left (FEN-285), while it's still
+    /// offered, else the first offered (FEN-184).
     private var currentAgent: AgentKind? {
         let agents = store.newSessionAgents
-        return agents.first { $0.rawValue == newRequestAgent } ?? agents.first
+        let picked = queues.selected.flatMap { agentPicks[$0.id] } ?? newRequestAgent
+        return agents.first { $0.rawValue == picked } ?? agents.first
+    }
+
+    private var agentPicks: [String: String] {
+        (try? JSONDecoder().decode([String: String].self, from: Data(newRequestAgentByQueue.utf8))) ?? [:]
+    }
+
+    /// Remember `agent` for the open queue only (FEN-285).
+    private func pickAgent(_ agent: AgentKind) {
+        guard let project = queues.selected?.id else { return }
+        var picks = agentPicks
+        picks[project] = agent.rawValue
+        if let data = try? JSONEncoder().encode(picks) {
+            newRequestAgentByQueue = String(decoding: data, as: UTF8.self)
+        }
     }
 
     /// Bottom bar within thumb reach (FEN-184): the agent picker on the left
@@ -181,12 +201,12 @@ struct QueuesView: View {
     }
 
     /// Tapping it pops up the agents ready on the cloud computer (FEN-110,
-    /// FEN-73); the pick is remembered for the next +.
+    /// FEN-73); the pick is remembered for the next + in this queue.
     private var agentPicker: some View {
         Menu {
             let agents = store.newSessionAgents
             ForEach(agents) { agent in
-                Button { newRequestAgent = agent.rawValue } label: {
+                Button { pickAgent(agent) } label: {
                     if agent == currentAgent { Label(agent.displayName, systemImage: "checkmark") }
                     else { Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) } }
                 }

@@ -18,8 +18,11 @@ pub(crate) struct Saved {
     /// Reply drafts by `reply:<queue>:<number>`, empty ones left out.
     pub replies: BTreeMap<String, String>,
     pub images: BTreeMap<String, Vec<crate::board::Attachment>>,
-    /// FEN-145: the agent, model and effort picked in the composer.
+    /// FEN-145: the agent, model and effort picked in the composer. Since
+    /// FEN-285 only the fallback for a queue missing from `choices`.
     pub choice: crate::board::Choice,
+    /// FEN-285: the pick of each queue (project id).
+    pub choices: BTreeMap<String, crate::board::Choice>,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -76,6 +79,7 @@ impl FennecWindow {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
             choice: self.agent_choice.clone(),
+            choices: self.agent_choices.clone(),
         }
     }
 
@@ -133,6 +137,7 @@ impl FennecWindow {
         self.menu = None;
         self.pending_requests.clear();
         self.agent_choice = saved.choice.clone();
+        self.agent_choices = saved.choices.clone();
         self.agent_pick = Default::default();
         self.replying = false;
         self.answering = false;

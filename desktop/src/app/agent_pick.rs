@@ -2,8 +2,9 @@
 //! A pill in the box's bottom-left corner shows the choice; clicking it opens
 //! a popover listing the agents ready on the cloud computer (`GET
 //! /v1/agents`), the picked agent's models and the picked model's efforts.
-//! This replaced the queue settings' Agents tab. The choice is kept per cloud
-//! computer across restarts (local_state) and sent with every new request.
+//! This replaced the queue settings' Agents tab. The choice is kept per queue
+//! (FEN-285) and per cloud computer across restarts (local_state), and sent
+//! with every new request.
 
 use super::FennecWindow;
 use crate::board::{self, AgentOption, Choice, ModelOption};
@@ -115,10 +116,15 @@ impl FennecWindow {
             .unwrap_or_else(|| "claude".to_owned())
     }
 
-    /// What the next new request asks for.
+    /// What the next new request in the open queue asks for: the queue's own
+    /// pick, else the one made before picks were kept per queue (FEN-285).
     pub(super) fn agent_choice(&self) -> Choice {
+        let picked = self
+            .project_id()
+            .and_then(|id| self.agent_choices.get(&id))
+            .unwrap_or(&self.agent_choice);
         normalize(
-            &self.agent_choice,
+            picked,
             self.agent_pick.agents.as_deref(),
             &self.queue_agent(),
         )
@@ -158,12 +164,17 @@ impl FennecWindow {
         }));
     }
 
+    /// Remember `choice` for the open queue only (FEN-285).
     fn pick(&mut self, choice: Choice, cx: &mut Context<Self>) {
-        self.agent_choice = normalize(
+        let Some(project) = self.project_id() else {
+            return;
+        };
+        let choice = normalize(
             &choice,
             self.agent_pick.agents.as_deref(),
             &self.queue_agent(),
         );
+        self.agent_choices.insert(project, choice);
         cx.notify();
     }
 

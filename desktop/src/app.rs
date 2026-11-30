@@ -195,7 +195,11 @@ pub struct FennecWindow {
     request_token: u64,
     /// FEN-145: the agent, model and effort the next request asks for, and
     /// the composer popover that picks them.
+    /// The pick made before FEN-285, one for every queue; now only the
+    /// fallback for a queue with no pick of its own.
     agent_choice: board::Choice,
+    /// FEN-285: the agent, model and effort picked in each queue (project id).
+    agent_choices: std::collections::BTreeMap<String, board::Choice>,
     agent_pick: agent_pick::AgentPick,
     replying: bool,
     /// THI-176: options picked on an asking thread's question card, by
@@ -399,6 +403,7 @@ impl FennecWindow {
             pending_requests: Vec::new(),
             request_token: 0,
             agent_choice: Default::default(),
+            agent_choices: Default::default(),
             agent_pick: Default::default(),
             replying: false,
             question_picks: HashMap::new(),
