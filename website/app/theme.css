@@ -175,6 +175,20 @@ body {
 
 /* MagpieArchitecture dark mode */
 :root[data-theme="dark"] .magpie-architecture {
+  --magpie-hub-bg: #0b0c10;
+  --magpie-hub-border: #2e323d;
+  --magpie-hub-border-hover: #3f4454;
+  --magpie-hub-fg: #f3f3f5;
+  --magpie-hub-muted: #8f919b;
+  --magpie-hub-divider: #23252c;
+  --magpie-hub-spine: #2b2d35;
+  --magpie-hub-ring: #d4d5dc;
+  --magpie-chip-bg: #22242c;
+  --magpie-chip-border: #30333e;
+  --magpie-chip-fg: #d4d5dc;
+  --magpie-chip-active-fg: #ffffff;
+  --magpie-hub-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
+  --magpie-hub-shadow-hover: 0 20px 44px rgba(0, 0, 0, 0.6);
   background: #15171c;
   border-color: #262932;
   color: var(--text);
@@ -205,12 +219,6 @@ body {
   stroke: #343844;
 }
 
-:root[data-theme="dark"] .magpie-hub {
-  background: #0b0c10;
-  border-color: #2e323d;
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
-}
-
 /* PermissionShowcase dark shadow adjustment */
 :root[data-theme="dark"] .perm-menu {
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
@@ -222,7 +230,13 @@ body {
 :root[data-theme="dark"] img[src$="/xai.svg"],
 :root[data-theme="dark"] img[src$="/cursor.svg"],
 :root[data-theme="dark"] img[src$="/chatgpt.svg"],
-:root[data-theme="dark"] img[src$="/tmux.svg"] {
+:root[data-theme="dark"] img[src$="/tmux.svg"],
+:root[data-theme="dark"] img[src$="/zai.svg"],
+:root[data-theme="dark"] img[src$="/openrouter.svg"],
+:root[data-theme="dark"] img[src$="/copilot.svg"],
+:root[data-theme="dark"] img[src$="/ollama.svg"],
+:root[data-theme="dark"] img[src$="/lmstudio.svg"],
+:root[data-theme="dark"] img[src$="/magpie.svg"] {
   filter: invert(1) brightness(0.92);
 }
 
