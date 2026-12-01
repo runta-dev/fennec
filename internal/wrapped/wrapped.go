@@ -113,7 +113,11 @@ type Report struct {
 	TokenSpread *TokenSpread `json:"token_spread,omitempty"`
 	// Story is the year month by month (see story.go).
 	Story *Story `json:"story,omitempty"`
-	Cards []Card `json:"cards"`
+	// Badges are the persona's extras (see persona.go).
+	Badges *Badges `json:"badges,omitempty"`
+	// personaIn holds the message-time and length inputs, never output.
+	personaIn PersonaInput
+	Cards     []Card `json:"cards"`
 	// AgentVotes is set only by --ask-agents; its latencies vary per run.
 	AgentVotes []AgentVote `json:"agent_votes,omitempty"`
 	// Pasted is set only by --agent-line.
@@ -132,6 +136,7 @@ type session struct {
 	userWords            []int
 	project              string       // hash of the working folder, in memory only
 	userTimes            []int64      // when each userWords message was sent
+	userUnits            []int        // each message's length in Units
 	tokens               []tokenEvent // this session's share of the token total
 }
 
@@ -245,6 +250,8 @@ func Collect(home string, opt Options) Report {
 	report.Habits = computeHabits(tagged, opt.Location)
 	report.TokenSpread = computeTokenSpread(tagged, opt.Location)
 	report.Story = computeStory(tagged, report.Total.Models, opt.Location)
+	report.personaIn = messageAxes(all.sessions, opt.Location)
+	report.Badges = computeBadges(report)
 	report.Persona = Choose(nil, PersonaInputFrom(report))
 	report.Cards = buildCards(report)
 	return report

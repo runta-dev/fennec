@@ -95,7 +95,7 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 		}
 	}
 	if ask {
-		if err := askAgents(&report, yes); err != nil {
+		if err := askAgents(&report, home, yes); err != nil {
 			return err
 		}
 	}
@@ -113,16 +113,29 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 	return err
 }
 
-func askAgents(report *wrapped.Report, yes bool) error {
+func askAgents(report *wrapped.Report, home string, yes bool) error {
 	targets := wrapped.FindAskTargets(os.Getenv("PATH"))
 	if len(targets) == 0 {
 		return errors.New("fen wrapped --ask-agents: no agent CLI found (claude, codex, cursor-agent)")
 	}
-	estimate := wrapped.EstimateTokens(wrapped.AskPrompt(wrapped.PersonaInputFrom(*report)))
+	prompt := wrapped.AskPrompt(wrapped.PersonaInputFrom(*report))
+	var total int64
+	var unknown []string
 	for _, t := range targets {
-		fmt.Fprintf(os.Stderr, "will ask %s: about %d tokens (prompt and reply; the CLI's own system prompt adds more)\n", t.Agent, estimate)
+		c := wrapped.EstimateAskCost(home, t.Agent, prompt)
+		if !c.Known {
+			unknown = append(unknown, t.Agent)
+			fmt.Fprintf(os.Stderr, "will ask %s (%s): cost unknown, no measured run on record\n", t.Agent, wrapped.ToolsOff[t.Agent])
+			continue
+		}
+		total += c.Total
+		fmt.Fprintf(os.Stderr, "will ask %s (%s): about %d tokens, %d of them cached input (%s)\n", t.Agent, wrapped.ToolsOff[t.Agent], c.Total, c.Cached, c.Source)
 	}
-	fmt.Fprintf(os.Stderr, "total: about %d tokens. The question holds only the numbers above and the persona list.\n", estimate*len(targets))
+	fmt.Fprintf(os.Stderr, "total: about %d tokens", total)
+	if len(unknown) > 0 {
+		fmt.Fprintf(os.Stderr, ", plus %s unknown", strings.Join(unknown, " and "))
+	}
+	fmt.Fprintln(os.Stderr, ". The question holds only the numbers above and the persona list.")
 	if !yes {
 		if !isTerminal(os.Stdin) {
 			return errors.New("fen wrapped --ask-agents: confirm interactively or pass --yes")
@@ -138,6 +151,12 @@ func askAgents(report *wrapped.Report, yes bool) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	report.ApplyPicker(&wrapped.AgentAskPicker{Targets: targets, Run: wrapped.ExecRunner, Timeout: time.Minute, Dir: dir, Fallback: wrapped.DeterministicPicker{}})
+	picker := &wrapped.AgentAskPicker{Targets: targets, Run: wrapped.ExecRunner, Timeout: time.Minute, Dir: dir, Fallback: wrapped.DeterministicPicker{}}
+	report.ApplyPicker(picker)
+	for _, v := range picker.Votes {
+		if v.Reason != "" {
+			fmt.Fprintf(os.Stderr, "%s: %s %s\n", v.Agent, v.Reason, v.Detail)
+		}
+	}
 	return nil
 }

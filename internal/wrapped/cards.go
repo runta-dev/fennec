@@ -13,12 +13,14 @@ import (
 // Card is one "agents gossiping about you" card (design v8). The copy is
 // fixed; only the speaker and the collector's numbers vary.
 type Card struct {
-	ID         string         `json:"id"`
-	Speaker    string         `json:"speaker"`
-	TemplateID string         `json:"template_id"`
-	Lines      []string       `json:"lines"`
-	Footnote   string         `json:"footnote,omitempty"`
-	Vars       map[string]any `json:"vars"`
+	ID         string   `json:"id"`
+	Speaker    string   `json:"speaker"`
+	TemplateID string   `json:"template_id"`
+	Lines      []string `json:"lines"`
+	Footnote   string   `json:"footnote,omitempty"`
+	// Beat is a stat card's insight and takeaway (see insights.go).
+	Beat *Beat          `json:"beat,omitempty"`
+	Vars map[string]any `json:"vars"`
 }
 
 var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
@@ -108,10 +110,11 @@ func grouped(n int) string {
 
 func says(agent, quote string) string { return displayNames[agent] + " says... \"" + quote + "\"" }
 
-// CardOrder is the deck order by card ID. Card 1 stays the number-free
-// opener; move "tokens" first to lead with the headline total. A card with
-// nothing to show (no recorded tokens) is left out.
-var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "persona"}
+// CardOrder is the deck order by card ID. Card 1 is the number-free
+// opener with the three axis questions; the persona reveal comes second
+// to last and the Fennec finale last. A card with nothing to show (no
+// recorded tokens) is left out.
+var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "persona", "finale"}
 
 // Compact writes a large count the way a headline says it: 2.4 billion,
 // 316 million, or the grouped number below a million.
@@ -164,7 +167,8 @@ func tokensCard(r Report) (Card, bool) {
 		}
 	}
 	t := *r.Total.Tokens
-	return Card{ID: "tokens", Speaker: "crew", TemplateID: "tokens_v1",
+	beat := tokensBeat(r)
+	return Card{ID: "tokens", Speaker: "crew", TemplateID: "tokens_v2", Beat: &beat,
 		Lines:    []string{"Your crew went through", Compact(total) + " tokens.", grouped(int(total)) + " tokens, as their own logs counted them."},
 		Footnote: foot,
 		Vars: map[string]any{"total": total, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
@@ -180,8 +184,8 @@ func joinAnd(names []string) string {
 }
 
 func buildCards(r Report) []Card {
-	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v8", Vars: map[string]any{},
-		Lines: []string{"Hi, I'm Fennec.", "Your agents had a lot to say about you."}}
+	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v9", Vars: map[string]any{"art": "persona_silhouette"},
+		Lines: []string{"Day or Night?", "Solo or Team?", "Brief or Chatty?", "Your year answers them."}}
 
 	// The speaker quotes its own count, never the total.
 	writer := pick(r, func(s Stats) int { return s.WordsFromMe })
@@ -250,10 +254,24 @@ func buildCards(r Report) []Card {
 	if p.Source == "agents" {
 		verdict = "The crew voted."
 	}
-	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v8", Lines: []string{verdict, "You're " + p.Title + "."},
-		Vars: map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "agents_with_data": len(r.Agents),
+	pp := persona(p.Persona)
+	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Team"}[pp.Team],
+		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
+	var badges []Badge
+	if r.Badges != nil {
+		badges = r.Badges.Earned
+	}
+	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"Apparently I'm the " + p.Title, p.Praise},
+		Footnote: verdict,
+		Vars: map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "badges": badges, "agents_with_data": CrewSize(r),
 			"sessions": r.Total.Sessions, "active_days": r.Total.ActiveDays, "first_date": r.Total.FirstDate}}
-	byID := map[string]Card{"opening": opening, "words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona}
+	finale := Card{ID: "finale", Speaker: "fennec", TemplateID: "finale_v1", Vars: map[string]any{"art": "fennec_fox"},
+		Lines: []string{"That's your year.", "Same crew, next year?"}, Footnote: "Made with Fennec"}
+	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
+		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
+		c.Beat = &b
+	}
+	byID := map[string]Card{"opening": opening, "words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona, "finale": finale}
 	if tokens, ok := tokensCard(r); ok {
 		byID["tokens"] = tokens
 	}
@@ -266,89 +284,16 @@ func buildCards(r Report) []Card {
 	return cards
 }
 
-// Persona is one of the ten fixed personas. Each frames a pattern as a
-// strength, never as less than someone else.
-type Persona struct{ ID, Title, Praise string }
-
-// Personas is the fixed enum, in rule order: the first rule that matches
-// wins (see rule). The art key is the ID.
-var Personas = []Persona{
-	{"studio_head", "The Studio Head", "You cast a whole crew of agents and keep every one of them on your beat."},
-	{"night_owl", "The Night Owl", "Your best ideas show up after dark, and your agents stay up to catch them."},
-	{"early_bird", "The Early Bird", "You ship before the coffee cools, and your agents love the head start."},
-	{"weekend_warrior", "The Weekend Warrior", "Weekends are your workshop, where the boldest builds take shape."},
-	{"deep_diver", "The Deep Diver", "You stay with one hard problem until it gives up its secrets."},
-	{"rapid_iterator", "The Rapid Iterator", "Quick loops, sharp asks, and a steady stream of fresh starts."},
-	{"storyteller", "The Storyteller", "You give your agents rich context, and it shows in every answer."},
-	{"marathoner", "The Marathoner", "You show up day after day, and the work keeps compounding."},
-	{"loyal_maestro", "The Loyal Maestro", "One trusted partner, played like an instrument you know by heart."},
-	{"steady_builder", "The Steady Builder", "Calm, consistent progress, one well-placed brick at a time."},
-}
-
-// PersonaInput is what a picker may look at: the collector's numbers only.
-type PersonaInput struct {
-	Agents, Sessions, Messages, Words, ActiveDays, LongestFocusMinutes int
-	Events, NightEvents, MorningEvents, WeekendEvents                  int
-}
-
-// PersonaInputFrom reads a report's combined stats; Agents counts only
-// Regular agents.
-func PersonaInputFrom(r Report) PersonaInput {
-	t := r.Total
-	regular := 0
-	for _, s := range r.Agents {
-		if Regular(s) {
-			regular++
+// CrewSize is the crew the cards count: every agent with local data plus
+// every agent that joined with a valid pasted line.
+func CrewSize(r Report) int {
+	n := len(r.Agents)
+	for _, p := range r.Pasted {
+		if _, has := r.Agents[p.Agent]; !has && p.Source == "user_pasted" {
+			n++
 		}
 	}
-	in := PersonaInput{Agents: regular, Sessions: t.Sessions, Messages: t.MessagesFromMe, Words: t.WordsFromMe,
-		ActiveDays: t.ActiveDays, LongestFocusMinutes: t.LongestFocusMinutes, Events: t.Events, WeekendEvents: t.weekday[0] + t.weekday[6]}
-	for hour, n := range t.HourHistogram {
-		switch Daypart(hour) {
-		case "night":
-			in.NightEvents += n
-		case "morning":
-			in.MorningEvents += n
-		}
-	}
-	return in
-}
-
-// rule is the deterministic pick, in integer arithmetic:
-//
-//	studio_head      3 or more Regular agents
-//	night_owl        at least 40% of activity at night (21-4)
-//	early_bird       at least 40% of activity in the morning (5-11)
-//	weekend_warrior  at least 35% of activity on Saturday or Sunday
-//	deep_diver       a focus stretch of 4 hours or more and 20+ messages per session
-//	rapid_iterator   50+ sessions averaging under 8 messages each
-//	storyteller      60+ words per message
-//	marathoner       100+ active days
-//	loyal_maestro    exactly 1 Regular agent
-//	steady_builder   everything else
-func rule(in PersonaInput) string {
-	share := func(n, pct int) bool { return in.Events > 0 && n*100 >= in.Events*pct }
-	switch {
-	case in.Agents >= 3:
-		return "studio_head"
-	case share(in.NightEvents, 40):
-		return "night_owl"
-	case share(in.MorningEvents, 40):
-		return "early_bird"
-	case share(in.WeekendEvents, 35):
-		return "weekend_warrior"
-	case in.LongestFocusMinutes >= 240 && in.Sessions > 0 && in.Messages >= 20*in.Sessions:
-		return "deep_diver"
-	case in.Sessions >= 50 && in.Messages < 8*in.Sessions:
-		return "rapid_iterator"
-	case in.Messages > 0 && in.Words >= 60*in.Messages:
-		return "storyteller"
-	case in.ActiveDays >= 100:
-		return "marathoner"
-	case in.Agents == 1:
-		return "loyal_maestro"
-	}
-	return "steady_builder"
+	return n
 }
 
 // PersonaChoice is a picker's answer: one enum value and one praise line.
@@ -366,15 +311,6 @@ type DeterministicPicker struct{}
 func (DeterministicPicker) Pick(in PersonaInput) (PersonaChoice, error) {
 	p := persona(rule(in))
 	return PersonaChoice{p.ID, p.Praise}, nil
-}
-
-func persona(id string) Persona {
-	for _, p := range Personas {
-		if p.ID == id {
-			return p
-		}
-	}
-	return Persona{}
 }
 
 // ValidateChoice accepts a known persona and a single praise line of at
@@ -411,11 +347,31 @@ func ValidateLine(line string) error {
 // when it passed ValidateLine, else "template" with the reason; the crew
 // card then keeps the fixed copy, or skips an agent with no local data.
 type PastedLine struct {
-	Agent  string `json:"agent"`
-	Line   string `json:"line,omitempty"`
-	Source string `json:"source"`
-	Reason string `json:"reason,omitempty"`
+	Agent   string `json:"agent"`
+	Persona string `json:"persona,omitempty"`
+	Line    string `json:"line,omitempty"`
+	Source  string `json:"source"`
+	Reason  string `json:"reason,omitempty"`
 }
+
+// ParsePasted reads a pasted answer: "<persona_id> | <line>", where the
+// id must be one of Personas, or the line alone. The line must pass
+// ValidateLine. The story page's pasted() applies the same rules.
+func ParsePasted(text string) (persona, line string, err error) {
+	line = strings.TrimSpace(text)
+	if id, rest, ok := strings.Cut(line, "|"); ok {
+		persona, line = strings.Trim(strings.TrimSpace(id), "`*\"'"), strings.TrimSpace(rest)
+		if !knownPersona(persona) {
+			return "", "", errors.New("unknown persona")
+		}
+	}
+	if err := ValidateLine(line); err != nil {
+		return "", "", err
+	}
+	return persona, line, nil
+}
+
+func knownPersona(id string) bool { return persona(id).ID != "" }
 
 // ApplyPasted validates pasted lines by agent and rebuilds the cards.
 func (r *Report) ApplyPasted(lines map[string]string) error {
@@ -431,10 +387,10 @@ func (r *Report) ApplyPasted(lines map[string]string) error {
 			continue
 		}
 		p := PastedLine{Agent: agent, Source: "template"}
-		if err := ValidateLine(line); err != nil {
+		if id, text, err := ParsePasted(line); err != nil {
 			p.Reason = "line " + err.Error()
 		} else {
-			p.Line, p.Source = strings.TrimSpace(line), "user_pasted"
+			p.Persona, p.Line, p.Source = id, text, "user_pasted"
 		}
 		r.Pasted = append(r.Pasted, p)
 	}
@@ -448,6 +404,7 @@ func (r *Report) ApplyPasted(lines map[string]string) error {
 // Overridden is set when the final persona differs from it.
 type PersonaResult struct {
 	Persona       string `json:"persona"`
+	Axes          *Axes  `json:"axes"`
 	Title         string `json:"title"`
 	Art           string `json:"art"`
 	Praise        string `json:"praise"`
@@ -474,5 +431,5 @@ func Choose(picker PersonaPicker, in PersonaInput) PersonaResult {
 		}
 	}
 	p := persona(c.Persona)
-	return PersonaResult{p.ID, p.Title, p.ID, strings.TrimSpace(c.Praise), source, det.Persona, p.ID != det.Persona, source == "fallback"}
+	return PersonaResult{p.ID, axesOf(in), p.Title, p.ID, strings.TrimSpace(c.Praise), source, det.Persona, p.ID != det.Persona, source == "fallback"}
 }

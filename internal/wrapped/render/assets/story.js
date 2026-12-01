@@ -76,14 +76,34 @@
     if(/\p{Nd}/u.test(line))return 'No digits, please.';
     return '';
   }
+  // pasted(): "<persona_id> | <line>" or the line alone, like
+  // wrapped.ParsePasted. ids is the persona id list.
+  function pasted(text,ids){
+    var line=(text||'').trim(),persona='',bar=line.indexOf('|');
+    if(bar>=0){
+      persona=line.slice(0,bar).trim().replace(/^[`*"']+|[`*"']+$/g,'');
+      line=line.slice(bar+1).trim();
+      if(ids.indexOf(persona)<0)return {err:'Start with one of the persona ids, or leave the id out.'};
+    }
+    var err=check(line);
+    return err?{err:err}:{err:'',line:line,persona:persona};
+  }
+  // A row the page shows for the first time joins the crew count, on the
+  // persona card and in the share text.
   function place(agent,line){
     var row=document.querySelector('.c3 .m[data-agent="'+agent+'"]');
     if(!row)return;
+    if(row.hidden){
+      var n=document.getElementById('crewn'),sh=document.getElementById('share');
+      if(sh){var c=+sh.getAttribute('data-crew');sh.setAttribute('data-share',sh.getAttribute('data-share').replace(' with '+c+' agents',' with '+(c+1)+' agents'));sh.setAttribute('data-crew',c+1);}
+      if(n)n.textContent=String(+n.textContent+1);
+    }
     row.hidden=false;
     row.querySelector('.sig').textContent='\u201C'+line+'\u201D';
   }
   var pa=document.getElementById('pa'),pl=document.getElementById('pl'),pm=document.getElementById('pm');
   if(pa){
+    var ids=(pa.getAttribute('data-personas')||'').split(',');
     var names={};[].forEach.call(pa.options,function(o){names[o.value]=o.textContent;});
     pa.addEventListener('change',function(){document.getElementById('pn').textContent=names[pa.value];});
     document.getElementById('pn').textContent=names[pa.value];
@@ -92,14 +112,14 @@
       if(navigator.clipboard)navigator.clipboard.writeText(q.value).catch(function(){document.execCommand('copy');});else document.execCommand('copy');
       pm.textContent='Copied.';});
     document.getElementById('pk').addEventListener('click',function(e){e.stopPropagation();
-      var err=check(pl.value);
-      if(err){pm.textContent=err;return;}
-      var line=pl.value.trim();
+      var got=pasted(pl.value,ids);
+      if(got.err){pm.textContent=got.err;return;}
+      var line=got.line;
       try{localStorage.setItem('fenWrappedLine:'+pa.value,line);}catch(x){}
       place(pa.value,line);pm.textContent='Added to the crew card.';pl.value='';});
     [].forEach.call(pa.options,function(o){
       var saved=null;try{saved=localStorage.getItem('fenWrappedLine:'+o.value);}catch(x){}
-      if(saved&&!check(saved))place(o.value,saved);});
+      if(saved&&!pasted(saved,ids).err)place(o.value,pasted(saved,ids).line);});
     document.querySelector('.paste').addEventListener('click',function(e){e.stopPropagation();});
     document.querySelector('.paste').addEventListener('keydown',function(e){e.stopPropagation();});
   }

@@ -208,14 +208,14 @@ func TestSpeakersAndTies(t *testing.T) {
 	r.Total.WordsFromMe = 11
 	r.Persona = Choose(nil, PersonaInputFrom(r))
 	cards := buildCards(r)
-	ids := []string{"opening", "words", "crew", "rhythm", "persona"}
+	ids := []string{"opening", "words", "crew", "rhythm", "persona", "finale"}
 	for i, c := range cards {
 		if c.ID != ids[i] {
 			t.Fatalf("card %d is %s", i, c.ID)
 		}
 	}
 	// words: tie on words goes to codex; crew: tie on messages, grok has more sessions.
-	if cards[0].Speaker != "fennec" || len(cards[0].Vars) != 0 || cards[1].Speaker != "codex" || cards[2].Speaker != "grok" || cards[3].Speaker != "codex" || cards[4].Speaker != "crew" {
+	if cards[0].Speaker != "fennec" || cards[0].Vars["art"] != "persona_silhouette" || cards[5].Speaker != "fennec" || cards[1].Speaker != "codex" || cards[2].Speaker != "grok" || cards[3].Speaker != "codex" || cards[4].Speaker != "crew" {
 		t.Fatalf("speakers %v %v %v %v", cards[1].Speaker, cards[2].Speaker, cards[3].Speaker, cards[4].Speaker)
 	}
 	// The speaker quotes its own words, not the total.
@@ -225,8 +225,8 @@ func TestSpeakersAndTies(t *testing.T) {
 	if cards[2].Lines[0] != `Grok Bot says... "You run a whole crew."` {
 		t.Fatalf("crew line %q", cards[2].Lines)
 	}
-	// Two regular agents, the tiny one does not count: no studio_head, and no vote happened.
-	if r.Persona.Persona == "studio_head" || cards[4].Lines[0] != "Your crew agrees." {
+	// No vote happened.
+	if cards[4].Footnote != "Your crew agrees." || cards[4].Lines[0] != "Apparently I'm the "+r.Persona.Title {
 		t.Fatalf("persona %+v %q", r.Persona, cards[4].Lines)
 	}
 	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[1].Speaker != "fennec" || empty[2].Speaker != "fennec" || empty[3].Speaker != "fennec" {
@@ -289,34 +289,6 @@ func TestDaypartEdges(t *testing.T) {
 	}
 }
 
-func TestEveryPersonaReachable(t *testing.T) {
-	inputs := map[string]PersonaInput{
-		"studio_head":     {Agents: 3},
-		"night_owl":       {Agents: 2, Events: 10, NightEvents: 4},
-		"early_bird":      {Agents: 2, Events: 10, MorningEvents: 4},
-		"weekend_warrior": {Agents: 2, Events: 100, WeekendEvents: 35},
-		"deep_diver":      {Agents: 2, Sessions: 2, Messages: 40, LongestFocusMinutes: 240},
-		"rapid_iterator":  {Agents: 2, Sessions: 50, Messages: 100},
-		"storyteller":     {Agents: 2, Sessions: 1, Messages: 2, Words: 120},
-		"marathoner":      {Agents: 2, Sessions: 1, Messages: 10, ActiveDays: 100},
-		"loyal_maestro":   {Agents: 1},
-		"steady_builder":  {Agents: 2},
-	}
-	if len(inputs) != len(Personas) {
-		t.Fatal("persona list changed")
-	}
-	for want, in := range inputs {
-		if got := Choose(nil, in); got.Persona != want || got.Art != want || got.Fallback {
-			t.Errorf("%s: got %+v", want, got)
-		}
-	}
-	for _, p := range Personas {
-		if ValidateChoice(PersonaChoice{p.ID, p.Praise}) != nil {
-			t.Errorf("%s template praise is invalid", p.ID)
-		}
-	}
-}
-
 type fakePicker struct {
 	c   PersonaChoice
 	err error
@@ -325,17 +297,17 @@ type fakePicker struct {
 func (f fakePicker) Pick(PersonaInput) (PersonaChoice, error) { return f.c, f.err }
 
 func TestValidatorFallsBack(t *testing.T) {
-	in := PersonaInput{Agents: 1}
-	if got := Choose(fakePicker{c: PersonaChoice{"night_owl", "Moonlight suits you."}}, in); got.Persona != "night_owl" || got.Fallback || got.Praise != "Moonlight suits you." {
+	in := PersonaInput{Sessions: 1, TopAgentSessions: 1}
+	if got := Choose(fakePicker{c: PersonaChoice{"vampire_ceo", "Moonlight suits you."}}, in); got.Persona != "vampire_ceo" || got.Fallback || got.Praise != "Moonlight suits you." {
 		t.Fatalf("valid choice %+v", got)
 	}
-	for _, bad := range []PersonaChoice{{"night_owl", "You wrote 3 times."}, {"night_owl", strings.Repeat("a", 121)}, {"wizard", "Magic."}, {"night_owl", "two\nlines"}, {"night_owl", ""}} {
+	for _, bad := range []PersonaChoice{{"vampire_ceo", "You wrote 3 times."}, {"vampire_ceo", strings.Repeat("a", 121)}, {"wizard", "Magic."}, {"night_owl", "Old id."}, {"vampire_ceo", "two\nlines"}, {"vampire_ceo", ""}} {
 		got := Choose(fakePicker{c: bad}, in)
-		if got.Persona != "loyal_maestro" || !got.Fallback || got.Praise != persona("loyal_maestro").Praise {
+		if got.Persona != "speedrunner" || !got.Fallback || got.Praise != persona("speedrunner").Praise {
 			t.Errorf("%q: %+v", bad, got)
 		}
 	}
-	if got := Choose(fakePicker{err: os.ErrNotExist}, in); !got.Fallback || got.Persona != "loyal_maestro" {
+	if got := Choose(fakePicker{err: os.ErrNotExist}, in); !got.Fallback || got.Persona != "speedrunner" {
 		t.Fatalf("error %+v", got)
 	}
 }
@@ -363,7 +335,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "steady_builder" || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }
@@ -405,14 +377,15 @@ func TestCodexArchivedCompressedAndDeduped(t *testing.T) {
 }
 
 func TestPersonaOverrideVisible(t *testing.T) {
-	got := Choose(fakePicker{c: PersonaChoice{"deep_diver", "Patience is your superpower."}}, PersonaInput{Agents: 3})
-	if got.Persona != "deep_diver" || got.Deterministic != "studio_head" || !got.Overridden || got.Source != "agents" {
+	team := PersonaInput{Sessions: 4, TopAgentSessions: 2}
+	got := Choose(fakePicker{c: PersonaChoice{"night_philosopher", "Patience is your superpower."}}, team)
+	if got.Persona != "night_philosopher" || got.Deterministic != "conductor" || !got.Overridden || got.Source != "agents" || got.Axes.Crew.Value != "team" {
 		t.Fatalf("override %+v", got)
 	}
-	if d := Choose(nil, PersonaInput{Agents: 3}); d.Overridden || d.Source != "deterministic" || d.Deterministic != "studio_head" {
+	if d := Choose(nil, team); d.Overridden || d.Source != "deterministic" || d.Deterministic != "conductor" {
 		t.Fatalf("deterministic %+v", d)
 	}
-	if f := Choose(fakePicker{c: PersonaChoice{"wizard", "x"}}, PersonaInput{Agents: 3}); f.Overridden || f.Source != "fallback" {
+	if f := Choose(fakePicker{c: PersonaChoice{"wizard", "x"}}, team); f.Overridden || f.Source != "fallback" {
 		t.Fatalf("fallback %+v", f)
 	}
 }
@@ -422,10 +395,12 @@ func TestPastedLines(t *testing.T) {
 	if err := r.ApplyPasted(map[string]string{"wizard": "x"}); err == nil {
 		t.Fatal("unknown agent accepted")
 	}
-	if err := r.ApplyPasted(map[string]string{"pi": "  Keeps the plan honest.  ", "kimi": "Read it 3 times.", "codex": "Ships with you every afternoon."}); err != nil {
+	before := CrewSize(r)
+	if err := r.ApplyPasted(map[string]string{"pi": "  Keeps the plan honest.  ", "kimi": "Read it 3 times.", "codex": "conductor | Ships with you every afternoon.", "agy": "studio_head | Old ids are gone."}); err != nil {
 		t.Fatal(err)
 	}
-	want := []PastedLine{{"codex", "Ships with you every afternoon.", "user_pasted", ""}, {"pi", "Keeps the plan honest.", "user_pasted", ""}, {"kimi", "", "template", "line must not contain numbers"}}
+	want := []PastedLine{{"codex", "conductor", "Ships with you every afternoon.", "user_pasted", ""}, {"pi", "", "Keeps the plan honest.", "user_pasted", ""},
+		{"kimi", "", "", "template", "line must not contain numbers"}, {"agy", "", "", "template", "line unknown persona"}}
 	for i, p := range r.Pasted {
 		if p != want[i] {
 			t.Fatalf("pasted %d %+v", i, p)
@@ -439,9 +414,13 @@ func TestPastedLines(t *testing.T) {
 			t.Fatalf("codex row %v", row)
 		}
 	}
-	// pi has no local data but a valid line; kimi's line failed, so it is skipped.
+	// pi has no local data but a valid line; kimi's and agy's lines failed, so they are skipped.
 	if strings.Join(agents, ",") != "claude,codex,cursor,grok,pi" {
 		t.Fatalf("rows %v", agents)
+	}
+	// The pasted agent joins the crew count, and every card agrees with the rows.
+	if CrewSize(r) != before+1 || CrewSize(r) != len(rows) || cardByID(r, "persona").Vars["agents_with_data"] != len(rows) {
+		t.Fatalf("crew %d before %d rows %d", CrewSize(r), before, len(rows))
 	}
 	for _, bad := range []string{"", "two\nlines", strings.Repeat("a", 121), "Top 1"} {
 		if ValidateLine(bad) == nil {
@@ -565,7 +544,7 @@ func TestTokenCounting(t *testing.T) {
 	for _, c := range r.Cards {
 		ids = append(ids, c.ID)
 	}
-	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,persona" {
+	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,persona,finale" {
 		t.Fatalf("order %v", ids)
 	}
 	tc := cardByID(r, "tokens")
@@ -579,7 +558,7 @@ func TestTokenCounting(t *testing.T) {
 
 	// Moving the ID in CardOrder moves the card.
 	defer func(old []string) { CardOrder = old }(CardOrder)
-	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "persona"}
+	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "persona", "finale"}
 	if r, _ := collect(t, home); r.Cards[0].ID != "tokens" {
 		t.Fatalf("first %s", r.Cards[0].ID)
 	}

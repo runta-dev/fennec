@@ -78,7 +78,8 @@ func TestCardOneHasNoNumbers(t *testing.T) {
 	}
 	section := regexp.MustCompile(`(?s)<section.*</section>`).FindString(string(page))
 	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(section, " "))
-	if section == "" || regexp.MustCompile(`[0-9]`).MatchString(visible) || !strings.Contains(visible, "Your agents had a lot to say about you.") {
+	if section == "" || regexp.MustCompile(`[0-9]`).MatchString(visible) || !strings.Contains(visible, "Your year answers them.") ||
+		!strings.Contains(visible, "Day or Night?") || !strings.Contains(visible, "Solo or Team?") || !strings.Contains(visible, "Brief or Chatty?") {
 		t.Fatalf("card 1 text %q", visible)
 	}
 	for n := 2; n <= 5; n++ {
@@ -96,8 +97,12 @@ func TestCardCopyAndArt(t *testing.T) {
 		t.Fatal("words card")
 	}
 	p, _ = Card(r, 5)
-	if !strings.Contains(string(p), "data:image/webp;base64,") || !strings.Contains(string(p), "Your crew agrees.") || !strings.Contains(string(p), "agents in your crew") {
+	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), "Your crew agrees.") || !strings.Contains(string(p), "agents in your crew") ||
+		!strings.Contains(string(p), "Apparently I&#39;m the") || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
+	}
+	if p, _ = Card(r, 6); !strings.Contains(string(p), "data:image/webp;base64,") || !strings.Contains(string(p), "That&#39;s your year.") || !strings.Contains(string(p), "Made with Fennec") {
+		t.Fatal("finale card")
 	}
 	if got := ShareText(r); regexp.MustCompile(`https?:|@|/`).MatchString(got) {
 		t.Fatalf("share text %q", got)
@@ -135,11 +140,16 @@ func TestPastedRowsAndPrompt(t *testing.T) {
 	page, _ := Deck(r, Options{})
 	html := string(page)
 	if !strings.Contains(html, `data-agent="grok">`) || !strings.Contains(html, "&ldquo;Keeps the whole studio humming.&rdquo;") ||
-		!strings.Contains(html, `data-agent="pi" hidden`) || !strings.Contains(html, "How to ask your") || !strings.Contains(html, "The Studio Head") {
+		!strings.Contains(html, `data-agent="pi" hidden`) || !strings.Contains(html, "How to ask your") || !strings.Contains(html, "raccoon_king (Raccoon King)") ||
+		!strings.Contains(html, `data-personas="speedrunner,storyteller,conductor,dungeon_master,midnight_tinkerer,night_philosopher,raccoon_king,vampire_ceo"`) {
 		t.Fatal("pasted row or prompt missing")
 	}
 	if p, _ := Card(r, 3); !strings.Contains(string(p), "Keeps the whole studio humming.") {
 		t.Fatal("PNG card lacks the pasted line")
+	}
+	// The pasted agent counts: Claude plus Grok is a crew of two everywhere.
+	if got := wrapped.CrewSize(r); got != 2 || !strings.Contains(ShareText(r), " with 2 agents ") || !strings.Contains(html, `id="crewn">2<`) || !strings.Contains(html, `data-crew="2"`) {
+		t.Fatalf("crew count %d %q", got, ShareText(r))
 	}
 }
 
@@ -155,15 +165,33 @@ func TestBrowserCheckMatchesGo(t *testing.T) {
 	if fn == nil {
 		t.Fatal("check() not found")
 	}
-	cases := []string{"Keeps the whole studio humming.", "", "two\nlines", strings.Repeat("a", 121), strings.Repeat("a", 120), "Top 1", "Top \u0661"}
+	pasted := regexp.MustCompile(`(?s)function pasted\(text,ids\)\{.*?\n  \}`).Find(js)
+	if pasted == nil {
+		t.Fatal("pasted() not found")
+	}
+	ids := make([]string, len(wrapped.Personas))
+	for i, p := range wrapped.Personas {
+		ids[i] = strconv.Quote(p.ID)
+	}
+	cases := []string{"Keeps the whole studio humming.", "", "two\nlines", strings.Repeat("a", 121), strings.Repeat("a", 120), "Top 1", "Top \u0661",
+		"conductor | Keeps the crew moving.", " `vampire_ceo` | Sunrise suits you. ", "steady_builder | Old ids are gone.", "wizard | Magic.", "conductor |", "raccoon_king | Took 3 tries.", "| No id."}
 	for _, c := range cases {
-		script := string(fn) + "\nprocess.stdout.write(check(" + strconv.Quote(c) + ")?'bad':'ok')"
+		script := string(fn) + "\n" + string(pasted) + "\nvar g=pasted(" + strconv.Quote(c) + ",[" + strings.Join(ids, ",") + "]);" +
+			"process.stdout.write((check(" + strconv.Quote(c) + ")?'bad':'ok')+'\\t'+(g.err?'bad':'ok:'+g.persona+':'+g.line))"
 		out, err := exec.Command(node, "-e", script).Output()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if goOK := wrapped.ValidateLine(c) == nil; goOK != (string(out) == "ok") {
-			t.Errorf("%q: go %v, browser %s", c, goOK, out)
+		gotCheck, gotPasted, _ := strings.Cut(string(out), "\t")
+		if goOK := wrapped.ValidateLine(c) == nil; goOK != (gotCheck == "ok") {
+			t.Errorf("%q: go %v, browser %s", c, goOK, gotCheck)
+		}
+		want := "bad"
+		if id, line, err := wrapped.ParsePasted(c); err == nil {
+			want = "ok:" + id + ":" + line
+		}
+		if gotPasted != want {
+			t.Errorf("pasted %q: go %q, browser %q", c, want, gotPasted)
 		}
 	}
 }
@@ -181,7 +209,7 @@ func TestTokensCard(t *testing.T) {
 			t.Errorf("deck lacks %q", want)
 		}
 	}
-	if strings.Count(html, `class="seg"`) != 6 || Cards(r) != 6 {
+	if strings.Count(html, `class="seg"`) != 7 || Cards(r) != 7 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
 		t.Fatalf("segments %d", strings.Count(html, `class="seg"`))
 	}
 	if p, _ := Card(r, 2); !strings.Contains(string(p), "Your tokens") || strings.Contains(string(p), "Your words") {
@@ -190,8 +218,8 @@ func TestTokensCard(t *testing.T) {
 	if p, _ := Card(r, 1); regexp.MustCompile(`[0-9]`).MatchString(stripTags(string(p))) {
 		t.Fatal("card 1 shows a number")
 	}
-	if _, err := Card(r, 7); err == nil {
-		t.Fatal("card 7 rendered")
+	if _, err := Card(r, 8); err == nil {
+		t.Fatal("card 8 rendered")
 	}
 }
 
@@ -251,5 +279,33 @@ func TestNameStaysOutOfJSON(t *testing.T) {
 	}
 	if p, _ := Card(r, len(r.Cards)); strings.Contains(string(p), "Fixture Sharer") {
 		t.Fatal("name on a PNG card")
+	}
+}
+
+// Every persona has its art slot; the files are placeholders for now.
+func TestPersonaArtSlots(t *testing.T) {
+	for _, p := range append(wrapped.Personas, wrapped.Persona{ID: "silhouette"}) {
+		data, err := assets.ReadFile("assets/" + PersonaArtSlot(p.ID))
+		if err != nil || !strings.Contains(string(data), "<svg") {
+			t.Errorf("%s: %v", p.ID, err)
+		}
+	}
+}
+
+// Each stat card shows its insight and takeaway, with no digits in them.
+func TestStatCardsShowBeats(t *testing.T) {
+	r := report(t)
+	for n := 1; n <= Cards(r); n++ {
+		p, _ := Card(r, n)
+		id := r.Cards[n-1].ID
+		beats := regexp.MustCompile(`(?s)<div class="beats">.*?</div></div>`).FindString(string(p))
+		if b := r.Cards[n-1].Beat; b != nil {
+			if !strings.Contains(beats, html.EscapeString(b.Insight)) || !strings.Contains(beats, html.EscapeString(b.Takeaway)) ||
+				regexp.MustCompile(`[0-9]`).MatchString(html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(beats, " "))) {
+				t.Errorf("%s beats %q", id, beats)
+			}
+		} else if beats != "" {
+			t.Errorf("%s has beats", id)
+		}
 	}
 }

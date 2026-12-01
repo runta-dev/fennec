@@ -72,12 +72,13 @@ type row struct {
 // PastePrompt is the fixed question the story page offers to copy for an
 // agent without local logs; its answer is checked like --agent-line.
 func PastePrompt() string {
-	titles := make([]string, len(wrapped.Personas))
+	ids := make([]string, len(wrapped.Personas))
 	for i, p := range wrapped.Personas {
-		titles[i] = p.Title
+		ids[i] = p.ID + " (" + p.Title + ")"
 	}
 	return "Write ONE line about how I work with you: at most 120 characters, no digits, kind and true. " +
-		"You may name one of these if it fits: " + strings.Join(titles, ", ") + ". Reply with the line only."
+		"Start with the one persona id that fits me best, then a | and the line. Persona ids: " + strings.Join(ids, ", ") +
+		". Reply with that one line only, like: conductor | You keep the whole crew moving."
 }
 
 type pasteAgent struct{ ID, Name string }
@@ -94,7 +95,11 @@ type slotOf struct {
 	ID string
 }
 
-type stat struct{ Value, Label string }
+type stat struct{ Value, Label, ID string }
+
+// PersonaArtSlot is where persona id's art lives in assets; the files are
+// placeholders until the redrawn persona images replace them one for one.
+func PersonaArtSlot(id string) string { return "persona/" + id + ".svg" }
 
 type view struct {
 	CSS       template.CSS
@@ -102,10 +107,15 @@ type view struct {
 	Brand     brand
 	Tag       string
 	Opening   template.URL
-	Hello     string
-	HelloName string
+	Questions []string
 	Lede      string
-	Words     struct {
+	Finale    struct {
+		Art              template.URL
+		Hero, Lede, Foot string
+	}
+	Beats      map[string]*wrapped.Beat
+	PersonaIDs string
+	Words      struct {
 		Speaker                                   who
 		Quote, Count, CountRest, Tweets, Footnote string
 	}
@@ -120,9 +130,11 @@ type view struct {
 		Ticks                          []bool
 	}
 	Persona struct {
-		Art                       template.URL
-		Verdict, Lead, Rest, Last string
-		Stats                     []stat
+		Art                             template.URL
+		Slot, Verdict, Lead, Name, Line string
+		Axes, Badges                    []string
+		Stats                           []stat
+		Crew                            int
 	}
 	Tokens struct {
 		Lead, Head, Unit, Exact, Footnote string
@@ -191,12 +203,25 @@ func build(r wrapped.Report) view {
 	fennec := dataURL("fennec.svg", "image/svg+xml")
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
-	v.Opening = dataURL("opening.webp", "image/webp")
+	v.Opening = dataURL(PersonaArtSlot("silhouette"), "image/svg+xml")
 	v.Pos = map[string]int{}
+	v.Beats = map[string]*wrapped.Beat{}
+	ids := make([]string, len(wrapped.Personas))
+	for i, p := range wrapped.Personas {
+		ids[i] = p.ID
+	}
+	v.PersonaIDs = strings.Join(ids, ",")
 	for i, c := range r.Cards {
 		v.Order = append(v.Order, c.ID)
 		v.Pos[c.ID] = i + 1
+		if c.Beat != nil {
+			v.Beats[c.ID] = c.Beat
+		}
 		switch c.ID {
+		case "finale":
+			// The Fennec fox art stays a placeholder.
+			v.Finale.Art = dataURL("opening.webp", "image/webp")
+			v.Finale.Hero, v.Finale.Lede, v.Finale.Foot = line(c, 0), line(c, 1), c.Footnote
 		case "tokens":
 			v.Tokens.Lead, v.Tokens.Exact, v.Tokens.Footnote = line(c, 0), line(c, 2), c.Footnote
 			head := strings.TrimSuffix(line(c, 1), " tokens.") // "2.4 billion"
@@ -207,9 +232,9 @@ func build(r wrapped.Report) view {
 				}
 			}
 		case "opening":
-			hello := line(c, 0) // "Hi, I'm Fennec."
-			v.Hello, v.HelloName = strings.TrimSuffix(hello, "Fennec."), "Fennec."
-			v.Lede = line(c, 1)
+			if len(c.Lines) == 4 {
+				v.Questions, v.Lede = c.Lines[:3], c.Lines[3]
+			}
 		case "words":
 			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			count, rest, _ := strings.Cut(line(c, 1), ". ") // "N words to me" / "That's about M tweets."
@@ -248,22 +273,31 @@ func build(r wrapped.Report) view {
 				v.Rhythm.Ticks[hour] = true
 			}
 		case "persona":
-			// Every persona uses the director's chair art in this version.
-			v.Persona.Art = dataURL("director.webp", "image/webp")
-			v.Persona.Verdict = line(c, 0)
-			words := strings.Fields(strings.TrimSuffix(line(c, 1), ".")) // You're The Studio Head
-			if len(words) >= 3 {
-				v.Persona.Lead = strings.Join(words[:2], " ")
-				v.Persona.Rest = strings.Join(words[2:len(words)-1], " ")
-				v.Persona.Last = words[len(words)-1] + "."
+			id := str(c.Vars["persona"])
+			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
+			v.Persona.Art = dataURL(PersonaArtSlot(id), "image/svg+xml")
+			v.Persona.Verdict = c.Footnote
+			head := line(c, 0) // Apparently I'm the Raccoon King
+			if name, ok := strings.CutPrefix(head, "Apparently I'm the "); ok {
+				v.Persona.Lead, v.Persona.Name = "Apparently I'm the", name
+			} else {
+				v.Persona.Name = head
 			}
+			v.Persona.Line = line(c, 1)
+			v.Persona.Axes, _ = c.Vars["axes"].([]string)
+			if badges, ok := c.Vars["badges"].([]wrapped.Badge); ok {
+				for _, b := range badges {
+					v.Persona.Badges = append(v.Persona.Badges, b.Name)
+				}
+			}
+			v.Persona.Crew = num(c.Vars["agents_with_data"])
 			first := str(c.Vars["first_date"])
 			since := "active days"
 			if len(first) == 10 {
 				since = "active days since " + monthDay(first)
 			}
-			v.Persona.Stats = []stat{{fmt.Sprint(num(c.Vars["agents_with_data"])), "agents in your crew"},
-				{fmt.Sprint(num(c.Vars["sessions"])), "sessions"}, {fmt.Sprint(num(c.Vars["active_days"])), since}}
+			v.Persona.Stats = []stat{{fmt.Sprint(v.Persona.Crew), "agents in your crew", "crewn"},
+				{fmt.Sprint(num(c.Vars["sessions"])), "sessions", ""}, {fmt.Sprint(num(c.Vars["active_days"])), since, ""}}
 		}
 	}
 	return v
@@ -288,8 +322,8 @@ func monthDay(date string) string {
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.
 func ShareText(r wrapped.Report) string {
-	return fmt.Sprintf("My Agents Wrapped %d: I'm %s. %d sessions with %d agents over %d active days. Made with Fennec.",
-		r.Year, r.Persona.Title, r.Total.Sessions, len(r.Agents), r.Total.ActiveDays)
+	return fmt.Sprintf("My Agents Wrapped %d: Apparently I'm the %s. %d sessions with %d agents over %d active days. Made with Fennec.",
+		r.Year, r.Persona.Title, r.Total.Sessions, wrapped.CrewSize(r), r.Total.ActiveDays)
 }
 
 // Deck renders the story page: one card a screen, a progress bar, tap,

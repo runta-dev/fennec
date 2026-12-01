@@ -103,6 +103,7 @@ func transcriptSession(file string, inYear func(int64) bool, skip func(line []by
 				s.words += words(item.Text)
 				s.userWords = append(s.userWords, words(item.Text))
 				s.userTimes = append(s.userTimes, item.Time)
+				s.userUnits = append(s.userUnits, Units(item.Text))
 				s.events = append(s.events, event{item.Time, 'u', item.Steer})
 			case "agent":
 				s.replies++
@@ -454,6 +455,7 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 					s.user++
 					s.words += words(contentText(m.Content))
 					s.userWords = append(s.userWords, words(contentText(m.Content)))
+					s.userUnits = append(s.userUnits, Units(contentText(m.Content)))
 				case "assistant":
 					s.replies++
 				}
@@ -575,6 +577,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 		event
 		key   string
 		words int
+		units int
 	}
 	timeline := map[string][]cursorEvent{}
 	// last is each conversation's latest bubble: time, then key, so ties
@@ -670,10 +673,10 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 				s.pain.cancelled++
 			}
 		}
-		e := cursorEvent{event{when, 'a', b.Steer}, key, 0}
+		e := cursorEvent{event{when, 'a', b.Steer}, key, 0, 0}
 		switch {
 		case b.Type == 1:
-			e.kind, e.words = 'u', words(b.Text)
+			e.kind, e.words, e.units = 'u', words(b.Text), Units(b.Text)
 		case b.Tool != nil:
 			e.kind = 't'
 		}
@@ -713,6 +716,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 			if e.kind == 'u' {
 				s.userWords = append(s.userWords, e.words)
 				s.userTimes = append(s.userTimes, e.ms)
+				s.userUnits = append(s.userUnits, e.units)
 			}
 		}
 		sessions = append(sessions, s)
