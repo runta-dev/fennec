@@ -151,6 +151,8 @@ type watchReview struct {
 	pokes map[string]int
 	// stamps: each project's ProjectStamp when its threads were last read.
 	stamps map[string]string
+	// agenda: each project's work-session state (FEN-471, agenda.go).
+	agenda map[string]*agendaMem
 }
 
 func newWatchReview() *watchReview {
@@ -207,13 +209,6 @@ func (r Runner) tickReviews(now time.Time, projects []string) {
 			due = now.Add(time.Minute)
 		} else if !dd.IsZero() && dd.Before(due) {
 			due = dd
-		}
-		// FEN-471: so do the work sessions.
-		if ad, err := r.agendaIfDue(p, now); err != nil {
-			log.Printf("work session %s: %v", p, err)
-			due = now.Add(time.Minute)
-		} else if !ad.IsZero() && ad.Before(due) {
-			due = ad
 		}
 		w.mu.Lock()
 		if w.pokes[p] == poked { // else a trigger came in meanwhile: read again

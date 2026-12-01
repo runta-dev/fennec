@@ -150,7 +150,7 @@ func TestMagpieUnavailableFailsVisiblyAndRetries(t *testing.T) {
 	s, p := setup(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (Runner{Store: s, Magpie: m}).Run(ctx)
+	go (Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}}).Run(ctx)
 	posted, _ := s.PostMain(p.ID, "shiqimei", "what's open?", false)
 	agentPosts := func() []string {
 		c, _ := s.Main(p.ID)
@@ -245,7 +245,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (Runner{Store: s, Magpie: f.magpie()}).Run(ctx)
+	go (Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}}).Run(ctx)
 	lastAgent := func() string {
 		c, _ := s.Main(p.ID)
 		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working {
@@ -292,7 +292,7 @@ func TestOverheadUnderTenMilliseconds(t *testing.T) {
 	type timing struct{ wake, prepare, post time.Duration }
 	var mu sync.Mutex
 	var got []timing
-	r := Runner{Store: s, Magpie: f.magpie(), sent: func(project string, woke, prepared, sent time.Time) {
+	r := Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}, sent: func(project string, woke, prepared, sent time.Time) {
 		c, _ := s.Main(project)
 		mu.Lock()
 		got = append(got, timing{sent.Sub(woke), prepared.Sub(woke), sent.Sub(c.Messages[len(c.Messages)-1].At)})

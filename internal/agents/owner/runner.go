@@ -200,6 +200,8 @@ func (r Runner) Run(ctx context.Context) error {
 		// FEN-442: start the watcher reviews that are due (compares a
 		// deadline in memory until one passes or a trigger comes in).
 		r.tickReviews(time.Now(), projects)
+		// FEN-471: the work sessions, on their own deadlines.
+		r.tickAgenda(time.Now(), projects)
 		first = ""
 		select {
 		case <-ctx.Done():

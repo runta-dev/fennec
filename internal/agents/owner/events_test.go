@@ -17,7 +17,7 @@ import (
 func fakeRunner(t *testing.T, s board.Store) (Runner, *fakeMagpie) {
 	f := newFakeMagpie(t)
 	f.delay = 1500 * time.Millisecond
-	return Runner{Store: s, Magpie: f.magpie()}, f
+	return Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}}, f
 }
 
 func finish(t *testing.T, s board.Store, p board.Project, title, session, body, outcome string) string {

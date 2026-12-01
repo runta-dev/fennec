@@ -143,73 +143,156 @@ func TestWindowLevel(t *testing.T) {
 }
 
 // The pace follows the quota: hourly when plenty, every 3 h when normal,
-// none when tight; a session with nothing new calls no model.
-func TestWorkSessionPace(t *testing.T) {
-	r, s, p, now, level := agendaRunner(t, QuotaPlenty)
-	withAgenda(t, s, p, testAgenda)
-	// The first look only starts the clock.
-	if next, err := r.agendaIfDue(p.ID, *now); err != nil || !next.Equal(now.Add(time.Hour)) {
-		t.Fatalf("first look: next %v, %v", next, err)
-	}
-	// The first week's card is due: the first session wakes the agent for
-	// it even with nothing new.
-	*now = now.Add(time.Hour)
-	r.agendaIfDue(p.ID, *now)
-	if w := agendaWakes(t, s, p); len(w) != 1 || !strings.Contains(w[0].Body, "## Weekly agenda card") {
-		t.Fatalf("weekly wake: %+v", w)
-	}
-	s.TakeMainThrough(p.ID, mustMain(t, s, p).Next-1, false)
-	// An hour later, nothing changed: quiet, no wake.
-	*now = now.Add(time.Hour)
-	r.agendaIfDue(p.ID, *now)
-	if w := agendaWakes(t, s, p); len(w) != 0 {
-		t.Fatalf("a wake with nothing new: %+v", w)
-	}
-	if b := book(t, s, p); b.Sessions[len(b.Sessions)-1].Outcome != "quiet" || b.Sessions[len(b.Sessions)-1].Quota != QuotaPlenty {
-		t.Fatalf("sessions: %+v", b.Sessions)
-	}
-	// A thread finishes; the quota is now normal: the next session waits 3 h.
-	req, _ := s.CreateRequest(p.ID, "shiqimei", "Lower idle CPU", "do it")
-	finishNum(t, s, p, req.Number)
-	*level = QuotaNormal
-	*now = now.Add(time.Hour)
-	if next, _ := r.agendaIfDue(p.ID, *now); !next.Equal(now.Add(2 * time.Hour)) {
-		t.Fatalf("normal pace: next %v, want %v", next, now.Add(2*time.Hour))
-	}
-	*now = now.Add(2 * time.Hour)
-	next, _ := r.agendaIfDue(p.ID, *now)
-	w := agendaWakes(t, s, p)
-	if len(w) != 1 || !next.Equal(now.Add(3*time.Hour)) {
-		t.Fatalf("wakes %d, next %v", len(w), next)
-	}
-	body := w[0].Body
-	for _, want := range []string{"## Work session", "NR-" + itoa(req.Number) + " done: Lower idle CPU",
-		"daemon 空闲 CPU 从 5% 降到 1% 以下 — no trigger measures it yet", "发送延迟 p50 低于 100 ms — no trigger",
-		"Quota: normal — Claude normal (5h 70% left"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body lacks %q:\n%s", want, body)
-		}
-	}
-	if strings.Contains(body, "子项不算") || strings.Contains(body, "## Weekly") {
-		t.Errorf("body:\n%s", body)
-	}
-	s.TakeMainThrough(p.ID, mustMain(t, s, p).Next-1, false)
-	// Tight: no sessions at all, whatever changed; read again in 30 min.
-	*level = QuotaTight
-	s.PostMain(p.ID, "shiqimei", "hi", false)
-	*now = now.Add(5 * time.Hour)
-	if next, _ := r.agendaIfDue(p.ID, *now); !next.Equal(now.Add(tightRecheck)) || len(agendaWakes(t, s, p)) != 0 {
-		t.Fatalf("tight: next %v, wakes %d", next, len(agendaWakes(t, s, p)))
+// tick runs the work sessions at the test clock's time.
+func tick(r Runner, p board.Project, now time.Time) { r.tickAgenda(now, []string{p.ID}) }
+
+func drain(t *testing.T, s board.Store, p board.Project) {
+	t.Helper()
+	if _, err := s.TakeMainThrough(p.ID, mustMain(t, s, p).Next-1, false); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// A Focus trigger measures a Focus; its fire moves the number and wakes
-// the next session; the person's edit to the agenda does too.
+// #686: right after a start, a project without a Focus gets its session
+// at once; a restart while the alignment card waits doesn't ask again.
+func TestWorkSessionStartsAtOnce(t *testing.T) {
+	r, s, p, now, _ := agendaRunner(t, QuotaUnknown)
+	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- x\n\n## Focus\n\n## Dirty work\n")
+	// An empty project gets no session.
+	tick(r, p, *now)
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a session in a project with nothing in it")
+	}
+	drain(t, s, p)
+	s.CreateRequest(p.ID, "shiqimei", "First thread", "b")
+	r.review = newWatchReview()
+	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Asked = ""; return nil })
+	tick(r, p, *now)
+	w := agendaWakes(t, s, p)
+	if len(w) != 1 {
+		t.Fatalf("no session at start: %d", len(w))
+	}
+	for _, want := range []string{"## Work session", "has no Focus", "Quota: unknown"} {
+		if !strings.Contains(w[0].Body, want) {
+			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
+		}
+	}
+	if b := book(t, s, p); b.Sessions[0].Why[0] != "start, no Focus" {
+		t.Fatalf("why: %+v", b.Sessions)
+	}
+	drain(t, s, p)
+	*now = now.Add(time.Minute)
+	tick(r, p, *now)
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a second session with nothing new")
+	}
+	// A restart with nothing new since that session: none.
+	r.review = newWatchReview()
+	*now = now.Add(time.Minute)
+	tick(r, p, *now)
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a restart with nothing new started another session")
+	}
+	// The agent answered with an alignment card; the service restarts.
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools.Call("agenda", json.RawMessage(`{"action":"align","title":"t","plan":["p"]}`))
+	drain(t, s, p)
+	r.review = newWatchReview()
+	*now = now.Add(time.Minute)
+	tick(r, p, *now)
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a restart asked again while the card waits")
+	}
+}
+
+// Sessions follow changes: none while nothing changes, whatever the time;
+// a change wakes one once it settles (5 min), at most 15 min after the
+// first change, at least 10 min after the last session; the quota only
+// shapes what the session does.
+func TestWorkSessionFollowsChanges(t *testing.T) {
+	r, s, p, now, level := agendaRunner(t, QuotaTight)
+	withAgenda(t, s, p, testAgenda)
+	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Week = board.ISOWeek(*now, r.zone(p.ID)); return nil })
+	start := *now
+	at := func(d time.Duration) { *now = start.Add(d); tick(r, p, *now) }
+	at(0)
+	at(time.Minute)
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a session with nothing new")
+	}
+	req, _ := s.CreateRequest(p.ID, "shiqimei", "Lower idle CPU", "do it")
+	*now = start.Add(2 * time.Minute)
+	finishNum(t, s, p, req.Number)
+	at(3 * time.Minute)
+	at(7 * time.Minute)
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a session before the change settled")
+	}
+	at(8 * time.Minute)
+	w := agendaWakes(t, s, p)
+	if len(w) != 1 {
+		t.Fatalf("no session 5 min after the change: %d", len(w))
+	}
+	for _, want := range []string{"NR-" + itoa(req.Number) + " done: Lower idle CPU", "daemon 空闲 CPU 从 5% 降到 1% 以下 — no trigger measures it yet", "Quota: tight"} {
+		if !strings.Contains(w[0].Body, want) {
+			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
+		}
+	}
+	if strings.Contains(w[0].Body, "子项不算") || strings.Contains(w[0].Body, "## Weekly") {
+		t.Errorf("body:\n%s", w[0].Body)
+	}
+	drain(t, s, p)
+	// Another change a minute later: the next session keeps 10 min from
+	// the last one (18), though it settled at 14.
+	*level = QuotaPlenty
+	*now = start.Add(9 * time.Minute)
+	s.PostMain(p.ID, "shiqimei", "顺便看看发送延迟", false)
+	at(9 * time.Minute)
+	at(14 * time.Minute)
+	at(17 * time.Minute)
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a session within 10 min of the last")
+	}
+	at(18 * time.Minute)
+	if w := agendaWakes(t, s, p); len(w) != 1 || !strings.Contains(w[0].Body, "The person wrote 1 message") {
+		t.Fatalf("second session: %+v", w)
+	}
+	drain(t, s, p)
+	// Changes every 4 minutes never settle: the session comes 15 min
+	// after the first.
+	for m := 30; m <= 45; m++ {
+		if m%4 == 2 {
+			*now = start.Add(time.Duration(m) * time.Minute)
+			s.PostMain(p.ID, "shiqimei", "still here", false)
+		}
+		at(time.Duration(m) * time.Minute)
+		if n := len(agendaWakes(t, s, p)); n > 0 {
+			if m != 45 {
+				t.Fatalf("session at +%d min, want +45 (15 min after the first change at +30)", m)
+			}
+			drain(t, s, p)
+			break
+		}
+		if m == 45 {
+			t.Fatal("no session 15 min after the first change")
+		}
+	}
+	// Nothing for hours: no session.
+	for h := 1; h <= 6; h++ {
+		at(45*time.Minute + time.Duration(h)*time.Hour)
+	}
+	if len(agendaWakes(t, s, p)) != 0 {
+		t.Fatal("a session with nothing new")
+	}
+}
+
+// A Focus trigger measures a Focus; its fire wakes the next session with
+// the new number.
 func TestWorkSessionFocusTrigger(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
 	withAgenda(t, s, p, testAgenda)
-	r.agendaIfDue(p.ID, *now)
 	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Week = board.ISOWeek(*now, r.zone(p.ID)); return nil })
+	tick(r, p, *now)
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
 	out, err := tools.Call("watcher", json.RawMessage(`{"action":"create","name":"idle-cpu","title":"空闲 CPU","what":"空闲 CPU 变化时","why":"量 Focus","run":"echo 4.2%","focus":"daemon 空闲 CPU 从 5% 降到 1% 以下"}`))
 	if err != nil {
@@ -219,11 +302,15 @@ func TestWorkSessionFocusTrigger(t *testing.T) {
 	if w := f.Find("idle-cpu"); w == nil || w.Focus == "" {
 		t.Fatalf("focus not kept: %s", out)
 	}
-	if _, err := s.AddIngestionEvent(p.ID, board.IngestionEvent{At: now.Add(10 * time.Minute), Ingestion: "idle-cpu", Kind: "finding", Text: "idle CPU 4.2% → 3.1%"}); err != nil {
+	drain(t, s, p)
+	if _, err := s.AddIngestionEvent(p.ID, board.IngestionEvent{At: now.Add(30 * time.Second), Ingestion: "idle-cpu", Kind: "finding", Text: "idle CPU 4.2% → 3.1%"}); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(time.Hour)
-	r.agendaIfDue(p.ID, *now)
+	start := *now
+	for m := 1; m <= 6; m++ {
+		*now = start.Add(time.Duration(m) * time.Minute)
+		tick(r, p, *now)
+	}
 	w := agendaWakes(t, s, p)
 	if len(w) != 1 {
 		t.Fatalf("wakes: %d", len(w))

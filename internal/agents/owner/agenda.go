@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -14,67 +15,62 @@ import (
 	"fennec/internal/ingestion"
 )
 
-// Work sessions (FEN-471, #648, #650, #652, #654): besides events, the
-// owner agent keeps moving its agenda (AGENDA.md) forward, around the
-// clock: there are no office hours. Like the demand review it runs from
-// tickReviews (an in-memory deadline: no new timer or goroutine) in two
-// passes:
+// Work sessions (FEN-471, #648, #650, #652, #654, #686): besides events,
+// the owner agent keeps moving its agenda (AGENDA.md) forward, around the
+// clock. There is no timer to wait for: a session comes as soon as
+// something changed, and never when nothing did.
 //
-//  1. the cheap pass in code reads what changed since the last session
-//     that woke the agent: threads that finished, failed or went to review,
-//     the person's messages, edits to the agenda by anyone else, and the
-//     Focus triggers' fires; and the agenda's Focus entries that no trigger
-//     measures yet;
-//  2. only when something changed (or the weekly card is due) a quiet wake
-//     hands that to the owner agent, with the quota, and it picks the next
+//  1. Every minute, per project, a few stats (the threads' directory, the
+//     channel, the triggers' feed and declarations) tell whether anything
+//     was written; only then the cheap pass in code reads what changed
+//     since the last session that woke the agent, other than by the agent
+//     itself: threads that finished, failed or went to review, the
+//     person's messages, edits to the agenda by anyone else, the Focus
+//     triggers' fires.
+//  2. A quiet wake hands that to the owner agent, which picks the next
 //     thing most worth moving, does it, and updates AGENDA.md with why.
-//     Nothing changed: no model call, nothing said.
+//     It comes once the changes settle (Settle, 5 min without another),
+//     at most MaxWait (15 min) after the first, and at least MinGap
+//     (10 min) after the last session. Basis: thread events on 11-30 and
+//     12-01 (121) came a median 3.2 min apart (p75 6.7, p90 13.1); waiting
+//     5 quiet minutes folds a burst into one session (41 sessions instead
+//     of 84 at 2 min), and each thread event already gets its own event
+//     run at once, so a session needn't be quicker than that.
+//  3. Right after the service starts (a deploy, an upgrade), a project
+//     whose agenda has no Focus gets a session at once (#686), unless an
+//     alignment card already waits, no session ever saw it and nothing
+//     changed since the last one, or it has nothing in it yet; and the
+//     week's card is asked for once a week.
 //
-// Pace (#654): how much of the subscriptions' allowance is left, as Magpie
-// reads it (usage.go), sets how often a session comes:
-//   - plenty: every hour. Threads finish in a median 0.5 h (1.3 h at p75,
-//     268 threads, 2026-11-26 to 12-01): sooner, a session mostly finds
-//     what it started still running;
-//   - normal, or unknown: every 3 hours, about twice the p75;
-//   - tight: none; events and the person's own requests still wake it.
-// A session costs about what an event run does (median 30k base-input
-// tokens, p90 83k, over the project's 110 owner runs on 2026-12-01, about
-// 0.12 to 0.33 USD); even hourly sessions that all find something add at
-// most a fifth to those runs, and most find nothing and cost no call.
+// The quota (usage.go) decides how much work a session starts, not when it
+// comes (#686): its wake carries the Quota line, and an unknown reading is
+// the middle level. A session costs about what an event run does (median
+// 30k base-input tokens, p90 83k, over 110 runs on 2026-12-01).
 
 // AgendaConfig paces the work sessions.
 type AgendaConfig struct {
 	Off bool
-	// Plenty and Normal are the gaps between sessions at those quota
-	// levels (1 h, 3 h); none while the quota is tight.
-	Plenty, Normal time.Duration
+	// Settle, MaxWait and MinGap pace sessions after changes (5, 15 and
+	// 10 min).
+	Settle, MaxWait, MinGap time.Duration
 }
 
-func (c AgendaConfig) plenty() time.Duration { return orDuration(c.Plenty, time.Hour) }
-func (c AgendaConfig) normal() time.Duration { return orDuration(c.Normal, 3*time.Hour) }
+func (c AgendaConfig) settle() time.Duration  { return orDuration(c.Settle, 5*time.Minute) }
+func (c AgendaConfig) maxWait() time.Duration { return orDuration(c.MaxWait, 15*time.Minute) }
+func (c AgendaConfig) minGap() time.Duration  { return orDuration(c.MinGap, 10*time.Minute) }
 
-// gap is the time between sessions at a quota level; 0: no sessions.
-func (c AgendaConfig) gap(level string) time.Duration {
-	switch level {
-	case QuotaPlenty:
-		return c.plenty()
-	case QuotaTight:
-		return 0
-	}
-	return c.normal()
-}
+// agendaCheck is how often each project's few stats are looked at.
+const agendaCheck = time.Minute
 
-// tightRecheck: while the quota is tight, how often it is read again.
-const tightRecheck = 30 * time.Minute
-
-// AgendaConfigFromEnv: FENNEC_AGENDA=off, FENNEC_AGENDA_PLENTY (1h),
-// FENNEC_AGENDA_NORMAL (3h).
+// AgendaConfigFromEnv: FENNEC_AGENDA=off, FENNEC_AGENDA_SETTLE (5m),
+// FENNEC_AGENDA_MAX_WAIT (15m), FENNEC_AGENDA_MIN_GAP (10m).
 func AgendaConfigFromEnv() AgendaConfig {
 	var c AgendaConfig
 	c.Off = strings.EqualFold(os.Getenv("FENNEC_AGENDA"), "off")
 	for name, into := range map[string]*time.Duration{
-		"FENNEC_AGENDA_PLENTY": &c.Plenty,
-		"FENNEC_AGENDA_NORMAL": &c.Normal,
+		"FENNEC_AGENDA_SETTLE":   &c.Settle,
+		"FENNEC_AGENDA_MAX_WAIT": &c.MaxWait,
+		"FENNEC_AGENDA_MIN_GAP":  &c.MinGap,
 	} {
 		if v := os.Getenv(name); v != "" {
 			if d, err := time.ParseDuration(v); err == nil && d > 0 {
@@ -87,85 +83,188 @@ func AgendaConfigFromEnv() AgendaConfig {
 	return c
 }
 
-// agendaIfDue runs a project's work session when it is due and returns
-// when the next one is.
-func (r Runner) agendaIfDue(project string, now time.Time) (time.Time, error) {
-	if r.Agenda.Off {
-		return time.Time{}, nil
+// agendaMem is a project's work-session state in memory: when it is next
+// looked at, the stats seen last, and the changes waiting for a session.
+type agendaMem struct {
+	next        time.Time
+	stamp       string
+	first, last time.Time
+	started     bool
+}
+
+func (w *watchReview) agendaOf(project string) *agendaMem {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.agenda == nil {
+		w.agenda = map[string]*agendaMem{}
 	}
+	m := w.agenda[project]
+	if m == nil {
+		m = &agendaMem{}
+		w.agenda[project] = m
+	}
+	return m
+}
+
+// tickAgenda runs the work sessions that are due; it reads nothing for a
+// project before its next look.
+func (r Runner) tickAgenda(now time.Time, projects []string) {
+	if r.Agenda.Off || r.review == nil {
+		return
+	}
+	for _, p := range projects {
+		m := r.review.agendaOf(p)
+		if now.Before(m.next) {
+			continue
+		}
+		next, err := r.agendaIfDue(p, m, now)
+		if err != nil {
+			log.Printf("work session %s: %v", p, err)
+			next = now.Add(time.Minute)
+		}
+		m.next = next
+	}
+}
+
+// agendaStamp changes whenever the project's threads, channel or triggers
+// are written: a few stats.
+func (r Runner) agendaStamp(project string) string {
+	var b strings.Builder
+	b.WriteString(r.Store.ProjectStamp(project))
+	dir := r.Store.MainDir(project)
+	for _, f := range []string{"channel.json", "ingestions.json", "watchers.json"} {
+		if info, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			fmt.Fprintf(&b, "%d.%d;", info.ModTime().UnixNano(), info.Size())
+		} else {
+			b.WriteString("-;")
+		}
+	}
+	return b.String()
+}
+
+// agendaIfDue starts a project's work session when one is due and returns
+// when to look again.
+func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.Time, error) {
 	loc := r.zone(project)
 	b, err := r.Store.WatcherBook(project)
 	if err != nil {
 		return now.Add(time.Minute), err
 	}
-	if b.Agenda == nil || b.Agenda.Last.IsZero() {
-		// First look (a new project, or the first start with FEN-471): the
-		// clock starts now, so a deploy doesn't wake every project at once.
-		_, err := r.Store.ChangeAgenda(project, func(a *board.AgendaBook) error {
-			a.Last = now
-			return nil
-		})
-		r.agendaStatus(project, now, false)
-		return now.Add(r.Agenda.plenty()), err
+	var a board.AgendaBook
+	if b.Agenda != nil {
+		a = *b.Agenda
 	}
-	a := *b.Agenda
-	quota := r.quota()
-	level := quota.Level(now)
-	gap := r.Agenda.gap(level)
-	if gap == 0 {
-		// Tight: only what the person asks for, and events.
-		return now.Add(tightRecheck), nil
-	}
-	if due := a.Last.Add(gap); now.Before(due) {
-		return due, nil
-	}
-	focus, text := r.agendaFocus(project)
 	since := a.Woke
 	if since.IsZero() {
 		since = a.Last
 	}
-	why, lines := r.agendaChanges(project, since, now)
-	week := board.ISOWeek(now, loc)
-	weekly := text != "" && a.Week != week && a.Asked != week
-	wake := text != "" && (len(why) > 0 || weekly)
-	session := board.AgendaSession{At: now, Why: why, Outcome: "quiet", Quota: level}
-	if weekly {
-		session.Why = append(session.Why, "week")
+	if since.IsZero() {
+		since = now.Add(-24 * time.Hour)
 	}
-	if wake {
-		session.Outcome = "pending"
-	}
-	if _, err := r.Store.ChangeAgenda(project, func(b *board.AgendaBook) error {
-		b.Last = now
-		if wake {
-			b.Woke = now
+	focus, _ := r.agendaFocus(project)
+	var why []string
+	if !m.started {
+		// #686: after a start, a project without a Focus gets its session
+		// at once (the alignment card proposes one), unless one waits.
+		// Not again on every restart: only when no session has seen the
+		// project as it is (never woke, or something changed since), and
+		// not for a project with nothing in it yet.
+		m.started = true
+		if len(focus) == 0 && !r.alignWaiting(project, a) && r.hasActivity(project) {
+			if changed, _ := r.agendaChanges(project, since, now); a.Woke.IsZero() || len(changed) > 0 {
+				why = append(why, "start, no Focus")
+			}
 		}
+	}
+	if st := r.agendaStamp(project); st != m.stamp {
+		m.stamp = st
+		if changed, _ := r.agendaChanges(project, since, now); len(changed) > 0 {
+			if m.first.IsZero() {
+				m.first = now
+			}
+			m.last = now
+		}
+	}
+	week := board.ISOWeek(now, loc)
+	weekly := a.Week != week && a.Asked != week && r.hasActivity(project)
+	due := len(why) > 0 || weekly
+	if !due && !m.first.IsZero() {
+		at := m.last.Add(r.Agenda.settle())
+		if cap := m.first.Add(r.Agenda.maxWait()); cap.Before(at) {
+			at = cap
+		}
+		if gap := a.Woke.Add(r.Agenda.minGap()); gap.After(at) {
+			at = gap
+		}
+		if now.Before(at) {
+			return at, nil
+		}
+		due = true
+	}
+	if !due {
+		return now.Add(agendaCheck), nil
+	}
+	changed, lines := r.agendaChanges(project, since, now)
+	why = append(why, changed...)
+	if weekly {
+		why = append(why, "week")
+	}
+	quota := r.quota()
+	level := quota.Level(now)
+	if _, err := r.Store.ChangeAgenda(project, func(b *board.AgendaBook) error {
+		b.Last, b.Woke = now, now
 		if weekly {
 			b.Asked = week
 		}
-		b.Sessions = append(b.Sessions, session)
+		b.Sessions = append(b.Sessions, board.AgendaSession{At: now, Why: why, Outcome: "pending", Quota: level})
 		return nil
 	}); err != nil {
 		return now.Add(time.Minute), err
 	}
-	next := now.Add(gap)
-	if !wake {
-		if text == "" {
-			log.Printf("work session %s: no agenda yet; the model was not called", project)
-		} else {
-			log.Printf("work session %s: nothing changed since %s; the model was not called (quota %s)", project, stamp(since, loc, "01-02 15:04"), level)
-		}
-		r.agendaStatus(project, now, false)
-		return next, nil
-	}
-	body := r.agendaBody(project, now, since, why, lines, focus, weekly) + r.alignSection(project, a, focus, now) + "\n" + quota.Line(now, loc) + "\n"
+	m.first, m.last = time.Time{}, time.Time{}
+	body := r.agendaBody(project, now, since, changed, lines, focus, weekly) + r.alignSection(project, a, focus, now) + "\n" + quota.Line(now, loc) + "\n"
 	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "agenda",
 		Finding: "work session", Count: len(why)}, body); err != nil {
 		return now.Add(time.Minute), err
 	}
-	log.Printf("work session %s: started (%s; quota %s; %d bytes); next in %s", project, strings.Join(session.Why, ", "), level, len(body), gap)
+	// The wake itself is a write; what the session does is the agent's.
+	m.stamp = r.agendaStamp(project)
+	log.Printf("work session %s: started (%s; quota %s; %d bytes)", project, strings.Join(why, ", "), level, len(body))
 	r.agendaStatus(project, now, true)
-	return next, nil
+	return now.Add(agendaCheck), nil
+}
+
+// hasActivity: the project has a thread or a message from the person.
+func (r Runner) hasActivity(project string) bool {
+	if list, err := r.Store.Requests(project); err == nil && len(list) > 0 {
+		return true
+	}
+	if c, err := r.Store.Main(project); err == nil {
+		for _, m := range c.Messages {
+			if !m.Agent && !m.System && !m.Quiet {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// alignWaiting reports whether the latest alignment card still waits for
+// the person.
+func (r Runner) alignWaiting(project string, a board.AgendaBook) bool {
+	if a.Align == 0 {
+		return false
+	}
+	c, err := r.Store.Main(project)
+	if err != nil {
+		return false
+	}
+	for _, m := range c.Messages {
+		if m.ID == a.Align && m.Proposal != nil {
+			return m.Proposal.State == board.ProposalPending
+		}
+	}
+	return false
 }
 
 // alignAfter: this many threads done since the person last answered an
@@ -179,14 +278,8 @@ const alignAfter = 8
 // person when progress calls for it: there is no Focus, or enough was done
 // since the person last aligned. Not while an alignment card waits.
 func (r Runner) alignSection(project string, a board.AgendaBook, focus []string, now time.Time) string {
-	if a.Align > 0 {
-		if c, err := r.Store.Main(project); err == nil {
-			for _, m := range c.Messages {
-				if m.ID == a.Align && m.Proposal != nil && m.Proposal.State == board.ProposalPending {
-					return ""
-				}
-			}
-		}
+	if r.alignWaiting(project, a) {
+		return ""
 	}
 	since := a.Aligned
 	if since.IsZero() {
@@ -450,7 +543,7 @@ func (r Runner) weekSection(project string, now time.Time) string {
 // reviews: one the runner runs, always well.
 func (r Runner) agendaStatus(project string, now time.Time, woke bool) {
 	st := ingestion.Status{Name: board.AgendaName, Project: project, Title: "Work sessions",
-		Cadence: r.Agenda.normal(), Health: ingestion.OK, Since: now,
+		Cadence: r.Agenda.minGap(), Health: ingestion.OK, Since: now,
 		Last: &ingestion.Heartbeat{Started: now, At: now, OK: true}}
 	if f, err := r.Store.Ingestions(project); err == nil {
 		for _, old := range f.Ingestions {
@@ -567,7 +660,7 @@ func cleanLines(in []string) []string {
 }
 
 // agendaGuide is the system prompt's part on the agenda (FEN-471).
-const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): Direction (what the project is for; the person's), Focus (one or two directions pushed now, each with a number and a target), Routines (recurring care), Dirty work (loose ends, small bugs) and Parking lot (not now). You work on it around the clock: besides events, work sessions wake you (a "## Work session" finding), more often when the subscriptions have plenty of allowance left and not at all when it is tight; a session wakes you only when something changed since the last one, or for the weekly card, and tells you what changed. In a work session:
+const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): Direction (what the project is for; the person's), Focus (one or two directions pushed now, each with a number and a target), Routines (recurring care), Dirty work (loose ends, small bugs) and Parking lot (not now). You work on it around the clock: besides events, work sessions wake you (a "## Work session" finding) soon after something changes (threads finishing, the person writing, a Focus number moving), right after a restart when there is no Focus yet, and for the weekly card; each tells you what changed. In a work session:
 - Pick what is most worth moving now: a Focus first, then what blocks it, then a Routine that is due, then Dirty work. Do it: file a thread (thread_search first), follow up on or retry one that is stuck, close what you verified done. Don't restart what is already moving.
 - Then update AGENDA.md with targeted knowledge edits, each with why (the thread, the number, the person's words): each Focus's latest number and next step, what got done (remove it), new Dirty work you found. Keep it short and current: it is how the person sees what you are busy with.
 - Each Focus needs a trigger that measures its number: when the session says none does, create one (watcher action=create, focus = the Focus entry's text): a cheap script that reads the number and fires only when it changes (key it by the value), printing the number. When it wakes you, write the new number into the Focus line.
