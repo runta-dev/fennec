@@ -194,6 +194,14 @@ func (s Scheduler) Run(ctx context.Context) {
 		// changed. Skip it until the board changes (WaitChange below wakes
 		// at once) or QuietStep has passed.
 		current := s.Store.ChangeStamp()
+		// Most board changes are the cloud's own work (replies, titles, run
+		// states): while quiet, a change only needs a step if it routed a
+		// request here. The queue is cached, so that check costs no listing.
+		if quiet && current != "" && current != stamp && time.Since(stepped) < QuietStep && !s.routedHere() {
+			stamp = current
+			s.Store.WaitChange(ctx, stamp, max(time.Second, QuietStep-time.Since(stepped)))
+			continue
+		}
 		if !quiet || current == "" || current != stamp || time.Since(stepped) >= QuietStep {
 			var err error
 			quiet, err = s.step(ctx)
@@ -211,6 +219,28 @@ func (s Scheduler) Run(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// routedHere reports whether the queue has a request running, starting or
+// stalled on this computer (or can't tell).
+func (s Scheduler) routedHere() bool {
+	queues, err := s.Store.Queue()
+	if err != nil {
+		return true
+	}
+	for _, q := range queues {
+		for _, r := range q.Active {
+			if r.RunLocation == s.Store.Role {
+				return true
+			}
+		}
+		for _, r := range q.Stalled {
+			if r.RunLocation == s.Store.Role {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // QuietStep is how often a quiet Mac's scheduler steps without a board

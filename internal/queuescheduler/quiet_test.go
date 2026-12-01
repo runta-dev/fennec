@@ -53,11 +53,21 @@ func TestQuietMacStepsOnlyOnBoardChanges(t *testing.T) {
 	if n := exec.lists.Load(); n != 1 {
 		t.Fatalf("a quiet Mac stepped %d times in 4.5 s", n)
 	}
-	// A board write (a sync from the cloud, say) wakes it at once.
+	// A board change that routes nothing here (the cloud's own work) is
+	// checked against the queue without listing terminals.
+	if _, err := store.CreateProject(board.Project{Name: "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := exec.lists.Load(); n != 1 {
+		t.Fatalf("a change routing nothing here listed terminals (%d)", n)
+	}
+	// A request (routed to this Mac, as the test store's default) wakes it
+	// at once.
 	if _, err := store.CreateRequest(p.ID, "me", "Hello", ""); err != nil {
 		t.Fatal(err)
 	}
-	waitFor("a board change didn't wake the scheduler", func() bool { return exec.lists.Load() >= 2 })
+	waitFor("a request routed here didn't wake the scheduler", func() bool { return exec.lists.Load() >= 2 })
 	// A live session here keeps it stepping every 2 s.
 	exec.live.Store(true)
 	store.CreateRequest(p.ID, "me", "Again", "")
