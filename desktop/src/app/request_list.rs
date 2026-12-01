@@ -43,12 +43,21 @@ fn merge(list: &mut Vec<Request>, page: &mut Page, replace: bool, delta: bool) {
 
 impl FennecWindow {
     pub(super) fn refresh_request_list(&mut self, project: String, cx: &mut Context<Self>) {
+        self.refresh_request_list_with(project, false, cx);
+    }
+
+    pub(super) fn refresh_request_list_now(&mut self, project: String, cx: &mut Context<Self>) {
+        self.refresh_request_list_with(project, true, cx);
+    }
+
+    fn refresh_request_list_with(&mut self, project: String, foreground: bool, cx: &mut Context<Self>) {
         if crate::preview::active() || self.project_id().as_ref() != Some(&project) { return; }
         let Some(scope) = self.board_scope.clone() else { return; };
         let state = self.request_lists.entry(project.clone()).or_default();
         if state.legacy { return; }
-        if state.busy { state.again = true; return; }
+        if state.busy && !foreground { state.again = true; return; }
         state.busy = true;
+        state.again = false;
         static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         state.generation = generation;
@@ -119,6 +128,7 @@ impl FennecWindow {
                     crate::shot::measure_list_confirmed(&project, requested_at);
                     this.load_failed.remove(&format!("requests:{project}"));
                     let Some(state) = this.request_lists.get_mut(&project) else { return false; };
+                    if next > 0 { state.at = None; }
                     if next == 0 {
                         state.at = Some(checkpoint);
                         state.busy = false;

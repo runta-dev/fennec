@@ -511,8 +511,9 @@ impl FennecWindow {
                         self.requests.remove(id);
                     }
                     self.side_tab = SideTab::Sessions;
+                    let same_project = self.route.as_ref() == Some(&Route::Project(id.into()));
                     self.go(Route::Project(id.into()), window, cx);
-                    self.refresh_now(window, cx);
+                    if same_project { self.refresh_now(window, cx); }
                 }
             }
             // FEN-294: a project's channel (FEN-298: the project page with no
@@ -1178,6 +1179,7 @@ impl FennecWindow {
 		let Some(scope) = self.board_scope.clone() else { return; };
 		let worker_scope = scope.clone();
         let project = self.project_id();
+        if let Some(project) = &project { self.refresh_request_list_now(project.clone(), cx); }
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let fetched = cx
                 .background_spawn(async move { worker_scope.run(|| {
