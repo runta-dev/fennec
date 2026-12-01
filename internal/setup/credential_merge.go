@@ -599,12 +599,23 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				}
 				if current != getLegacy(name) {
 					// Changed on both computers (the cloud's magpie edits its
-					// own providers.json): keep the cloud's and go on. Before
-					// FEN-472 this refused the whole sync, so no account and
-					// no removal reached the cloud while it lasted.
+					// own providers.json). providers.json merges entry by
+					// entry (FEN-472 #866: a provider switched on on the Mac
+					// stayed off on the cloud while the whole file was kept);
+					// any other store keeps the cloud's and the sync goes on.
+					if name == "providers.json" {
+						if merged, ok := mergeProviderStore(parsed, previous, baseline); ok {
+							data = merged
+							setLegacy(name, digest)
+							break
+						}
+					}
 					report.Preserved++
 					continue
 				}
+			}
+			if name == "providers.json" {
+				recordProviderStore(parsed, baseline)
 			}
 			setLegacy(name, digest)
 		}
@@ -713,4 +724,112 @@ func newerSameSubscription(local, remote any) bool {
 	remoteID, remoteIAT, _, remoteOK := subscriptionTokenMetadata(remote)
 	now := time.Now().Unix()
 	return localOK && remoteOK && localID == remoteID && localIAT > remoteIAT && localIAT <= now+300 && localEXP > now
+}
+
+// providerEntryKey is the baseline key of one providers.json entry (by id)
+// or of one of its other top-level fields (groups, order).
+func providerEntryKey(kind, id string) string { return "providers:" + kind + ":" + id }
+
+// recordProviderStore notes what the Mac sent of each provider, so a later
+// merge tells an entry the Mac changed from one only the cloud changed.
+func recordProviderStore(mac any, baseline map[string]json.RawMessage) {
+	doc, ok := mac.(map[string]any)
+	if !ok {
+		return
+	}
+	for key, value := range doc {
+		if key == "providers" {
+			list, _ := value.([]any)
+			for _, item := range list {
+				if entry, ok := item.(map[string]any); ok && credentialText(entry["id"]) != "" {
+					baseline[providerEntryKey("entry", credentialText(entry["id"]))], _ = json.Marshal(credentialHash(legacyCredentialJSON(entry)))
+				}
+			}
+			continue
+		}
+		baseline[providerEntryKey("field", key)], _ = json.Marshal(credentialHash(legacyCredentialJSON(value)))
+	}
+}
+
+// mergeProviderStore merges the Mac's providers.json into the cloud's when
+// both changed (FEN-472 #866). Per provider (by id), and per other top-level
+// field: what the Mac changed since it last sent it (or never sent) is the
+// Mac's, as that is where the person edits Magpie; what only the cloud
+// changed stays; providers only the cloud has stay; one the Mac sent before
+// and has no more is removed. ok is false when either side isn't the
+// {"providers": [...]} shape, and the cloud's file is kept whole.
+func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMessage) ([]byte, bool) {
+	macDoc, ok := mac.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	value, err := parseCredentialJSON(previous)
+	if err != nil {
+		return nil, false
+	}
+	cloudDoc, ok := value.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	macList, ok1 := macDoc["providers"].([]any)
+	cloudList, ok2 := cloudDoc["providers"].([]any)
+	if !ok1 || !ok2 {
+		return nil, false
+	}
+	sent := func(key string) string {
+		var h string
+		json.Unmarshal(baseline[key], &h)
+		return h
+	}
+	hash := func(v any) string { return credentialHash(legacyCredentialJSON(v)) }
+	macByID := map[string]map[string]any{}
+	for _, item := range macList {
+		if entry, ok := item.(map[string]any); ok && credentialText(entry["id"]) != "" {
+			macByID[credentialText(entry["id"])] = entry
+		}
+	}
+	merged := []any{}
+	seen := map[string]bool{}
+	for _, item := range cloudList {
+		entry, ok := item.(map[string]any)
+		id := credentialText(entry["id"])
+		if !ok || id == "" {
+			merged = append(merged, item)
+			continue
+		}
+		seen[id] = true
+		key := providerEntryKey("entry", id)
+		m, onMac := macByID[id]
+		switch {
+		case !onMac && sent(key) != "":
+			continue // removed on the Mac
+		case !onMac:
+			merged = append(merged, entry) // the cloud's own
+		case sent(key) == "" || hash(m) != sent(key):
+			merged = append(merged, m) // changed on the Mac
+		default:
+			merged = append(merged, entry)
+		}
+	}
+	for _, item := range macList {
+		if entry, ok := item.(map[string]any); ok && !seen[credentialText(entry["id"])] {
+			merged = append(merged, entry) // new on the Mac
+		}
+	}
+	out := map[string]any{}
+	for k, v := range cloudDoc {
+		out[k] = v
+	}
+	for k, v := range macDoc {
+		if k == "providers" {
+			continue
+		}
+		if key := providerEntryKey("field", k); sent(key) == "" || hash(v) != sent(key) {
+			out[k] = v
+		}
+	}
+	out["providers"] = merged
+	recordProviderStore(mac, baseline)
+	data, err := json.MarshalIndent(out, "", "  ")
+	return data, err == nil
 }

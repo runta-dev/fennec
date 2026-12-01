@@ -43,11 +43,15 @@ func magpieAccounts() *accountSet {
 		return nil
 	}
 	dir := filepath.Join(home, ".config/magpie")
-	return newAccountSet(filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json"))
+	return newAccountSet(filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json"), filepath.Join(dir, "providers.json"))
 }
 
-func newAccountSet(logins, plugins string) *accountSet {
-	return &accountSet{paths: []string{logins, plugins}, gen: make(chan struct{})}
+// newAccountSet watches the stores; providers is optional ("" in tests that
+// don't need it): which providers are switched off (#866: Devin switched on).
+func newAccountSet(logins, plugins string, providers ...string) *accountSet {
+	paths := []string{logins, plugins}
+	paths = append(paths, providers...)
+	return &accountSet{paths: paths, gen: make(chan struct{})}
 }
 
 // stamp is the accounts' stamp now. Reading the stores happens only when
@@ -63,14 +67,32 @@ func (a *accountSet) stamp() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if sig != a.sig {
-		a.sig, a.key = sig, accountsKey(a.paths[0], a.paths[1])
+		a.sig, a.key = sig, accountsKey(a.paths...)
 	}
 	return a.key
 }
 
 // accountsKey reads only the accounts' names, never their sign-ins.
-func accountsKey(logins, plugins string) string {
+func accountsKey(paths ...string) string {
+	logins, plugins := paths[0], paths[1]
 	var names []string
+	if len(paths) > 2 {
+		if data, err := os.ReadFile(paths[2]); err == nil {
+			var doc struct {
+				Providers []struct {
+					ID  string          `json:"id"`
+					Off json.RawMessage `json:"off"`
+				} `json:"providers"`
+			}
+			if json.Unmarshal(data, &doc) == nil {
+				for _, p := range doc.Providers {
+					if len(p.Off) > 0 && string(p.Off) != "false" && string(p.Off) != "null" {
+						names = append(names, "off\x00"+p.ID)
+					}
+				}
+			}
+		}
+	}
 	if data, err := os.ReadFile(logins); err == nil {
 		var ls []struct {
 			Agent  string          `json:"agent"`

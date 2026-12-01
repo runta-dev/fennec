@@ -204,3 +204,37 @@ func TestProviderConflictDoesNotBlockAccounts(t *testing.T) {
 		t.Fatalf("accounts didn't merge: %v", got)
 	}
 }
+
+// FEN-472 (#866): Devin switched on on the Mac while the cloud's magpie had
+// edited providers.json: the Mac's Devin entry reaches the cloud; an entry
+// only the cloud changed and one only the cloud has stay.
+func TestProvidersMergeEntryByEntry(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".config/magpie")
+	if _, err := migrateFixture(home, "providers.json", `{"providers":[{"id":"devin","off":true},{"id":"codex","models":["a"]}],"order":["codex"]}`); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "providers.json"), []byte(`{"providers":[{"id":"devin","off":true},{"id":"codex","models":["a","cloud"]},{"id":"jarvis"}],"order":["codex"]}`), 0600)
+	if _, err := migrateFixture(home, "providers.json", `{"providers":[{"id":"devin"},{"id":"codex","models":["a"]},{"id":"zai"}],"order":["codex","devin"]}`); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, "providers.json"))
+	var doc struct {
+		Providers []map[string]any `json:"providers"`
+		Order     []string         `json:"order"`
+	}
+	json.Unmarshal(data, &doc)
+	byID := map[string]map[string]any{}
+	for _, p := range doc.Providers {
+		byID[p["id"].(string)] = p
+	}
+	if byID["devin"]["off"] != nil {
+		t.Fatalf("devin still off: %s", data)
+	}
+	if m := byID["codex"]["models"].([]any); len(m) != 2 {
+		t.Fatalf("the cloud's own codex edit lost: %s", data)
+	}
+	if byID["jarvis"] == nil || byID["zai"] == nil || len(doc.Order) != 2 {
+		t.Fatalf("merge: %s", data)
+	}
+}

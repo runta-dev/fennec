@@ -115,3 +115,22 @@ func TestAccountChangeRefreshesMagpieAndWakesWaiters(t *testing.T) {
 		t.Fatalf("an unchanged stamp answered after %v", d)
 	}
 }
+
+// #866: switching a provider on or off in Magpie (providers.json "off")
+// changes the stamp; editing its models doesn't.
+func TestAccountStampFollowsProvidersSwitchedOff(t *testing.T) {
+	dir := t.TempDir()
+	logins, plugins, providers := filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json"), filepath.Join(dir, "providers.json")
+	writeStore(t, logins, `[]`)
+	writeStore(t, providers, `{"providers":[{"id":"devin","off":true,"models":["a"]}]}`)
+	a := newAccountSet(logins, plugins, providers)
+	off := a.stamp()
+	writeStore(t, providers, `{"providers":[{"id":"devin","off":true,"models":["a","b"]}]}`)
+	if a.stamp() != off {
+		t.Fatal("a models edit changed the stamp")
+	}
+	writeStore(t, providers, `{"providers":[{"id":"devin","models":["a","b"]}]}`)
+	if a.stamp() == off {
+		t.Fatal("switching Devin on kept the stamp")
+	}
+}
