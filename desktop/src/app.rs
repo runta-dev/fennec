@@ -1887,9 +1887,12 @@ impl FennecWindow {
             (header, glide::glided(&self.queue_glide, card_key, card).into_any_element())
         })
         .collect::<Vec<_>>();
-        // FEN-318: each group (Needs you, In review, Running, ...) is one
-        // rounded card under its label, its threads inside it set apart by
-        // hairlines, like the settings-style groups of a details panel.
+        // FEN-318: each group (Needs you, In review, Running, ...) is a block
+        // under its label, its threads set apart by hairlines. FEN-394: no
+        // card fill, in either theme: the rows sit on the pane's background
+        // (light always looked like this, `f_card` = background there; the
+        // user wanted dark to match). The 4 px inset keeps the rows' hover
+        // fill where it was.
         let mut groups: Vec<AnyElement> = Vec::new();
         let mut rows: Vec<AnyElement> = Vec::new();
         let flush = |rows: &mut Vec<AnyElement>, groups: &mut Vec<AnyElement>| {
@@ -1901,8 +1904,6 @@ impl FennecWindow {
                 v_flex()
                     .w_full()
                     .p(px(4.0))
-                    .rounded(px(13.0))
-                    .bg(c("f_card"))
                     .children(rows.drain(..).enumerate().flat_map(|(i, row)| {
                         let line = (i + 1 < count)
                             .then(|| div().mx(px(11.0)).h(px(ui::HAIRLINE)).bg(c("f_sep")).into_any_element());
@@ -1930,9 +1931,9 @@ impl FennecWindow {
             .min_w_0()
             .h_full()
             .flex_none()
-            // FEN-318: the project details pane, its groups on lighter
-            // rounded cards. FEN-342: on the channel's background, like
-            // Grok bot's right panel (only the sidebar is darker).
+            // FEN-318: the project details pane. FEN-342: on the channel's
+            // background, like Grok bot's right panel (only the sidebar is
+            // darker). FEN-394: its lists have no cards on it.
             .bg(c("background"))
             .sep_l()
             .child(self.side_top(p, cx))

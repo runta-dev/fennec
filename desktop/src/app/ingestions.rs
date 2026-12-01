@@ -218,7 +218,8 @@ impl FennecWindow {
                 .px(px(12.0))
                 .py(px(10.0))
                 .rounded(px(10.0))
-                .bg(c("f_card"))
+                // FEN-394: no fill at rest, like the Sessions rows; only
+                // hover and press tint it.
                 .cursor_pointer()
                 .hover(|s| s.bg(c("f_field")))
                 .active(|s| s.bg(c("f_text").opacity(0.16)))
