@@ -255,7 +255,10 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     let first = cx.debug_bounds("usage-row-0").expect("Claude's row");
     let second = cx.debug_bounds("usage-row-1").expect("Codex's row");
     assert!(head.bottom() <= first.top() && first.bottom() <= second.top(), "rows under the tabs");
-    assert!(cx.debug_bounds("usage-row-2").is_none(), "a signed-out account has no row");
+    // #719: a signed-out account is a row of its own, after the others.
+    let grok = cx.debug_bounds("usage-row-2").expect("Grok's row");
+    assert!(second.bottom() <= grok.top());
+    assert!(cx.debug_bounds("usage-row-3").is_none());
     assert!(cx.debug_bounds("usage-skeleton").is_none());
     assert!(cx.debug_bounds("usage-footer").is_none(), "no block pinned under the tabs");
 

@@ -47,30 +47,39 @@ pub(crate) struct UsageWindow {
     pub span_secs: u64,
 }
 
-/// One row: an account's name and the window that runs out first.
+/// One row: an account's name and the window that runs out first, or
+/// (`left: None`) an account that can't be read now.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
     pub name: String,
-    pub left: f64,
+    pub left: Option<f64>,
     pub resets_at: String,
 }
 
-/// The rows to show: readable accounts, each by its headline window. When
-/// a provider has two readable accounts, each says which.
+/// The rows to show: readable accounts, each by its headline window, then
+/// the ones that can't be read (#719: signed out, revoked), each its own
+/// row so one account never fails the tab. When a provider has two
+/// accounts, each says which by its plan; same-named unreadable rows show
+/// once.
 pub(crate) fn rows(u: &Usage) -> Vec<Row> {
-    let readable: Vec<&ProviderUsage> = u.providers.iter().filter(|p| p.error.is_empty() && !p.windows.is_empty()).collect();
-    readable
-        .iter()
-        .filter_map(|p| {
-            let w = headline(&p.windows)?;
-            let twin = readable.iter().filter(|q| q.provider == p.provider).count() > 1;
-            let name = match (twin, p.plan.is_empty()) {
-                (true, false) => format!("{} {}", p.name, plan_label(&p.plan)),
-                _ => p.name.clone(),
-            };
-            Some(Row { name, left: w.left.clamp(0.0, 100.0), resets_at: w.resets_at.clone() })
-        })
-        .collect()
+    let listed: Vec<&ProviderUsage> = u.providers.iter().filter(|p| !p.error.is_empty() || !p.windows.is_empty()).collect();
+    let mut out: Vec<Row> = Vec::new();
+    for p in &listed {
+        let twin = listed.iter().filter(|q| q.provider == p.provider).count() > 1;
+        let name = match (twin, p.plan.is_empty()) {
+            (true, false) => format!("{} {}", p.name, plan_label(&p.plan)),
+            _ => p.name.clone(),
+        };
+        let row = match headline(&p.windows) {
+            Some(w) if p.error.is_empty() => Row { name, left: Some(w.left.clamp(0.0, 100.0)), resets_at: w.resets_at.clone() },
+            _ => Row { name, left: None, resets_at: String::new() },
+        };
+        if row.left.is_none() && out.iter().any(|r| r.left.is_none() && r.name == row.name) {
+            continue;
+        }
+        out.push(row);
+    }
+    out
 }
 
 /// The window a row shows: the tightest of the timed ones (5 hours, 7 days:
@@ -141,27 +150,58 @@ fn fetch_usage() -> anyhow::Result<Usage> {
 
 const FAILED: &str = "usage";
 
+/// How long to wait before trying a failed first read again: 2, 4, 8, 16,
+/// then every 30 seconds, while the tab is open.
+fn retry_after(tries: usize) -> std::time::Duration {
+    std::time::Duration::from_secs((2u64 << tries.min(4)).min(30))
+}
+
 impl FennecWindow {
-    /// Reads the usage once (the tab opened, or its channel moved).
+    /// Reads the usage (the tab opened, or its channel moved). A read that
+    /// fails before anything is shown is tried again, sooner first, while
+    /// the tab stays open (#719: the first read after an install ran while
+    /// the cloud connection was still coming back, and nothing retried).
+    /// No timer otherwise.
     pub(super) fn usage_tab_opened(&mut self, cx: &mut Context<Self>) {
+        if self.usage_reading {
+            return;
+        }
+        self.usage_reading = true;
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let read = cx.background_spawn(async move { fetch_usage() }).await;
-            let _ = this.update(cx, |this, cx| match read {
-                Ok(u) => {
-                    let failed = this.load_failed.remove(FAILED);
-                    if failed || this.usage.as_ref() != Some(&u) {
-                        this.usage = Some(u);
-                        cx.notify();
+            let mut tries = 0usize;
+            loop {
+                let read = cx.background_spawn(async move { fetch_usage() }).await;
+                let again = this.update(cx, |this, cx| {
+                    match read {
+                        Ok(u) => {
+                            let failed = this.load_failed.remove(FAILED);
+                            if failed || this.usage.as_ref() != Some(&u) {
+                                this.usage = Some(u);
+                                cx.notify();
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!("usage: read failed: {e:#}");
+                            // A later failure keeps what is shown.
+                            if this.usage.is_none() && this.load_failed.insert(FAILED.into()) {
+                                cx.notify();
+                            }
+                        }
                     }
-                }
-                // A later failure keeps what is shown.
-                Err(_) if this.usage.is_none() => {
-                    if this.load_failed.insert(FAILED.into()) {
-                        cx.notify();
+                    let again = this.usage.is_none() && this.side_tab == SideTab::Usage;
+                    if !again {
+                        this.usage_reading = false;
                     }
+                    again
+                });
+                match again {
+                    Ok(true) => {
+                        cx.background_executor().timer(retry_after(tries)).await;
+                        tries += 1;
+                    }
+                    _ => break,
                 }
-                Err(_) => {}
-            });
+            }
         }));
     }
 
@@ -182,7 +222,7 @@ impl FennecWindow {
                     .child(t("no_usage"))
                     .into_any_element();
             }
-            usage_list(rows.iter().enumerate().map(|(i, r)| usage_row(i, r).into_any_element()).collect()).into_any_element()
+            usage_list(rows.iter().enumerate().map(|(i, r)| usage_row(i, r)).collect()).into_any_element()
         });
         v_flex().id("usage").debug_selector(|| "usage".into()).w_full().child(
             skeleton::reveal(
@@ -215,22 +255,30 @@ const BAR_H: f32 = 4.0;
 /// Row inset, as the Sessions cards'.
 const PAD: f32 = 11.0;
 
-fn usage_row(i: usize, r: &Row) -> impl IntoElement {
-    let fill = if r.left <= 0.0 {
-        c("bug")
-    } else if r.left < LOW {
-        c("orange")
-    } else {
-        c("f_muted")
-    };
-    h_flex()
+fn usage_row(i: usize, r: &Row) -> AnyElement {
+    let base = h_flex()
         .debug_selector(move || format!("usage-row-{i}"))
         .w_full()
         .h(px(ROW_H))
         .px(px(PAD))
         .gap(px(10.0))
-        .text_size(px(13.0))
-        .child(div().w(px(NAME_W)).flex_none().truncate().text_color(c("f_text")).child(r.name.clone()))
+        .text_size(px(13.0));
+    let Some(left) = r.left else {
+        // Can't be read now: the name and one muted word, no bar.
+        return base
+            .child(div().w(px(NAME_W)).flex_none().truncate().text_color(c("f_muted")).child(r.name.clone()))
+            .child(div().flex_1())
+            .child(div().flex_none().text_color(c("f_muted")).child(t("usage_unreadable")))
+            .into_any_element();
+    };
+    let fill = if left <= 0.0 {
+        c("bug")
+    } else if left < LOW {
+        c("orange")
+    } else {
+        c("f_muted")
+    };
+    base.child(div().w(px(NAME_W)).flex_none().truncate().text_color(c("f_text")).child(r.name.clone()))
         .child(
             div()
                 .flex_1()
@@ -238,15 +286,15 @@ fn usage_row(i: usize, r: &Row) -> impl IntoElement {
                 .h(px(BAR_H))
                 .rounded(px(BAR_H / 2.0))
                 .bg(c("f_line"))
-                .child(div().h_full().w(relative((r.left / 100.0) as f32)).rounded(px(BAR_H / 2.0)).bg(fill)),
+                .child(div().h_full().w(relative((left / 100.0) as f32)).rounded(px(BAR_H / 2.0)).bg(fill)),
         )
         .child(
             h_flex()
                 .w(px(LEFT_W))
                 .flex_none()
                 .justify_end()
-                .text_color(if r.left < LOW { fill } else { c("f_text") })
-                .child(percent(r.left)),
+                .text_color(if left < LOW { fill } else { c("f_text") })
+                .child(percent(left)),
         )
         .child(
             h_flex()
@@ -256,6 +304,7 @@ fn usage_row(i: usize, r: &Row) -> impl IntoElement {
                 .text_color(c("f_muted"))
                 .child(div().truncate().child(reset_label(&r.resets_at))),
         )
+        .into_any_element()
 }
 
 /// The rows' shape as gray bars, until the first read.
@@ -276,7 +325,7 @@ fn skeleton_rows() -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{headline, percent, reset_label_in, rows, ProviderUsage, Row, Usage, UsageWindow};
+    use super::{headline, percent, reset_label_in, retry_after, rows, ProviderUsage, Row, Usage, UsageWindow};
     use chrono::{FixedOffset, TimeZone};
 
     fn window(name: &str, left: f64, at: &str) -> UsageWindow {
@@ -285,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn one_row_per_readable_account_by_its_tightest_window() {
+    fn a_row_per_account_and_unreadable_ones_on_their_own() {
         let u = Usage {
             providers: vec![
                 ProviderUsage {
@@ -296,20 +345,28 @@ mod tests {
                     ..Default::default()
                 },
                 ProviderUsage { provider: "codex".into(), name: "Codex".into(), plan: "pro".into(), windows: vec![window("7 days", 100.0, "2026-12-08T03:05:53Z")], ..Default::default() },
-                ProviderUsage { provider: "codex".into(), name: "Codex".into(), plan: "self_serve_business_prolite".into(), windows: vec![window("7 days", 40.0, "2026-12-04T09:24:20Z")], ..Default::default() },
                 ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
+                ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
+                ProviderUsage { provider: "codex".into(), name: "Codex".into(), plan: "self_serve_business_prolite".into(), error: "revoked".into(), ..Default::default() },
             ],
             ..Default::default()
         };
         assert_eq!(
             rows(&u),
             vec![
-                Row { name: "Claude Code".into(), left: 17.0, resets_at: "2026-12-03T10:00:00Z".into() },
-                Row { name: "Codex Pro".into(), left: 100.0, resets_at: "2026-12-08T03:05:53Z".into() },
-                Row { name: "Codex Prolite".into(), left: 40.0, resets_at: "2026-12-04T09:24:20Z".into() },
+                Row { name: "Claude Code".into(), left: Some(17.0), resets_at: "2026-12-03T10:00:00Z".into() },
+                Row { name: "Codex Pro".into(), left: Some(100.0), resets_at: "2026-12-08T03:05:53Z".into() },
+                Row { name: "Grok".into(), left: None, resets_at: String::new() },
+                Row { name: "Codex Prolite".into(), left: None, resets_at: String::new() },
             ]
         );
         assert!(rows(&Usage::default()).is_empty());
+    }
+
+    #[test]
+    fn failed_reads_are_tried_again_sooner_first() {
+        let secs: Vec<u64> = (0..7).map(|i| retry_after(i).as_secs()).collect();
+        assert_eq!(secs, vec![2, 4, 8, 16, 30, 30, 30]);
     }
 
     #[test]

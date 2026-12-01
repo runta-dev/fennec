@@ -49,10 +49,10 @@ func TestParseMagpieQuotasKeepsSubscriptionAllowances(t *testing.T) {
 	for _, p := range got {
 		names = append(names, p.Name+"/"+p.Account)
 	}
-	// Readable first in Magpie's order; the signed-out Codex account is
-	// dropped (the other one reads), the signed-out Grok is kept at the
-	// end; the coding plan counts, the balance doesn't.
-	want := []string{"Claude Code/a@example.com · Team", "Cursor/a@example.com", "Codex/a@example.com", "Z.ai/", "Grok/b@example.com"}
+	// Readable first in Magpie's order, then every account that can't be
+	// read (#719: each its own row); the coding plan counts, the balance
+	// doesn't.
+	want := []string{"Claude Code/a@example.com · Team", "Cursor/a@example.com", "Codex/a@example.com", "Z.ai/", "Grok/b@example.com", "Codex/a@example.com · 2"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("accounts = %v, want %v", names, want)
 	}
@@ -130,7 +130,7 @@ func TestUsageReaderCachesAndKeepsTheLastGoodReading(t *testing.T) {
 	ctx := context.Background()
 
 	first := u.read(ctx)
-	if first.Error != "" || len(first.Providers) != 5 || !first.ReadAt.Equal(now) {
+	if first.Error != "" || len(first.Providers) != 6 || !first.ReadAt.Equal(now) {
 		t.Fatalf("first = %+v", first)
 	}
 	now = now.Add(usageTTL - time.Second)
@@ -143,7 +143,7 @@ func TestUsageReaderCachesAndKeepsTheLastGoodReading(t *testing.T) {
 	now = now.Add(2 * time.Second)
 	status.Store(http.StatusBadGateway)
 	failed := u.read(ctx)
-	if failed.Error == "" || len(failed.Providers) != 5 || reads.Load() != 2 {
+	if failed.Error == "" || len(failed.Providers) != 6 || reads.Load() != 2 {
 		t.Fatalf("failed read = %+v (reads %d)", failed, reads.Load())
 	}
 	// A failure is tried again sooner than a success, but not at once.
@@ -169,7 +169,7 @@ func TestUsageReaderSharesOneReadAmongCallers(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if got := u.read(context.Background()); len(got.Providers) != 5 {
+			if got := u.read(context.Background()); len(got.Providers) != 6 {
 				t.Errorf("got %+v", got)
 			}
 		}()
@@ -221,7 +221,7 @@ func TestUsageRoute(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Providers) != 5 || got.Providers[0].Windows[1].Left != 17 || got.Providers[0].Windows[1].ResetsAt != "2026-12-03T10:00:00Z" || got.ReadAt == "" {
+	if len(got.Providers) != 6 || got.Providers[0].Windows[1].Left != 17 || got.Providers[0].Windows[1].ResetsAt != "2026-12-03T10:00:00Z" || got.ReadAt == "" {
 		t.Fatalf("got %s", rec.Body)
 	}
 }
@@ -254,7 +254,7 @@ func TestUsageReaderCallerThatStopsWaitingLeavesTheReadToFinish(t *testing.T) {
 		t.Fatalf("a hurried caller got %+v", got)
 	}
 	close(gate)
-	if got := u.read(context.Background()); len(got.Providers) != 5 || got.Error != "" {
+	if got := u.read(context.Background()); len(got.Providers) != 6 || got.Error != "" {
 		t.Fatalf("next caller got %+v", got)
 	}
 	if n := reads.Load(); n != 1 {

@@ -177,23 +177,11 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 		out = append(out, p)
 	}
 	// Readable accounts first, in Magpie's order (it puts the ones in use
-	// first); a provider whose other account reads fine drops its error
-	// row (a second, signed-out account says nothing about the provider).
-	readable := map[string]bool{}
-	for _, p := range out {
-		if p.Error == "" {
-			readable[p.Provider] = true
-		}
-	}
-	kept := out[:0]
-	for _, p := range out {
-		if p.Error != "" && readable[p.Provider] {
-			continue
-		}
-		kept = append(kept, p)
-	}
-	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Error == "" && kept[j].Error != "" })
-	return kept, nil
+	// first); the ones that can't be read (signed out, revoked) after them,
+	// each kept: the desktop shows them as their own rows (#719), and the
+	// owner agent's quota leaves them out.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Error == "" && out[j].Error != "" })
+	return out, nil
 }
 
 func clampPct(v float64) float64 {

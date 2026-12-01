@@ -139,6 +139,8 @@ pub struct FennecWindow {
     pub(crate) load_failed: std::collections::HashSet<String>,
     /// FEN-472: what is left of the agents' subscriptions (`usage_panel`).
     usage: Option<usage_panel::Usage>,
+    /// A usage read (with its retries) is under way.
+    usage_reading: bool,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
     /// once while the board write runs. Board fetches still report the old
     /// status until the write lands, so it is applied over them until a
@@ -326,6 +328,7 @@ impl FennecWindow {
             requests: HashMap::new(),
             load_failed: Default::default(),
             usage: None,
+            usage_reading: false,
             route: None,
             terms: HashMap::new(),
             search,

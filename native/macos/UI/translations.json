@@ -544,6 +544,7 @@
     "desktop.sessions": {"en-US": "Sessions", "zh-CN": "会话"},
     "desktop.usages": {"en-US": "Usages", "zh-CN": "Usages"},
     "desktop.no_usage": {"en-US": "No subscriptions", "zh-CN": "没有订阅"},
+    "desktop.usage_unreadable": {"en-US": "Can't read", "zh-CN": "读不到"},
     "desktop.weekday_short_1": {"en-US": "Mon", "zh-CN": "周一"},
     "desktop.weekday_short_2": {"en-US": "Tue", "zh-CN": "周二"},
     "desktop.weekday_short_3": {"en-US": "Wed", "zh-CN": "周三"},
