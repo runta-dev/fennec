@@ -57,7 +57,13 @@ impl FennecWindow {
     ) -> Vec<AnyElement> {
         if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
             if p.state != "stopped" {
-                return Vec::new();
+                let project = project.to_owned();
+                let name = p.watcher.name.clone();
+                return vec![crate::app::mark_done::quiet_message_button(
+                    SharedString::from(format!("routine-open-{id}")), t("routine_open"), window,
+                ).on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_ingestion(project.clone(), name.clone(), window, cx);
+                })).into_any_element()];
             }
             return vec![div()
                 .debug_selector(move || format!("proposal-state-{id}"))

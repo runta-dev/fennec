@@ -270,9 +270,9 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     // width), so both built-ins weigh the same. Board patrol is a board
     // with two columns; watcher review a cycle around a check; the
     // default, for a watcher with no (or a refused) drawing, an eye.
-    ("icons/watcher-board-patrol.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="19" height="19" rx="4.5"/><path d="M9 7.5v9M15 7.5v5"/></svg>"##),
-    ("icons/watcher-review.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 12A10.5 10.5 0 1 1 19.42 4.58"/><path d="M19.9 1.25v3.85h-3.85"/><path d="m8 12.25 2.75 2.75L16 9.5"/></svg>"##),
-    ("icons/watcher-default.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.25 4.75 12 4.75 22.5 12 22.5 12 18.75 19.25 12 19.25 1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3.25"/></svg>"##),
+    ("icons/watcher-board-patrol.svg", include_bytes!("../assets/icons/watcher-board-patrol.svg")),
+    ("icons/watcher-review.svg", include_bytes!("../assets/icons/watcher-review.svg")),
+    ("icons/watcher-default.svg", include_bytes!("../assets/icons/watcher-default.svg")),
     // FEN-444: Sessions cards' status slot (Linear-style marks, 16-unit box,
     // drawn at 12 px like the activity spinner). One mark per state, no
     // ornament: In review a ring with a check, Needs you a ring with a dot,

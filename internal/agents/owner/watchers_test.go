@@ -24,7 +24,7 @@ func TestWatcherToolStartsAtOnceAndRespectsStops(t *testing.T) {
 	seen := 0
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Seen: &seen}
 	out, err := tools.Call("watcher", json.RawMessage(recheckArgs))
-	if err != nil || !strings.Contains(out, "started") || !strings.Contains(out, "runs within a minute") {
+	if err != nil || !strings.Contains(out, "Routine nr-1-recheck added") || !strings.Contains(out, "configured timing and conditions") {
 		t.Fatalf("create = %q, %v", out, err)
 	}
 	c, _ := s.Main(p.ID)

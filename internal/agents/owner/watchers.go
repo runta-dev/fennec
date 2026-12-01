@@ -23,11 +23,11 @@ import (
 
 var watcherTool = map[string]any{
 	"name": "watcher",
-	"description": "Your own triggers (watchers): small programs you write that run on the cloud computer without you, watch anything, and wake you when something you care about happens, so you can follow up on your own (the person sees them as triggers, 触发器 in Chinese: call them that when you talk to them). " +
+	"description": "Your own routines: small programs you write that run on the cloud computer without you, watch anything, and wake you when something you care about happens, so you can follow up on your own. People see these as Routines; use that name and the localized routine term in Chinese. Internal watcher and trigger identifiers remain compatible. " +
 		"A trigger is any process: a bash one-liner, a python or node script, a go or rust program; a check that runs and exits (run again later), or one that keeps running (tail -F a log, hold a websocket, watch files). The condition is yours, in the script: Fennec has no fixed parameters for it. " +
 		board.TriggerProtocol + " " +
 		"action=list shows this project's triggers (with how often each fired), proposals waiting, and the ones the person stopped or rejected, with their reasons: read it before creating one. action=show name=… gives one trigger's script, state and the last lines of its log, to debug or change it. " +
-		"action=create starts a new trigger at once, no approval needed: it runs right away, and a short notice in the channel tells the person what it watches and your why; the notice has no buttons, and the person stops a trigger from the Triggers tab, in its detail page (a stop by the person counts against your triggers; see action=list). " +
+		"action=create starts a new routine at once, no approval needed: a plain Markdown notice in the channel tells the person its ongoing purpose; they open its detail from Routines to see results or stop it. Do not promise it runs immediately: first, events, and script conditions determine when it acts. " +
 		"action=update changes an active trigger: a new script (run, files) or every posts a proposal card the person approves, and takes effect the moment they do; changing only title, what, icon, why, expect or note applies at once. " +
 		"action=retire proposes retiring an active trigger (needs name, why); a one-shot trigger retires itself with RETIRE. " +
 		"action=update with logic proposes a new version of how a built-in trigger judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
@@ -125,7 +125,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Trigger %s started; it runs within a minute (watcher action=show name=%s shows its log). Notice #%d tells the person; they can stop it from the Triggers tab. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
+		return fmt.Sprintf("Routine %s added (watcher action=show name=%s shows its log). Notice #%d tells the person; they manage it from Routines. Its first run follows its configured timing and conditions. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
 	case "update":
 		if len(in.Logic) > 0 && string(in.Logic) != "null" {
 			// FEN-442: a new version of a built-in watcher's logic.

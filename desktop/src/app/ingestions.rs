@@ -81,6 +81,7 @@ pub(crate) struct IngestionModal {
     pub show_all: bool,
     /// FEN-456: Stop asked to be confirmed, then sent.
     pub stop: StopStep,
+    pub action_error: bool,
 }
 
 /// FEN-456: the detail page's Stop: one click asks, the second stops.
@@ -266,18 +267,34 @@ impl FennecWindow {
     pub(super) fn ingestions_view(&self, project: &str, now: u64, cx: &mut Context<Self>) -> AnyElement {
         use super::skeleton;
         let content = self.ingestion_feeds.get(project).map(|feed| self.ingestions_list(project, feed, now, cx));
-        skeleton::reveal(
+        v_flex()
+        .child(h_flex().px(px(11.0)).py(px(8.0)).child(
+            secondary_button("routine-new", t("routine_new"), false)
+                .on_click(cx.listener(|this, _, window, cx| this.compose_routine(None, window, cx))),
+        ))
+        .child(skeleton::reveal(
             format!("senses-reveal-{project}"),
             content,
             self.load_failed.contains(&format!("ingestions:{project}")),
             || skeleton::pulse("ingestions-skeleton", "background", skeleton::ingestions()).into_any_element(),
             || skeleton::ingestions().into_any_element(),
-        )
+        ))
         .w_full()
         .into_any_element()
     }
 
-    fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, now: u64, cx: &mut Context<Self>) -> AnyElement {
+    fn compose_routine(&mut self, name: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_ingestion_modal(cx);
+        let prompt = name.map_or_else(|| t("routine_create_prompt"), |name| tf("routine_edit_prompt", &[("name", &name)]));
+        self.main.input.update(cx, |input, cx| {
+            let existing = input.value().to_string();
+            input.set_value(if existing.trim().is_empty() { prompt } else { format!("{existing}\n{prompt}") }, window, cx);
+        });
+        self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, _now: u64, cx: &mut Context<Self>) -> AnyElement {
         // FEN-410: with no watcher, says so (FEN-453: one line, no
         // subtitle); with some, the list is just their cards (the user had an intro line, an ear on each card and a
         // "new sense" placeholder removed as noise).
@@ -349,7 +366,7 @@ impl FennecWindow {
                                 .truncate()
                                 .text_size(px(13.5))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(c("f_text"))
+                                .text_color(c(if face.is_some_and(|face| face.state == "retired") { "f_muted" } else { "f_text" }))
                                 .child(title_of(st)),
                         )
                         .child(
@@ -368,23 +385,7 @@ impl FennecWindow {
                                         .line_height(px(17.0))
                                         .text_color(c("f_muted"))
                                         .child(what_of(st, face)),
-                                )
-                                // FEN-445 (user: put the last notification time bottom right):
-                                // when it last woke Fennec, like a Sessions
-                                // card's age ("5m", "2h"); FEN-466: else
-                                // when it last checked; nothing before that.
-                                .children(last_seen(st, feed.ledger.get(&st.name), now).map(|age| {
-                                    div()
-                                        .debug_selector({
-                                            let n = st.name.clone();
-                                            move || format!("ingestion-fired-{n}")
-                                        })
-                                        .flex_none()
-                                        .text_size(px(11.5))
-                                        .line_height(px(17.0))
-                                        .text_color(c("f_muted"))
-                                        .child(age)
-                                })),
+                                ),
                         ),
                 )
                 // FEN-410: the watcher just acted: a soft pulse, ~1 s.
@@ -415,6 +416,7 @@ impl FennecWindow {
             advanced: false,
             show_all: false,
             stop: StopStep::Idle,
+            action_error: false,
         });
         self.fetch_ingestion_detail(cx);
         if let Some(frame) = frame {
@@ -524,7 +526,8 @@ impl FennecWindow {
                         .debug_selector(|| "ingestion-stop-yes".into())
                         .on_click(cx.listener(|this, _, _, cx| this.stop_trigger(cx))),
                 ),
-            ("active", StopStep::Stopping) | ("retired", _) => row.child(quiet(t("ingestion_stopped"))),
+            ("active", StopStep::Stopping) => row.child(quiet(t("routine_stopping"))),
+            ("retired", _) => row.child(quiet(t("ingestion_stopped"))),
             _ => return None,
         };
         Some(row.into_any_element())
@@ -544,6 +547,7 @@ impl FennecWindow {
             return;
         };
         m.stop = StopStep::Stopping;
+        m.action_error = false;
         let (project, name, me) = (m.project.clone(), m.name.clone(), self.me.clone());
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -562,6 +566,7 @@ impl FennecWindow {
                         tracing::warn!("trigger {name}: stop failed: {e:#}");
                         if let Some(m) = this.ingestion_modal.as_mut().filter(|m| m.name == name) {
                             m.stop = StopStep::Idle;
+                            m.action_error = true;
                         }
                     }
                 }
@@ -718,7 +723,7 @@ impl FennecWindow {
         let face = self.ingestion_modal.as_ref().and_then(|m| self.ingestion_feeds.get(&m.project)).and_then(|f| f.faces.get(&st.name));
         let (fine, headline, sub) = hero_status(st, now);
         // Only trouble earns a line; "all good" is the quiet default.
-        let trouble = (!fine).then(|| {
+        let trouble = (!fine && !face.is_some_and(|face| face.state == "retired")).then(|| {
             h_flex()
                 .debug_selector(|| "ingestion-trouble".into())
                 .items_start()
@@ -732,7 +737,7 @@ impl FennecWindow {
                 )
         });
         let rows = event_rows(st, &d.events);
-        let caught: Vec<&EventRow> = rows.iter().filter(|r| r.thread.is_some() && !r.routine).take(RECENT).collect();
+        let caught: Vec<&EventRow> = rows.iter().take(RECENT).collect();
         let recent = if caught.is_empty() {
             para(t("ingestion_woke_none"))
         } else {
@@ -791,15 +796,20 @@ impl FennecWindow {
                 if advanced { chevron } else { chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2))) }
             })
             .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(t("ingestion_implementation")));
-        let builtin = st.name == watcher_ledger::REVIEW || st.name == watcher_ledger::DEMAND;
+        let name = title_of(st);
         v_flex()
             .gap(px(22.0))
             .children(trouble)
             .child(section(t("ingestion_watches"), para(what_of(st, face))))
+            .child(section(t("routine_when"), para(routine_schedule(st, face, now))))
+            .child(section(t("ingestion_recent_catches"), recent))
             .children(ledger)
-            .when(!builtin, |v| v.child(section(t("ingestion_recent_catches"), recent)))
             .children(watcher_ledger::reviews_section(d, now))
-            .children(self.stop_row(st, cx))
+            .child(h_flex().gap(px(8.0))
+                .child(secondary_button("routine-edit", t("routine_edit"), false)
+                    .on_click(cx.listener(move |this, _, window, cx| this.compose_routine(Some(name.clone()), window, cx))))
+                .children(self.stop_row(st, cx)))
+            .when(self.ingestion_modal.as_ref().is_some_and(|modal| modal.action_error), |view| view.child(para(t("routine_action_failed"))))
             .child(
                 v_flex()
                     .gap(px(14.0))
@@ -814,15 +824,14 @@ impl FennecWindow {
     /// was wrong, what Fennec did, when.
     fn catch_row(&self, i: usize, r: &EventRow, last: bool, now: u64, cx: &mut Context<Self>) -> AnyElement {
         let (reference, number) = r.thread.clone().unwrap_or_default();
-        let did = if r.action.is_empty() { t("ingestion_a_woken") } else { r.action.clone() };
+        let did = r.action.clone();
         h_flex()
             .h(px(38.0))
             .px(px(12.0))
             .gap(px(10.0))
             .text_size(px(12.5))
             .when(!last, |d| d.sep_b())
-            .child(div().size(px(6.0)).flex_none().rounded_full().bg(c(r.tone)))
-            .child(
+            .when(number > 0, |row| row.child(
                 div()
                     .id(("ingestion-catch-thread", i))
                     .flex_none()
@@ -832,7 +841,7 @@ impl FennecWindow {
                     .hover(|s| s.underline())
                     .on_click(cx.listener(move |this, _, window, cx| this.open_event_thread(number, window, cx)))
                     .child(reference),
-            )
+            ))
             .child(div().flex_1().min_w_0().truncate().text_color(c("f_text")).child(r.what.clone()))
             // FEN-466 (#661): no arrow, the words alone.
             .child(div().flex_none().text_color(c("f_muted")).child(did))
@@ -1370,6 +1379,24 @@ fn first_check_in(st: &IngestionStatus, now: u64) -> Option<u64> {
     (wait >= 60_000).then_some(wait)
 }
 
+fn routine_schedule(st: &IngestionStatus, face: Option<&board::WatcherFace>, now: u64) -> String {
+    if face.is_some_and(|face| face.state == "retired") {
+        return t("ingestion_stopped");
+    }
+    let mut text = if st.cadence_ms() > 0 {
+        tf("routine_every", &[("every", &span(st.cadence_ms()))])
+    } else if is_set(&st.running) {
+        t("routine_continuous")
+    } else {
+        t("routine_condition")
+    };
+    if let Some(wait) = first_check_in(st, now) {
+        text.push_str("\n");
+        text.push_str(&tf("routine_next", &[("when", &span(wait))]));
+    }
+    text
+}
+
 /// One line of the Events table (FEN-374).
 #[derive(Clone, Debug)]
 struct EventRow {
@@ -1838,7 +1865,7 @@ mod tests {
         let t = crate::i18n::t;
         assert!(!t("ingestions").is_empty() && t("ingestions") != "desktop.ingestions");
         if t("ingestion_line_other").starts_with("When") {
-            assert_eq!(t("ingestions"), "Triggers");
+            assert_eq!(t("ingestions"), "Routines");
         }
     }
 

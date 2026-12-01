@@ -63,7 +63,7 @@ fn an_added_trigger_shows_in_the_open_tab_and_a_stopped_one_leaves(cx: &mut Test
     let (app, cx) = window(cx);
     // The owner agent adds the trigger: the board lists it, and the
     // channel's long-poll brings its "Added a trigger" notice.
-    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions"), list(true));
+    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions?include_retired=1"), list(true));
     let read: MainChannel =
         serde_json::from_value(json!({"messages": [notice("started")], "handled": 2, "next": 4})).unwrap();
     cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(read, true, cx)));
@@ -71,7 +71,7 @@ fn an_added_trigger_shows_in_the_open_tab_and_a_stopped_one_leaves(cx: &mut Test
     assert!(cx.debug_bounds(NEW).is_some(), "the new trigger is listed without reopening the tab");
 
     // The person stops it: it leaves the list at once.
-    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions"), list(false));
+    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions?include_retired=1"), list(false));
     test_board::set(&format!("/v1/projects/{PROJECT}/main/proposals/3"), notice("stopped"));
     cx.update(|window, cx| app.update(cx, |app, cx| app.decide_proposal(PROJECT.into(), 3, "stop", window, cx)));
     cx.run_until_parked();

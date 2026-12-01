@@ -9,11 +9,13 @@ import (
 	"fennec/internal/board"
 )
 
-// Which model the owner agent runs on (FEN-485, #800). The owner agent
-// has one model per provider (OwnerModels) and takes them in the
-// providers' order, board.ProviderOrder, the same order the Usages tab
-// lists the subscriptions in (Codex, then Claude, then the others). A run
-// takes the first model that
+// Which model the owner agent runs on (FEN-485). The owner agent has one
+// model per provider (OwnerModels) and takes them in its own order,
+// OwnerModelOrder: Claude (Opus 5.5), then Codex (GPT-6-Astra), then any
+// other provider (#944, after the response-time benchmark: Opus answers
+// fastest). This is the owner agent's model policy only; the Usages tab
+// keeps board.ProviderOrder (Codex, Claude, others). A run takes the first
+// model that
 //
 //   - Magpie lists (it can route it now),
 //   - did not just fail (a call refused or erroring: passed over for
@@ -35,8 +37,24 @@ const (
 )
 
 // OwnerModels are the models the owner agent may run on; their order
-// comes from board.ProviderOrder, not from this list.
-var OwnerModels = []string{CodexModel, ClaudeModel}
+// comes from OwnerModelOrder, not from this list.
+var OwnerModels = []string{ClaudeModel, CodexModel}
+
+// OwnerModelOrder is the providers in the order the owner agent prefers
+// their models (#944): Claude, then Codex; others after, in their
+// board.ProviderOrder. Change the owner agent's preference here only.
+var OwnerModelOrder = []string{"claude", "codex"}
+
+// ownerRank is a provider's place in OwnerModelOrder; the others come
+// after, among themselves as board.ProviderRank puts them.
+func ownerRank(provider string) int {
+	for i, p := range OwnerModelOrder {
+		if strings.EqualFold(p, provider) {
+			return i
+		}
+	}
+	return len(OwnerModelOrder) + board.ProviderRank(provider)
+}
 
 // modelDownFor is how long a model whose call failed is passed over.
 var modelDownFor = 15 * time.Minute
@@ -47,12 +65,11 @@ func providerOf(model string) string {
 	return p
 }
 
-// orderedModels are models in board.ProviderOrder, the others after them
-// as listed.
+// orderedModels are models in OwnerModelOrder, the others after them.
 func orderedModels(models []string) []string {
 	out := slices.Clone(models)
 	slices.SortStableFunc(out, func(a, b string) int {
-		return board.ProviderRank(providerOf(a)) - board.ProviderRank(providerOf(b))
+		return ownerRank(providerOf(a)) - ownerRank(providerOf(b))
 	})
 	return out
 }
@@ -112,7 +129,7 @@ func chooseModel(models []string, state func(string) modelState, u *Usage, now t
 		case u.providerTight(providerOf(m), now):
 			passed = append(passed, providerOf(m)+" allowance tight")
 		default:
-			why := "first in the provider order"
+			why := "first in the owner model order"
 			if len(passed) > 0 {
 				why = strings.Join(passed, "; ")
 			}

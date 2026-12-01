@@ -6,6 +6,7 @@ enum QueueRoute: Hashable {
     case settings(String)
     case workers(String)
     case knowledge(String)
+    case routines(String)
     case concept(String, String)
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
@@ -25,6 +26,7 @@ struct QueueDestinations: ViewModifier {
             case .settings(let project): QueueSettingsView(projectID: project, path: $path)
             case .workers(let project): QueueWorkersView(projectID: project)
             case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
+            case .routines(let project): RoutinesView(projectID: project)
             case let .concept(project, id): ConceptView(projectID: project, conceptID: id, path: $path)
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
@@ -261,6 +263,7 @@ struct QueuesView: View {
             if let project = queues.selected {
                 Section {
                     Button(L10n.text("desktop.knowledge"), systemImage: "book") { path.append(.knowledge(project.id)) }
+                    Button(L10n.text("desktop.ingestions"), systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { path.append(.routines(project.id)) }
                     Button(L10n.text("desktop.project_settings"), systemImage: "gearshape") { path.append(.settings(project.id)) }
                 }
             }

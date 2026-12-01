@@ -25,7 +25,7 @@ import (
 // boardPath is what a board API path may contain: /v1/ and then ids,
 // numbers and query characters. It goes into a shell command, so nothing
 // that a shell would read specially is let through.
-var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.=&%-]*$`)
+var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.?=&%-]*$`)
 
 // requestList is a queue's whole request list, a few hundred KB. It is read
 // on its own SSH channel: the resident server paces bulk output for terminals

@@ -1088,6 +1088,8 @@ type QueueProject struct {
 
 // Queue lists every project's running and stalled requests with their
 // threads, for the scheduler.
+// The requests in Queue's result are shared with a cache (FEN-468): callers
+// read them and must not modify them.
 func (s Store) Queue() ([]QueueProject, error) {
 	projects, err := s.Projects()
 	if err != nil {
@@ -1103,14 +1105,14 @@ func (s Store) Queue() ([]QueueProject, error) {
 		for _, sum := range list {
 			if sum.Status == Working || sum.Status == Unknown {
 				q.Working++
-				if active, err := s.Request(p.ID, sum.Number); err == nil {
+				if active, err := s.sharedRequest(p.ID, sum.Number); err == nil {
 					q.Active = append(q.Active, active)
 				}
 			}
 			// The summary carries the runs, so only stalled requests are
 			// read in full.
 			if sum.Status == NeedsYou && sum.Stalled() {
-				if r, err := s.Request(p.ID, sum.Number); err == nil && r.Stalled() {
+				if r, err := s.sharedRequest(p.ID, sum.Number); err == nil && r.Stalled() {
 					q.Stalled = append(q.Stalled, r)
 				}
 			}

@@ -55,6 +55,11 @@ func TestBoardReadScriptCompressesAndPreservesFailures(t *testing.T) {
 }
 
 func TestBoardScriptQuotesOnlySafePaths(t *testing.T) {
+	for _, path := range []string{"/v1/projects/demo/ingestions?include_retired=1", "/v1/projects/demo/ingestions/check?before=12&limit=20"} {
+		if _, err := boardScript("GET", path); err != nil {
+			t.Fatal(err)
+		}
+	}
 	script, err := boardScript("GET", "/v1/projects/this/requests/124")
 	if err != nil || !strings.Contains(script, "board-call GET '/v1/projects/this/requests/124'") {
 		t.Fatalf("script = %q, %v", script, err)
