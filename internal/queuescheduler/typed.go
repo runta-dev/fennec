@@ -138,6 +138,13 @@ func (s Scheduler) mirrorTyped(listed []Session, now time.Time) bool {
 			continue
 		}
 		items, next, err := m.Log.Since(v.Address, v.ID, m.cursor(v.ID))
+		// A session that was just started (FEN-332: by the write that filed
+		// its request, in another process) can be live before its agent
+		// has written its log: nothing was typed yet, so read it next time.
+		// The log is read through a shell, so the error is stat's message.
+		if err != nil && strings.Contains(err.Error(), "No such file or directory") {
+			continue
+		}
 		if err != nil {
 			s.report(err)
 			continue
