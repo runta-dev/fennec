@@ -223,7 +223,9 @@ func (s Store) AnchorMainItems(project string) (int, error) {
 	}
 	p, err := s.Project(project)
 	if err != nil {
-		return 0, err
+		// A channel left behind by a deleted project: no threads, nothing
+		// to anchor (LinkMainReviews skips it the same way).
+		return 0, nil
 	}
 	acceptable := func(n int) bool {
 		q, err := s.Request(project, n)
