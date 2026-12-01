@@ -199,10 +199,18 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project), Usage: r.Usage}}
 	a.tools.Model = &a.model
-	r.noteTaken(project, c, pending)
+	// Off the critical path as well (FEN-511): the watcher and demand
+	// bookkeeping writes board files under the board lock and compares the
+	// message with the channel's history; the request doesn't wait for it.
+	noted := make(chan struct{})
+	go func() {
+		defer close(noted)
+		r.noteTaken(project, c, pending)
+	}()
 	wakes, quiet := wakesOf(pending), allQuiet(pending)
 	settled := false
 	settle := func() {
+		<-noted // the ledger is settled after the run's triggers are in
 		if !settled {
 			settled = true
 			r.settleLedger(project, a, wakes, quiet)
