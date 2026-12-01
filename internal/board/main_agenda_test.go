@@ -37,7 +37,7 @@ func TestMainAgendaChanges(t *testing.T) {
 			t.Fatal("agenda updates must not wake the owner and cause an update loop")
 		}
 		for _, message := range channel.Messages {
-			if !message.System || message.Event == nil || message.Event.Kind != "agenda_updated" || message.Event.Status != "" {
+			if !message.System || message.Author != "agenda" || message.Event != nil {
 				t.Fatalf("not a badge-free agenda event: %+v", message)
 			}
 		}
@@ -75,5 +75,51 @@ func TestMainAgendaChanges(t *testing.T) {
 	history, err := store.MainHistory(project.ID, dayOf(MainMessage{At: store.now()}))
 	if err != nil || len(history) != 3 {
 		t.Fatalf("history = %d, %v", len(history), err)
+	}
+}
+
+func TestMainAgendaRepairsLegacyHistory(t *testing.T) {
+	store := testStore(t)
+	project, err := store.CreateProject(Project{Name: "Legacy agenda events"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EnsureFixedKnowledge(project.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.NoteMainEvents(project.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.changeMain(project.ID, func(channel *MainChannel) error {
+		for _, state := range []string{"", "agenda_updated"} {
+			channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor,
+				Agent: true, System: true, Body: "Agenda updated", At: store.now(), Event: &MainEvent{State: state}})
+			channel.Next++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for iteration := 0; iteration < 2; iteration++ {
+		if _, err := store.NoteMainEvents(project.ID); err != nil {
+			t.Fatal(err)
+		}
+		channel, err := store.Main(project.ID)
+		if err != nil || len(channel.Messages) != 2 || channel.Next != 3 || channel.Ends[agendaVersionKey] == "" {
+			t.Fatalf("repair lost IDs or baseline: %+v, %v", channel, err)
+		}
+		history, err := store.MainHistory(project.ID, dayOf(MainMessage{At: store.now()}))
+		if err != nil || len(history) != 2 {
+			t.Fatalf("history = %+v, %v", history, err)
+		}
+		for _, message := range append(channel.Messages, history...) {
+			if message.Author != "agenda" || message.Event != nil || !message.System || !message.Agent {
+				t.Fatalf("old client would render a thread: %+v", message)
+			}
+		}
+	}
+	if legacyAgendaEvent(MainMessage{Author: MainEventAuthor, System: true, Body: "Other event", Event: &MainEvent{}}) {
+		t.Fatal("must not hide an unrelated zero-number event")
 	}
 }

@@ -1521,14 +1521,8 @@ impl FennecWindow {
     /// title; a click opens the thread (FEN-316: its session modal). Mark
     /// done is under the owner agent's reply, not here (one hover per row).
     fn event_line(&self, project: &str, key: &str, m: &board::MainMessage, cx: &mut Context<Self>) -> AnyElement {
-        let Some(e) = &m.event else {
-            return div()
-                .text_size(px(12.0))
-                .text_color(c("f_muted"))
-                .child(m.body.clone())
-                .into_any_element();
-        };
-        if e.kind == "agenda_updated" {
+        if m.author == "agenda" || (m.author == "system" && m.body == "Agenda updated"
+            && m.event.as_ref().is_some_and(|event| event.number == 0 && event.title.is_empty() && event.status.is_empty())) {
             return h_flex()
                 .id(SharedString::from(format!("main-event-{}", m.id)))
                 .max_w_full()
@@ -1541,6 +1535,13 @@ impl FennecWindow {
                 .child(t("agenda_updated"))
                 .into_any_element();
         }
+        let Some(e) = &m.event else {
+            return div()
+                .text_size(px(12.0))
+                .text_color(c("f_muted"))
+                .child(m.body.clone())
+                .into_any_element();
+        };
         // Events retain their historical snapshot. Render the current request
         // state, refreshed by the existing board change subscription, even
         // when an owner-agent status action posts no new channel message.

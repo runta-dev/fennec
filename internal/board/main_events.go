@@ -18,7 +18,6 @@ import (
 
 // MainEvent says which thread changed and how; it rides on a system message.
 type MainEvent struct {
-	Kind   string `json:"kind,omitempty"`
 	Ref    string `json:"ref"`
 	Number int    `json:"number"`
 	// Status is the request's status when the event was noticed: review,
@@ -121,9 +120,17 @@ func eventStatus(status string) bool {
 // for a project only records where its threads are, so a new install does
 // not flood the channel with old news.
 func (s Store) NoteMainEvents(project string) (int, error) {
-	if err := s.noteMainAgenda(project); err != nil {
-		return 0, err
+	posted, err := s.noteMainThreadEvents(project)
+	if err != nil {
+		return posted, err
 	}
+	if err := s.noteMainAgenda(project); err != nil {
+		return posted, err
+	}
+	return posted, nil
+}
+
+func (s Store) noteMainThreadEvents(project string) (int, error) {
 	p, err := s.Project(project)
 	if err != nil {
 		return 0, err
@@ -144,6 +151,9 @@ func (s Store) NoteMainEvents(project string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if version := c.Ends[agendaVersionKey]; version != "" {
+		ends[agendaVersionKey] = version
+	}
 	if c.Ends != nil && sameEnds(c.Ends, ends) {
 		return 0, nil
 	}
@@ -151,6 +161,9 @@ func (s Store) NoteMainEvents(project string) (int, error) {
 	_, err = s.changeMain(project, func(c *MainChannel) error {
 		first := c.Ends == nil
 		seen := c.Ends
+		if version := c.Ends[agendaVersionKey]; version != "" {
+			ends[agendaVersionKey] = version
+		}
 		c.Ends = ends
 		if first {
 			return nil

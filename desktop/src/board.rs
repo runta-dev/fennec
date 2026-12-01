@@ -1063,7 +1063,6 @@ pub struct ReviewItem {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MainEvent {
-    pub kind: String,
     pub number: u64,
     /// The request status: review, resolved, you or failed.
     pub status: String,

@@ -9,6 +9,15 @@ import (
 	"strings"
 )
 
+const agendaVersionKey = "_agenda"
+
+func legacyAgendaEvent(message MainMessage) bool {
+	return message.System && message.Author == MainEventAuthor && message.Body == "Agenda updated" &&
+		message.Event != nil && message.Event.Number == 0 && message.Event.Ref == "" &&
+		message.Event.Status == "" && message.Event.Title == "" &&
+		(message.Event.State == "" || message.Event.State == "agenda_updated")
+}
+
 func (s Store) agendaVersion(project string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(s.knowledgeDir(project), "AGENDA.md"))
 	if err != nil {
@@ -33,26 +42,46 @@ func (s Store) noteMainAgenda(project string) error {
 		return err
 	}
 	channel, err := s.Main(project)
-	if err != nil || channel.AgendaVersion == version {
+	if err != nil {
 		return err
 	}
+	needsRepair := false
+	for _, message := range channel.Messages {
+		needsRepair = needsRepair || legacyAgendaEvent(message)
+	}
+	if channel.Ends[agendaVersionKey] == version && !needsRepair {
+		return nil
+	}
 	_, err = s.changeMain(project, func(channel *MainChannel) error {
+		var repaired []MainMessage
+		for index, message := range channel.Messages {
+			if legacyAgendaEvent(message) {
+				message.Author, message.Event = "agenda", nil
+				channel.Messages[index] = message
+				repaired = append(repaired, message)
+			}
+		}
+		if err := s.upsertArchive(project, repaired); err != nil {
+			return err
+		}
 		version, err := s.agendaVersion(project)
 		if err != nil {
 			return err
 		}
-		if channel.AgendaVersion == version {
+		if channel.Ends[agendaVersionKey] == version {
 			return nil
 		}
-		first := channel.AgendaVersion == ""
-		channel.AgendaVersion = version
+		first := channel.Ends[agendaVersionKey] == ""
+		if channel.Ends == nil {
+			channel.Ends = map[string]string{}
+		}
+		channel.Ends[agendaVersionKey] = version
 		if first {
 			return nil
 		}
 		channel.Messages = append(channel.Messages, MainMessage{
-			ID: channel.Next, Author: MainEventAuthor, Agent: true, System: true,
+			ID: channel.Next, Author: "agenda", Agent: true, System: true,
 			At: s.now(), Body: "Agenda updated",
-			Event: &MainEvent{Kind: "agenda_updated"},
 		})
 		channel.Next++
 		return nil
