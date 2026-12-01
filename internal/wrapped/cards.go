@@ -20,7 +20,13 @@ type Card struct {
 	Vars       map[string]any `json:"vars"`
 }
 
-var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "fennec": "Fennec"}
+var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
+
+// Regular is whether an agent has enough data for claims about its role:
+// at least 3 sessions and 10 messages from the person. Agents below it
+// still appear, as a guest with a neutral line and no stat, and do not
+// count toward the persona's agent rules.
+func Regular(s Stats) bool { return s.Sessions >= 3 && s.MessagesFromMe >= 10 }
 
 // crewRoles are the fixed crew card rows. Each agent shows ONE signature
 // stat: the first of its candidates the collector has (sessions and turns
@@ -33,15 +39,30 @@ var crewRoles = map[string]struct {
 	"codex":  {"The camera crew", "Rolls on every scene you call", []string{"busiest_hour_local", "longest_back_and_forth", "sessions"}},
 	"claude": {"The strategist", "Gets your hardest product questions", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
 	"grok":   {"The coordinator", "Keeps the whole studio on your beat", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"pi":     {"The scout", "Tries every idea first", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"kimi":   {"The researcher", "Digs up the details you ask for", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
+	"agy":    {"The architect", "Plans the build with you", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
 }
 
-// pick returns the agent with the highest positive value; ties go to the
-// earlier agent in Agents. With no data the speaker is Fennec.
-func pick(r Report, value func(Stats) int) string {
-	best, bestValue := "fennec", 0
+// pick returns the agent with the highest positive value, comparing the
+// values in order; full ties go to the earlier agent in Agents. With no
+// data the speaker is Fennec.
+func pick(r Report, values ...func(Stats) int) string {
+	best := "fennec"
+	var bestStats Stats
 	for _, agent := range Agents {
-		if s, ok := r.Agents[agent]; ok && value(s) > bestValue {
-			best, bestValue = agent, value(s)
+		s, ok := r.Agents[agent]
+		if !ok {
+			continue
+		}
+		for _, value := range values {
+			if value(s) == value(bestStats) {
+				continue
+			}
+			if value(s) > value(bestStats) {
+				best, bestStats = agent, s
+			}
+			break
 		}
 	}
 	return best
@@ -90,10 +111,11 @@ func buildCards(r Report) []Card {
 	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v8", Vars: map[string]any{},
 		Lines: []string{"Hi, I'm Fennec.", "Your agents had a lot to say about you."}}
 
+	// The speaker quotes its own count, never the total.
 	writer := pick(r, func(s Stats) int { return s.WordsFromMe })
-	w := r.Total.WordsFromMe
+	w := r.Agents[writer].WordsFromMe
 	wordsCard := Card{ID: "words", Speaker: writer, TemplateID: "words_v8",
-		Lines:    []string{says(writer, "You never stop typing."), fmt.Sprintf("%s words. That's about %s tweets.", grouped(w), grouped(Tweets(w)))},
+		Lines:    []string{says(writer, "You never stop typing."), fmt.Sprintf("%s words to me. That's about %s tweets.", grouped(w), grouped(Tweets(w)))},
 		Footnote: "280 characters per tweet, 4.79 letters per English word plus a space",
 		Vars:     map[string]any{"words": w, "tweets": Tweets(w)}}
 
@@ -104,7 +126,12 @@ func buildCards(r Report) []Card {
 			continue
 		}
 		role := crewRoles[agent]
-		row := map[string]any{"agent": agent, "role": role.role, "tagline": role.line}
+		row := map[string]any{"agent": agent, "role": role.role, "tagline": role.line, "guest": !Regular(s)}
+		if !Regular(s) {
+			row["role"], row["tagline"] = "Guest star", "Joined the crew this year"
+			rows = append(rows, row)
+			continue
+		}
 		for _, stat := range role.stats {
 			value, has := map[string]int{"sessions": s.Sessions, "longest_back_and_forth": s.LongestBackAndForth, "busiest_hour_local": s.BusiestHour}[stat],
 				map[string]bool{"sessions": s.Sessions > 0, "longest_back_and_forth": s.LongestBackAndForth > 0, "busiest_hour_local": s.Events > 0}[stat]
@@ -117,7 +144,8 @@ func buildCards(r Report) []Card {
 		}
 		rows = append(rows, row)
 	}
-	crew := Card{ID: "crew", Speaker: "grok", TemplateID: "crew_v8", Lines: []string{says("grok", "You run a whole crew.")},
+	lead := pick(r, func(s Stats) int { return s.MessagesFromMe }, func(s Stats) int { return s.Sessions })
+	crew := Card{ID: "crew", Speaker: lead, TemplateID: "crew_v8", Lines: []string{says(lead, "You run a whole crew.")},
 		Footnote: "Directed by you", Vars: map[string]any{"rows": rows}}
 
 	beat := pick(r, func(s Stats) int { return s.Events })
@@ -132,7 +160,12 @@ func buildCards(r Report) []Card {
 	}
 
 	p := r.Persona
-	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v8", Lines: []string{"The crew voted.", "You're " + p.Title + "."},
+	// "The crew voted" only when agents really voted (--ask-agents).
+	verdict := "Your crew agrees."
+	if p.Source == "agents" {
+		verdict = "The crew voted."
+	}
+	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v8", Lines: []string{verdict, "You're " + p.Title + "."},
 		Vars: map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "agents_with_data": len(r.Agents),
 			"sessions": r.Total.Sessions, "active_days": r.Total.ActiveDays, "first_date": r.Total.FirstDate}}
 	return []Card{opening, wordsCard, crew, rhythm, persona}
@@ -163,10 +196,17 @@ type PersonaInput struct {
 	Events, NightEvents, MorningEvents, WeekendEvents                  int
 }
 
-// PersonaInputFrom reads a report's combined stats.
+// PersonaInputFrom reads a report's combined stats; Agents counts only
+// Regular agents.
 func PersonaInputFrom(r Report) PersonaInput {
 	t := r.Total
-	in := PersonaInput{Agents: len(r.Agents), Sessions: t.Sessions, Messages: t.MessagesFromMe, Words: t.WordsFromMe,
+	regular := 0
+	for _, s := range r.Agents {
+		if Regular(s) {
+			regular++
+		}
+	}
+	in := PersonaInput{Agents: regular, Sessions: t.Sessions, Messages: t.MessagesFromMe, Words: t.WordsFromMe,
 		ActiveDays: t.ActiveDays, LongestFocusMinutes: t.LongestFocusMinutes, Events: t.Events, WeekendEvents: t.weekday[0] + t.weekday[6]}
 	for hour, n := range t.HourHistogram {
 		switch Daypart(hour) {
@@ -181,7 +221,7 @@ func PersonaInputFrom(r Report) PersonaInput {
 
 // rule is the deterministic pick, in integer arithmetic:
 //
-//	studio_head      3 or more agents with data
+//	studio_head      3 or more Regular agents
 //	night_owl        at least 40% of activity at night (21-4)
 //	early_bird       at least 40% of activity in the morning (5-11)
 //	weekend_warrior  at least 35% of activity on Saturday or Sunday
@@ -189,7 +229,7 @@ func PersonaInputFrom(r Report) PersonaInput {
 //	rapid_iterator   50+ sessions averaging under 8 messages each
 //	storyteller      60+ words per message
 //	marathoner       100+ active days
-//	loyal_maestro    exactly 1 agent with data
+//	loyal_maestro    exactly 1 Regular agent
 //	steady_builder   everything else
 func rule(in PersonaInput) string {
 	share := func(n, pct int) bool { return in.Events > 0 && n*100 >= in.Events*pct }

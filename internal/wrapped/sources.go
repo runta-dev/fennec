@@ -15,6 +15,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
+	"fennec/internal/agylog"
 	"fennec/internal/runtime"
 	"fennec/internal/transcript"
 
@@ -461,4 +462,44 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 		sessions = append(sessions, *byComposer[id])
 	}
 	return sessions
+}
+
+// transcriptFiles reads logs that transcript.Parse already understands,
+// one session a file. These agents' logs carry no token counts fennec reads.
+func transcriptFiles(files []string, inYear func(int64) bool) agentData {
+	data := agentData{unavailable: []string{"tokens_by_model"}}
+	for _, file := range files {
+		data.sessions = append(data.sessions, transcriptSession(file, inYear, nil))
+	}
+	return data
+}
+
+// collectPi reads Pi's sessions/--<cwd>--/*.jsonl.
+func collectPi(home string, inYear func(int64) bool) agentData {
+	var files []string
+	for _, dir := range runtime.AgentHomes(home, "pi") {
+		files = append(files, logFiles(filepath.Join(dir, "sessions"), func(n string) bool { return strings.HasSuffix(n, ".jsonl") })...)
+	}
+	return transcriptFiles(files, inYear)
+}
+
+// collectKimi reads Kimi Code's sessions/*/session_*/agents/main/wire.jsonl;
+// subagents' journals sit under other agents/ folders and are skipped.
+func collectKimi(home string, inYear func(int64) bool) agentData {
+	var files []string
+	for _, dir := range runtime.AgentHomes(home, "kimi") {
+		for _, file := range logFiles(filepath.Join(dir, "sessions"), func(n string) bool { return n == "wire.jsonl" }) {
+			if strings.HasSuffix(filepath.ToSlash(file), "/agents/main/wire.jsonl") {
+				files = append(files, file)
+			}
+		}
+	}
+	return transcriptFiles(files, inYear)
+}
+
+// collectAgy reads Antigravity CLI's
+// brain/<id>/.system_generated/logs/transcript_full.jsonl.
+func collectAgy(home string, inYear func(int64) bool) agentData {
+	files := logFiles(filepath.Join(agylog.Dir(home), "brain"), func(n string) bool { return n == "transcript_full.jsonl" })
+	return transcriptFiles(files, inYear)
 }

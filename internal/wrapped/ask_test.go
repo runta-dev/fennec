@@ -31,7 +31,8 @@ func TestAgentAskVotesAndFallbacks(t *testing.T) {
 		"/c/cursor": `{"type":"result","result":"wizard | Magic."}`,
 	}, nil)
 	picker := &AgentAskPicker{Targets: []AskTarget{{"claude", "/c/claude"}, {"codex", "/c/codex"}, {"cursor", "/c/cursor"}}, Run: run, Timeout: time.Second, Fallback: DeterministicPicker{}}
-	r := Report{Agents: map[string]Stats{"claude": {}, "codex": {}, "cursor": {}}}
+	reg := Stats{Sessions: 3, MessagesFromMe: 10}
+	r := Report{Agents: map[string]Stats{"claude": reg, "codex": reg, "cursor": reg}}
 	r.ApplyPicker(picker)
 	if r.Persona.Persona != "night_owl" || r.Persona.Praise != "Moonlight suits your best work." || r.Persona.Fallback {
 		t.Fatalf("persona %+v", r.Persona)
@@ -40,7 +41,7 @@ func TestAgentAskVotesAndFallbacks(t *testing.T) {
 	if len(v) != 3 || v[0].Source != "agent" || v[0].Tokens != 49 || v[1].Source != "agent" || v[1].Tokens != 60 || v[2].Source != "template" || v[2].Reason != "invalid_unknown_persona" || v[2].Persona != "studio_head" {
 		t.Fatalf("votes %+v", v)
 	}
-	if r.Cards[4].Vars["persona"] != "night_owl" {
+	if r.Cards[4].Vars["persona"] != "night_owl" || r.Cards[4].Lines[0] != "The crew voted." {
 		t.Fatal("cards not rebuilt")
 	}
 	for _, p := range *prompts {

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -189,8 +190,13 @@ func TestBusiestTiesGoEarliest(t *testing.T) {
 }
 
 func TestSpeakersAndTies(t *testing.T) {
-	r := Report{Agents: map[string]Stats{"codex": {WordsFromMe: 5, Events: 9}, "grok": {WordsFromMe: 5, Events: 9}, "claude": {WordsFromMe: 1, Events: 1}}}
+	r := Report{Agents: map[string]Stats{
+		"codex":  {WordsFromMe: 5, Events: 9, MessagesFromMe: 20, Sessions: 3},
+		"grok":   {WordsFromMe: 5, Events: 9, MessagesFromMe: 20, Sessions: 4},
+		"claude": {WordsFromMe: 1, Events: 1, MessagesFromMe: 1, Sessions: 1},
+	}}
 	r.Total.WordsFromMe = 11
+	r.Persona = Choose(nil, PersonaInputFrom(r))
 	cards := buildCards(r)
 	ids := []string{"opening", "words", "crew", "rhythm", "persona"}
 	for i, c := range cards {
@@ -198,22 +204,62 @@ func TestSpeakersAndTies(t *testing.T) {
 			t.Fatalf("card %d is %s", i, c.ID)
 		}
 	}
+	// words: tie on words goes to codex; crew: tie on messages, grok has more sessions.
 	if cards[0].Speaker != "fennec" || len(cards[0].Vars) != 0 || cards[1].Speaker != "codex" || cards[2].Speaker != "grok" || cards[3].Speaker != "codex" || cards[4].Speaker != "crew" {
-		t.Fatalf("speakers %v %v %v %v", cards[0].Speaker, cards[1].Speaker, cards[3].Speaker, cards[4].Speaker)
+		t.Fatalf("speakers %v %v %v %v", cards[1].Speaker, cards[2].Speaker, cards[3].Speaker, cards[4].Speaker)
 	}
-	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "11 words. That's about 0 tweets." {
+	// The speaker quotes its own words, not the total.
+	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "5 words to me. That's about 0 tweets." || cards[1].Vars["words"] != 5 {
 		t.Fatalf("words lines %q", cards[1].Lines)
 	}
-	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[1].Speaker != "fennec" || empty[3].Speaker != "fennec" {
+	if cards[2].Lines[0] != `Grok Bot says... "You run a whole crew."` {
+		t.Fatalf("crew line %q", cards[2].Lines)
+	}
+	// Two regular agents, the tiny one does not count: no studio_head, and no vote happened.
+	if r.Persona.Persona == "studio_head" || cards[4].Lines[0] != "Your crew agrees." {
+		t.Fatalf("persona %+v %q", r.Persona, cards[4].Lines)
+	}
+	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[1].Speaker != "fennec" || empty[2].Speaker != "fennec" || empty[3].Speaker != "fennec" {
 		t.Fatal("empty speakers")
 	}
 }
 
-func TestCrewSignature(t *testing.T) {
-	r := Report{Agents: map[string]Stats{"codex": {Events: 3, BusiestHour: 14, Sessions: 2}, "claude": {Sessions: 1}}}
+func TestCrewSignatureAndGuests(t *testing.T) {
+	r := Report{Agents: map[string]Stats{"codex": {Events: 3, BusiestHour: 14, Sessions: 3, MessagesFromMe: 10}, "claude": {Sessions: 5, MessagesFromMe: 30, LongestBackAndForth: 7}, "cursor": {Sessions: 1, MessagesFromMe: 1}}}
 	rows := buildCards(r)[2].Vars["rows"].([]map[string]any)
-	if len(rows) != 2 || rows[0]["agent"] != "claude" || rows[0]["stat"] != "sessions" || rows[1]["stat"] != "busiest_hour_local" || rows[1]["line"] != "Your 2 PM partner" {
+	if len(rows) != 3 || rows[0]["agent"] != "claude" || rows[0]["stat"] != "longest_back_and_forth" || rows[1]["stat"] != "busiest_hour_local" || rows[1]["line"] != "Your 2 PM partner" {
 		t.Fatalf("rows %v", rows)
+	}
+	if g := rows[2]; g["agent"] != "cursor" || g["guest"] != true || g["role"] != "Guest star" || g["stat"] != nil {
+		t.Fatalf("guest row %v", g)
+	}
+	if Regular(Stats{Sessions: 3, MessagesFromMe: 9}) || Regular(Stats{Sessions: 2, MessagesFromMe: 50}) || !Regular(Stats{Sessions: 3, MessagesFromMe: 10}) {
+		t.Fatal("threshold")
+	}
+}
+
+func TestPiKimiAgy(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".pi/agent/sessions/--fixture--/one.jsonl"),
+		`{"type":"session","id":"pi-one","timestamp":"`+at("2026-04-01 08:00")+`"}`,
+		`{"type":"message","timestamp":"`+at("2026-04-01 08:00")+`","message":{"role":"user","content":[{"type":"text","text":"romeo sierra"}]}}`)
+	kimi := filepath.Join(home, ".kimi-code/sessions/bucket/session_one/agents")
+	user := func(ms int64, text string) string {
+		return `{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"` + text + `"}],"origin":{"kind":"user"}},"time":` + strconv.FormatInt(ms, 10) + `}`
+	}
+	write(t, filepath.Join(kimi, "main/wire.jsonl"), user(ms("2026-05-01 09:00"), "tango uniform victor"))
+	write(t, filepath.Join(kimi, "helper/wire.jsonl"), user(ms("2026-05-01 09:00"), "subagent words"))
+	write(t, filepath.Join(home, ".gemini/antigravity-cli/brain/conv/.system_generated/logs/transcript_full.jsonl"),
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"`+at("2026-06-01 10:00")+`","content":"<USER_REQUEST>\nwhiskey\n</USER_REQUEST>"}`)
+	r, data := collect(t, home)
+	for agent, want := range map[string][2]int{"pi": {1, 2}, "kimi": {1, 3}, "agy": {1, 1}} {
+		s := r.Agents[agent]
+		if s.MessagesFromMe != want[0] || s.WordsFromMe != want[1] || s.Sessions != 1 {
+			t.Errorf("%s %+v", agent, s)
+		}
+	}
+	if strings.Contains(string(data), "romeo") || strings.Contains(string(data), "fixture") {
+		t.Fatal("content in output")
 	}
 }
 
