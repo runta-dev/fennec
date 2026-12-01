@@ -199,6 +199,8 @@ func historyAuthor(m MainMessage) string {
 	switch {
 	case m.Agent:
 		return "owner agent"
+	case m.Quiet:
+		return "system (ingestion finding, not shown to the person)"
 	case m.System:
 		return "system"
 	}

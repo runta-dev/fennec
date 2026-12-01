@@ -21,6 +21,7 @@ mod tabs;
 mod thread_refs;
 mod rail;
 mod project_panel;
+mod ingestions;
 mod main_composer;
 mod nav_history;
 mod queue_resize;
@@ -119,6 +120,8 @@ pub struct FennecWindow {
     local_state: local_state::Saved,
     /// FEN-296: the tab shown in the column beside a channel (saved).
     side_tab: local_state::SideTab,
+    /// FEN-334: each project's Ingestions feed, as last polled.
+    ingestion_feeds: HashMap<String, board::IngestionFeed>,
     /// FEN-318: the project details panel is closed (its × button).
     side_hidden: bool,
     /// FEN-318: the sidebar shows its search field (focused or holding a
@@ -274,6 +277,7 @@ impl FennecWindow {
             status_override: HashMap::new(),
             local_state: Default::default(),
             side_tab: Default::default(),
+            ingestion_feeds: HashMap::new(),
             side_hidden: false,
             search_shown: Default::default(),
             hovered_card: None,
@@ -322,6 +326,7 @@ impl FennecWindow {
             this.start_local_state(window, cx);
             this.start_activity(window, cx);
             this.follow_main_heads(window, cx);
+            this.follow_ingestions(window, cx);
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
@@ -1900,19 +1905,8 @@ impl FennecWindow {
                     // FEN-318: the project's icon, name and the Sessions /
                     // Ingestions segment scroll with the list.
                     .child(self.side_head(p, now, cx))
-                    // FEN-296: Ingestions has no content yet (the user will
-                    // say what it lists); only an empty state.
-                    .when(ingestions, |d| {
-                        d.child(
-                            div()
-                                .py(px(40.0))
-                                .flex()
-                                .justify_center()
-                                .text_size(px(12.5))
-                                .text_color(c("f_muted"))
-                                .child(t("nothing_here")),
-                        )
-                    })
+                    // FEN-334: ingestions' health and their feed.
+                    .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now)))
                     .when(!ingestions && shown.is_empty(), |d| {
                         d.child(
                             div()

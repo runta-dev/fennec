@@ -416,3 +416,24 @@ func (r *Reader) Since(address, sessionID string, c Cursor) ([]transcript.Item, 
 	}
 	return read.Items, next, nil
 }
+
+// Tail returns when the session's log was last written and its last n bytes
+// (FEN-334: the board patrol's "time since last output" and "same error
+// repeating" checks). An agent with no log yet returns a zero time.
+func (r *Reader) Tail(address, sessionID string, n int64) (time.Time, []byte, error) {
+	path, err := r.path(address, sessionID)
+	if err != nil || path == "" {
+		return time.Time{}, nil, err
+	}
+	raw, err := r.Run(`stat -c %Y ` + ShellQuote(path) + ` && tail -c ` + strconv.FormatInt(n, 10) + ` ` + ShellQuote(path))
+	if err != nil {
+		r.forget(address, sessionID)
+		return time.Time{}, nil, err
+	}
+	first, rest, _ := bytes.Cut(raw, []byte("\n"))
+	secs, err := strconv.ParseInt(strings.TrimSpace(string(first)), 10, 64)
+	if err != nil {
+		return time.Time{}, nil, errors.New("unreadable conversation log")
+	}
+	return time.Unix(secs, 0), rest, nil
+}

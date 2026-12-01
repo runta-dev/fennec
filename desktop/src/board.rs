@@ -890,3 +890,47 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment])
         Some(json!({"author": author, "body": body.trim(), "attachments": images})),
     )?)?)
 }
+
+/// FEN-334: a project's ingestions (their health as the cloud's supervisor
+/// judges it) and the Ingestions feed: patrol findings, what the owner agent
+/// did about them, health changes.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionFeed {
+    pub ingestions: Vec<IngestionStatus>,
+    pub events: Vec<IngestionEvent>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionStatus {
+    pub name: String,
+    pub title: String,
+    pub health: String,
+    pub reason: String,
+    pub last: Option<IngestionBeat>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionBeat {
+    pub at: String,
+    pub ok: bool,
+    pub items: u64,
+    pub error: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionEvent {
+    pub id: u64,
+    pub at: String,
+    pub ingestion: String,
+    pub kind: String,
+    pub text: String,
+    pub health: String,
+}
+
+pub fn ingestions(project: &str) -> Result<IngestionFeed> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions"), None)?)?)
+}

@@ -18,6 +18,7 @@ import (
 	"fennec/internal/cpusched"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
+	"fennec/internal/ingestion"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
 	"fennec/internal/owneragent"
@@ -239,8 +240,12 @@ func run() (int, error) {
 		os.Setenv("PATH", filepath.Join(home, ".local/fennec/node/bin")+":"+filepath.Join(home, ".local/fennec/agents/bin")+":"+filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH"))
 		// They call the model through Magpie only (FEN-314); Run refuses to
 		// start otherwise.
+		// Ingestions (FEN-334): a supervisor runs each project's board
+		// patrol and judges its health; findings wake the owner agent.
+		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: owneragent.HealthBody}}
+		go queuescheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
 		go func() {
-			if err := (owneragent.Runner{Store: store}).Run(ctx); err != nil {
+			if err := (owneragent.Runner{Store: store, Ingestions: supervisor}).Run(ctx); err != nil {
 				log.Printf("main channel: %v", err)
 			}
 		}()

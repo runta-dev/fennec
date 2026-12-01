@@ -368,7 +368,7 @@ func (s Store) Handler() http.Handler {
 	// agent.
 	mux.HandleFunc("GET /v1/projects/{id}/main", func(w http.ResponseWriter, r *http.Request) {
 		c, err := s.Main(r.PathValue("id"))
-		reply(w, c, err)
+		reply(w, c.Visible(), err)
 	})
 	// FEN-322: only the messages newer than {after}, for a client that
 	// keeps the channel it read (switching projects shows it at once).
@@ -379,7 +379,7 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		c, err := s.Main(r.PathValue("id"))
-		reply(w, c.After(after), err)
+		reply(w, c.Visible().After(after), err)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}/after/{after}", func(w http.ResponseWriter, r *http.Request) {
 		after, err := strconv.Atoi(r.PathValue("after"))
@@ -388,7 +388,7 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
-		reply(w, c.After(after), err)
+		reply(w, c.Visible().After(after), err)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/head", func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
@@ -401,7 +401,7 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
 		c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
-		reply(w, c, err)
+		reply(w, c.Visible(), err)
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/main/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -417,6 +417,16 @@ func (s Store) Handler() http.Handler {
 			m, err := s.PostMainWith(project, body.Author, body.Body, false, body.Attachments)
 			reply(w, m, err)
 		}
+	})
+	// FEN-334: a project's ingestions, their health and their events.
+	mux.HandleFunc("GET /v1/projects/{id}/ingestions", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		f, err := s.Ingestions(project)
+		reply(w, f.ForClients(), err)
 	})
 	mux.HandleFunc("GET /v1/queue", func(w http.ResponseWriter, r *http.Request) {
 		queue, err := s.Queue()

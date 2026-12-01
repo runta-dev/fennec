@@ -86,8 +86,8 @@ const agentsPath = "/v1/agents"
 
 // mainPath is a project's main channel (FEN-291, per project since
 // FEN-298): it lives on the cloud computer, where its owner agents run, and
-// is not replicated.
-var mainPath = regexp.MustCompile(`^/v1/projects/[^/]+/main(?:/|$)`)
+// is not replicated. So does its Ingestions feed (FEN-334).
+var mainPath = regexp.MustCompile(`^/v1/projects/[^/]+/(?:main|ingestions)(?:/|$)`)
 
 // mainPostPath is a post to a project's main channel.
 var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)

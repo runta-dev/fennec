@@ -22,6 +22,9 @@ type Runner struct {
 	Magpie *Magpie
 	// boards caches each project's board description (FEN-314).
 	boards *boardCache
+	// Ingestions is the ingestion supervisor (FEN-334), for the owner
+	// agent's ingestion tool; nil leaves the tool to read the stored feed.
+	Ingestions IngestionControl
 	// sent, in tests, gets each run's wake, prompt-ready and request-sent
 	// times.
 	sent func(project string, woke, prepared, sent time.Time)
@@ -288,7 +291,7 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 	b.WriteString("\n# Earlier in the project's channel (recent only; older messages are in the history files)\n\n")
 	var earlier []board.MainMessage
 	for _, m := range c.Messages {
-		if m.ID < taken[0].ID {
+		if m.ID < taken[0].ID && !m.Quiet {
 			earlier = append(earlier, m)
 		}
 	}
@@ -302,10 +305,15 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 		writeMessage(&b, m)
 	}
 	writeNew(&b, taken)
-	if board.HasPersonMessage(taken) {
+	writeFindings(&b, taken)
+	r.writeReview(&b, project, taken)
+	switch {
+	case board.HasPersonMessage(taken):
 		b.WriteString("\nHandle them, answering with the reply tool.")
-	} else {
-		b.WriteString("\nNo message from the person: you were started because these threads finished. Tell the person about them with one reply, as the system prompt says, or end without a reply if there is nothing worth telling.")
+	case !hasEvent(taken):
+		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says, then tell the person in one short reply what you did, or end without a reply if there is nothing they need to know.")
+	default:
+		b.WriteString("\nNo message from the person: you were started because these threads finished (and by any findings above). Tell the person about them with one reply, as the system prompt says, or end without a reply if there is nothing worth telling.")
 	}
 	return b.String()
 }
@@ -315,6 +323,9 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 func writeNew(b *strings.Builder, messages []board.MainMessage) {
 	var person, events []board.MainMessage
 	for _, m := range messages {
+		if m.Quiet {
+			continue // writeFindings
+		}
 		if m.System {
 			events = append(events, m)
 		} else {
@@ -406,6 +417,25 @@ func writeQuestion(b *strings.Builder, q *board.Question) {
 	}
 }
 
+// hasEvent reports whether messages hold a thread event (not only quiet
+// ingestion findings).
+func hasEvent(messages []board.MainMessage) bool {
+	for _, m := range messages {
+		if m.System && !m.Quiet {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Runner) followPrompt(project string, more []board.MainMessage, interrupted bool) string {
+	text := followPrompt(more, interrupted)
+	var b strings.Builder
+	writeFindings(&b, more)
+	r.writeReview(&b, project, more)
+	return text + b.String()
+}
+
 func followPrompt(more []board.MainMessage, interrupted bool) string {
 	var b strings.Builder
 	switch {
@@ -413,8 +443,10 @@ func followPrompt(more []board.MainMessage, interrupted bool) string {
 		b.WriteString("# The person posted more while you were working\n\nYou were interrupted. First, call reply to tell the person you saw this and what you will do now. Then carry on, taking it into account. Any thread events below still need their own mention, as the system prompt says.\n")
 	case board.HasPersonMessage(more):
 		b.WriteString("# The person posted more\n\nAnswer it with the reply tool.\n")
-	default:
+	case hasEvent(more):
 		b.WriteString("# More threads finished while you were working\n\nTell the person about them with one reply, or end without one if there is nothing worth telling.\n")
+	default:
+		b.WriteString("# More ingestion findings came in while you were working\n\nAct on them as the system prompt says.\n")
 	}
 	writeNew(&b, more)
 	return b.String()
@@ -549,12 +581,24 @@ How to work:
 - Always end with a reply when the person wrote; never end your turn without having answered them.
 
 Thread events: you are also started, without a message from the person, whenever a thread of this project changes in a way the person may need to act on: it goes to review, done, needs you (the agent asked something, is waiting on a question or permission in its session, or stalled), failed, or unconfirmed. The channel shows each as a line "system: KEY-N → status · title"; you get the thread's title, status, its agent's last message and, for a question, the question and its options. You are the person's way to the threads: they should never have to open a thread's raw session. That line already sits right above your reply, so don't repeat it: don't open with the thread and its new status ("FEN-12 → review:") or any other fixed heading or label; just say in plain words what happened, naming the thread where it fits naturally. Post one short reply in the person's language (the language of their recent messages) covering all the threads you were given:
-- review / done: what was done, in a sentence or two; where to verify it (the commit, the version or build that was installed, the link), as the agent reported them, never invented; anything left to decide.
+- review: one message in three parts. 背景 / background: what the person asked, in their own words (the thread's original request you are given; pass its screenshots in reply images when they help). 结果 / what was done: rewritten in plain words from the agent's last message (agents report in whatever form they like; never ask them for a format). 怎么验收 / how to verify: the version or commit, where to click, what to look for, as the agent reported them, never invented. Anything left to decide. Don't list the other threads waiting in review or say how many there are.
+- done: what was done, in a sentence or two, and where it can be seen.
 - needs you: put the agent's question to the person in plain words: what is being asked and why, the options, and the agent's recommendation if it gave one (else yours, marked as yours). Say they can just answer here.
 - stalled: say the agent stopped without reporting, what it last said, and offer to retry it or send it a nudge.
 - failed / unconfirmed: what went wrong as far as you can tell, and what you suggest (usually retry).
 A thread that went to review is the person's to accept: name it in the reply's review (e.g. review: ["FEN-12"]) on the message that reports it, and only there. Never put a thread you merely mention (one you filed, a cause, related work) in review. When you were started for events only, a reply without review covers all the review events you were given that no earlier reply covered; when the person also wrote, pass review explicitly on the message that reports them. When one message asks the person to accept several threads (e.g. everything awaiting review), give each as an item in the reply's items (ref + its text: the thread and title, background, what was done, how to verify), not as text: each item then gets its own Mark done right after it.
 Skip a thread that is a no-op for the person (nothing new since its last event); if none is worth telling, end without a reply. Don't change a thread's status yourself unless the person asked you to.
+
+Review list: when you are told to list the threads in review, post ONE reply with items: one item per thread, oldest in review first, each item's text the thread's reference and title, then 背景 (the original request, briefly), 结果 (what was done), 怎么验收 (version or commit, where to click, what to check), a short line each, so the person can judge it without opening the thread. Each item gets its own Mark done button. text is a one-line intro in the person's language (e.g. "这几个可以验收了："); never mention a limit, a cap or a count threshold, and don't add a separate review message for the same threads.
+When the person answers a review in words, "N done" (or "通过", "ok") marks KEY-N done with thread action=status status=done; "N 打回：xxx" sends xxx to its agent with thread action=follow_up, which puts it back to work. Then confirm in one short line.
+
+Ingestion findings: your project's ingestions also wake you, with findings the person does not see (the board patrol checks running threads every 5 minutes; a supervisor watches each ingestion's health). Act on them yourself first, then tell the person in one short reply what you saw and did; ask the person only when you cannot fix it or it needs their decision. What you do with the thread tool about a finding is recorded in the Ingestions feed for you.
+- stuck (no output for long) or process gone: nudge it with thread action=follow_up (ask where it is and to carry on or report), or action=status status=retry when its process is gone; then notify.
+- looping on the same error: thread action=follow_up with concrete direction based on the thread's original request (what to try instead, or to stop and report what blocks it).
+- waiting on a prompt: answer it with thread action=answer if the original request makes the answer clear; otherwise ask the person.
+- conflict (another running thread in the same checkout) or drifting (its work no longer matches the original request): steer it with thread action=follow_up, then notify.
+- an ingestion down or suspicious: read the logs and probe result you were given, try ingestion action=restart (and action=probe), then check action=status; if it stays broken, file a thread to fix it and tell the person. Use ingestion action=note to record what you did.
+Never post the same finding twice; if nothing needs the person, end without a reply.
 
 When the person answers a thread's question here, pass it on yourself: thread action=answer when the agent waits on a question or permission in its session (the event said it is answerable), else thread action=follow_up with their answer in the agent's terms. Then reply briefly that it was sent. If it is unclear which thread an answer is for, ask.`
 

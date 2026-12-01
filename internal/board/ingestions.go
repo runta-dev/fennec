@@ -1,0 +1,269 @@
+package board
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"fennec/internal/ingestion"
+)
+
+// Ingestions (FEN-334). Each project keeps, beside its channel, what its
+// ingestions are doing: their health as the supervisor judges it, and a feed
+// of events (a patrol finding, what the owner agent did about it, a health
+// change). The desktop's Ingestions tab shows it; the channel only gets
+// what the person needs to see, written by the owner agent.
+//
+// Findings reach the owner agent as quiet messages in the channel
+// (MainMessage.Quiet): they wake it like a thread event does, but clients
+// never see them (MainChannel.Visible).
+
+// IngestionEvent is one line of a project's Ingestions feed.
+type IngestionEvent struct {
+	ID int       `json:"id"`
+	At time.Time `json:"at"`
+	// Ingestion names the source, e.g. "board-patrol".
+	Ingestion string `json:"ingestion"`
+	// Kind is "finding" (something abnormal was seen), "action" (what the
+	// owner agent did about it), "health" (the ingestion's own health
+	// changed) or "review" (the review list was posted).
+	Kind   string `json:"kind"`
+	Ref    string `json:"ref,omitempty"`
+	Number int    `json:"number,omitempty"`
+	Text   string `json:"text"`
+	// Health is the new health, for a health event.
+	Health string `json:"health,omitempty"`
+}
+
+// IngestionKinds of events.
+const (
+	IngestionFinding = "finding"
+	IngestionAction  = "action"
+	IngestionHealth  = "health"
+	IngestionReview  = "review"
+)
+
+// IngestionFeed is a project's ingestions and their events, oldest first.
+type IngestionFeed struct {
+	Ingestions []ingestion.Status `json:"ingestions"`
+	Events     []IngestionEvent   `json:"events"`
+	Next       int                `json:"next"`
+	// Notified is the patrol's dedup memory: a key per thread with an open
+	// finding (thread, status, last activity), so an unchanged finding is
+	// not reported again. Not for clients.
+	Notified map[string]string `json:"notified,omitempty"`
+}
+
+// ingestionKeep is how many events a project's feed keeps.
+const ingestionKeep = 300
+
+func (s Store) ingestionsPath(project string) string {
+	return filepath.Join(s.MainDir(project), "ingestions.json")
+}
+
+func (s Store) ingestionsLock(project string) (func(), error) {
+	dir := s.MainDir(project)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, ".ingestions.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return func() { syscall.Flock(int(file.Fd()), syscall.LOCK_UN); file.Close() }, nil
+}
+
+// Ingestions reads a project's feed, as stored (Notified included).
+func (s Store) Ingestions(project string) (IngestionFeed, error) {
+	var f IngestionFeed
+	if err := checkMainProject(project); err != nil {
+		return f, err
+	}
+	err := readJSON(s.ingestionsPath(project), &f)
+	if errors.Is(err, ErrNotFound) {
+		err = nil
+	}
+	if f.Ingestions == nil {
+		f.Ingestions = []ingestion.Status{}
+	}
+	if f.Events == nil {
+		f.Events = []IngestionEvent{}
+	}
+	if f.Next < 1 {
+		f.Next = 1
+	}
+	return f, err
+}
+
+// ForClients drops what only the patrol uses.
+func (f IngestionFeed) ForClients() IngestionFeed {
+	f.Notified = nil
+	return f
+}
+
+func (s Store) changeIngestions(project string, change func(*IngestionFeed) error) (IngestionFeed, error) {
+	if err := checkMainProject(project); err != nil {
+		return IngestionFeed{}, err
+	}
+	unlock, err := s.ingestionsLock(project)
+	if err != nil {
+		return IngestionFeed{}, err
+	}
+	defer unlock()
+	f, err := s.Ingestions(project)
+	if err != nil {
+		return f, err
+	}
+	if err = change(&f); err != nil {
+		return f, err
+	}
+	if len(f.Events) > ingestionKeep {
+		f.Events = append([]IngestionEvent(nil), f.Events[len(f.Events)-ingestionKeep:]...)
+	}
+	if err = writeJSON(s.ingestionsPath(project), f); err != nil {
+		return f, err
+	}
+	notifyChanged()
+	return f, nil
+}
+
+// AddIngestionEvent appends an event to a project's feed.
+func (s Store) AddIngestionEvent(project string, e IngestionEvent) (IngestionEvent, error) {
+	e.Text = strings.TrimSpace(e.Text)
+	if e.Text == "" || e.Ingestion == "" || e.Kind == "" {
+		return e, ErrInvalid
+	}
+	if len(e.Text) > 2000 {
+		e.Text = oneLineText(e.Text, 600)
+	}
+	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {
+		e.ID = f.Next
+		f.Next++
+		if e.At.IsZero() {
+			e.At = s.now()
+		}
+		f.Events = append(f.Events, e)
+		return nil
+	})
+	return e, err
+}
+
+// SetIngestionStatus stores an ingestion's status as the supervisor last
+// judged it.
+func (s Store) SetIngestionStatus(project string, st ingestion.Status) error {
+	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {
+		for i := range f.Ingestions {
+			if f.Ingestions[i].Name == st.Name {
+				f.Ingestions[i] = st
+				return nil
+			}
+		}
+		f.Ingestions = append(f.Ingestions, st)
+		sort.Slice(f.Ingestions, func(i, j int) bool { return f.Ingestions[i].Name < f.Ingestions[j].Name })
+		return nil
+	})
+	return err
+}
+
+// DedupFindings takes the patrol's open findings, keyed by thread with their
+// dedup key (thread, status, last activity), and returns the threads whose
+// finding is new or changed since the last call. Threads no longer listed
+// are forgotten, so the same trouble coming back later is reported again.
+func (s Store) DedupFindings(project string, current map[string]string) ([]string, error) {
+	var fresh []string
+	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {
+		for thread, key := range current {
+			if f.Notified[thread] != key {
+				fresh = append(fresh, thread)
+			}
+		}
+		f.Notified = current
+		if len(f.Notified) == 0 {
+			f.Notified = nil
+		}
+		return nil
+	})
+	sort.Strings(fresh)
+	return fresh, err
+}
+
+// OwnerWake says why an ingestion woke the owner agent; it rides on a quiet
+// channel message, whose Body has the details for the agent.
+type OwnerWake struct {
+	Ingestion string `json:"ingestion"`
+	// Kind: "stuck", "gone", "permission", "looping", "conflict" (patrol
+	// findings about a running thread) or "health" (the ingestion itself is
+	// down or suspicious).
+	Kind   string `json:"kind"`
+	Ref    string `json:"ref,omitempty"`
+	Number int    `json:"number,omitempty"`
+	// Finding is the short form shown in the Ingestions feed, e.g.
+	// "stuck 12 min"; the owner agent's action is appended to it.
+	Finding string `json:"finding"`
+}
+
+// WakeOwner hands a project's owner agent an ingestion finding: a quiet
+// message in its channel that starts a run like a thread event does, but
+// that the person never sees.
+func (s Store) WakeOwner(project string, w OwnerWake, body string) (MainMessage, error) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return MainMessage{}, ErrInvalid
+	}
+	if len(body) > MainMaxBody {
+		cut := MainMaxBody - 3
+		for cut > 0 && !utf8RuneStart(body[cut]) {
+			cut--
+		}
+		body = body[:cut] + "…"
+	}
+	var m MainMessage
+	_, err := s.changeMain(project, func(c *MainChannel) error {
+		m = MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Quiet: true, Wake: &w, Body: body, At: s.now()}
+		c.Next++
+		c.Messages = append(c.Messages, m)
+		return nil
+	})
+	return m, err
+}
+
+// Visible is the channel as people see it: without the quiet messages that
+// only wake the owner agent.
+func (c MainChannel) Visible() MainChannel {
+	shown := make([]MainMessage, 0, len(c.Messages))
+	for _, m := range c.Messages {
+		if !m.Quiet {
+			shown = append(shown, m)
+		}
+	}
+	c.Messages = shown
+	return c
+}
+
+// AttachMain adds images to a message already in the channel: an owner
+// agent's reply showing a thread's screenshots (FEN-334). Each image must
+// already be on this computer.
+func (s Store) AttachMain(project string, id int, images []Attachment) error {
+	valid, err := s.validateAttachments(images)
+	if err != nil {
+		return err
+	}
+	_, err = s.changeMain(project, func(c *MainChannel) error {
+		for i := range c.Messages {
+			if c.Messages[i].ID == id {
+				c.Messages[i].Attachments = append(c.Messages[i].Attachments, valid...)
+				return nil
+			}
+		}
+		return ErrNotFound
+	})
+	return err
+}

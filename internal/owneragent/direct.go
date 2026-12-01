@@ -154,10 +154,11 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	reviews := &Reviews{}
 	reviews.Add(pending)
 	a := &run{magpie: r.Magpie, dir: dir, history: history,
-		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Reviews: reviews}}
+		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Reviews: reviews,
+			Findings: findingsOf(pending), Ingestions: r.Ingestions}}
 	person := board.HasPersonMessage(pending)
 	a.messages = []chatMessage{{Role: "system", Content: r.systemPrompt(project)}}
-	a.add(r.content(r.firstPromptIn(project, c, pending), pending))
+	a.add(r.contentWith(r.firstPromptIn(project, c, pending), pending, r.reviewImages(project, pending)))
 	prepared := time.Now()
 
 	var sentMu sync.Mutex
@@ -266,7 +267,10 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		if _, err := r.Store.ProvisionMainHistory(project, dir); err != nil {
 			log.Printf("main channel %s: history files: %v", project, err)
 		}
-		a.add(r.content(followPrompt(taken, interrupted), taken))
+		for n, f := range findingsOf(taken) {
+			a.tools.Findings[n] = f
+		}
+		a.add(r.contentWith(r.followPrompt(project, taken, interrupted), taken, r.reviewImages(project, taken)))
 		startTurn(nil)
 		busy = true
 	}
@@ -284,23 +288,32 @@ const (
 // (FEN-294) as data URLs, so the agent sees them. An image it can't be
 // shown is named in the text instead.
 func (r Runner) content(text string, messages []board.MainMessage) []map[string]any {
+	return r.contentWith(text, messages, nil)
+}
+
+// contentWith is content with more images: the original requests' of
+// threads that went to review (FEN-334).
+func (r Runner) contentWith(text string, messages []board.MainMessage, extra []board.Attachment) []map[string]any {
 	var notes []string
 	var images []map[string]any
+	all := []board.Attachment{}
 	for _, m := range messages {
-		for _, a := range m.Attachments {
-			data, err := os.ReadFile(r.Store.AttachmentPath(a))
-			switch {
-			case err != nil:
-				notes = append(notes, fmt.Sprintf("image %s could not be read here", a.ID))
-			case len(data) > maxImageBytes || a.Width > maxImageSide || a.Height > maxImageSide:
-				notes = append(notes, fmt.Sprintf("image %s is too large to show you", a.ID))
-			default:
-				images = append(images,
-					map[string]any{"type": "text", "text": fmt.Sprintf("image %s:", a.ID)},
-					map[string]any{"type": "image_url", "image_url": map[string]any{
-						"url": "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(data),
-					}})
-			}
+		all = append(all, m.Attachments...)
+	}
+	all = append(all, extra...)
+	for _, a := range all {
+		data, err := os.ReadFile(r.Store.AttachmentPath(a))
+		switch {
+		case err != nil:
+			notes = append(notes, fmt.Sprintf("image %s could not be read here", a.ID))
+		case len(data) > maxImageBytes || a.Width > maxImageSide || a.Height > maxImageSide:
+			notes = append(notes, fmt.Sprintf("image %s is too large to show you", a.ID))
+		default:
+			images = append(images,
+				map[string]any{"type": "text", "text": fmt.Sprintf("image %s:", a.ID)},
+				map[string]any{"type": "image_url", "image_url": map[string]any{
+					"url": "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(data),
+				}})
 		}
 	}
 	if len(notes) > 0 {

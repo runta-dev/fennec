@@ -34,6 +34,13 @@ type Tools struct {
 	// Reviews are the review events handed to this run (FEN-338): a
 	// reply's Mark done can only be for these threads.
 	Reviews *Reviews
+	// Findings are the ingestion findings this run was woken for, by thread
+	// number (FEN-334): what it does about those threads is recorded in the
+	// Ingestions feed.
+	Findings map[int]string
+	// Ingestions is the supervisor, for the ingestion tool; nil outside the
+	// queue service.
+	Ingestions IngestionControl
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -185,7 +192,8 @@ var toolList = []map[string]any{
 							"ref":  map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
 							"text": map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it."},
 						}}},
-				"after": map[string]any{"type": "string", "description": "Text after the items, if any."},
+				"after":  map[string]any{"type": "string", "description": "Text after the items, if any."},
+				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images to show with it: from the channel, or from a thread's original request (e.g. its screenshots in a review message)."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,
@@ -227,6 +235,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Text, After string
 			Review      []string
 			Items       []struct{ Ref, Text string }
+			Images      []string
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -246,6 +255,17 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		if (probe.Review != nil || len(in.Items) > 0) && refs == nil {
 			refs = []string{}
 		}
+		var images []board.Attachment
+		for _, id := range in.Images {
+			a, err := t.image(strings.TrimSpace(id))
+			if err != nil {
+				return "", err
+			}
+			images = append(images, a)
+		}
+		if len(images) > board.MaxAttachments {
+			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+		}
 		numbers, events, refused := t.claim(refs)
 		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
 		for _, it := range in.Items {
@@ -257,13 +277,21 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			}
 			reply.Items = append(reply.Items, board.MainReplyItem{Number: n, Text: it.Text})
 		}
-		if _, err := t.Store.PostMainReply(t.Project, reply); err != nil {
+		m, err := t.Store.PostMainReply(t.Project, reply)
+		if err != nil {
 			return "", err
+		}
+		if len(images) > 0 {
+			if err := t.Store.AttachMain(t.Project, m.ID, images); err != nil {
+				return "", err
+			}
 		}
 		if len(refused) > 0 {
 			return fmt.Sprintf("Posted to the channel. No Mark done for %s: not a thread of this project in review (review also needs its review event to have been given to you).", strings.Join(refused, ", ")), nil
 		}
 		return "Posted to the channel.", nil
+	case "ingestion":
+		return t.ingestion(raw)
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string
@@ -359,6 +387,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
+		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), map[string]string{"done": "marked done", "reopen": "reopened", "retry": "retried"}[status])
 		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
 	case "follow_up":
 		p, n, err := t.find(ref)
@@ -372,6 +401,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
+		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "follow-up sent: "+oneLine(text, 120))
 		return fmt.Sprintf("Sent to %s-%d (%s).", p.Key, n, r.Status), nil
 	}
 	return "", errors.New("action is create, status, follow_up or answer")
@@ -428,6 +458,7 @@ func (t Tools) answer(ref string, answers []string, allow *bool, text string) (s
 		}
 		return "", err
 	}
+	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "answered its prompt")
 	return fmt.Sprintf("Answered %s-%d; it goes into the agent's session.", p.Key, n), nil
 }
 
@@ -480,4 +511,33 @@ func sameLabel(answer, label string) bool {
 		return strings.EqualFold(answer, strings.TrimSpace(label[:i]))
 	}
 	return false
+}
+
+// image finds an image the agent may show: one posted in the channel, or
+// one on a message or the origin of this project's threads.
+func (t Tools) image(id string) (board.Attachment, error) {
+	if a, err := t.Store.MainAttachment(t.Project, id); err == nil {
+		return a, nil
+	}
+	if list, err := t.Store.Requests(t.Project); err == nil {
+		for _, s := range list {
+			r, err := t.Store.Request(t.Project, s.Number)
+			if err != nil {
+				continue
+			}
+			all := []board.Attachment{}
+			if r.Origin != nil {
+				all = append(all, r.Origin.Attachments...)
+			}
+			for _, m := range r.Messages {
+				all = append(all, m.Attachments...)
+			}
+			for _, a := range all {
+				if a.ID == id && t.Store.HasAttachment(a) {
+					return a, nil
+				}
+			}
+		}
+	}
+	return board.Attachment{}, fmt.Errorf("no image %q in the channel or this project's threads", id)
 }

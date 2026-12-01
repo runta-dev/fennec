@@ -35,7 +35,12 @@ type MainMessage struct {
 	// owner agent; Event says what happened.
 	System bool       `json:"system,omitempty"`
 	Event  *MainEvent `json:"event,omitempty"`
-	Body   string     `json:"body"`
+	// Quiet marks an ingestion's wake-up of the owner agent (FEN-334, see
+	// ingestions.go): System too, it starts a run, but clients never see
+	// it (Visible); Wake says what it is about.
+	Quiet bool       `json:"quiet,omitempty"`
+	Wake  *OwnerWake `json:"wake,omitempty"`
+	Body  string     `json:"body"`
 	// Attachments are the images the person pasted with the message
 	// (FEN-294). Their files are on the cloud computer before the message
 	// is: the Mac's daemon uploads them first.
