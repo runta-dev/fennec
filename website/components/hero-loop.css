@@ -163,7 +163,7 @@
 .hero-loop .hl-phone-pulse-in { animation-delay:.3s; }
 /* Wide layout: Laptop, Cloud, then iPhone on the right. */
 .hero-loop.is-wide .hl-cloud { transform:translateX(-132px); }
-.hero-loop.is-wide .hl-phone { transform:translateX(322px); }
+.hero-loop.is-wide .hl-phone { transform:translate(322px, -31px); }
 .hero-loop .hl-phone-body { fill:var(--surface); stroke:var(--border); }
 .hero-loop .hl-phone-screen { fill:var(--bg); }
 .hero-loop .hl-phone-clock { font-size:15px; font-weight:300; fill:var(--muted); letter-spacing:-.02em; }
@@ -172,6 +172,7 @@
 .hero-loop .hl-phone-island { fill:#0b0b0d; }
 .hero-loop .hl-phone-lit { fill:var(--surface); }
 .hero-loop .hl-phone-on { opacity:0; animation:hl-phone-on 5s infinite; }
+.hero-loop .hl-phone-lock { animation:hl-phone-lock 5s infinite; }
 .hero-loop .hl-phone-head { font-size:7.5px; font-weight:500; fill:var(--muted); }
 .hero-loop .hl-phone-bar { fill:var(--border); }
 .hero-loop .hl-phone-toast { opacity:0; animation:hl-phone-toast 5s infinite; }
@@ -180,6 +181,8 @@
 .hero-loop .hl-phone-link { fill:none; stroke:#d2d2d2; stroke-width:1.2; stroke-dasharray:3 5; stroke-linecap:round; }
 .hero-loop .hl-phone-pulse { fill:none; stroke:var(--primary); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:10 90; stroke-dashoffset:100; opacity:0; animation:hl-phone-pulse 5s infinite; }
 @keyframes hl-phone-on { 0%, 57% { opacity:0; } 60%, 82% { opacity:1; } 85%, 100% { opacity:0; } }
+/* The lock screen hands over to the sessions view instead of showing through it. */
+@keyframes hl-phone-lock { 0%, 56% { opacity:1; } 58%, 83% { opacity:0; } 86%, 100% { opacity:1; } }
 @keyframes hl-phone-toast { 0%, 64% { opacity:0; transform:translateY(4px); } 67%, 82% { opacity:1; transform:translateY(0); } 85%, 100% { opacity:0; } }
 @keyframes hl-phone-pulse {
   0%, 57% { opacity:0; stroke-dashoffset:100; }

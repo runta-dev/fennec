@@ -34,13 +34,14 @@ const agents: Agent[] = [
 ];
 
 const layouts = {
-  // Wide: Laptop, Cloud (moved 132 left in CSS), then iPhone (moved 322 right).
+  // Wide: Laptop, Cloud (moved 132 left in CSS), then iPhone (moved 322 right and
+  // 31 up, so all three share one center line at y≈95).
   wide: { viewBox: '0 0 730 210', arc: 'M214 92Q290 3 357 102',
-    phoneOut: 'M612 120H648', phoneOutHead: 'M644 116.5L648 120L644 123.5',
-    phoneIn: 'M648 136H612', phoneInHead: 'M616 132.5L612 136L616 139.5' },
+    phoneOut: 'M612 87H648', phoneOutHead: 'M644 83.5L648 87L644 90.5',
+    phoneIn: 'M648 103H612', phoneInHead: 'M616 99.5L612 103L616 106.5', phoneLabel: [683, 196] },
   tall: { viewBox: '0 0 380 392', arc: 'M204 82C270 110 290 250 82 288',
     phoneOut: 'M316 200V153', phoneOutHead: 'M312.5 157L316 153L319.5 157',
-    phoneIn: 'M326 153V200', phoneInHead: 'M322.5 196L326 200L329.5 196' },
+    phoneIn: 'M326 153V200', phoneInHead: 'M322.5 196L326 200L329.5 196', phoneLabel: [321, 146] },
 };
 type Layout = keyof typeof layouts;
 
@@ -55,7 +56,7 @@ function LanePeriod({ offset, blocks }: { offset: number; blocks: Block[] }) {
 }
 
 function Scene({ layout }: { layout: Layout }) {
-  const { viewBox, arc, phoneOut, phoneOutHead, phoneIn, phoneInHead } = layouts[layout];
+  const { viewBox, arc, phoneOut, phoneOutHead, phoneIn, phoneInHead, phoneLabel } = layouts[layout];
   const id = (name: string) => `hl-${name}-${layout}`;
   return (
     <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Codex, Claude Code and Antigravity sessions started on your Mac move to the cloud and keep running while the laptop sleeps; your iPhone follows them, and the Mac reopens on the same sessions.">
@@ -130,8 +131,9 @@ function Scene({ layout }: { layout: Layout }) {
           </g>
         </g>
         <rect className="hl-phone-island" x="352" y="83" width="18" height="5" rx="2.5"/>
-        <text className="hl-label" x="361" y="196" textAnchor="middle">Your iPhone</text>
       </g>
+      {/* Outside the moved phone group, so it shares the other labels' baseline. */}
+      <text className="hl-label" x={phoneLabel[0]} y={phoneLabel[1]} textAnchor="middle">Your iPhone</text>
 
       {/* One shared connection carries every session. */}
       <path className="hl-arc" d={arc}/>
