@@ -57,25 +57,25 @@ fn resize_queue(cx: &mut VisualTestContext, delta: f32) {
 #[gpui::test]
 fn queue_edge_drag_resizes_clamps_and_queues_one_save(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    // Automatic: a third of the 962 px beside the 232 px sidebar (FEN-287)
-    // and the panel's inset, so list and thread split 1:2 (FEN-209).
-    assert_eq!(width(cx), 321.0);
+    // Automatic: a third of the 968 px beside the 232 px sidebar (FEN-287;
+    // FEN-308 dropped the panel's inset), so list and thread split 1:2 (FEN-209).
+    assert_eq!(width(cx), 323.0);
     resize_queue(cx, 100.0);
-    assert_eq!(width(cx), 421.0);
+    assert_eq!(width(cx), 423.0);
     app.read_with(cx, |app, _| {
-        assert_eq!(app.app_preferences.value.queue_width, 421);
-        assert_eq!(app.queue_resize.pending, Some(421));
+        assert_eq!(app.app_preferences.value.queue_width, 423);
+        assert_eq!(app.queue_resize.pending, Some(423));
     });
     resize_queue(cx, -1000.0);
     assert_eq!(width(cx), 240.0);
-    // At most 720 px, and the thread keeps 360 px: 962 - 360.
+    // At most 720 px, and the thread keeps 360 px: 968 - 360.
     resize_queue(cx, 2000.0);
-    assert_eq!(width(cx), 602.0);
+    assert_eq!(width(cx), 608.0);
     // A narrower window shrinks a saved width without forgetting it: 900
     // minus the rail and the thread's 360 (FEN-308: no panel inset).
     cx.simulate_resize(gpui::size(px(900.0), px(800.0)));
     assert_eq!(width(cx), 308.0);
-    app.read_with(cx, |app, _| assert_eq!(app.app_preferences.value.queue_width, 602));
+    app.read_with(cx, |app, _| assert_eq!(app.app_preferences.value.queue_width, 608));
 }
 
 #[gpui::test]

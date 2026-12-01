@@ -178,7 +178,9 @@ impl FennecWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: that brings gpui's `test` attribute, which shadows the
+    // built-in `#[test]` and expands into itself until the recursion limit.
+    use super::FennecWindow;
 
     #[test]
     fn only_in_review_threads_get_the_button() {

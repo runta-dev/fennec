@@ -44,17 +44,19 @@ fn rail_holds_queues_and_settings(cx: &mut TestAppContext) {
     assert_eq!(title.size.width, px(1200.0));
     assert!(rail.top() >= title.bottom(), "the rail starts under the title bar");
     let search = cx.debug_bounds("titlebar-search").expect("search in the title bar");
-    // FEN-287: centred over the content right of the sidebar, not the window.
-    let content_center = (RAIL_WIDTH + 12.0 + 1200.0 - 12.0) / 2.0;
-    assert!((search.center().x - px(content_center)).abs() < px(1.0), "search is centered");
     assert!(fennec.bottom() <= website.top());
     assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
     let column = cx.debug_bounds("queue-column").expect("queue column");
     // FEN-289: the thread is in the middle and the queue column on the right.
     assert_eq!(column.right(), px(1200.0));
     assert!(column.left() > px(RAIL_WIDTH));
+    // FEN-296: on a project page search is centred over the middle, between
+    // the sidebar and the right column (FEN-287 centred it over both).
+    let middle_center = (px(RAIL_WIDTH + 12.0) + column.left()) / 2.0;
+    assert!((search.center().x - middle_center).abs() < px(1.0), "search is centered");
     assert!(column.top() >= title.bottom());
-    assert!(cx.debug_bounds("new-request").is_some());
+    // FEN-298/296: with no thread open the column beside the owner agent's
+    // channel is the Sessions list, without the New request box.
     // FEN-308: the content is flush with the window's right and bottom
     // edges (FEN-125 inset it as a rounded panel).
     let panel = cx.debug_bounds("main-panel").expect("content panel");
