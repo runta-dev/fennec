@@ -8,7 +8,7 @@
 //! #659: it is the pane's main view (first, and where the pane opens).
 //! #669: it is read-only; the agent keeps it (knowledge tool), and the
 //! person corrects a priority by saying so in the channel. With nothing on
-//! it, one line under a thin icon in the middle of the pane.
+//! it, one line under a thin icon, a compact block under the tabs (#693).
 //! #667: times are relative ("5 min ago", "Yesterday"), in local time.
 //!
 //! The tab's name is the `desktop.agenda` string, the one place to rename
@@ -86,7 +86,6 @@ impl FennecWindow {
             || agenda_bars().into_any_element(),
         )
         .w_full()
-        .flex_1()
         .into_any_element()
     }
 
@@ -97,7 +96,6 @@ impl FennecWindow {
             .id("agenda")
             .debug_selector(|| "agenda".into())
             .w_full()
-            .flex_1()
             .pt(px(super::SIDE_LIST_TOP))
             .px(px(6.0))
             .gap(px(14.0));
@@ -187,17 +185,17 @@ impl FennecWindow {
     }
 }
 
-/// #669: nothing on the agenda: a thin icon over one line, in the middle
-/// of the space the document would take (the pane, when nothing is under
-/// it). No subtitle, no button.
+/// #669: nothing on the agenda: a thin icon over one line, centred
+/// across the pane. #693: a compact block right under the tabs (it filled
+/// the pane down to Recently done, which read as a large blank), with
+/// Recently done straight under it. No subtitle, no button.
 fn agenda_empty() -> impl IntoElement {
     v_flex()
         .id("agenda-empty")
         .debug_selector(|| "agenda-empty".into())
-        .flex_1()
-        .min_h(px(160.0))
+        .w_full()
+        .py(px(28.0))
         .items_center()
-        .justify_center()
         .gap(px(10.0))
         .child(ui::icon("agenda", 22.0, c("f_muted").opacity(0.7)))
         .child(div().text_size(px(13.0)).text_color(c("f_muted")).child(t("agenda_empty")))

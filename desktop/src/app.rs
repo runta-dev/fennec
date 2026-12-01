@@ -2184,9 +2184,6 @@ impl FennecWindow {
                     .child(
                         v_flex()
                             .w_full()
-                            // FEN-470 (#669): the agenda fills the pane, so
-                            // its empty state sits in the middle.
-                            .when(agenda, |d| d.flex_1())
                             // FEN-436: another project's list fades in too.
                             .when(sliding || project_in < 1.0, |d| {
                                 let tab = if sliding {
