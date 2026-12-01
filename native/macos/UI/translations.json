@@ -209,7 +209,7 @@
     "desktop.watcher_rejected": {"en-GB": "Rejected", "en-US": "Rejected", "zh-CN": "已拒绝"},
     "desktop.watcher_retire": {"en-GB": "Retire", "en-US": "Retire", "zh-CN": "停用"},
     "desktop.watcher_retired": {"en-GB": "Retired", "en-US": "Retired", "zh-CN": "已停用"},
-    "desktop.watcher_row_checks": {"en-GB": "How often", "en-US": "How often", "zh-CN": "多久检查一次"},
+    "desktop.watcher_row_checks": {"en-GB": "How often", "en-US": "How often", "zh-CN": "频率"},
     "desktop.watcher_row_so_far": {"en-GB": "So far", "en-US": "So far", "zh-CN": "至今"},
     "desktop.watcher_row_stops": {"en-GB": "Stops", "en-US": "Stops", "zh-CN": "何时停止"},
     "desktop.watcher_row_wakes": {"en-GB": "Fires", "en-US": "Fires", "zh-CN": "预计触发"},
