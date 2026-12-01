@@ -31,6 +31,7 @@ mod tabs;
 mod thread_refs;
 mod rail;
 mod project_panel;
+mod usage_panel;
 mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
@@ -136,6 +137,8 @@ pub struct FennecWindow {
     /// `"ingestions:<project>"`, `"ingestion:<project>/<name>"`): they show
     /// `skeleton::failed` instead of a skeleton until a read succeeds.
     pub(crate) load_failed: std::collections::HashSet<String>,
+    /// FEN-472: what is left of the agents' subscriptions (`usage_panel`).
+    usage: Option<usage_panel::Usage>,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
     /// once while the board write runs. Board fetches still report the old
     /// status until the write lands, so it is applied over them until a
@@ -322,6 +325,7 @@ impl FennecWindow {
             deleted_projects: Default::default(),
             requests: HashMap::new(),
             load_failed: Default::default(),
+            usage: None,
             route: None,
             terms: HashMap::new(),
             search,
@@ -391,9 +395,11 @@ impl FennecWindow {
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
+            this.follow_usage(window, cx);
         }
         if crate::preview::active() {
             this.app_preferences.billing = crate::preview::billing();
+            this.follow_usage(window, cx);
             this.preview_profile(window, cx);
             this.app_preferences.dashboard_url = Some("https://dashboard.runta.com".into());
             this.request_images.by_queue=crate::preview::request_images();
@@ -2234,6 +2240,8 @@ impl FennecWindow {
                     }),
                     ),
             )
+            // FEN-472: what is left of the subscriptions, under every tab.
+            .children(self.usage_footer())
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
             .when(sessions, |d| d.children(self.summary_panel(p, window)))

@@ -52,7 +52,7 @@ package. A new board call means a new method on `Board`.
 | `watchreview.go` | watcher ledger and the event-driven watcher review (FEN-442) |
 | `knowledge.go` | `knowledge` tool: the project knowledge, the shared GLOBAL_TASTE (all projects), TASTE.md, AGENDA.md |
 | `agenda.go` | work sessions on AGENDA.md paced by quota, Focus triggers, agenda cards (`agenda` tool) (FEN-471) |
-| `usage.go` | the subscriptions' quota from Magpie `GET /v1/usage` (FEN-471, FEN-472) |
+| `usage.go` | the subscriptions' quota (level and Quota line) from the board's Magpie reading, `Board.SubscriptionUsage` (FEN-471, FEN-472) |
 | `watch_*.go` | channel file watch |
 
 ## Checks

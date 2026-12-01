@@ -1,5 +1,17 @@
 {
   "responses": {
+    "/v1/usage": {
+      "providers": [
+        {"provider": "claude", "name": "Claude Code", "plan": "team", "windows": [
+          {"name": "5 hours", "used": 3, "left": 97, "resets_at": "2026-12-01T19:40:00Z"},
+          {"name": "7 days", "used": 83, "left": 17, "resets_at": "2026-12-03T10:00:00Z"}]},
+        {"provider": "codex", "name": "Codex", "plan": "pro", "windows": [
+          {"name": "7 days", "used": 12, "left": 88, "resets_at": "2026-12-08T03:05:53Z"}]},
+        {"provider": "cursor", "name": "Cursor", "plan": "Team", "windows": [
+          {"name": "Cursor Models", "used": 7.5, "left": 92.5, "resets_at": "2026-12-07T22:12:21Z"}]}
+      ],
+      "read_at": "2026-12-01T14:47:38Z"
+    },
     "/v1/projects": [
       {
         "color": "#f38d25",

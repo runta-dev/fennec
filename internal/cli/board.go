@@ -84,6 +84,11 @@ var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/knowledge(?:/|$)`)
 // computer has (inkwell, or Cursor signed in there) could not be picked (JAR-9).
 const agentsPath = "/v1/agents"
 
+// usagePath is what is left of the agents' subscriptions (FEN-472), as the
+// cloud computer's Magpie reads them: the owner agent and the requests run
+// there, on its accounts.
+const usagePath = "/v1/usage"
+
 // mainPath is a project's main channel (FEN-291, per project since
 // FEN-298): it lives on the cloud computer, where its owner agents run, and
 // is not replicated. So does its Ingestions feed (FEN-334).
@@ -102,7 +107,7 @@ var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:co
 // forCall sends knowledge, agent-list and main channel requests, and writes
 // that start work, to the cloud board even from a local client.
 func (b boardClient) forCall(method, path string) boardClient {
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
 		b.local = false
 	}
 	return b

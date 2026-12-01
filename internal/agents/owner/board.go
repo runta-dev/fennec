@@ -1,6 +1,7 @@
 package owner
 
 import (
+	"context"
 	"encoding/json"
 
 	"fennec/internal/board"
@@ -20,6 +21,7 @@ type Board interface {
 	IngestionBoard
 	WatcherBoard
 	KnowledgeBoard
+	UsageBoard
 }
 
 // ChannelBoard is the project's main channel: the messages the person and
@@ -133,6 +135,12 @@ type KnowledgeBoard interface {
 	KnowledgeDoc(project, id string) (board.Concept, string, error)
 	KnowledgeChanges(project, id string) ([]board.KnowledgeChange, error)
 	EditKnowledge(project string, e board.KnowledgeEdit) (board.Concept, board.KnowledgeChange, error)
+}
+
+// UsageBoard is what is left of the subscriptions the agents run on
+// (FEN-472), as the local Magpie reads them; cached, so cheap to ask.
+type UsageBoard interface {
+	SubscriptionUsage(ctx context.Context) board.Usage
 }
 
 var _ Board = board.Store{}

@@ -2,7 +2,6 @@ package owner
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,41 +115,6 @@ func TestWindowLevel(t *testing.T) {
 	}
 	if got := (*Usage)(nil).Level(now); got != QuotaUnknown {
 		t.Fatalf("nil level = %s", got)
-	}
-}
-
-// The contract with FEN-472: GET /v1/usage on Magpie's listener, through
-// the Magpie-only client; read at most every 5 minutes; a 404 is unknown.
-func TestMagpieUsageContract(t *testing.T) {
-	f := newFakeMagpie(t)
-	reads := 0
-	serve := true
-	inner := f.srv.Config.Handler
-	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/usage" {
-			inner.ServeHTTP(w, r)
-			return
-		}
-		reads++
-		if !serve {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write([]byte(`{"readAt":"2026-12-01T09:00:00Z","providers":[{"provider":"claude","name":"Claude","user":"a@b","plan":"max","icon":"x",
-			"windows":[{"name":"5h","used":12.5,"resetsAt":"2026-12-01T11:00:00Z","windowSecs":18000},{"name":"Extra usage","used":0,"text":true}]}]}`))
-	})
-	m := f.magpie()
-	u := m.usage(t.Context())
-	if u == nil || len(u.Providers) != 1 || u.Providers[0].Windows[0].Used != 12.5 || u.Providers[0].Windows[0].WindowSecs != 18000 {
-		t.Fatalf("usage = %+v", u)
-	}
-	if m.usage(t.Context()) != u || reads != 1 {
-		t.Fatalf("read again within the cache: %d reads", reads)
-	}
-	m.quota.at = time.Now().Add(-usageTTL - time.Second)
-	serve = false
-	if got := m.usage(t.Context()); got != nil || reads != 2 {
-		t.Fatalf("404 = %+v after %d reads", got, reads)
 	}
 }
 

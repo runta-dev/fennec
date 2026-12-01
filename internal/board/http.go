@@ -135,6 +135,10 @@ func (s Store) Handler() http.Handler {
 	})
 	// FEN-145: the agents the composer offers, with their models and
 	// reasoning efforts, as this computer's agent configuration lists them.
+	// FEN-472: what is left of each subscription the agents run on.
+	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.SubscriptionUsage(r.Context()), nil)
+	})
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		if AgentModels == nil {
 			writeError(w, ErrNotFound)

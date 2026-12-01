@@ -209,3 +209,60 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(cx.debug_bounds("session-card-summary").is_none());
 }
+
+/// FEN-472: what is left of the subscriptions sits at the bottom of the
+/// details pane under every tab: bars until the first read, then a row per
+/// readable account, nothing when there is none.
+#[gpui::test]
+fn subscription_usage_sits_at_the_bottom_of_the_details_pane(cx: &mut TestAppContext) {
+    use super::usage_panel::{ProviderUsage, Usage, UsageWindow};
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("usage-skeleton").is_some(), "bars until the first read");
+    let usage = Usage {
+        providers: vec![
+            ProviderUsage {
+                provider: "claude".into(),
+                name: "Claude Code".into(),
+                windows: vec![UsageWindow { name: "7 days".into(), used: 83.0, left: 17.0, resets_at: "2026-12-03T10:00:00Z".into() }],
+                ..Default::default()
+            },
+            ProviderUsage {
+                provider: "codex".into(),
+                name: "Codex".into(),
+                windows: vec![UsageWindow { name: "7 days".into(), used: 0.0, left: 100.0, resets_at: "2026-12-08T03:05:53Z".into() }],
+                ..Default::default()
+            },
+            ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    app.update(cx, |app, cx| {
+        app.usage = Some(usage);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let column = cx.debug_bounds("queue-column").expect("details pane");
+    let footer = cx.debug_bounds("usage-footer").expect("usage footer");
+    assert!((footer.bottom() - column.bottom()).abs() < px(1.0), "pinned to the pane's bottom");
+    assert!(footer.left() >= column.left() && footer.right() <= column.right());
+    let first = cx.debug_bounds("usage-row-0").expect("Claude's row");
+    let second = cx.debug_bounds("usage-row-1").expect("Codex's row");
+    assert!(first.bottom() <= second.top());
+    assert!(cx.debug_bounds("usage-row-2").is_none(), "a signed-out account has no row");
+    assert!(cx.debug_bounds("usage-skeleton").is_none());
+    let list = cx.debug_bounds("side-head").expect("tabs");
+    assert!(list.bottom() <= footer.top());
+
+    // The Watchers tab keeps it.
+    let triggers = cx.debug_bounds("tab-ingestions").expect("tab");
+    cx.simulate_click(triggers.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("usage-footer").is_some());
+
+    app.update(cx, |app, cx| {
+        app.usage = Some(Usage::default());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("usage-footer").is_none(), "nothing to show");
+}

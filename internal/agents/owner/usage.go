@@ -2,34 +2,27 @@ package owner
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"sort"
 	"strings"
-	"sync"
 	"time"
+
+	"fennec/internal/board"
 )
 
 // Quota (FEN-471, #654): the owner agent works around the clock; how hard
 // it pushes depends on how much of the subscriptions' allowance is left.
-// Magpie reads every subscription provider's usage (FEN-472) and serves it
-// on its loopback listener; this is the owner agent's side of that.
+// The board reads it from the local Magpie's quota report (FEN-472,
+// board.Store.SubscriptionUsage: /v1/magpie/quotas, cached 2 minutes, no
+// timer); Start hands it to the runner as Runner.Usage, turned into the
+// Usage here by fromBoard. Without a reading the level is "unknown": the
+// middle pace.
 //
-// Contract (agreed with FEN-472): GET {MagpieURL}/usage, served from
-// Magpie's cache, answers
-//
-//	{"readAt": "2026-12-01T15:00:00Z", "providers": [{"provider": "claude",
-//	  "name": "Claude", "user": "…", "plan": "max", "windows": [{"name": "5h",
-//	  "used": 42.5, "resetsAt": "2026-12-01T17:00:00Z", "windowSecs": 18000}]}]}
-//
-// with provider.SubscriptionQuota's field names: used is a percentage
-// (0–100); unlimited and text windows carry no reading; windowSecs is the
-// window's length (without it only what is left counts). A 404 or an error
-// is "unknown": the middle pace.
+// Used is a percentage (0–100); unlimited and text windows carry no
+// reading; WindowSecs is the window's length (without it only what is left
+// counts).
 
-// Usage is Magpie's reading of the subscriptions.
+// Usage is the subscriptions' reading, as the owner agent paces by it.
 type Usage struct {
 	ReadAt    time.Time       `json:"readAt"`
 	Providers []UsageProvider `json:"providers"`
@@ -158,55 +151,50 @@ func (u *Usage) Line(now time.Time, loc *time.Location) string {
 	return fmt.Sprintf("Quota: %s — %s.", level, strings.Join(parts, ", "))
 }
 
-// usageCache keeps Magpie's reading for usageTTL.
-type usageCache struct {
-	mu   sync.Mutex
-	at   time.Time
-	read *Usage
+// quotaWait bounds how long a wake waits for a reading: the board answers
+// from its copy at once, so this only matters on Magpie's first read after
+// it starts, and the wake then goes on as "unknown" rather than late.
+const quotaWait = 1500 * time.Millisecond
+
+// boardQuota is Runner.Usage reading the board (FEN-472).
+func boardQuota(b UsageBoard) func() *Usage {
+	return func() *Usage {
+		ctx, cancel := context.WithTimeout(context.Background(), quotaWait)
+		defer cancel()
+		return fromBoard(b.SubscriptionUsage(ctx))
+	}
 }
 
-// usageTTL: Magpie caches the vendors' readings itself; five minutes is
-// as fresh as a pacing decision needs.
-const usageTTL = 5 * time.Minute
-
-// usage is Magpie's reading of the subscriptions, nil when unknown.
-func (m *Magpie) usage(ctx context.Context) *Usage {
-	if m == nil {
+// fromBoard is the board's reading as a Usage: the accounts that read,
+// nil when none does (unknown).
+func fromBoard(u board.Usage) *Usage {
+	out := &Usage{ReadAt: u.ReadAt}
+	for _, p := range u.Providers {
+		if p.Error != "" || len(p.Windows) == 0 {
+			continue
+		}
+		up := UsageProvider{Provider: p.Provider, Name: p.Name, User: p.Account, Plan: p.Plan}
+		for _, w := range p.Windows {
+			uw := UsageWindow{Name: w.Name, Used: 100 - w.Left, WindowSecs: w.SpanSecs}
+			if !w.ResetsAt.IsZero() {
+				at := w.ResetsAt
+				uw.ResetsAt = &at
+			}
+			up.Windows = append(up.Windows, uw)
+		}
+		out.Providers = append(out.Providers, up)
+	}
+	if len(out.Providers) == 0 {
 		return nil
 	}
-	c := &m.quota
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.at.IsZero() && time.Since(c.at) < usageTTL {
-		return c.read
-	}
-	c.at, c.read = time.Now(), nil
-	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := m.request(cctx, "GET", "/usage", nil)
-	if err != nil {
-		return nil
-	}
-	resp, err := m.client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil
-	}
-	var u Usage
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&u) != nil {
-		return nil
-	}
-	c.read = &u
-	return c.read
+	return out
 }
 
-// quota is the current reading for the runner (nil Magpie in some tests).
+// quota is the current reading for the runner: Runner.Usage (the board's,
+// set by Start; tests stand in their own), nil (unknown) without one.
 func (r Runner) quota() *Usage {
 	if r.Usage != nil {
 		return r.Usage()
 	}
-	return r.Magpie.usage(context.Background())
+	return nil
 }

@@ -47,7 +47,8 @@ type Runner struct {
 	Demand DemandConfig
 	// Agenda paces the work sessions (FEN-471, agenda.go).
 	Agenda AgendaConfig
-	// Usage, in tests, stands in for Magpie's quota reading (usage.go).
+	// Usage reads the subscriptions' quota (usage.go): Start sets it from
+	// the board (FEN-472); tests stand in their own; nil is "unknown".
 	Usage func() *Usage
 	// review is the watcher review's state in memory.
 	review *watchReview
