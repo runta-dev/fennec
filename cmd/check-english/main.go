@@ -63,6 +63,7 @@ var fixtures = map[string]string{
 	"internal/board/knowledge_edit_test.go":           "multilingual knowledge entries",
 	"internal/board/main_reviews_test.go":             "multilingual review replies",
 	"desktop/src/mermaid.rs":                          "Chinese diagram labels in rendering tests (FEN-396)",
+	"internal/board/trigger_test.go":                  "multi-byte script text for the trigger detail truncation test",
 }
 
 // Only the explicit documentation selector may use a native language label in
