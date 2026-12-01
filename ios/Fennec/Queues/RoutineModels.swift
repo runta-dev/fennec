@@ -70,7 +70,7 @@ struct RoutineDetail: Decodable {
 
     var results: [RoutineResult] {
         let events = (events ?? []).map { event in
-            RoutineResult(id: "event-\(event.id)", at: event.at, text: event.text ?? event.detail ?? "", detail: event.detail == event.text ? nil : event.detail)
+            RoutineResult(id: "event-\(event.id)", at: event.at, text: event.displayText, detail: event.detail == event.displayText ? nil : event.detail)
         }
         let runs = (status.runs ?? []).enumerated().map { index, run in
             RoutineResult(id: "run-\(run.at ?? String(index))", at: run.at, text: L10n.text(run.ok == true ? "desktop.routine_checked" : "desktop.routine_check_failed"), detail: nil)
@@ -93,6 +93,39 @@ struct RoutineEvent: Decodable, Identifiable {
     var detail: String?
     var kind: String?
     var ref: String?
+    var code: String?
+    var verb: String?
+    var health: String?
+    var from: String?
+    var minutes: Int?
+    var count: Int?
+    var other: String?
+
+    var displayText: String {
+        let values = ["ref": ref ?? "", "n": String(minutes ?? 0), "count": String(count ?? 0), "other": other ?? ""]
+        let findingKeys = ["stuck": "stuck", "gone": "gone", "permission": "permission", "looping": "looping", "conflict": "conflict"]
+        let finding = findingKeys[code ?? ""].map { L10n.text("desktop.ingestion_f_\($0)", values: values) }
+        if kind == "finding", let finding { return finding }
+        if kind == "review", code == "review_list" {
+            return L10n.text("desktop.ingestion_review_list", values: ["n": String(count ?? 0)])
+        }
+        if kind == "health", let health {
+            let states = ["ok", "down", "degraded", "suspicious", "starting"]
+            let label = { (state: String) in states.contains(state) ? L10n.text("desktop.ingestion_\(state)") : state }
+            if let from, !from.isEmpty, from != health {
+                return L10n.text("desktop.ingestion_health_change", values: ["from": label(from), "to": label(health)])
+            }
+            return L10n.text("desktop.ingestion_health_to", values: ["to": label(health)])
+        }
+        if kind == "action", let verb, ["follow_up", "retry", "done", "reopen", "answer", "note", "restart", "probe"].contains(verb) {
+            let action = L10n.text("desktop.ingestion_v_\(verb)", values: ["text": detail ?? "", "result": detail ?? ""])
+            if let finding, !["restart", "probe"].contains(verb) {
+                return L10n.text("desktop.ingestion_finding_did", values: ["finding": finding, "did": action])
+            }
+            return action
+        }
+        return text ?? detail ?? L10n.text("desktop.ingestion_event_unknown")
+    }
 }
 
 struct RoutineRun: Decodable {

@@ -20,7 +20,7 @@ struct RoutineIcon: View {
 }
 
 @MainActor
-private final class RoutineIconRenderer: NSObject, WKNavigationDelegate {
+final class RoutineIconRenderer: NSObject, WKNavigationDelegate {
     private static var cache: [String: UIImage] = [:]
     private var finished: (() -> Void)?
 
@@ -57,12 +57,17 @@ private final class RoutineIconRenderer: NSObject, WKNavigationDelegate {
                 image.onerror = () => { clearTimeout(timeout); resolve(null); };
                 image.onload = () => {
                     clearTimeout(timeout);
-                    const canvas = document.createElement('canvas');
-                    canvas.width = canvas.height = 72;
-                    canvas.getContext('2d').drawImage(image, 0, 0, 72, 72);
-                    resolve(canvas.toDataURL('image/png').split(',')[1]);
+                    try {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = canvas.height = 72;
+                        canvas.getContext('2d').drawImage(image, 0, 0, 72, 72);
+                        resolve(canvas.toDataURL('image/png').split(',')[1]);
+                    } catch { resolve(null); }
                 };
-                image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source);
+                const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
+                svg.setAttribute('width', '72');
+                svg.setAttribute('height', '72');
+                image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
             });
             """, arguments: ["source": source], contentWorld: .defaultClient)
         let image = (value as? String).flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) }
