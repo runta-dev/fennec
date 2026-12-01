@@ -360,6 +360,44 @@ pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
         .child(initial)
 }
 
+/// Whether `status_pill` shows this status as Running (its fallback arm).
+pub fn is_running(status: &str) -> bool {
+    !matches!(
+        status,
+        "failed" | "unknown" | "input_unknown" | "needs_you" | "you" | "stalled" | "review" | "resolved"
+    )
+}
+
+/// The orange-yellow activity spinner (`programs/activity-spinner.svg`, 12 px,
+/// theme `working`, one turn per 900 ms) from 73fdb66 / THI-111, shared by
+/// the sessions list and Running Sessions cards (FEN-352). With Reduce motion
+/// on it holds still.
+pub fn activity_spinner(id: impl Into<ElementId>) -> AnyElement {
+    let icon = svg()
+        .path("programs/activity-spinner.svg")
+        .size(px(12.0))
+        .flex_none()
+        .text_color(c("working"));
+    if reduce_motion() {
+        return icon.into_any_element();
+    }
+    icon.with_animation(
+        id,
+        Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        // One shared phase: every running spinner turns in step,
+        // however late its row appeared (THI-111).
+        |icon, _| icon.with_transformation(Transformation::rotate(percentage(spinner_phase()))),
+    )
+    .into_any_element()
+}
+
+/// Where every activity spinner is in its 900 ms turn, from one shared clock.
+fn spinner_phase() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let elapsed = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
+    (elapsed % 900) as f32 / 900.0
+}
+
 /// Request status pill: Needs you (tint), Running, Failed (red), Resolved.
 /// There is no Queued (FEN-332): a request runs from the moment it is filed,
 /// so anything else (an older board's "queued") shows as Running.

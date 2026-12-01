@@ -1781,6 +1781,16 @@ impl FennecWindow {
                         )
                         .child(if Self::can_mark_done(&r.status) {
                             self.card_mark_done(p.id.clone(), n, cx)
+                        } else if ui::is_running(&r.status) {
+                            // FEN-352 (user): Running is the old orange-yellow
+                            // spinner, not the green pill; same row height.
+                            h_flex()
+                                .flex_none()
+                                .h(px(19.0))
+                                .pr(px(2.0))
+                                .debug_selector(move || format!("session-card-running-{n}"))
+                                .child(ui::activity_spinner(SharedString::from(format!("card-spinner-{n}"))))
+                                .into_any_element()
                         } else {
                             ui::status_pill(&r.status).into_any_element()
                         }),
