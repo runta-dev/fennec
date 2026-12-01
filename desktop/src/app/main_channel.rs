@@ -59,6 +59,11 @@ pub(crate) struct MainState {
     /// appears with the list at the bottom, the list scrolls to show it
     /// whole (it comes without a new message, which is what scrolls).
     typing_shown: std::cell::Cell<bool>,
+    /// FEN-344: the messages rising into place now (`enter`).
+    entering: std::cell::RefCell<enter::Entering>,
+    /// FEN-344: this channel has had its first read since it was shown, so
+    /// what a read adds is new (it rises) rather than history.
+    live: bool,
 }
 
 /// A channel left for another project (FEN-322), as it was shown.
@@ -94,6 +99,15 @@ pub(super) struct PendingMain {
 }
 
 impl PendingMain {
+    /// Its row's key: the board's id once sent (FEN-324), so the stored
+    /// copy replaces it without a jump.
+    fn row_key(&self) -> String {
+        match &self.sent {
+            Some(m) => m.id.to_string(),
+            None => format!("pending-{}", self.token),
+        }
+    }
+
     fn is(&self, m: &board::MainMessage) -> bool {
         if let Some(sent) = &self.sent {
             return sent.id == m.id;
@@ -136,6 +150,8 @@ impl MainState {
             kept: Default::default(),
             hold_scroll: false,
             typing_shown: std::cell::Cell::new(false),
+            entering: Default::default(),
+            live: false,
         }
     }
 
@@ -158,6 +174,9 @@ impl MainState {
             );
         }
         self.focus = None;
+        // FEN-344: what came in meanwhile shows in place, it doesn't rise.
+        self.live = false;
+        self.entering.get_mut().clear();
         match self.kept.remove(project) {
             Some(kept) => {
                 self.channel = kept.channel;
@@ -447,10 +466,26 @@ impl FennecWindow {
         } else {
             read
         };
+        // FEN-344: what this read adds rises into place, as in Grok Bot,
+        // when the list goes to it: not a first read (history), and not
+        // while a channel shown again keeps where it was scrolled.
+        let rise = self.main.live && !self.main.hold_scroll && !ui::reduce_motion();
+        let before = self.main.seen;
+        let now = std::time::Instant::now();
+        let entering = self.main.entering.get_mut();
         // A message on its way shows until the channel has it.
         for m in channel.messages.iter().filter(|m| !m.agent) {
             if let Some(i) = self.main.pending.iter().position(|p| p.is(m)) {
-                self.main.pending.remove(i);
+                let p = self.main.pending.remove(i);
+                // Same bubble, now the board's: its rise goes on, not again.
+                entering.rekey(&p.row_key(), m.id.to_string());
+            } else if rise && m.id > before {
+                entering.start(m.id.to_string(), now);
+            }
+        }
+        if rise {
+            for m in channel.messages.iter().filter(|m| m.agent && m.id > before) {
+                entering.start(m.id.to_string(), now);
             }
         }
         if let (Some(p), Some(agent)) = (&self.main.project, channel.messages.iter().rev().find(|m| m.agent)) {
@@ -467,6 +502,7 @@ impl FennecWindow {
         self.main.hold_scroll = false;
         self.main.channel = channel;
         self.main.loaded = true;
+        self.main.live = true;
         cx.notify();
     }
 
@@ -489,7 +525,12 @@ impl FennecWindow {
         }
         let token = PENDING_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let floor = self.main.channel.next.max(1);
-        self.main.pending.push(PendingMain { token, body: text, images, floor, sent: None, failed: None });
+        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None };
+        // FEN-344: the bubble rises into place while the list jumps to it.
+        if !ui::reduce_motion() {
+            self.main.entering.get_mut().start(p.row_key(), std::time::Instant::now());
+        }
+        self.main.pending.push(p);
         self.request_images.by_queue.remove(&key);
         self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -541,7 +582,12 @@ impl FennecWindow {
                     Ok(m) if have(m.id, this) => this.main.pending.retain(|p| p.token != token),
                     Ok(m) => {
                         if let Some(p) = this.pending_mut(&project, token) {
+                            let from = p.row_key();
                             p.sent = Some(m);
+                            let to = p.row_key();
+                            if shown {
+                                this.main.entering.get_mut().rekey(&from, to);
+                            }
                         }
                     }
                     Err(e) => {
@@ -644,6 +690,7 @@ impl FennecWindow {
                     on_link: None,
                     actions: Vec::new(),
                     sections: Vec::new(),
+                    rise: 0.0,
                 });
                 continue;
             }
@@ -674,6 +721,7 @@ impl FennecWindow {
                     .filter_map(|&n| self.reply_mark_done(&project, &key, n, cx))
                     .collect(),
                 sections,
+                rise: 0.0,
             });
         }
         let now = chrono::Utc::now().to_rfc3339();
@@ -681,10 +729,8 @@ impl FennecWindow {
             let images = (!p.images.is_empty()).then(|| self.chat_images(&p.images, u64::MAX - i as u64, false, cx));
             // FEN-324: confirmed by the board → drawn like any sent message
             // (same key, so nothing jumps when the channel brings it).
-            let (key, at) = match &p.sent {
-                Some(m) => (m.id.to_string(), m.at.clone()),
-                None => (format!("pending-{}", p.token), now.clone()),
-            };
+            let key = p.row_key();
+            let at = p.sent.as_ref().map_or_else(|| now.clone(), |m| m.at.clone());
             rows.push(bubbles::Row {
                 key,
                 agent: false,
@@ -699,6 +745,7 @@ impl FennecWindow {
                     None => Vec::new(),
                 },
                 sections: Vec::new(),
+                rise: 0.0,
             });
         }
         let focus = self
@@ -706,6 +753,18 @@ impl FennecWindow {
             .focus
             .filter(|(_, at)| sessions::now_ms().saturating_sub(*at) < FOCUS_MS)
             .map(|(id, _)| id.to_string());
+        // FEN-344: rising messages are drawn below their place, until done.
+        let frame = std::time::Instant::now();
+        let entering = self.main.entering.borrow();
+        for row in &mut rows {
+            row.rise = entering.offset(&row.key, frame);
+        }
+        drop(entering);
+        // The typing bubble under the last message moves with it.
+        let last_rise = rows.last().map_or(0.0, |r| r.rise);
+        if self.main.entering.borrow_mut().prune(frame) {
+            window.request_animation_frame();
+        }
         let (items, focus_ix) = bubbles::bubbles(rows, focus.as_deref());
         if let Some(ix) = focus_ix {
             if self.main.focus_scroll.replace(false) {
@@ -762,7 +821,7 @@ impl FennecWindow {
                     })
                     .children(items)
                     // FEN-318: a typing bubble, not a line of text.
-                    .when(working, |d| d.child(bubbles::typing())),
+                    .when(working, |d| d.child(bubbles::typing(last_rise))),
             )
             .child(self.main_composer(has_text, focused, &key, cx))
             .into_any_element()
@@ -770,6 +829,9 @@ impl FennecWindow {
 }
 
 mod bubbles;
+mod enter;
+#[cfg(test)]
+mod enter_tests;
 mod images;
 
 /// How long a message pointed at stays highlighted.

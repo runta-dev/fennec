@@ -27,6 +27,8 @@ pub(super) struct Row {
     /// FEN-338: the message's first parts, each followed by its buttons
     /// (a review list's items); `body` is what comes after the last one.
     pub sections: Vec<(String, Vec<AnyElement>)>,
+    /// FEN-344: how far below its place it is drawn while it rises in (px).
+    pub rise: f32,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
@@ -55,7 +57,12 @@ pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>) -> (Vec<AnyElement>, 
             focus_ix = Some(items.len());
         }
         let item = match row.note {
-            Some(note) => h_flex().w_full().justify_center().pt(px(10.0)).child(note).into_any_element(),
+            Some(note) => h_flex()
+                .w_full()
+                .justify_center()
+                .pt(px(10.0))
+                .child(lowered(div().child(note), row.rise))
+                .into_any_element(),
             None => bubble(row, follows),
         };
         items.push(if focused {
@@ -99,8 +106,9 @@ fn fill(agent: bool) -> f32 {
 /// FEN-318: while the owner agent works, a small bubble on its side with
 /// three grey dots that rise and brighten in turn (a typing indicator); it
 /// replaced the "Owner agent is working…" line. With Reduce motion on the
-/// dots stay still.
-pub(super) fn typing() -> AnyElement {
+/// dots stay still. FEN-344: `rise` is the last message's while it rises
+/// in, so the bubble right under it moves with it instead of overlapping.
+pub(super) fn typing(rise: f32) -> AnyElement {
     const PERIOD: Duration = Duration::from_millis(1200);
     let still = ui::reduce_motion();
     let dot = |i: usize| {
@@ -123,7 +131,7 @@ pub(super) fn typing() -> AnyElement {
     h_flex()
         .w_full()
         .pt(px(10.0))
-        .child(
+        .child(lowered(
             h_flex()
                 .id("main-typing")
                 .debug_selector(|| "main-typing".into())
@@ -134,7 +142,8 @@ pub(super) fn typing() -> AnyElement {
                 .rounded(px(16.0))
                 .bg(c("f_text").opacity(fill(true)))
                 .children((0..3).map(dot)),
-        )
+            rise,
+        ))
         .into_any_element()
 }
 
@@ -213,7 +222,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
         .when(!agent, |d| d.justify_end())
         .pt(px(if follows { 4.0 } else { 10.0 }))
         .when(row.pending, |d| d.opacity(0.55))
-        .child(
+        .child(lowered(
             v_flex()
                 .flex_initial()
                 .min_w_0()
@@ -226,6 +235,15 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .children(row.images)
                 .children(loose_actions)
                 .children(text_bubble),
-        )
+            row.rise,
+        ))
         .into_any_element()
+}
+
+/// FEN-344: `inner` drawn `rise` px below its place. It is the row's child,
+/// not the row: the list's scroll size is the union of its rows' layout
+/// bounds, relative offsets included, so offsetting a row would grow the
+/// list and the pinned scroll would swallow the motion (and then jump back).
+fn lowered<E: Styled>(inner: E, rise: f32) -> E {
+    if rise > 0.0 { inner.relative().top(px(rise)) } else { inner }
 }
