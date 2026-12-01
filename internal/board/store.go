@@ -11,9 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -417,11 +419,44 @@ func (s Store) Project(id string) (Project, error) {
 	if !projectID.MatchString(id) {
 		return p, ErrNotFound
 	}
-	err := readJSON(filepath.Join(s.projectDir(id), "project.json"), &p)
+	p, err := s.projectFile(filepath.Join(s.projectDir(id), "project.json"))
 	if err == nil && p.Deleted {
 		return p, ErrNotFound
 	}
 	return p, err
+}
+
+type cachedProject struct {
+	key fileKey
+	p   Project
+}
+
+var projectFiles sync.Map // project.json path -> cachedProject
+
+// projectFile reads a project.json, parsing it only when the file changed
+// since the last read (FEN-468: the scheduler, sync and every request list
+// read each project's file several times a step). The caller gets its own
+// copy: Workers and Channels hold flat structs, so cloning them is enough.
+func (s Store) projectFile(path string) (Project, error) {
+	key, err := statKey(path)
+	if err == nil {
+		if v, ok := projectFiles.Load(path); ok && v.(cachedProject).key == key {
+			p := v.(cachedProject).p
+			p.Workers, p.Channels = slices.Clone(p.Workers), slices.Clone(p.Channels)
+			return p, nil
+		}
+	}
+	var p Project
+	if err := readJSON(path, &p); err != nil {
+		projectFiles.Delete(path)
+		return p, err
+	}
+	if key != (fileKey{}) {
+		c := p
+		c.Workers, c.Channels = slices.Clone(p.Workers), slices.Clone(p.Channels)
+		projectFiles.Store(path, cachedProject{key: key, p: c})
+	}
+	return p, nil
 }
 
 // ErrLastProject refuses to delete the board's only project (FEN-231): Fennec

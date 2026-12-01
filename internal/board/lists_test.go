@@ -139,3 +139,38 @@ func TestWaitChangeWakesOnAnotherProcessWrite(t *testing.T) {
 		t.Fatal("WaitChange missed the write")
 	}
 }
+
+// FEN-468: a project's file is parsed once per version; each caller still
+// gets its own copy, and a rewrite is seen at once.
+func TestProjectFileIsCachedAsCopies(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Work", Workers: []Worker{{Agent: "claude", On: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Project(p.ID)
+	if err != nil || len(first.Workers) == 0 {
+		t.Fatalf("project: %+v %v", first, err)
+	}
+	first.Workers[0].Agent = "changed by a caller"
+	first.Channels = append(first.Channels, Channel{ID: "x"})
+	again, _ := s.Project(p.ID)
+	if again.Workers[0].Agent == "changed by a caller" || len(again.Channels) != 0 {
+		t.Fatalf("a caller's change reached the cache: %+v", again)
+	}
+	renamed := again
+	renamed.Name = "Renamed"
+	if err := writeJSON(filepath.Join(s.projectDir(p.ID), "project.json"), renamed); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Project(p.ID); got.Name != "Renamed" {
+		t.Fatalf("rewrite not seen: %q", got.Name)
+	}
+	renamed.Deleted = true
+	if err := writeJSON(filepath.Join(s.projectDir(p.ID), "project.json"), renamed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Project(p.ID); err != ErrNotFound {
+		t.Fatalf("deleted project: %v", err)
+	}
+}
