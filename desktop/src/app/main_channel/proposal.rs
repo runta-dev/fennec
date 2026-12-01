@@ -345,7 +345,7 @@ pub(super) fn stops_line(w: &board::Watcher, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{checks_line, span_minutes, stops_line, watches_line};
+    use super::{checks_line, logic_lines, span_minutes, stops_line, watches_line};
     use crate::board;
 
     fn recheck() -> board::Watcher {
