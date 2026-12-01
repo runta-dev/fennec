@@ -2103,6 +2103,11 @@ impl FennecWindow {
 
 impl Render for FennecWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // FEN-368: every frame renders this view (any view notified marks
+        // it dirty), so the frame clock starts here; bench::frame_end stops it.
+        crate::bench::frame_start();
+        crate::bench::count(&crate::bench::WINDOW);
+        let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
@@ -2326,6 +2331,8 @@ impl Render for FennecWindow {
                         .child(t("keyboard_prefix")),
                 )
             })
+            // Painted last: ends the frame's clock.
+            .child(div().absolute().size_0().child(crate::bench::frame_end()))
     }
 }
 

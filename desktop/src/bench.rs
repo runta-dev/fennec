@@ -1,5 +1,8 @@
 //! Counts for `scripts/bench.py`: how often the window and terminals are drawn.
 //! With HERDR_APP_BENCH=<file>, one JSON line per second goes there.
+//! FEN-368: also while `/tmp/fennec-desktop-bench` exists (checked once a
+//! second), into `/tmp/fennec-desktop-bench.jsonl`, so the running app can
+//! be measured without restarting it with the variable set.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -14,6 +17,13 @@ pub static WINDOW_US: AtomicU64 = AtomicU64::new(0);
 /// Microseconds from the window's render to the end of its paint: the
 /// main thread's work for a frame, before the GPU.
 pub static FRAME_US: AtomicU64 = AtomicU64::new(0);
+/// FEN-368: frames whose main-thread work took longer than a 120 Hz frame
+/// (8.3 ms), and the longest frame, in microseconds.
+pub static SLOW: AtomicU64 = AtomicU64::new(0);
+pub static FRAME_MAX_US: AtomicU64 = AtomicU64::new(0);
+/// FEN-368: times the channel's message list was built again (the rest of
+/// the frames reused it).
+pub static CHANNEL: AtomicU64 = AtomicU64::new(0);
 static FRAME_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub fn frame_start() {
@@ -24,7 +34,12 @@ pub fn frame_start() {
 pub fn frame_end() -> impl gpui::IntoElement {
     gpui::canvas(|_, _, _| {}, |_, _, _, _| {
         if let Some(t) = FRAME_START.lock().unwrap().take() {
-            FRAME_US.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+            let us = t.elapsed().as_micros() as u64;
+            FRAME_US.fetch_add(us, Relaxed);
+            FRAME_MAX_US.fetch_max(us, Relaxed);
+            if us > 8_333 {
+                SLOW.fetch_add(1, Relaxed);
+            }
         }
     })
 }
@@ -61,30 +76,47 @@ pub fn count(c: &AtomicU64) {
 }
 
 pub fn start() {
-    let Some(path) = std::env::var_os("HERDR_APP_BENCH") else { return };
+    let env = std::env::var_os("HERDR_APP_BENCH").map(std::path::PathBuf::from);
     std::thread::spawn(move || {
         use std::io::Write;
-        let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
+        let toggle = std::path::Path::new("/tmp/fennec-desktop-bench");
         let mut last = [0u64; 4];
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
+            let path = match &env {
+                Some(p) => p.clone(),
+                None if toggle.exists() => toggle.with_extension("jsonl"),
+                None => {
+                    // Not measuring: start the next second from zero.
+                    for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US, &CHANNEL] {
+                        c.store(0, Relaxed);
+                    }
+                    continue;
+                }
+            };
+            let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { continue };
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let now = [SCRIPT_RENDERS.load(Relaxed), SCRIPT_US.load(Relaxed), MATERIALIZE.load(Relaxed), MATERIALIZE_US.load(Relaxed)];
             let d: Vec<u64> = now.iter().zip(last).map(|(n, l)| n.saturating_sub(l)).collect();
             last = now;
+            let frames = WINDOW.swap(0, Relaxed);
+            let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{},"window":{},"terminal":{},"grid":{},"rows":{},"window_ms":{},"frame_ms":{}}}"#,
+                r#"{{"t":{t},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}}}"#,
+                frame_us as f64 / 1000.0,
+                if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
+                FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,
+                SLOW.swap(0, Relaxed),
+                WINDOW_US.swap(0, Relaxed) as f64 / 1000.0,
+                CHANNEL.swap(0, Relaxed),
+                TERMINAL.swap(0, Relaxed),
+                GRID.swap(0, Relaxed),
+                ROWS.swap(0, Relaxed),
                 d[0],
                 d[1] as f64 / 1000.0,
                 d[2],
                 d[3] as f64 / 1000.0,
-                WINDOW.swap(0, Relaxed),
-                TERMINAL.swap(0, Relaxed),
-                GRID.swap(0, Relaxed),
-                ROWS.swap(0, Relaxed),
-                WINDOW_US.swap(0, Relaxed) as f64 / 1000.0,
-                FRAME_US.swap(0, Relaxed) as f64 / 1000.0
             );
         }
     });

@@ -70,6 +70,8 @@ pub(crate) fn test_tmp() -> std::path::PathBuf {
 
 fn main() {
     panic_log::install();
+    // FEN-368: frames/s and frame times, see bench.rs.
+    bench::start();
     // Before any thread or terminal core exists: shells opened here must hand
     // `claude`, `codex`, ... to the cloud computer like any other shell.
     dispatch_env::clear();
