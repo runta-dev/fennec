@@ -110,15 +110,16 @@ impl FennecWindow {
     }
 
     /// FEN-451: where a thread proposal comes from (a thread or message per
-    /// row), under a hairline.
+    /// row), under a hairline. FEN-461: one line each, ending in "…" when
+    /// too long, like the rows of the other cards (`line_clamp` alone clipped
+    /// the text without one); the whole text is in the thread it names.
     fn demand_evidence(&self, d: &board::DemandIdea, key: &str) -> Div {
         v_flex().gap(px(5.0)).pt(px(10.0)).mt(px(10.0)).border_t_1().border_color(c("f_text").opacity(0.08)).children(d.evidence.iter().take(3).map(|e| {
             h_flex()
-                .items_start()
                 .gap(px(10.0))
                 .text_size(px(12.5))
                 .child(div().flex_none().w(px(64.0)).text_color(c("f_muted")).child(reference(&e.reference, key)))
-                .child(div().flex_1().min_w_0().text_color(c("f_text")).line_clamp(2).child(e.text.trim().to_owned()))
+                .child(div().flex_1().min_w_0().truncate().text_color(c("f_text")).child(e.text.split_whitespace().collect::<Vec<_>>().join(" ")))
         }))
     }
 
