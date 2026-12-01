@@ -167,7 +167,8 @@ impl FennecWindow {
                             gpui_base::text::TextView::markdown(SharedString::from(format!("summary:{}:{n}", p.id)), body)
                                 .style(ui::markdown_style())
                                 .text_size(px(13.5))
-                                .text_color(c("f_text")),
+                                .text_color(c("f_text"))
+                                .plugin(crate::mermaid::MermaidPlugin),
                         )
                     }),
             );

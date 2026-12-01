@@ -332,6 +332,8 @@ impl FennecWindow {
                 .style(ui::markdown_style())
                 .text_size(px(13.5))
                 .text_color(c("f_text"))
+                // FEN-396: the thread page that drew diagrams went with FEN-316.
+                .plugin(crate::mermaid::MermaidPlugin)
         };
         let Some(r) = detail else {
             // FEN-398: the overview's skeleton until the thread is read.

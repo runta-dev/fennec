@@ -272,7 +272,9 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                     let text = gpui_base::text::TextView::markdown(SharedString::from(id), body)
                         .style(ui::markdown_style())
                         .text_size(px(13.5))
-                        .text_color(c("f_text"));
+                        .text_color(c("f_text"))
+                        // FEN-396: ```mermaid fences draw as diagrams, parsed once per message.
+                        .plugin(crate::mermaid::MermaidPlugin);
                     match row.on_link.clone() {
                         Some(on_link) => text.on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
                         None => text,
