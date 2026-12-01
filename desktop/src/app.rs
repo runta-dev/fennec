@@ -2125,6 +2125,7 @@ impl Render for FennecWindow {
         let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
         motion_layer::begin_frame();
+        self.follow_cache_switch(window, cx);
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);

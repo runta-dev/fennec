@@ -32,11 +32,19 @@ impl Render for Pane {
         if id == PaneId::Channel {
             crate::bench::count(&crate::bench::CHANNEL);
         }
-        motion_layer::building(Some(id));
+        motion_layer::building(cached().then_some(id));
         let element = self.root.upgrade().map(|root| root.update(cx, |w, cx| w.pane_contents(id, window, cx)));
         motion_layer::building(None);
         element.unwrap_or_else(|| div().into_any_element())
     }
+}
+
+static CACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the panes are cached (always, unless measuring the old way:
+/// `bench::no_cache`).
+pub(crate) fn cached() -> bool {
+    CACHED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(crate) struct Panes {
@@ -77,7 +85,26 @@ impl FennecWindow {
             PaneId::Channel => &panes.channel,
             PaneId::Queue => &panes.queue,
         };
+        if !cached() {
+            // Measuring the old way (bench.rs): drawn on every frame.
+            return div().flex().child(pane.clone()).map(|mut d| {
+                d.style().refine(&style);
+                d
+            }).into_any_element();
+        }
         pane.clone().cached(style).into_any_element()
+    }
+
+    /// Follows `bench::no_cache` between frames, drawing everything afresh
+    /// on a switch (a cache kept from before it would be stale).
+    pub(super) fn follow_cache_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let want = !crate::bench::no_cache();
+        if want != cached() {
+            cx.defer_in(window, move |_, window, _| {
+                CACHED.store(want, std::sync::atomic::Ordering::Relaxed);
+                window.refresh();
+            });
+        }
     }
 
     pub(super) fn motion_layer(&mut self, cx: &mut Context<Self>) -> AnyElement {

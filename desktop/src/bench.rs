@@ -24,6 +24,15 @@ pub static FRAME_MAX_US: AtomicU64 = AtomicU64::new(0);
 /// FEN-368: times the channel's message list was built again (the rest of
 /// the frames reused it).
 pub static CHANNEL: AtomicU64 = AtomicU64::new(0);
+
+/// FEN-368: while `/tmp/fennec-desktop-nocache` exists, the panes are drawn
+/// as before (uncached, spinners in place, nothing derived kept), to compare
+/// both ways in the same running app.
+pub static NO_CACHE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn no_cache() -> bool {
+    NO_CACHE.load(Relaxed)
+}
 static FRAME_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub fn frame_start() {
@@ -83,6 +92,7 @@ pub fn start() {
         let mut last = [0u64; 4];
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
+            NO_CACHE.store(std::path::Path::new("/tmp/fennec-desktop-nocache").exists(), Relaxed);
             let path = match &env {
                 Some(p) => p.clone(),
                 None if toggle.exists() => toggle.with_extension("jsonl"),
@@ -103,7 +113,8 @@ pub fn start() {
             let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}}}"#,
+                r#"{{"t":{t},"cached":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}}}"#,
+                !no_cache(),
                 frame_us as f64 / 1000.0,
                 if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
                 FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,

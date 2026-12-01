@@ -41,7 +41,7 @@ impl DerivedCache {
     pub(crate) fn accepts(&mut self, messages: &[board::MainMessage]) -> std::rc::Rc<BTreeMap<u64, Vec<u64>>> {
         let key = (messages.first().map_or(0, |m| m.id), messages.last().map_or(0, |m| m.id), messages.len());
         match &self.accepts {
-            Some((k, map)) if *k == key => map.clone(),
+            Some((k, map)) if *k == key && super::super::panes::cached() => map.clone(),
             _ => {
                 let map = std::rc::Rc::new(review_replies(messages));
                 self.accepts = Some((key, map.clone()));
@@ -68,7 +68,7 @@ impl DerivedCache {
             }
             h.finish()
         };
-        let fresh = self.rows.get(&m.id).is_some_and(|d| d.stamp == stamp);
+        let fresh = self.rows.get(&m.id).is_some_and(|d| d.stamp == stamp) && super::super::panes::cached();
         if !fresh {
             let known = m.agent.then(|| known());
             // FEN-316: the owner agent's KEY-n references open those threads.
