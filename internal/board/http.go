@@ -396,6 +396,26 @@ func (s Store) Handler() http.Handler {
 		c, err := s.Main(r.PathValue("id"))
 		reply(w, c, err)
 	})
+	// FEN-322: only the messages newer than {after}, for a client that
+	// keeps the channel it read (switching projects shows it at once).
+	mux.HandleFunc("GET /v1/projects/{id}/main/after/{after}", func(w http.ResponseWriter, r *http.Request) {
+		after, err := strconv.Atoi(r.PathValue("after"))
+		if err != nil {
+			reply(w, nil, ErrInvalid)
+			return
+		}
+		c, err := s.Main(r.PathValue("id"))
+		reply(w, c.After(after), err)
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}/after/{after}", func(w http.ResponseWriter, r *http.Request) {
+		after, err := strconv.Atoi(r.PathValue("after"))
+		if err != nil {
+			reply(w, nil, ErrInvalid)
+			return
+		}
+		c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
+		reply(w, c.After(after), err)
+	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/head", func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
 		if _, err := s.Project(project); err != nil {

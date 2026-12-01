@@ -25,7 +25,7 @@ pub(crate) struct MainState {
     /// longer current stops.
     pub(super) polling: Option<String>,
     poll_gen: u64,
-    scroll: ScrollHandle,
+    pub(super) scroll: ScrollHandle,
     /// The newest message id the list was scrolled to.
     seen: u64,
     /// The channel shown, as the key of its draft (FEN-294): its unsent text
@@ -48,6 +48,23 @@ pub(crate) struct MainState {
     pub(super) read: std::collections::BTreeMap<String, u64>,
     /// Unsent text of the channels not shown, by key.
     drafts: std::collections::BTreeMap<String, String>,
+    /// FEN-322: the channels read this session that aren't shown, by
+    /// project, with where each was scrolled. Coming back shows one at
+    /// once; only what is newer is read then.
+    pub(super) kept: std::collections::HashMap<String, KeptChannel>,
+    /// A channel came back scrolled up (FEN-322): the read that catches it
+    /// up doesn't move the list.
+    hold_scroll: bool,
+}
+
+/// A channel left for another project (FEN-322), as it was shown.
+pub(crate) struct KeptChannel {
+    pub(super) channel: board::MainChannel,
+    pending: Vec<PendingMain>,
+    seen: u64,
+    /// The list's offset, or None when it was at the bottom (it is again,
+    /// whatever came in meanwhile).
+    offset: Option<Pixels>,
 }
 
 /// A message on its way, with the images pasted into it (FEN-294).
@@ -89,11 +106,58 @@ impl MainState {
             read: Default::default(),
             focus: None,
             focus_scroll: std::cell::Cell::new(false),
+            kept: Default::default(),
+            hold_scroll: false,
         }
+    }
+
+    /// FEN-322: shows another project's channel. The one shown is kept with
+    /// its scroll position; the other comes back as it was left, else
+    /// starts empty until its first read. Its draft too (`switch_channel`).
+    pub(super) fn switch_project(&mut self, project: &str, window: &mut Window, cx: &mut App) {
+        self.switch_channel(main_draft(project), window, cx);
+        if let Some(old) = self.project.take().filter(|_| self.loaded) {
+            let offset = self.scroll.offset().y;
+            let bottom = offset <= -self.scroll.max_offset().y + px(2.0);
+            self.kept.insert(
+                old,
+                KeptChannel {
+                    channel: std::mem::take(&mut self.channel),
+                    pending: std::mem::take(&mut self.pending),
+                    seen: self.seen,
+                    offset: (!bottom).then_some(offset),
+                },
+            );
+        }
+        self.focus = None;
+        match self.kept.remove(project) {
+            Some(kept) => {
+                self.channel = kept.channel;
+                self.pending = kept.pending;
+                self.seen = kept.seen;
+                self.loaded = true;
+                self.hold_scroll = kept.offset.is_some();
+                match kept.offset {
+                    Some(y) => self.scroll.set_offset(point(px(0.0), y)),
+                    None => self.scroll.scroll_to_bottom(),
+                }
+            }
+            None => {
+                self.channel = board::MainChannel::default();
+                self.pending.clear();
+                self.seen = 0;
+                self.loaded = false;
+                self.hold_scroll = false;
+                self.scroll.scroll_to_bottom();
+            }
+        }
+        self.project = Some(project.to_owned());
     }
 
     /// A board switch: the other board's heads and what was read there.
     pub(super) fn reset_unread(&mut self, read: std::collections::BTreeMap<String, u64>) {
+        // FEN-322: the channels kept are that board's too.
+        self.kept.clear();
         self.heads.clear();
         self.previews.clear();
         self.read = read;
@@ -264,10 +328,15 @@ impl FennecWindow {
     }
 
     /// Shows a project's channel with the cursor in its box.
+    /// The project shown again goes to the newest message; another one
+    /// comes back where it was left (FEN-322, `switch_project`).
     pub(super) fn open_main(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
+        let again = self.main.project.as_deref() == Some(project.as_str());
         self.sync_main(project, window, cx);
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
-        self.main.scroll.scroll_to_bottom();
+        if again {
+            self.main.scroll.scroll_to_bottom();
+        }
     }
 
     /// Starts reading a project's channel while the project is shown: once
@@ -276,13 +345,9 @@ impl FennecWindow {
     pub(super) fn sync_main(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.main.project.as_deref() != Some(project.as_str()) {
             // Another project's channel: its own history, pending messages
-            // and draft.
-            self.main.switch_channel(main_draft(&project), window, cx);
-            self.main.channel = board::MainChannel::default();
-            self.main.loaded = false;
-            self.main.pending.clear();
-            self.main.seen = 0;
-            self.main.project = Some(project.clone());
+            // and draft. FEN-322: kept from the last time it was shown, so
+            // it shows at once; the poll below reads only what is newer.
+            self.main.switch_project(&project, window, cx);
             cx.notify();
         }
         if self.main.polling.as_deref() == Some(project.as_str()) {
@@ -299,8 +364,18 @@ impl FennecWindow {
                 let worker_scope = scope.clone();
                 let wait = since.clone();
                 let reading = project.clone();
+                // FEN-322: what the channel kept here already has.
+                let Ok(after) = this.update(cx, |this, _| {
+                    (this.main.loaded && this.main.project.as_deref() == Some(project.as_str()))
+                        .then(|| this.main.channel.last_id())
+                        .unwrap_or(0)
+                }) else {
+                    return;
+                };
                 let read = cx
-                    .background_spawn(async move { worker_scope.run(|| board::main_channel(&reading, wait.as_deref())) })
+                    .background_spawn(async move {
+                        worker_scope.run(|| board::main_channel(&reading, wait.as_deref(), after))
+                    })
                     .await;
                 let keep = this
                     .update(cx, |this, cx| {
@@ -317,7 +392,7 @@ impl FennecWindow {
                         match &read {
                             Ok(channel) => {
                                 since = Some(channel.stamp());
-                                this.show_main(channel.clone(), cx);
+                                this.show_main(channel.clone(), after > 0, cx);
                             }
                             Err(e) => tracing::warn!("main channel: {e:#}"),
                         }
@@ -334,7 +409,16 @@ impl FennecWindow {
         }));
     }
 
-    fn show_main(&mut self, channel: board::MainChannel, cx: &mut Context<Self>) {
+    /// Shows a read of the channel; `delta` when it holds only what came
+    /// after the copy shown (FEN-322), which it is merged into.
+    pub(super) fn show_main(&mut self, read: board::MainChannel, delta: bool, cx: &mut Context<Self>) {
+        let channel = if delta && self.main.loaded {
+            let mut channel = std::mem::take(&mut self.main.channel);
+            channel.merge(read);
+            channel
+        } else {
+            read
+        };
         // A message on its way shows until the board has it.
         for m in channel.messages.iter().filter(|m| !m.agent) {
             if let Some(i) = self.main.pending.iter().position(|p| p.is(m)) {
@@ -348,8 +432,11 @@ impl FennecWindow {
         let newest = channel.messages.last().map_or(0, |m| m.id);
         if newest != self.main.seen {
             self.main.seen = newest;
-            self.main.scroll.scroll_to_bottom();
+            if !std::mem::take(&mut self.main.hold_scroll) {
+                self.main.scroll.scroll_to_bottom();
+            }
         }
+        self.main.hold_scroll = false;
         self.main.channel = channel;
         self.main.loaded = true;
         cx.notify();

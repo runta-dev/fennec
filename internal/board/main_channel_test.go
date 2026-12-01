@@ -222,3 +222,46 @@ func TestProjectStampMovesWithRequests(t *testing.T) {
 		t.Fatal("stamp did not move when a request was filed")
 	}
 }
+
+// FEN-322: a client that keeps a channel it read asks only for what is
+// newer than its last message, and the stamp still describes the whole
+// channel.
+func TestMainChannelAfter(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Delta", Key: "DE", Color: "#6b7cff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"one", "two", "three"} {
+		if _, err := s.PostMain(p.ID, "shiqimei", body, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := s.Handler()
+	get := func(path string) (int, MainChannel) {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "board.fennec"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var c MainChannel
+		_ = json.Unmarshal(w.Body.Bytes(), &c)
+		return w.Code, c
+	}
+	code, c := get("/v1/projects/" + p.ID + "/main/after/2")
+	if code != http.StatusOK || len(c.Messages) != 1 || c.Messages[0].Body != "three" || c.Next != 4 {
+		t.Fatalf("after 2: %d %+v", code, c)
+	}
+	if _, c = get("/v1/projects/" + p.ID + "/main/after/3"); len(c.Messages) != 0 || c.Messages == nil || c.Stamp() != "4-0" {
+		t.Fatalf("after 3: %+v", c)
+	}
+	if _, c = get("/v1/projects/" + p.ID + "/main/after/0"); len(c.Messages) != 3 {
+		t.Fatalf("after 0: %+v", c)
+	}
+	// The wait answers at once when the stamp is old, with only the delta.
+	if _, c = get("/v1/projects/" + p.ID + "/main/wait/3-0/after/2"); len(c.Messages) != 1 || c.Messages[0].ID != 3 {
+		t.Fatalf("wait after 2: %+v", c)
+	}
+	if code, _ = get("/v1/projects/" + p.ID + "/main/after/x"); code == http.StatusOK {
+		t.Fatalf("after x: %d", code)
+	}
+}

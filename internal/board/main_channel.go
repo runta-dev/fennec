@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -362,6 +363,19 @@ func (s Store) WaitMain(ctx context.Context, project, since string, wait time.Du
 		}
 		timer.Stop()
 	}
+}
+
+// After keeps only the messages newer than id (FEN-322): a client that
+// already has the channel up to id asks for the rest. Working and Next stay,
+// so the stamp is the whole channel's.
+func (c MainChannel) After(id int) MainChannel {
+	if id <= 0 {
+		return c
+	}
+	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
+	c.Messages = append([]MainMessage{}, c.Messages[i:]...)
+	c.Ends = nil
+	return c
 }
 
 // Stamp names the channel's state for WaitMain.

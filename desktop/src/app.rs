@@ -32,6 +32,8 @@ mod thread_open_tests;
 #[cfg(test)]
 mod board_scope_tests;
 #[cfg(test)]
+mod channel_cache_tests;
+#[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
 mod queue_resize_tests;

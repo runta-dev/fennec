@@ -792,17 +792,51 @@ impl MainChannel {
     pub fn stamp(&self) -> String {
         format!("{}-{}", self.next.max(1), u8::from(self.working))
     }
+
+    /// The newest message's id; 0 for an empty channel.
+    pub fn last_id(&self) -> u64 {
+        self.messages.last().map_or(0, |m| m.id)
+    }
+
+    /// FEN-322: folds a later read into this one. `later` may hold only the
+    /// messages after `last_id` (a delta) or the whole channel (a board
+    /// without the delta routes); either way each message goes in once, by
+    /// id, in order. Working and Next are the later read's.
+    pub fn merge(&mut self, later: MainChannel) {
+        self.working = later.working;
+        self.next = later.next;
+        for m in later.messages {
+            match self.messages.binary_search_by_key(&m.id, |x| x.id) {
+                Ok(i) => self.messages[i] = m,
+                Err(i) => self.messages.insert(i, m),
+            }
+        }
+        // The board keeps 500 (`MainKeep`); so does the copy here.
+        let extra = self.messages.len().saturating_sub(MAIN_KEEP);
+        self.messages.drain(..extra);
+    }
 }
 
+/// How many messages a channel keeps (the board's `MainKeep`).
+const MAIN_KEEP: usize = 500;
+
 /// Reads a project's channel; with `since`, waits (up to 20 s) until it
-/// differs from that stamp.
-pub fn main_channel(project: &str, since: Option<&str>) -> Result<MainChannel> {
-    let path = match since {
-        Some(stamp) if stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-') => {
-            format!("/v1/projects/{project}/main/wait/{stamp}")
-        }
-        _ => format!("/v1/projects/{project}/main"),
+/// differs from that stamp. With `after` (FEN-322), only the messages newer
+/// than that id come back, for a copy already kept here; a board that
+/// doesn't know the delta routes yet gets the plain read.
+pub fn main_channel(project: &str, since: Option<&str>, after: u64) -> Result<MainChannel> {
+    let wait = since.filter(|stamp| stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
+    let path = match wait {
+        Some(stamp) => format!("/v1/projects/{project}/main/wait/{stamp}"),
+        None => format!("/v1/projects/{project}/main"),
     };
+    if after > 0 {
+        let delta = format!("{path}/after/{after}");
+        match call("GET", &delta, None).and_then(|v| Ok(serde_json::from_value(v)?)) {
+            Ok(c) => return Ok(c),
+            Err(e) => tracing::debug!("main channel delta: {e:#}"),
+        }
+    }
     Ok(serde_json::from_value(call("GET", &path, None)?)?)
 }
 
