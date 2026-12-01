@@ -1364,7 +1364,14 @@ impl FennecWindow {
             (self.core.clone()?, key.to_owned())
         };
         let addr = key.to_owned();
-        let view = cx.new(|cx| TerminalView::attach(core, address, (120, 40), cx));
+        let cloud = key.starts_with("cloud:");
+        let view = cx.new(|cx| {
+            let mut view = TerminalView::attach(core, address, (120, 40), cx);
+            if cloud {
+                view.relay_colors();
+            }
+            view
+        });
         let sub = cx.subscribe_in(
             &view,
             window,

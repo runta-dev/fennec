@@ -622,6 +622,9 @@ func (session *serverSession) pumpInput(id string, emit func(Frame) error) {
 				// Record the input before writing it: a fast agent can echo
 				// before write returns, and that output must count.
 				session.echo.input(frame.Seq)
+				if home, err := os.UserHomeDir(); err == nil {
+					RememberReplies(home, frame.Data)
+				}
 				if err := session.write(frame.Data); err != nil {
 					return
 				}
