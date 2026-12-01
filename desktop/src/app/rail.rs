@@ -11,7 +11,6 @@
 //! panes are set off by hairlines (FEN-308), never cards or margins.
 use crate::ui::Hairline as _;
 use super::*;
-use std::time::Instant;
 
 /// The sidebar's default width. FEN-287: a list of rows (icon, then the name
 /// and a second line beside it, like a chat app's conversation list); it was
@@ -20,8 +19,7 @@ use std::time::Instant;
 pub(crate) const RAIL_WIDTH: f32 = 232.0;
 /// The title bar's height; the traffic lights (y 17–29) sit in its middle.
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
-/// The square a row's icon sits in, with room for it to grow under the
-/// pointer and for the needs-you dot.
+/// The square a row's icon sits in, with room for the needs-you dot.
 const RAIL_ITEM: f32 = 40.0;
 /// A project icon, and a button's tile, at rest. FEN-318: larger, as in a
 /// chat app's conversation list.
@@ -30,10 +28,6 @@ const RAIL_ICON: f32 = 36.0;
 const ROW_HEIGHT: f32 = 56.0;
 /// The rows' inset from the sidebar's edges.
 const ROW_INSET: f32 = 8.0;
-/// How much a hovered button grows (FEN-125).
-const GROW: f32 = 0.1;
-const GROW_IN: Duration = Duration::from_millis(140);
-const GROW_OUT: Duration = Duration::from_millis(180);
 
 /// The rail's queue list: its top padding and the gap between icons, for
 /// finding the slot under a dragged queue (FEN-281).
@@ -87,58 +81,24 @@ fn moved(mut ids: Vec<String>, drag: &str, slot: usize) -> Vec<String> {
     ids
 }
 
-/// The hovered rail button, and the one shrinking back after the pointer
-/// left it: (id, start, the scale it started from).
+/// The hovered rail button. FEN-390: hovering only tints the row; the icon
+/// no longer grows (FEN-125 scaled it by 10%).
 #[derive(Default)]
 pub(crate) struct RailHover {
-    hovered: Option<(SharedString, Instant, f32)>,
-    leaving: Option<(SharedString, Instant, f32)>,
-}
-
-fn ease_out_cubic(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+    hovered: Option<SharedString>,
 }
 
 impl RailHover {
-    /// The button's scale now, and whether it is still moving.
-    fn scale(&self, id: &str, now: Instant) -> (f32, bool) {
-        let step = |start: Instant, duration: Duration| {
-            let t = now.saturating_duration_since(start).as_secs_f32() / duration.as_secs_f32();
-            (ease_out_cubic(t), t < 1.0)
-        };
-        match (&self.hovered, &self.leaving) {
-            (Some((h, start, from)), _) if h == id => {
-                let (p, moving) = step(*start, GROW_IN);
-                (from + (1.0 + GROW - from) * p, moving)
-            }
-            (_, Some((l, start, from))) if l == id => {
-                let (p, moving) = step(*start, GROW_OUT);
-                (from + (1.0 - from) * p, moving)
-            }
-            _ => (1.0, false),
-        }
-    }
-
     fn set(&mut self, id: SharedString, hovered: bool) {
-        let now = Instant::now();
-        let (from, _) = self.scale(&id, now);
         if hovered {
-            if let Some((old, ..)) = self.hovered.take() {
-                let (f, _) = self.scale(&old, now);
-                self.leaving = Some((old, now, f));
-            }
-            if self.leaving.as_ref().is_some_and(|(l, ..)| l == &id) {
-                self.leaving = None;
-            }
-            self.hovered = Some((id, now, from));
-        } else if self.hovered.as_ref().is_some_and(|(h, ..)| h == &id) {
+            self.hovered = Some(id);
+        } else if self.hovered.as_ref() == Some(&id) {
             self.hovered = None;
-            self.leaving = Some((id, now, from));
         }
     }
 
     fn is_hovered(&self, id: &str) -> bool {
-        self.hovered.as_ref().is_some_and(|(h, ..)| h == id)
+        self.hovered.as_ref().is_some_and(|h| h == id)
     }
 }
 
@@ -402,25 +362,18 @@ impl FennecWindow {
             )
     }
 
-    /// One rail button: its icon with its name under it (FEN-287). `content`
-    /// draws the icon at a scale: it grows while hovered (FEN-125), in place,
-    /// so nothing moves. `selected` brightens the name.
-    #[allow(clippy::too_many_arguments)]
+    /// One rail button: its icon with its name beside it (FEN-287).
+    /// `selected` brightens the name. FEN-390: hover tints the row only; the
+    /// icon keeps its size.
     fn rail_item(
         &self,
         id: SharedString,
         name: SharedString,
         detail: Option<SharedString>,
         selected: bool,
-        content: impl FnOnce(f32, bool) -> AnyElement,
-        now: Instant,
-        window: &mut Window,
+        content: AnyElement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (scale, moving) = self.rail_hover.scale(&id, now);
-        if moving {
-            window.request_animation_frame();
-        }
         let hovered = self.rail_hover.is_hovered(&id);
         div()
             .id(id.clone())
@@ -442,7 +395,7 @@ impl FennecWindow {
                 }
             }))
             .child(
-                rail_row(ROW_HEIGHT, content(scale, hovered), name, detail, selected || hovered)
+                rail_row(ROW_HEIGHT, content, name, detail, selected || hovered)
                     .id(SharedString::from(format!("{id}-row")))
                     .when(selected, |d| d.bg(c("f_field")))
                     .when(!selected && hovered, |d| d.bg(c("f_line").opacity(0.5)))
@@ -530,7 +483,6 @@ impl FennecWindow {
 
     pub(super) fn rail(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let route = self.route.clone();
-        let now = Instant::now();
         // FEN-281: while a queue is dragged, the others make room for it at
         // the slot under the pointer, and it shows there as a faint ghost.
         // A drop anywhere clears `hover` (`cancel_project_drag`), and a stale
@@ -577,8 +529,8 @@ impl FennecWindow {
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
                 let unread = self.main_unread(&p.id);
-                let icon = move |scale: f32, _hovered: bool| {
-                    let size = RAIL_ICON * scale;
+                let icon = {
+                    let size = RAIL_ICON;
                     div()
                         .relative()
                         .size(px(RAIL_ITEM))
@@ -648,8 +600,6 @@ impl FennecWindow {
                         Some(detail),
                         selected,
                         icon,
-                        now,
-                        window,
                         cx,
                     ),
                     context_menu::Target::Project(p.id.clone()),
