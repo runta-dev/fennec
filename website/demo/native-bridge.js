@@ -50,7 +50,11 @@
   });
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== location.origin || event.data?.source !== 'fennec-demo-host') return;
-    const { sessions, panel, activity } = event.data;
+    const { sessions, panel, activity, theme } = event.data;
+    if ((theme === 'dark' || theme === 'light') && theme !== prefs.theme) {
+      prefs = { ...prefs, theme };
+      window.renderPreferences(prefs);
+    }
     if (sessions) window.renderHerdrSessions(sessions);
     if (activity) { entries = activity; audit(document.querySelector('#audit-filter').value); }
     if (panel && panel !== currentTab) {

@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react';
-import { ArrowRight, ArrowUpRight, Download, Github, Check, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Download, Github, Check, Smartphone } from 'lucide-react';
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
+import PermissionShowcase from '../components/PermissionShowcase';
 import Demo from '../components/Demo';
 import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
@@ -48,7 +49,7 @@ export default function Home() {
         </article>
         <article className="benefit-row" data-reveal>
           <div className="benefit-copy"><h3>Your Mac’s tools.<br/>Your permission.</h3><p>Set Ask for approval, Approve for me, or Full access for local files and tools.</p></div>
-          <figure className="benefit-proof permission-proof"><div className="proof-topline"><ShieldCheck size={16}/><span>Ask for approval</span></div><ol><li><span>1</span><strong>Agent requests local access</strong></li><li><span>2</span><strong>You approve or decline</strong></li><li><Check size={16}/><strong>Local tool runs on your Mac</strong></li></ol></figure>
+          <PermissionShowcase/>
         </article>
       </section>
 

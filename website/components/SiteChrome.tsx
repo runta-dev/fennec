@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUpRight } from 'lucide-react';
+import ThemeToggle from './ThemeToggle';
 export const runta = 'https://runta.com/';
 export const repo = 'https://github.com/runta-dev/fennec';
 
@@ -17,7 +18,7 @@ function Wordmark({ brand, size }: { brand: Brand; size: number }) {
 }
 
 export function SiteHeader({ brand = fennecBrand, cta = { label: 'Get started', href: repo + '#get-started' } }: { brand?: Brand; cta?: { label: string; href: string } }) {
-  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><Wordmark brand={brand} size={34}/><nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav><div className="header-actions"><a className="nav-download" href={cta.href}>{cta.label} <ArrowDown size={14}/></a></div></header>;
+  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><Wordmark brand={brand} size={34}/><nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav><div className="header-actions"><ThemeToggle/><a className="nav-download" href={cta.href}>{cta.label} <ArrowDown size={14}/></a></div></header>;
 }
 
 export function SiteFooter({ brand = fennecBrand, tagline = 'Seamless long-horizon agents.' }: { brand?: Brand; tagline?: string }) {

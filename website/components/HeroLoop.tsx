@@ -32,8 +32,8 @@ export default function HeroLoop() {
         <clipPath id="hl-term-clip"><rect x="40" y="34" width="160" height="104" rx="5"/></clipPath>
         <clipPath id="hl-lane-clip"><rect x="482" y="92" width={LANE_WIDTH} height="44"/></clipPath>
         <linearGradient id="hl-horizon" x1="0" x2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0"/>
-          <stop offset="1" stopColor="#fff"/>
+          <stop offset="0" stopColor="var(--hl-card-bg, #fff)" stopOpacity="0"/>
+          <stop offset="1" stopColor="var(--hl-card-bg, #fff)"/>
         </linearGradient>
       </defs>
 
