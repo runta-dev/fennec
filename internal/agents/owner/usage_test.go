@@ -65,7 +65,7 @@ func TestWakesCarryTheQuotaFromTheBoard(t *testing.T) {
 	c := mustMain(t, s, p)
 	r := Runner{Store: s, Usage: boardQuota(usageBoard{boardReading(time.Now())})}
 	text := r.firstPromptIn(p.ID, c, c.MainPending())
-	if !strings.Contains(text, "Quota: tight — ") || !strings.Contains(text, "Claude Code (5 hours 97% left, resets ") || strings.Contains(text, "Grok") {
+	if !strings.Contains(text, "Quota: tight — ") || !strings.Contains(text, "Claude Code tight (5 hours 97% left, resets ") || strings.Contains(text, "Grok") {
 		t.Fatalf("prompt:\n%s", text)
 	}
 	if _, err := s.PostMain(p.ID, "shiqimei", "hi", false); err != nil {
@@ -91,4 +91,7 @@ func TestQuotaDoesNotWaitForASlowRead(t *testing.T) {
 
 type slowBoard struct{}
 
-func (slowBoard) SubscriptionUsage(ctx context.Context) board.Usage { <-ctx.Done(); return board.Usage{} }
+func (slowBoard) SubscriptionUsage(ctx context.Context) board.Usage {
+	<-ctx.Done()
+	return board.Usage{}
+}

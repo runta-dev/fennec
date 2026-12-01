@@ -47,7 +47,7 @@ type UsageWindow struct {
 	Text       bool       `json:"text,omitempty"`
 }
 
-// Quota levels, from the tightest window of any subscription.
+// Quota levels (Level).
 const (
 	QuotaUnknown = "unknown"
 	QuotaPlenty  = "plenty"
@@ -94,28 +94,54 @@ func windowLevel(w UsageWindow, now time.Time) string {
 
 var levelRank = map[string]int{QuotaTight: 0, QuotaNormal: 1, QuotaUnknown: 1, QuotaPlenty: 2}
 
-// Level is the tightest of all the subscriptions' windows: threads may go
-// to any of them.
+// ownerProvider is the provider the owner agent itself runs on
+// (OwnerModel, claude/…): its level caps the overall one.
+const ownerProvider = "claude"
+
+// providerLevel is a provider's tightest window; "" when it has none
+// with a reading.
+func providerLevel(p UsageProvider, now time.Time) string {
+	level := ""
+	for _, w := range p.Windows {
+		if w.Text {
+			continue
+		}
+		if l := windowLevel(w, now); level == "" || levelRank[l] < levelRank[level] {
+			level = l
+		}
+	}
+	return level
+}
+
+// Level is the best provider's level, capped by the owner agent's own
+// (Claude's). A provider out of allowance means "send no threads there",
+// not "stop working": one exhausted plan (a coding plan's 7 days at 0%)
+// must not hold everything back while others are full; the Quota line
+// lists each provider so the agent routes threads to one with room.
 func (u *Usage) Level(now time.Time) string {
 	if u == nil {
 		return QuotaUnknown
 	}
-	level, seen := QuotaPlenty, false
+	best, own := "", ""
 	for _, p := range u.Providers {
-		for _, w := range p.Windows {
-			if w.Text {
-				continue
-			}
-			seen = true
-			if l := windowLevel(w, now); levelRank[l] < levelRank[level] {
-				level = l
-			}
+		l := providerLevel(p, now)
+		if l == "" {
+			continue
+		}
+		if best == "" || levelRank[l] > levelRank[best] {
+			best = l
+		}
+		if strings.EqualFold(p.Provider, ownerProvider) && (own == "" || levelRank[l] < levelRank[own]) {
+			own = l
 		}
 	}
-	if !seen {
+	if best == "" {
 		return QuotaUnknown
 	}
-	return level
+	if own != "" && levelRank[own] < levelRank[best] {
+		return own
+	}
+	return best
 }
 
 // Line is the quota in one line for a prompt: the level, then each
@@ -145,7 +171,7 @@ func (u *Usage) Line(now time.Time, loc *time.Location) string {
 		if name == "" {
 			name = p.Provider
 		}
-		parts = append(parts, name+" ("+strings.Join(ws, "; ")+")")
+		parts = append(parts, name+" "+providerLevel(p, now)+" ("+strings.Join(ws, "; ")+")")
 	}
 	sort.Strings(parts)
 	return fmt.Sprintf("Quota: %s — %s.", level, strings.Join(parts, ", "))

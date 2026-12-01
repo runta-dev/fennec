@@ -101,17 +101,41 @@ func TestWindowLevel(t *testing.T) {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
-	// The tightest window of any provider wins.
+	// The best provider's level, capped by Claude's (the owner agent runs
+	// on it): one plan out of allowance doesn't stop the work.
 	u := &Usage{Providers: []UsageProvider{
-		{Name: "Claude", Windows: []UsageWindow{{Name: "5h", Used: 10}, {Name: "7d", Used: 30}}},
-		{Name: "Codex", Windows: []UsageWindow{{Name: "5h", Used: 95, ResetsAt: at(3 * time.Hour)}}},
+		{Provider: "claude", Name: "Claude", Windows: []UsageWindow{{Name: "5h", Used: 10}, {Name: "7d", Used: 30}}},
+		{Provider: "codex", Name: "Codex", Windows: []UsageWindow{{Name: "5h", Used: 95, ResetsAt: at(3 * time.Hour)}}},
 	}}
-	if got := u.Level(now); got != QuotaTight {
+	if got := u.Level(now); got != QuotaPlenty {
 		t.Fatalf("level = %s", got)
 	}
 	line := u.Line(now, time.FixedZone("UTC+8", 8*3600))
-	if !strings.Contains(line, "Quota: tight") || !strings.Contains(line, "Codex (5h 5% left, resets 12-01 20:00 (UTC+8))") {
+	if !strings.Contains(line, "Quota: plenty") || !strings.Contains(line, "Codex tight (5h 5% left, resets 12-01 20:00 (UTC+8))") || !strings.Contains(line, "Claude plenty (") {
 		t.Fatalf("line = %q", line)
+	}
+	// The live reading of 2026-12-01 23:00 (UTC+8) (FEN-472): Z.ai's 7 days
+	// and Cursor's Other Models at 0% made it tight; Claude's 7 days with
+	// 17% left renewing in 43 h is on pace (normal), so it is normal.
+	week := int64(7 * 24 * 3600)
+	live := &Usage{Providers: []UsageProvider{
+		{Provider: "claude", Name: "Claude Code", Windows: []UsageWindow{{Name: "5 hours", Used: 3, ResetsAt: at(4 * time.Hour), WindowSecs: 18000}, {Name: "7 days", Used: 83, ResetsAt: at(43 * time.Hour), WindowSecs: week}}},
+		{Provider: "cursor", Name: "Cursor", Windows: []UsageWindow{{Name: "Cursor Models", Used: 8}, {Name: "Other Models", Used: 100}}},
+		{Provider: "codex", Name: "Codex", Windows: []UsageWindow{{Name: "7 days", Used: 0, ResetsAt: at(100 * time.Hour), WindowSecs: week}}},
+		{Provider: "kimi", Name: "Kimi Code", Windows: []UsageWindow{{Name: "5 hours", Used: 0}, {Name: "7 days", Used: 0}}},
+		{Provider: "zai", Name: "Z.ai", Windows: []UsageWindow{{Name: "5 hours", Used: 0}, {Name: "7 days", Used: 100, ResetsAt: at(60 * time.Hour), WindowSecs: week}}},
+	}}
+	if got := live.Level(now); got != QuotaNormal {
+		t.Fatalf("live level = %s", got)
+	}
+	// Claude itself out: tight, whatever the others have.
+	live.Providers[0].Windows[1].Used = 95
+	if got := live.Level(now); got != QuotaTight {
+		t.Fatalf("claude out: %s", got)
+	}
+	// No Claude reading: the best provider's.
+	if got := (&Usage{Providers: live.Providers[1:]}).Level(now); got != QuotaPlenty {
+		t.Fatalf("without claude: %s", got)
 	}
 	if got := (*Usage)(nil).Level(now); got != QuotaUnknown {
 		t.Fatalf("nil level = %s", got)
@@ -161,7 +185,7 @@ func TestWorkSessionPace(t *testing.T) {
 	body := w[0].Body
 	for _, want := range []string{"## Work session", "NR-" + itoa(req.Number) + " done: Lower idle CPU",
 		"daemon 空闲 CPU 从 5% 降到 1% 以下 — no trigger measures it yet", "发送延迟 p50 低于 100 ms — no trigger",
-		"Quota: normal — Claude (5h 70% left"} {
+		"Quota: normal — Claude normal (5h 70% left"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
