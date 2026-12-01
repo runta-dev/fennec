@@ -160,7 +160,8 @@ impl FennecWindow {
     /// Reads the usage (the tab opened, or its channel moved). A read that
     /// fails before anything is shown is tried again, sooner first, while
     /// the tab stays open (#719: the first read after an install ran while
-    /// the cloud connection was still coming back, and nothing retried).
+    /// the cloud connection was still coming back, and nothing retried;
+    /// the reads also lacked the board scope, so all of them failed).
     /// No timer otherwise.
     pub(super) fn usage_tab_opened(&mut self, cx: &mut Context<Self>) {
         if self.usage_reading {
@@ -170,7 +171,13 @@ impl FennecWindow {
         self._tasks.push(cx.spawn(async move |this, cx| {
             let mut tries = 0usize;
             loop {
-                let read = cx.background_spawn(async move { fetch_usage() }).await;
+                // Board calls carry the window's board scope (on this Mac's
+                // board, `control_call` refuses a call without one: #719).
+                let scope = this.update(cx, |this, _| this.board_scope.clone()).ok().flatten();
+                let read = match scope {
+                    Some(scope) => cx.background_spawn(async move { scope.run(fetch_usage) }).await,
+                    None => Err(anyhow::anyhow!("board not connected yet")),
+                };
                 let again = this.update(cx, |this, cx| {
                     match read {
                         Ok(u) => {
