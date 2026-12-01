@@ -198,6 +198,8 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("agents/cursor.svg", include_bytes!("../assets/agents/cursor.svg")),
     // FEN-472: Z.ai's mark for Usages (a plan, not an agent; the menu bar's).
     ("agents/zai.svg", include_bytes!("../assets/agents/zai.svg")),
+    // FEN-472 (#882): Devin's mark for Usages (the menu bar's devin.svg).
+    ("agents/devin.svg", include_bytes!("../assets/agents/devin.svg")),
     ("agents/opencode.svg", include_bytes!("../assets/agents/opencode.svg")),
     ("agents/pi.svg", include_bytes!("../assets/agents/pi.svg")),
     ("agents/inkwell.svg", include_bytes!("../assets/agents/inkwell.svg")),

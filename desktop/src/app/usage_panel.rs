@@ -403,6 +403,7 @@ fn logo(provider: &str) -> AnyElement {
 fn plan_mark(provider: &str) -> Option<&'static str> {
     match provider {
         "zai" => Some("agents/zai.svg"),
+        "devin" => Some("agents/devin.svg"),
         _ => None,
     }
 }
@@ -590,7 +591,7 @@ mod tests {
     /// or a plan's mark), and each mark is embedded.
     #[test]
     fn every_provider_has_a_logo() {
-        for provider in ["claude", "codex", "cursor", "kimi-code", "grok", "zai"] {
+        for provider in ["claude", "codex", "cursor", "kimi-code", "grok", "zai", "devin"] {
             let mark = super::plan_mark(provider);
             assert!(mark.is_some() || crate::sessions::agent_icon(provider).is_some(), "{provider} has no logo");
             if let Some(mark) = mark {
