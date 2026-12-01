@@ -89,6 +89,9 @@ pub static NO_CULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 pub fn no_cull() -> bool {
     NO_CULL.load(Relaxed)
 }
+
+/// FEN-459: whether nested cached views are reused (bench line `nested`).
+static NESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static FRAME_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub fn frame_start() {
@@ -169,6 +172,12 @@ pub fn start() {
             OLD_IDLE.store(std::path::Path::new("/tmp/fennec-desktop-fen392-off").exists(), Relaxed);
             NO_NATIVE.store(std::path::Path::new("/tmp/fennec-desktop-nonative").exists(), Relaxed);
             NO_CULL.store(std::path::Path::new("/tmp/fennec-desktop-nocull").exists(), Relaxed);
+            // FEN-459: while `/tmp/fennec-desktop-fen459-off` exists, a cached
+            // view rendering again rebuilds every cached view inside it, as
+            // before (the message list on each caret blink or rail frame).
+            let nested = !std::path::Path::new("/tmp/fennec-desktop-fen459-off").exists();
+            NESTED.store(nested, Relaxed);
+            gpui::nested_view_cache::set(nested);
             let path = match &env {
                 Some(p) => p.clone(),
                 None if toggle.exists() => toggle.with_extension("jsonl"),
@@ -192,11 +201,12 @@ pub fn start() {
             let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"channel_rows":{},"channel_ms":{:.2},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
+                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"nested":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"channel_rows":{},"channel_ms":{:.2},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
                 !no_cache(),
                 !old_idle(),
                 !no_native(),
                 !no_cull(),
+                NESTED.load(Relaxed),
                 frame_us as f64 / 1000.0,
                 if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
                 FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,

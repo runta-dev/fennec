@@ -498,7 +498,22 @@ fn prepaint_view(
                     return (None, element_state);
                 }
 
-                let refreshing = mem::replace(&mut window.refreshing, true);
+                // HERDR (FEN-459): a cached view rendering again used to set
+                // `refreshing` for its whole subtree, so every cached view
+                // nested in it was built again too, dirty or not. The app's
+                // window view is cached by its root and holds the cached
+                // panes (the message list), so a caret blink or one frame of
+                // an animation in the rail rebuilt the list. A nested view
+                // needs no such push: whatever changed in it is already in
+                // `dirty_views` (a notify marks the view and its ancestors),
+                // and its bounds, mask and text style are checked above, as
+                // for a cached view under an uncached parent.
+                // `Window::refresh` still redraws everything.
+                let refreshing = if nested_view_cache::on() {
+                    window.refreshing
+                } else {
+                    mem::replace(&mut window.refreshing, true)
+                };
                 let prepaint_start = window.prepaint_index();
                 let (element, accessed_entities) = cx.detect_accessed_entities(|cx| {
                     let mut element = render(window, cx);
@@ -590,4 +605,22 @@ fn paint_component(
     window.with_id(ElementId::Name(name.into()), |window| {
         element.as_mut().unwrap().paint(window, cx);
     });
+}
+
+/// HERDR (FEN-459): whether a cached view nested in a cached view that
+/// renders again may be reused (see `prepaint_view`). On by default; an app
+/// turns it off only to measure the old behaviour in the same build.
+pub mod nested_view_cache {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    static ON: AtomicBool = AtomicBool::new(true);
+
+    /// Turns the reuse on (the default) or off.
+    pub fn set(on: bool) {
+        ON.store(on, Relaxed);
+    }
+
+    pub(crate) fn on() -> bool {
+        ON.load(Relaxed)
+    }
 }
