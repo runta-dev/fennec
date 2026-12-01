@@ -66,6 +66,10 @@ pub(crate) struct MainState {
     live: bool,
     /// FEN-358: an earlier page is being read (the spinner at the top).
     loading_older: bool,
+    /// FEN-364: the first read of the channel shown failed (the cloud
+    /// computer isn't ready yet, as for ~40 s after a restart onto a new
+    /// build); the page says so instead of staying blank while it retries.
+    load_failed: bool,
     /// FEN-358: what was at the top of the view when an earlier page came
     /// in, as (child index, its top's distance from the view's top); the
     /// next frame puts it back there.
@@ -166,6 +170,7 @@ impl MainState {
             entering: Default::default(),
             live: false,
             loading_older: false,
+            load_failed: false,
             older_anchor: std::cell::Cell::new(None),
             rows_drawn: std::cell::Cell::new(0),
         }
@@ -196,6 +201,7 @@ impl MainState {
         // FEN-358: a page on its way for the old channel is dropped.
         self.loading_older = false;
         self.older_anchor.set(None);
+        self.load_failed = false;
         match self.kept.remove(project) {
             Some(kept) => {
                 self.channel = kept.channel;
@@ -463,30 +469,44 @@ impl FennecWindow {
                 let keep = this
                     .update(cx, |this, cx| {
                         if this.main.poll_gen != generation {
-                            return false;
+                            return None;
                         }
                         if this.board_scope.as_ref() != Some(&scope)
                             || this.route != Some(Route::Project(project.clone()))
                             || this.main.project.as_deref() != Some(project.as_str())
                         {
                             this.main.polling = None;
-                            return false;
+                            return None;
                         }
                         match &read {
                             Ok(channel) => {
                                 since = Some(channel.stamp());
                                 this.show_main(channel.clone(), after > 0, cx);
                             }
-                            Err(e) => tracing::warn!("main channel: {e:#}"),
+                            Err(e) => {
+                                tracing::warn!("main channel: {e:#}");
+                                if !this.main.loaded && !this.main.load_failed {
+                                    this.main.load_failed = true;
+                                    cx.notify();
+                                }
+                            }
                         }
-                        true
+                        Some(this.main.loaded)
                     })
-                    .unwrap_or(false);
-                if !keep {
+                    .ok()
+                    .flatten();
+                let Some(loaded) = keep else {
                     return;
-                }
+                };
                 if read.is_err() || preview {
-                    cx.background_executor().timer(Duration::from_secs(if preview { 3600 } else { 2 })).await;
+                    // FEN-364: nothing shown yet, so retry sooner: the page
+                    // fills within a second of the cloud computer coming up.
+                    let retry = match (preview, loaded) {
+                        (true, _) => Duration::from_secs(3600),
+                        (false, false) => Duration::from_secs(1),
+                        (false, true) => Duration::from_secs(2),
+                    };
+                    cx.background_executor().timer(retry).await;
                 }
             }
         }));
@@ -538,6 +558,7 @@ impl FennecWindow {
         self.main.hold_scroll = false;
         self.main.channel = channel;
         self.main.loaded = true;
+        self.main.load_failed = false;
         self.main.live = true;
         cx.notify();
     }
@@ -887,6 +908,8 @@ impl FennecWindow {
         }
         self.main.typing_shown.set(working);
         let empty = self.main.loaded && items.is_empty();
+        // FEN-364: no first read yet: say so rather than a blank page.
+        let waiting = !self.main.loaded && items.is_empty();
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
             || self.request_images.has_images(&self.main.key);
         let key = self.main.key.clone();
@@ -915,6 +938,22 @@ impl FennecWindow {
                     // FEN-318: no title bar above; a little more air at the top.
                     .pt(px(20.0))
                     .pb(px(14.0))
+                    .when(waiting, |d| {
+                        d.justify_center().items_center().child(
+                            v_flex()
+                                .id("main-loading")
+                                .debug_selector(|| "main-loading".to_owned())
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(ui::activity_spinner("main-loading-spinner"))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(c("f_muted"))
+                                        .child(t(if self.main.load_failed { "main_connecting" } else { "main_loading" })),
+                                ),
+                        )
+                    })
                     .when(empty, |d| {
                         d.justify_center().items_center().child(
                             div()
