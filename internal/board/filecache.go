@@ -472,3 +472,45 @@ func (s Store) related(project string, n int) ([]Related, error) {
 	}
 	return relatedFor(n, graph.requests, own), nil
 }
+
+type cachedRequest struct {
+	key fileKey
+	r   Request
+}
+
+var fullRequests sync.Map // request path -> cachedRequest
+
+// sharedRequest is Request for read-only callers, parsing the file only when
+// it changed (FEN-468: the scheduler's Queue read every working request in
+// full every 2 s). The value shares its slices with the cache: never modify
+// it.
+func (s Store) sharedRequest(project string, n int) (Request, error) {
+	if !projectID.MatchString(project) || n < 1 {
+		return Request{}, ErrNotFound
+	}
+	path := s.requestPath(project, n)
+	key, err := statKey(path)
+	if err != nil {
+		fullRequests.Delete(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return Request{}, ErrNotFound
+		}
+		return Request{}, err
+	}
+	if v, ok := fullRequests.Load(path); ok && v.(cachedRequest).key == key {
+		r := v.(cachedRequest).r
+		if r.Deleted {
+			return Request{}, ErrNotFound
+		}
+		return r, nil
+	}
+	var r Request
+	if err := readJSON(path, &r); err != nil {
+		return Request{}, err
+	}
+	fullRequests.Store(path, cachedRequest{key: key, r: r})
+	if r.Deleted {
+		return Request{}, ErrNotFound
+	}
+	return r, nil
+}
