@@ -205,6 +205,9 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string) {
 		}
 	}
 	b.WriteString(m.Body + "\n")
+	if p := m.Proposal; p != nil {
+		fmt.Fprintf(b, "[watcher proposal: %s %q (%s), every %s, retires %s — %s]\n", p.Action, p.Watcher.Name, p.Watcher.WatchLine(), p.Watcher.Every, p.Watcher.RetireLine(), proposalOutcome(p))
+	}
 	for _, a := range m.Attachments {
 		fmt.Fprintf(b, "[image %s, %d×%d]\n", a.ID, a.Width, a.Height)
 	}
@@ -351,4 +354,22 @@ func logArchive(project string, err error) {
 	if err != nil {
 		log.Printf("main channel %s: message records: %v", project, err)
 	}
+}
+
+// proposalOutcome is a proposal card's state, for the history files.
+func proposalOutcome(p *WatcherProposal) string {
+	switch p.State {
+	case ProposalApproved:
+		return "approved by " + p.By
+	case ProposalRejected:
+		if p.Reason != "" {
+			return "rejected by " + p.By + ": " + p.Reason
+		}
+		return "rejected by " + p.By
+	case ProposalAuto:
+		return "created directly (low risk)"
+	case ProposalSuperseded:
+		return "replaced by a newer proposal"
+	}
+	return "waiting for the person"
 }

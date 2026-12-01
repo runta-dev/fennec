@@ -1,0 +1,950 @@
+package board
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+// Watchers (FEN-441). A watcher is one of the owner agent's own ingestions:
+// a cheap check it asked for (a thread's status, a command's output, a
+// timer) that the queue service runs on a cadence and that wakes the owner
+// agent when its condition holds, until it retires itself. People see them
+// as watchers, beside the board patrol.
+//
+// Each watcher is one declaration (Watcher): what it watches, how often it
+// checks, when it wakes the owner agent, and when it retires. The owner
+// agent never creates or retires one by itself: it posts a proposal card in
+// the channel (MainMessage.Proposal) that the person approves or rejects
+// with one click. Rejections, with the person's reason, are kept and
+// written to the project's knowledge so similar proposals aren't made
+// again. Low-risk watchers (no command, short-lived, at most hourly) may be
+// created directly and reported afterwards when the project's setting
+// AutoLowRisk is on (off by default).
+//
+// Declarations live in main/projects/<id>/watchers.json on the cloud, next
+// to the channel. The format is meant to grow: Stats holds per-watcher
+// numbers for the watcher ledger, and Ext keeps fields a later version
+// adds, so an older binary rewriting the file does not drop them.
+
+// Watch kinds.
+const (
+	// WatchThread looks at one thread's status.
+	WatchThread = "thread"
+	// WatchCommand runs a shell command on the cloud computer; its last
+	// output line is an item count, as for ingestion.Command.
+	WatchCommand = "command"
+	// WatchTimer looks at nothing: each check is due, e.g. "look at FEN-12
+	// again in 24 h".
+	WatchTimer = "timer"
+)
+
+// Wake conditions.
+const (
+	// WakeEvery wakes the owner agent on every check.
+	WakeEvery = "every"
+	// WakeChange wakes it when what is watched differs from the last check
+	// (a thread's status, a command's output); the first check only
+	// records it.
+	WakeChange = "change"
+	// WakeItems wakes it when a command counts more than zero items.
+	WakeItems = "items"
+	// WakeStatus wakes it when a thread enters one of Wake.Statuses.
+	WakeStatus = "status"
+)
+
+// Watcher states.
+const (
+	WatcherProposed = "proposed"
+	WatcherActive   = "active"
+	WatcherRetired  = "retired"
+	WatcherRejected = "rejected"
+)
+
+// Proposal states.
+const (
+	ProposalPending  = "pending"
+	ProposalApproved = "approved"
+	ProposalRejected = "rejected"
+	// ProposalAuto: a low-risk watcher created directly; the card only
+	// reports it.
+	ProposalAuto = "auto"
+	// ProposalSuperseded: a newer proposal for the same watcher replaced it.
+	ProposalSuperseded = "superseded"
+)
+
+// Proposal actions.
+const (
+	ProposeCreate = "create"
+	ProposeUpdate = "update"
+	ProposeRetire = "retire"
+)
+
+// Limits.
+var (
+	// WatcherMinEvery is the shortest cadence a watcher may check at.
+	WatcherMinEvery = 5 * time.Minute
+	// LowRiskMinEvery and LowRiskMaxLife bound a watcher that may be
+	// created without the person's approval.
+	LowRiskMinEvery = time.Hour
+	LowRiskMaxLife  = 7 * 24 * time.Hour
+	LowRiskMaxWakes = 3
+)
+
+// MaxWatchers caps a project's active and proposed watchers.
+const MaxWatchers = 20
+
+// Span is a duration written for people: "30m", "24h", "7d", "1d12h".
+type Span time.Duration
+
+func (d Span) D() time.Duration { return time.Duration(d) }
+
+func (d Span) String() string {
+	t := time.Duration(d)
+	if t <= 0 {
+		return ""
+	}
+	var b strings.Builder
+	if days := t / (24 * time.Hour); days > 0 {
+		fmt.Fprintf(&b, "%dd", days)
+		t -= days * 24 * time.Hour
+	}
+	if h := t / time.Hour; h > 0 {
+		fmt.Fprintf(&b, "%dh", h)
+		t -= h * time.Hour
+	}
+	if m := t / time.Minute; m > 0 {
+		fmt.Fprintf(&b, "%dm", m)
+		t -= m * time.Minute
+	}
+	if t > 0 {
+		fmt.Fprintf(&b, "%ds", t/time.Second)
+	}
+	return b.String()
+}
+
+var spanPart = regexp.MustCompile(`^(\d+)(d|h|m|s)`)
+
+// ParseSpan reads "7d", "24h", "1d12h", "90m" (and Go durations).
+func ParseSpan(s string) (Span, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return 0, nil
+	}
+	var total time.Duration
+	rest := s
+	for rest != "" {
+		m := spanPart.FindStringSubmatch(rest)
+		if m == nil {
+			d, err := time.ParseDuration(s)
+			if err != nil || d < 0 {
+				return 0, fmt.Errorf("%q is not a duration like 30m, 24h or 7d", s)
+			}
+			return Span(d), nil
+		}
+		n, _ := strconv.Atoi(m[1])
+		unit := map[string]time.Duration{"d": 24 * time.Hour, "h": time.Hour, "m": time.Minute, "s": time.Second}[m[2]]
+		total += time.Duration(n) * unit
+		rest = rest[len(m[0]):]
+	}
+	return Span(total), nil
+}
+
+func (d Span) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
+
+func (d *Span) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		var n int64
+		if json.Unmarshal(b, &n) != nil {
+			return err
+		}
+		*d = Span(time.Duration(n))
+		return nil
+	}
+	v, err := ParseSpan(s)
+	*d = v
+	return err
+}
+
+// WatchSource is what a watcher looks at.
+type WatchSource struct {
+	Kind string `json:"kind"`
+	// Ref is the thread (thread), e.g. "FEN-12".
+	Ref string `json:"ref,omitempty"`
+	// Run is the shell command (command), run with sh -c in Dir.
+	Run string `json:"run,omitempty"`
+	// Probe optionally checks the command's dependencies.
+	Probe string `json:"probe,omitempty"`
+	Dir   string `json:"dir,omitempty"`
+}
+
+// WakeRule is when a watcher wakes the owner agent.
+type WakeRule struct {
+	On string `json:"on"`
+	// Statuses (WakeStatus): thread statuses as people say them (review,
+	// done, needs-you, failed, working).
+	Statuses []string `json:"statuses,omitempty"`
+	// Note is what the owner agent should do when woken; it is given back
+	// with every wake.
+	Note string `json:"note,omitempty"`
+}
+
+// RetireRule is when a watcher retires itself; several may be set, the
+// first that holds retires it. A watcher with none runs until retired.
+type RetireRule struct {
+	// After this long since it became active.
+	After Span `json:"after,omitempty"`
+	// Until this time.
+	Until *time.Time `json:"until,omitempty"`
+	// Wakes: after it woke the owner agent this many times.
+	Wakes int `json:"wakes,omitempty"`
+	// ThreadDone: once its thread is done (thread watchers).
+	ThreadDone bool `json:"thread_done,omitempty"`
+}
+
+// WatcherStats are a watcher's numbers, kept by the queue service. The
+// watcher ledger builds on them.
+type WatcherStats struct {
+	Checks    int        `json:"checks,omitempty"`
+	Wakes     int        `json:"wakes,omitempty"`
+	Failures  int        `json:"failures,omitempty"`
+	LastCheck *time.Time `json:"last_check,omitempty"`
+	LastWake  *time.Time `json:"last_wake,omitempty"`
+	LastItems int        `json:"last_items,omitempty"`
+	// Seen is what the last check saw (a status, an output's hash), for
+	// WakeChange and WakeStatus.
+	Seen string `json:"seen,omitempty"`
+	// Ext keeps numbers a later version adds.
+	Ext map[string]json.RawMessage `json:"ext,omitempty"`
+}
+
+// Watcher is one declaration.
+type Watcher struct {
+	// Name identifies it in the project: lowercase letters, digits, dashes.
+	Name string `json:"name"`
+	// Title and What are for people, in their language: its name, and what
+	// it watches in plain words.
+	Title string      `json:"title"`
+	What  string      `json:"what,omitempty"`
+	Watch WatchSource `json:"watch"`
+	// Every is how often it checks; First, how long after it becomes active
+	// it checks the first time (default: Every).
+	Every  Span       `json:"every"`
+	First  Span       `json:"first,omitempty"`
+	Wake   WakeRule   `json:"wake"`
+	Retire RetireRule `json:"retire"`
+	// Why the owner agent wants it, and how often it expects to be woken,
+	// in the person's words, as the proposal card shows them.
+	Why    string `json:"why,omitempty"`
+	Expect string `json:"expect,omitempty"`
+
+	State     string     `json:"state"`
+	Created   time.Time  `json:"created"`
+	Activated *time.Time `json:"activated,omitempty"`
+	Retired   *time.Time `json:"retired,omitempty"`
+	// RetiredWhy says why it retired: a rule ("after 1 wake"), or the
+	// person approving its retirement.
+	RetiredWhy string `json:"retired_why,omitempty"`
+	// Proposal is the channel message of its latest proposal.
+	Proposal int `json:"proposal,omitempty"`
+	// Auto: created directly as low-risk, not approved.
+	Auto bool `json:"auto,omitempty"`
+	// Rev counts changes to the declaration, so the queue service knows
+	// when to register it again.
+	Rev   int          `json:"rev"`
+	Stats WatcherStats `json:"stats"`
+	// Ext keeps fields a later version adds.
+	Ext map[string]json.RawMessage `json:"ext,omitempty"`
+}
+
+// WatcherRejection is a proposal the person turned down.
+type WatcherRejection struct {
+	Proposal int       `json:"proposal"`
+	Action   string    `json:"action"`
+	Name     string    `json:"name"`
+	Title    string    `json:"title"`
+	What     string    `json:"what,omitempty"`
+	Watch    string    `json:"watch"`
+	Reason   string    `json:"reason,omitempty"`
+	By       string    `json:"by,omitempty"`
+	At       time.Time `json:"at"`
+}
+
+// WatcherSettings are a project's watcher settings.
+type WatcherSettings struct {
+	// AutoLowRisk lets the owner agent create low-risk watchers without a
+	// proposal, reporting them afterwards. Off by default.
+	AutoLowRisk bool `json:"auto_low_risk,omitempty"`
+}
+
+// WatcherFile is a project's watchers.json.
+type WatcherFile struct {
+	Settings WatcherSettings    `json:"settings"`
+	Watchers []Watcher          `json:"watchers"`
+	Rejected []WatcherRejection `json:"rejected,omitempty"`
+}
+
+// WatcherProposal is a proposal card's content, on an owner agent's
+// message: the message's Body is why, in the person's language.
+type WatcherProposal struct {
+	Action string `json:"action"`
+	// Watcher is the declaration as proposed (for retire, as it stands).
+	Watcher Watcher `json:"watcher"`
+	State   string  `json:"state"`
+	// LowRisk: it would qualify to be created without approval.
+	LowRisk bool `json:"low_risk,omitempty"`
+	// Decided: who and when, and the reason given for a rejection.
+	By     string     `json:"by,omitempty"`
+	At     *time.Time `json:"at,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+}
+
+// Find returns the watcher named name.
+func (f *WatcherFile) Find(name string) *Watcher {
+	for i := range f.Watchers {
+		if f.Watchers[i].Name == name {
+			return &f.Watchers[i]
+		}
+	}
+	return nil
+}
+
+// Active lists the active watchers.
+func (f WatcherFile) Active() []Watcher {
+	var out []Watcher
+	for _, w := range f.Watchers {
+		if w.State == WatcherActive {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+var watcherName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+
+// reservedWatcherNames are the built-in ingestions' names.
+var reservedWatcherNames = []string{"board-patrol", "owner-agent", "settings"}
+
+// Normalize fills defaults and checks the declaration.
+func (w *Watcher) Normalize() error {
+	w.Name = strings.TrimSpace(strings.ToLower(w.Name))
+	w.Title = strings.TrimSpace(w.Title)
+	w.What = strings.TrimSpace(w.What)
+	w.Watch.Kind = strings.TrimSpace(strings.ToLower(w.Watch.Kind))
+	w.Watch.Ref = strings.TrimSpace(w.Watch.Ref)
+	w.Watch.Run = strings.TrimSpace(w.Watch.Run)
+	w.Watch.Probe = strings.TrimSpace(w.Watch.Probe)
+	w.Wake.On = strings.TrimSpace(strings.ToLower(w.Wake.On))
+	w.Wake.Note = strings.TrimSpace(w.Wake.Note)
+	switch {
+	case !watcherName.MatchString(w.Name):
+		return errors.New("name: lowercase letters, digits and dashes, at most 48")
+	case slices.Contains(reservedWatcherNames, w.Name):
+		return fmt.Errorf("name %q is taken by a built-in watcher", w.Name)
+	case w.Title == "" || utf8.RuneCountInString(w.Title) > 80:
+		return errors.New("title: one short line, at most 80 characters")
+	case utf8.RuneCountInString(w.What) > 300 || utf8.RuneCountInString(w.Why) > 2000 || utf8.RuneCountInString(w.Expect) > 120 || utf8.RuneCountInString(w.Wake.Note) > 2000:
+		return errors.New("what (300), why (2000), expect (120) or wake.note (2000) is too long")
+	}
+	switch w.Watch.Kind {
+	case WatchThread:
+		if w.Watch.Ref == "" {
+			return errors.New("watch.ref: the thread, e.g. FEN-12")
+		}
+		w.Watch.Run, w.Watch.Probe, w.Watch.Dir = "", "", ""
+	case WatchCommand:
+		if w.Watch.Run == "" || len(w.Watch.Run) > 4000 {
+			return errors.New("watch.run: the shell command (at most 4000 bytes)")
+		}
+		w.Watch.Ref = ""
+	case WatchTimer:
+		w.Watch = WatchSource{Kind: WatchTimer}
+	default:
+		return errors.New("watch.kind is thread, command or timer")
+	}
+	if w.Every.D() < WatcherMinEvery {
+		return fmt.Errorf("every: at least %s", Span(WatcherMinEvery))
+	}
+	if w.First < 0 {
+		w.First = 0
+	}
+	if w.Wake.On == "" {
+		w.Wake.On = map[string]string{WatchThread: WakeChange, WatchCommand: WakeItems, WatchTimer: WakeEvery}[w.Watch.Kind]
+	}
+	switch w.Wake.On {
+	case WakeEvery, WakeChange:
+	case WakeItems:
+		if w.Watch.Kind != WatchCommand {
+			return errors.New("wake.on=items is for command watchers")
+		}
+	case WakeStatus:
+		if w.Watch.Kind != WatchThread {
+			return errors.New("wake.on=status is for thread watchers")
+		}
+		statuses, err := ThreadStatuses(w.Wake.Statuses)
+		if err != nil || len(statuses) == 0 {
+			return errors.New("wake.statuses: review, done, needs-you, failed, working...")
+		}
+	default:
+		return errors.New("wake.on is every, change, items or status")
+	}
+	if w.Wake.On != WakeStatus {
+		w.Wake.Statuses = nil
+	}
+	if w.Watch.Kind == WatchTimer && w.Wake.On != WakeEvery {
+		return errors.New("a timer wakes on every check (wake.on=every)")
+	}
+	if w.Retire.Wakes < 0 || w.Retire.After < 0 {
+		return errors.New("retire: wakes and after can't be negative")
+	}
+	if w.Retire.ThreadDone && w.Watch.Kind != WatchThread {
+		return errors.New("retire.thread_done is for thread watchers")
+	}
+	return nil
+}
+
+// Life is the longest a watcher can live by its own retire rules, from
+// when it becomes active, or 0 when nothing bounds it.
+func (w Watcher) Life(now time.Time) time.Duration {
+	var life time.Duration
+	bound := func(d time.Duration) {
+		if d > 0 && (life == 0 || d < life) {
+			life = d
+		}
+	}
+	bound(w.Retire.After.D())
+	if w.Retire.Until != nil {
+		bound(max(w.Retire.Until.Sub(now), time.Second))
+	}
+	// Waking on every check, n wakes take First + (n-1) × Every.
+	if w.Retire.Wakes > 0 && (w.Wake.On == WakeEvery || w.Watch.Kind == WatchTimer) {
+		first := w.First.D()
+		if first == 0 {
+			first = w.Every.D()
+		}
+		bound(first + time.Duration(w.Retire.Wakes-1)*w.Every.D())
+	}
+	return life
+}
+
+// LowRisk reports whether the watcher may be created without the person's
+// approval (when the project allows it): it runs no command, checks at
+// most hourly, wakes at most a few times and retires within a week.
+func (w Watcher) LowRisk(now time.Time) bool {
+	if w.Watch.Kind == WatchCommand || w.Every.D() < LowRiskMinEvery {
+		return false
+	}
+	if w.Retire.Wakes < 1 || w.Retire.Wakes > LowRiskMaxWakes {
+		return false
+	}
+	life := w.Life(now)
+	return life > 0 && life <= LowRiskMaxLife
+}
+
+// WatchLine says in a few words what a declaration watches, for logs,
+// knowledge and the owner agent.
+func (w Watcher) WatchLine() string {
+	switch w.Watch.Kind {
+	case WatchThread:
+		return "thread " + w.Watch.Ref
+	case WatchCommand:
+		return "command `" + oneLine(w.Watch.Run, 200) + "`"
+	}
+	return "timer"
+}
+
+// RetireLine says when it retires, for the owner agent.
+func (w Watcher) RetireLine() string {
+	var parts []string
+	if w.Retire.Wakes > 0 {
+		parts = append(parts, fmt.Sprintf("after %d wake(s)", w.Retire.Wakes))
+	}
+	if w.Retire.After > 0 {
+		parts = append(parts, "after "+w.Retire.After.String())
+	}
+	if w.Retire.Until != nil {
+		parts = append(parts, "at "+w.Retire.Until.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	if w.Retire.ThreadDone {
+		parts = append(parts, "when its thread is done")
+	}
+	if len(parts) == 0 {
+		return "never (until retired)"
+	}
+	return strings.Join(parts, " or ")
+}
+
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+func (s Store) watchersPath(project string) string {
+	return filepath.Join(s.MainDir(project), "watchers.json")
+}
+
+func (s Store) watchersLock(project string) (func(), error) {
+	dir := s.MainDir(project)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, ".watchers.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return func() { syscall.Flock(int(file.Fd()), syscall.LOCK_UN); file.Close() }, nil
+}
+
+// Watchers reads a project's watchers.
+func (s Store) Watchers(project string) (WatcherFile, error) {
+	if err := checkMainProject(project); err != nil {
+		return WatcherFile{}, err
+	}
+	var f WatcherFile
+	data, err := os.ReadFile(s.watchersPath(project))
+	if errors.Is(err, os.ErrNotExist) {
+		return f, nil
+	}
+	if err != nil {
+		return f, err
+	}
+	return f, json.Unmarshal(data, &f)
+}
+
+// WatchersStamp changes whenever a project's watchers.json does (size and
+// mtime), so the queue service rereads it only then.
+func (s Store) WatchersStamp(project string) string {
+	info, err := os.Stat(s.watchersPath(project))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano())
+}
+
+func (s Store) changeWatchers(project string, change func(*WatcherFile) error) (WatcherFile, error) {
+	if err := checkMainProject(project); err != nil {
+		return WatcherFile{}, err
+	}
+	unlock, err := s.watchersLock(project)
+	if err != nil {
+		return WatcherFile{}, err
+	}
+	defer unlock()
+	f, err := s.Watchers(project)
+	if err != nil {
+		return f, err
+	}
+	if err := change(&f); err != nil {
+		return f, err
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return f, err
+	}
+	return f, writeAtomic(s.watchersPath(project), append(data, '\n'))
+}
+
+// writeAtomic writes path through a temporary file and a rename.
+func writeAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Chmod(0600)
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
+}
+
+// SetWatcherSettings changes a project's watcher settings.
+func (s Store) SetWatcherSettings(project string, set WatcherSettings) error {
+	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
+		f.Settings = set
+		return nil
+	})
+	return err
+}
+
+// WatcherSignature is what makes two watchers "the same thing" for
+// rejections: its kind and target.
+func (w Watcher) signature() string {
+	switch w.Watch.Kind {
+	case WatchThread:
+		return "thread:" + strings.ToUpper(w.Watch.Ref)
+	case WatchCommand:
+		return "command:" + strings.Join(strings.Fields(w.Watch.Run), " ")
+	}
+	return "timer:" + w.Name
+}
+
+// RejectedLike returns the person's earlier rejection of a proposal like
+// this one (same action and target, or same name), if any.
+func (f WatcherFile) RejectedLike(action string, w Watcher) *WatcherRejection {
+	sig := w.signature()
+	for i := len(f.Rejected) - 1; i >= 0; i-- {
+		r := f.Rejected[i]
+		if r.Action == action && (r.Watch == sig || r.Name == w.Name) {
+			return &f.Rejected[i]
+		}
+	}
+	return nil
+}
+
+// ProposeWatcher posts a proposal card for the person, as the owner agent's
+// message: body is why, in the person's language. For create, w is the full
+// declaration; for update, w is the whole new declaration (the caller
+// merged it); for retire, only its Name counts. With auto, a low-risk create
+// is applied at once and the card only reports it. seen is passed on like a
+// reply's (MainReply.Seen).
+func (s Store) ProposeWatcher(project, action string, w Watcher, body string, auto bool, seen int) (MainMessage, error) {
+	body = strings.TrimSpace(body)
+	if body == "" || len(body) > MainMaxBody || !utf8.ValidString(body) {
+		return MainMessage{}, fmt.Errorf("%w: the card needs why, in the person's language", ErrInvalid)
+	}
+	now := s.now()
+	var m MainMessage
+	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
+		cur := f.Find(w.Name)
+		switch action {
+		case ProposeCreate:
+			if err := w.Normalize(); err != nil {
+				return fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
+			if cur != nil && (cur.State == WatcherActive || cur.State == WatcherProposed) {
+				return fmt.Errorf("%w: watcher %q already exists (%s); update or retire it", ErrInvalid, w.Name, cur.State)
+			}
+			live := 0
+			for _, x := range f.Watchers {
+				if x.State == WatcherActive || x.State == WatcherProposed {
+					live++
+				}
+			}
+			if live >= MaxWatchers {
+				return fmt.Errorf("%w: this project already has %d watchers; retire one first", ErrInvalid, live)
+			}
+		case ProposeUpdate:
+			if cur == nil || cur.State != WatcherActive {
+				return fmt.Errorf("%w: no active watcher %q", ErrInvalid, w.Name)
+			}
+			if err := w.Normalize(); err != nil {
+				return fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
+		case ProposeRetire:
+			if cur == nil || cur.State != WatcherActive {
+				return fmt.Errorf("%w: no active watcher %q", ErrInvalid, w.Name)
+			}
+			w = *cur
+		default:
+			return fmt.Errorf("%w: action is create, update or retire", ErrInvalid)
+		}
+		w.Created, w.Stats, w.State = now, WatcherStats{}, WatcherProposed
+		if cur != nil && action != ProposeCreate {
+			w.Created, w.Stats, w.Activated, w.Rev, w.Auto, w.Ext = cur.Created, cur.Stats, cur.Activated, cur.Rev, cur.Auto, cur.Ext
+		}
+		p := &WatcherProposal{Action: action, Watcher: w, State: ProposalPending, LowRisk: action == ProposeCreate && w.LowRisk(now)}
+		if auto && p.LowRisk {
+			p.State, p.At = ProposalAuto, &now
+		}
+		var err error
+		m, err = s.postProposal(project, body, p, seen)
+		if err != nil {
+			return err
+		}
+		// An older card still waiting for the same watcher is replaced.
+		if cur != nil && cur.Proposal > 0 && cur.Proposal != m.ID {
+			s.supersede(project, cur.Proposal)
+		}
+		switch {
+		case p.State == ProposalAuto:
+			w.State, w.Auto, w.Activated, w.Proposal, w.Rev = WatcherActive, true, &now, m.ID, 1
+			upsertWatcher(f, w)
+		case action == ProposeCreate:
+			w.Proposal = m.ID
+			upsertWatcher(f, w)
+		default:
+			// Update and retire leave the active watcher as it is until
+			// approved; only the card is new.
+			cur.Proposal = m.ID
+		}
+		return nil
+	})
+	return m, err
+}
+
+func upsertWatcher(f *WatcherFile, w Watcher) {
+	if cur := f.Find(w.Name); cur != nil {
+		*cur = w
+		return
+	}
+	f.Watchers = append(f.Watchers, w)
+}
+
+// postProposal posts the card; s's watchers lock is held.
+func (s Store) postProposal(project, body string, p *WatcherProposal, seen int) (MainMessage, error) {
+	var m MainMessage
+	_, err := s.changeMain(project, func(c *MainChannel) error {
+		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Body: body, At: s.now(), Proposal: p}
+		c.Next++
+		c.Messages = append(c.Messages, m)
+		if seen > 0 && seen >= c.Handled {
+			c.Working = false
+		}
+		return nil
+	})
+	return m, err
+}
+
+// supersede marks an older card that still waits as replaced.
+func (s Store) supersede(project string, id int) {
+	s.changeMain(project, func(c *MainChannel) error {
+		for i := range c.Messages {
+			if p := c.Messages[i].Proposal; c.Messages[i].ID == id && p != nil && p.State == ProposalPending {
+				p.State = ProposalSuperseded
+			}
+		}
+		return nil
+	})
+}
+
+// Decisions.
+const (
+	DecideApprove = "approve"
+	DecideReject  = "reject"
+)
+
+// ErrDecided: the proposal was already decided (or replaced).
+var ErrDecided = fmt.Errorf("%w: this proposal was already decided", ErrConflict)
+
+// DecideWatcher records the person's decision on proposal card id:
+// approving applies it; rejecting keeps the reason and writes it to the
+// project's knowledge. A rejected card may be given its reason afterwards
+// (reject again with a reason). It returns the updated card.
+func (s Store) DecideWatcher(project string, id int, decision, by, reason string) (MainMessage, error) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > 1000 {
+		return MainMessage{}, fmt.Errorf("%w: reason is too long", ErrInvalid)
+	}
+	if decision != DecideApprove && decision != DecideReject {
+		return MainMessage{}, fmt.Errorf("%w: decision is approve or reject", ErrInvalid)
+	}
+	now := s.now()
+	var out MainMessage
+	var rejections []WatcherRejection
+	f, err := s.changeWatchers(project, func(f *WatcherFile) error {
+		c, err := s.Main(project)
+		if err != nil {
+			return err
+		}
+		var card *MainMessage
+		for i := range c.Messages {
+			if c.Messages[i].ID == id && c.Messages[i].Proposal != nil {
+				card = &c.Messages[i]
+			}
+		}
+		if card == nil {
+			return ErrNotFound
+		}
+		p := *card.Proposal
+		switch {
+		case p.State == ProposalRejected && decision == DecideReject:
+			// The reason, given after the click.
+			p.Reason = reason
+			for i := range f.Rejected {
+				if f.Rejected[i].Proposal == id {
+					f.Rejected[i].Reason = reason
+				}
+			}
+		case p.State != ProposalPending:
+			return ErrDecided
+		case decision == DecideApprove:
+			if err := applyProposal(f, p, id, now); err != nil {
+				return err
+			}
+			p.State = ProposalApproved
+		default:
+			p.State, p.Reason = ProposalRejected, reason
+			w := p.Watcher
+			if cur := f.Find(w.Name); cur != nil && p.Action == ProposeCreate && cur.State == WatcherProposed && cur.Proposal == id {
+				cur.State = WatcherRejected
+			}
+			f.Rejected = append(f.Rejected, WatcherRejection{Proposal: id, Action: p.Action, Name: w.Name, Title: w.Title,
+				What: w.What, Watch: w.signature(), Reason: reason, By: by, At: now})
+			if n := len(f.Rejected); n > 100 {
+				f.Rejected = f.Rejected[n-100:]
+			}
+		}
+		if p.By == "" {
+			p.By, p.At = by, &now
+		}
+		_, err = s.changeMain(project, func(c *MainChannel) error {
+			for i := range c.Messages {
+				if c.Messages[i].ID == id {
+					c.Messages[i].Proposal = &p
+					out = c.Messages[i]
+				}
+			}
+			return nil
+		})
+		return err
+	})
+	if err != nil {
+		return out, err
+	}
+	rejections = f.Rejected
+	if decision == DecideReject {
+		if err := s.writeRejectionKnowledge(project, rejections); err != nil {
+			return out, fmt.Errorf("rejection kept, but its knowledge entry failed: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// applyProposal carries out an approved proposal.
+func applyProposal(f *WatcherFile, p WatcherProposal, id int, now time.Time) error {
+	w := p.Watcher
+	cur := f.Find(w.Name)
+	switch p.Action {
+	case ProposeCreate:
+		if cur == nil || cur.State != WatcherProposed {
+			return fmt.Errorf("%w: watcher %q is no longer proposed", ErrDecided, w.Name)
+		}
+		cur.State, cur.Activated, cur.Proposal, cur.Rev = WatcherActive, &now, id, cur.Rev+1
+	case ProposeUpdate:
+		if cur == nil || cur.State != WatcherActive {
+			return fmt.Errorf("%w: watcher %q is no longer active", ErrDecided, w.Name)
+		}
+		stats, activated, rev, ext := cur.Stats, cur.Activated, cur.Rev, cur.Ext
+		*cur = w
+		cur.State, cur.Stats, cur.Activated, cur.Rev, cur.Proposal, cur.Ext = WatcherActive, stats, activated, rev+1, id, ext
+		// A changed target starts its comparison over.
+		cur.Stats.Seen = ""
+	case ProposeRetire:
+		if cur == nil || cur.State != WatcherActive {
+			return fmt.Errorf("%w: watcher %q is no longer active", ErrDecided, w.Name)
+		}
+		cur.State, cur.Retired, cur.RetiredWhy, cur.Rev = WatcherRetired, &now, "retired by the person's approval", cur.Rev+1
+	}
+	return nil
+}
+
+// RetireWatcher retires an active watcher by its own rule (or the owner
+// agent's low-risk watcher), with why.
+func (s Store) RetireWatcher(project, name, why string) (bool, error) {
+	done := false
+	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
+		w := f.Find(name)
+		if w == nil || w.State != WatcherActive {
+			return nil
+		}
+		now := s.now()
+		w.State, w.Retired, w.RetiredWhy, w.Rev, done = WatcherRetired, &now, why, w.Rev+1, true
+		return nil
+	})
+	return done, err
+}
+
+// UpdateWatcher changes an active watcher's fields that change neither
+// what it watches nor how often it wakes (title, what, why, expect,
+// wake.note), without a proposal.
+func (s Store) UpdateWatcher(project, name string, change func(*Watcher)) (Watcher, error) {
+	var out Watcher
+	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
+		w := f.Find(name)
+		if w == nil || w.State != WatcherActive {
+			return fmt.Errorf("%w: no active watcher %q", ErrInvalid, name)
+		}
+		next := *w
+		change(&next)
+		if err := next.Normalize(); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		*w = next
+		out = next
+		return nil
+	})
+	return out, err
+}
+
+// RecordWatcherCheck stores one check's result: stats, what it saw, and
+// whether it woke the owner agent.
+func (s Store) RecordWatcherCheck(project, name string, items int, seen string, woke bool, failed bool) (Watcher, error) {
+	var out Watcher
+	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
+		w := f.Find(name)
+		if w == nil {
+			return ErrNotFound
+		}
+		now := s.now()
+		w.Stats.Checks++
+		w.Stats.LastCheck = &now
+		if failed {
+			w.Stats.Failures++
+		} else {
+			w.Stats.LastItems, w.Stats.Seen = items, seen
+		}
+		if woke {
+			w.Stats.Wakes++
+			w.Stats.LastWake = &now
+		}
+		out = *w
+		return nil
+	})
+	return out, err
+}
+
+// rejectionConcept is the knowledge entry listing rejected proposals.
+const rejectionConcept = "watcher-proposals-rejected"
+
+// writeRejectionKnowledge renders the project's rejected watcher proposals
+// as one OKF concept, from watchers.json (the source of truth).
+func (s Store) writeRejectionKnowledge(project string, list []WatcherRejection) error {
+	dir := s.knowledgeDir(project)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("---\ntype: Decision\ntitle: Watcher proposals the person rejected\n")
+	b.WriteString("description: Watchers the owner agent proposed and the person turned down, with their reasons, so similar proposals are not made again. Written by Fennec (FEN-441) on each rejection.\n")
+	b.WriteString("tags: [owner-agent, watchers]\nsources: [FEN-441]\ngenerated_by: fennec\n---\n\n")
+	b.WriteString("# Watcher proposals the person rejected\n\n")
+	b.WriteString("Don't propose these again, or anything like them, unless the person asks. Newest first.\n\n")
+	for i := len(list) - 1; i >= 0; i-- {
+		r := list[i]
+		reason := r.Reason
+		if reason == "" {
+			reason = "(no reason given)"
+		}
+		what := r.Title
+		if r.What != "" {
+			what += " — " + r.What
+		}
+		fmt.Fprintf(&b, "- %s · %s %s (%s, %s): %s\n", r.At.UTC().Format("2006-01-02"), r.Action, oneLine(what, 200), r.Name, oneLine(r.Watch, 120), oneLine(reason, 400))
+	}
+	return writeAtomic(filepath.Join(dir, rejectionConcept+".md"), []byte(b.String()))
+}

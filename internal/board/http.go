@@ -469,6 +469,48 @@ func (s Store) Handler() http.Handler {
 			reply(w, m, err)
 		}
 	})
+	// FEN-441: the person approves or rejects a watcher proposal card
+	// ({msg} is its message id). A rejected card may get its reason later:
+	// reject it again with the reason.
+	mux.HandleFunc("POST /v1/projects/{id}/main/proposals/{msg}", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Decision, Reason, Author string }
+		if decode(w, r, &body) {
+			project := r.PathValue("id")
+			if _, err := s.Project(project); err != nil {
+				reply(w, nil, err)
+				return
+			}
+			id, err := strconv.Atoi(r.PathValue("msg"))
+			if err != nil || id < 1 {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			m, err := s.DecideWatcher(project, id, body.Decision, body.Author, body.Reason)
+			reply(w, m, err)
+		}
+	})
+	// FEN-441: a project's watchers (declarations, stats, rejections) and
+	// their settings.
+	mux.HandleFunc("GET /v1/projects/{id}/main/watchers", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		f, err := s.Watchers(project)
+		reply(w, f, err)
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/main/watchers/settings", func(w http.ResponseWriter, r *http.Request) {
+		var body WatcherSettings
+		if decode(w, r, &body) {
+			project := r.PathValue("id")
+			if _, err := s.Project(project); err != nil {
+				reply(w, nil, err)
+				return
+			}
+			reply(w, body, s.SetWatcherSettings(project, body))
+		}
+	})
 	// FEN-334: a project's ingestions, their health and their events.
 	mux.HandleFunc("GET /v1/projects/{id}/ingestions", func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")

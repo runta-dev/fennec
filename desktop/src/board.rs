@@ -770,6 +770,76 @@ pub struct MainMessage {
     /// findings alone woke the owner agent run that posted this reply; the
     /// channel tags the message with them.
     pub watchers: Vec<String>,
+    /// FEN-441: the owner agent's watcher proposal card; `body` says why.
+    pub proposal: Option<WatcherProposal>,
+}
+
+/// FEN-441: a watcher proposal card: what the owner agent wants to start,
+/// change or retire, and what the person decided.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherProposal {
+    /// create, update or retire.
+    pub action: String,
+    pub watcher: Watcher,
+    /// pending, approved, rejected, auto (created directly, low risk) or
+    /// superseded.
+    pub state: String,
+    pub low_risk: bool,
+    pub by: String,
+    pub reason: String,
+}
+
+/// FEN-441: one watcher's declaration, as far as the card shows it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Watcher {
+    pub name: String,
+    pub title: String,
+    /// What it watches, in the person's words.
+    pub what: String,
+    pub watch: WatchSource,
+    /// Spans like "30m", "1d12h".
+    pub every: String,
+    pub first: String,
+    pub wake: WatcherWake,
+    pub retire: WatcherRetire,
+    /// How often the owner agent expects it to wake it, in the person's words.
+    pub expect: String,
+    pub stats: WatcherStats,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatchSource {
+    /// thread, command or timer.
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub run: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherWake {
+    pub on: String,
+    pub statuses: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherRetire {
+    pub after: String,
+    pub until: Option<String>,
+    pub wakes: u32,
+    pub thread_done: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherStats {
+    pub checks: u64,
+    pub wakes: u64,
 }
 
 /// FEN-366: the message a quote reply answers: its id, author and start.
@@ -1023,6 +1093,13 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment],
         payload["quote"] = json!(quote);
     }
     Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?)
+}
+
+/// FEN-441: approves or rejects a watcher proposal card (`decision`:
+/// approve or reject); the board answers with the updated card.
+pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, reason: &str) -> Result<MainMessage> {
+    let payload = json!({"decision": decision, "author": author, "reason": reason});
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/proposals/{id}"), Some(payload))?)?)
 }
 
 /// FEN-334: a project's ingestions, as the Ingestions tab lists them: each

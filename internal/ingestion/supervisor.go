@@ -118,7 +118,11 @@ func (s *Supervisor) Register(ing Ingestion) bool {
 		return false
 	}
 	now := s.now()
-	s.items[spec.Key()] = &entry{ing: ing, spec: spec, added: now, health: Starting, since: now, nextRun: now}
+	next := now
+	if spec.Start.After(now) {
+		next = spec.Start
+	}
+	s.items[spec.Key()] = &entry{ing: ing, spec: spec, added: now, health: Starting, since: now, nextRun: next}
 	return true
 }
 
@@ -500,7 +504,11 @@ func judge(e *entry, now time.Time) (Health, string) {
 		worse(Down, "hung: "+e.beats[n-1].Error)
 	}
 	if e.spec.Cadence > 0 {
+		// A run scheduled later than registration counts from then.
 		last := e.added
+		if e.spec.Start.After(last) {
+			last = e.spec.Start
+		}
 		if n := len(e.beats); n > 0 {
 			last = e.beats[n-1].At
 		}

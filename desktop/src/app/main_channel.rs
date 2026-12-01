@@ -920,6 +920,21 @@ impl FennecWindow {
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
+            // FEN-441: a watcher proposal is a card, with its why inside.
+            if let Some(p) = m.proposal.as_ref().filter(|_| m.agent) {
+                let row_key = m.id.to_string();
+                rows.push(bubbles::Row {
+                    key: row_key,
+                    agent: true,
+                    at: m.at.clone(),
+                    images,
+                    card: Some(self.proposal_card(&project, &key, m, p, on_link.clone(), cx)),
+                    tray: Some(self.message_tray(m.id, m.agent, &m.body, cx)),
+                    on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
+                    ..Default::default()
+                });
+                continue;
+            }
             let mine = accepts.get(&m.id).cloned().unwrap_or_default();
             // FEN-316/338/368: links and review items, as last worked out.
             let d = cache.row(m, &mine, &key, known_stamp, &mut known);
@@ -957,6 +972,7 @@ impl FennecWindow {
                 quote,
                 tray,
                 on_menu,
+                card: None,
             });
         }
         drop(cache);
@@ -1295,6 +1311,7 @@ pub(super) mod grow;
 #[cfg(test)]
 mod grow_tests;
 mod jump;
+mod proposal;
 #[cfg(test)]
 mod jump_tests;
 mod quote;

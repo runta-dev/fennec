@@ -350,6 +350,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return replyAnswer(t.doneRefs(m.Reviews), refused), nil
 	case "ingestion":
 		return t.ingestion(raw)
+	case "watcher":
+		return t.watcher(raw)
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string

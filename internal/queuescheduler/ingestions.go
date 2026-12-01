@@ -49,8 +49,10 @@ func (k BoardSink) Alert(st ingestion.Status) {
 }
 
 // RunPatrols keeps one board patrol registered per project (projects come
-// and go) and runs the supervisor until ctx ends.
+// and go), and each project's declared watchers (FEN-441), and runs the
+// supervisor until ctx ends.
 func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Store, sessions func(context.Context) ([]Session, error), tail SessionTail) {
+	var watchers watcherSync
 	sync := func() {
 		projects, err := store.Projects()
 		if err != nil {
@@ -58,11 +60,15 @@ func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Stor
 			return
 		}
 		want := map[string]bool{}
+		var ids []string
 		for _, p := range projects {
 			patrol := Patrol{Store: store, Project: p.ID, Sessions: sessions, Log: tail}
 			want[patrol.Spec().Key()] = true
 			sup.Register(patrol)
+			ids = append(ids, p.ID)
 		}
+		// FEN-441: the owner agents' declared watchers.
+		watchers.sync(sup, store, ids, want)
 		for _, k := range sup.Keys() {
 			if !want[k] {
 				sup.Unregister(k)
