@@ -78,7 +78,7 @@ export default function HeroLoop() {
 
         <rect className="hl-card" x="468" y="58" width="258" height="106" rx="10"/>
         <image href="/fennec.svg" x="482" y="69" width="16" height="16"/>
-        <text className="hl-row" x="504" y="81">codex · refactor auth</text>
+        <text className="hl-row" x="504" y="81">codex</text>
         <circle className="hl-running-dot" cx="664" cy="77" r="2.5"/>
         <text className="hl-running" x="712" y="81" textAnchor="end">running</text>
 
