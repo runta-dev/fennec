@@ -1,11 +1,12 @@
 import { Bot, Brain, Cloud, Folder, Laptop, Server, Terminal } from 'lucide-react';
 import './workflow-architecture.css';
 
-function VerticalConnector({ label }: { label?: string }) {
+function VerticalConnector({ label, delay = '0s' }: { label?: string; delay?: string }) {
   return (
     <div className="architecture-link" aria-hidden="true">
       <svg className="architecture-v-arrow" viewBox="0 0 14 34" fill="none">
         <path d="M7 2v30M3 6l4-4 4 4M3 28l4 4 4-4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+        <circle className="architecture-v-pulse" cx="7" cy="17" r="2.2" style={{ animationDelay: delay }}/>
       </svg>
       {label && <span>{label}</span>}
     </div>
@@ -26,7 +27,7 @@ export default function WorkflowArchitecture() {
               <small>Your workflow stays the same</small>
             </div>
           </div>
-          <VerticalConnector/>
+          <VerticalConnector delay="0s"/>
           <div className="architecture-box architecture-fennec">
             <img src="/fennec.svg" width="26" height="26" alt=""/>
             <div>
@@ -34,7 +35,7 @@ export default function WorkflowArchitecture() {
               <small>Works seamlessly in the background</small>
             </div>
           </div>
-          <VerticalConnector label="Approved access"/>
+          <VerticalConnector label="Approved access" delay="0.9s"/>
           <div className="architecture-box">
             <Folder/>
             <strong>Local files &amp; tools</strong>
@@ -43,8 +44,11 @@ export default function WorkflowArchitecture() {
 
         <div className="architecture-handoff">
           <strong>Seamless cloud handoff</strong>
-          <svg viewBox="0 0 132 16" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M2 8h128M8 2.5 2 8l6 5.5m116-11L130 8l-6 5.5" strokeLinecap="round" strokeLinejoin="round"/>
+          <svg className="architecture-h-arrow" viewBox="0 0 132 18" fill="none" aria-hidden="true">
+            <path d="M4 9h124M9.5 3.5 4 9l5.5 5.5m113-11L128 9l-5.5 5.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+            <line className="architecture-h-stream" x1="12" y1="9" x2="120" y2="9"/>
+            <circle className="architecture-h-bead fwd" cx="14" cy="9" r="2.6"/>
+            <circle className="architecture-h-bead rev" cx="118" cy="9" r="2.4"/>
           </svg>
           <span>Shared SSH connection</span>
         </div>
@@ -56,7 +60,10 @@ export default function WorkflowArchitecture() {
               <Cloud/>
               <div>
                 <strong>Runta Cloud</strong>
-                <small className="architecture-highlight">24/7 · Dynamic scaling</small>
+                <small className="architecture-highlight">
+                  24/7 · Dynamic scaling
+                  <span className="architecture-scale-bars" aria-hidden="true"><i/><i/><i/></span>
+                </small>
               </div>
             </div>
             <div className="architecture-host">
@@ -71,7 +78,7 @@ export default function WorkflowArchitecture() {
             <Bot/>
             <strong>Persistent agent sessions</strong>
           </div>
-          <VerticalConnector/>
+          <VerticalConnector delay="1.6s"/>
           <div className="architecture-box">
             <Brain/>
             <strong>Model APIs</strong>

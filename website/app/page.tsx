@@ -1,9 +1,11 @@
+import type { CSSProperties } from 'react';
 import { ArrowRight, ArrowUpRight, Download, Github, Terminal, Check, ShieldCheck, Smartphone } from 'lucide-react';
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
 import Demo from '../components/Demo';
 import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
+import MotionEffects from '../components/MotionEffects';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import './landing.css';
@@ -15,41 +17,42 @@ function Start() {
 
 export default function Home() {
   return <>
+    <MotionEffects/>
     <SiteHeader cta={{ label: 'Download', href: download }}/>
     <main className="fennec-landing">
       <section className="hero">
-        <h1>Cloud agents. <span>Local tools.</span></h1>
-        <p>Keep using Codex, tmux, cmux, and Herdr. Fennec runs your agents in the cloud, <br/>seamlessly in the background. Step away. Come back to the same session.</p>
+        <h1 className="hero-enter">Cloud agents. <span>Local tools.</span></h1>
+        <p className="hero-enter hero-delay-1">Keep using Codex, Claude Code, and Antigravity. Fennec runs your agents in the cloud, <br/>seamlessly in the background. Step away. Come back to the same session.</p>
         <HeroLoop/>
-        <div className="hero-actions"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
-        <span className="platform-note">For macOS · Apple Silicon · Developer preview</span>
-        <a className="text-link hero-self-hosted" href="/self-hosted/">Self-hosted: run your agents on a Linux machine you control <ArrowUpRight size={15}/></a>
+        <div className="hero-actions hero-enter hero-delay-2"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
+        <span className="platform-note hero-enter hero-delay-3">For macOS · Apple Silicon · Developer preview</span>
+        <a className="text-link hero-self-hosted hero-enter hero-delay-4" href="/self-hosted/">Self-hosted: run your agents on a Linux machine you control <ArrowUpRight size={15}/></a>
       </section>
 
-      <div className="demo-wrap"><Demo/></div>
-      <section className="supported-agents" aria-labelledby="supported-agents-title">
+      <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
+      <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>
         <h2 id="supported-agents-title">Your agent. Your familiar workflow.</h2>
-        <ul>{agents.map(a => <li key={a.cmd}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
+        <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
         <p className="terminal-tools">Keep your terminal, <a href="https://github.com/tmux/tmux/wiki" target="_blank" rel="noopener noreferrer"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</a>, <a href="https://cmux.com/" target="_blank" rel="noopener noreferrer"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</a>, <a href="https://herdr.dev/" target="_blank" rel="noopener noreferrer"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</a>, and your editor.</p>
       </section>
 
       <section className="landing-benefits" id="how-it-works" aria-labelledby="benefits-title">
-        <div className="landing-section-heading"><div className="eyebrow">HOW IT WORKS</div><h2 id="benefits-title">Run in the cloud.<br/><span>Keep your way of working.</span></h2></div>
-        <article className="benefit-row">
+        <div className="landing-section-heading" data-reveal><div className="eyebrow">HOW IT WORKS</div><h2 id="benefits-title">Run in the cloud.<br/><span>Keep your way of working.</span></h2></div>
+        <article className="benefit-row" data-reveal>
           <div className="benefit-copy"><span className="benefit-number">01 / KEEP GOING</span><h3>Your work keeps running.</h3><p>Give the task a cloud checkout with the files and dependencies it needs. Your agent keeps working there when you close your terminal or your Mac.</p><p>Scale your cloud computer up or down as your workload changes.</p><p className="benefit-detail">A cloud session continues while its computer is running. Any step that needs your Mac waits for it to reconnect.</p></div>
           <WorkflowArchitecture/>
         </article>
-        <article className="benefit-row">
+        <article className="benefit-row" data-reveal>
           <div className="benefit-copy"><span className="benefit-number">02 / PICK UP THE THREAD</span><h3>Same session. Same context.</h3><p>Detach without stopping the work. Come back through your terminal or a browser terminal, with the session’s conversation and results still in place.</p><p className="benefit-detail">Run <code>fen</code> to choose a live session. No session ID to memorize.</p></div>
-          <figure className="benefit-proof resume-proof"><div className="proof-topline"><Terminal size={16}/><span>A short command to come back</span></div><code><span>›</span> fen</code><div className="resume-session"><img src="/icons/codex-color.svg" width="22" height="22" alt=""/><div><strong>Fix duplicate webhook deliveries</strong><span>Codex · maple-river</span></div><ArrowRight size={16}/></div></figure>
+          <figure className="benefit-proof resume-proof"><div className="proof-topline"><Terminal size={16}/><span>A short command to come back</span></div><code><span>›</span> fen<i className="terminal-cursor" aria-hidden="true"/></code><div className="resume-session"><img src="/icons/codex-color.svg" width="22" height="22" alt=""/><div><strong>Fix duplicate webhook deliveries</strong><span>Codex · maple-river</span></div><ArrowRight size={16}/></div></figure>
         </article>
-        <article className="benefit-row">
+        <article className="benefit-row" data-reveal>
           <div className="benefit-copy"><span className="benefit-number">03 / STAY IN CONTROL</span><h3>Your Mac’s tools.<br/>Your permission.</h3><p>Your cloud agent can reach local files and tools through the access you choose. Set Ask for approval, Approve for me, or Full access in Fennec.</p><p className="benefit-detail">Local access needs your Mac to be online. You can review activity and manage permissions from the app.</p></div>
           <figure className="benefit-proof permission-proof"><div className="proof-topline"><ShieldCheck size={16}/><span>Example: Ask for approval</span></div><ol><li><span>1</span><div><strong>Agent requests local access</strong><small>Read the project’s files on your Mac</small></div></li><li><span>2</span><div><strong>You review the request</strong><small>Approve or decline before it runs</small></div></li><li><Check size={16}/><div><strong>Approved access can proceed</strong><small>Your Mac provides the local tool</small></div></li></ol></figure>
         </article>
       </section>
 
-      <section className="landing-mobile" id="mobile" aria-labelledby="mobile-title">
+      <section className="landing-mobile" id="mobile" aria-labelledby="mobile-title" data-reveal>
         <div className="mobile-copy">
           <div className="landing-section-heading"><div className="eyebrow">ON YOUR IPHONE</div><h2 id="mobile-title">Your sessions.<br/><span>Wherever you are.</span></h2></div>
           <p>Fennec for iPhone connects to the same cloud computer as your Mac. Check on your agents away from your desk, and keep them moving.</p>
@@ -64,7 +67,7 @@ export default function Home() {
         <figure className="mobile-stage" aria-label="Fennec for iPhone, replaying the sessions from the walkthrough above"><MobileShowcase/></figure>
       </section>
 
-      <section className="landing-setup" id="get-started" aria-labelledby="setup-title">
+      <section className="landing-setup" id="get-started" aria-labelledby="setup-title" data-reveal>
         <div className="landing-section-heading"><div className="eyebrow">GET STARTED</div><h2 id="setup-title">From your Mac<br/><span>to your first cloud session.</span></h2></div>
         <div className="setup-grid">
           <ol className="setup-steps">
@@ -77,16 +80,15 @@ export default function Home() {
         <div className="setup-actions"><Start/><a className="text-link" href={repo + '/releases?q=v0.&expanded=true'}>Release notes <ArrowUpRight size={15}/></a></div>
       </section>
 
-      <aside className="computer-use-aside"><div><strong>Prefer a self-hosted deployment?</strong><p>Pair Fennec with a Linux server you control, in one command. No Runta account needed.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
+      <aside className="computer-use-aside" data-reveal><div><strong>Prefer a self-hosted deployment?</strong><p>Pair Fennec with a Linux server you control, in one command. No Runta account needed.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
 
-      <section className="landing-routing" id="model-routing" aria-labelledby="routing-title">
+      <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
         <div className="landing-section-heading"><div className="eyebrow">OPTIONAL · MODEL ROUTING</div><h2 id="routing-title">Any agent. Any provider.<br/><span>Route models with Magpie.</span></h2></div>
         <p className="routing-lead">Use your existing model accounts out of the box. Enable Magpie in Settings whenever you want cross-provider routing, failover, or local models across every agent.</p>
         <MagpieArchitecture/>
       </section>
 
-
-      <section className="faq-section" id="faq"><h2>A few things to know.</h2><div>{[
+      <section className="faq-section" id="faq" data-reveal><h2>A few things to know.</h2><div>{[
         ['Which agents does it support?', 'Cloud execution is available for ' + agents.map(a => a.name).join(', ') + '. Other discovered agents are marked Coming soon in the app. Cursor CLI uses cursor-agent; your Cursor editor command stays unchanged.'],
         ['Can I use my existing model account?', 'Yes. Fennec synchronizes supported native agent credentials into isolated cloud configuration. Magpie is optional for model routing and selection. Cursor CLI uses its native account. For OpenCode 2 accounts, use Magpie: credentials stored only in its database are not yet synchronized.'],
         ['What happens when I close my Mac?', 'The cloud session keeps running while its cloud computer is available. Work that already has its files and dependencies in the cloud can continue. Steps that need your Mac wait until it reconnects.'],
@@ -98,7 +100,7 @@ export default function Home() {
         ['Are cloud and model usage included?', 'No. Cloud compute is billed through your Runta account, and model usage depends on your provider’s plan or usage billing. They are separate from the macOS companion.'],
       ].map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>
 
-      <section className="final-cta"><img src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Step away. Keep going.</h2><p>Come back to the same session.</p><Start/><span className="platform-note">macOS · Apple Silicon · Developer preview</span><a className="final-setup-link" href="#get-started">Account requirements &amp; costs</a></section>
+      <section className="final-cta" data-reveal><img className="final-cta-fox" src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Step away. Keep going.</h2><p>Come back to the same session.</p><Start/><span className="platform-note">macOS · Apple Silicon · Developer preview</span><a className="final-setup-link" href="#get-started">Account requirements &amp; costs</a></section>
     </main>
     <SiteFooter/>
   </>;
