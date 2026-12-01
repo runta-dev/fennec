@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
       - run: make check
       - run: make test
+      - name: Owner latency budgets (isolated, without race instrumentation)
+        run: make test-owner-performance
       - run: make build
       - run: make check-ui
       - run: make test-connector

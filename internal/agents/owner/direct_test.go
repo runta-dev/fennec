@@ -273,6 +273,27 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 // 10 ms, on a board the size of the real one. The post-to-request time
 // shows the 1 s poll is gone.
 func TestOverheadUnderTenMilliseconds(t *testing.T) {
+	if os.Getenv("FENNEC_OWNER_PERF") != "1" {
+		t.Skip("run make test-owner-performance for the isolated latency budget check")
+	}
+	if raceOn {
+		t.Fatal("run the latency budget check without -race")
+	}
+	wake, post := measureExternalPosts(t)
+	if wake >= 10*time.Millisecond {
+		t.Fatalf("overhead %s, over the 10 ms budget", wake)
+	}
+	if post >= 100*time.Millisecond {
+		t.Fatalf("post→request %s: the runner is not woken at once", post)
+	}
+}
+
+func TestRunnerRespondsToExternalPosts(t *testing.T) {
+	measureExternalPosts(t)
+}
+
+func measureExternalPosts(t *testing.T) (time.Duration, time.Duration) {
+	t.Helper()
 	s, p := setup(t)
 	for i := 0; i < 180; i++ {
 		r, _ := s.CreateRequest(p.ID, "shiqimei", fmt.Sprintf("Thread %d about something", i), strings.Repeat("A body line. ", 40))
@@ -299,8 +320,19 @@ func TestOverheadUnderTenMilliseconds(t *testing.T) {
 		mu.Unlock()
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go r.Run(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("runner did not stop")
+		}
+	})
 	time.Sleep(500 * time.Millisecond) // the runner's start-up and warm-up
 	exe, _ := os.Executable()
 	const runs = 9
@@ -311,8 +343,18 @@ func TestOverheadUnderTenMilliseconds(t *testing.T) {
 			t.Fatalf("post: %v %s", err, out)
 		}
 		waitFor(t, 5*time.Second, func() bool { c, _ := s.Main(p.ID); mu.Lock(); defer mu.Unlock(); return len(got) == i+1 && !c.Working })
+		calls := f.calls()
+		if len(calls) != i+1 {
+			t.Fatalf("got %d requests after %d external posts", len(calls), i+1)
+		}
+		request, err := json.Marshal(calls[i].Messages)
+		if err != nil || !strings.Contains(string(request), fmt.Sprintf("ping %d", i)) {
+			t.Fatalf("request does not contain external post %d: %s (%v)", i, request, err)
+		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	median := func(pick func(timing) time.Duration) time.Duration {
 		var d []time.Duration
 		for _, g := range got {
@@ -323,13 +365,5 @@ func TestOverheadUnderTenMilliseconds(t *testing.T) {
 	}
 	wake, prepare, post := median(func(g timing) time.Duration { return g.wake }), median(func(g timing) time.Duration { return g.prepare }), median(func(g timing) time.Duration { return g.post })
 	t.Logf("median over %d runs: wake→request sent %s (prompt ready %s), post→request sent %s", runs, wake, prepare, post)
-	if raceOn {
-		return // the race detector slows everything several times over
-	}
-	if wake >= 10*time.Millisecond {
-		t.Fatalf("overhead %s, over the 10 ms budget", wake)
-	}
-	if post >= 100*time.Millisecond {
-		t.Fatalf("post→request %s: the runner is not woken at once", post)
-	}
+	return wake, post
 }
