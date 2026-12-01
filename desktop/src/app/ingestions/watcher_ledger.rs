@@ -1,7 +1,5 @@
-//! FEN-442: a watcher's ledger as people see it. The card gets a muted
-//! line under its detail: how often it woke Fennec and how often that led
-//! somewhere ("woke Fennec 12 · acted on 9"), and the person's answers to
-//! proposals about it when there were any. The modal's
+//! FEN-442: a watcher's ledger as people see it. (FEN-445: the list row
+//! is only icon, title and description now, so no ledger line there.) The modal's
 //! Overview has a Ledger section with the four numbers and, for a watcher
 //! whose actions are judged (the board patrol's nudges), what they led to
 //! under its logic version in force. The watcher review shows its latest
@@ -12,32 +10,13 @@
 //! proposals only once a proposal was answered.
 
 use super::*;
-use crate::board::{WatcherLedger, WatcherReview};
+use crate::board::WatcherReview;
 
 /// The meta-watcher's name.
 pub(super) const REVIEW: &str = "watcher-review";
 
 /// Reviews the Overview lists.
 const REVIEWS_SHOWN: usize = 5;
-
-/// The card's ledger line: how often it woke Fennec and how often that
-/// led somewhere, and the person's answers to proposals about it; none
-/// until it has a ledger.
-pub(super) fn ledger_line(ledger: Option<&WatcherLedger>) -> Option<String> {
-    ledger.filter(|l| l.fired > 0 || l.accepted + l.rejected > 0).map(ledger_words)
-}
-
-fn ledger_words(l: &WatcherLedger) -> String {
-    let mut out = tf("ingestion_ledger_line", &[("fired", &l.fired.to_string()), ("acted", &l.acted.to_string())]);
-    if l.accepted + l.rejected > 0 {
-        out.push_str(" · ");
-        out.push_str(&tf(
-            "ingestion_ledger_answers",
-            &[("accepted", &l.accepted.to_string()), ("rejected", &l.rejected.to_string())],
-        ));
-    }
-    out
-}
 
 /// The Overview's Ledger section: four numbers, and what the watcher's
 /// actions led to under its logic in force.
@@ -126,20 +105,6 @@ fn review_words(r: &WatcherReview) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::ledger_line;
-    use crate::board::WatcherLedger;
-
-    #[test]
-    fn ledger_line_only_when_there_is_one() {
-        assert_eq!(ledger_line(None), None);
-        assert_eq!(ledger_line(Some(&WatcherLedger::default())), None);
-        let l = WatcherLedger { fired: 12, acted: 9, ..Default::default() };
-        let line = ledger_line(Some(&l)).unwrap();
-        assert!(line.contains("12") && line.contains('9') && line.matches(" · ").count() == 1, "{line}");
-        let answered = WatcherLedger { fired: 3, acted: 1, accepted: 2, rejected: 1, ..Default::default() };
-        let line = ledger_line(Some(&answered)).unwrap();
-        assert!(line.contains('2') && line.matches(" · ").count() == 3, "{line}");
-    }
 
     #[test]
     fn the_cloud_sends_ledgers() {

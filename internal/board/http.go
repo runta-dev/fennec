@@ -523,6 +523,9 @@ func (s Store) Handler() http.Handler {
 		if b, e := s.WatcherBook(project); e == nil {
 			list = list.WithLedger(b)
 		}
+		if wf, e := s.Watchers(project); e == nil {
+			list = list.WithFaces(wf)
+		}
 		reply(w, list, err)
 	})
 	// One ingestion, for its modal: its status with logs and runs, and its

@@ -252,6 +252,13 @@ const FILES: &[(&str, &[u8])] = &[
     ("icons/arrow-up.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>"##),
     ("icons/arrow-down.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>"##),
     ("icons/chevron.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg>"##),
+    // FEN-445: watcher icons, on a 24 grid with the stroke the owner
+    // agent's drawings get (2.25, i.e. our 1.5 at 16 px). Board patrol is
+    // a board with its columns; the default, for a watcher with no (or a
+    // refused) drawing, an eye.
+    ("icons/watcher-board-patrol.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M9 8v8M15 8v4.5"/></svg>"##),
+    ("icons/watcher-review.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v3.75h-3.75"/><path d="m9 12 2 2 4-4"/></svg>"##),
+    ("icons/watcher-default.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.75"/></svg>"##),
     // FEN-444: Sessions cards' status slot (Linear-style marks, 16-unit box,
     // drawn at 12 px like the activity spinner). One mark per state, no
     // ornament: In review a ring with a check, Needs you a ring with a dot,
@@ -267,6 +274,9 @@ const FILES: &[(&str, &[u8])] = &[
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(key) = path.strip_prefix(DRAWN_PREFIX) {
+            return Ok(drawn().lock().ok().and_then(|m| m.get(key).map(|b| Cow::Owned(b.to_vec()))));
+        }
         Ok(FILES
             .iter()
             .find(|(p, _)| *p == path)
@@ -279,6 +289,45 @@ impl AssetSource for Assets {
             .map(|(p, _)| SharedString::from(*p))
             .collect())
     }
+}
+
+/// FEN-445: icons the owner agent drew for watchers, registered as assets
+/// under `drawn/<hash>.svg` the first time one is shown (the svg renderer
+/// caches by path, so a drawing is parsed once).
+const DRAWN_PREFIX: &str = "drawn/";
+
+fn drawn() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<[u8]>>> {
+    static DRAWN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<[u8]>>>> =
+        std::sync::OnceLock::new();
+    DRAWN.get_or_init(Default::default)
+}
+
+/// FEN-445: the board sanitizes drawings into one form; anything else (an
+/// older or tampered file) is not drawn, and the caller shows the default.
+pub fn drawn_icon_ok(svg: &str) -> bool {
+    const HEAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">"#;
+    svg.len() <= 4096
+        && svg.starts_with(HEAD)
+        && svg.ends_with("</svg>")
+        && !["href", "script", "style", "url(", "<!", "&"].iter().any(|bad| svg.contains(bad))
+}
+
+/// FEN-445: a watcher's icon: the agent's drawing when it is one the board
+/// sanitized, else `fallback` (a built-in icon's name).
+pub fn watcher_icon(drawing: &str, fallback: &str, size: f32, color: Hsla) -> Svg {
+    if !drawn_icon_ok(drawing) {
+        return icon(fallback, size, color);
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    drawing.hash(&mut h);
+    let key = format!("{:016x}.svg", h.finish());
+    if let Ok(mut m) = drawn().lock() {
+        // The renderer takes the colour from the mask, like the built-in
+        // icons drawn in black.
+        m.entry(key.clone()).or_insert_with(|| drawing.replace("currentColor", "#000").into_bytes().into());
+    }
+    svg().path(SharedString::from(format!("{DRAWN_PREFIX}{key}"))).size(px(size)).flex_none().text_color(color)
 }
 
 /// A 1.5 px line icon, tinted.

@@ -802,6 +802,8 @@ pub struct Watcher {
     pub title: String,
     /// What it watches, in the person's words.
     pub what: String,
+    /// FEN-445: the icon the owner agent drew (sanitized SVG).
+    pub icon: String,
     pub watch: WatchSource,
     /// Spans like "30m", "1d12h".
     pub every: String,
@@ -1118,6 +1120,18 @@ pub struct IngestionFeed {
     pub caught: std::collections::BTreeMap<String, IngestionCatch>,
     /// FEN-442: each watcher's ledger, by name (absent from older clouds).
     pub ledger: std::collections::BTreeMap<String, WatcherLedger>,
+    /// FEN-445: each declared watcher's description and the icon the owner
+    /// agent drew, by name (absent for built-in ones and older clouds).
+    pub faces: std::collections::BTreeMap<String, WatcherFace>,
+}
+
+/// FEN-445: a declared watcher's row: what it watches, its drawn icon
+/// (sanitized SVG on a 24 grid; empty: the default glyph).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherFace {
+    pub what: String,
+    pub icon: String,
 }
 
 /// FEN-442: a watcher's counts: how often it woke Fennec, how often that

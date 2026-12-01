@@ -54,6 +54,16 @@ impl FennecWindow {
             }
             rows.push((t("watcher_row_stops"), stops_line(w, key)));
         }
+        let drawing = if w.icon.is_empty() {
+            self.ingestion_feeds.get(project).and_then(|f| f.faces.get(&w.name)).map(|f| f.icon.clone()).unwrap_or_default()
+        } else {
+            w.icon.clone()
+        };
+        let builtin = match w.name.as_str() {
+            "board-patrol" => "watcher-board-patrol",
+            "watcher-review" => "watcher-review",
+            _ => "watcher-default",
+        };
         let label_w = if crate::i18n::language() == "zh-CN" { 64.0 } else { 96.0 };
         let details = v_flex().gap(px(5.0)).pt(px(10.0)).mt(px(10.0)).border_t_1().border_color(c("f_text").opacity(0.08)).children(
             rows.into_iter().map(|(label, value)| {
@@ -76,7 +86,23 @@ impl FennecWindow {
             // FEN-426: the agent bubble's surface (fill, radius, 0.5 px edge).
             .map(|d| ui::bubble_surface(d, c("f_text").opacity(bubbles::agent_fill()), true))
             .child(div().text_size(px(11.5)).text_color(c("f_muted")).child(head))
-            .child(div().pt(px(2.0)).pb(px(6.0)).text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).text_color(c("f_text")).child(w.title.clone()))
+            // FEN-445: the icon the owner agent drew for it, left of its title
+            // (a retire card carries only the name: the listed one's icon).
+            .child(
+                h_flex()
+                    .pt(px(2.0))
+                    .pb(px(6.0))
+                    .gap(px(8.0))
+                    .child(
+                        h_flex().debug_selector(move || format!("proposal-icon-{id}")).child(ui::watcher_icon(
+                            &drawing,
+                            builtin,
+                            16.0,
+                            c("f_text"),
+                        )),
+                    )
+                    .child(div().min_w_0().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).text_color(c("f_text")).child(w.title.clone())),
+            )
             .child(why)
             .child(details)
             .child(self.proposal_footer(project, id, p, cx))

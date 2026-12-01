@@ -357,6 +357,31 @@ type IngestionList struct {
 	// owner agent, how often that led somewhere, and the person's answers
 	// to proposals about it.
 	Ledger map[string]WatcherLedger `json:"ledger,omitempty"`
+	// Faces is how each declared watcher shows in the list (FEN-445): what
+	// it watches in plain words, and the icon the owner agent drew.
+	// Built-in ones (board patrol) are worded and drawn by the clients.
+	Faces map[string]WatcherFace `json:"faces,omitempty"`
+}
+
+// WatcherFace is a declared watcher's description and icon for its row.
+type WatcherFace struct {
+	What string `json:"what,omitempty"`
+	Icon string `json:"icon,omitempty"`
+}
+
+// WithFaces adds the declared watchers' descriptions and icons.
+func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
+	for _, st := range l.Ingestions {
+		w := f.Find(st.Name)
+		if w == nil || (w.What == "" && w.Icon == "") {
+			continue
+		}
+		if l.Faces == nil {
+			l.Faces = map[string]WatcherFace{}
+		}
+		l.Faces[st.Name] = WatcherFace{What: w.What, Icon: w.Icon}
+	}
+	return l
 }
 
 // IngestionCatch is a finding and the owner agent's action on the same

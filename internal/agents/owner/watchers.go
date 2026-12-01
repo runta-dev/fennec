@@ -24,7 +24,7 @@ var watcherTool = map[string]any{
 	"description": "Your own watchers: cheap checks that run on a schedule without you and wake you when something you care about happens, so you can follow up on your own (the person sees them as watchers). " +
 		"action=list shows this project's watchers (with how often each woke you), proposals waiting, and the proposals the person rejected with their reasons: read it before proposing. " +
 		"action=create proposes a new watcher: it posts a proposal card in the channel with your why and expect, and the person approves or rejects it with one click; it starts only once approved. " +
-		"action=update changes an active watcher: changing what it watches, how often, or when it wakes or retires posts a proposal card too; changing only title, what, why, expect or wake.note applies at once. " +
+		"action=update changes an active watcher: changing what it watches, how often, or when it wakes or retires posts a proposal card too; changing only title, what, icon, why, expect or wake.note applies at once. " +
 		"action=retire proposes retiring an active watcher (needs name, why). " +
 		"action=update with logic proposes a new version of how a built-in watcher judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
 		"action=reason saves the person's reason for rejecting a card (needs proposal: the card's message id, and text: their reason in their words), when they tell you why after rejecting it, e.g. in a reply quoting the card; it goes to the project's knowledge so the idea isn't proposed again. " +
@@ -37,7 +37,8 @@ var watcherTool = map[string]any{
 			"text":     map[string]any{"type": "string", "description": "reason: the person's reason, in their words."},
 			"name":     map[string]any{"type": "string", "description": "create, update, retire: the watcher's id, lowercase with dashes, e.g. fen-12-recheck."},
 			"title":    map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
-			"what":     map[string]any{"type": "string", "description": "create: what it watches, one plain sentence in the person's language."},
+			"what":     map[string]any{"type": "string", "description": "create: what it watches, one plain sentence in the person's language. The Watchers list shows it under the title."},
+			"icon": map[string]any{"type": "string", "description": "create (update to redraw): the watcher's icon, an SVG you draw for it, shown beside its title. " + iconRules},
 			"watch": map[string]any{"type": "object", "additionalProperties": false,
 				"description": "create: what it looks at. kind=thread (ref: a thread of this project) reads its status; kind=timer looks at nothing (each check is due, e.g. a later recheck); kind=command runs a shell command on the cloud computer whose last output line is a count of items (run; optional probe, dir).",
 				"properties": map[string]any{
@@ -75,7 +76,7 @@ var watcherTool = map[string]any{
 }
 
 type watcherInput struct {
-	Action, Name, Title, What, Every, First, Why, Expect, Text string
+	Action, Name, Title, What, Icon, Every, First, Why, Expect, Text string
 	Proposal                                                   int
 	Logic                                                      json.RawMessage
 	Watch                                                      *board.WatchSource
@@ -109,6 +110,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err := in.apply(&w); err != nil {
 			return "", err
 		}
+		drew := setIcon(&w, in.Icon)
 		if err := w.Normalize(); err != nil {
 			return "", err
 		}
@@ -124,9 +126,9 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		if m.Proposal.State == board.ProposalAuto {
-			return fmt.Sprintf("Created watcher %s directly (low risk); its card (#%d) reports it to the person. It first checks in %s.", w.Name, m.ID, firstIn(w)), nil
+			return fmt.Sprintf("Created watcher %s directly (low risk); its card (#%d) reports it to the person. It first checks in %s.", w.Name, m.ID, firstIn(w)) + drew, nil
 		}
-		return fmt.Sprintf("Proposal card #%d posted. Watcher %s starts only if the person approves it; you are not told the decision, see action=list later. Don't repeat the proposal in a reply.", m.ID, w.Name), nil
+		return fmt.Sprintf("Proposal card #%d posted. Watcher %s starts only if the person approves it; you are not told the decision, see action=list later. Don't repeat the proposal in a reply.", m.ID, w.Name) + drew, nil
 	case "update":
 		if len(in.Logic) > 0 && string(in.Logic) != "null" {
 			// FEN-442: a new version of a built-in watcher's logic.
@@ -147,6 +149,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err := in.apply(&next); err != nil {
 			return "", err
 		}
+		drew := setIcon(&next, in.Icon)
 		if err := next.Normalize(); err != nil {
 			return "", err
 		}
@@ -157,7 +160,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			if _, err := t.Store.UpdateWatcher(t.Project, name, func(w *board.Watcher) { *w = next }); err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("Updated %s (its words only; no approval needed).", name), nil
+			return fmt.Sprintf("Updated %s (its words or icon only; no approval needed).", name) + drew, nil
 		}
 		if strings.TrimSpace(in.Why) == "" {
 			return "", errors.New("update changes what it does: give why, for the card")
@@ -166,7 +169,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Proposal card #%d posted; %s keeps running as it is until the person approves the change.", m.ID, name), nil
+		return fmt.Sprintf("Proposal card #%d posted; %s keeps running as it is until the person approves the change.", m.ID, name) + drew, nil
 	case "retire":
 		cur := f.Find(name)
 		if cur == nil || cur.State != board.WatcherActive {
@@ -272,6 +275,25 @@ func (t Tools) checkRef(w board.Watcher) error {
 }
 
 // behaviourChanged: next watches, checks, wakes or retires differently.
+// iconRules is how the owner agent is told to draw a watcher's icon
+// (FEN-445): the desktop's own icon style.
+const iconRules = `One <svg viewBox="0 0 24 24"> of 1 to 6 simple shapes (path, circle, ellipse, rect, line, polyline, polygon) that says what it watches at a glance, e.g. a clock for a recheck later, a branch for CI, a document for a page. Line icon only, like Lucide: strokes with no fill (fill="none"), stroke="currentColor" or no stroke attribute, no colours, gradients, text, emoji, images, styles, scripts or links. Keep about 2 units of margin inside the 24 grid; the stroke width, caps and joins are set for you (2.25, round). Under 4 KB.`
+
+// setIcon puts the icon the agent drew on w, rebuilt by the sanitizer, and
+// says what happened to it for the tool's answer: nothing when it passed
+// or none was given, else why it was refused (the default glyph shows).
+func setIcon(w *board.Watcher, raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	icon, err := board.SanitizeWatcherIcon(raw)
+	if err != nil {
+		return fmt.Sprintf(" The icon was refused (%v), so the default one shows; redraw it with action=update name=%s icon=….", err, w.Name)
+	}
+	w.Icon = icon
+	return ""
+}
+
 func behaviourChanged(cur, next board.Watcher) bool {
 	a, _ := json.Marshal([]any{cur.Watch, cur.Every, cur.First, cur.Wake.On, cur.Wake.Statuses, cur.Retire})
 	b, _ := json.Marshal([]any{next.Watch, next.Every, next.First, next.Wake.On, next.Wake.Statuses, next.Retire})

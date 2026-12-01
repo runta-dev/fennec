@@ -129,3 +129,36 @@ func TestSystemPromptExplainsWatchers(t *testing.T) {
 		t.Fatal("the watcher tool is not offered to the model")
 	}
 }
+
+// FEN-445: the agent draws the watcher's icon; a drawing that breaks the
+// rules is refused with why, and the card still goes out (default glyph).
+func TestWatcherToolTakesTheIconItDrew(t *testing.T) {
+	s, p := setup(t)
+	if _, err := s.CreateRequest(p.ID, "shiqimei", "Nightly build", "Fix it."); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Seen: &seen}
+	clock := `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`
+	args, _ := json.Marshal(clock)
+	withIcon := strings.Replace(recheckArgs, `"what":`, `"icon":`+string(args)+`,"what":`, 1)
+	out, err := tools.Call("watcher", json.RawMessage(withIcon))
+	if err != nil || strings.Contains(out, "refused") {
+		t.Fatalf("create = %q, %v", out, err)
+	}
+	c, _ := s.Main(p.ID)
+	icon := c.Messages[len(c.Messages)-1].Proposal.Watcher.Icon
+	if !strings.Contains(icon, `stroke-width="2.25"`) || !strings.Contains(icon, `<circle cx="12" cy="12" r="8.5"/>`) {
+		t.Fatalf("icon %s", icon)
+	}
+	bad, _ := json.Marshal(`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="red"/></svg>`)
+	other := strings.Replace(strings.Replace(recheckArgs, "nr-1-recheck", "nr-1-other", 1), `"what":`, `"icon":`+string(bad)+`,"what":`, 1)
+	out, err = tools.Call("watcher", json.RawMessage(other))
+	if err != nil || !strings.Contains(out, "Proposal card #") || !strings.Contains(out, "icon was refused") {
+		t.Fatalf("create with a filled icon = %q, %v", out, err)
+	}
+	c, _ = s.Main(p.ID)
+	if icon := c.Messages[len(c.Messages)-1].Proposal.Watcher.Icon; icon != "" {
+		t.Fatalf("kept a refused icon: %s", icon)
+	}
+}

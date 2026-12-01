@@ -238,8 +238,11 @@ type Watcher struct {
 	Name string `json:"name"`
 	// Title and What are for people, in their language: its name, and what
 	// it watches in plain words.
-	Title string      `json:"title"`
-	What  string      `json:"what,omitempty"`
+	Title string `json:"title"`
+	What  string `json:"what,omitempty"`
+	// Icon is the SVG the owner agent drew for it (FEN-445), as
+	// SanitizeWatcherIcon rebuilt it; empty shows the default glyph.
+	Icon  string      `json:"icon,omitempty"`
 	Watch WatchSource `json:"watch"`
 	// Every is how often it checks; First, how long after it becomes active
 	// it checks the first time (default: Every).
@@ -346,6 +349,13 @@ func (w *Watcher) Normalize() error {
 	w.Name = strings.TrimSpace(strings.ToLower(w.Name))
 	w.Title = strings.TrimSpace(w.Title)
 	w.What = strings.TrimSpace(w.What)
+	// An icon that doesn't pass is dropped, not an error: the default
+	// glyph shows (the owner agent's tool reports why before this).
+	if icon, err := SanitizeWatcherIcon(w.Icon); err == nil {
+		w.Icon = icon
+	} else {
+		w.Icon = ""
+	}
 	w.Watch.Kind = strings.TrimSpace(strings.ToLower(w.Watch.Kind))
 	w.Watch.Ref = strings.TrimSpace(w.Watch.Ref)
 	w.Watch.Run = strings.TrimSpace(w.Watch.Run)

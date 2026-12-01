@@ -195,22 +195,22 @@ pub(crate) fn sessions() -> Div {
 
 /// The Ingestions ("Watchers", FEN-410) list beside the channel.
 pub(crate) fn ingestions() -> Div {
-    // FEN-445: the watcher rows' shape: a dot in the 16 px status slot, the
-    // name with its schedule at the right, then the fields line.
+    // FEN-445: the watcher rows' shape: an icon in the 16 px slot, centred
+    // on the title and its one-line description.
     v_flex().pt(px(SIDE_LIST_TOP)).children((0..3).map(|i| {
-        v_flex()
+        h_flex()
             .px(px(11.0))
             .py(px(7.0))
-            .gap(px(2.0))
+            .gap(px(8.0))
+            .child(h_flex().w(px(16.0)).flex_none().justify_center().child(dot(16.0)))
             .child(
-                h_flex()
-                    .h(px(20.0))
-                    .gap(px(8.0))
-                    .child(h_flex().w(px(16.0)).flex_none().justify_center().child(dot(6.0)))
-                    .child(div().flex_1().min_w_0().child(line(13.5, relative(WIDTHS[i] * 0.6))))
-                    .child(line(11.5, px(84.0))),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(1.0))
+                    .child(h_flex().h(px(20.0)).child(line(13.5, relative(WIDTHS[i] * 0.5))))
+                    .child(line(12.0, relative(WIDTHS[i + 1] * 0.8))),
             )
-            .child(div().pl(px(16.0 + 8.0)).child(line(12.0, relative(0.5))))
     }))
 }
 
