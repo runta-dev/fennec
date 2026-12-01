@@ -200,7 +200,15 @@ type MainHead struct {
 	Working bool `json:"working"`
 	// Agent is the id of the owner agent's newest message; 0 before one.
 	Agent int `json:"agent"`
+	// Preview is the start of the newest message from the person or the
+	// owner agent (not a thread event), markdown as written, for the desktop
+	// sidebar's second line (FEN-318), which shows its first line; empty
+	// before one.
+	Preview string `json:"preview,omitempty"`
 }
+
+// headPreviewRunes caps Head's Preview: the sidebar shows one line of it.
+const headPreviewRunes = 200
 
 // Head summarizes a channel for MainHead.
 func (c MainChannel) Head() MainHead {
@@ -210,6 +218,18 @@ func (c MainChannel) Head() MainHead {
 			h.Agent = c.Messages[i].ID
 			break
 		}
+	}
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		m := c.Messages[i]
+		if m.System || strings.TrimSpace(m.Body) == "" {
+			continue
+		}
+		body := []rune(strings.TrimSpace(m.Body))
+		if len(body) > headPreviewRunes {
+			body = body[:headPreviewRunes]
+		}
+		h.Preview = string(body)
+		break
 	}
 	return h
 }

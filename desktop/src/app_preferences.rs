@@ -52,6 +52,9 @@ pub struct State {
     pub billing: Option<Value>,
     /// The Runta dashboard, where plans are chosen and changed.
     pub dashboard_url: Option<String>,
+    /// FEN-318: the signed-in account's name (`account.profile`), shown at
+    /// the sidebar's foot; the Mac's user name until it is read.
+    pub profile_name: Option<String>,
 }
 impl State {
     /// Keeps the last billing when a later read fails (offline, daemon
@@ -191,8 +194,12 @@ impl FennecWindow {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 let (billing, dashboard) = cx.background_spawn(async move { fetch_billing() }).await;
+                let name = cx.background_spawn(async move { fetch_profile_name() }).await;
                 let updated = this.update(cx, |this, cx| {
                     this.app_preferences.set_billing(billing, dashboard);
+                    if name.is_some() {
+                        this.app_preferences.profile_name = name;
+                    }
                     cx.notify();
                 });
                 if updated.is_err() {
@@ -809,6 +816,14 @@ fn group(value: f64) -> String {
 }
 
 /// `account.billing` and the Runta dashboard URL, read from the daemon.
+/// FEN-318: the account's display name, else its email's local part.
+fn fetch_profile_name() -> Option<String> {
+    let profile = crate::control::call("account.profile", json!({})).ok()?;
+    let name = profile["display_name"].as_str().map(str::trim).filter(|n| !n.is_empty());
+    let email = profile["email"].as_str().and_then(|e| e.split('@').next()).filter(|n| !n.is_empty());
+    name.or(email).map(str::to_owned)
+}
+
 fn fetch_billing() -> (Option<Value>, Option<String>) {
     let billing = crate::control::call("account.billing", json!({})).ok();
     let dashboard = crate::control::call("settings.get", json!({}))

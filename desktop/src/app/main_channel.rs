@@ -38,6 +38,9 @@ pub(crate) struct MainState {
     /// is past what was seen shows the unread dot in the sidebar; it
     /// replaced the "thread finished" toast.
     heads: std::collections::HashMap<String, u64>,
+    /// FEN-318: each project's newest message as last polled (`MainHead`'s
+    /// preview), the sidebar row's second line.
+    previews: std::collections::HashMap<String, String>,
     /// FEN-312: the message a session page's title pointed at (highlighted
     /// for a few seconds), and whether the list still has to scroll to it.
     focus: Option<(u64, u64)>,
@@ -82,6 +85,7 @@ impl MainState {
             key: super::request_attachments::MAIN_DRAFT.to_owned(),
             drafts: Default::default(),
             heads: Default::default(),
+            previews: Default::default(),
             read: Default::default(),
             focus: None,
             focus_scroll: std::cell::Cell::new(false),
@@ -91,6 +95,7 @@ impl MainState {
     /// A board switch: the other board's heads and what was read there.
     pub(super) fn reset_unread(&mut self, read: std::collections::BTreeMap<String, u64>) {
         self.heads.clear();
+        self.previews.clear();
         self.read = read;
     }
 
@@ -176,6 +181,19 @@ impl FennecWindow {
         }
     }
 
+    /// FEN-318: the sidebar row's second line for a project: the newest
+    /// message from the person or its owner agent. The shown channel's comes
+    /// from the channel itself, so a reply shows there at once; the others'
+    /// from the last poll of their heads.
+    pub(super) fn main_preview(&self, project: &str) -> Option<String> {
+        if self.main.project.as_deref() == Some(project) && self.main.loaded {
+            if let Some(m) = self.main.channel.messages.iter().rev().find(|m| !m.system && !m.body.trim().is_empty()) {
+                return Some(m.body.clone());
+            }
+        }
+        self.main.previews.get(project).filter(|p| !p.trim().is_empty()).cloned()
+    }
+
     /// FEN-312: polls every project's channel head, for the unread dots.
     pub(super) fn follow_main_heads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -194,7 +212,7 @@ impl FennecWindow {
                         scope.run(|| {
                             projects
                                 .into_iter()
-                                .filter_map(|p| board::main_head(&p).ok().map(|h| (p, h.agent)))
+                                .filter_map(|p| board::main_head(&p).ok().map(|h| (p, h.agent, h.preview)))
                                 .collect::<Vec<_>>()
                         })
                     })
@@ -202,7 +220,11 @@ impl FennecWindow {
                 let alive = this.update(cx, |this, cx| {
                     let mut changed = false;
                     let shown = this.channel_project().map(str::to_owned);
-                    for (p, agent) in heads {
+                    for (p, agent, preview) in heads {
+                        if this.main.previews.get(&p) != Some(&preview) {
+                            this.main.previews.insert(p.clone(), preview);
+                            changed = true;
+                        }
                         // A project seen for the first time starts read.
                         let read = this.main.read.entry(p.clone()).or_insert(agent);
                         if shown.as_deref() == Some(p.as_str()) && *read < agent {
@@ -480,8 +502,8 @@ impl FennecWindow {
             .min_w_0()
             .h_full()
             .bg(c("background"))
-            // FEN-298: no header bar; the messages start at the top of the
-            // column, under the window's title bar.
+            // FEN-298: no header bar. FEN-318: no title bar over it either;
+            // the project's label floats at its top (app.rs).
             .child(
                 v_flex()
                     .id("main-messages")
@@ -490,7 +512,9 @@ impl FennecWindow {
                     .overflow_y_scroll()
                     .track_scroll(&self.main.scroll)
                     .px(px(22.0))
-                    .py(px(14.0))
+                    // FEN-318: room for the project label floating on top.
+                    .pt(px(52.0))
+                    .pb(px(14.0))
                     .when(empty, |d| {
                         d.justify_center().items_center().child(
                             div()
@@ -514,49 +538,7 @@ impl FennecWindow {
                         )
                     }),
             )
-            .child(
-                div().flex_none().px(px(18.0)).pb(px(16.0)).child(
-                    v_flex()
-                        .relative()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| this.main.input.read(cx).focus_handle(cx).focus(window, cx)),
-                        )
-                        .rounded(px(10.0))
-                        .bg(c("f_card"))
-                        .border_1()
-                        .border_color(if focused { c("f_text").opacity(0.22) } else { c("f_field") })
-                        .px(px(13.0))
-                        .py(px(9.0))
-                        .min_h(px(42.0))
-                        .text_size(px(13.5))
-                        .line_height(relative(1.6))
-                        .pb(px(38.0))
-                        // FEN-294: image files dropped here join the draft, like a paste.
-                        .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
-                        .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                            this.drop_draft_images(this.main.key.clone(), paths, window, cx)
-                        }))
-                        .child(div().w_full().flex_none().debug_selector(|| "main-input".into()).child(Textarea::new(&self.main.input)))
-                        .when_some(self.draft_images(&key, cx), |d, images| d.child(images))
-                        .when_some(self.request_image_status(&key), |d, status| {
-                            d.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t(status)))
-                        })
-                        .when(!has_text, |d| d.child(send_newline_hints()))
-                        .child(
-                            h_flex()
-                                .absolute()
-                                .right(px(8.0))
-                                .bottom(px(8.0))
-                                .when(has_text, |d| {
-                                    d.child(
-                                        primary_button("main-send", t("send"))
-                                            .on_click(cx.listener(|this, _, window, cx| this.send_main(window, cx))),
-                                    )
-                                }),
-                        ),
-                ),
-            )
+            .child(self.main_composer(has_text, focused, &key, cx))
             .into_any_element()
     }
 }

@@ -20,6 +20,8 @@ mod tab_close;
 mod tabs;
 mod thread_refs;
 mod rail;
+mod project_panel;
+mod main_composer;
 mod nav_history;
 mod queue_resize;
 mod rail_resize;
@@ -130,6 +132,11 @@ pub struct FennecWindow {
     local_state: local_state::Saved,
     /// FEN-296: the tab shown in the column beside a channel (saved).
     side_tab: local_state::SideTab,
+    /// FEN-318: the project details panel is closed (its × button).
+    side_hidden: bool,
+    /// FEN-318: the sidebar shows its search field (focused or holding a
+    /// query), as of the last frame.
+    search_shown: std::cell::Cell<bool>,
     /// FEN-302: a Mark done from the Sessions list or the session modal,
     /// held back a few seconds so Undo can take it back.
     pending_done: Option<mark_done::PendingDone>,
@@ -277,6 +284,8 @@ impl FennecWindow {
             status_override: HashMap::new(),
             local_state: Default::default(),
             side_tab: Default::default(),
+            side_hidden: false,
+            search_shown: Default::default(),
             pending_done: None,
             done_generation: 0,
 			local_profiles: Default::default(),
@@ -445,6 +454,10 @@ impl FennecWindow {
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = if which == "ingestions" { SideTab::Ingestions } else { SideTab::Sessions };
+            }
+            // FEN-318: the project details panel open or closed.
+            (Some("side-panel"), Some(which), _) => {
+                self.side_hidden = which == "closed";
             }
             // FEN-302: Mark done on a card of the shown project (the Undo toast).
             (Some("mark-done"), Some(n), _) => {
@@ -1730,14 +1743,13 @@ impl FennecWindow {
                 .debug_selector(move || format!("session-card-{n}"))
                 .opacity(appear(&card_key))
                 .w_full()
-                .px(px(13.0))
-                .py(px(11.0))
-                .mb(px(4.0))
+                .px(px(11.0))
+                .py(px(10.0))
                 .gap(px(4.0))
-                .rounded(px(10.0))
+                .rounded(px(9.0))
                 .border_1()
                 .border_color(transparent_black())
-                .hover(|s| s.bg(c("f_line").opacity(0.5)))
+                .hover(|s| s.bg(c("f_line")))
                 .cursor_pointer()
                 // FEN-316: a card opens its thread's session in the modal.
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1856,34 +1868,67 @@ impl FennecWindow {
             let card = self
                 .context_row(card, context_menu::Target::Request { project: menu_project, number: n }, cx)
                 .into_any_element();
-            v_flex()
-                .when(index == 0 || shown[index - 1].status != r.status, |d| {
-                    let header_key = format!("group-{}", r.status);
-                    d.child(glide::glided(
-                        &self.queue_glide,
-                        header_key.clone(),
-                        div()
-                            .opacity(appear(&header_key))
-                            .px(px(13.0))
-                            .pt(px(12.0))
-                            .pb(px(6.0))
-                            .text_size(px(11.5))
-                            .text_color(c("f_muted"))
-                            .child(t(match r.status.as_str() {
-                                "you" => "needs_you",
-                                "review" => "review",
-                                "working" => "working",
-                                "queued" => "queued",
-                                "failed" => "failed",
-                                "unknown" => "unknown",
-                                _ => "resolved",
-                            })),
-                    ))
-                })
-                .child(glide::glided(&self.queue_glide, card_key, card))
+            let first = index == 0 || shown[index - 1].status != r.status;
+            let header = first.then(|| {
+                let header_key = format!("group-{}", r.status);
+                glide::glided(
+                    &self.queue_glide,
+                    header_key.clone(),
+                    div()
+                        .opacity(appear(&header_key))
+                        .px(px(14.0))
+                        .pt(px(18.0))
+                        .pb(px(7.0))
+                        .text_size(px(12.0))
+                        .text_color(c("f_muted"))
+                        .child(t(match r.status.as_str() {
+                            "you" => "needs_you",
+                            "review" => "review",
+                            "working" => "working",
+                            "queued" => "queued",
+                            "failed" => "failed",
+                            "unknown" => "unknown",
+                            _ => "resolved",
+                        })),
+                )
                 .into_any_element()
+            });
+            (header, glide::glided(&self.queue_glide, card_key, card).into_any_element())
         })
         .collect::<Vec<_>>();
+        // FEN-318: each group (Needs you, In review, Running, ...) is one
+        // rounded card under its label, its threads inside it set apart by
+        // hairlines, like the settings-style groups of a details panel.
+        let mut groups: Vec<AnyElement> = Vec::new();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let flush = |rows: &mut Vec<AnyElement>, groups: &mut Vec<AnyElement>| {
+            if rows.is_empty() {
+                return;
+            }
+            let count = rows.len();
+            groups.push(
+                v_flex()
+                    .w_full()
+                    .p(px(4.0))
+                    .rounded(px(13.0))
+                    .bg(c("f_card"))
+                    .children(rows.drain(..).enumerate().flat_map(|(i, row)| {
+                        let line = (i + 1 < count)
+                            .then(|| div().mx(px(11.0)).h(px(ui::HAIRLINE)).bg(c("f_sep")).into_any_element());
+                        std::iter::once(row).chain(line)
+                    }))
+                    .into_any_element(),
+            );
+        };
+        for (header, card) in cards {
+            if let Some(header) = header {
+                flush(&mut rows, &mut groups);
+                groups.push(header);
+            }
+            rows.push(card);
+        }
+        flush(&mut rows, &mut groups);
+        let cards = groups;
         if self.queue_glide.borrow().fading() {
             window.request_animation_frame();
         }
@@ -1894,20 +1939,11 @@ impl FennecWindow {
             .min_w_0()
             .h_full()
             .flex_none()
-            .bg(c("background"))
+            // FEN-318: the project details pane, on the chrome like the
+            // sidebar, its groups on lighter rounded cards.
+            .bg(c("f_bg"))
             .sep_l()
-            // FEN-149: no queue header. The rail already shows the queue's icon
-            // and name, and its right-click menu opens the queue's settings. The
-            // offline badge (FEN-75) is the only thing kept, on its own line.
-            .when(p.sync_status == "offline", |d| {
-                d.child(
-                    h_flex()
-                        .flex_none()
-                        .px(px(18.0))
-                        .pt(px(12.0))
-                        .child(offline_badge(&p.synced_at, now)),
-                )
-            })
+            .child(self.side_top(p, cx))
             .child(
                 v_flex()
                     .id("requests")
@@ -1917,7 +1953,9 @@ impl FennecWindow {
                     .track_scroll(&self.queue_scroll)
                     .px(px(14.0))
                     .pb(px(14.0))
-                    .pt(px(6.0))
+                    // FEN-318: the project's icon, name and the Sessions /
+                    // Ingestions segment scroll with the list.
+                    .child(self.side_head(p, now, cx))
                     // FEN-296: Ingestions has no content yet (the user will
                     // say what it lists); only an empty state.
                     .when(ingestions, |d| {
@@ -2130,14 +2168,37 @@ impl Render for FennecWindow {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
             // FEN-298: the project's owner agent channel in the middle, its
             // Sessions on the right. FEN-316: a thread opens in the session
-            // modal over them; there is no thread page.
+            // modal over them; there is no thread page. FEN-318: the channel
+            // wears the project's label floating at its top; the right pane
+            // (project details) can be closed, and reopened from the
+            // channel's top right.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                 Some(p) => h_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.main_page(window, cx))
-                    .child(self.project(&p, window, cx))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .child(self.main_page(window, cx))
+                            .child(
+                                h_flex()
+                                    .absolute()
+                                    .top(px(8.0))
+                                    .left(px(60.0))
+                                    .right(px(60.0))
+                                    .justify_center()
+                                    .child(self.channel_label(&p)),
+                            )
+                            .when(self.side_hidden, |d| {
+                                d.child(div().absolute().top(px(9.0)).right(px(12.0)).child(self.side_open_button(cx)))
+                            }),
+                    )
+                    .when(!self.side_hidden, |d| d.child(self.project(&p, window, cx)))
                     .into_any_element(),
                 None => self.no_queue(window, cx),
             },
@@ -2257,24 +2318,19 @@ impl Render for FennecWindow {
                     cx.stop_propagation();
                 }
             }))
-            // FEN-106: a title bar across the window (traffic lights, search),
-            // then the rail and the queue column and thread beside it.
+            // FEN-318: three panes side by side (sidebar | channel | project
+            // details), each with its own top controls; no title bar runs
+            // across the window. The traffic lights sit in the sidebar's top row.
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
                     .bg(c("f_bg"))
-                    .child(self.titlebar(window, cx))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .child(self.rail(window, cx))
+                    .child(self.rail(window, cx))
             // FEN-308: the content is flush with the window, set off from the
-            // title bar and the sidebar by one hairline each (FEN-125's
-            // Slack-style rounded, inset panel is gone).
+            // sidebar by one hairline (FEN-125's Slack-style rounded, inset
+            // panel is gone).
             .child(
                 div()
                     .id("main-panel")
@@ -2299,7 +2355,7 @@ impl Render for FennecWindow {
                                 .child(text),
                         )
                     }),
-            )))
+            ))
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
@@ -2364,18 +2420,4 @@ fn copy_selected_text(window: &mut Window, cx: &mut App) {
         cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
         cx.stop_propagation();
     }
-}
-
-fn send_newline_hints() -> Div {
-    div()
-        .absolute()
-        .right(px(10.0))
-        .bottom(px(8.0))
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .text_size(px(11.0))
-        .text_color(c("f_muted"))
-        .child(ui::shortcut_hint(&["return"], t("send")))
-        .child(ui::shortcut_hint(&["shift", "return"], t("compose_newline")))
 }

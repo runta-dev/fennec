@@ -296,6 +296,31 @@ impl FennecWindow {
         }
     }
 
+    /// FEN-318: the channel box's + button: pick images in a file panel;
+    /// they join the draft as if dropped on the box.
+    pub(super) fn pick_draft_images(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::preview::active() {
+            return;
+        }
+        let selected = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t("attach_images").into()),
+        });
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selected.await else {
+                return;
+            };
+            let sources: Vec<PasteSource> =
+                paths.into_iter().filter(|p| is_image_path(p)).map(PasteSource::File).collect();
+            if sources.is_empty() {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| this.add_draft_images(key, sources, window, cx));
+        }));
+    }
+
     fn add_draft_images(
         &mut self,
         project: String,

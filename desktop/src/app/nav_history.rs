@@ -36,10 +36,12 @@ impl History {
         self.forward.clear();
     }
 
+    #[cfg(test)]
     pub(crate) fn can_go_back(&self) -> bool {
         !self.back.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn can_go_forward(&self) -> bool {
         !self.forward.is_empty()
     }
@@ -76,8 +78,8 @@ impl FennecWindow {
         }
     }
 
-    /// ⌘[ and the title bar's back arrow (FEN-203); `back` false is ⌘] and
-    /// the forward arrow.
+    /// ⌘[ (FEN-203); `back` false is ⌘]. FEN-318 took the title bar, and
+    /// with it the arrows, away; the shortcuts remain.
     pub(super) fn go_history(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         // Leave the current place recorded before stepping off it.
         self.note_place();
@@ -86,36 +88,6 @@ impl FennecWindow {
         };
         self.go(place.route, window, cx);
         cx.notify();
-    }
-
-    /// The back and forward arrows left of the title bar's search.
-    pub(super) fn history_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let arrow = |id: &'static str, icon: &str, enabled: bool, back: bool| {
-            if enabled {
-                // The chrome's icon button: a faint square and brighter glyph on hover.
-                ui::icon_button(id, icon)
-                    .debug_selector(move || id.into())
-                    .on_click(cx.listener(move |this, _, window, cx| this.go_history(back, window, cx)))
-            } else {
-                // Nowhere to go: the same metrics, dimmed, with no hover (as in Slack).
-                div()
-                    .id(id)
-                    .debug_selector(move || id.into())
-                    .size(px(28.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .opacity(0.45)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(ui::icon(icon, 17.0, c("f_muted")))
-            }
-        };
-        h_flex()
-            .flex_none()
-            .gap(px(2.0))
-            .child(arrow("history-back", "arrow-left", self.history.can_go_back(), true))
-            .child(arrow("history-forward", "arrow-right", self.history.can_go_forward(), false))
     }
 }
 

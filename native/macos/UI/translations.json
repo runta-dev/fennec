@@ -407,6 +407,7 @@
     "desktop.try_again": {"en-US": "That didn't work, try again", "zh-CN": "操作失败，请重试"},
     "desktop.untitled_session": {"en-US": "Untitled session", "zh-CN": "未命名会话"},
     "desktop.upload_image": {"en-US": "Upload image…", "zh-CN": "上传图片…"},
+    "desktop.attach_images": {"en-US": "Attach images", "zh-CN": "添加图片"},
     "desktop.waiting": {"en-US": "{n} waiting", "zh-CN": "{n} 个等待中"},
     "desktop.working": {
       "en-GB": "Running",

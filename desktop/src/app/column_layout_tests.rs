@@ -1,6 +1,9 @@
-//! FEN-106: a title bar (traffic lights, search) over a narrow rail
-//! (queues, settings; FEN-304 took the terminal out) that replaces the sidebar; the
-//! project's channel and its Sessions column fill the rest (FEN-298/316).
+//! FEN-318: three panes side by side, each with its own top controls and no
+//! title bar across the window: the sidebar (traffic lights, search, New
+//! project; the projects; who is signed in and Settings), the project's
+//! channel, and the project's details (Sessions / Ingestions), which can be
+//! closed. FEN-106 started the rail; FEN-298/316 put the channel and its
+//! Sessions beside it.
 
 use super::{FennecWindow, Route, rail::RAIL_WIDTH};
 use crate::board::{Project, Request};
@@ -29,42 +32,99 @@ fn request(number: u64) -> Request {
 }
 
 #[gpui::test]
-fn rail_holds_queues_and_settings(cx: &mut TestAppContext) {
+fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx);
+    assert!(cx.debug_bounds("titlebar").is_none(), "no title bar across the window");
     let rail = cx.debug_bounds("rail").expect("rail");
     assert_eq!(rail.left(), px(0.0));
+    assert_eq!(rail.top(), px(0.0));
     assert_eq!(rail.size.width, px(RAIL_WIDTH));
-    // FEN-304: no Terminal row; ⌘T still opens a shell.
+    // FEN-304: no Terminal row; ⌘T still opens a shell. FEN-318: New
+    // project is the + in the top row, no longer a row in the list.
     assert!(cx.debug_bounds("rail-terminal").is_none());
-    let fennec = cx.debug_bounds("rail-queue-fennec").expect("queue icon");
-    let website = cx.debug_bounds("rail-queue-website").expect("queue icon");
+    assert!(cx.debug_bounds("rail-new-queue").is_none());
+    let top = cx.debug_bounds("rail-top").expect("sidebar top row");
+    let search = cx.debug_bounds("rail-search").expect("search button");
+    let plus = cx.debug_bounds("rail-new-project").expect("new project button");
+    assert_eq!(top.top(), px(0.0));
+    assert!(search.left() > px(80.0), "right of the traffic lights");
+    assert!(search.right() <= plus.left() && plus.right() <= rail.right());
+    let fennec = cx.debug_bounds("rail-queue-fennec").expect("project row");
+    let website = cx.debug_bounds("rail-queue-website").expect("project row");
+    assert!(fennec.top() >= top.bottom() && fennec.bottom() <= website.top());
+    // Who is signed in at the foot, Settings at its right.
+    let footer = cx.debug_bounds("rail-footer").expect("sidebar foot");
     let settings = cx.debug_bounds("rail-settings").expect("settings button");
-    let title = cx.debug_bounds("titlebar").expect("title bar");
-    assert_eq!(title.left(), px(0.0));
-    assert_eq!(title.size.width, px(1200.0));
-    assert!(rail.top() >= title.bottom(), "the rail starts under the title bar");
-    let search = cx.debug_bounds("titlebar-search").expect("search in the title bar");
-    assert!(fennec.bottom() <= website.top());
-    assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
-    let column = cx.debug_bounds("queue-column").expect("queue column");
-    // FEN-289: the channel is in the middle and the Sessions column on the right.
-    assert_eq!(column.right(), px(1200.0));
-    assert!(column.left() > px(RAIL_WIDTH));
-    // FEN-296: on a project page search is centred over the middle, between
-    // the sidebar and the right column (FEN-287 centred it over both).
-    let middle_center = (px(RAIL_WIDTH + 12.0) + column.left()) / 2.0;
-    assert!((search.center().x - middle_center).abs() < px(1.0), "search is centered");
-    assert!(column.top() >= title.bottom());
-    // FEN-298/296: the column beside the owner agent's channel is the
-    // Sessions list, without the New request box (FEN-316: always).
-    assert!(cx.debug_bounds("new-request").is_none());
-    // FEN-308: the content is flush with the window's right and bottom
-    // edges (FEN-125 inset it as a rounded panel).
+    assert_eq!(footer.bottom(), px(800.0));
+    assert!(settings.right() <= rail.right() && settings.top() >= footer.top());
+    // The channel in the middle, flush with the window from the very top.
     let panel = cx.debug_bounds("main-panel").expect("content panel");
     assert_eq!(panel.left(), px(RAIL_WIDTH));
-    assert_eq!(panel.top(), title.bottom());
+    assert_eq!(panel.top(), px(0.0));
     assert_eq!(panel.right(), px(1200.0));
     assert_eq!(panel.bottom(), px(800.0));
+    let column = cx.debug_bounds("queue-column").expect("details pane");
+    let label = cx.debug_bounds("channel-label").expect("the project's label over the channel");
+    assert!(label.left() > px(RAIL_WIDTH) && label.right() < column.left());
+    // The details pane on the right, from the top, with its own controls
+    // and the Sessions / Ingestions segment (no longer in a title bar).
+    assert_eq!(column.right(), px(1200.0));
+    assert_eq!(column.top(), px(0.0));
+    for id in ["side-close", "side-settings", "side-knowledge"] {
+        let button = cx.debug_bounds(id).expect(id);
+        assert!(button.left() >= column.left() && button.top() < px(46.0), "{id} in the pane's top row");
+    }
+    let head = cx.debug_bounds("side-head").expect("project head");
+    let tab = cx.debug_bounds("tab-sessions").expect("Sessions tab");
+    assert!(tab.top() >= head.top() && tab.right() <= column.right());
+    // The channel's box: + at its left, send at its right.
+    let attach = cx.debug_bounds("main-attach").expect("attach button");
+    let send = cx.debug_bounds("main-send").expect("send button");
+    let input = cx.debug_bounds("main-input").expect("message box");
+    assert!(attach.right() <= input.left() && input.right() <= send.left());
+    assert!(cx.debug_bounds("new-request").is_none());
+}
+
+/// FEN-318: × closes the details pane, giving the channel the width; the
+/// button at the channel's top right brings it back.
+#[gpui::test]
+fn the_details_pane_closes_and_opens(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("side-open").is_none());
+    let close = cx.debug_bounds("side-close").unwrap();
+    cx.simulate_click(close.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("queue-column").is_none());
+    app.read_with(cx, |app, _| assert!(app.side_hidden));
+    let open = cx.debug_bounds("side-open").expect("reopen button");
+    assert!(open.right() <= px(1200.0) && open.top() < px(46.0));
+    cx.simulate_click(open.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("queue-column").is_some());
+    app.read_with(cx, |app, _| assert!(!app.side_hidden));
+}
+
+/// FEN-318: search is a button in the sidebar's top row; it (and ⌘K) shows
+/// the field with the cursor in it, and a query filters the projects.
+#[gpui::test]
+fn sidebar_search_shows_its_field_and_filters_projects(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("rail-search-field").is_none());
+    let search = cx.debug_bounds("rail-search").unwrap();
+    cx.simulate_click(search.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-search-field").is_some());
+    cx.update(|window, cx| {
+        let app = app.read(cx);
+        assert!(app.search.read(cx).focus_handle(cx).is_focused(window));
+    });
+    cx.update(|window, cx| {
+        let search = app.read(cx).search.clone();
+        search.update(cx, |s, cx| s.set_value("webs", window, cx));
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-queue-website").is_some());
+    assert!(cx.debug_bounds("rail-queue-fennec").is_none());
 }
 
 #[gpui::test]

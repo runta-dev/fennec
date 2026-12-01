@@ -171,3 +171,24 @@ func TestMainChannelMigrates(t *testing.T) {
 		t.Fatalf("second migration: %q, %v", moved, err)
 	}
 }
+
+// FEN-318: the head's preview is the newest message from the person or the
+// owner agent, never a thread event.
+func TestMainHeadPreview(t *testing.T) {
+	c := MainChannel{Messages: []MainMessage{
+		{ID: 1, Body: "hello"},
+		{ID: 2, Agent: true, Body: "Done.\n\nFEN-3 is  in review"},
+		{ID: 3, System: true, Body: "FEN-3 → review"},
+	}}
+	h := c.Head()
+	if h.Agent != 2 || h.Preview != "Done.\n\nFEN-3 is  in review" {
+		t.Fatalf("head = %+v", h)
+	}
+	long := MainChannel{Messages: []MainMessage{{ID: 1, Body: strings.Repeat("é", 300)}}}
+	if got := []rune(long.Head().Preview); len(got) != headPreviewRunes {
+		t.Fatalf("preview runes = %d", len(got))
+	}
+	if (MainChannel{}).Head().Preview != "" {
+		t.Fatal("empty channel has a preview")
+	}
+}

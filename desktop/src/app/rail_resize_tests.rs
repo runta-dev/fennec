@@ -58,11 +58,12 @@ fn rail_edge_drag_resizes_clamps_and_queues_one_save(cx: &mut TestAppContext) {
         assert_eq!(app.app_preferences.value.rail_width, 332);
         assert_eq!(app.rail_resize_busy(), true);
     });
-    // The content panel and the title bar's search follow the edge.
+    // The content panel follows the edge, and the sidebar's search button
+    // stays at its right end (FEN-318).
     let panel = cx.debug_bounds("main-panel").unwrap();
     assert_eq!(panel.left(), px(332.0));
-    let search = cx.debug_bounds("titlebar-search").unwrap();
-    assert!(search.left() > px(332.0 + 12.0), "search stays right of the sidebar");
+    let plus = cx.debug_bounds("rail-new-project").unwrap();
+    assert!(plus.right() <= px(332.0) && plus.right() > px(332.0 - 20.0), "top row buttons follow the edge");
     // At least 180, at most 400.
     resize_rail(cx, -1000.0);
     assert_eq!(width(cx), 180.0);

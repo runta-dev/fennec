@@ -245,6 +245,8 @@ const FILES: &[(&str, &[u8])] = &[
     ("icons/clock.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75"/><path d="M8 5v3.2l2.1 1.3"/></svg>"##),
     ("icons/check.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg>"##),
     ("icons/close.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>"##),
+    // FEN-318: the channel box's send button.
+    ("icons/arrow-up.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>"##),
     ("icons/arrow-down.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>"##),
     ("icons/chevron.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg>"##),
 ];
@@ -272,28 +274,6 @@ pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
         .size(px(size))
         .flex_none()
         .text_color(color)
-}
-
-/// A keyboard shortcut drawn as small keycaps followed by its label,
-/// e.g. [shift][return] New line.
-pub fn shortcut_hint(keys: &[&str], label: String) -> Div {
-    let muted = c("f_muted");
-    div()
-        .flex()
-        .items_center()
-        .gap(px(5.0))
-        .child(div().flex().items_center().gap(px(2.0)).children(keys.iter().map(|k| {
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(16.0))
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(muted.opacity(0.35))
-                .child(icon(&format!("key-{k}"), 10.0, muted))
-        })))
-        .child(label)
 }
 
 /// The agent's icon (the iPhone app's), with Kimi's dark variant on dark.
