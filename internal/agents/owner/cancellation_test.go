@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -166,5 +167,22 @@ func TestCanceledToolCannotPost(t *testing.T) {
 	channel, _ := s.Main(project.ID)
 	if len(channel.Messages) != 0 || turn.acted {
 		t.Fatal("canceled tool changed the board")
+	}
+}
+
+func TestRecoveryPromptIncludesAlreadyPostedReply(t *testing.T) {
+	s, project := setup(t)
+	message, _ := s.PostMain(project.ID, "person", "Check the build", false)
+	s.TakeMainThrough(project.ID, message.ID, true)
+	s.PostMainReply(project.ID, board.MainReply{Text: "The build check is already dispatched.", Seen: message.ID})
+	channel, _ := s.Main(project.ID)
+	if channel.InFlight == nil || channel.Working {
+		t.Fatalf("reply lost unfinished claim: %+v", channel)
+	}
+	s.ReleaseMain(project.ID, *channel.InFlight, channel.Handled)
+	channel, _ = s.Main(project.ID)
+	prompt := (Runner{Store: s}).firstPromptIn(project.ID, channel, channel.MainPending())
+	if !strings.Contains(prompt, "The build check is already dispatched.") || !strings.Contains(prompt, "Do not repost these replies or repeat completed actions") {
+		t.Fatalf("recovery missed prior work: %s", prompt)
 	}
 }

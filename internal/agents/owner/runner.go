@@ -412,6 +412,18 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 		b.WriteString(boardText)
 	}
 	r.writeTurn(&b, project, taken)
+	var posted []board.MainMessage
+	for _, message := range c.Messages {
+		if message.ID >= taken[0].ID && message.Agent && !message.System && !message.Quiet && message.Notice == "" {
+			posted = append(posted, message)
+		}
+	}
+	if len(posted) > 0 {
+		b.WriteString("\n\n# Replies already saved while handling these messages\n\nDo not repost these replies or repeat completed actions. Check the current board and continue only unfinished work. If nothing remains, end without posting.\n\n")
+		for _, message := range posted[max(0, len(posted)-recentMessages):] {
+			writeMessage(&b, message, loc)
+		}
+	}
 	return b.String()
 }
 
