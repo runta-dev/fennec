@@ -26,6 +26,10 @@ const TEXT_SIZE: f32 = 13.5;
 const LINE: f32 = 20.0;
 const INDENT: f32 = 20.0;
 
+/// #786: the fold control's column before a top-level item (its width and
+/// the gap after it), kept by every item of a section that has one.
+const FOLD: f32 = 22.0;
+
 /// One project's agenda as last read.
 #[derive(Default)]
 pub(crate) struct Agenda {
@@ -67,6 +71,16 @@ impl FennecWindow {
                 cx.notify();
             });
         }));
+    }
+
+    /// #786: opens or folds a top-level agenda item's sub-items; kept with
+    /// the window's local state.
+    fn toggle_agenda_item(&mut self, project: &str, key: &str, cx: &mut Context<Self>) {
+        let open = self.agenda_open.entry(project.to_owned()).or_default();
+        if !open.remove(key) {
+            open.insert(key.to_owned());
+        }
+        cx.notify();
     }
 
     /// The tab's content: a skeleton until the first read, then the
@@ -121,8 +135,17 @@ impl FennecWindow {
                 .text_color(color)
                 .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
             };
+            let blocks = blocks(&body);
+            let folds = folds(&blocks);
+            let open = self.agenda_open.get(&p.id);
             let mut doc_el = v_flex().id("agenda-doc").w_full().gap(px(5.0));
-            for (i, block) in blocks(&body).into_iter().enumerate() {
+            for (i, block) in blocks.into_iter().enumerate() {
+                let fold = &folds[i];
+                // #786: sub-items stay folded until their top-level item is opened.
+                if fold.under.as_ref().is_some_and(|k| !open.is_some_and(|o| o.contains(k))) {
+                    continue;
+                }
+                let lead = if fold.gutter { FOLD } else { 0.0 };
                 doc_el = doc_el.child(match block {
                     Block::Heading(h) => div()
                         .when(i > 0, |d| d.pt(px(14.0)))
@@ -148,8 +171,40 @@ impl FennecWindow {
                             .debug_selector(move || format!("agenda-item-{i}"))
                             .w_full()
                             .items_start()
-                            .pl(px(depth as f32 * INDENT))
+                            .pl(px(depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 }))
                             .gap(px(8.0))
+                            .when(depth == 0 && fold.gutter, |row| {
+                                row.child(match &fold.key {
+                                    Some(key) => {
+                                        let shown = open.is_some_and(|o| o.contains(key));
+                                        let (project, key) = (p.id.clone(), key.clone());
+                                        let chevron = ui::icon("chevron", 13.0, c("f_muted"));
+                                        div()
+                                            .id(SharedString::from(format!("agenda-fold-{i}")))
+                                            .debug_selector(move || format!("agenda-fold-{i}"))
+                                            .flex_none()
+                                            .w(px(FOLD - 8.0))
+                                            .h(px(LINE))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .cursor_pointer()
+                                            .rounded(px(4.0))
+                                            .hover(|s| s.bg(c("f_line").opacity(0.5)))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.toggle_agenda_item(&project, &key, cx);
+                                            }))
+                                            .child(if shown {
+                                                chevron
+                                            } else {
+                                                chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))
+                                            })
+                                            .into_any_element()
+                                    }
+                                    None => div().flex_none().w(px(FOLD - 8.0)).into_any_element(),
+                                })
+                            })
                             .child(item_mark(i, check))
                             .child(
                                 div()
@@ -355,6 +410,57 @@ fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
         .child(mark)
 }
 
+/// #786: how each block folds. `key` names a top-level item that has
+/// sub-items (see `fold_key`); `under` is the top-level item a sub-item
+/// belongs to; `gutter` is set on the items of a section where some
+/// top-level item folds, so their marks stay in one column.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Fold {
+    pub(crate) key: Option<String>,
+    pub(crate) under: Option<String>,
+    pub(crate) gutter: bool,
+}
+
+/// What remembers that an item is open: its section and its words (without
+/// numbers or link targets), so it holds while the agent edits elsewhere.
+pub(crate) fn fold_key(section: &str, md: &str) -> String {
+    format!("{section}\u{1f}{}", strip_refs(&thread_link(md).0))
+}
+
+pub(crate) fn folds(blocks: &[Block]) -> Vec<Fold> {
+    let mut out = vec![Fold::default(); blocks.len()];
+    let mut section = "";
+    let mut start = 0;
+    let mut top: Option<(usize, String)> = None;
+    fn finish(out: &mut [Fold], start: usize, end: usize) {
+        if out[start..end].iter().any(|f| f.key.is_some()) {
+            for f in &mut out[start..end] {
+                f.gutter = true;
+            }
+        }
+    }
+    for (i, b) in blocks.iter().enumerate() {
+        match b {
+            Block::Heading(h) => {
+                finish(&mut out, start, i);
+                section = h.as_str();
+                start = i;
+                top = None;
+            }
+            Block::Item { depth: 0, text, .. } => top = Some((i, fold_key(section, text))),
+            Block::Item { .. } => {
+                if let Some((t, key)) = &top {
+                    out[*t].key = Some(key.clone());
+                    out[i].under = Some(key.clone());
+                }
+            }
+            Block::Text(_) => top = None,
+        }
+    }
+    finish(&mut out, start, blocks.len());
+    out
+}
+
 /// #776: the thread an item stands for, written `[what](thread:FEN-482)`
 /// (or `thread:482`): the text with every such link left as its words, and
 /// the first one's number.
@@ -469,6 +575,22 @@ mod tests {
         assert_eq!(thread_link("[Agenda shows content](thread:FEN-482)"), ("Agenda shows content".into(), Some(482)));
         assert_eq!(thread_link("Fix [it](thread:7) and [that](thread:FEN-8)"), ("Fix it and that".into(), Some(7)));
         assert_eq!(thread_link("[site](https://x) stays"), ("[site](https://x) stays".into(), None));
+    }
+
+    /// #786: a top-level item with sub-items folds them; its section keeps
+    /// a column for the control, other sections don't.
+    #[test]
+    fn top_level_items_with_sub_items_fold() {
+        use super::{fold_key, folds};
+        let b = blocks("## Now\n\n- [ ] Milestone (FEN-1)\n  - [ ] Part\n    - [ ] Detail\n- [ ] Alone\n\n## Goal\n\n- Plain\n");
+        let f = folds(&b);
+        let key = fold_key("Now", "Milestone (FEN-1)");
+        assert_eq!(key, fold_key("Now", "Milestone"), "numbers don't change the key");
+        assert_eq!(f[1].key.as_deref(), Some(key.as_str()));
+        assert_eq!((f[2].under.as_deref(), f[3].under.as_deref()), (Some(key.as_str()), Some(key.as_str())));
+        assert_eq!(f[4].key, None, "a lone item has nothing to fold");
+        assert!(f[1..5].iter().all(|f| f.gutter));
+        assert!(!f[6].gutter && f[6].key.is_none(), "a plain list keeps no column");
     }
 
     /// Four-space and uneven indents still nest one level at a time, and

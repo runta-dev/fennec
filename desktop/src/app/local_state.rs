@@ -7,7 +7,7 @@
 use super::{FennecWindow, Route};
 use gpui::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
@@ -30,6 +30,9 @@ pub(crate) struct Saved {
     /// FEN-312: per project, the newest owner-agent message the person saw
     /// in its channel (the sidebar's unread dot).
     pub main_read: BTreeMap<String, u64>,
+    /// FEN-482 (#786): per project, the agenda items opened to show their
+    /// sub-items (folded by default).
+    pub agenda_open: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// FEN-296: the tabs of the column beside a project's channel.
@@ -90,6 +93,7 @@ impl FennecWindow {
             side_tab: self.side_tab,
             side_hidden: self.side_hidden,
             main_read: self.main.read.clone(),
+            agenda_open: self.agenda_open.clone(),
         }
     }
 
@@ -122,6 +126,7 @@ impl FennecWindow {
         self.board_scope = Some(scope);
         self.side_tab = saved.side_tab;
         self.side_hidden = saved.side_hidden;
+        self.agenda_open = saved.agenda_open.clone();
         self.main.reset_unread(saved.main_read.clone());
         self.projects.clear();
         self.deleted_projects.clear();

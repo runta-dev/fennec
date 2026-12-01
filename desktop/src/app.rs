@@ -164,6 +164,9 @@ pub struct FennecWindow {
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
     /// FEN-470: each project's agenda as last read.
     agenda: HashMap<String, agenda::Agenda>,
+    /// FEN-482 (#786): per project, the agenda's top-level items opened to
+    /// show their sub-items (`agenda::fold_key`); saved.
+    agenda_open: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
     /// FEN-410: the watcher a channel message's tag jumped to: its card is
@@ -345,6 +348,7 @@ impl FennecWindow {
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
             agenda: HashMap::new(),
+            agenda_open: Default::default(),
             ingestion_modal: None,
             watcher_focus: None,
             watcher_flash: HashMap::new(),

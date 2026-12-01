@@ -66,6 +66,12 @@ fn the_pane_opens_on_the_agenda_and_follows_the_channel(cx: &mut TestAppContext)
     });
 }
 
+fn open_fold(cx: &mut VisualTestContext, selector: &'static str) {
+    let fold = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn"));
+    cx.simulate_click(fold.center(), Modifiers::default());
+    cx.run_until_parked();
+}
+
 // Each test reads its own project's agenda: the test board's answers are
 // shared by tests running at once.
 
@@ -96,6 +102,9 @@ fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
     let body = format!("\n# Agenda\n\n## Direction\n\n- [ ] Hand work to agents (FEN-7)\n  - [x] One channel per project\n    - [ ] Its owner agent follows up\n  - [ ] Review costs less\n\n## Focus\n\n## Dirty work\n\n- [ ] {long}\n\n## Not now\n\n- Another model (#85)\n");
     let (_app, cx) = window_with(cx, "fen482-tree", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
     // Blocks: 0 Direction, 1–4 items, 5 Dirty work, 6 the long one, 7 Not now, 8 the bullet.
+    // #786: the sub-items are folded until item 1 is opened.
+    assert!(cx.debug_bounds("agenda-mark-2").is_none(), "folded by default");
+    open_fold(cx, "agenda-fold-1");
     let mark = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} drawn"));
     let (m1, m2, m3, m4) = (mark(cx, "agenda-mark-1"), mark(cx, "agenda-mark-2"), mark(cx, "agenda-mark-3"), mark(cx, "agenda-mark-4"));
     let step = |a: gpui::Bounds<gpui::Pixels>, b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.x - a.origin.x);
@@ -104,8 +113,10 @@ fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
     assert_eq!(step(m1, m4), 20.0, "a sibling of the child lines up with it");
     let page = mark(cx, "agenda");
     let (m6, t6, m8) = (mark(cx, "agenda-mark-6"), mark(cx, "agenda-text-6"), mark(cx, "agenda-mark-8"));
-    assert!(m6.origin.x >= page.origin.x && m6.origin.x == m1.origin.x, "the checkbox is inside the pane: {m6:?} {page:?}");
-    assert_eq!(m8.origin.x, m1.origin.x, "a plain bullet follows the same rule");
+    let fold = mark(cx, "agenda-fold-1");
+    assert!(fold.origin.x >= page.origin.x && m6.origin.x >= page.origin.x, "nothing is clipped at the pane's edge: {m6:?} {page:?}");
+    assert_eq!(f32::from(m1.origin.x - m6.origin.x), 22.0, "a section that folds keeps a column for the control");
+    assert_eq!(m8.origin.x, m6.origin.x, "a plain bullet follows the same rule");
     for (m, t) in [(m1, mark(cx, "agenda-text-1")), (m3, mark(cx, "agenda-text-3")), (m6, t6)] {
         assert_eq!(f32::from(m.size.height), 20.0, "the mark's gutter is one line tall");
         assert_eq!(m.origin.y, t.origin.y, "the mark is level with the first line");
@@ -124,6 +135,7 @@ fn thread_items_open_their_thread_and_tick_when_done(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## Goal\n\n- Hand work to agents (FEN-298, #53)\n\n## Now\n\n- [ ] Milestone: the side pane shows the agenda\n  - [ ] [Show the agenda as a tree](thread:FEN-6)\n  - [ ] [Load knowledge as needed](thread:FEN-9)\n";
     let (app, cx) = window_with(cx, "fen482-links", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
     // Blocks: 0 Goal, 1 the goal, 2 Now, 3 milestone, 4 thread 6 (done), 5 thread 9.
+    open_fold(cx, "agenda-fold-3");
     assert!(cx.debug_bounds("agenda-mark-1").is_some() && cx.debug_bounds("agenda-ticked-1").is_none());
     assert!(cx.debug_bounds("agenda-ticked-4").is_some(), "thread 6 is done: its item is ticked");
     assert!(cx.debug_bounds("agenda-ticked-5").is_none(), "thread 9 is not");
@@ -135,4 +147,32 @@ fn thread_items_open_their_thread_and_tick_when_done(cx: &mut TestAppContext) {
     app.read_with(cx, |app, _| {
         assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fen482-links".to_owned(), 6)));
     });
+}
+
+/// FEN-482 (#786): sub-items are folded by default. Only a top-level item
+/// with sub-items has the control; it opens and folds them, the opened
+/// ones are kept with the window's saved state, and the click doesn't
+/// open the row's thread.
+#[gpui::test]
+fn sub_items_are_folded_until_opened(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## Now\n\n- [ ] [Milestone: the side pane](thread:FEN-6)\n  - [ ] Agenda as a tree\n    - [ ] Fold the sub-items\n  - [x] Hide the numbers\n- [ ] Idle CPU near 0\n";
+    let (app, cx) = window_with(cx, "fen482-fold", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    // Blocks: 0 Now, 1 milestone, 2 sub, 3 sub-sub, 4 sub, 5 lone item.
+    assert!(cx.debug_bounds("agenda-fold-1").is_some(), "the milestone folds");
+    assert!(cx.debug_bounds("agenda-fold-5").is_none(), "a lone item has no control");
+    for s in ["agenda-item-2", "agenda-item-3", "agenda-item-4"] {
+        assert!(cx.debug_bounds(s).is_none(), "{s} folded");
+    }
+    open_fold(cx, "agenda-fold-1");
+    for s in ["agenda-item-2", "agenda-item-3", "agenda-item-4"] {
+        assert!(cx.debug_bounds(s).is_some(), "{s} shown once opened");
+    }
+    app.read_with(cx, |app, _| {
+        assert!(app.session_modal.is_none(), "the control doesn't open the thread");
+        let open = app.agenda_open.get("fen482-fold").cloned().unwrap_or_default();
+        assert_eq!(open.into_iter().collect::<Vec<_>>(), vec![super::agenda::fold_key("Now", "Milestone: the side pane")]);
+    });
+    open_fold(cx, "agenda-fold-1");
+    assert!(cx.debug_bounds("agenda-item-2").is_none(), "folded again");
+    app.read_with(cx, |app, _| assert!(app.agenda_open.get("fen482-fold").is_none_or(|o| o.is_empty())));
 }
