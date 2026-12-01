@@ -1531,6 +1531,13 @@ impl FennecWindow {
                 .child(m.body.clone())
                 .into_any_element();
         };
+        // Events retain their historical snapshot. Render the current request
+        // state, refreshed by the existing board change subscription, even
+        // when an owner-agent status action posts no new channel message.
+        let status = self.requests.get(project)
+            .and_then(|requests| requests.iter().find(|r| r.number == e.number))
+            .map_or(e.status.as_str(), |r| r.status.as_str());
+        let status_selector = format!("main-event-status-{}-{status}", m.id);
         let project = project.to_owned();
         let number = e.number;
         let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
@@ -1553,7 +1560,7 @@ impl FennecWindow {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_thread(project.clone(), number, window, cx);
             }))
-            .child(ui::status_pill(&e.status).flex_none())
+            .child(ui::status_pill(status).debug_selector(move || status_selector.clone()).flex_none())
             .child(div().flex_none().text_color(c("f_muted")).child(reference))
             .child(
                 div()
