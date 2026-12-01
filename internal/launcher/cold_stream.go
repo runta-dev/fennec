@@ -11,13 +11,17 @@ import (
 	"golang.org/x/term"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 )
 
 // ExecuteColdStream opens one non-PTY SSH session after the broker's ownership
 // check. Its first remote command carries the authorized launch frame, removing
 // the separate PTY request and ready-then-launch network round trips.
 func ExecuteColdStream(ctx context.Context, plan LaunchPlan, intent LaunchIntent, home string, ready func(), connection *ColdConnection, recovery ...StreamRecovery) error {
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stopSignals()
 	if connection == nil || !connection.Ready(ctx, plan) || plan.Launch == nil || plan.Launch.ID != intent.RequestID || plan.Launch.Agent != intent.Agent {
 		return fmt.Errorf("cold launch identity was not verified")
 	}
