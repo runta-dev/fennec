@@ -40,10 +40,10 @@ final class RoutinesUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
         app.buttons["queue-menu"].tap()
-        app.buttons["例行任务"].tap()
+        app.buttons["\u{4f8b}\u{884c}\u{4efb}\u{52a1}"].tap()
         shot(app, "routines-ios-list-dark-zh")
-        app.staticTexts["看板巡检"].tap()
-        XCTAssertTrue(app.staticTexts["最近结果"].waitForExistence(timeout: 5))
+        app.staticTexts["\u{770b}\u{677f}\u{5de1}\u{68c0}"].tap()
+        XCTAssertTrue(app.staticTexts["\u{6700}\u{8fd1}\u{7ed3}\u{679c}"].waitForExistence(timeout: 5))
         shot(app, "routines-ios-detail-dark-zh")
     }
 }
