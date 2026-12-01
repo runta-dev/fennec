@@ -476,6 +476,15 @@ impl FennecWindow {
                     self.app_preferences.value.rail_width = w;
                 }
             }
+            // FEN-404: the channel scrolled `px` up from the bottom, so a shot
+            // shows the scroll-to-bottom button. Preview only.
+            (Some("scroll-up"), Some(up), _) if crate::preview::active() => {
+                if let Ok(up) = up.parse::<f32>() {
+                    let max = self.main.scroll.max_offset().y;
+                    self.main.scroll.set_offset(point(px(0.0), (-max + px(up)).min(px(0.0))));
+                    cx.notify();
+                }
+            }
             // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
             // shot shows hover states. Preview only.
             (Some("hover"), Some(xy), _) if crate::preview::active() => {
