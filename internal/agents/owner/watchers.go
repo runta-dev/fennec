@@ -279,7 +279,7 @@ func (t Tools) checkRef(w board.Watcher) error {
 // behaviourChanged: next watches, checks, wakes or retires differently.
 // iconRules is how the owner agent is told to draw a watcher's icon
 // (FEN-445): the desktop's own icon style.
-const iconRules = `One <svg viewBox="0 0 24 24"> of 1 to 6 simple shapes (path, circle, ellipse, rect, line, polyline, polygon) that says what it watches at a glance, e.g. a clock for a recheck later, a branch for CI, a document for a page. Line icon only, like Lucide: strokes with no fill (fill="none"), stroke="currentColor" or no stroke attribute, no colours, gradients, text, emoji, images, styles, scripts or links. Keep about 2 units of margin inside the 24 grid; the stroke width, caps and joins are set for you (2.25, round). Under 4 KB.`
+const iconRules = `One <svg viewBox="0 0 24 24"> of 1 to 6 simple shapes (path, circle, ellipse, rect, line, polyline, polygon) that says what it watches at a glance, e.g. a clock for a recheck later, a branch for CI, a document for a page. Line icon only, like Lucide: strokes with no fill (fill="none"), stroke="currentColor" or no stroke attribute, no colours, gradients, text, emoji, images, styles, scripts or links. Use the whole grid like the app's own icons: keep lines between about 1.5 and 22.5 (a round icon is a circle r=10.5 at 12,12; a square one about 19 wide), so it is as large as the icons beside it. The stroke width, caps and joins are set for you (1.85, i.e. 1.23 px at 16 px; round), so draw with clear gaps: nothing closer than 3 units. Under 4 KB.`
 
 // setIcon puts the icon the agent drew on w, rebuilt by the sanitizer, and
 // says what happened to it for the tool's answer: nothing when it passed

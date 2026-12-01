@@ -1143,6 +1143,8 @@ pub struct WatcherLedger {
     pub accepted: u64,
     pub rejected: u64,
     pub ignored: u64,
+    /// FEN-445: when it last woke Fennec (RFC 3339; empty: never).
+    pub last_fired: String,
     /// The person's feedback sets its weight (1 = trusted) and level: "",
     /// quiet, rare or paused; held wakes didn't reach Fennec.
     pub weight: f64,

@@ -321,7 +321,10 @@ impl FennecWindow {
                         .w(px(SLOT))
                         .flex_none()
                         .justify_center()
-                        .child(watcher_icon(st, face, c("f_muted"))),
+                        // FEN-445: Grok Bot's secondary text colour (its
+                        // text at 68 %), not the muted grey: on light that
+                        // grey read as weaker than the title beside it.
+                        .child(watcher_icon(st, face, c("f_text").opacity(ICON_ALPHA))),
                 )
                 .child(
                     v_flex()
@@ -339,16 +342,37 @@ impl FennecWindow {
                                 .child(title_of(st)),
                         )
                         .child(
-                            div()
-                                .debug_selector({
-                                    let n = st.name.clone();
-                                    move || format!("ingestion-what-{n}")
-                                })
-                                .truncate()
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(c("f_muted"))
-                                .child(what_of(st, face)),
+                            h_flex()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .debug_selector({
+                                            let n = st.name.clone();
+                                            move || format!("ingestion-what-{n}")
+                                        })
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(12.0))
+                                        .line_height(px(17.0))
+                                        .text_color(c("f_muted"))
+                                        .child(what_of(st, face)),
+                                )
+                                // FEN-445 (user: 「右下角放最后一次通知的时间」):
+                                // when it last woke Fennec, like a Sessions
+                                // card's age ("5m", "2h"); nothing if never.
+                                .children(last_fired(feed.ledger.get(&st.name), now).map(|age| {
+                                    div()
+                                        .debug_selector({
+                                            let n = st.name.clone();
+                                            move || format!("ingestion-fired-{n}")
+                                        })
+                                        .flex_none()
+                                        .text_size(px(11.5))
+                                        .line_height(px(17.0))
+                                        .text_color(c("f_muted"))
+                                        .child(age)
+                                })),
                         ),
                 )
                 // FEN-410: the watcher just acted: a soft pulse, ~1 s.
@@ -1242,8 +1266,19 @@ fn watcher_icon(st: &IngestionStatus, face: Option<&board::WatcherFace>, color: 
     ui::watcher_icon(face.map(|f| f.icon.as_str()).unwrap_or(""), builtin, WATCHER_ICON, color)
 }
 
-/// The icon's size in a row (24-grid drawings at 16 px, like our icons).
+/// The icon's size in a row (24-grid drawings at 16 px, like our icons
+/// and Grok Bot's Routines icons).
 const WATCHER_ICON: f32 = 16.0;
+/// FEN-445: the icon's ink, as a share of the text colour (Grok Bot's
+/// `--sand-text-secondary`: #1c1c1c at 68 % light, #f5f5f5 at 66 % dark).
+const ICON_ALPHA: f32 = 0.68;
+
+/// FEN-445: when a watcher last woke Fennec, as a Sessions card says an
+/// age ("5m", "2h", "3d"); None when it never did.
+fn last_fired(ledger: Option<&board::WatcherLedger>, now: u64) -> Option<String> {
+    let at = ledger.map(|l| l.last_fired.as_str()).filter(|at| is_set(at))?;
+    Some(sessions::age(sessions::rfc3339_ms(at), now))
+}
 
 /// FEN-445: a watcher's row line: what it watches, in one plain sentence
 /// (the owner agent's `what`; built-in ones are worded here).
@@ -1672,10 +1707,22 @@ mod tests {
         for i in 0..3 {
             assert!(!what(i).contains('·') && !what(i).contains('→'), "{}", what(i));
         }
+        // FEN-445: the time it last woke Fennec, only once it did.
+        let ledger: crate::board::WatcherLedger = serde_json::from_str(r#"{"fired": 3, "last_fired": "2026-12-01T05:40:00Z"}"#).unwrap();
+        assert_eq!(super::last_fired(Some(&ledger), now), Some(crate::sessions::age(crate::sessions::rfc3339_ms("2026-12-01T05:40:00Z"), now)));
+        assert_eq!(super::last_fired(Some(&crate::board::WatcherLedger::default()), now), None);
+        assert_eq!(super::last_fired(None, now), None);
         // A drawing the board didn't sanitize is not drawn.
         assert!(!crate::ui::drawn_icon_ok(&feed.faces["ci-main"].icon));
         assert!(crate::ui::drawn_icon_ok(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10.5"/></svg>"#
+        ));
+        // An older card's copy (stroke 2.25) is still drawn, in today's stroke.
+        assert!(crate::ui::drawn_icon_ok(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/></svg>"#
+        ));
+        assert!(!crate::ui::drawn_icon_ok(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" onload="x" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/></svg>"#
         ));
         assert!(!crate::ui::drawn_icon_ok(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><use href="#x"/></svg>"##

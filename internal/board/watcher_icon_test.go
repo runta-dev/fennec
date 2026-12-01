@@ -3,6 +3,8 @@ package board
 import (
 	"strings"
 	"testing"
+
+	"fennec/internal/ingestion"
 )
 
 func TestSanitizeWatcherIcon(t *testing.T) {
@@ -15,7 +17,7 @@ func TestSanitizeWatcherIcon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`
+	want := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -69,5 +71,16 @@ func TestNormalizeDropsBadIcon(t *testing.T) {
 	_ = w.Normalize()
 	if w.Icon != "" {
 		t.Fatalf("kept %s", w.Icon)
+	}
+}
+
+// FEN-445: a drawing stored under the old stroke (2.25) is listed in
+// today's style.
+func TestFacesRestyleStoredIcons(t *testing.T) {
+	old := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10.5"/></svg>`
+	f := WatcherFile{Watchers: []Watcher{{Name: "ci", What: "CI", Icon: old}}}
+	l := IngestionList{Ingestions: []ingestion.Status{{Name: "ci"}}}.WithFaces(f)
+	if got := l.Faces["ci"].Icon; !strings.Contains(got, `stroke-width="`+WatcherIconStroke+`"`) || strings.Contains(got, "2.25") {
+		t.Fatalf("not restyled: %s", got)
 	}
 }

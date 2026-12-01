@@ -24,9 +24,12 @@ const WatcherIconMax = 4096
 // watcherIconShapes is how many shapes an icon may have.
 const watcherIconShapes = 24
 
-// WatcherIconStroke is the stroke width on the 24 grid: the desktop's
-// icons are 1.5 on a 16 grid (shown at 16 px), so 2.25 here.
-const WatcherIconStroke = "2.25"
+// WatcherIconStroke is the stroke width on the 24 grid. FEN-445: Grok
+// Bot's Routines row draws a 16 px icon (its cursor-icons-16 font) whose
+// lines are 1.23 px thick (the clock's ring: outer radius 7.63, inner
+// 6.40 px); 1.23 × 24/16 = 1.85. 2.25 (1.5 px) read too heavy beside the
+// row's text.
+const WatcherIconStroke = "1.85"
 
 // The shapes an icon may use, and each one's geometry attributes.
 var watcherIconAttrs = map[string][]string{

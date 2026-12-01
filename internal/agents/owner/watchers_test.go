@@ -136,7 +136,7 @@ func TestWatcherToolTakesTheIconItDrew(t *testing.T) {
 	}
 	c, _ := s.Main(p.ID)
 	icon := c.Messages[len(c.Messages)-1].Proposal.Watcher.Icon
-	if !strings.Contains(icon, `stroke-width="2.25"`) || !strings.Contains(icon, `<circle cx="12" cy="12" r="8.5"/>`) {
+	if !strings.Contains(icon, `stroke-width="1.85"`) || !strings.Contains(icon, `<circle cx="12" cy="12" r="8.5"/>`) {
 		t.Fatalf("icon %s", icon)
 	}
 	bad, _ := json.Marshal(`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="red"/></svg>`)

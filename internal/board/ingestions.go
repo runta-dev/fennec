@@ -392,7 +392,13 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		if l.Faces == nil {
 			l.Faces = map[string]WatcherFace{}
 		}
-		l.Faces[st.Name] = WatcherFace{What: w.What, Icon: w.Icon}
+		// Rebuilt on the way out, so a drawing stored under an older house
+		// style (FEN-445: stroke 2.25) shows in today's.
+		icon, err := SanitizeWatcherIcon(w.Icon)
+		if err != nil {
+			icon = ""
+		}
+		l.Faces[st.Name] = WatcherFace{What: w.What, Icon: icon}
 	}
 	return l
 }
