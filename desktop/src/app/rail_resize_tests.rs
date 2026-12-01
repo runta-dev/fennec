@@ -55,18 +55,18 @@ fn rail_edge_drag_resizes_clamps_and_queues_one_save(cx: &mut TestAppContext) {
     resize_rail(cx, 100.0);
     assert_eq!(width(cx), RAIL_WIDTH + 100.0);
     app.read_with(cx, |app, _| {
-        assert_eq!(app.app_preferences.value.rail_width, 332);
+        assert_eq!(app.app_preferences.value.rail_width, 380);
         assert_eq!(app.rail_resize_busy(), true);
     });
     // The content panel follows the edge, and the sidebar's search button
     // stays at its right end (FEN-318).
     let panel = cx.debug_bounds("main-panel").unwrap();
-    assert_eq!(panel.left(), px(332.0));
+    assert_eq!(panel.left(), px(380.0));
     let plus = cx.debug_bounds("rail-new-project").unwrap();
-    assert!(plus.right() <= px(332.0) && plus.right() > px(332.0 - 20.0), "top row buttons follow the edge");
-    // At least 180, at most 400.
+    assert!(plus.right() <= px(380.0) && plus.right() > px(380.0 - 20.0), "top row buttons follow the edge");
+    // At least 240, at most 400 (Grok Bot's, FEN-378).
     resize_rail(cx, -1000.0);
-    assert_eq!(width(cx), 180.0);
+    assert_eq!(width(cx), 240.0);
     resize_rail(cx, 2000.0);
     assert_eq!(width(cx), 400.0);
     // A narrow window keeps 600 for the content beside the sidebar without

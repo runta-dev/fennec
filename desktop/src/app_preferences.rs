@@ -8,6 +8,9 @@ use gpui_base::{h_flex, v_flex};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// The sidebar's default width (`rail::RAIL_WIDTH`), Grok Bot's 280 (FEN-378).
+pub(crate) const RAIL_DEFAULT: u16 = 280;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -22,6 +25,10 @@ pub struct Preferences {
     pub queue_width: u16,
     /// The sidebar, dragged wider or narrower (FEN-304); 0 is the default width.
     pub rail_width: u16,
+    /// The default width `rail_width` was dragged from. FEN-378: a width
+    /// saved against an older default is dropped once (the daemon does the
+    /// same), so Grok Bot's 280 shows.
+    pub rail_default: u16,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -35,6 +42,7 @@ impl Default for Preferences {
             sidebar_width: 252,
             queue_width: 0,
             rail_width: 0,
+            rail_default: RAIL_DEFAULT,
         }
     }
 }
@@ -75,7 +83,16 @@ impl State {
                 )
                 .ok()
             })
-            .and_then(|bytes| serde_json::from_slice::<Preferences>(&bytes).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|mut v| {
+                if let Some(o) = v.as_object_mut()
+                    && o.get("rail_default").and_then(Value::as_u64) != Some(RAIL_DEFAULT as u64)
+                {
+                    o.insert("rail_width".into(), json!(0));
+                    o.insert("rail_default".into(), json!(RAIL_DEFAULT));
+                }
+                serde_json::from_value::<Preferences>(v).ok()
+            })
             .filter(|p| {
                 ["system", "light", "dark"].contains(&p.theme.as_str())
                     && ["system", "en-US", "zh-CN"].contains(&p.language.as_str())
@@ -84,7 +101,7 @@ impl State {
                     && p.padding_y <= 32
                     && (180..=480).contains(&p.sidebar_width)
                     && (p.queue_width == 0 || (240..=720).contains(&p.queue_width))
-                    && (p.rail_width == 0 || (180..=400).contains(&p.rail_width))
+                    && (p.rail_width == 0 || (240..=400).contains(&p.rail_width))
             })
             .unwrap_or_default();
         Self {

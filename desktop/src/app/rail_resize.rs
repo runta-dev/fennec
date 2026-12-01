@@ -7,9 +7,9 @@ use super::rail::RAIL_WIDTH;
 use gpui_base::{HandleEdge, resize_handle};
 use serde_json::json;
 
-/// The sidebar's narrowest and widest. At the narrowest a row still shows
-/// its icon and a few characters of the name before the ellipsis.
-pub(crate) const RAIL_MIN: f32 = 180.0;
+/// The sidebar's narrowest and widest, Grok Bot's 240–400 (FEN-378). At the
+/// narrowest a row still shows its icon and part of the name.
+pub(crate) const RAIL_MIN: f32 = 240.0;
 pub(crate) const RAIL_MAX: f32 = 400.0;
 /// Room the content right of the sidebar keeps: the thread's 360 and the
 /// request list's 240 (queue_resize.rs).

@@ -15,8 +15,9 @@ use super::*;
 /// The sidebar's default width. FEN-287: a list of rows (icon, then the name
 /// and a second line beside it, like a chat app's conversation list); it was
 /// a 72 pt rail of icons lined up under the traffic lights. FEN-304: its right
-/// edge drags it wider or narrower (`rail_width`, rail_resize.rs).
-pub(crate) const RAIL_WIDTH: f32 = 232.0;
+/// edge drags it wider or narrower (`rail_width`, rail_resize.rs). FEN-378:
+/// Grok Bot's sidebar, `expandedWidth` 280 (was 232).
+pub(crate) const RAIL_WIDTH: f32 = crate::app_preferences::RAIL_DEFAULT as f32;
 /// The title bar's height; the traffic lights (y 17–29) sit in its middle.
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
 /// The square a row's icon sits in, with room for the needs-you dot.
@@ -26,8 +27,10 @@ const RAIL_ITEM: f32 = 40.0;
 const RAIL_ICON: f32 = 36.0;
 /// A project row: its name and the channel's last message.
 const ROW_HEIGHT: f32 = 56.0;
-/// The rows' inset from the sidebar's edges.
-const ROW_INSET: f32 = 8.0;
+/// The rows' inset from the sidebar's edges. FEN-378: Grok Bot's list
+/// `padding-inline: 12px`; with the row's 6 and the icon box's 2 the icon
+/// sits 20 from the edge, as with Grok's 8 px row padding.
+const ROW_INSET: f32 = 12.0;
 
 /// The rail's queue list: its top padding and the gap between icons, for
 /// finding the slot under a dragged queue (FEN-281).

@@ -25,7 +25,21 @@ type desktopWindowPreferences struct {
 	// RailWidth is the sidebar dragged wider or narrower (FEN-304); 0 means
 	// the default width.
 	RailWidth int `json:"rail_width"`
+	// RailDefault is the default sidebar width RailWidth was dragged from.
+	// When the default changes (FEN-378: 232 → Grok Bot's 280), a width
+	// saved against an older one is dropped once, so the new default shows.
+	RailDefault int `json:"rail_default"`
 }
+
+// desktopRailDefault is the desktop's default sidebar width (rail.rs
+// RAIL_WIDTH); desktopRailMin and desktopRailMax bound a dragged one
+// (rail_resize.rs). FEN-378: Grok Bot's sidebar, 280 in 240–400.
+const (
+	desktopRailDefault = 280
+	desktopRailMin     = 240
+	desktopRailMax     = 400
+)
+
 type desktopWindowSettings struct {
 	mu    sync.Mutex
 	path  string
@@ -33,15 +47,21 @@ type desktopWindowSettings struct {
 }
 
 func newDesktopWindowSettings(home string) *desktopWindowSettings {
-	s := &desktopWindowSettings{path: filepath.Join(home, ".config/fennec/desktop-settings.json"), value: desktopWindowPreferences{Theme: "dark", Language: "system", FontSize: 14, PaddingX: 0, PaddingY: 0, SidebarWidth: 252}}
+	s := &desktopWindowSettings{path: filepath.Join(home, ".config/fennec/desktop-settings.json"), value: desktopWindowPreferences{Theme: "dark", Language: "system", FontSize: 14, PaddingX: 0, PaddingY: 0, SidebarWidth: 252, RailDefault: desktopRailDefault}}
 	saved := s.value
-	if data, err := os.ReadFile(s.path); err == nil && json.Unmarshal(data, &saved) == nil && validDesktopWindowPreferences(saved) {
-		s.value = saved
+	saved.RailDefault = 0
+	if data, err := os.ReadFile(s.path); err == nil && json.Unmarshal(data, &saved) == nil {
+		if saved.RailDefault != desktopRailDefault {
+			saved.RailWidth, saved.RailDefault = 0, desktopRailDefault
+		}
+		if validDesktopWindowPreferences(saved) {
+			s.value = saved
+		}
 	}
 	return s
 }
 func validDesktopWindowPreferences(p desktopWindowPreferences) bool {
-	return (p.Theme == "system" || p.Theme == "light" || p.Theme == "dark") && (p.Language == "system" || p.Language == "en-US" || p.Language == "zh-CN") && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.QueueWidth == 0 || p.QueueWidth >= 240 && p.QueueWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= 180 && p.RailWidth <= 400)
+	return (p.Theme == "system" || p.Theme == "light" || p.Theme == "dark") && (p.Language == "system" || p.Language == "en-US" || p.Language == "zh-CN") && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.QueueWidth == 0 || p.QueueWidth >= 240 && p.QueueWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
 }
 func (s *desktopWindowSettings) get() desktopWindowPreferences {
 	s.mu.Lock()
