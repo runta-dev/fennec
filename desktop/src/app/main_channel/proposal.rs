@@ -41,6 +41,16 @@ impl FennecWindow {
                 .child(self.proposal_footer(project, key, m.id, p, lang, cx))
                 .into_any_element();
         }
+        // FEN-471: an agenda card: the week's plan, or one aligning the
+        // priorities. No icon; the body is the two lists; it ends in Approve
+        // alone (the person changes it by answering in a few words).
+        if let Some(a) = p.agenda.as_ref().filter(|_| p.action == "agenda") {
+            let lang = written_in(&[&w.title, &m.body]);
+            let head = if a.kind == "align" { "agenda_align" } else { "agenda_week" };
+            return self.card(m, tl(head, lang), None, w.title.clone(), on_link)
+                .child(self.proposal_footer(project, key, m.id, p, lang, cx))
+                .into_any_element();
+        }
         let lang = written_in(&[&w.title, &m.body]);
         let head = match (p.action.as_str(), p.state.as_str()) {
             ("create", "started" | "stopped") | (_, "auto") => "watcher_started",
@@ -197,6 +207,9 @@ impl FennecWindow {
                     .child(ui::icon("check", 12.0, c("f_card")))
                     .child(tl(yes, lang))
             };
+            if p.action == "agenda" {
+                return footer.child(approve).into_any_element();
+            }
             return footer.child(reject).child(approve).into_any_element();
         }
         // FEN-456 (#598): decided, the card ends in the Done label of review
@@ -204,6 +217,7 @@ impl FennecWindow {
         // proposal filed), a quiet "Rejected" without the check.
         let (mark, label, filed) = match p.state.as_str() {
             "approved" | "auto" => (true, "proposal_approved", (p.action == "request").then(|| demand_ref(p, key)).flatten()),
+            "rejected" if p.action == "agenda" => (false, "agenda_answered", None),
             "rejected" => (false, "proposal_rejected", None),
             _ => (false, "watcher_superseded", None),
         };

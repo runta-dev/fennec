@@ -1137,6 +1137,7 @@ fn title_of(st: &IngestionStatus) -> String {
         "board-patrol" => t("ingestion_title_board_patrol"),
         watcher_ledger::REVIEW => t("ingestion_title_watcher_review"),
         watcher_ledger::DEMAND => t("ingestion_title_demand_review"),
+        "agenda" => t("ingestion_title_agenda"),
         _ if !st.title.is_empty() => st.title.clone(),
         _ => st.name.clone(),
     }
@@ -1150,6 +1151,7 @@ fn about_of(st: &IngestionStatus) -> String {
         ),
         watcher_ledger::REVIEW => tf("ingestion_about_watcher_review", &[("every", &span(st.cadence_ms()))]),
         watcher_ledger::DEMAND => tf("ingestion_about_demand_review", &[("every", &span(st.cadence_ms()))]),
+        "agenda" => t("ingestion_about_agenda"),
         _ => tf("ingestion_about", &[("every", &span(st.cadence_ms()))]),
     }
 }
@@ -1379,6 +1381,7 @@ fn what_of(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> String {
         "board-patrol" => t("ingestion_line_board_patrol"),
         watcher_ledger::REVIEW => t("ingestion_line_watcher_review"),
         watcher_ledger::DEMAND => t("ingestion_line_demand_review"),
+        "agenda" => t("ingestion_line_agenda"),
         _ => face.map(|f| f.what.trim()).filter(|w| !w.is_empty()).map(str::to_owned).unwrap_or_else(|| t("ingestion_line_other")),
     }
 }

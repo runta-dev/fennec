@@ -75,6 +75,8 @@ type Magpie struct {
 	// prices is the model's pricing as Magpie lists it (FEN-420), read
 	// with the check that the listener is Magpie.
 	prices atomic.Pointer[Prices]
+	// quota caches Magpie's reading of the subscriptions (FEN-471).
+	quota usageCache
 }
 
 // NewMagpie is the client the queue service's runner uses.

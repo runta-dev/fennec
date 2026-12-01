@@ -45,6 +45,10 @@ type Runner struct {
 	Watch WatchReviewConfig
 	// Demand paces the demand review (FEN-451).
 	Demand DemandConfig
+	// Agenda paces the work sessions (FEN-471, agenda.go).
+	Agenda AgendaConfig
+	// Usage, in tests, stands in for Magpie's quota reading (usage.go).
+	Usage func() *Usage
 	// review is the watcher review's state in memory.
 	review *watchReview
 }
@@ -390,11 +394,17 @@ func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.Main
 	writeNew(b, taken, loc)
 	writeFindings(b, taken, loc)
 	r.writeReview(b, project, taken)
+	// FEN-471 (#654): a wake that may lead to dispatching work says how
+	// much allowance is left, so the agent sets its pace by it. A work
+	// session's own wake has it already.
+	if !board.HasPersonMessage(taken) && !onlyReview(taken) {
+		b.WriteString("\n" + r.quota().Line(r.now(), loc) + "\n")
+	}
 	switch {
 	case board.HasPersonMessage(taken):
 		b.WriteString("\nHandle them, answering with the post tool.")
 	case !hasEvent(taken) && onlyReview(taken):
-		b.WriteString("\nNo message from the person: this is a review (watcher or demand). Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
+		b.WriteString("\nNo message from the person: this is a review (watcher or demand) or a work session. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
 	case !hasEvent(taken):
 		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says. Post only when the person needs to know or decide something now: routine actions stay in the trigger's activity and the day's one summary.")
 	case r.onlyTriggerThreads(project, taken):

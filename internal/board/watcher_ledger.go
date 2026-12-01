@@ -106,6 +106,8 @@ type WatcherBook struct {
 	Signals map[string]time.Time `json:"signals,omitempty"`
 	// Demand is the demand review's state (FEN-451, demand.go).
 	Demand *DemandBook `json:"demand,omitempty"`
+	// Agenda is the owner agent's work sessions (FEN-471, agenda.go).
+	Agenda *AgendaBook `json:"agenda,omitempty"`
 }
 
 // watcherReviewsKept and watcherPendingKept bound the file.

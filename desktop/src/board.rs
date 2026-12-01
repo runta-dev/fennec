@@ -825,6 +825,21 @@ pub struct WatcherProposal {
     /// FEN-451: a proposed thread (action "request"): its title, the
     /// evidence it comes from, and the thread filed once approved.
     pub demand: Option<DemandIdea>,
+    /// FEN-471: an agenda card (action "agenda"): what moved and what is
+    /// planned; the person approves it or answers it in a few words.
+    pub agenda: Option<AgendaWeek>,
+}
+
+/// FEN-471: an agenda card: the week's (kind "week") or one aligning the
+/// priorities when progress calls for it (kind "align"). The message body
+/// is its Markdown.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AgendaWeek {
+    pub kind: String,
+    pub week: String,
+    pub done: Vec<String>,
+    pub plan: Vec<String>,
 }
 
 /// FEN-451: what a proposal card for a new thread carries; the message

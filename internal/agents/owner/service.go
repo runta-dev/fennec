@@ -22,7 +22,7 @@ type Deps struct {
 // (FENNEC_OWNER_*, see ReuseConfigFromEnv; the watcher review's, see
 // WatchReviewConfigFromEnv).
 func Start(ctx context.Context, d Deps) {
-	r := Runner{Store: d.Board, Ingestions: d.Ingestions, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv()}
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv()}
 	go func() {
 		if err := r.Run(ctx); err != nil {
 			log.Printf("main channel: %v", err)

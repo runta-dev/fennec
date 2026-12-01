@@ -114,6 +114,10 @@ type WatcherBoard interface {
 	AddDemandTriggers(project string, triggers ...board.WatcherTrigger) error
 	FinishDemandRun(project string, actions []string) error
 	ProposeDemand(project string, idea board.DemandIdea, body string, seen int) (board.MainMessage, error)
+	// FEN-471: the work sessions and the weekly agenda card.
+	ChangeAgenda(project string, change func(*board.AgendaBook) error) (board.AgendaBook, error)
+	FinishAgendaSession(project string, actions []string) error
+	ProposeAgendaWeek(project, title, body string, week board.AgendaWeek, seen int) (board.MainMessage, bool, error)
 	WatcherLogic(project string) (board.WatcherLogicFile, error)
 	ProposeWatcherLogic(project, watcher string, logic json.RawMessage, body string, seen int) (board.MainMessage, error)
 	FinishWatcherReview(project string, actions []string) error

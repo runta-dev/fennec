@@ -1,0 +1,587 @@
+package owner
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"fennec/internal/board"
+	"fennec/internal/ingestion"
+)
+
+// Work sessions (FEN-471, #648, #650, #652, #654): besides events, the
+// owner agent keeps moving its agenda (AGENDA.md) forward, around the
+// clock: there are no office hours. Like the demand review it runs from
+// tickReviews (an in-memory deadline: no new timer or goroutine) in two
+// passes:
+//
+//  1. the cheap pass in code reads what changed since the last session
+//     that woke the agent: threads that finished, failed or went to review,
+//     the person's messages, edits to the agenda by anyone else, and the
+//     Focus triggers' fires; and the agenda's Focus entries that no trigger
+//     measures yet;
+//  2. only when something changed (or the weekly card is due) a quiet wake
+//     hands that to the owner agent, with the quota, and it picks the next
+//     thing most worth moving, does it, and updates AGENDA.md with why.
+//     Nothing changed: no model call, nothing said.
+//
+// Pace (#654): how much of the subscriptions' allowance is left, as Magpie
+// reads it (usage.go), sets how often a session comes:
+//   - plenty: every hour. Threads finish in a median 0.5 h (1.3 h at p75,
+//     268 threads, 2026-11-26 to 12-01): sooner, a session mostly finds
+//     what it started still running;
+//   - normal, or unknown: every 3 hours, about twice the p75;
+//   - tight: none; events and the person's own requests still wake it.
+// A session costs about what an event run does (median 30k base-input
+// tokens, p90 83k, over the project's 110 owner runs on 2026-12-01, about
+// 0.12 to 0.33 USD); even hourly sessions that all find something add at
+// most a fifth to those runs, and most find nothing and cost no call.
+
+// AgendaConfig paces the work sessions.
+type AgendaConfig struct {
+	Off bool
+	// Plenty and Normal are the gaps between sessions at those quota
+	// levels (1 h, 3 h); none while the quota is tight.
+	Plenty, Normal time.Duration
+}
+
+func (c AgendaConfig) plenty() time.Duration { return orDuration(c.Plenty, time.Hour) }
+func (c AgendaConfig) normal() time.Duration { return orDuration(c.Normal, 3*time.Hour) }
+
+// gap is the time between sessions at a quota level; 0: no sessions.
+func (c AgendaConfig) gap(level string) time.Duration {
+	switch level {
+	case QuotaPlenty:
+		return c.plenty()
+	case QuotaTight:
+		return 0
+	}
+	return c.normal()
+}
+
+// tightRecheck: while the quota is tight, how often it is read again.
+const tightRecheck = 30 * time.Minute
+
+// AgendaConfigFromEnv: FENNEC_AGENDA=off, FENNEC_AGENDA_PLENTY (1h),
+// FENNEC_AGENDA_NORMAL (3h).
+func AgendaConfigFromEnv() AgendaConfig {
+	var c AgendaConfig
+	c.Off = strings.EqualFold(os.Getenv("FENNEC_AGENDA"), "off")
+	for name, into := range map[string]*time.Duration{
+		"FENNEC_AGENDA_PLENTY": &c.Plenty,
+		"FENNEC_AGENDA_NORMAL": &c.Normal,
+	} {
+		if v := os.Getenv(name); v != "" {
+			if d, err := time.ParseDuration(v); err == nil && d > 0 {
+				*into = d
+			} else {
+				log.Printf("work sessions: ignoring %s=%q", name, v)
+			}
+		}
+	}
+	return c
+}
+
+// agendaIfDue runs a project's work session when it is due and returns
+// when the next one is.
+func (r Runner) agendaIfDue(project string, now time.Time) (time.Time, error) {
+	if r.Agenda.Off {
+		return time.Time{}, nil
+	}
+	loc := r.zone(project)
+	b, err := r.Store.WatcherBook(project)
+	if err != nil {
+		return now.Add(time.Minute), err
+	}
+	if b.Agenda == nil || b.Agenda.Last.IsZero() {
+		// First look (a new project, or the first start with FEN-471): the
+		// clock starts now, so a deploy doesn't wake every project at once.
+		_, err := r.Store.ChangeAgenda(project, func(a *board.AgendaBook) error {
+			a.Last = now
+			return nil
+		})
+		r.agendaStatus(project, now, false)
+		return now.Add(r.Agenda.plenty()), err
+	}
+	a := *b.Agenda
+	quota := r.quota()
+	level := quota.Level(now)
+	gap := r.Agenda.gap(level)
+	if gap == 0 {
+		// Tight: only what the person asks for, and events.
+		return now.Add(tightRecheck), nil
+	}
+	if due := a.Last.Add(gap); now.Before(due) {
+		return due, nil
+	}
+	focus, text := r.agendaFocus(project)
+	since := a.Woke
+	if since.IsZero() {
+		since = a.Last
+	}
+	why, lines := r.agendaChanges(project, since, now)
+	week := board.ISOWeek(now, loc)
+	weekly := text != "" && a.Week != week && a.Asked != week
+	wake := text != "" && (len(why) > 0 || weekly)
+	session := board.AgendaSession{At: now, Why: why, Outcome: "quiet", Quota: level}
+	if weekly {
+		session.Why = append(session.Why, "week")
+	}
+	if wake {
+		session.Outcome = "pending"
+	}
+	if _, err := r.Store.ChangeAgenda(project, func(b *board.AgendaBook) error {
+		b.Last = now
+		if wake {
+			b.Woke = now
+		}
+		if weekly {
+			b.Asked = week
+		}
+		b.Sessions = append(b.Sessions, session)
+		return nil
+	}); err != nil {
+		return now.Add(time.Minute), err
+	}
+	next := now.Add(gap)
+	if !wake {
+		if text == "" {
+			log.Printf("work session %s: no agenda yet; the model was not called", project)
+		} else {
+			log.Printf("work session %s: nothing changed since %s; the model was not called (quota %s)", project, stamp(since, loc, "01-02 15:04"), level)
+		}
+		r.agendaStatus(project, now, false)
+		return next, nil
+	}
+	body := r.agendaBody(project, now, since, why, lines, focus, weekly) + r.alignSection(project, a, focus, now) + "\n" + quota.Line(now, loc) + "\n"
+	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "agenda",
+		Finding: "work session", Count: len(why)}, body); err != nil {
+		return now.Add(time.Minute), err
+	}
+	log.Printf("work session %s: started (%s; quota %s; %d bytes); next in %s", project, strings.Join(session.Why, ", "), level, len(body), gap)
+	r.agendaStatus(project, now, true)
+	return next, nil
+}
+
+// alignAfter: this many threads done since the person last answered an
+// agenda card, and the session asks whether the direction still holds
+// (#659: alignment follows progress, not only the week). The project's
+// threads take a median half hour, so on a busy day that is every few
+// hours of work; on a quiet one, days.
+const alignAfter = 8
+
+// alignSection asks the owner agent to check the direction with the
+// person when progress calls for it: there is no Focus, or enough was done
+// since the person last aligned. Not while an alignment card waits.
+func (r Runner) alignSection(project string, a board.AgendaBook, focus []string, now time.Time) string {
+	if a.Align > 0 {
+		if c, err := r.Store.Main(project); err == nil {
+			for _, m := range c.Messages {
+				if m.ID == a.Align && m.Proposal != nil && m.Proposal.State == board.ProposalPending {
+					return ""
+				}
+			}
+		}
+	}
+	since := a.Aligned
+	if since.IsZero() {
+		since = now.Add(-7 * 24 * time.Hour)
+	}
+	done := 0
+	if list, err := r.Store.Requests(project); err == nil {
+		for _, s := range list {
+			if s.Status == board.Resolved && s.Updated.After(since) {
+				done++
+			}
+		}
+	}
+	var b strings.Builder
+	switch {
+	case len(focus) == 0:
+		b.WriteString("\n## Alignment\n\nThe agenda has no Focus. From what is done and what is open, propose the roadmap: the next milestone and the one or two Focus to get there, each with its number (agenda action=align).\n")
+	case done >= alignAfter:
+		fmt.Fprintf(&b, "\n## Alignment\n\n%d threads were done since the person last aligned with you (%s). Check the direction: is a Focus reached, stuck, or no longer the most valuable thing? If the next milestone or the priorities should change, propose it (agenda action=align); if they still hold, do nothing about it.\n", done, stamp(since, r.zone(project), "01-02 15:04"))
+	}
+	return b.String()
+}
+
+// agendaChanges is what changed since the last session that woke the
+// agent, other than by the agent itself: a short reason per kind (why) and
+// the detail lines for the wake.
+func (r Runner) agendaChanges(project string, since, now time.Time) (why, lines []string) {
+	loc := r.zone(project)
+	key := project
+	if p, err := r.Store.Project(project); err == nil {
+		key = p.Key
+	}
+	if list, err := r.Store.Requests(project); err == nil {
+		var moved []board.Summary
+		for _, s := range list {
+			if s.Updated.After(since) && !s.Updated.After(now) {
+				switch s.Status {
+				case board.Resolved, board.Failed, board.Review:
+					moved = append(moved, s)
+				}
+			}
+		}
+		sort.SliceStable(moved, func(i, j int) bool { return moved[i].Updated.Before(moved[j].Updated) })
+		if len(moved) > 0 {
+			why = append(why, fmt.Sprintf("%d thread(s) finished", len(moved)))
+			for _, s := range moved[max(0, len(moved)-8):] {
+				lines = append(lines, fmt.Sprintf("%s-%d %s: %s (%s)", key, s.Number, board.EventStatusWord(s.Status), oneLine(s.Title, 80), stamp(s.Updated, loc, "01-02 15:04")))
+			}
+			if len(moved) > 8 {
+				lines = append(lines, fmt.Sprintf("and %d more (thread_list)", len(moved)-8))
+			}
+		}
+	}
+	if c, err := r.Store.Main(project); err == nil {
+		n := 0
+		for _, m := range c.Messages {
+			if !m.Agent && !m.System && !m.Quiet && m.At.After(since) {
+				n++
+			}
+		}
+		if n > 0 {
+			why = append(why, fmt.Sprintf("%d message(s) from the person", n))
+			lines = append(lines, fmt.Sprintf("The person wrote %d message(s) in the channel (already answered; history_read for them).", n))
+		}
+	}
+	if changes, err := r.Store.KnowledgeChanges(project, agendaDoc()); err == nil {
+		n := 0
+		for _, c := range changes {
+			if c.At.After(since) && c.By != ownerBy {
+				n++
+				lines = append(lines, fmt.Sprintf("%s edited %s.md %s: %s", c.By, agendaDoc(), stamp(c.At, loc, "01-02 15:04"), oneLine(c.Summary, 160)))
+			}
+		}
+		if n > 0 {
+			why = append(why, "the agenda was edited")
+		}
+	}
+	if f, err := r.Store.Watchers(project); err == nil {
+		focus := map[string]bool{}
+		for _, w := range f.Active() {
+			if w.Focus != "" {
+				focus[w.Name] = true
+			}
+		}
+		if feed, err := r.Store.Ingestions(project); err == nil && len(focus) > 0 {
+			n := 0
+			for _, e := range feed.Events {
+				if focus[e.Ingestion] && e.Kind == "finding" && e.At.After(since) {
+					n++
+					lines = append(lines, fmt.Sprintf("Focus trigger %s fired %s: %s", e.Ingestion, stamp(e.At, loc, "01-02 15:04"), oneLine(e.Text, 160)))
+				}
+			}
+			if n > 0 {
+				why = append(why, "a Focus number moved")
+			}
+		}
+	}
+	return why, lines
+}
+
+// agendaFocus is AGENDA.md's Focus entries, and its text ("" when it has
+// no entries at all).
+func (r Runner) agendaFocus(project string) ([]string, string) {
+	c, _, err := r.Store.KnowledgeDoc(project, agendaDoc())
+	if err != nil {
+		return nil, ""
+	}
+	entries := false
+	var focus []string
+	in := false
+	level := 0
+	for _, l := range strings.Split(c.Body, "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "#") {
+			n := len(t) - len(strings.TrimLeft(t, "#"))
+			head := strings.ToLower(strings.TrimSpace(t[n:]))
+			if in && n <= level {
+				in = false
+			}
+			if strings.Contains(head, "focus") || strings.Contains(head, "重点") || strings.Contains(head, "焦点") || strings.HasPrefix(head, "current priorities") {
+				in, level = true, n
+			}
+			continue
+		}
+		if t == "" {
+			continue
+		}
+		entries = true
+		if !in || strings.HasPrefix(l, "  ") || strings.HasPrefix(l, "\t") {
+			continue
+		}
+		for _, p := range []string{"- [ ] ", "- [x] ", "- [X] ", "- ", "* "} {
+			if rest, ok := strings.CutPrefix(t, p); ok {
+				focus = append(focus, strings.TrimSpace(rest))
+				break
+			}
+		}
+	}
+	if !entries {
+		return nil, ""
+	}
+	return focus, c.Body
+}
+
+// agendaDoc is the agenda's note, AGENDA.md (FEN-470).
+func agendaDoc() string { return board.AgendaDoc }
+
+// focusWatcher is the active trigger that measures a Focus entry.
+func focusWatcher(f board.WatcherFile, entry string) *board.Watcher {
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	e := norm(entry)
+	for _, w := range f.Active() {
+		if w.Focus == "" {
+			continue
+		}
+		fw := norm(w.Focus)
+		if fw == e || strings.Contains(e, fw) || strings.Contains(fw, e) || (len([]rune(fw)) >= 12 && len([]rune(e)) >= 12 && string([]rune(fw)[:12]) == string([]rune(e)[:12])) {
+			w := w
+			return &w
+		}
+	}
+	return nil
+}
+
+// agendaBody is the wake: what changed, the Focus and what measures each,
+// the open threads, and the weekly card when it is due. The instructions
+// are in the (cached) system prompt.
+func (r Runner) agendaBody(project string, now, since time.Time, why, lines, focus []string, weekly bool) string {
+	var b strings.Builder
+	loc := r.zone(project)
+	fmt.Fprintf(&b, "## Work session (%s)\n\n", stamp(now, loc, "01-02 15:04"))
+	if len(why) > 0 {
+		fmt.Fprintf(&b, "Since your last session (%s):\n", stamp(since, loc, "01-02 15:04"))
+		for _, l := range lines {
+			b.WriteString("- " + l + "\n")
+		}
+	} else {
+		b.WriteString("Nothing changed since your last session; this one is for the weekly card.\n")
+	}
+	b.WriteString("\nFocus, and what measures it:\n")
+	if len(focus) == 0 {
+		b.WriteString("- (no Focus in AGENDA.md: if the agenda and the threads make one clear, propose it to the person; else leave it)\n")
+	}
+	if f, err := r.Store.Watchers(project); err == nil {
+		var feed board.IngestionFeed
+		if fd, err := r.Store.Ingestions(project); err == nil {
+			feed = fd
+		}
+		for _, e := range focus {
+			w := focusWatcher(f, e)
+			if w == nil {
+				fmt.Fprintf(&b, "- %s — no trigger measures it yet: create one (watcher create, focus=this entry)\n", oneLine(e, 160))
+				continue
+			}
+			last := "no reading yet"
+			for i := len(feed.Events) - 1; i >= 0; i-- {
+				if ev := feed.Events[i]; ev.Ingestion == w.Name && ev.Kind == "finding" {
+					last = fmt.Sprintf("last %s: %s", stamp(ev.At, loc, "01-02 15:04"), oneLine(ev.Text, 120))
+					break
+				}
+			}
+			fmt.Fprintf(&b, "- %s — trigger %s, %s\n", oneLine(e, 160), w.Name, last)
+		}
+	}
+	if list, err := r.Store.Requests(project); err == nil {
+		counts := map[string]int{}
+		for _, s := range list {
+			if s.Status != board.Resolved {
+				counts[s.Status]++
+			}
+		}
+		fmt.Fprintf(&b, "\nOpen threads: %d working, %d in review, %d failed.\n", counts[board.Working], counts[board.Review], counts[board.Failed])
+	}
+	if weekly {
+		b.WriteString(r.weekSection(project, now))
+	}
+	return b.String()
+}
+
+// weekSection asks for the weekly agenda card, with last week's facts.
+func (r Runner) weekSection(project string, now time.Time) string {
+	var b strings.Builder
+	loc := r.zone(project)
+	from := now.Add(-7 * 24 * time.Hour)
+	key := project
+	if p, err := r.Store.Project(project); err == nil {
+		key = p.Key
+	}
+	fmt.Fprintf(&b, "\n## Weekly agenda card (%s)\n\nPost this week's card (agenda action=week). Last 7 days:\n", board.ISOWeek(now, loc))
+	if list, err := r.Store.Requests(project); err == nil {
+		var done []board.Summary
+		for _, s := range list {
+			if s.Status == board.Resolved && s.Updated.After(from) {
+				done = append(done, s)
+			}
+		}
+		sort.SliceStable(done, func(i, j int) bool { return done[i].Updated.After(done[j].Updated) })
+		fmt.Fprintf(&b, "- %d thread(s) done", len(done))
+		if len(done) > 0 {
+			var refs []string
+			for _, s := range done[:min(len(done), 12)] {
+				refs = append(refs, fmt.Sprintf("%s-%d %s", key, s.Number, oneLine(s.Title, 40)))
+			}
+			b.WriteString(": " + strings.Join(refs, "; "))
+		}
+		b.WriteString("\n")
+	}
+	if changes, err := r.Store.KnowledgeChanges(project, agendaDoc()); err == nil {
+		n := 0
+		for i := len(changes) - 1; i >= 0 && n < 8; i-- {
+			if c := changes[i]; c.At.After(from) {
+				fmt.Fprintf(&b, "- %s.md %s by %s: %s\n", agendaDoc(), day(c.At, loc, "01-02"), c.By, oneLine(c.Summary, 120))
+				n++
+			}
+		}
+	}
+	return b.String()
+}
+
+// agendaStatus lists the work sessions among the triggers, like the
+// reviews: one the runner runs, always well.
+func (r Runner) agendaStatus(project string, now time.Time, woke bool) {
+	st := ingestion.Status{Name: board.AgendaName, Project: project, Title: "Work sessions",
+		Cadence: r.Agenda.normal(), Health: ingestion.OK, Since: now,
+		Last: &ingestion.Heartbeat{Started: now, At: now, OK: true}}
+	if f, err := r.Store.Ingestions(project); err == nil {
+		for _, old := range f.Ingestions {
+			if old.Name == st.Name {
+				st.Since, st.LastItems = old.Since, old.LastItems
+			}
+		}
+	}
+	if woke {
+		st.Last.Items, st.LastItems = 1, now
+	}
+	if err := r.Store.SetIngestionStatus(project, st); err != nil {
+		log.Printf("work session %s: %v", project, err)
+	}
+}
+
+// agendaTool is the owner agent's side of the weekly agenda card.
+var agendaTool = map[string]any{
+	"name": "agenda",
+	"description": "Agenda cards, the person's one light way to align your priorities: they approve with one tap or answer in a few words. " +
+		"action=week posts this week's card: what moved last week (done) and what you plan this week (plan). " +
+		"action=align, whenever progress calls for it: a milestone reached, a Focus done or stuck, the direction looking wrong, or wider authority you'd like (e.g. accepting a kind of thread yourself): done = what moved since they last aligned, plan = the next milestone, Focus or priorities you propose. Approved, you are told to write it into AGENDA.md (or TASTE.md). " +
+		"While a card waits, calling the same action again rewrites it. The card is the message: don't also describe it in a post.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"week", "align"}},
+			"title":  map[string]any{"type": "string", "description": "a few words in the person's language, e.g. \"本周议程 12-01 – 12-07\"."},
+			"text":   map[string]any{"type": "string", "description": "optional: one or two sentences above the lists (e.g. what changed in direction), in the person's language."},
+			"done":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "what moved (last week, or since the last alignment), 0 to 7 lines, with threads (FEN-12) and numbers where there are some."},
+			"plan":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "week: what you plan this week; align: what you propose next (milestone, Focus, priorities); 1 to 7 lines, most important first."},
+		},
+		"required":             []string{"action", "title", "plan"},
+		"additionalProperties": false,
+	},
+}
+
+func (t Tools) agenda(raw json.RawMessage) (string, error) {
+	var in struct {
+		Action, Title, Text string
+		Done, Plan          []string
+	}
+	if json.Unmarshal(raw, &in) != nil {
+		return "", errors.New("invalid arguments")
+	}
+	if in.Action != board.AgendaCardWeek && in.Action != board.AgendaCardAlign {
+		return "", errors.New("action is week or align")
+	}
+	week := board.AgendaWeek{Kind: in.Action, Week: board.ISOWeek(time.Now(), t.zone()), Done: in.Done, Plan: in.Plan}
+	seen := 0
+	if t.Seen != nil {
+		seen = *t.Seen
+	}
+	m, again, err := t.Store.ProposeAgendaWeek(t.Project, in.Title, agendaCardBody(in.Action, in.Text, in.Done, in.Plan), week, seen)
+	if err != nil {
+		return "", err
+	}
+	t.Credit.give(board.AgendaName)
+	if again {
+		return fmt.Sprintf("Agenda card #%d rewritten. Don't repeat it in a post.", m.ID), nil
+	}
+	if in.Action == board.AgendaCardAlign {
+		return fmt.Sprintf("Alignment card #%d posted. Until the person answers, go on with the agenda as it stands. Don't repeat it in a post.", m.ID), nil
+	}
+	return fmt.Sprintf("Agenda card #%d posted. Don't repeat it in a post.", m.ID), nil
+}
+
+// agendaCardBody is the card's Markdown: the text, then the two lists.
+func agendaCardBody(kind, text string, done, plan []string) string {
+	zh := false
+	for _, r := range strings.Join(append(append([]string{text}, done...), plan...), "") {
+		if r >= 0x4e00 && r <= 0x9fff {
+			zh = true
+			break
+		}
+	}
+	last, this := "Last week", "This week"
+	switch {
+	case kind == board.AgendaCardAlign && zh:
+		last, this = "已完成", "接下来"
+	case kind == board.AgendaCardAlign:
+		last, this = "Done", "Next"
+	case zh:
+		last, this = "上周", "本周"
+	}
+	var b strings.Builder
+	if t := strings.TrimSpace(text); t != "" {
+		b.WriteString(t + "\n\n")
+	}
+	list := func(head string, lines []string) {
+		lines = cleanLines(lines)
+		if len(lines) == 0 {
+			return
+		}
+		b.WriteString("**" + head + "**\n")
+		for _, l := range lines {
+			b.WriteString("- " + l + "\n")
+		}
+		b.WriteString("\n")
+	}
+	list(last, done)
+	list(this, plan)
+	return strings.TrimSpace(b.String())
+}
+
+func cleanLines(in []string) []string {
+	var out []string
+	for _, l := range in {
+		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "-*•")); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// agendaGuide is the system prompt's part on the agenda (FEN-471).
+const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): Direction (what the project is for; the person's), Focus (one or two directions pushed now, each with a number and a target), Routines (recurring care), Dirty work (loose ends, small bugs) and Parking lot (not now). You work on it around the clock: besides events, work sessions wake you (a "## Work session" finding), more often when the subscriptions have plenty of allowance left and not at all when it is tight; a session wakes you only when something changed since the last one, or for the weekly card, and tells you what changed. In a work session:
+- Pick what is most worth moving now: a Focus first, then what blocks it, then a Routine that is due, then Dirty work. Do it: file a thread (thread_search first), follow up on or retry one that is stuck, close what you verified done. Don't restart what is already moving.
+- Then update AGENDA.md with targeted knowledge edits, each with why (the thread, the number, the person's words): each Focus's latest number and next step, what got done (remove it), new Dirty work you found. Keep it short and current: it is how the person sees what you are busy with.
+- Each Focus needs a trigger that measures its number: when the session says none does, create one (watcher action=create, focus = the Focus entry's text): a cheap script that reads the number and fires only when it changes (key it by the value), printing the number. When it wakes you, write the new number into the Focus line.
+- The person's attention is the budget. Dirty work, Routines and whatever GLOBAL_TASTE or TASTE.md already lets you decide: do it and close it yourself, and post nothing about it (the agenda's edits show it). Come to the person only to change a Focus or the Direction, or for what their taste says to ask first. Nothing needs them: end without posting.
+- Align with the person when progress calls for it, not only weekly: when a Focus is reached or stuck, a milestone is done, what you see says the priorities are wrong, or the session's "## Alignment" asks, propose the next milestone, Focus or priorities on one card (agenda action=align): done = what moved, plan = what you propose. Their attention goes to two things only: seeing what you are busy with (the agenda), and correcting your priorities when they are wrong (this card). So make it decidable in seconds; until they answer, carry on with the agenda as it stands.
+- Weekly card: when the session asks for it, post one card with agenda action=week: done = what moved last week (threads, numbers), plan = this week's plan (the Focus first), a line each in the person's language, no internal terms, limits or quota figures. The card is the message. The person approves it with one tap, or answers it in a few words: change AGENDA.md as they said, then call agenda action=week again (the waiting card is rewritten).
+Accepting threads yourself: the person wants to hand you nearly all authority, filing and accepting the work, so that they only look at what you are busy with. Which threads you accept yourself is their taste: TASTE.md › Self-acceptance (or GLOBAL_TASTE), plus what "What you do without asking" allows. A thread that matches it: when it goes to review, verify it (its tests, its commit on main, the problem gone) and mark it done yourself, with no review message; if it doesn't hold up, send it back yourself. Everything else goes to the person for review as before. Widen it step by step: when the person keeps marking a kind of thread done without changes, propose a rule for it on an alignment card (plan: "Accept X myself: …"); once approved, append it to TASTE.md › Self-acceptance with why.
+Quota: work sessions and wakes without a message from the person give a "Quota:" line, the subscriptions' allowance left (plenty, normal, tight, or unknown). Set how much work you start by it: plenty: start the next agenda items too, several threads at once where they don't touch the same code; normal: one thing at a time, Focus first; tight: start nothing from the agenda, only what is needed (a broken build, what the person asked for), and leave the allowance to the person's requests. Never tell the person the quota figures unless they ask.
+When the person states a goal, a priority or a change of direction anywhere, it goes into AGENDA.md (Direction or Focus, or Parking lot for "not now").
+`
+
+func init() {
+	toolList = append(toolList, agendaTool)
+	ownerTools = append(ownerTools, map[string]any{"type": "function", "function": map[string]any{
+		"name": agendaTool["name"], "description": agendaTool["description"], "parameters": agendaTool["inputSchema"],
+	}})
+}

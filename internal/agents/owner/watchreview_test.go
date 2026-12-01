@@ -63,7 +63,7 @@ func reviewRunner(t *testing.T) (Runner, board.Store, board.Project, *time.Time)
 	now := t0
 	s, p := setup(t)
 	s.Now = func() time.Time { return now }
-	r := Runner{Store: s, review: newWatchReview(), sessions: newSessionStore()}
+	r := Runner{Store: s, review: newWatchReview(), sessions: newSessionStore(), Agenda: AgendaConfig{Off: true}}
 	return r, s, p, &now
 }
 

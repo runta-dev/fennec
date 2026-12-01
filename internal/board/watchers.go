@@ -299,6 +299,9 @@ type Watcher struct {
 	// files a thread to fix what it saw (fix.go), without waking the owner
 	// agent, unless a thread already works on the same failure.
 	Fix *FixRule `json:"fix,omitempty"`
+	// Focus is the agenda's Focus entry this trigger measures (FEN-471):
+	// it fires when the number moves.
+	Focus string `json:"focus,omitempty"`
 
 	State     string     `json:"state"`
 	Created   time.Time  `json:"created"`
@@ -361,6 +364,8 @@ type WatcherProposal struct {
 	// Demand is a proposed thread (FEN-451, action "request"): what to do,
 	// from which evidence; the message Body is the one line of what to do.
 	Demand *DemandIdea `json:"demand,omitempty"`
+	// Agenda is the weekly agenda card (FEN-471, action "agenda").
+	Agenda *AgendaWeek `json:"agenda,omitempty"`
 }
 
 // Find returns the watcher named name.
@@ -877,6 +882,10 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 		for _, m := range c.Messages {
 			if m.ID == id && m.Proposal != nil && m.Proposal.Demand != nil {
 				return s.decideDemand(project, id, decision, by, reason)
+			}
+			// FEN-471: so is the weekly agenda card.
+			if m.ID == id && m.Proposal != nil && m.Proposal.Agenda != nil {
+				return s.decideAgenda(project, id, decision, by, strings.TrimSpace(reason))
 			}
 		}
 	}

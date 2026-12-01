@@ -208,6 +208,13 @@ func (r Runner) tickReviews(now time.Time, projects []string) {
 		} else if !dd.IsZero() && dd.Before(due) {
 			due = dd
 		}
+		// FEN-471: so do the work sessions.
+		if ad, err := r.agendaIfDue(p, now); err != nil {
+			log.Printf("work session %s: %v", p, err)
+			due = now.Add(time.Minute)
+		} else if !ad.IsZero() && ad.Before(due) {
+			due = ad
+		}
 		w.mu.Lock()
 		if w.pokes[p] == poked { // else a trigger came in meanwhile: read again
 			w.next[p] = due
@@ -758,6 +765,13 @@ func (r Runner) settleLedger(project string, a *run, wakes []board.OwnerWake, on
 			}
 			continue
 		}
+		if w.Kind == "agenda" {
+			// FEN-471: how the work session ended.
+			if err := r.Store.FinishAgendaSession(project, a.actions); err != nil {
+				log.Printf("work session %s: %v", project, err)
+			}
+			continue
+		}
 		if w.Kind == "review" {
 			if err := r.Store.FinishWatcherReview(project, a.actions); err != nil {
 				log.Printf("watcher review %s: %v", project, err)
@@ -874,7 +888,7 @@ func onlyReview(messages []board.MainMessage) bool {
 	n := 0
 	for _, m := range messages {
 		if m.Quiet && m.Wake != nil {
-			if m.Wake.Kind != "review" && m.Wake.Kind != "demand" {
+			if m.Wake.Kind != "review" && m.Wake.Kind != "demand" && m.Wake.Kind != "agenda" {
 				return false
 			}
 			n++
@@ -908,7 +922,7 @@ var reviewWithoutCards = strings.NewReplacer(
 // withReviewGuide puts the watcher review's part before the prompt's last
 // paragraph.
 func withReviewGuide(prompt string) string {
-	guide := reviewGuide + demandGuide
+	guide := reviewGuide + demandGuide + agendaGuide
 	if !hasTool("watcher") {
 		guide = reviewWithoutCards.Replace(guide)
 	}

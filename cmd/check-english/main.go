@@ -48,6 +48,8 @@ var fixtures = map[string]string{
 	"scripts/tests/session-status.cjs":                "Unicode user-authored session titles",
 	"scripts/tests/terminal-bridge.cjs":               "UTF-8 split across terminal frames",
 	"internal/agents/owner/watchreview.go":            "Chinese question words for spotting a repeated question (FEN-442)",
+	"internal/agents/owner/agenda.go":                 "Chinese agenda headings it reads and the card's list headings in the person's language (FEN-471)",
+	"internal/agents/owner/agenda_test.go":            "multilingual agenda and agenda cards (FEN-471)",
 	"internal/agents/owner/demand_scan.go":            "Chinese words agents and the person use for loose ends, blocks and recurring trouble (FEN-451)",
 	"internal/queuescheduler/patrol_outcomes.go":      "Chinese progress and stuck words in an agent's answer to a nudge (FEN-442)",
 	"internal/agents/owner/watchreview_test.go":       "multilingual repeated questions (FEN-442)",

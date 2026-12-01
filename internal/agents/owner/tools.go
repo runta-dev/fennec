@@ -357,6 +357,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.watcher(raw)
 	case "demand":
 		return t.demand(raw)
+	case "agenda":
+		return t.agenda(raw)
 	case "knowledge":
 		return t.knowledge(raw)
 	case "thread":

@@ -50,6 +50,7 @@ var watcherTool = map[string]any{
 			"note":  map[string]any{"type": "string", "description": "create, update: what you want to do when it fires; it is given back to you with every fire."},
 			"why":   map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the notice or card shows it."},
 			"from":  map[string]any{"type": "string", "description": "create: the thread this trigger was learned from, when it makes a one-off request standing (the one-off request itself, e.g. the \"fix CI\" thread just filed; while it is open a fix trigger files nothing and takes over once it is done); the notice names it."},
+			"focus": map[string]any{"type": "string", "description": "create, update: the AGENDA.md Focus entry this trigger measures, copied from it (FEN-471): its script reads the Focus's number and fires when it changes."},
 			"fix": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title"},
 				"description": "create: make it a standing fix. When it fires, a thread to fix what it reported is filed at once (you are not woken), unless one of its threads already works on the same failure; a failure that comes back after its thread was done is filed again. Each fire's failures (or its summary) are the failures; its link and detail go into the thread, so put what the fixing agent needs there (the failing run's link, the failed jobs and log lines).",
 				"properties": map[string]any{
@@ -67,12 +68,12 @@ var watcherTool = map[string]any{
 }
 
 type watcherInput struct {
-	Action, Name, Title, What, Icon, Every, Why, Expect, Text, From, Note string
-	Run                                                                   *string
-	Files                                                                 map[string]string
-	Fix                                                                   *board.FixRule
-	Proposal                                                              int
-	Logic                                                                 json.RawMessage
+	Action, Name, Title, What, Icon, Every, Why, Expect, Text, From, Note, Focus string
+	Run                                                                          *string
+	Files                                                                        map[string]string
+	Fix                                                                          *board.FixRule
+	Proposal                                                                     int
+	Logic                                                                        json.RawMessage
 }
 
 func (t Tools) watcher(raw json.RawMessage) (string, error) {
@@ -215,6 +216,7 @@ func (in watcherInput) apply(w *board.Watcher) error {
 	set(&w.Why, in.Why)
 	set(&w.Expect, in.Expect)
 	set(&w.From, in.From)
+	set(&w.Focus, in.Focus)
 	set(&w.Wake.Note, in.Note)
 	if in.Fix != nil {
 		fix := *in.Fix
@@ -324,6 +326,9 @@ func listWatchers(f board.WatcherFile, loc *time.Location) string {
 		}
 		if w.From != "" {
 			fmt.Fprintf(&b, "Learned from %s.\n", w.From)
+		}
+		if w.Focus != "" {
+			fmt.Fprintf(&b, "Measures the Focus: %s\n", w.Focus)
 		}
 		if w.Activated != nil {
 			fmt.Fprintf(&b, "Active since %s; %d checks, %d wakes", stamp(*w.Activated, loc, "2006-01-02 15:04"), w.Stats.Checks, w.Stats.Wakes)
