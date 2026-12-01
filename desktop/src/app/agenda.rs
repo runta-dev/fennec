@@ -157,8 +157,13 @@ impl FennecWindow {
                         .child(h)
                         .into_any_element(),
                     Block::Item { depth, check, text: md } => {
-                        let (md, thread) = thread_link(&md);
-                        let md = strip_refs(&md);
+                        let (md, link) = thread_link(&md);
+                        let (md, refs) = split_refs(&md);
+                        // #790: the thread is the link's, else a KEY-n among its references.
+                        let own = format!("{}-", p.key);
+                        let thread = link.or_else(|| refs.iter().find_map(|r| r.strip_prefix(own.as_str())?.parse().ok()));
+                        // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
+                        let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
                         let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
                         // #776: a thread's item is ticked once the thread is done.
                         let check = match (check, request) {
@@ -214,7 +219,21 @@ impl FennecWindow {
                                     .min_w_0()
                                     .child(text(i, &md, color)),
                             )
-                            // #776: the whole row opens its thread; no number shown.
+                            .when_some(label, |row, label| {
+                                row.child(
+                                    div()
+                                        .id(SharedString::from(format!("agenda-ref-{i}")))
+                                        .debug_selector(move || format!("agenda-ref-{i}"))
+                                        .flex_none()
+                                        .h(px(LINE))
+                                        .flex()
+                                        .items_center()
+                                        .text_size(px(12.5))
+                                        .text_color(c("f_muted"))
+                                        .child(label),
+                                )
+                            })
+                            // #776: the whole row opens its thread (its number too, #790).
                             .when_some(thread, |row, n| {
                                 let project = p.id.clone();
                                 row.mx(px(-6.0))
@@ -483,10 +502,16 @@ pub(crate) fn thread_link(md: &str) -> (String, Option<u64>) {
     (out, number)
 }
 
-/// #775: the agenda shows no thread or message numbers: a group in
+/// #775: the agenda's text shows no thread or message numbers: a group in
 /// parentheses that holds only references ("(FEN-298, #53)", full-width
 /// too) is left out, with the space before it.
 pub(crate) fn strip_refs(text: &str) -> String {
+    split_refs(text).0
+}
+
+/// `strip_refs`, and the references it left out, in order (#790: a
+/// sub-item's thread is one of them).
+pub(crate) fn split_refs(text: &str) -> (String, Vec<String>) {
     fn is_ref(part: &str) -> bool {
         let part = part.trim();
         let digits = |d: &str| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit());
@@ -503,6 +528,7 @@ pub(crate) fn strip_refs(text: &str) -> String {
         }
     }
     let mut out = String::with_capacity(text.len());
+    let mut refs = Vec::new();
     let mut rest = text;
     while let Some((at, open)) = rest.char_indices().find(|&(_, c)| c == '(' || c == '（') {
         let after = at + open.len_utf8();
@@ -512,13 +538,14 @@ pub(crate) fn strip_refs(text: &str) -> String {
         let end = after + len + close_char.len_utf8();
         if !inner.trim().is_empty() && inner.split([',', '，', '、', ';']).all(is_ref) {
             out.push_str(rest[..at].trim_end());
+            refs.extend(inner.split([',', '，', '、', ';']).map(|r| r.trim().to_owned()));
         } else {
             out.push_str(&rest[..end]);
         }
         rest = &rest[end..];
     }
     out.push_str(rest);
-    out.trim_end().to_owned()
+    (out.trim_end().to_owned(), refs)
 }
 
 /// The document's place until its first read: three sections of lines,

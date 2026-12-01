@@ -2181,18 +2181,19 @@ impl FennecWindow {
             .bg(c("background"))
             .sep_l()
             .child(self.side_top(p, cx))
+            // FEN-482 (#791): the tabs stay put; only what is under them
+            // scrolls (FEN-318 had them scroll with the list).
+            .child(div().w_full().flex_none().px(px(14.0)).child(self.side_head(p, now, slide, cx)))
             .child(
                 v_flex()
                     .id("requests")
+                    .debug_selector(|| "side-scroll".into())
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.queue_scroll)
                     .px(px(14.0))
                     .pb(px(14.0))
-                    // FEN-318: the project's icon, name and the Sessions /
-                    // Ingestions segment scroll with the list.
-                    .child(self.side_head(p, now, slide, cx))
                     .child(
                         v_flex()
                             .w_full()

@@ -1,7 +1,8 @@
 //! FEN-318: the project page's right pane, the project's details: a top row
 //! with the knowledge book, project settings (gear) and close, the Sessions /
 //! Ingestions segment (FEN-296 had put it in the window's title bar, which is
-//! gone), then the threads grouped under status labels, with no cards
+//! gone; since FEN-482 (#791) it stays put and only what is under it
+//! scrolls), then the threads grouped under status labels, with no cards
 //! (FEN-394; `FennecWindow::project` in app.rs). No large icon or name (the user found them redundant).
 //!
 //! Closing the pane gives the channel the whole width; a button at the

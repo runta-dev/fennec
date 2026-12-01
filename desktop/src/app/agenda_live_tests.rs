@@ -5,7 +5,7 @@
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route, SideTab};
 use crate::board::{test_board, MainChannel, MainMessage, Project, Request};
-use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 const PROJECT: &str = "fen470-agenda";
@@ -175,4 +175,43 @@ fn sub_items_are_folded_until_opened(cx: &mut TestAppContext) {
     open_fold(cx, "agenda-fold-1");
     assert!(cx.debug_bounds("agenda-item-2").is_none(), "folded again");
     app.read_with(cx, |app, _| assert!(app.agenda_open.get("fen482-fold").is_none_or(|o| o.is_empty())));
+}
+
+/// FEN-482 (#790): a sub-item shows its thread's number at the end of its
+/// row (from "(FEN-n)" at the end of its line), muted; the number or the
+/// row opens the thread, and a done thread ticks it. A top-level item shows
+/// no number, though its row still opens its thread.
+#[gpui::test]
+fn sub_items_show_their_thread_number(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## Goal\n\n- Hand work to agents\n\n## Recently done\n\n- [x] The channel is accurate (FEN-9)\n  - [ ] Event lines follow the thread (FEN-6, #757)\n  - [ ] Buttons match Mark done (FEN-5)\n";
+    let (app, cx) = window_with(cx, "fen482-refs", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    // Blocks: 0 Goal, 1 goal, 2 Recently done, 3 parent, 4 thread 6, 5 thread 5.
+    assert!(cx.debug_bounds("agenda-ref-3").is_none(), "no number on a top-level item");
+    open_fold(cx, "agenda-fold-3");
+    let (row, number) = (cx.debug_bounds("agenda-item-4").expect("row"), cx.debug_bounds("agenda-ref-4").expect("FEN-6 shown"));
+    assert!(cx.debug_bounds("agenda-ref-5").is_some());
+    assert!(number.right() <= row.right() && number.left() > cx.debug_bounds("agenda-text-4").unwrap().left(), "at the row's end");
+    assert!(cx.debug_bounds("agenda-ticked-4").is_some() && cx.debug_bounds("agenda-ticked-5").is_some(), "threads 6 and 5 are done");
+    cx.simulate_click(number.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fen482-refs".to_owned(), 6))));
+}
+
+/// FEN-482 (#791): the pane's tabs stay put; only the agenda under them
+/// scrolls.
+#[gpui::test]
+fn only_the_content_scrolls(cx: &mut TestAppContext) {
+    let items: String = (1..=60).map(|n| format!("- Goal number {n}\n")).collect();
+    let body = format!("\n# Agenda\n\n## Goal\n\n{items}");
+    let (app, cx) = window_with(cx, "fen482-scroll", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    let (head, doc) = (cx.debug_bounds("side-head").expect("tabs"), cx.debug_bounds("agenda").expect("agenda"));
+    let pane = cx.debug_bounds("side-scroll").expect("the scrolled part");
+    assert!(head.bottom() <= pane.top(), "the tabs are above the scrolled part");
+    app.update(cx, |app, cx| {
+        app.queue_scroll.set_offset(point(px(0.0), px(-300.0)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("side-head").unwrap(), head, "the tabs didn't move");
+    assert_eq!(cx.debug_bounds("agenda").unwrap().top(), doc.top() - px(300.0), "the agenda did");
 }
