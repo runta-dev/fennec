@@ -11,7 +11,8 @@ mod glide;
 mod local_state;
 use local_state::SideTab;
 mod main_channel;
-mod modal_enter;
+mod leaving;
+pub(crate) mod motion;
 mod row_motion;
 mod session_modal;
 mod mark_done;
@@ -75,8 +76,6 @@ pub(crate) enum Route {
 /// set in the queue's settings, and the agent is picked per request.
 struct NewProject {
     name: Entity<InputState>,
-    /// Keys this opening's animation.
-    opened: u64,
     _enter: Subscription,
 }
 
@@ -167,6 +166,8 @@ pub struct FennecWindow {
     /// The signed-in person, as requests and replies are signed.
     pub(crate) me: String,
     context_menu: Option<context_menu::ContextMenu>,
+    /// Dialogs and menus fading out after they closed (FEN-372).
+    leaving: Vec<leaving::Leaving>,
     new_project: Option<NewProject>,
     /// A session asked for and not yet listed: shown once it appears.
     starting: Option<String>,
@@ -312,6 +313,7 @@ impl FennecWindow {
             main,
             me: std::env::var("USER").unwrap_or_else(|_| "me".into()),
             context_menu: None,
+            leaving: Vec::new(),
             new_project: None,
             starting: None,
             settings: Default::default(),
@@ -1593,7 +1595,6 @@ impl FennecWindow {
         });
         self.new_project = Some(NewProject {
             name,
-            opened: modal_enter::next_key(),
             _enter: enter,
         });
         cx.notify();
@@ -1618,13 +1619,20 @@ impl FennecWindow {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; } match created {
                 Ok(p) => {
-                    this.new_project = None;
+                    this.close_new_project(cx);
                     this.projects.push(p.clone());
                     this.go(Route::Project(p.id), window, cx);
                 }
                 Err(_) => this.say(t("create_queue_failed"), cx),
             } });
         }));
+    }
+
+    /// FEN-372: the New project dialog fades out.
+    fn close_new_project(&mut self, cx: &mut Context<Self>) {
+        if let Some(np) = self.new_project.take() {
+            self.leave(leaving::Ghost::NewProject(np), cx);
+        }
     }
 
     fn new_project_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1668,10 +1676,7 @@ impl FennecWindow {
                     .justify_end()
                     .gap(px(8.0))
                     .child(secondary_button("np-cancel", t("cancel"), false).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.new_project = None;
-                            cx.notify();
-                        }),
+                        cx.listener(|this, _, _, cx| this.close_new_project(cx)),
                     ))
                     .child(
                         primary_button("np-create", t("create"))
@@ -1685,17 +1690,17 @@ impl FennecWindow {
             .id("scrim")
             .absolute()
             .inset_0()
-            .bg(hsla(0.0, 0.0, 0.0, 0.35))
             .flex()
             .items_center()
             .justify_center()
             .occlude()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.new_project = None;
-                cx.notify();
-            }))
-            .child(modal_enter::card(np.opened, WIDTH, card));
-        Some(modal_enter::scrim(np.opened, scrim))
+            .on_click(cx.listener(|this, _, _, cx| this.close_new_project(cx)))
+            // FEN-372: the scrim fades in; the card keeps its width and
+            // fades in rising 8 px (it used to spring its width, re-laying
+            // its text out every frame).
+            .child(motion::backdrop("np-scrim-in", div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.35))))
+            .child(motion::dialog("np-card-in", card));
+        Some(scrim.into_any_element())
     }
 
     // ---------- project ----------
@@ -2033,7 +2038,6 @@ impl FennecWindow {
                             .justify_center()
                             .child(self.cloud_failure("retry-cloud-attach", shown.clone(), cx))
                     })
-                    .opacity(self.layout.content_opacity.max(0.85))
                     .when_some(view, |d, v| d.child(v)),
             )
     }
@@ -2179,10 +2183,11 @@ impl Render for FennecWindow {
         };
         let context_menu = self.context_menu_view(window, cx);
         let dialog = self.new_project_dialog(cx);
-        let image_viewer = self.image_viewer_view(cx);
+        let image_viewer = self.image_viewer_view(window, cx);
         let session_modal = self.session_modal_view(window, cx);
         let ingestion_modal = self.ingestion_modal_view(cx);
         let archive = self.archive_dialog(cx);
+        let leaving = self.leaving_views(window, cx);
         h_flex()
             .relative()
             .track_focus(&self.focus)
@@ -2265,8 +2270,7 @@ impl Render for FennecWindow {
                     return;
                 }
                 if this.new_project.is_some() && k.key == "escape" {
-                    this.new_project = None;
-                    cx.notify();
+                    this.close_new_project(cx);
                     return;
                 }
                 if k.key == "k"
@@ -2315,6 +2319,8 @@ impl Render for FennecWindow {
                         )
                     }),
             ))
+            // Under whatever is open now, over the rest.
+            .children(leaving)
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))

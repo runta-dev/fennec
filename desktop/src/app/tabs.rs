@@ -45,10 +45,6 @@ pub(super) struct Layout {
     pub frame: Option<std::time::Instant>,
     #[serde(skip)]
     pub displayed: String,
-    #[serde(skip)]
-    pub content_started: Option<std::time::Instant>,
-    #[serde(skip)]
-    pub content_opacity: f32,
 }
 #[derive(Clone, Serialize)]
 struct Descriptor {
@@ -617,18 +613,10 @@ impl FennecWindow {
             Some(Route::Session(root)) => self.shown_tab(root),
             _ => String::new(),
         };
+        // FEN-372: a tab switch is instant, like Grok Bot's panes (it used
+        // to fade the content in from 0.85 over 160 ms).
         if shown != self.layout.displayed {
             self.layout.displayed = shown;
-            self.layout.content_started = Some(now);
-        }
-        let progress = self
-            .layout
-            .content_started
-            .map(|start| (now.duration_since(start).as_secs_f32() / 0.16).min(1.0))
-            .unwrap_or(1.0);
-        self.layout.content_opacity = 0.85 + 0.15 * (1.0 - (1.0 - progress).powi(3));
-        if progress < 1.0 {
-            window.request_animation_frame();
         }
         if !cx.has_active_drag() {
             self.layout.hover = None;

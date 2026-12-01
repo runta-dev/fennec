@@ -256,11 +256,11 @@ impl FennecWindow {
     }
 
     pub(super) fn close_ingestion_modal(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.ingestion_modal.take().is_some();
-        if open {
-            cx.notify();
-        }
-        open
+        let Some(modal) = self.ingestion_modal.take() else {
+            return false;
+        };
+        self.leave(super::leaving::Ghost::Ingestion(modal), cx);
+        true
     }
 
     fn pick_ingestion_tab(&mut self, tab: IngestionTab, cx: &mut Context<Self>) {
@@ -395,14 +395,21 @@ impl FennecWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when_some(backdrop, |d, image| {
-                    d.child(img(ImageSource::Render(image)).absolute().inset_0().size_full().object_fit(ObjectFit::Fill))
-                })
-                .child(div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.38)))
+                // FEN-372: backdrop fades in, the panel fades in rising 8 px.
+                .child(super::motion::backdrop(
+                    "ingestion-modal-backdrop-in",
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .when_some(backdrop, |d, image| {
+                            d.child(img(ImageSource::Render(image)).absolute().inset_0().size_full().object_fit(ObjectFit::Fill))
+                        })
+                        .child(div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.38))),
+                ))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_ingestion_modal(cx);
                 }))
-                .child(panel)
+                .child(super::motion::dialog("ingestion-modal-in", panel))
                 .into_any_element(),
         )
     }

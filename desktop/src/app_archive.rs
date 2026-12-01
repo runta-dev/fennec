@@ -176,8 +176,10 @@ impl FennecWindow {
 
     fn close_archive(&mut self, cx: &mut Context<Self>) {
         // A running job keeps going in the background; reopening shows it.
-        self.archive = None;
-        cx.notify();
+        // FEN-372: it fades out.
+        if let Some(dialog) = self.archive.take() {
+            self.archive_leaves(dialog, cx);
+        }
     }
 
     fn start_archive_job(
@@ -820,12 +822,16 @@ impl FennecWindow {
                 .id("archive-scrim")
                 .absolute()
                 .inset_0()
-                .bg(hsla(0.0, 0.0, 0.0, 0.35))
                 .flex()
                 .items_center()
                 .justify_center()
                 .occlude()
-                .child(
+                // FEN-372: the scrim fades in; the card fades in rising 8 px.
+                .child(crate::app::motion::backdrop(
+                    "archive-scrim-in",
+                    div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.35)),
+                ))
+                .child(crate::app::motion::dialog("archive-dialog-in",
                     v_flex()
                         .id("archive-dialog")
                         .w(px(420.0))
@@ -849,7 +855,7 @@ impl FennecWindow {
                                 .pt(px(4.0))
                                 .children(actions),
                         ),
-                )
+                ))
                 .into_any_element(),
         )
     }

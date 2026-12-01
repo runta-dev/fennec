@@ -42,6 +42,16 @@ pub(super) struct ContextMenu {
     position: Point<Pixels>,
     items: Vec<Item>,
     selected: Option<usize>,
+    /// Keys this opening's entrance (FEN-372), so a menu opened over
+    /// another one comes in afresh.
+    opened: u64,
+}
+
+/// A fresh key per menu opened.
+fn next_menu_key() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static OPENED: AtomicU64 = AtomicU64::new(0);
+    OPENED.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl FennecWindow {
@@ -168,17 +178,25 @@ impl FennecWindow {
             }
         };
         self.pending_focus = None;
+        // A menu still open fades out while this one comes in.
+        if let Some(old) = self.context_menu.take() {
+            self.leave(super::leaving::Ghost::Menu(old), cx);
+        }
         self.context_menu = Some(ContextMenu {
             position,
             items,
             selected: None,
+            opened: next_menu_key(),
         });
         self.focus.focus(window, cx);
         cx.notify();
     }
 
     fn dismiss_context_menu(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
-        self.context_menu = None;
+        // FEN-372: it fades out over 100 ms.
+        if let Some(menu) = self.context_menu.take() {
+            self.leave(super::leaving::Ghost::Menu(menu), cx);
+        }
         if restore_focus {
             if let Some(Route::Session(id)) = &self.route {
                 self.pending_focus = Some(self.shown_tab(id));
@@ -354,6 +372,19 @@ impl FennecWindow {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.context_menu.as_ref()?;
+        Some(self.context_menu_element(menu, true, window, cx))
+    }
+
+    /// `menu` drawn where it was opened. A `live` one comes in (opacity
+    /// 0→1, rising 4 px, 200 ms ease-sharp, FEN-372) and takes clicks; one
+    /// that is leaving is only drawn.
+    pub(super) fn context_menu_element(
+        &self,
+        menu: &ContextMenu,
+        live: bool,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let height = px(12.0
             + menu.items.len() as f32 * 31.0
             + if menu
@@ -375,8 +406,7 @@ impl FennecWindow {
                 .y
                 .min((viewport.height - height - px(8.0)).max(px(8.0))),
         );
-        Some(
-            v_flex()
+        let element = v_flex()
                 .id("sidebar-context-menu")
                 .absolute()
                 .left(position.x)
@@ -387,10 +417,11 @@ impl FennecWindow {
                 .bg(c("popover"))
                 .border_1()
                 .border_color(c("border"))
-                .occlude()
-                .on_mouse_down_out(
-                    cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
-                )
+                .when(live, |d| {
+                    d.occlude().on_mouse_down_out(
+                        cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
+                    )
+                })
                 .children(menu.items.iter().enumerate().map(|(index, item)| {
                     v_flex()
                         .when(
@@ -412,15 +443,17 @@ impl FennecWindow {
                                     "foreground"
                                 }))
                                 .when(menu.selected == Some(index), |d| d.bg(c("selected")))
-                                .hover(|s| s.bg(c("hover")))
-                                .active(|s| s.bg(c("selected")))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.choose_context_item(index, window, cx);
-                                    }),
-                                )
+                                .when(live, |d| {
+                                    d.hover(|s| s.bg(c("hover")))
+                                        .active(|s| s.bg(c("selected")))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, _, window, cx| {
+                                                cx.stop_propagation();
+                                                this.choose_context_item(index, window, cx);
+                                            }),
+                                        )
+                                })
                                 .child(ui::icon(
                                     item.icon,
                                     14.0,
@@ -432,8 +465,15 @@ impl FennecWindow {
                                 ))
                                 .child(t(item.label)),
                         )
-                }))
-                .into_any_element(),
+                }));
+        if !live {
+            return element.into_any_element();
+        }
+        super::motion::enter(
+            ElementId::NamedInteger("context-menu-in".into(), menu.opened),
+            super::motion::POPOVER,
+            element,
+            move |menu, dy| menu.top(position.y + dy),
         )
     }
 }

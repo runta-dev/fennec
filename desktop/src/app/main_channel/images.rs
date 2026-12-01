@@ -56,6 +56,7 @@ impl FennecWindow {
         images: &[board::Attachment],
         key: u64,
         agent: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Only a lone image is drawn from its file.
@@ -76,7 +77,12 @@ impl FennecWindow {
         }
         let viewer: Vec<(String, (u32, u32))> =
             images.iter().map(|a| (a.id.clone(), (a.width, a.height))).collect();
-        let tile = |index: usize, image: &board::Attachment, (w, h): (f32, f32), radius: f32, body: AnyElement| {
+        let tile = |index: usize,
+                    image: &board::Attachment,
+                    (w, h): (f32, f32),
+                    radius: f32,
+                    body: AnyElement,
+                    cx: &mut Context<Self>| {
             let viewer = viewer.clone();
             div()
                 .id(SharedString::from(format!("chat-image-{key}-{index}")))
@@ -98,20 +104,30 @@ impl FennecWindow {
                 }))
                 .into_any_element()
         };
-        let fill = |source: ImageSource, (w, h): (f32, f32), radius: f32| {
-            img(source).w(px(w)).h(px(h)).object_fit(ObjectFit::Fill).rounded(px(radius))
+        // FEN-372: each image fades in (180 ms) when it finishes loading.
+        let fill = |name: String,
+                    source: ImageSource,
+                    (w, h): (f32, f32),
+                    radius: f32,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
+            crate::app::motion::image(&name, &source, img(source.clone()), window, cx)
+                .w(px(w))
+                .h(px(h))
+                .object_fit(ObjectFit::Fill)
+                .rounded(px(radius))
         };
         if let [image] = images {
             let size = lone_size(image.width, image.height);
             // Until the file is known (or if it can't be read) the tile's own
             // card color shows; a square thumbnail would be stretched.
             let body = match self.request_images.files.get(&image.id) {
-                Some(path) => fill(path.clone().into(), size, RADIUS)
+                Some(path) => fill(format!("chat-file:{}", image.id), path.clone().into(), size, RADIUS, window, cx)
                     .with_fallback(|| div().into_any_element())
                     .into_any_element(),
                 None => div().into_any_element(),
             };
-            return tile(0, image, size, RADIUS, body);
+            return tile(0, image, size, RADIUS, body, cx);
         }
         let (columns, side) = grid(images.len());
         let width = columns as f32 * side + (columns - 1) as f32 * GAP;
@@ -126,10 +142,13 @@ impl FennecWindow {
                     .enumerate()
                     .map(|(i, image)| {
                         let body = match thumbnail_image(image) {
-                            Some(thumb) => fill(thumb.into(), (side, side), TILE_RADIUS).into_any_element(),
+                            Some(thumb) => {
+                                fill(format!("chat-thumb:{}", image.id), thumb.into(), (side, side), TILE_RADIUS, window, cx)
+                                    .into_any_element()
+                            }
                             None => div().into_any_element(),
                         };
-                        tile(i, image, (side, side), TILE_RADIUS, body)
+                        tile(i, image, (side, side), TILE_RADIUS, body, cx)
                     }),
             )
             .into_any_element()

@@ -709,8 +709,8 @@ impl FennecWindow {
     }
 
     pub(super) fn close_image_viewer(&mut self, cx: &mut Context<Self>) {
-        if self.image_viewer.take().is_some() {
-            cx.notify();
+        if let Some(viewer) = self.image_viewer.take() {
+            self.leave(super::leaving::Ghost::Image(viewer), cx);
         }
     }
 
@@ -744,7 +744,7 @@ impl FennecWindow {
         true
     }
 
-    pub(super) fn image_viewer_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn image_viewer_view(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let viewer = self.image_viewer.as_ref()?;
         let count = viewer.ids.len();
         let (index, path, failed) = (viewer.index, viewer.path.clone(), viewer.failed);
@@ -768,7 +768,8 @@ impl FennecWindow {
                 .child(ui::icon(icon, 16.0, on_dark))
         };
         let body = match path {
-            Some(path) => img(path)
+            // FEN-372: fades in when it finishes loading.
+            Some(path) => super::motion::image_file(&format!("viewer:{}", path.display()), path, window, cx)
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .with_fallback(|| {
@@ -789,10 +790,17 @@ impl FennecWindow {
                 .id("image-viewer")
                 .absolute()
                 .inset_0()
-                .bg(hsla(0.0, 0.0, 0.0, 0.86))
                 .occlude()
                 .on_click(cx.listener(|this, _, _, cx| this.close_image_viewer(cx)))
-                .child(
+                // FEN-372: the dark backdrop fades in; the stage fades in
+                // rising 8 px (top and bottom move together: same size).
+                .child(super::motion::backdrop(
+                    "image-viewer-backdrop-in",
+                    div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.86)),
+                ))
+                .child(super::motion::enter(
+                    "image-viewer-stage-in",
+                    super::motion::DIALOG,
                     div()
                         .id("image-viewer-stage")
                         .absolute()
@@ -816,7 +824,8 @@ impl FennecWindow {
                                 .size_full(),
                         )
                         .child(body),
-                )
+                    |stage, dy| stage.top(px(56.0) + dy).bottom(px(56.0) - dy),
+                ))
                 .child(
                     h_flex()
                         .absolute()

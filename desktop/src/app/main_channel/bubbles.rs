@@ -105,29 +105,10 @@ fn fill(agent: bool) -> f32 {
 
 /// FEN-318: while the owner agent works, a small bubble on its side with
 /// three grey dots that rise and brighten in turn (a typing indicator); it
-/// replaced the "Owner agent is working…" line. With Reduce motion on the
-/// dots stay still. FEN-344: `rise` is the last message's while it rises
-/// in, so the bubble right under it moves with it instead of overlapping.
+/// replaced the "Owner agent is working…" line. FEN-344: `rise` is the last
+/// message's while it rises in, so the bubble right under it moves with it
+/// instead of overlapping.
 pub(super) fn typing(rise: f32) -> AnyElement {
-    const PERIOD: Duration = Duration::from_millis(1200);
-    let still = ui::reduce_motion();
-    let dot = |i: usize| {
-        let dot = div().relative().size(px(6.0)).rounded_full().bg(c("f_muted"));
-        if still {
-            return dot.opacity(0.7).into_any_element();
-        }
-        dot.with_animation(
-            SharedString::from(format!("typing-dot-{i}")),
-            Animation::new(PERIOD).repeat(),
-            move |d, delta| {
-                // Each dot's turn takes the first 40% of its own phase.
-                let p = (delta - i as f32 * 0.16).rem_euclid(1.0);
-                let bump = if p < 0.4 { (p / 0.4 * std::f32::consts::PI).sin() } else { 0.0 };
-                d.top(px(-2.5 * bump)).opacity(0.4 + 0.6 * bump)
-            },
-        )
-        .into_any_element()
-    };
     h_flex()
         .w_full()
         .pt(px(10.0))
@@ -137,14 +118,84 @@ pub(super) fn typing(rise: f32) -> AnyElement {
                 .debug_selector(|| "main-typing".into())
                 .h(px(36.0))
                 .px(px(14.0))
-                .gap(px(4.0))
                 .items_center()
                 .rounded(px(16.0))
                 .bg(c("f_text").opacity(fill(true)))
-                .children((0..3).map(dot)),
+                .child(typing_dots()),
             rise,
         ))
         .into_any_element()
+}
+
+/// The typing dots' size and spacing.
+const DOT: f32 = 6.0;
+const DOT_GAP: f32 = 4.0;
+
+/// FEN-372: Grok Bot's typing dots. Each runs a 1.4 s ease-in-out cycle:
+/// opacity .35 → 1 → .35, rising 2 px at 30%; the dots are .32 s and .16 s
+/// ahead of the last. With Reduce motion they only brighten, over 1.6 s.
+/// The dots are painted, not laid out: one fixed-size canvas moves them, so
+/// a frame of theirs changes no layout. One clock drives every bubble.
+fn typing_dots() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |bounds, _, window, _| {
+            let still = ui::reduce_motion();
+            let period = if still { 1.6 } else { 1.4 };
+            let now = typing_clock();
+            let color = c("f_muted");
+            for (i, lead) in [0.32f32, 0.16, 0.0].into_iter().enumerate() {
+                let (opacity, lift) = typing_dot_at(((now + lead) / period).rem_euclid(1.0));
+                let lift = if still { 0.0 } else { lift };
+                let origin = point(
+                    bounds.left() + px(i as f32 * (DOT + DOT_GAP)),
+                    bounds.top() - px(lift),
+                );
+                window.paint_quad(
+                    gpui::fill(Bounds::new(origin, size(px(DOT), px(DOT))), color.opacity(opacity))
+                        .corner_radii(px(DOT / 2.0)),
+                );
+            }
+            window.request_animation_frame();
+        },
+    )
+    .w(px(3.0 * DOT + 2.0 * DOT_GAP))
+    .h(px(DOT))
+    .flex_none()
+}
+
+/// Seconds on the typing dots' shared clock.
+fn typing_clock() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+}
+
+/// A dot's (opacity, rise in px) at `p` (0..1) of its cycle: keyframes at
+/// 0% / 30% / 60% / 100% of .35 / 1 / .35 / .35, eased in and out between.
+fn typing_dot_at(p: f32) -> (f32, f32) {
+    use crate::app::motion::EASE_IN_OUT;
+    let k = if p < 0.3 {
+        EASE_IN_OUT.at(p / 0.3)
+    } else if p < 0.6 {
+        1.0 - EASE_IN_OUT.at((p - 0.3) / 0.3)
+    } else {
+        0.0
+    };
+    (0.35 + 0.65 * k, 2.0 * k)
+}
+
+#[cfg(test)]
+mod typing_dot_tests {
+    use super::typing_dot_at;
+
+    #[test]
+    fn a_dot_peaks_at_30_percent_and_rests_after_60() {
+        assert_eq!(typing_dot_at(0.0), (0.35, 0.0));
+        let (o, lift) = typing_dot_at(0.3);
+        assert!((o - 1.0).abs() < 1e-3 && (lift - 2.0).abs() < 1e-3);
+        assert_eq!(typing_dot_at(0.6), (0.35, 0.0));
+        assert_eq!(typing_dot_at(0.9), (0.35, 0.0));
+    }
 }
 
 /// FEN-348: like Grok bot, a message's images sit on their own above its

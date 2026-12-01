@@ -236,15 +236,10 @@ impl FennecWindow {
         let Some(modal) = self.session_modal.take() else {
             return;
         };
-        if let Some(address) = &modal.address {
-            let on_screen =
-                matches!(&self.route, Some(Route::Session(a)) if &self.shown_tab(a) == address);
-            if !on_screen {
-                if let Some(view) = self.terms.remove(address) {
-                    view.read(cx).detach();
-                }
-            }
-        }
+        // FEN-372: it fades out over 160 ms; its terminal keeps drawing
+        // until then, and is let go after.
+        let detach = modal.address.clone();
+        self.leave(super::leaving::Ghost::Session { modal, detach }, cx);
         // Back on a project, the cursor returns to its channel's box.
         if let Some(Route::Project(_)) = self.route {
             self.main.input.read(cx).focus_handle(cx).focus(window, cx);
@@ -252,6 +247,18 @@ impl FennecWindow {
             self.focus.focus(window, cx);
         }
         cx.notify();
+    }
+
+    /// Stops `address`'s terminal streaming, unless the window shows that
+    /// session or a modal on it is open again.
+    pub(super) fn detach_unless_shown(&mut self, address: &str, cx: &mut Context<Self>) {
+        let on_screen = matches!(&self.route, Some(Route::Session(a)) if self.shown_tab(a) == address);
+        let reopened = self.session_modal.as_ref().is_some_and(|m| m.address.as_deref() == Some(address));
+        if !on_screen && !reopened {
+            if let Some(view) = self.terms.remove(address) {
+                view.read(cx).detach();
+            }
+        }
     }
 
     /// FEN-330: the Overview / Session segment in the modal's header.
@@ -647,25 +654,33 @@ impl FennecWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when_some(backdrop, |d, image| {
-                    d.child(
-                        img(ImageSource::Render(image))
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Fill),
-                    )
-                })
-                // The tint alone stands in for the blur until it is ready
-                // (and on platforms that cannot read the frame back).
-                .child(
+                // FEN-372: the backdrop fades in (200 ms ease-sharp) while
+                // the panel fades in and rises 8 px into place.
+                .child(super::motion::backdrop(
+                    "session-modal-backdrop-in",
                     div()
                         .absolute()
                         .inset_0()
-                        .bg(hsla(0.0, 0.0, 0.0, 0.38)),
-                )
+                        .when_some(backdrop, |d, image| {
+                            d.child(
+                                img(ImageSource::Render(image))
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full()
+                                    .object_fit(ObjectFit::Fill),
+                            )
+                        })
+                        // The tint alone stands in for the blur until it is ready
+                        // (and on platforms that cannot read the frame back).
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .bg(hsla(0.0, 0.0, 0.0, 0.38)),
+                        ),
+                ))
                 .on_click(cx.listener(|this, _, window, cx| this.close_session_modal(window, cx)))
-                .child(panel)
+                .child(super::motion::dialog("session-modal-in", panel))
                 .into_any_element(),
         )
     }

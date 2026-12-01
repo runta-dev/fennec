@@ -798,7 +798,7 @@ impl FennecWindow {
                 });
                 continue;
             }
-            let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, cx));
+            let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
             // FEN-316: the owner agent's KEY-n references open those threads.
             let link = |text: &str| if m.agent { thread_refs::link_refs(text, &key, &known) } else { text.to_owned() };
             let mine = accepts.get(&m.id).cloned().unwrap_or_default();
@@ -830,7 +830,7 @@ impl FennecWindow {
         }
         let now = chrono::Utc::now().to_rfc3339();
         for (i, p) in self.main.pending.iter().enumerate() {
-            let images = (!p.images.is_empty()).then(|| self.chat_images(&p.images, u64::MAX - i as u64, false, cx));
+            let images = (!p.images.is_empty()).then(|| self.chat_images(&p.images, u64::MAX - i as u64, false, window, cx));
             // FEN-324: confirmed by the board → drawn like any sent message
             // (same key, so nothing jumps when the channel brings it).
             let key = p.row_key();
