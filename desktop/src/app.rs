@@ -2237,7 +2237,7 @@ impl FennecWindow {
                 .into_any_element(),
                 // FEN-434: "5m" → "6m" swaps like a status (only when the
                 // words change, never per tick).
-                swap::swap_text(format!("card-age-{n}"), age, |d| d).flex_none().into_any_element(),
+                swap::swap_text(format!("card-age-{n}"), age, |d| d).end().flex_none().into_any_element(),
                 // In review's Mark done (FEN-302) ends the meta line; it
                 // fades in and out with the status like the mark.
                 swap::swap(
@@ -2271,7 +2271,6 @@ impl FennecWindow {
                 },
             )
         };
-        let dot = || div().flex_none().text_color(c("f_muted").opacity(0.55)).child("·");
         let body = h_flex()
             .relative()
             .debug_selector(move || format!("session-card-{n}"))
@@ -2330,9 +2329,11 @@ impl FennecWindow {
                                 .child(r.snippet.clone()),
                         )
                     })
-                    // FEN-444: all the meta on one quiet line, from the
-                    // left: "FEN-443 <agent> · 3m". No tags (FEN-326) and
-                    // no reply count (the user doesn't care about it).
+                    // FEN-444: all the meta on one quiet line: the key and
+                    // the agent's icon at the left, the age at the card's
+                    // right edge, no separators (user: drop the dots, align
+                    // the time to the right). In review's Mark done sits just left
+                    // of the age. No tags (FEN-326), no reply count.
                     .child(
                         h_flex()
                             .debug_selector(move || format!("session-card-meta-{n}"))
@@ -2341,14 +2342,11 @@ impl FennecWindow {
                             .text_size(px(11.5))
                             .text_color(c("f_muted"))
                             .child(div().flex_none().child(format!("{}-{}", p.key, r.number)))
-                            // The icon sets itself off from the key: no dot
-                            // there, only before the age (user, FEN-444).
                             .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 13.0)))
-                            .child(dot())
-                            .child(age)
-                            .when(r.votes > 0, |d| d.child(dot()).child(format!("+{}", r.votes)))
+                            .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
                             .child(div().flex_1())
-                            .child(action),
+                            .child(action)
+                            .child(age),
                     ),
             );
         if !live {

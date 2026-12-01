@@ -155,7 +155,7 @@ const WIDTHS: [f32; 7] = [0.74, 0.58, 0.82, 0.5, 0.66, 0.78, 0.6];
 /// the right), its one-line ask, and its key / agent icon / age line.
 pub(crate) fn sessions() -> Div {
     // FEN-444: the card's shape: a status mark left of the title, the
-    // snippet, and one meta line ("FEN-n · agent · age") from the left.
+    // snippet, and one meta line: "FEN-n <agent>" left, the age at the right.
     let card = |i: usize| {
         h_flex()
             .w_full()
@@ -177,6 +177,7 @@ pub(crate) fn sessions() -> Div {
                             .gap(px(8.0))
                             .child(line(11.5, px(46.0)))
                             .child(dot(13.0))
+                            .child(div().flex_1())
                             .child(line(11.5, px(22.0))),
                     ),
             )
