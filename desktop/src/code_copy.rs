@@ -85,6 +85,7 @@ mod tests {
         cx.update(|cx| {
             gpui_base::init(cx);
             install(cx);
+            crate::code_highlight::install(cx);
         });
         let multiline = "printf 'hello'\n\tprintf 'indented'\n\n  echo done  ";
         let long = format!("echo {}\n    exit 0", "abcdefghij".repeat(200));
@@ -113,6 +114,7 @@ mod tests {
         cx.update(|cx| {
             gpui_base::init(cx);
             install(cx);
+            crate::code_highlight::install(cx);
         });
         let (view, cx) = cx.add_window_view(|_, _| Markdown("```\nfirst".into()));
         cx.run_until_parked();

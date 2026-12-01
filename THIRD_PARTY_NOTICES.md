@@ -142,6 +142,12 @@ in `third_party/github.com/srwiley/oksvg`, see its `FENNEC.md`),
 License texts: `docs/licenses/oksvg-BSD.txt`, `docs/licenses/rasterx-BSD.txt`
 and `docs/licenses/golang-x-image-BSD.txt`.
 
+## Code syntax highlighting
+
+Desktop Markdown code blocks use syntect 5.3.0
+(https://github.com/trishume/syntect), MIT. The license is reproduced in
+`docs/licenses/syntect-MIT.txt` and included in the app bundle.
+
 ## Mermaid diagrams
 
 Fennec draws ```mermaid fences in Markdown as diagrams (FEN-264).

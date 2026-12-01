@@ -31,6 +31,7 @@ pub struct TextViewDefaults {
     style: Option<TextViewStyle>,
     code_block_actions: Option<Arc<CodeBlockActionsFn>>,
     code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
+    dark_code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     inherit_text_color: bool,
 }
 
@@ -65,6 +66,14 @@ impl TextViewDefaults {
         F: Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync + 'static,
     {
         self.code_block_highlighter = Some(Arc::new(highlighter));
+        self
+    }
+
+    pub fn with_dark_code_block_highlighter<F>(mut self, highlighter: F) -> Self
+    where
+        F: Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync + 'static,
+    {
+        self.dark_code_block_highlighter = Some(Arc::new(highlighter));
         self
     }
 
@@ -675,12 +684,19 @@ impl Element for TextView {
             }
         }
         let foreground = text_view_style.foreground();
+        let is_dark = text_view_style.is_dark();
         let text_view_style = (*state.read(cx).text_view_style != *text_view_style)
             .then(|| Arc::new(text_view_style.clone()));
         let code_block_highlighter = self.code_block_highlighter.clone().or_else(|| {
             defaults
                 .filter(|_| !on_inverted_surface)
-                .and_then(|d| d.code_block_highlighter.clone())
+                .and_then(|d| {
+                    if is_dark {
+                        d.dark_code_block_highlighter.clone().or_else(|| d.code_block_highlighter.clone())
+                    } else {
+                        d.code_block_highlighter.clone()
+                    }
+                })
         });
         let code_block_actions = self.code_block_actions.clone().or_else(|| {
             defaults.and_then(|defaults| defaults.code_block_actions.clone())
