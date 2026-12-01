@@ -65,13 +65,10 @@ fn computer_switch_isolates_queue_views_and_restores_drafts(cx: &mut TestAppCont
 #[gpui::test]
 fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let build = |cx: &mut TestAppContext| {
-        cx.add_window_view(|window, cx| {
-            let (_, receive) = async_channel::unbounded();
-            FennecWindow::build(receive, window, cx, false)
-        })
-    };
-    let (app, vcx) = build(cx);
+    let (app, vcx) = cx.add_window_view(|window, cx| {
+        let (_, receive) = async_channel::unbounded();
+        FennecWindow::build(receive, window, cx, false)
+    });
     let saved = vcx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.switch_board_scope(Scope("a".repeat(64)), window, cx);
@@ -97,7 +94,10 @@ fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
         })
     });
     // A new window: what the restarted app reads from disk.
-    let (fresh, vcx) = build(cx);
+    let (fresh, vcx) = cx.add_window_view(|window, cx| {
+        let (_, receive) = async_channel::unbounded();
+        FennecWindow::build(receive, window, cx, false)
+    });
     vcx.update(|window, cx| {
         fresh.update(cx, |app, cx| {
             app.local_profiles = serde_json::from_str(&saved).unwrap();
