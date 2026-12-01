@@ -50,6 +50,9 @@ type Tools struct {
 	// Ingestions is the supervisor, for the ingestion tool; nil outside the
 	// queue service.
 	Ingestions IngestionControl
+	// Credit records which watchers' wakes this run did something about,
+	// for the watcher ledger (FEN-442); nil records nothing.
+	Credit *Credit
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of

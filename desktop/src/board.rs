@@ -764,6 +764,18 @@ pub struct WatcherProposal {
     pub low_risk: bool,
     pub by: String,
     pub reason: String,
+    /// FEN-442: a logic proposal's change (action "logic").
+    pub logic: Option<LogicChange>,
+}
+
+/// FEN-442: a new version of a watcher's logic, proposed on a card: the
+/// version it replaces, the logic, and the version it became once approved.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LogicChange {
+    pub from: u64,
+    pub version: u64,
+    pub logic: serde_json::Value,
 }
 
 /// FEN-441: one watcher's declaration, as far as the card shows it.
@@ -1088,6 +1100,48 @@ pub struct IngestionFeed {
     /// FEN-388: each ingestion's latest finding and what was done about it,
     /// by name (absent from older clouds and when nothing was found).
     pub caught: std::collections::BTreeMap<String, IngestionCatch>,
+    /// FEN-442: each watcher's ledger, by name (absent from older clouds).
+    pub ledger: std::collections::BTreeMap<String, WatcherLedger>,
+}
+
+/// FEN-442: a watcher's counts: how often it woke Fennec, how often that
+/// led somewhere, and the person's answers to proposals about it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherLedger {
+    pub fired: u64,
+    pub acted: u64,
+    pub accepted: u64,
+    pub rejected: u64,
+    pub ignored: u64,
+}
+
+/// FEN-442: one watcher review: when, how it ended (pending, silent,
+/// proposed, skipped) and what started it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherReview {
+    pub at: String,
+    pub outcome: String,
+    pub triggers: Vec<String>,
+}
+
+/// FEN-442: a watcher's logic version in force and what its actions led to,
+/// per version.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LogicSummary {
+    pub active: u64,
+    pub tally: std::collections::BTreeMap<String, VersionTally>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct VersionTally {
+    pub positive: u64,
+    pub negative: u64,
+    pub unclear: u64,
+    pub pending: u64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -1106,6 +1160,11 @@ pub struct IngestionDetail {
     pub status: IngestionStatus,
     pub events: Vec<IngestionEvent>,
     pub more: bool,
+    /// FEN-442: its ledger; the watcher review's latest reviews, newest
+    /// first; its logic and outcomes.
+    pub ledger: Option<WatcherLedger>,
+    pub reviews: Vec<WatcherReview>,
+    pub logic: Option<LogicSummary>,
 }
 
 /// Go durations arrive as nanoseconds.

@@ -26,6 +26,7 @@ var watcherTool = map[string]any{
 		"action=create proposes a new watcher: it posts a proposal card in the channel with your why and expect, and the person approves or rejects it with one click; it starts only once approved. " +
 		"action=update changes an active watcher: changing what it watches, how often, or when it wakes or retires posts a proposal card too; changing only title, what, why, expect or wake.note applies at once. " +
 		"action=retire proposes retiring an active watcher (needs name, why). " +
+		"action=update with logic proposes a new version of how a built-in watcher judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
 		"action=reason saves the person's reason for rejecting a card (needs proposal: the card's message id, and text: their reason in their words), when they tell you why after rejecting it, e.g. in a reply quoting the card; it goes to the project's knowledge so the idea isn't proposed again. " +
 		"The card is the message: don't also describe it in a reply.",
 	"inputSchema": map[string]any{
@@ -65,6 +66,8 @@ var watcherTool = map[string]any{
 				}},
 			"why":    map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the card shows it."},
 			"expect": map[string]any{"type": "string", "description": "create, update: roughly how often you expect it to wake you, in the person's language, e.g. \"about once, tomorrow\"."},
+			"logic": map[string]any{"type": "object",
+				"description": "update, name=board-patrol: its whole stuck logic, e.g. {\"stuck\": {\"after\": \"20m\", \"command_running\": \"longer\", \"command_after\": \"90m\", \"slow\": [{\"words\": [\"profil\", \"CPU\"], \"after\": \"1h\", \"why\": \"profiling runs are silent for long\"}]}}. after: no output this long means stuck; command_running: what a command still running changes (same, longer = stuck only after command_after, skip = never stuck while it runs); slow: kinds of threads, by words in their title, that may be silent longer."},
 		},
 		"required":             []string{"action"},
 		"additionalProperties": false,
@@ -74,6 +77,7 @@ var watcherTool = map[string]any{
 type watcherInput struct {
 	Action, Name, Title, What, Every, First, Why, Expect, Text string
 	Proposal                                                   int
+	Logic                                                      json.RawMessage
 	Watch                                                      *board.WatchSource
 	Wake                                                       *board.WakeRule
 	Retire                                                     *struct {
@@ -124,6 +128,17 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		}
 		return fmt.Sprintf("Proposal card #%d posted. Watcher %s starts only if the person approves it; you are not told the decision, see action=list later. Don't repeat the proposal in a reply.", m.ID, w.Name), nil
 	case "update":
+		if len(in.Logic) > 0 && string(in.Logic) != "null" {
+			// FEN-442: a new version of a built-in watcher's logic.
+			if strings.TrimSpace(in.Why) == "" {
+				return "", errors.New("a logic change needs why, for the card: the outcomes it rests on")
+			}
+			m, err := t.Store.ProposeWatcherLogic(t.Project, name, in.Logic, in.Why, seen)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Proposal card #%d posted; %s keeps its current logic (v%d) until the person approves the change. Don't repeat it in a reply.", m.ID, name, m.Proposal.Logic.From), nil
+		}
 		cur := f.Find(name)
 		if cur == nil || cur.State != board.WatcherActive {
 			return "", fmt.Errorf("no active watcher %q (action=list)", name)

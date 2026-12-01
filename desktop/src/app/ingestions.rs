@@ -30,6 +30,8 @@
 //! The board stores events with structured parts (code, minutes, verb...)
 //! so they are worded here in the person's language; `text` is the English
 //! fallback for anything this build doesn't know.
+mod watcher_ledger;
+
 use super::*;
 use crate::board::{IngestionBeat, IngestionCatch, IngestionDetail, IngestionEvent, IngestionStatus, is_set};
 use crate::ui::c;
@@ -350,6 +352,20 @@ impl FennecWindow {
                         .ml(px(SLOT + SLOT_GAP))
                         .min_w_0(),
                 )
+                // FEN-442: its ledger in a few words, once it has one.
+                .children(watcher_ledger::ledger_line(feed.ledger.get(&st.name)).map(|line| {
+                    div()
+                        .debug_selector({
+                            let n = st.name.clone();
+                            move || format!("ingestion-ledger-{n}")
+                        })
+                        .ml(px(SLOT + SLOT_GAP))
+                        .truncate()
+                        .text_size(px(12.0))
+                        .line_height(relative(1.45))
+                        .text_color(c("f_muted"))
+                        .child(line)
+                }))
                 // FEN-410: the watcher just acted: a soft pulse, ~1 s.
                 .children(flash);
             // FEN-445: rows parted by Sessions' hairline, not spaced cards.
@@ -732,7 +748,9 @@ impl FennecWindow {
             .gap(px(22.0))
             .child(hero)
             .child(section(t("ingestion_what_it_does"), para(about_of(st))))
-            .child(section(t("ingestion_recent_catches"), recent))
+            .children(watcher_ledger::ledger_section(d, now))
+            .when(st.name != watcher_ledger::REVIEW, |v| v.child(section(t("ingestion_recent_catches"), recent)))
+            .children(watcher_ledger::reviews_section(d, now))
             .child(
                 v_flex()
                     .gap(px(14.0))
@@ -1031,6 +1049,7 @@ fn health_word(health: &str) -> String {
 fn title_of(st: &IngestionStatus) -> String {
     match st.name.as_str() {
         "board-patrol" => t("ingestion_title_board_patrol"),
+        watcher_ledger::REVIEW => t("ingestion_title_watcher_review"),
         _ if !st.title.is_empty() => st.title.clone(),
         _ => st.name.clone(),
     }
@@ -1042,6 +1061,7 @@ fn about_of(st: &IngestionStatus) -> String {
             "ingestion_about_board_patrol",
             &[("every", &span(st.cadence_ms()))],
         ),
+        watcher_ledger::REVIEW => tf("ingestion_about_watcher_review", &[("every", &span(st.cadence_ms()))]),
         _ => tf("ingestion_about", &[("every", &span(st.cadence_ms()))]),
     }
 }

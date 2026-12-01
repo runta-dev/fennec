@@ -40,6 +40,11 @@ type Runner struct {
 	// clock, in the token benchmark, is its simulated time; nil is
 	// time.Now. It only times the reuse decision.
 	clock func() time.Time
+	// Watch paces the watcher review (FEN-442, watchreview.go); the queue
+	// service reads it from the environment.
+	Watch WatchReviewConfig
+	// review is the watcher review's state in memory.
+	review *watchReview
 }
 
 // Strategy turns FEN-420's token savings off one by one, to measure them.
@@ -107,6 +112,9 @@ func (r Runner) Run(ctx context.Context) error {
 	}
 	if r.sessions == nil {
 		r.sessions = newSessionStore()
+	}
+	if r.review == nil {
+		r.review = newWatchReview()
 	}
 	if moved, err := r.Store.MigrateMain(); err != nil {
 		log.Printf("main channel: migrate: %v", err)
@@ -182,6 +190,9 @@ func (r Runner) Run(ctx context.Context) error {
 			stamp, scanned = now, time.Now()
 			r.noteEvents()
 		}
+		// FEN-442: start the watcher reviews that are due (compares a
+		// deadline in memory until one passes or a trigger comes in).
+		r.tickReviews(time.Now(), projects)
 		first = ""
 		select {
 		case <-ctx.Done():
@@ -246,6 +257,7 @@ func (r Runner) noteEvents() {
 		return
 	}
 	for _, p := range projects {
+		r.noteThreadChanges(p.ID, p.Key)
 		if n, err := r.Store.NoteMainEvents(p.ID); err != nil {
 			log.Printf("main channel %s: thread events: %v", p.ID, err)
 		} else if n > 0 {
@@ -372,6 +384,8 @@ func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.Main
 	switch {
 	case board.HasPersonMessage(taken):
 		b.WriteString("\nHandle them, answering with the reply tool.")
+	case !hasEvent(taken) && onlyReview(taken):
+		b.WriteString("\nNo message from the person: this is a watcher review. Answer its three questions as the system prompt says; propose only what the evidence supports, and end without a reply if you reach no conclusion.")
 	case !hasEvent(taken):
 		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says, then tell the person in one short reply what you did, or end without a reply if there is nothing they need to know.")
 	default:
@@ -819,7 +833,7 @@ func (r Runner) systemPrompt(project string) string {
 		// Before FEN-420 the example named today, so the prompt changed
 		// every day.
 		example := board.MainHistoryFile(r.now().UTC().Format("2006-01-02"))
-		return strings.Replace(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir), "(e.g. 2026-11-30)", "(e.g. "+example+")", 1)
+		return withReviewGuide(strings.Replace(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir), "(e.g. 2026-11-30)", "(e.g. "+example+")", 1))
 	}
-	return fmt.Sprintf(systemPrompt, name, key, recentMessages, dir)
+	return withReviewGuide(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir))
 }

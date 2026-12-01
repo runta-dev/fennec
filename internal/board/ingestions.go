@@ -1,7 +1,9 @@
 package board
 
 import (
+	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -238,6 +240,11 @@ type OwnerWake struct {
 	Minutes int    `json:"minutes,omitempty"`
 	Count   int    `json:"count,omitempty"`
 	Other   string `json:"other,omitempty"`
+	// FEN-442: the version of the watcher's logic that found it, and the
+	// command still running in the thread's session then ("" for none),
+	// so what the finding leads to can be judged later.
+	Version int    `json:"version,omitempty"`
+	Running string `json:"running,omitempty"`
 }
 
 // WakeOwner hands a project's owner agent an ingestion finding: a quiet
@@ -262,6 +269,12 @@ func (s Store) WakeOwner(project string, w OwnerWake, body string) (MainMessage,
 		c.Messages = append(c.Messages, m)
 		return nil
 	})
+	if err == nil {
+		// FEN-442: every wake counts in the watcher's ledger.
+		if e := s.LedgerFired(project, w.Ingestion); e != nil {
+			log.Printf("watcher ledger %s/%s: %v", project, w.Ingestion, e)
+		}
+	}
 	return m, err
 }
 
@@ -340,6 +353,10 @@ type IngestionList struct {
 	// (FEN-388), so its card can say "FEN-362 was stuck; sent a follow-up"
 	// without reading the whole feed. Absent when it never found anything.
 	Caught map[string]IngestionCatch `json:"caught,omitempty"`
+	// Ledger is each watcher's counts (FEN-442): how often it woke the
+	// owner agent, how often that led somewhere, and the person's answers
+	// to proposals about it.
+	Ledger map[string]WatcherLedger `json:"ledger,omitempty"`
 }
 
 // IngestionCatch is a finding and the owner agent's action on the same
@@ -395,6 +412,74 @@ type IngestionDetail struct {
 	Status ingestion.Status `json:"status"`
 	Events []IngestionEvent `json:"events"`
 	More   bool             `json:"more"`
+	// Ledger is its counts and, for the watcher review, Reviews its latest
+	// reviews, newest first (FEN-442).
+	Ledger  *WatcherLedger  `json:"ledger,omitempty"`
+	Reviews []WatcherReview `json:"reviews,omitempty"`
+	// Logic is its versioned logic and what its actions led to, when it
+	// has any (FEN-442).
+	Logic *LogicSummary `json:"logic,omitempty"`
+}
+
+// LogicSummary is a watcher's logic in force and its outcomes per version.
+type LogicSummary struct {
+	Active   int                  `json:"active"`
+	Describe string               `json:"describe,omitempty"`
+	Tally    map[int]VersionTally `json:"tally,omitempty"`
+}
+
+// WithLogic adds the watcher's logic and outcomes.
+func (d IngestionDetail) WithLogic(f WatcherLogicFile) IngestionDetail {
+	tally := f.Tally(d.Status.Name)
+	h := f.Logic[d.Status.Name]
+	if h == nil && len(tally) == 0 {
+		return d
+	}
+	sum := &LogicSummary{Active: 1, Tally: tally}
+	if h != nil {
+		sum.Active = h.Active
+		if v, ok := h.ActiveLogic(); ok {
+			var l PatrolLogic
+			if json.Unmarshal(v.Logic, &l) == nil {
+				sum.Describe = l.Describe()
+			}
+		}
+	} else if d.Status.Name == "board-patrol" {
+		sum.Describe = DefaultPatrolLogic.Describe()
+	}
+	d.Logic = sum
+	return d
+}
+
+// WithLedger adds the watchers' counts from a project's ledger.
+func (l IngestionList) WithLedger(b WatcherBook) IngestionList {
+	for _, st := range l.Ingestions {
+		if e := b.Ledger[st.Name]; e != nil {
+			if l.Ledger == nil {
+				l.Ledger = map[string]WatcherLedger{}
+			}
+			l.Ledger[st.Name] = *e
+		}
+	}
+	return l
+}
+
+// detailReviews is how many reviews the watcher review's modal gets.
+const detailReviews = 20
+
+// WithLedger adds the watcher's counts and, for the watcher review, its
+// latest reviews.
+func (d IngestionDetail) WithLedger(b WatcherBook) IngestionDetail {
+	if e := b.Ledger[d.Status.Name]; e != nil {
+		c := *e
+		d.Ledger = &c
+	}
+	if d.Status.Name == WatcherReviewName {
+		for i := len(b.Reviews) - 1; i >= 0 && len(d.Reviews) < detailReviews; i-- {
+			d.Reviews = append(d.Reviews, b.Reviews[i])
+		}
+	}
+	return d
 }
 
 // ingestionPage is how many events a page of IngestionDetail holds.

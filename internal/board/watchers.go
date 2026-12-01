@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -87,6 +88,9 @@ const (
 	ProposeCreate = "create"
 	ProposeUpdate = "update"
 	ProposeRetire = "retire"
+	// ProposeLogic changes how a watcher with versioned logic judges what
+	// it sees (FEN-442, watcher_logic.go); the card carries the new logic.
+	ProposeLogic = "logic"
 )
 
 // Limits.
@@ -307,6 +311,8 @@ type WatcherProposal struct {
 	By     string     `json:"by,omitempty"`
 	At     *time.Time `json:"at,omitempty"`
 	Reason string     `json:"reason,omitempty"`
+	// Logic is the change a logic proposal makes (FEN-442).
+	Logic *LogicChange `json:"logic,omitempty"`
 }
 
 // Find returns the watcher named name.
@@ -756,6 +762,7 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 	now := s.now()
 	var out MainMessage
 	var rejections []WatcherRejection
+	deciding := false
 	f, err := s.changeWatchers(project, func(f *WatcherFile) error {
 		c, err := s.Main(project)
 		if err != nil {
@@ -771,6 +778,7 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 			return ErrNotFound
 		}
 		p := *card.Proposal
+		deciding = p.State == ProposalPending
 		switch {
 		case p.State == ProposalRejected && decision == DecideReject:
 			// The reason, given after the click.
@@ -782,6 +790,17 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 			}
 		case p.State != ProposalPending:
 			return ErrDecided
+		case decision == DecideApprove && p.Action == ProposeLogic:
+			// FEN-442: a new version of the watcher's logic, history kept.
+			if p.Logic == nil {
+				return ErrInvalid
+			}
+			v, err := s.ApplyWatcherLogic(project, p.Watcher.Name, p.Logic.Logic, id, by, card.Body)
+			if err != nil {
+				return err
+			}
+			p.Logic.Version = v
+			p.State = ProposalApproved
 		case decision == DecideApprove:
 			if err := applyProposal(f, p, id, now); err != nil {
 				return err
@@ -817,6 +836,13 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 		return out, err
 	}
 	rejections = f.Rejected
+	// FEN-442: the person's answer counts in the watcher's ledger (a reason
+	// given after the click is not a second answer).
+	if deciding && out.Proposal != nil {
+		if err := s.LedgerProposal(project, out.Proposal.Watcher.Name, decision == DecideApprove, reason); err != nil {
+			log.Printf("watcher ledger %s: %v", project, err)
+		}
+	}
 	if decision == DecideReject {
 		if err := s.writeRejectionKnowledge(project, rejections); err != nil {
 			return out, fmt.Errorf("rejection kept, but its knowledge entry failed: %w", err)

@@ -118,6 +118,11 @@ type Finding struct {
 	// Minutes (stuck, waiting, running) and Count (repeats), for people.
 	Minutes int
 	Count   int
+	// Running is the command still running in its session (a tool call
+	// with no result yet), "" when none (FEN-442).
+	Running string
+	// Version of the patrol's logic that found it.
+	Version int
 }
 
 func (f Finding) key(status string) string {
@@ -156,6 +161,8 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 	if err != nil {
 		return res, fmt.Errorf("session listing: %w", err)
 	}
+	// FEN-442: judge what earlier findings' actions led to.
+	p.JudgeOutcomes(proj, list, sessions)
 	findings := p.Check(ctx, proj, running, sessions)
 	current := map[string]string{}
 	byRef := map[string]Finding{}
@@ -191,6 +198,7 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 // finding per thread (the most serious).
 func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.Summary, sessions []Session) []Finding {
 	now := p.now()
+	logic, version := p.Store.PatrolLogicOf(p.Project)
 	byID := map[string]Session{}
 	for _, s := range sessions {
 		// A reused thread session can have a finished terminal beside its
@@ -229,7 +237,8 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 				tail = data
 			}
 		}
-		f := Finding{Ref: ref, Number: r.Number, Activity: activity}
+		f := Finding{Ref: ref, Number: r.Number, Activity: activity, Version: version}
+		tool, since := PendingTool(tail)
 		switch {
 		case (!listed || s.State != "live") && now.Sub(run.Started) >= PatrolGoneAfter:
 			f.Kind, f.Short, f.Minutes = "gone", "process gone", mins(now.Sub(run.Started))
@@ -249,9 +258,14 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 			if e, n, at := RepeatedError(tail); n >= PatrolRepeats && now.Sub(at) <= patrolLoopWindow {
 				f.Kind, f.Short, f.Error, f.Count = "looping", fmt.Sprintf("same error %d×", n), e, n
 				f.Detail = fmt.Sprintf("%s's agent hit the same error %d times in its last %d tool results (latest %s ago).", ref, n, patrolRecentResults, minutes(now.Sub(at)))
-			} else if listed && s.Status == "working" && now.Sub(activity) >= PatrolStuckAfter {
-				f.Kind, f.Short, f.Minutes = "stuck", "stuck "+minutes(now.Sub(activity)), mins(now.Sub(activity))
+			} else if after := logic.StuckAfter(r.Title, tool != ""); listed && s.Status == "working" && after > 0 && now.Sub(activity) >= after {
+				f.Kind, f.Short, f.Minutes, f.Running = "stuck", "stuck "+minutes(now.Sub(activity)), mins(now.Sub(activity)), tool
 				f.Detail = fmt.Sprintf("%s's agent reports working but has written nothing for %s (last activity %s).", ref, minutes(now.Sub(activity)), activity.UTC().Format("15:04 UTC"))
+				if tool != "" {
+					f.Detail += fmt.Sprintf(" A command is still running in its session, started %s ago: %s", minutes(now.Sub(since)), tool)
+				} else if tail != nil {
+					f.Detail += " No command is running in its session."
+				}
 			}
 		}
 		if listed && s.State == "live" && s.Cwd != "" {
@@ -346,7 +360,7 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 		b.WriteString("\nIts agent has not written to the thread yet.\n")
 	}
 	_, err = p.Store.WakeOwner(p.Project, board.OwnerWake{Ingestion: PatrolName, Kind: f.Kind, Ref: f.Ref, Number: f.Number, Finding: f.Short,
-		Minutes: f.Minutes, Count: f.Count, Other: f.Other}, b.String())
+		Minutes: f.Minutes, Count: f.Count, Other: f.Other, Version: f.Version, Running: f.Running}, b.String())
 	return err
 }
 

@@ -27,6 +27,7 @@ impl FennecWindow {
         let head = match (p.action.as_str(), p.state.as_str()) {
             (_, "auto") => t("watcher_started"),
             ("retire", _) => t("watcher_proposal_retire"),
+            ("logic", _) => t("watcher_proposal_logic"),
             ("update", _) => t("watcher_proposal_update"),
             _ => t("watcher_proposal_create"),
         };
@@ -35,11 +36,19 @@ impl FennecWindow {
             .text_size(px(13.5))
             .text_color(c("f_text"))
             .on_link_click(move |url, _, window, cx| on_link(url, window, cx));
-        let mut rows = vec![(t("watcher_row_watches"), watches_line(w, key))];
-        rows.push((t("watcher_row_checks"), checks_line(w)));
+        let mut rows = vec![];
+        if let Some(change) = p.logic.as_ref().filter(|_| p.action == "logic") {
+            // FEN-442: how the new version judges, and which version it replaces.
+            let to = if change.version > 0 { change.version } else { change.from + 1 };
+            rows.push((t("watcher_row_version"), format!("v{} → v{to}", change.from)));
+            rows.push((t("watcher_row_rule"), logic_lines(&change.logic).join("\n")));
+        } else {
+            rows.push((t("watcher_row_watches"), watches_line(w, key)));
+            rows.push((t("watcher_row_checks"), checks_line(w)));
+        }
         if p.action == "retire" {
             rows.push((t("watcher_row_so_far"), fill(&t("watcher_so_far"), &[("checks", w.stats.checks.to_string()), ("wakes", w.stats.wakes.to_string())])));
-        } else {
+        } else if p.action != "logic" {
             if !w.expect.trim().is_empty() {
                 rows.push((t("watcher_row_wakes"), w.expect.trim().to_owned()));
             }
@@ -118,6 +127,7 @@ impl FennecWindow {
         let (mark, text) = match (p.state.as_str(), p.action.as_str()) {
             ("approved", "retire") => (true, t("watcher_retired")),
             ("approved", "update") => (true, t("watcher_updated")),
+            ("approved", "logic") => (true, fill(&t("watcher_logic_applied"), &[("v", p.logic.as_ref().map(|l| l.version).unwrap_or(0).to_string())])),
             ("approved", _) => (true, t("watcher_approved")),
             ("auto", _) => (true, t("watcher_auto")),
             ("rejected", "retire") => (false, t("watcher_kept")),
@@ -210,6 +220,23 @@ fn fill(template: &str, values: &[(&str, String)]) -> String {
     values.iter().fold(template.to_owned(), |s, (k, v)| s.replace(&format!("{{{k}}}"), v))
 }
 
+/// FEN-442: the board patrol's stuck logic in plain words, one line per rule.
+pub(super) fn logic_lines(logic: &serde_json::Value) -> Vec<String> {
+    let stuck = &logic["stuck"];
+    let span = |v: &serde_json::Value| span_text(span_minutes(v.as_str().unwrap_or("")));
+    let mut out = vec![fill(&t("watcher_logic_after"), &[("after", span(&stuck["after"]))])];
+    match stuck["command_running"].as_str() {
+        Some("longer") => out.push(fill(&t("watcher_logic_command_longer"), &[("after", span(&stuck["command_after"]))])),
+        Some("skip") => out.push(t("watcher_logic_command_skip")),
+        _ => {}
+    }
+    for kind in stuck["slow"].as_array().into_iter().flatten() {
+        let words = kind["words"].as_array().into_iter().flatten().filter_map(|w| w.as_str()).collect::<Vec<_>>().join(" / ");
+        out.push(fill(&t("watcher_logic_slow"), &[("words", words), ("after", span(&kind["after"]))]));
+    }
+    out
+}
+
 /// Minutes in a span the board wrote ("30m", "24h", "1d12h").
 pub(super) fn span_minutes(s: &str) -> u64 {
     let mut total = 0u64;
@@ -244,7 +271,7 @@ pub(super) fn span_text(minutes: u64) -> String {
 }
 
 /// `a` then `b`, with a space where Chinese meets Latin letters or digits
-/// ("或 FEN-412"), as Chinese copy sets them.
+/// (a Chinese word, a space, then "FEN-412"), as Chinese copy sets them.
 fn spaced(a: &str, b: &str) -> String {
     let wide = |c: char| !c.is_ascii() && c.is_alphabetic();
     let latin = |c: char| c.is_ascii_alphanumeric();
@@ -360,5 +387,16 @@ mod tests {
         w.what = "看 FEN-412 部署后是否正常".into();
         assert_eq!(watches_line(&w, "FEN"), "看 FEN-412 部署后是否正常");
         crate::i18n::set_language("system");
+    }
+
+    #[test]
+    fn logic_reads_in_plain_words() {
+        let logic = serde_json::json!({"stuck": {"after": "20m", "command_running": "longer", "command_after": "1h30m",
+            "slow": [{"words": ["profil", "CPU"], "after": "2h"}]}});
+        let lines = logic_lines(&logic);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].contains("20") && lines[1].contains("90") && lines[2].contains("profil / CPU"), "{lines:?}");
+        let skip = logic_lines(&serde_json::json!({"stuck": {"after": "30m", "command_running": "skip"}}));
+        assert_eq!(skip.len(), 2);
     }
 }

@@ -519,7 +519,11 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		f, err := s.Ingestions(project)
-		reply(w, f.List(), err)
+		list := f.List()
+		if b, e := s.WatcherBook(project); e == nil {
+			list = list.WithLedger(b)
+		}
+		reply(w, list, err)
 	})
 	// One ingestion, for its modal: its status with logs and runs, and its
 	// events, newest page first (?before=<id>&limit=<n> for older ones).
@@ -537,6 +541,12 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		d, err := f.Detail(r.PathValue("name"), before, limit)
+		if b, e := s.WatcherBook(project); e == nil && err == nil {
+			d = d.WithLedger(b)
+		}
+		if l, e := s.WatcherLogic(project); e == nil && err == nil {
+			d = d.WithLogic(l)
+		}
 		reply(w, d, err)
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/ingestions/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {

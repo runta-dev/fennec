@@ -52,6 +52,9 @@ type run struct {
 	history  chan struct{} // closed once the history files are provisioned
 	messages []chatMessage
 	acted    bool // it called a tool that changed something
+	// actions are those calls, as tool:action (FEN-442: a watcher
+	// review's outcome).
+	actions []string
 	// FEN-420: the conversation's name to Magpie, and what its calls used.
 	session  string
 	now      func() time.Time
@@ -133,6 +136,7 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 		return r.tools.Lookup(name, raw) // reads only: not acting
 	}
 	r.acted = true
+	r.actions = append(r.actions, actionName(name, raw))
 	return r.tools.Call(name, raw)
 }
 
@@ -187,7 +191,17 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	}
 	a := &run{magpie: r.Magpie, dir: dir, history: history, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project)}}
+	r.noteTaken(project, c, pending)
+	wakes, quiet := wakesOf(pending), allQuiet(pending)
+	settled := false
+	settle := func() {
+		if !settled {
+			settled = true
+			r.settleLedger(project, a, wakes, quiet)
+		}
+	}
+	defer settle()
 	person := board.HasPersonMessage(pending)
 	// FEN-420: go on in the project's last conversation when that costs
 	// less than a fresh one.
@@ -281,6 +295,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 			if res.err != nil {
 				if errors.Is(res.err, errUnavailable) && !a.acted && len(a.messages) == untouched {
 					stopTurn()
+					settled = true // given back: the next run counts them
 					return res.err // nothing done: the runner retries later
 				}
 				return finish(res.err)
@@ -351,6 +366,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				watchers = nil // the person or a thread joined in
 			}
 		}
+		r.noteTaken(project, now, taken)
+		wakes = append(wakes, wakesOf(taken)...)
+		quiet = quiet && allQuiet(taken)
 		a.add(r.contentWith(r.followPrompt(project, taken, interrupted), taken, r.reviewImages(project, taken)))
 		runTurns++
 		startTurn(nil)

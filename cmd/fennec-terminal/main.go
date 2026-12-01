@@ -245,7 +245,7 @@ func run() (int, error) {
 		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: owneragent.HealthBody}}
 		go queuescheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
 		go func() {
-			if err := (owneragent.Runner{Store: store, Ingestions: supervisor, Reuse: owneragent.ReuseConfigFromEnv()}).Run(ctx); err != nil {
+			if err := (owneragent.Runner{Store: store, Ingestions: supervisor, Reuse: owneragent.ReuseConfigFromEnv(), Watch: owneragent.WatchReviewConfigFromEnv()}).Run(ctx); err != nil {
 				log.Printf("main channel: %v", err)
 			}
 		}()

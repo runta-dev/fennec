@@ -35,6 +35,22 @@ func (k BoardSink) Changed(st ingestion.Status, prev ingestion.Health) {
 		Text: text, Health: string(st.Health), From: string(prev), Detail: st.Reason}); err != nil {
 		log.Printf("ingestion %s/%s: %v", st.Project, st.Name, err)
 	}
+	// FEN-442: a watcher going down or coming back is worth a review.
+	bad := func(h ingestion.Health) bool {
+		return h == ingestion.Down || h == ingestion.Degraded || h == ingestion.Suspicious
+	}
+	kind := ""
+	switch {
+	case bad(st.Health) && !bad(prev):
+		kind = "watcher_down"
+	case !bad(st.Health) && bad(prev):
+		kind = "watcher_up"
+	}
+	if kind != "" {
+		if err := k.Store.AddWatcherTriggers(st.Project, board.WatcherTrigger{Kind: kind, Watcher: st.Name, Text: text}); err != nil {
+			log.Printf("ingestion %s/%s: %v", st.Project, st.Name, err)
+		}
+	}
 }
 
 func (k BoardSink) Alert(st ingestion.Status) {
@@ -118,6 +134,14 @@ func HandleRequests(ctx context.Context, sup IngestionControl, store board.Store
 		}
 		for _, r := range reqs {
 			key := p.ID + "/" + r.Name
+			if r.Name == board.WatcherReviewName {
+				// FEN-442: the watcher review runs in the owner agent's
+				// runner; "Look now" asks it for a review.
+				if err := store.AddWatcherTriggers(p.ID, board.WatcherTrigger{Kind: "manual", Text: "the person asked for a review now"}); err != nil {
+					log.Printf("ingestions %s: %v", p.ID, err)
+				}
+				continue
+			}
 			e := board.IngestionEvent{Ingestion: r.Name, Kind: board.IngestionAction, Verb: r.Action}
 			switch r.Action {
 			case "restart":
