@@ -54,48 +54,73 @@ const (
 // control plane whenever the resident channel is connected, so opening the UI
 // or switching to Account renders a complete curve immediately without delay.
 func (s *daemonServices) runMetricsCollector(ctx context.Context, epoch uint64) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	var idleTicks int
+	// A timer, not a 1 s ticker: while nobody watches, the loop sleeps until
+	// the next idle refresh, and a UI call wakes it at once (FEN-468).
+	wake := s.metricsWakeChan()
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			if s.network != nil && !s.network.Online() {
-				continue
-			}
-			_, principal, curEpoch, ok := s.account.Session()
-			if !ok || curEpoch != epoch {
-				return
-			}
-			s.mu.Lock()
-			ready, channel, runtimeID := s.brokerReady, s.channel, s.config.RuntimeID
-			s.mu.Unlock()
-			if !ready || channel == nil || runtimeID == "" {
-				continue
-			}
-			transport := channel.peekAlive()
-			if transport == nil || !transport.Supports("system_metrics") {
-				continue
-			}
-			s.metricsAPIMu.Lock()
-			activeUI := !s.metricsDemandAt.IsZero() && time.Since(s.metricsDemandAt) <= metricsDemandWindow
-			hasCache := s.metricsCache != nil && s.metricsCache["runtime_id"] == runtimeID
-			s.metricsAPIMu.Unlock()
-			if !activeUI && hasCache {
-				idleTicks++
-				if idleTicks%int(metricsIdleRefresh/time.Second) != 0 {
-					continue
+		case <-timer.C:
+		case <-wake:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
 				}
-			} else {
-				idleTicks = 0
 			}
-			opCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
-			_, _ = s.fetchMetricsFromTransport(opCtx, transport, principal, runtimeID)
-			cancel()
 		}
+		next := s.collectMetricsOnce(ctx, epoch)
+		if next < 0 {
+			return
+		}
+		timer.Reset(next)
 	}
+}
+
+// metricsWakeChan is signalled when the UI asks for metrics after a quiet
+// spell, so the collector goes back to 1 s samples without waiting.
+func (s *daemonServices) metricsWakeChan() chan struct{} {
+	s.metricsAPIMu.Lock()
+	defer s.metricsAPIMu.Unlock()
+	if s.metricsWake == nil {
+		s.metricsWake = make(chan struct{}, 1)
+	}
+	return s.metricsWake
+}
+
+// collectMetricsOnce refreshes the cache if it should and returns when to run
+// again (negative: stop).
+func (s *daemonServices) collectMetricsOnce(ctx context.Context, epoch uint64) time.Duration {
+	if s.network != nil && !s.network.Online() {
+		return time.Second
+	}
+	_, principal, curEpoch, ok := s.account.Session()
+	if !ok || curEpoch != epoch {
+		return -1
+	}
+	s.mu.Lock()
+	ready, channel, runtimeID := s.brokerReady, s.channel, s.config.RuntimeID
+	s.mu.Unlock()
+	if !ready || channel == nil || runtimeID == "" {
+		return time.Second
+	}
+	transport := channel.peekAlive()
+	if transport == nil || !transport.Supports("system_metrics") {
+		return time.Second
+	}
+	opCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	_, _ = s.fetchMetricsFromTransport(opCtx, transport, principal, runtimeID)
+	cancel()
+	s.metricsAPIMu.Lock()
+	activeUI := !s.metricsDemandAt.IsZero() && time.Since(s.metricsDemandAt) <= metricsDemandWindow
+	s.metricsAPIMu.Unlock()
+	if activeUI {
+		return time.Second
+	}
+	return metricsIdleRefresh
 }
 
 func (s *daemonServices) fetchMetricsFromTransport(opCtx context.Context, transport *terminalstream.Transport, principal account.Principal, runtimeID string) (map[string]any, bool) {
@@ -204,7 +229,14 @@ func (s *daemonServices) runtimeMetrics(ctx context.Context, _ json.RawMessage, 
 	// samples every second again.
 	wasIdle := s.metricsDemandAt.IsZero() || time.Since(s.metricsDemandAt) > metricsDemandWindow
 	s.metricsDemandAt = time.Now()
+	wake := s.metricsWake
 	s.metricsAPIMu.Unlock()
+	if wasIdle && wake != nil {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
 	offline := s.network != nil && !s.network.Online()
 	if offline {
 		return map[string]any{"ready": false, "status": "offline"}, nil

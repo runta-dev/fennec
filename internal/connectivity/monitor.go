@@ -14,6 +14,10 @@ import (
 
 var ErrOffline = errors.New("network is offline")
 
+// eventProbeInterval is how often the monitor probes when routing events
+// report changes.
+const eventProbeInterval = 15 * time.Second
+
 // ProbeRoutingTable checks whether the kernel has a non-loopback route to the
 // public internet by binding UDP sockets without transmitting any packets.
 func ProbeRoutingTable() bool {
@@ -126,8 +130,14 @@ func (m *Monitor) Start(ctx context.Context) {
 		events = m.watchChanges(ctx)
 	}
 
+	// With routing events, a change is seen at once; the probe is then only a
+	// safety net (FEN-468: a UDP probe every 2 s was a steady idle cost).
+	interval := m.interval
+	if events != nil {
+		interval = max(interval, eventProbeInterval)
+	}
 	go func() {
-		ticker := time.NewTicker(m.interval)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
