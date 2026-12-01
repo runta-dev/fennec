@@ -287,8 +287,8 @@
 .workflow-demo[data-playing="false"] .herdr-state { animation-play-state:paused; }
 .herdr-window img[src$="/pi.svg"] { filter:invert(1) brightness(.9); }
 
-/* Menu bar slice above the Fennec panel: the agents' menu bar icons, the
-   battery and Fennec's fox, drawn as white template icons. The fox opens and
+/* Menu bar slice above the Fennec panel: Fennec's fox first, then the agents' menu bar icons and the
+   battery, drawn as white template icons. The fox twitches and opens and
    closes the panel like a menu bar popover; the panel keeps its space while
    closed, so nothing below moves. */
 .fennec-column { min-width: 0; }
@@ -320,7 +320,7 @@
 button.mac-menubar-fennec { cursor: pointer; transition: background-color .15s ease; }
 .mac-menubar-fennec:hover { background: #ffffff2e; }
 .mac-menubar-fennec[aria-expanded="true"] { background: #ffffff3d; }
-.mac-menubar-fennec:active img { transform: scale(.86); }
+.mac-menubar-fennec .menubar-fox { fill: #fff; }
 .mac-menubar-fennec:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .mac-menubar-fennec[aria-expanded="false"]::after {
   content: "";
@@ -334,7 +334,7 @@ button.mac-menubar-fennec { cursor: pointer; transition: background-color .15s e
   to { box-shadow: 0 0 0 7px #ffffff00; }
 }
 .fennec-window {
-  transform-origin: calc(100% - 21px) -8px;
+  transform-origin: calc(100% - 141px) -8px; /* the fox: first of five 26px items, 4px gaps, 8px padding */
   transition: opacity .24s ease, transform .32s cubic-bezier(.2, .9, .25, 1.12), visibility 0s;
 }
 .fennec-window[data-open="false"] {

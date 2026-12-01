@@ -100,7 +100,7 @@ function Scene({ layout }: { layout: Layout }) {
         {/* Asleep: a quiet lock screen, never a black panel. */}
         <g className="hl-phone-lock">
           <text className="hl-phone-clock" x="361" y="113" textAnchor="middle">9:41</text>
-          <text className="hl-phone-date" x="361" y="123" textAnchor="middle">Tuesday 1 December</text>
+          <text className="hl-phone-date" x="361" y="123" textAnchor="middle">1 December</text>
           <rect className="hl-phone-home" x="350" y="166" width="22" height="2" rx="1"/>
         </g>
         <g className="hl-phone-on">

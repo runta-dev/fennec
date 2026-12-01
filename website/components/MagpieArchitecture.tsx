@@ -1,3 +1,4 @@
+import { Network, Puzzle, Route } from 'lucide-react';
 import './magpie-architecture.css';
 
 const leftPaths = [
@@ -59,11 +60,10 @@ export default function MagpieArchitecture() {
             <span className="magpie-fennec-legend"><img src="/fennec.svg" width="16" height="16" alt=""/>Fennec</span>
             <div className="magpie-hub">
               <div className="magpie-hub-brand"><img className="magpie-bird" src="/icons/magpie.svg" width="22" height="22" alt=""/><strong>magpie</strong></div>
-              <p className="magpie-hub-tagline">Routes each agent to the model you choose.</p>
               <ul className="magpie-components" aria-label="Magpie components">
-                <li>Gateway</li>
-                <li>Routing</li>
-                <li>Plugins</li>
+                <li><Network aria-hidden="true"/>Gateway</li>
+                <li><Route aria-hidden="true"/>Routing</li>
+                <li><Puzzle aria-hidden="true"/>Plugins</li>
               </ul>
             </div>
           </div>

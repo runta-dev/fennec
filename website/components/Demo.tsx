@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BatteryMedium, ChevronDown, Monitor, Plus, PanelLeft, Terminal, X } from "lucide-react";
 import FennecPanel from "./FennecPanel";
+import MenuBarFox from "./MenuBarFox";
 import RecordedTerminal from "./RecordedTerminal";
 import { duration, pickerStart, pickerDuration, tasks, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
 import "./demo.css";
@@ -18,7 +19,7 @@ export default function Demo() {
   const [stopped, setStopped] = useState<number[]>([]);
   // The panel is a menu bar popover: the fox icon opens and closes it, and
   // each new cycle starts with it open.
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(true), [foxTwitch, setFoxTwitch] = useState(0);
   useEffect(() => setPanelOpen(true), [cycle]);
   useEffect(() => {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -102,16 +103,17 @@ export default function Demo() {
         </div>
       </div>
       <div className="fennec-column">
-        {/* A slice of the Mac's menu bar: the agents' own menu bar icons, the
-            battery, and Fennec, whose icon opens and closes its panel. */}
+        {/* A slice of the Mac's menu bar: Fennec's status item first (the app's
+            own fox, which twitches on click and opens or closes its panel), then
+            the agents' menu bar icons and the battery. */}
         <div className="mac-menubar">
+          <button type="button" className="mac-menubar-item mac-menubar-fennec" aria-label={panelOpen ? "Close Fennec" : "Open Fennec"} aria-expanded={panelOpen} aria-controls="demo-fennec-panel" onClick={() => { pause(); setFoxTwitch(count => count + 1); setPanelOpen(open => !open); }}>
+            <MenuBarFox twitch={foxTwitch}/>
+          </button>
           <span className="mac-menubar-item" title="Codex"><img src="/icons/chatgpt.svg" width="15" height="15" alt="Codex"/></span>
           <span className="mac-menubar-item" title="Claude Code"><img src="/icons/claude-color.svg" width="15" height="15" alt="Claude Code"/></span>
           <span className="mac-menubar-item" title="Antigravity"><img src="/icons/antigravity.svg" width="15" height="15" alt="Antigravity"/></span>
           <span className="mac-menubar-item" aria-hidden="true"><BatteryMedium size={18}/></span>
-          <button type="button" className="mac-menubar-item mac-menubar-fennec" aria-label={panelOpen ? "Close Fennec" : "Open Fennec"} aria-expanded={panelOpen} aria-controls="demo-fennec-panel" onClick={() => { pause(); setPanelOpen(open => !open); }}>
-            <img src="/fennec.svg" width="17" height="17" alt=""/>
-          </button>
         </div>
         <div className="fennec-window" id="demo-fennec-panel" data-open={panelOpen} inert={!panelOpen}><FennecPanel key={cycle} time={time} tab={panel} onTab={value => { pause(); setPanelOverride(value); }} onAttach={attach} onInteract={pause} stopped={stopped} onStop={index => { pause(); setStopped(value => [...value, index]); }} /></div>
       </div>
