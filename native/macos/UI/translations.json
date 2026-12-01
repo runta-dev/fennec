@@ -155,7 +155,6 @@
     "desktop.close_other_tabs_confirm": {"en-US":"Close other shell tabs and their processes?", "zh-CN":"关闭其他 Shell 标签及其进程？"},
     "desktop.main_placeholder": {"en-US": "Message the owner agent", "zh-CN": "给 owner agent 发消息"},
     "desktop.main_empty": {"en-US": "Say what you need in this project. Its owner agent answers here, files threads for the work and sends follow-ups to their agents. Send more at any time: it stops and reads them first.", "zh-CN": "说说这个项目要做什么。它的 owner agent 会在这里回复，为工作创建 thread，并给对应的 agent 发跟进消息。随时可以补充，它会先停下来看新消息。"},
-    "desktop.main_working": {"en-US": "Owner agent is working…", "zh-CN": "owner agent 正在处理…"},
     "desktop.main_owner_agent": {"en-US": "Owner agent", "zh-CN": "Owner agent"},
     "desktop.start_agent": {"en-US": "Start an agent", "zh-CN": "启动 Agent"},
     "desktop.action_failed": {"en-US": "Could not complete this action, try again", "zh-CN": "未能完成操作，请重试"},

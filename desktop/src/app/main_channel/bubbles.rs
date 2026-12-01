@@ -82,14 +82,60 @@ fn time_divider(at: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn bubble(row: Row, follows: bool) -> AnyElement {
-    let dark = crate::settings::get().dark;
-    let fill = match (row.agent, dark) {
+/// A bubble's fill: `f_text` at this opacity.
+fn fill(agent: bool) -> f32 {
+    match (agent, crate::settings::get().dark) {
         (true, true) => 0.065,
         (true, false) => 0.045,
         (false, true) => 0.15,
         (false, false) => 0.085,
+    }
+}
+
+/// FEN-318: while the owner agent works, a small bubble on its side with
+/// three grey dots that rise and brighten in turn (a typing indicator); it
+/// replaced the "Owner agent is working…" line. With Reduce motion on the
+/// dots stay still.
+pub(super) fn typing() -> AnyElement {
+    const PERIOD: Duration = Duration::from_millis(1200);
+    let still = ui::reduce_motion();
+    let dot = |i: usize| {
+        let dot = div().relative().size(px(6.0)).rounded_full().bg(c("f_muted"));
+        if still {
+            return dot.opacity(0.7).into_any_element();
+        }
+        dot.with_animation(
+            SharedString::from(format!("typing-dot-{i}")),
+            Animation::new(PERIOD).repeat(),
+            move |d, delta| {
+                // Each dot's turn takes the first 40% of its own phase.
+                let p = (delta - i as f32 * 0.16).rem_euclid(1.0);
+                let bump = if p < 0.4 { (p / 0.4 * std::f32::consts::PI).sin() } else { 0.0 };
+                d.top(px(-2.5 * bump)).opacity(0.4 + 0.6 * bump)
+            },
+        )
+        .into_any_element()
     };
+    h_flex()
+        .w_full()
+        .pt(px(10.0))
+        .child(
+            h_flex()
+                .id("main-typing")
+                .debug_selector(|| "main-typing".into())
+                .h(px(36.0))
+                .px(px(14.0))
+                .gap(px(4.0))
+                .items_center()
+                .rounded(px(16.0))
+                .bg(c("f_text").opacity(fill(true)))
+                .children((0..3).map(dot)),
+        )
+        .into_any_element()
+}
+
+fn bubble(row: Row, follows: bool) -> AnyElement {
+    let fill = fill(row.agent);
     let has_body = !row.body.trim().is_empty();
     let only_images = !has_body && row.images.is_some();
     h_flex()

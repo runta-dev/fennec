@@ -1,17 +1,14 @@
 //! FEN-318: the project page's right pane, the project's details: a top row
-//! with the knowledge book, project settings (gear) and close, the
-//! project's large icon and name, the Sessions / Ingestions segment (FEN-296
-//! had put it in the window's title bar, which is gone), then the threads
-//! grouped in rounded cards (`FennecWindow::project` in app.rs).
+//! with the knowledge book, project settings (gear) and close, the Sessions /
+//! Ingestions segment (FEN-296 had put it in the window's title bar, which is
+//! gone), then the threads grouped in rounded cards (`FennecWindow::project`
+//! in app.rs). No large icon or name: the channel's label names the project.
 //!
 //! Closing the pane gives the channel the whole width; a button at the
 //! channel's top right opens it again. Whether it is closed is kept with
 //! the window's other local state (`side_hidden`).
 use super::*;
 use crate::ui::{self, c};
-
-/// The large project icon at the top of the pane.
-const HEAD_ICON: f32 = 64.0;
 
 impl FennecWindow {
     /// The pane's top row. Like the sidebar's, it moves the window; the
@@ -50,8 +47,10 @@ impl FennecWindow {
             )
     }
 
-    /// The project's large icon and name, an offline note when its board is
-    /// unreachable (FEN-75), and the Sessions / Ingestions segment.
+    /// The Sessions / Ingestions segment, with an offline note above it when
+    /// the board is unreachable (FEN-75). The user had the project's large
+    /// icon and name removed from here: the channel's label already names
+    /// the project, so the pane starts with the tabs.
     pub(super) fn side_head(&self, p: &Project, now: u64, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("side-head")
@@ -59,21 +58,9 @@ impl FennecWindow {
             .w_full()
             .flex_none()
             .items_center()
-            .pt(px(4.0))
-            .pb(px(4.0))
-            .gap(px(10.0))
-            .child(ui::project_icon(p, HEAD_ICON))
-            .child(
-                div()
-                    .max_w_full()
-                    .px(px(12.0))
-                    .truncate()
-                    .text_size(px(17.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(p.display_name()),
-            )
+            .gap(px(8.0))
             .when(p.sync_status == "offline", |d| d.child(offline_badge(&p.synced_at, now)))
-            .child(div().pt(px(2.0)).child(self.side_tabs(cx)))
+            .child(self.side_tabs(cx))
     }
 
     /// FEN-296: Sessions and Ingestions; the picked one on a faint pill.

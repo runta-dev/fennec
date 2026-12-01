@@ -570,6 +570,28 @@ fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> S
         )
 }
 
+/// FEN-318: macOS's Accessibility › Display › Reduce motion (or
+/// FENNEC_REDUCE_MOTION=1, for screenshots and tests); looping animations
+/// hold still when it is on.
+pub fn reduce_motion() -> bool {
+    if std::env::var_os("FENNEC_REDUCE_MOTION").is_some_and(|v| v == "1") {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+        let workspace: *mut AnyObject = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
+        if workspace.is_null() {
+            return false;
+        }
+        let reduce: bool = msg_send![workspace, accessibilityDisplayShouldReduceMotion];
+        reduce
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 pub fn drag_titlebar(event: &MouseDownEvent, window: &mut Window, _: &mut App) {
     if event.click_count == 2 {
         window.zoom_window();

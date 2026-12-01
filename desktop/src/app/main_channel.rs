@@ -526,17 +526,8 @@ impl FennecWindow {
                         )
                     })
                     .children(items)
-                    .when(working, |d| {
-                        d.child(
-                            h_flex()
-                                .gap(px(8.0))
-                                .py(px(8.0))
-                                .text_size(px(12.0))
-                                .text_color(c("f_muted"))
-                                .child(ui::icon("message-circle", 13.0, c("f_muted")))
-                                .child(t("main_working")),
-                        )
-                    }),
+                    // FEN-318: a typing bubble, not a line of text.
+                    .when(working, |d| d.child(bubbles::typing())),
             )
             .child(self.main_composer(has_text, focused, &key, cx))
             .into_any_element()

@@ -74,9 +74,11 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
         let button = cx.debug_bounds(id).expect(id);
         assert!(button.left() >= column.left() && button.top() < px(46.0), "{id} in the pane's top row");
     }
-    let head = cx.debug_bounds("side-head").expect("project head");
+    // The pane starts with the tabs, right under its top row: no large
+    // icon or name (the channel's label names the project).
     let tab = cx.debug_bounds("tab-sessions").expect("Sessions tab");
-    assert!(tab.top() >= head.top() && tab.right() <= column.right());
+    assert!(tab.top() >= px(46.0) && tab.top() < px(60.0), "tabs right under the top row");
+    assert!(tab.right() <= column.right());
     // The channel's box: + at its left, send at its right.
     let attach = cx.debug_bounds("main-attach").expect("attach button");
     let send = cx.debug_bounds("main-send").expect("send button");
@@ -146,4 +148,27 @@ fn cmd_n_focuses_the_channel_box(cx: &mut TestAppContext) {
         let app = app.read(cx);
         assert!(app.main.input.read(cx).focus_handle(cx).is_focused(window));
     });
+}
+
+/// FEN-318: while the owner agent works, a typing bubble (three dots) sits
+/// on its side under the last message; it goes once the reply is in.
+#[gpui::test]
+fn a_typing_bubble_shows_while_the_owner_agent_works(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("main-typing").is_none());
+    app.update(cx, |app, cx| {
+        app.main.channel.working = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let typing = cx.debug_bounds("main-typing").expect("typing bubble");
+    let input = cx.debug_bounds("main-input").unwrap();
+    assert!(typing.left() < px(RAIL_WIDTH + 40.0), "on the owner agent's side");
+    assert!(typing.bottom() <= input.top());
+    app.update(cx, |app, cx| {
+        app.main.channel.working = false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-typing").is_none());
 }
