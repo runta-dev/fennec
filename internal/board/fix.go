@@ -96,6 +96,43 @@ type FixResult struct {
 	// Root: failures that keep coming back, raised as demand for a fix at
 	// the root instead of another thread (#574).
 	Root []FixFailure
+	// Seen is every failure it fired with; Held, that its thread was held
+	// back by the person's feedback (FEN-442's weight).
+	Seen []FixFailure
+	Held bool
+}
+
+// What a standing fix's fire led to, as recorded in its activity (Verb).
+const (
+	FixFiled  = "filed"  // a new thread (Number)
+	FixHanded = "handed" // a thread already on it (Number)
+	FixRoot   = "root"   // raised as a root-cause fix
+	FixHeld   = "held"   // held back by the person's feedback
+)
+
+// Outcome is what the fire led to (a Fix* verb) and the thread it went
+// to, if any.
+func (r FixResult) Outcome() (string, int) {
+	switch {
+	case r.Filed > 0:
+		return FixFiled, r.Filed
+	case r.Held:
+		return FixHeld, 0
+	case len(r.Covered) > 0:
+		// The thread most of them went to (the lowest on a tie).
+		count := map[int]int{}
+		best := 0
+		for _, n := range r.Covered {
+			count[n]++
+			if best == 0 || count[n] > count[best] || (count[n] == count[best] && n < best) {
+				best = n
+			}
+		}
+		return FixHanded, best
+	case len(r.Root) > 0:
+		return FixRoot, 0
+	}
+	return "", 0
 }
 
 // FixRootAfter: a failure fixed in this many threads that comes back again
@@ -188,25 +225,54 @@ func ParseFixOutput(out string) []FixFailure {
 	return list
 }
 
-// FileFix is a fix watcher firing: it files one thread for the failures
-// in out that no open thread of the watcher works on, records them, and
-// says so in the channel. With nothing new it does nothing.
+// FixFire is what a standing fix's trigger reported when it fired.
+type FixFire struct {
+	// Summary is the fire's one line, e.g. "CI failed on main: Check"
+	// (empty: its first failure).
+	Summary string
+	// Detail is what it reported beyond the failures (FEN-458: a script's
+	// fire detail, e.g. the failed run's jobs and log lines), handed to the
+	// fixing agent as it is.
+	Detail string
+	// Repeats: a legacy command watcher reports the same failures at every
+	// check, so a fire that did what the last one did isn't recorded again.
+	Repeats bool
+}
+
+// FileFix is a legacy fix watcher's check seeing failures: it files one
+// thread for those that no open thread of the watcher works on, records
+// them, and says so in the trigger's activity. With nothing new it files
+// nothing.
 func (s Store) FileFix(project, name, out string) (FixResult, error) {
-	return s.FileFixDetail(project, name, out, "")
+	return s.FileFixFire(project, name, out, FixFire{Repeats: true})
 }
 
 // FileFixDetail is FileFix with what the trigger reported beyond the
-// failures (FEN-458: a script's fire detail, e.g. the failed run's jobs and
-// log lines), handed to the fixing agent as it is.
+// failures.
 func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, error) {
+	return s.FileFixFire(project, name, out, FixFire{Detail: detail})
+}
+
+// FileFixFire is a standing fix firing (FEN-466): it files a thread for
+// what is new, or hands it to the thread already on it, and records the
+// fire, whatever came of it, in the trigger's activity and its ledger.
+func (s Store) FileFixFire(project, name, out string, fire FixFire) (FixResult, error) {
+	res, w, err := s.fileFix(project, name, out, fire.Detail)
+	if err == nil && w != nil && len(res.Seen) > 0 {
+		s.recordFixFire(project, *w, res, fire)
+	}
+	return res, err
+}
+
+func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, error) {
 	res := FixResult{Covered: map[string]int{}, Again: map[string]int{}}
 	f, err := s.Watchers(project)
 	if err != nil {
-		return res, err
+		return res, nil, err
 	}
 	w := f.Find(name)
 	if w == nil || w.Fix == nil {
-		return res, fmt.Errorf("%w: %q is not a fix watcher", ErrInvalid, name)
+		return res, nil, fmt.Errorf("%w: %q is not a fix watcher", ErrInvalid, name)
 	}
 	failures := ParseFixOutput(out)
 	if len(w.Stats.Fixes) == 0 {
@@ -223,8 +289,9 @@ func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, erro
 		}
 	}
 	if len(failures) == 0 {
-		return res, nil
+		return res, w, nil
 	}
+	res.Seen = failures
 	latest := map[string]FixRecord{}
 	threads := map[string][]int{} // sig → the threads filed for it
 	for _, r := range w.Stats.Fixes {
@@ -243,7 +310,7 @@ func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, erro
 			for _, x := range failures {
 				res.Covered[x.Line] = n
 			}
-			return res, nil
+			return res, w, nil
 		}
 	}
 	for _, x := range failures {
@@ -269,17 +336,17 @@ func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, erro
 		res.New = append(res.New, x)
 	}
 	if len(res.New) == 0 {
-		return res, nil
+		return res, w, nil
 	}
 	// FEN-442's weight: a fix watcher the person keeps reacting badly to
 	// files less, then nothing (held, like a wake).
 	if deliver, _ := s.wakeGate(project, name); !deliver {
-		res.New = nil
-		return res, nil
+		res.New, res.Held = nil, true
+		return res, w, nil
 	}
 	p, err := s.Project(project)
 	if err != nil {
-		return res, err
+		return res, w, err
 	}
 	title := w.Fix.Title
 	if len(res.New) == 1 {
@@ -287,7 +354,7 @@ func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, erro
 	}
 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now(), detail))
 	if err != nil {
-		return res, fmt.Errorf("file the fix: %w", err)
+		return res, w, fmt.Errorf("file the fix: %w", err)
 	}
 	res.Filed = req.Number
 	if err := s.SetRequestTrigger(project, req.Number, name); err != nil {
@@ -309,19 +376,79 @@ func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, erro
 	}); err != nil {
 		log.Printf("fix watcher %s/%s: record: %v", project, name, err)
 	}
-	// #572: nothing in the channel; the trigger's activity has it, and the
-	// owner agent's daily summary (demand review) mentions it if worth it.
-	ref := fmt.Sprintf("%s-%d", p.Key, req.Number)
-	// The ledger: it fired, and the firing was acted on (a thread filed).
-	if err := s.LedgerFired(project, name); err != nil {
+	// #572: nothing in the channel; the trigger's activity has it (see
+	// recordFixFire), and the owner agent's daily summary (demand review)
+	// mentions it if worth it.
+	return res, w, nil
+}
+
+// recordFixFire puts a standing fix's fire in the trigger's activity (what
+// fired it, what Fennec did) and its ledger (it fired; it was acted on
+// unless held back), so the Triggers tab, the activity and the watcher
+// review agree (FEN-466: a fire handed to the open FEN-455 was recorded
+// nowhere but the script's log).
+func (s Store) recordFixFire(project string, w Watcher, res FixResult, fire FixFire) {
+	verb, n := res.Outcome()
+	if verb == "" {
+		return
+	}
+	what := strings.TrimSpace(firstLine(fire.Summary))
+	if what == "" {
+		what = res.Seen[0].Line
+	}
+	lines := []string{oneLine(what, 200)}
+	for _, x := range res.Seen[:min(len(res.Seen), 10)] {
+		if l := oneLine(x.Line, 200); l != lines[0] {
+			lines = append(lines, l)
+		}
+	}
+	detail := strings.Join(lines, "\n")
+	ref := ""
+	if n > 0 {
+		if p, err := s.Project(project); err == nil {
+			ref = fmt.Sprintf("%s-%d", p.Key, n)
+		}
+	}
+	if fire.Repeats {
+		// A legacy check reports what it saw at every check: record a
+		// change only.
+		if feed, err := s.Ingestions(project); err == nil {
+			for i := len(feed.Events) - 1; i >= 0; i-- {
+				if e := feed.Events[i]; e.Ingestion == w.Name && e.Code == "fix" {
+					if e.Verb == verb && e.Ref == ref && e.Detail == detail {
+						return
+					}
+					break
+				}
+			}
+		}
+	}
+	// The ledger: it fired; filing, handing over or raising it is acting
+	// on it. A held-back fire was counted by the weight gate.
+	if err := s.LedgerFired(project, w.Name); err != nil {
 		log.Printf("watcher ledger %s: %v", project, err)
 	}
-	if _, err := s.LedgerActed(project, name, true, 0); err != nil {
-		log.Printf("watcher ledger %s: %v", project, err)
+	if verb != FixHeld {
+		if _, err := s.LedgerActed(project, w.Name, true, 0); err != nil {
+			log.Printf("watcher ledger %s: %v", project, err)
+		}
 	}
-	s.AddIngestionEvent(project, IngestionEvent{Ingestion: name, Kind: IngestionFinding, Ref: ref, Number: req.Number,
-		Text: w.Title + ": " + ref, Code: "fix", Detail: oneLine(res.New[0].Line, 160)})
-	return res, nil
+	// Text is the English line older clients and the daily summary read.
+	text := what
+	switch verb {
+	case FixFiled:
+		text += ": filed " + ref
+	case FixHanded:
+		text += ": handed to " + ref + ", already on it"
+	case FixRoot:
+		text += ": raised as a fix at the root"
+	case FixHeld:
+		text += ": held back"
+	}
+	if _, err := s.AddIngestionEvent(project, IngestionEvent{Ingestion: w.Name, Kind: IngestionFinding, Ref: ref, Number: n,
+		Text: text, Code: "fix", Verb: verb, Count: len(res.Seen), Detail: detail}); err != nil {
+		log.Printf("fix watcher %s/%s: activity: %v", project, w.Name, err)
+	}
 }
 
 // fixBody is the fixing agent's brief: what the person wants, each

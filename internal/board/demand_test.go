@@ -67,15 +67,16 @@ func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 			t.Fatalf("posted to the channel: %+v", m)
 		}
 	}
+	// FEN-466: the fire handed to the open thread too.
 	feed, _ := s.Ingestions(p.ID)
-	n := 0
+	var verbs []string
 	for _, e := range feed.Events {
 		if e.Ingestion == "ci-main" && e.Code == "fix" {
-			n++
+			verbs = append(verbs, e.Verb)
 		}
 	}
-	if n != 3 {
-		t.Fatalf("%d activity entries", n)
+	if strings.Join(verbs, " ") != "filed handed filed filed" {
+		t.Fatalf("activity: %v", verbs)
 	}
 	// #574: fixed twice, back a third time: raised as demand for a root
 	// fix, not filed again.
@@ -98,7 +99,8 @@ func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 		t.Fatalf("again: %+v", res6)
 	}
 	b, _ := s.WatcherBook(p.ID)
-	if l := b.Ledger["ci-main"]; l == nil || l.Fired != 3 || l.Acted != 3 {
+	// Five fires (the root one seen again is the same news, once).
+	if l := b.Ledger["ci-main"]; l == nil || l.Fired != 5 || l.Acted != 5 {
 		t.Fatalf("ledger %+v", b.Ledger["ci-main"])
 	}
 }

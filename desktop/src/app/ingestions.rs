@@ -376,8 +376,9 @@ impl FennecWindow {
                                 )
                                 // FEN-445 (user: put the last notification time bottom right):
                                 // when it last woke Fennec, like a Sessions
-                                // card's age ("5m", "2h"); nothing if never.
-                                .children(last_fired(feed.ledger.get(&st.name), now).map(|age| {
+                                // card's age ("5m", "2h"); FEN-466: else
+                                // when it last checked; nothing before that.
+                                .children(last_seen(st, feed.ledger.get(&st.name), now).map(|age| {
                                     div()
                                         .debug_selector({
                                             let n = st.name.clone();
@@ -1188,7 +1189,9 @@ fn run_text(st: &IngestionStatus, b: &IngestionBeat) -> String {
             "ingestion_run_patrol_found",
             &[("threads", &n("threads")), ("running", &n("running")), ("abnormal", &n("abnormal"))],
         ),
-        _ => tf("ingestion_run_ok", &[("n", &b.items.to_string())]),
+        // FEN-466: in words, not "got 0 items".
+        _ if b.items == 0 => t("ingestion_run_clear"),
+        _ => tf("ingestion_run_found", &[("n", &b.items.to_string())]),
     }
 }
 
@@ -1353,6 +1356,16 @@ fn last_fired(ledger: Option<&board::WatcherLedger>, now: u64) -> Option<String>
     Some(sessions::age(sessions::rfc3339_ms(at), now))
 }
 
+/// FEN-466: the row's time: when it last fired, else when it last checked
+/// (a trigger that only ever handed its fires to a task, or never fired,
+/// showed nothing).
+fn last_seen(st: &IngestionStatus, ledger: Option<&board::WatcherLedger>, now: u64) -> Option<String> {
+    last_fired(ledger, now).or_else(|| {
+        let at = st.last.as_ref().map(|b| b.at.as_str()).or_else(|| st.runs.last().map(|b| b.at.as_str())).filter(|at| is_set(at))?;
+        Some(sessions::age(sessions::rfc3339_ms(at), now))
+    })
+}
+
 /// FEN-445: a watcher's row line: what it watches, in one plain sentence
 /// (the owner agent's `what`; built-in ones are worded here).
 fn what_of(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> String {
@@ -1500,6 +1513,9 @@ fn event_row(e: &IngestionEvent) -> EventRow {
                 row.what = w;
             }
             row.action = t("ingestion_a_woken");
+            if matches!(e.code.as_str(), "fix" | "watcher") {
+                fire_row(e, &mut row);
+            }
         }
         "review" => {
             row.kind = t("ingestion_k_review");
@@ -1545,6 +1561,32 @@ fn event_row(e: &IngestionEvent) -> EventRow {
         row.what = event_text(e);
     }
     row
+}
+
+/// FEN-466: a trigger's fire: what fired it (the script's own line, then
+/// each failure when opened) and, for a standing fix, what came of it.
+fn fire_row(e: &IngestionEvent, row: &mut EventRow) {
+    let mut lines = e.detail.lines().map(str::trim).filter(|l| !l.is_empty());
+    if let Some(first) = lines.next() {
+        // Its text also says what Fennec did (and, before FEN-466, only
+        // "Title: FEN-12"); the detail starts with what fired it.
+        row.what = first.to_owned();
+        let rest: Vec<&str> = if e.verb.is_empty() { Vec::new() } else { lines.collect() };
+        if !rest.is_empty() {
+            row.more.push((t("ingestion_x_failures"), rest.join("\n")));
+        }
+    }
+    if e.code != "fix" {
+        return;
+    }
+    let reference = e.reference.trim();
+    row.action = match e.verb.as_str() {
+        "handed" if !reference.is_empty() => tf("ingestion_a_handed", &[("ref", reference)]),
+        "root" => t("ingestion_a_root"),
+        "held" => t("ingestion_a_held"),
+        _ if !reference.is_empty() => tf("ingestion_a_filed", &[("ref", reference)]),
+        _ => t("ingestion_a_woken"),
+    };
 }
 
 /// "FEN-334" → ("FEN-334", 334); None when the event names no thread.
@@ -1622,7 +1664,7 @@ fn health_tone(health: &str) -> &'static str {
 mod tests {
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
     // (FEN-304).
-    use super::{acted, event_rows, event_text, hero_status, run_text};
+    use super::{acted, event_rows, event_text, hero_status, last_seen, run_text};
     use crate::board::{IngestionDetail, IngestionEvent, IngestionFeed};
 
     /// FEN-467: a watcher's end time shows in the local time zone; the
@@ -1841,6 +1883,60 @@ mod tests {
         if t("ingestion_line_other").starts_with("When") {
             assert_eq!(t("ingestions"), "Triggers");
         }
+    }
+
+    /// FEN-466 with ci-main-standing-fix's real day: two fires handed to
+    /// the open FEN-455, one filed, an event from before FEN-466, and the
+    /// checks. A fire says what fired it and what Fennec did; it shows in
+    /// "Only what matters"; a clear check reads in words; the row's time
+    /// falls back to the last check.
+    #[test]
+    fn trigger_fires_and_checks() {
+        let raw = r#"{
+          "status": {"name": "ci-main-standing-fix", "title": "CI", "health": "ok", "running": "0001-01-01T00:00:00Z",
+            "last": {"at": "2026-12-01T14:17:00Z", "ok": true, "items": 0},
+            "runs": [
+              {"at": "2026-12-01T12:34:46Z", "ok": true, "items": 1},
+              {"at": "2026-12-01T14:17:00Z", "ok": true, "items": 0}
+            ]},
+          "events": [
+            {"id": 1, "at": "2026-12-01T12:34:45Z", "ingestion": "ci-main-standing-fix", "kind": "finding", "code": "fix", "verb": "handed",
+             "ref": "FEN-455", "number": 455, "count": 1, "text": "CI failed on main: Check (check): handed to FEN-455, already on it",
+             "detail": "CI failed on main: Check (check)\nCheck / check: internal/board/trigger_test.go:14: move translated copy"},
+            {"id": 2, "at": "2026-12-01T15:00:00Z", "ingestion": "ci-main-standing-fix", "kind": "finding", "code": "fix", "verb": "filed",
+             "ref": "FEN-470", "number": 470, "count": 1, "text": "CI failed on main: Check: filed FEN-470", "detail": "CI failed on main: Check"},
+            {"id": 3, "at": "2026-11-30T10:00:00Z", "ingestion": "ci-main-standing-fix", "kind": "finding", "code": "fix",
+             "ref": "FEN-400", "number": 400, "text": "CI: FEN-400", "detail": "make check: gofmt"}
+          ]
+        }"#;
+        let d: crate::board::IngestionDetail = serde_json::from_str(raw).unwrap();
+        let t = crate::i18n::t;
+        let tf = crate::i18n::tf;
+        let rows = event_rows(&d.status, &d.events);
+        let important: Vec<_> = rows.iter().filter(|r| !r.routine).collect();
+        assert_eq!(important.len(), 3, "{rows:#?}");
+        let handed = rows.iter().find(|r| r.key == "event-1").unwrap();
+        assert_eq!(handed.what, "CI failed on main: Check (check)");
+        assert_eq!(handed.action, tf("ingestion_a_handed", &[("ref", "FEN-455")]));
+        assert_eq!(handed.thread, Some(("FEN-455".into(), 455)));
+        assert!(handed.more.iter().any(|(_, v)| v.contains("trigger_test.go:14")));
+        let filed = rows.iter().find(|r| r.key == "event-2").unwrap();
+        assert_eq!(filed.action, tf("ingestion_a_filed", &[("ref", "FEN-470")]));
+        assert!(filed.more.is_empty());
+        let old = rows.iter().find(|r| r.key == "event-3").unwrap();
+        assert_eq!((old.what.as_str(), old.action.clone()), ("make check: gofmt", tf("ingestion_a_filed", &[("ref", "FEN-400")])));
+        // Checks: in words, never "items".
+        let clear = &d.status.runs[1];
+        assert_eq!(run_text(&d.status, clear), t("ingestion_run_clear"));
+        assert!(!run_text(&d.status, &d.status.runs[0]).to_lowercase().contains("item"));
+        assert!(rows.iter().filter(|r| r.routine).all(|r| r.kind == t("ingestion_k_run")));
+        // The row's time: never fired (no ledger) → its last check.
+        let now = crate::sessions::rfc3339_ms("2026-12-01T14:20:00Z");
+        assert_eq!(last_seen(&d.status, None, now), Some(crate::sessions::age(crate::sessions::rfc3339_ms("2026-12-01T14:17:00Z"), now)));
+        let ledger: crate::board::WatcherLedger = serde_json::from_str(r#"{"fired": 2, "last_fired": "2026-12-01T12:45:01Z"}"#).unwrap();
+        assert_eq!(last_seen(&d.status, Some(&ledger), now), Some(crate::sessions::age(crate::sessions::rfc3339_ms("2026-12-01T12:45:01Z"), now)));
+        let fresh: crate::board::IngestionDetail = serde_json::from_str(r#"{"status": {"name": "new", "health": "starting"}}"#).unwrap();
+        assert_eq!(last_seen(&fresh.status, None, now), None);
     }
 }
 

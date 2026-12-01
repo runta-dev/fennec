@@ -472,16 +472,25 @@ func (w Watcher) fireFix(d board.Watcher, ev scriptLine) bool {
 	if ev.Link != "" {
 		detail = strings.TrimSpace(ev.summary + " " + ev.Link + "\n" + detail)
 	}
-	r, err := w.Store.FileFixDetail(w.Project, d.Name, b.String(), detail)
-	switch {
-	case err != nil:
+	r, err := w.Store.FileFixFire(w.Project, d.Name, b.String(), board.FixFire{Summary: ev.summary, Detail: detail})
+	if err != nil {
 		w.logf("fire: filing the fix failed: %v", err)
 		return false
-	case r.Filed == 0:
-		w.logf("fired: %s; nothing new to file (%d already being fixed)", firstLine(ev.summary), len(r.Covered))
-		return false
 	}
-	w.logf("fired: %s; filed #%d for %d failure(s)", firstLine(ev.summary), r.Filed, len(r.New))
+	// FEN-466: whatever came of it, it fired: the activity and the ledger
+	// have it (board.recordFixFire), and the run counts it.
+	switch verb, n := r.Outcome(); verb {
+	case board.FixFiled:
+		w.logf("fired: %s; filed #%d for %d failure(s)", firstLine(ev.summary), n, len(r.New))
+	case board.FixHanded:
+		w.logf("fired: %s; handed to #%d, already on it", firstLine(ev.summary), n)
+	case board.FixRoot:
+		w.logf("fired: %s; raised as a fix at the root", firstLine(ev.summary))
+	case board.FixHeld:
+		w.logf("fired: %s; held back by the person's feedback", firstLine(ev.summary))
+	default:
+		w.logf("fired: %s; nothing to file", firstLine(ev.summary))
+	}
 	return true
 }
 
@@ -533,7 +542,9 @@ func (w Watcher) wakeFire(d board.Watcher, ev scriptLine) error {
 	if _, err := w.Store.WakeOwner(w.Project, board.OwnerWake{Ingestion: d.Name, Kind: "watcher", Ref: ref, Number: n, Finding: finding}, b.String()); err != nil {
 		return err
 	}
+	// FEN-466: the activity's row says what fired it; the trigger is the
+	// page it is on.
 	w.Store.AddIngestionEvent(w.Project, board.IngestionEvent{Ingestion: d.Name, Kind: board.IngestionFinding,
-		Ref: ref, Number: n, Text: finding, Code: "watcher", Detail: firstLine(ev.summary)})
+		Ref: ref, Number: n, Text: firstLine(ev.summary), Code: "watcher", Detail: firstLine(ev.summary)})
 	return nil
 }

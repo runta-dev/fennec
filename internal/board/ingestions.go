@@ -195,6 +195,11 @@ func (s Store) SetIngestionStatus(project string, st ingestion.Status) error {
 	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {
 		for i := range f.Ingestions {
 			if f.Ingestions[i].Name == st.Name {
+				st.Runs = mergeRuns(f.Ingestions[i].Runs, st.Runs)
+				if st.Last == nil && len(st.Runs) > 0 {
+					last := st.Runs[len(st.Runs)-1]
+					st.Last = &last
+				}
 				f.Ingestions[i] = st
 				return nil
 			}
@@ -204,6 +209,34 @@ func (s Store) SetIngestionStatus(project string, st ingestion.Status) error {
 		return nil
 	})
 	return err
+}
+
+// ingestionRunsKept is how many runs a stored status keeps.
+const ingestionRunsKept = 20
+
+// mergeRuns is the runs stored before and the supervisor's, oldest first,
+// the latest ingestionRunsKept. The supervisor keeps its runs in memory, so
+// after the queue service restarts (every deploy) it only has the runs
+// since; the stored ones stay (FEN-466: 11 checks showed as one).
+func mergeRuns(stored, now []ingestion.Heartbeat) []ingestion.Heartbeat {
+	// By the instant: a time read back from JSON has no monotonic clock
+	// and may have another location than the same time in memory.
+	seen := map[int64]bool{}
+	var out []ingestion.Heartbeat
+	for _, list := range [][]ingestion.Heartbeat{stored, now} {
+		for _, b := range list {
+			if b.At.IsZero() || seen[b.At.UnixNano()] {
+				continue
+			}
+			seen[b.At.UnixNano()] = true
+			out = append(out, b)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	if n := len(out); n > ingestionRunsKept {
+		out = out[n-ingestionRunsKept:]
+	}
+	return out
 }
 
 // DedupFindings takes the patrol's open findings, keyed by thread with their

@@ -2,6 +2,7 @@ package queuescheduler
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,6 +188,67 @@ func TestScriptTriggerStandingFixGetsTheDetails(t *testing.T) {
 	if res, _ = runOnce(t, w); res.Items != 0 {
 		t.Fatal("the same failed run filed twice")
 	}
+	// FEN-466: recorded as filed, in the activity and the ledger.
+	feed, _ := s.Ingestions(p.ID)
+	var fired []board.IngestionEvent
+	for _, e := range feed.Events {
+		if e.Ingestion == "ci" && e.Code == "fix" {
+			fired = append(fired, e)
+		}
+	}
+	if len(fired) != 1 || fired[0].Verb != board.FixFiled || fired[0].Number != n || fired[0].Ref != fmt.Sprintf("FEN-%d", n) {
+		t.Fatalf("filed fire: %+v", fired)
+	}
+	book, _ := s.WatcherBook(p.ID)
+	if l := book.Ledger["ci"]; l == nil || l.Fired != 1 || l.Acted != 1 {
+		t.Fatalf("ledger: %+v", l)
+	}
+}
+
+// FEN-466, as seen on ci-main-standing-fix: while the thread it was learned
+// from (FEN-455) was open, two CI fires were handed to it and recorded
+// nowhere but the script's log: no activity, ledger "fired 0", no time on
+// the Triggers row. Every fire is in the activity (what fired it, what
+// Fennec did) and the ledger, handed over or filed.
+func TestScriptStandingFixRecordsEveryFire(t *testing.T) {
+	s, p, open := watcherBoard(t) // FEN-1, working
+	fire := func(run string) string {
+		return `{"fire":"CI failed on main: Check","key":"` + run + `","link":"https://github.com/o/r/actions/runs/` + run + `",` +
+			`"failures":["Check / check: make test"]}`
+	}
+	w := script(t, s, p.ID, board.Watcher{Name: "ci", Title: "CI", From: fmt.Sprintf("FEN-%d", open.Number),
+		Fix: &board.FixRule{Title: "Fix CI on main"}, Watch: board.WatchSource{Run: "echo '" + fire("41") + "'"}, Every: board.Span(10 * time.Minute)})
+	res, err := runOnce(t, w)
+	if err != nil || res.Items != 1 {
+		t.Fatalf("a fire handed to the open thread still counts: %+v %v", res, err)
+	}
+	if reqs, _ := s.Requests(p.ID); len(reqs) != 1 {
+		t.Fatalf("filed while FEN-%d is open: %d threads", open.Number, len(reqs))
+	}
+	fires := func() []board.IngestionEvent {
+		feed, _ := s.Ingestions(p.ID)
+		var out []board.IngestionEvent
+		for _, e := range feed.Events {
+			if e.Ingestion == "ci" && e.Code == "fix" {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	got := fires()
+	if len(got) != 1 || got[0].Verb != board.FixHanded || got[0].Ref != "FEN-1" || got[0].Number != 1 ||
+		!strings.HasPrefix(got[0].Detail, "CI failed on main: Check\n") || !strings.Contains(got[0].Detail, "make test") {
+		t.Fatalf("handed fire: %+v", got)
+	}
+	book, _ := s.WatcherBook(p.ID)
+	if l := book.Ledger["ci"]; l == nil || l.Fired != 1 || l.Acted != 1 || l.LastFired.IsZero() {
+		t.Fatalf("ledger: %+v", l)
+	}
+	// The same run polled again: nothing new anywhere.
+	if res, _ = runOnce(t, w); res.Items != 0 || len(fires()) != 1 {
+		t.Fatalf("the same run recorded twice: %+v", fires())
+	}
+	// Once FEN-1 is done the next run is filed (TestScriptTriggerStandingFixGetsTheDetails).
 }
 
 // The bug seen on ci-main-standing-fix: an approved change to every waited
