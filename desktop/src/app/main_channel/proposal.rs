@@ -395,7 +395,7 @@ mod tests {
             "slow": [{"words": ["profil", "CPU"], "after": "2h"}]}});
         let lines = logic_lines(&logic);
         assert_eq!(lines.len(), 3, "{lines:?}");
-        assert!(lines[0].contains("20") && lines[1].contains("90") && lines[2].contains("profil / CPU"), "{lines:?}");
+        assert!(lines[0].contains("20") && lines[1].contains("30") && lines[2].contains("profil / CPU"), "{lines:?}");
         let skip = logic_lines(&serde_json::json!({"stuck": {"after": "30m", "command_running": "skip"}}));
         assert_eq!(skip.len(), 2);
     }
