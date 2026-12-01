@@ -486,6 +486,64 @@ pub fn selection_ring() -> Vec<BoxShadow> {
     }]
 }
 
+/// FEN-426: a chat bubble's corner radius, Grok Bot's
+/// `--sand-transcript-prose-bubble-radius` (18 px), for both sides. A
+/// one-line bubble (36 px tall) is a pill.
+pub const BUBBLE_RADIUS: f32 = 18.0;
+
+/// FEN-426: Grok Bot's transcript bubble surface (`sand-message`). The fill
+/// is `fill`, with a sheen that fades from white at the top to nothing at
+/// the bottom, and a 0.5 px edge inside it: a ring of the text color plus a
+/// white line along the top and the bottom. The edge is what makes Grok's
+/// corners look crisp: without it the arc is only a low-contrast fill
+/// against the page, and its antialiasing reads as blur. The corners stay
+/// circular arcs, as in Grok (plain CSS `border-radius`).
+///
+/// The edge is two absolutely placed overlays with 0.5 px borders, so it
+/// takes no layout space and costs no extra frames. Not inset box shadows:
+/// gpui snaps a shadow's hole outward to whole device pixels, so a 0.5 px
+/// inset edge vanishes on a 1x display; a quad border is antialiased, one
+/// device pixel on Retina and a half-strength line at 1x.
+///
+/// Grok Bot 1.4.0's theme tables (alpha of the text color, or of white):
+/// ring `border/quaternary-translucent` 4% dark / 6% light, the lines
+/// `specular/secondary` 3% / 16%, the sheen `specular/secondary` (agent) or
+/// `specular/quaternary` 1% / 6% (person).
+pub fn bubble_surface<E: Styled + ParentElement>(el: E, fill: Hsla, agent: bool) -> E {
+    let dark = crate::settings::get().dark;
+    let white = hsla(0.0, 0.0, 1.0, 1.0);
+    let line = white.opacity(if dark { 0.03 } else { 0.16 });
+    let sheen = match (agent, dark) {
+        (true, true) => 0.03,
+        (true, false) => 0.16,
+        (false, true) => 0.01,
+        (false, false) => 0.06,
+    };
+    let ring = c("f_text").opacity(if dark { 0.04 } else { 0.06 });
+    let edge = || div().absolute().top_0().left_0().right_0().bottom_0().rounded(px(BUBBLE_RADIUS));
+    el.relative()
+        .rounded(px(BUBBLE_RADIUS))
+        .bg(linear_gradient(
+            180.0,
+            linear_color_stop(over(fill, white.opacity(sheen)), 0.0),
+            linear_color_stop(fill, 1.0),
+        ))
+        .child(edge().border(px(HAIRLINE)).border_color(ring))
+        .child(edge().border_t(px(HAIRLINE)).border_b(px(HAIRLINE)).border_color(line))
+}
+
+/// `above` composited over `below`, both possibly translucent (CSS "over").
+/// `Hsla::blend` keeps `below`'s alpha, which is wrong for a translucent fill.
+pub fn over(below: Hsla, above: Hsla) -> Hsla {
+    let (b, a) = (Rgba::from(below), Rgba::from(above));
+    let alpha = a.a + b.a * (1.0 - a.a);
+    if alpha <= 0.0 {
+        return below;
+    }
+    let mix = |x: f32, y: f32| (y * a.a + x * b.a * (1.0 - a.a)) / alpha;
+    Hsla::from(Rgba { r: mix(b.r, a.r), g: mix(b.g, a.g), b: mix(b.b, a.b), a: alpha })
+}
+
 /// FEN-370: every clickable answers a press, instantly (Grok scales buttons to
 /// .98 for 50 ms; GPUI can't scale a div, so the background steps instead).
 /// The ladder, in both themes: rest → hover `f_line` → press `f_text` 12%.
@@ -584,5 +642,24 @@ pub fn drag_titlebar(event: &MouseDownEvent, window: &mut Window, _: &mut App) {
         window.zoom_window();
     } else {
         window.start_window_move();
+    }
+}
+
+#[cfg(test)]
+mod over_tests {
+    use super::over;
+    use gpui::{hsla, Rgba};
+
+    #[test]
+    fn over_composites_translucent_colors_like_css() {
+        // FEN-426: Grok's dark sheen (white 3%) over the agent fill (text 4.7%).
+        let fill = hsla(0.0, 0.0, 0.98, 0.047);
+        let top = Rgba::from(over(fill, hsla(0.0, 0.0, 1.0, 0.03)));
+        assert!((top.a - (0.03 + 0.047 * 0.97)).abs() < 1e-4);
+        assert!(top.r > 0.98 && top.r <= 1.0);
+        // Nothing over it leaves it as it was; an opaque top replaces it.
+        let same = Rgba::from(over(fill, hsla(0.0, 0.0, 1.0, 0.0)));
+        assert!((same.a - 0.047).abs() < 1e-4);
+        assert!((Rgba::from(over(fill, hsla(0.0, 0.0, 0.0, 1.0))).a - 1.0).abs() < 1e-6);
     }
 }

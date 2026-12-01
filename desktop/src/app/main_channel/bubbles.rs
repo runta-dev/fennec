@@ -142,8 +142,8 @@ pub(super) fn typing(rise: f32) -> AnyElement {
                 .h(px(36.0))
                 .px(px(14.0))
                 .items_center()
-                .rounded(px(16.0))
-                .bg(c("f_text").opacity(fill(true)))
+                // FEN-426: Grok Bot's bubble surface, a 36 px pill.
+                .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill(true)), true))
                 .child(typing_dots()),
             rise,
         ))
@@ -254,7 +254,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
     let (bubble_actions, loose) = if has_body { (row.actions, Vec::new()) } else { (Vec::new(), row.actions) };
     let loose_actions =
         (!loose.is_empty()).then(|| actions_row(row.key.clone(), loose, 0.0).when(agent, |d| d.justify_start()));
-    let radius = if agent { 16.0 } else { 18.0 };
+    let radius = ui::BUBBLE_RADIUS;
     let ring = row.ring.clone();
     let text_bubble = has_body.then(|| {
         v_flex()
@@ -263,9 +263,9 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             .max_w_full()
             .px(px(14.0))
             .py(px(9.0))
-            // A one-line message of the person's is a pill (FEN-348).
-            .rounded(px(if agent { 16.0 } else { 18.0 }))
-            .bg(c("f_text").opacity(fill))
+            // FEN-426: Grok Bot's surface (18 px radius, 0.5 px edge); a
+            // one-line message of the person's is still a pill (FEN-348).
+            .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill), agent))
             .map(|d| {
                 let key = row.key.clone();
                 let markdown = |id: String, body: SharedString| {
