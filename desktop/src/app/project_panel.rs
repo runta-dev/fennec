@@ -2,7 +2,7 @@
 //! with the knowledge book, project settings (gear) and close, the Sessions /
 //! Ingestions segment (FEN-296 had put it in the window's title bar, which is
 //! gone), then the threads grouped in rounded cards (`FennecWindow::project`
-//! in app.rs). No large icon or name: the channel's label names the project.
+//! in app.rs). No large icon or name (the user found them redundant).
 //!
 //! Closing the pane gives the channel the whole width; a button at the
 //! channel's top right opens it again. Whether it is closed is kept with
@@ -49,8 +49,8 @@ impl FennecWindow {
 
     /// The Sessions / Ingestions segment, with an offline note above it when
     /// the board is unreachable (FEN-75). The user had the project's large
-    /// icon and name removed from here: the channel's label already names
-    /// the project, so the pane starts with the tabs.
+    /// icon and name removed from here: the sidebar already shows which
+    /// project this is, so the pane starts with the tabs.
     pub(super) fn side_head(&self, p: &Project, now: u64, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("side-head")
@@ -105,33 +105,5 @@ impl FennecWindow {
                 this.side_hidden = false;
                 cx.notify();
             }))
-    }
-
-    /// FEN-318: the project's small label floating at the top of its
-    /// channel (icon and name). It moves the window, like a title bar.
-    pub(super) fn channel_label(&self, p: &Project) -> impl IntoElement {
-        h_flex()
-            .id("channel-label")
-            .debug_selector(|| "channel-label".into())
-            .h(px(30.0))
-            .max_w(px(320.0))
-            .pl(px(5.0))
-            .pr(px(12.0))
-            .gap(px(7.0))
-            .rounded(px(15.0))
-            .bg(c("f_card"))
-            .border(px(ui::HAIRLINE))
-            .border_color(c("f_field"))
-            .shadow_md()
-            .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-            .child(ui::project_icon(p, 20.0))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(p.display_name()),
-            )
     }
 }

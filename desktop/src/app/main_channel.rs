@@ -502,8 +502,8 @@ impl FennecWindow {
             .min_w_0()
             .h_full()
             .bg(c("background"))
-            // FEN-298: no header bar. FEN-318: no title bar over it either;
-            // the project's label floats at its top (app.rs).
+            // FEN-298: no header bar. FEN-318: no title bar over it either,
+            // and nothing floating over the messages.
             .child(
                 v_flex()
                     .id("main-messages")
@@ -512,8 +512,8 @@ impl FennecWindow {
                     .overflow_y_scroll()
                     .track_scroll(&self.main.scroll)
                     .px(px(22.0))
-                    // FEN-318: room for the project label floating on top.
-                    .pt(px(52.0))
+                    // FEN-318: no title bar above; a little more air at the top.
+                    .pt(px(20.0))
                     .pb(px(14.0))
                     .when(empty, |d| {
                         d.justify_center().items_center().child(

@@ -64,8 +64,9 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     assert_eq!(panel.right(), px(1200.0));
     assert_eq!(panel.bottom(), px(800.0));
     let column = cx.debug_bounds("queue-column").expect("details pane");
-    let label = cx.debug_bounds("channel-label").expect("the project's label over the channel");
-    assert!(label.left() > px(RAIL_WIDTH) && label.right() < column.left());
+    // Nothing floats over the channel's messages (the user removed the
+    // project's label).
+    assert!(cx.debug_bounds("channel-label").is_none());
     // The details pane on the right, from the top, with its own controls
     // and the Sessions / Ingestions segment (no longer in a title bar).
     assert_eq!(column.right(), px(1200.0));

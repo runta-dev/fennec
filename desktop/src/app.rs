@@ -2187,10 +2187,10 @@ impl Render for FennecWindow {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
             // FEN-298: the project's owner agent channel in the middle, its
             // Sessions on the right. FEN-316: a thread opens in the session
-            // modal over them; there is no thread page. FEN-318: the channel
-            // wears the project's label floating at its top; the right pane
+            // modal over them; there is no thread page. FEN-318: the right pane
             // (project details) can be closed, and reopened from the
-            // channel's top right.
+            // channel's top right. The user had the project's label floating
+            // over the channel removed: nothing covers the messages.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                 Some(p) => h_flex()
                     .flex_1()
@@ -2204,15 +2204,6 @@ impl Render for FennecWindow {
                             .h_full()
                             .flex()
                             .child(self.main_page(window, cx))
-                            .child(
-                                h_flex()
-                                    .absolute()
-                                    .top(px(8.0))
-                                    .left(px(60.0))
-                                    .right(px(60.0))
-                                    .justify_center()
-                                    .child(self.channel_label(&p)),
-                            )
                             .when(self.side_hidden, |d| {
                                 d.child(div().absolute().top(px(9.0)).right(px(12.0)).child(self.side_open_button(cx)))
                             }),
