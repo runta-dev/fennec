@@ -48,6 +48,8 @@ pub(crate) struct UsageWindow {
     pub used: f64,
     pub left: f64,
     pub resets_at: String,
+    /// How long the window runs (seconds), 0 when its name doesn't say.
+    pub span_secs: u64,
 }
 
 /// One row: an account's name and the window that runs out first.
@@ -58,14 +60,14 @@ pub(crate) struct Row {
     pub resets_at: String,
 }
 
-/// The rows to show: readable accounts, each by its tightest window. When a
-/// provider has two readable accounts, each says which.
+/// The rows to show: readable accounts, each by its headline window. When
+/// a provider has two readable accounts, each says which.
 pub(crate) fn rows(u: &Usage) -> Vec<Row> {
     let readable: Vec<&ProviderUsage> = u.providers.iter().filter(|p| p.error.is_empty() && !p.windows.is_empty()).collect();
     readable
         .iter()
         .filter_map(|p| {
-            let w = p.windows.iter().min_by(|a, b| a.left.total_cmp(&b.left))?;
+            let w = headline(&p.windows)?;
             let twin = readable.iter().filter(|q| q.provider == p.provider).count() > 1;
             let name = match (twin, p.plan.is_empty()) {
                 (true, false) => format!("{} {}", p.name, plan_label(&p.plan)),
@@ -74,6 +76,20 @@ pub(crate) fn rows(u: &Usage) -> Vec<Row> {
             Some(Row { name, left: w.left.clamp(0.0, 100.0), resets_at: w.resets_at.clone() })
         })
         .collect()
+}
+
+/// The window a row shows: the tightest of the timed ones (5 hours, 7 days:
+/// what runs out first). An account with none (Cursor: per-model shares of
+/// one month) shows its Total, so one model group at 0% doesn't read as the
+/// whole account being empty; failing that, its tightest.
+fn headline(windows: &[UsageWindow]) -> Option<&UsageWindow> {
+    let least = |a: &&UsageWindow, b: &&UsageWindow| a.left.total_cmp(&b.left);
+    windows
+        .iter()
+        .filter(|w| w.span_secs > 0)
+        .min_by(least)
+        .or_else(|| windows.iter().find(|w| w.name == "Total"))
+        .or_else(|| windows.iter().min_by(least))
 }
 
 /// A plan as the vendor names it ("pro", "self_serve_business_prolite") in
@@ -275,11 +291,12 @@ fn skeleton_rows() -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{percent, reset_label_in, rows, ProviderUsage, Row, Usage, UsageWindow};
+    use super::{headline, percent, reset_label_in, rows, ProviderUsage, Row, Usage, UsageWindow};
     use chrono::{FixedOffset, TimeZone};
 
     fn window(name: &str, left: f64, at: &str) -> UsageWindow {
-        UsageWindow { name: name.into(), used: 100.0 - left, left, resets_at: at.into() }
+        let span_secs = if name.ends_with("hours") { 18_000 } else if name.starts_with("7 days") { 604_800 } else { 0 };
+        UsageWindow { name: name.into(), used: 100.0 - left, left, resets_at: at.into(), span_secs }
     }
 
     #[test]
@@ -308,6 +325,19 @@ mod tests {
             ]
         );
         assert!(rows(&Usage::default()).is_empty());
+    }
+
+    #[test]
+    fn a_row_shows_what_runs_out_first_or_the_accounts_total() {
+        // Timed windows: the tightest of them, even under a fuller untimed one.
+        let claude = [window("5 hours", 97.0, ""), window("7 days", 17.0, ""), window("MCP · Month", 5.0, "")];
+        assert_eq!(headline(&claude).unwrap().name, "7 days");
+        // Cursor: no timed windows; its Total, not "Other Models" at 0%.
+        let cursor = [window("Cursor Models", 92.0, ""), window("Other Models", 0.0, ""), window("Total", 78.0, "")];
+        assert_eq!(headline(&cursor).unwrap().name, "Total");
+        let bare = [window("A", 60.0, ""), window("B", 40.0, "")];
+        assert_eq!(headline(&bare).unwrap().name, "B");
+        assert!(headline(&[]).is_none());
     }
 
     #[test]

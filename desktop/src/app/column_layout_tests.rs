@@ -223,13 +223,13 @@ fn subscription_usage_sits_at_the_bottom_of_the_details_pane(cx: &mut TestAppCon
             ProviderUsage {
                 provider: "claude".into(),
                 name: "Claude Code".into(),
-                windows: vec![UsageWindow { name: "7 days".into(), used: 83.0, left: 17.0, resets_at: "2026-12-03T10:00:00Z".into() }],
+                windows: vec![UsageWindow { name: "7 days".into(), used: 83.0, left: 17.0, resets_at: "2026-12-03T10:00:00Z".into(), span_secs: 604_800 }],
                 ..Default::default()
             },
             ProviderUsage {
                 provider: "codex".into(),
                 name: "Codex".into(),
-                windows: vec![UsageWindow { name: "7 days".into(), used: 0.0, left: 100.0, resets_at: "2026-12-08T03:05:53Z".into() }],
+                windows: vec![UsageWindow { name: "7 days".into(), used: 0.0, left: 100.0, resets_at: "2026-12-08T03:05:53Z".into(), span_secs: 604_800 }],
                 ..Default::default()
             },
             ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
