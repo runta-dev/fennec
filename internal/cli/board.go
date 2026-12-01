@@ -92,11 +92,12 @@ var mainPath = regexp.MustCompile(`^/v1/projects/[^/]+/(?:main|ingestions)(?:/|$
 // mainPostPath is a post to a project's main channel.
 var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 
-// startPath is a write that gives a request a run: a new request, a
-// follow-up, a retry. Its agent starts in that write, on the cloud computer
+// startPath is a write that gives a request a run: a new request (also one
+// an agent files with `queue new`, so only the cloud numbers requests,
+// FEN-438), a follow-up, a retry. Its agent starts in that write, on the cloud computer
 // where the board gives out runs (FEN-332), so the Mac sends it there rather
 // than into its replica, which would reach the cloud only by replication.
-var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry))?$`)
+var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file))?$`)
 
 // forCall sends knowledge, agent-list and main channel requests, and writes
 // that start work, to the cloud board even from a local client.

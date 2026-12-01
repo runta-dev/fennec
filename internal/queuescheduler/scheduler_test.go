@@ -159,8 +159,16 @@ func TestEveryRequestStartsAtOnce(t *testing.T) {
 	syncStores(t, local, cloud)
 	// Routing replicates too; set the cloud's own view after the sync.
 	cloud.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
+	// Only the cloud gives out numbers now (FEN-438: they count on by one),
+	// so the local requests reach it before it files its own.
 	for i := 0; i < 12; i++ {
-		local.CreateRequest(p.ID, "me", "Local work", "")
+		if _, err := local.CreateRequest(p.ID, "me", "Local work", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncStores(t, local, cloud)
+	cloud.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
+	for i := 0; i < 12; i++ {
 		if _, err := cloud.CreateRequest(p.ID, "me", "Cloud work", ""); err != nil {
 			t.Fatal(err)
 		}

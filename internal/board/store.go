@@ -806,11 +806,13 @@ func (s Store) createRequest(project, author, title string, body string, images 
 				p.Next = item.Number + 1
 			}
 		}
-		want := 1
-		if s.Role == "cloud" {
-			want = 0
-		}
-		if p.Next%2 != want {
+		// The cloud computer gives out every number (FEN-332: the Mac sends
+		// each write that creates a request there), so it counts on by one
+		// (FEN-438). A local replica that still files one, as an older Mac
+		// build offline could, keeps to odd numbers so it can't take the next
+		// one the cloud gives out before the two sync. From FEN-292 to FEN-438
+		// the cloud skipped every odd number for that split.
+		if s.Role == "local" && p.Next%2 == 0 {
 			p.Next++
 		}
 	}
