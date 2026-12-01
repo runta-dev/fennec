@@ -11,17 +11,29 @@ import (
 
 const RequestPageSize = 20
 
-type RequestPage struct {
-	Items    []Summary `json:"items"`
-	Total    int       `json:"total"`
-	Next     int       `json:"next,omitempty"`
-	Revision string    `json:"revision"`
-	At       int64     `json:"at"`
-	IDs      []int     `json:"ids,omitempty"`
-	Reset    bool      `json:"reset,omitempty"`
+type RequestListRun struct {
+	ID       string `json:"id,omitempty"`
+	Session  string `json:"session"`
+	Location string `json:"location,omitempty"`
+	State    string `json:"state,omitempty"`
 }
 
-func requestListSummary(summary Summary) Summary {
+type RequestListSummary struct {
+	Summary
+	Runs []RequestListRun `json:"runs,omitempty"`
+}
+
+type RequestPage struct {
+	Items    []RequestListSummary `json:"items"`
+	Total    int                  `json:"total"`
+	Next     int                  `json:"next,omitempty"`
+	Revision string               `json:"revision"`
+	At       int64                `json:"at"`
+	IDs      []int                `json:"ids,omitempty"`
+	Reset    bool                 `json:"reset,omitempty"`
+}
+
+func requestListSummary(summary Summary) RequestListSummary {
 	request := summary.Request
 	summary.Request = Request{
 		Number: request.Number, Title: request.Title, Status: request.Status,
@@ -33,17 +45,24 @@ func requestListSummary(summary Summary) Summary {
 		latest := summary.Latest
 		summary.Latest = &Message{Body: latest.Body, Author: latest.Author, At: latest.At}
 	}
-	return summary
+	row := RequestListSummary{Summary: summary}
+	for _, run := range request.Runs {
+		if run.Session != "" {
+			row.Runs = append(row.Runs, RequestListRun{ID: run.ID, Session: run.Session, Location: run.Location, State: run.State})
+		}
+	}
+	return row
 }
 
 func (s Store) RequestIndex(project string, offset int, revision string, since int64) (RequestPage, error) {
 	at := time.Now().Add(-time.Second).UnixNano()
-	list, err := s.Requests(project)
+	summaries, err := s.Requests(project)
 	if err != nil {
 		return RequestPage{}, err
 	}
-	for index := range list {
-		list[index] = requestListSummary(list[index])
+	list := make([]RequestListSummary, len(summaries))
+	for index := range summaries {
+		list[index] = requestListSummary(summaries[index])
 	}
 	group := func(status string) int {
 		switch status {
@@ -65,7 +84,7 @@ func (s Store) RequestIndex(project string, offset int, revision string, since i
 		if group(list[left].Status) != group(list[right].Status) {
 			return group(list[left].Status) < group(list[right].Status)
 		}
-		return requestBefore(list[left], list[right])
+		return requestBefore(list[left].Summary, list[right].Summary)
 	})
 	encoded, err := json.Marshal(list)
 	if err != nil {
@@ -73,7 +92,7 @@ func (s Store) RequestIndex(project string, offset int, revision string, since i
 	}
 	digest := sha256.Sum256(encoded)
 	current := hex.EncodeToString(digest[:16])
-	page := RequestPage{Items: []Summary{}, Total: len(list), Revision: current, At: at}
+	page := RequestPage{Items: []RequestListSummary{}, Total: len(list), Revision: current, At: at}
 	if offset < 0 || since < 0 {
 		return RequestPage{}, ErrInvalid
 	}

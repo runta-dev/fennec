@@ -50,6 +50,9 @@ func TestRequestIndexPagesAreSmallAndComplete(t *testing.T) {
 	seen := map[int]bool{}
 	for page := first; ; {
 		for _, item := range page.Items {
+			if len(item.Runs) != 1 || item.Runs[0].Session == "" {
+				t.Fatal("session lookup reference missing")
+			}
 			if seen[item.Number] {
 				t.Fatalf("duplicate %d", item.Number)
 			}
