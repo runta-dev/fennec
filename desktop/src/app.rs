@@ -603,6 +603,13 @@ impl FennecWindow {
                     }));
                 }
             }
+            // FEN-482 (#786): every agenda item of the shown project opened,
+            // for a shot of the whole tree. Preview only.
+            (Some("agenda-open"), _, _) if crate::preview::active() => {
+                if let Some(project) = self.project_id() {
+                    self.open_all_agenda_items(&project, cx);
+                }
+            }
             // FEN-410: a channel message's watcher tag, clicked.
             (Some("watcher"), Some(name), _) => {
                 if let Some(project) = self.project_id() {

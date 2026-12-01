@@ -86,6 +86,15 @@ impl FennecWindow {
         cx.notify();
     }
 
+    /// Opens every top-level item that has sub-items (the `agenda-open`
+    /// shot request, preview only).
+    pub(super) fn open_all_agenda_items(&mut self, project: &str, cx: &mut Context<Self>) {
+        let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()) else { return };
+        let keys: Vec<String> = folds(&blocks(&shown_body(&doc.body))).into_iter().filter_map(|f| f.key).collect();
+        self.agenda_open.entry(project.to_owned()).or_default().extend(keys);
+        cx.notify();
+    }
+
     /// The tab's content: a skeleton until the first read, then the
     /// document, the threads done lately and its newest edits.
     pub(super) fn agenda_view(&self, p: &Project, cx: &mut Context<Self>) -> AnyElement {
