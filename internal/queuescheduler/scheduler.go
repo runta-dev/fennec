@@ -306,15 +306,21 @@ func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 		apps[v.ID] = v.App
 		sessions[v.ID] = v
 	}
-	// A live session terminal here can be typed into or ended (mirrorTyped,
-	// reclaim), so its computer isn't quiet.
+	// A live session terminal here keeps this computer busy only if the
+	// scheduler could act on it: typed into (mirrorTyped, when this
+	// scheduler mirrors typing) or ended (reclaim: runs on this computer).
+	// The Mac's views of cloud sessions are neither.
 	local := false
-	for _, v := range listed {
-		if v.State == "live" && v.ID != "" {
-			local = true
+	if s.Typed != nil {
+		for _, v := range listed {
+			if v.State == "live" && v.ID != "" {
+				local = true
+			}
 		}
 	}
-	s.reclaim(ctx, listed)
+	if s.reclaim(ctx, listed) {
+		local = true
+	}
 	control := s.Store.LocalControl()
 	for _, q := range queues {
 		// A stalled run's agent that starts working again (its background job

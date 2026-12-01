@@ -25,15 +25,17 @@ type Ender interface {
 // local run retried in the cloud, or the other way round) keeps the earlier
 // terminal open, so the sidebar shows more sessions than the queue has threads.
 // Only the session of a request's latest run is kept.
-func (s Scheduler) reclaim(ctx context.Context, listed []Session) {
+// reclaim also reports whether a live terminal here belongs to a run on this
+// computer (true when it can't tell): only those can need it later.
+func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool) {
 	ender, ok := s.Executor.(Ender)
 	if !ok {
-		return
+		return false
 	}
 	projects, err := s.Store.Projects()
 	if err != nil {
 		s.report(err)
-		return
+		return true
 	}
 	type item struct {
 		project string
@@ -48,7 +50,7 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) {
 		list, err := s.Store.RequestsReadOnly(p.ID)
 		if err != nil {
 			s.report(err)
-			return
+			return true
 		}
 		for _, r := range list {
 			all = append(all, r)
@@ -81,6 +83,13 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) {
 		}
 		return true
 	}
+	for _, r := range all {
+		for _, run := range r.Runs {
+			if run.Location == s.Store.Role && run.Session != "" && len(live[run.Session]) > 0 {
+				hereLive = true
+			}
+		}
+	}
 	ended := map[string]bool{}
 	for _, r := range all {
 		for _, run := range r.Runs {
@@ -96,7 +105,7 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) {
 		}
 	}
 	if len(pending) == 0 {
-		return
+		return hereLive
 	}
 	for _, it := range pending {
 		done := true
@@ -121,4 +130,5 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) {
 			s.report(s.Store.Reclaimed(it.project, it.request.Number))
 		}
 	}
+	return hereLive
 }
