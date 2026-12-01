@@ -135,6 +135,9 @@ pub struct Concept {
     pub generated_at: String,
     /// TASTE or GOAL, which every project has (FEN-449): listed first.
     pub fixed: bool,
+    /// FEN-454: the person's TASTE shared by all their projects (id
+    /// GLOBAL_TASTE), listed before the project's own.
+    pub global: bool,
     /// The newest logged edits, newest first, each with its reason.
     pub changes: Vec<KnowledgeChange>,
 }
@@ -701,6 +704,13 @@ pub fn knowledge(id: &str) -> Result<Vec<Concept>> {
         &format!("/v1/projects/{id}/knowledge"),
         None,
     )?)?)
+}
+
+/// FEN-454: the person rewrites a knowledge note from the Knowledge page
+/// (the shared TASTE as GLOBAL_TASTE); logged with `by` and `why`.
+pub fn rewrite_knowledge(project: &str, id: &str, body: &str, by: &str, why: &str) -> Result<Concept> {
+    let payload = json!({"id": id, "action": "rewrite", "text": body, "by": by, "why": why});
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/knowledge/edit"), Some(payload))?)?)
 }
 
 // What the window asks the Mac daemon besides the board.

@@ -115,11 +115,12 @@ func TestKnowledge(t *testing.T) {
 	os.WriteFile(filepath.Join(s.KnowledgePath("fennec"), "INDEX.md"), []byte("# Index\n"), 0600)
 	list, err := s.Knowledge("fennec")
 	// FEN-449: the fixed TASTE and GOAL come first, created when missing.
-	if err != nil || len(list) != 4 || list[0].ID != "TASTE" || !list[0].Fixed || list[1].ID != "GOAL" || !list[1].Fixed ||
-		list[3].ID != "runbooks/no-type" || list[3].Title != "x" || list[3].Fixed {
+	// FEN-454: the global TASTE before them.
+	if err != nil || len(list) != 5 || list[0].ID != "GLOBAL_TASTE" || !list[0].Global || list[1].ID != "TASTE" || !list[1].Fixed || list[2].ID != "GOAL" || !list[2].Fixed ||
+		list[4].ID != "runbooks/no-type" || list[4].Title != "x" || list[4].Fixed {
 		t.Fatal(list, err)
 	}
-	c := list[2]
+	c := list[3]
 	if c.ID != "runbooks/attach-eof" || c.Title != "fen attach stuck at handshake: EOF" || c.Status != "draft" || c.GeneratedBy != "claude-code" ||
 		strings.Join(c.Tags, ",") != "ssh,attach" || strings.Join(c.Sources, ",") != "FEN-40" || c.Body != "1. Check the relay.\n" {
 		t.Fatalf("%+v", c)

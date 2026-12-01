@@ -4,14 +4,14 @@
 //! has its own page (FEN-211), opened from the book right of the title bar's
 //! search; its state still lives here.
 
-use crate::app::{FennecWindow, Route, secondary_button};
+use crate::app::{FennecWindow, Route, primary_button, secondary_button};
 use crate::board::{self, Concept, Project};
 use crate::i18n::{t, tf};
 use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState};
-use gpui_base::{h_flex, v_flex};
+use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState, TextareaState};
+use gpui_base::{Textarea, h_flex, v_flex};
 use serde_json::json;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,14 +39,28 @@ pub struct State {
     knowledge_loaded: bool,
     filter: KnowledgeFilter,
     concept: String,
+    /// FEN-454: the fixed note the person is editing on the Knowledge page.
+    editing: Option<Editing>,
     /// Settings › Channels: the kind picker under "Add channel" is open.
     pub(crate) adding_channel: bool,
     /// Settings › Channels: the connect / edit form that is open.
     pub(crate) channel_form: Option<crate::project_channels::ChannelForm>,
 }
 
+/// A fixed note (the shared TASTE, the project's TASTE or GOAL) open for
+/// editing: its whole text in a box, saved as one logged rewrite.
+pub(crate) struct Editing {
+    id: String,
+    input: Entity<TextareaState>,
+    saving: bool,
+    failed: bool,
+}
+
 impl State {
     pub(crate) fn sync_input_styles(&self, style: &InputEditorStyle, cx: &mut App) {
+        if let Some(e) = &self.editing {
+            e.input.update(cx, |s, _| s.set_editor_style(style.clone()));
+        }
         for input in [
             &self.name,
             &self.key,
@@ -280,6 +294,63 @@ impl FennecWindow {
                             ),
                     ),
             )
+    }
+
+    /// FEN-454: opens a fixed note's text for editing.
+    fn edit_knowledge(&mut self, k: &Concept, window: &mut Window, cx: &mut Context<Self>) {
+        let body = k.body.trim_end().to_owned();
+        let input = cx.new(|cx| {
+            let mut s = TextareaState::new(window, cx).auto_grow(12, 400);
+            s.set_value(body, window, cx);
+            s
+        });
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        self.settings.editing = Some(Editing { id: k.id.clone(), input, saving: false, failed: false });
+        cx.notify();
+    }
+
+    /// Saves the note being edited, then reloads the page's knowledge.
+    fn save_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let project = self.settings.project.clone();
+        let by = format!("human:{}", self.me);
+        let Some(e) = self.settings.editing.as_mut() else { return };
+        if e.saving {
+            return;
+        }
+        let unchanged = self.settings.knowledge.iter().any(|k| k.id == e.id && k.body.trim_end() == e.input.read(cx).value().trim_end());
+        if unchanged {
+            self.settings.editing = None;
+            cx.notify();
+            return;
+        }
+        e.saving = true;
+        e.failed = false;
+        let (id, body) = (e.id.clone(), e.input.read(cx).value().to_string());
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let saved = cx
+                .background_spawn(async move {
+                    scope.run(|| board::rewrite_knowledge(&project, &id, &body, &by, &t("k_edited_why")))?;
+                    scope.run(|| board::knowledge(&project))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match saved {
+                    Ok(list) => {
+                        this.settings.knowledge = list;
+                        this.settings.editing = None;
+                    }
+                    Err(_) => {
+                        if let Some(e) = this.settings.editing.as_mut() {
+                            e.saving = false;
+                            e.failed = true;
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
 
     /// A project's knowledge on a page of its own (FEN-211): a list beside a
@@ -564,7 +635,9 @@ impl FennecWindow {
         // order, the rest by name; newest entries first inside a folder.
         let mut sections: Vec<(String, Vec<&Concept>)> = Vec::new();
         for k in s.knowledge.iter().filter(|k| show(k)) {
-            let folder = if k.fixed {
+            let folder = if k.global {
+                GLOBAL_SECTION.to_owned()
+            } else if k.fixed {
                 FIXED_SECTION.to_owned()
             } else {
                 k.id.split('/').next().unwrap_or_default().to_owned()
@@ -576,15 +649,17 @@ impl FennecWindow {
         }
         const ORDER: [&str; 4] = ["architecture", "decisions", "runbooks", "glossary"];
         let rank = |f: &str| {
-            if f == FIXED_SECTION {
+            if f == GLOBAL_SECTION {
                 0
+            } else if f == FIXED_SECTION {
+                1
             } else {
-                1 + ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len())
+                2 + ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len())
             }
         };
         sections.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
         // The fixed notes keep the board's order: TASTE, then GOAL.
-        for (_, list) in sections.iter_mut().filter(|(f, _)| f != FIXED_SECTION) {
+        for (_, list) in sections.iter_mut().filter(|(f, _)| f != FIXED_SECTION && f != GLOBAL_SECTION) {
             list.sort_by(|a, b| {
                 b.generated_at
                     .cmp(&a.generated_at)
@@ -592,6 +667,9 @@ impl FennecWindow {
             });
         }
         let section_name = |folder: &str| match folder {
+            // FEN-454: the shared taste above, then this project's own.
+            GLOBAL_SECTION => t("k_global"),
+            FIXED_SECTION if s.knowledge.iter().any(|k| k.global) => t("k_project_fixed"),
             FIXED_SECTION => t("k_fixed"),
             "architecture" | "runbooks" | "decisions" | "glossary" => {
                 t(&format!("section_{folder}"))
@@ -629,6 +707,9 @@ impl FennecWindow {
                 .when(selected, |d| d.bg(c("f_card")).shadow(ui::selection_shadow()))
                 .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.settings.concept != id {
+                        this.settings.editing = None;
+                    }
                     this.settings.concept = id.clone();
                     cx.notify();
                 }))
@@ -651,7 +732,18 @@ impl FennecWindow {
                     )
                 })
         };
+        let editing = s.editing.as_ref();
         let concept = |k: &Concept| {
+            let edit = editing.filter(|e| e.id == k.id);
+            // FEN-454: say where a taste note applies, in plain words,
+            // instead of its stored description.
+            let description = if k.global {
+                t("k_global_note").to_string()
+            } else if k.fixed && k.id == "TASTE" && s.knowledge.iter().any(|k| k.global) {
+                t("k_project_taste_note").to_string()
+            } else {
+                k.description.clone()
+            };
             // Agents keep the status and there is no review step, so only a
             // retired entry is marked; everything else is simply live.
             let gone = k.status == "deprecated";
@@ -685,6 +777,12 @@ impl FennecWindow {
                                         .font_weight(FontWeight::MEDIUM)
                                         .child(k.title.clone()),
                                 )
+                                .when(k.fixed && edit.is_none(), |d| {
+                                    let k = k.clone();
+                                    d.child(secondary_button("knowledge-edit", t("k_edit"), false).flex_none().on_click(
+                                        cx.listener(move |this, _, window, cx| this.edit_knowledge(&k, window, cx)),
+                                    ))
+                                })
                                 .when(gone, |d| {
                                     d.child(
                                         div()
@@ -700,13 +798,13 @@ impl FennecWindow {
                                     )
                                 }),
                         )
-                        .when(!k.description.is_empty(), |d| {
+                        .when(!description.is_empty(), |d| {
                             d.child(
                                 div()
                                     .text_size(px(13.0))
                                     .line_height(px(19.0))
                                     .text_color(c("f_muted"))
-                                    .child(k.description.clone()),
+                                    .child(description),
                             )
                         }),
                 )
@@ -732,7 +830,42 @@ impl FennecWindow {
                             },
                         )),
                 )
-                .when(!k.body.is_empty(), |d| {
+                .when_some(edit, |d, e| {
+                    d.child(
+                        v_flex()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .px(px(10.0))
+                                    .py(px(8.0))
+                                    .rounded(px(8.0))
+                                    .border_1()
+                                    .border_color(c("f_field"))
+                                    .bg(c("background"))
+                                    .text_size(px(13.0))
+                                    .child(Textarea::new(&e.input)),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap(px(8.0))
+                                    .child(
+                                        primary_button("knowledge-save", t("save_changes").to_string())
+                                            .when(e.saving, |d| d.opacity(0.6))
+                                            .on_click(cx.listener(|this, _, window, cx| this.save_knowledge(window, cx))),
+                                    )
+                                    .child(secondary_button("knowledge-cancel", t("cancel"), false).on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.settings.editing = None;
+                                            cx.notify();
+                                        },
+                                    )))
+                                    .when(e.failed, |d| {
+                                        d.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t("k_save_failed")))
+                                    }),
+                            ),
+                    )
+                })
+                .when(edit.is_none() && !k.body.is_empty(), |d| {
                     d.child(
                         gpui_base::text::TextView::markdown(
                             SharedString::from(format!("knowledge-{}", k.id)),
@@ -819,6 +952,8 @@ impl FennecWindow {
 
 /// The section the fixed notes (TASTE, GOAL) are listed under.
 const FIXED_SECTION: &str = "\u{0}fixed";
+/// FEN-454: the section of the taste shared by all projects, above them.
+const GLOBAL_SECTION: &str = "\u{0}global";
 
 /// A note's logged edits under its text (FEN-449): when, what changed and
 /// why, newest first, in the muted small type of the facts above.

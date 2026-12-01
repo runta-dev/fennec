@@ -50,7 +50,7 @@ package. A new board call means a new method on `Board`.
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |
 | `watchers.go` | `watcher` tool: watchers it declares, proposal cards (FEN-441) |
 | `watchreview.go` | watcher ledger and the event-driven watcher review (FEN-442) |
-| `knowledge.go` | `knowledge` tool: the project knowledge, TASTE.md, GOAL.md |
+| `knowledge.go` | `knowledge` tool: the project knowledge, the shared GLOBAL_TASTE (all projects), TASTE.md, GOAL.md |
 | `watch_*.go` | channel file watch |
 
 ## Checks

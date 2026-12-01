@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -26,13 +27,22 @@ import (
 const (
 	TasteDoc = "TASTE"
 	GoalDoc  = "GOAL"
+	// GlobalTasteDoc (FEN-454) is the account's TASTE.md, shared by every
+	// project: how the person likes things wherever they work
+	// (authorisation, the way work is done, wording). It lives outside any
+	// project, at <board>/knowledge/TASTE.md, and every project's knowledge
+	// lists it under this id. A project's own TASTE.md wins where they
+	// differ.
+	GlobalTasteDoc = "GLOBAL_TASTE"
 )
 
-// FixedKnowledge lists the fixed documents' IDs in display order.
+// FixedKnowledge lists the project's fixed documents' IDs in display order.
+// The global TASTE (GlobalTasteDoc) is listed before them.
 var FixedKnowledge = []string{TasteDoc, GoalDoc}
 
-// IsFixedKnowledge reports whether id is one of the fixed documents.
-func IsFixedKnowledge(id string) bool { return id == TasteDoc || id == GoalDoc }
+// IsFixedKnowledge reports whether id is one of the fixed documents, the
+// global TASTE included.
+func IsFixedKnowledge(id string) bool { return id == TasteDoc || id == GoalDoc || id == GlobalTasteDoc }
 
 var fixedTemplates = map[string]struct {
 	description, heading string
@@ -48,6 +58,11 @@ var fixedTemplates = map[string]struct {
 		heading:     "Goal",
 		sections:    []string{"What the project is for", "Current priorities", "Not now"},
 	},
+	GlobalTasteDoc: {
+		description: "How the person likes things in every project: authorisation, the way work is done, wording. Every project's owner agent reads it before the project's own TASTE.md, which wins where they differ.",
+		heading:     "Taste",
+		sections:    []string{"Design", "Wording", "How work is done"},
+	},
 }
 
 // knowledgeMu serialises Fennec's own writes to knowledge bundles (agents in
@@ -57,8 +72,12 @@ var knowledgeMu sync.Mutex
 func fixedTemplate(id string, now time.Time) string {
 	t := fixedTemplates[id]
 	var b strings.Builder
-	fmt.Fprintf(&b, "---\ntype: %s\ntitle: %s.md\ndescription: %s\ntags: [fixed]\ngenerated: {by: fennec, at: %s}\n---\n\n# %s\n",
-		map[string]string{TasteDoc: "Taste", GoalDoc: "Goal"}[id], id, quoteYAML(t.description), now.UTC().Format(time.RFC3339), t.heading)
+	file, tags := id, "[fixed]"
+	if id == GlobalTasteDoc {
+		file, tags = TasteDoc, "[fixed, global]"
+	}
+	fmt.Fprintf(&b, "---\ntype: %s\ntitle: %s.md\ndescription: %s\ntags: %s\ngenerated: {by: fennec, at: %s}\n---\n\n# %s\n",
+		map[string]string{TasteDoc: "Taste", GoalDoc: "Goal", GlobalTasteDoc: "Taste"}[id], file, quoteYAML(t.description), tags, now.UTC().Format(time.RFC3339), t.heading)
 	for _, s := range t.sections {
 		fmt.Fprintf(&b, "\n## %s\n", s)
 	}
@@ -103,6 +122,58 @@ func (s Store) EnsureFixedKnowledge(project string) error {
 		}
 	}
 	return indexFixed(dir)
+}
+
+// GlobalKnowledgePath is the account's own knowledge folder, shared by all
+// projects: <board>/knowledge, holding the global TASTE.md (FEN-454), its
+// change log and history.
+func (s Store) GlobalKnowledgePath() string { return filepath.Join(s.root(), "knowledge") }
+
+// EnsureGlobalTaste creates the global TASTE.md from its template when it
+// is missing. It costs a stat when it exists.
+func (s Store) EnsureGlobalTaste() error {
+	dir := s.GlobalKnowledgePath()
+	path := filepath.Join(dir, TasteDoc+".md")
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	knowledgeMu.Lock()
+	defer knowledgeMu.Unlock()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(fixedTemplate(GlobalTasteDoc, s.now()))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// knowledgeFile is where a document of a project's knowledge is: the
+// bundle's folder and the document's path in it. The global TASTE is in the
+// account's folder, as TASTE.md.
+func (s Store) knowledgeFile(project, id string) (dir, path string) {
+	if id == GlobalTasteDoc {
+		dir = s.GlobalKnowledgePath()
+		return dir, filepath.Join(dir, TasteDoc+".md")
+	}
+	dir = s.knowledgeDir(project)
+	return dir, filepath.Join(dir, filepath.FromSlash(id)+".md")
+}
+
+// ensureFixed creates the fixed document id when it is missing.
+func (s Store) ensureFixed(project, id string) error {
+	if id == GlobalTasteDoc {
+		return s.EnsureGlobalTaste()
+	}
+	return s.EnsureFixedKnowledge(project)
 }
 
 // indexFixed puts the fixed documents at the top of an existing INDEX.md.
@@ -157,6 +228,10 @@ const (
 	KnowledgeReplace        = "replace"
 	KnowledgeReplaceSection = "replace_section"
 	KnowledgeSet            = "set"
+	// KnowledgeRewrite replaces a document's whole body, front matter kept.
+	// Only the person does this, from the Knowledge page (FEN-454); agents
+	// make targeted edits.
+	KnowledgeRewrite = "rewrite"
 )
 
 // A KnowledgeEdit is a targeted change to one knowledge document. Nothing
@@ -180,7 +255,7 @@ type KnowledgeEdit struct {
 	By                               string
 }
 
-var errKnowledgeID = fmt.Errorf("%w: a knowledge id is TASTE, GOAL, or lowercase words with dashes, optionally in folders (e.g. decisions/no-toasts)", ErrInvalid)
+var errKnowledgeID = fmt.Errorf("%w: a knowledge id is GLOBAL_TASTE, TASTE, GOAL, or lowercase words with dashes, optionally in folders (e.g. decisions/no-toasts)", ErrInvalid)
 
 // ValidKnowledgeID reports whether id names a document Fennec lists.
 func ValidKnowledgeID(id string) bool { return IsFixedKnowledge(id) || conceptID.MatchString(id) }
@@ -196,11 +271,11 @@ func (s Store) KnowledgeDoc(project, id string) (Concept, string, error) {
 		return Concept{}, "", errKnowledgeID
 	}
 	if IsFixedKnowledge(id) {
-		if err := s.EnsureFixedKnowledge(project); err != nil {
+		if err := s.ensureFixed(project, id); err != nil {
 			return Concept{}, "", err
 		}
 	}
-	path := filepath.Join(s.knowledgeDir(project), filepath.FromSlash(id)+".md")
+	_, path := s.knowledgeFile(project, id)
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		return Concept{}, "", ErrNotFound
 	} else if info.Size() > maxConcept {
@@ -214,13 +289,17 @@ func (s Store) KnowledgeDoc(project, id string) (Concept, string, error) {
 	if !ok {
 		c = Concept{ID: id, Title: id, Body: string(data), Tags: []string{}, Sources: []string{}}
 	}
-	c.Fixed = IsFixedKnowledge(id)
+	c.Fixed, c.Global = IsFixedKnowledge(id), id == GlobalTasteDoc
 	return c, string(data), nil
 }
 
-// normalizeKnowledgeID accepts "TASTE.md", "taste", "decisions/x.md".
+// normalizeKnowledgeID accepts "TASTE.md", "taste", "decisions/x.md",
+// "global_taste", "global/TASTE.md".
 func normalizeKnowledgeID(id string) string {
 	id = strings.TrimSuffix(strings.TrimSpace(id), ".md")
+	if up := strings.ToUpper(id); up == "GLOBAL/TASTE" || up == "GLOBAL TASTE" || up == "GLOBAL-TASTE" {
+		return GlobalTasteDoc
+	}
 	if up := strings.ToUpper(id); IsFixedKnowledge(up) {
 		return up
 	}
@@ -255,14 +334,13 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		e.By = "fennec"
 	}
 	if IsFixedKnowledge(e.ID) {
-		if err := s.EnsureFixedKnowledge(project); err != nil {
+		if err := s.ensureFixed(project, e.ID); err != nil {
 			return Concept{}, KnowledgeChange{}, err
 		}
 	}
 	knowledgeMu.Lock()
 	defer knowledgeMu.Unlock()
-	dir := s.knowledgeDir(project)
-	path := filepath.Join(dir, filepath.FromSlash(e.ID)+".md")
+	dir, path := s.knowledgeFile(project, e.ID)
 	old, err := os.ReadFile(path)
 	exists := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -296,7 +374,7 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		}
 		text = setGenerated(b.String()+body+"\n", e.By, now)
 		change.Summary = oneLine(title, 160)
-	case KnowledgeAppend, KnowledgeReplace, KnowledgeReplaceSection, KnowledgeSet:
+	case KnowledgeAppend, KnowledgeReplace, KnowledgeReplaceSection, KnowledgeSet, KnowledgeRewrite:
 		if !exists {
 			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: no knowledge document %s; create it first", ErrNotFound, e.ID)
 		}
@@ -312,7 +390,7 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		text = setGenerated(text, e.By, now)
 		change.Summary = summary
 	default:
-		return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: action is create, append, replace, replace_section or set", ErrInvalid)
+		return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: action is create, append, replace, replace_section, set or rewrite", ErrInvalid)
 	}
 	if exists {
 		snap, err := snapshotKnowledge(dir, e.ID, old, now)
@@ -334,7 +412,7 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		addToIndex(dir, e.ID, oneLine(e.Title, 200), oneLine(e.Description, 300))
 	}
 	c, _ := parseConcept(e.ID, text)
-	c.Fixed = IsFixedKnowledge(e.ID)
+	c.Fixed, c.Global = IsFixedKnowledge(e.ID), e.ID == GlobalTasteDoc
 	return c, change, nil
 }
 
@@ -402,6 +480,11 @@ func applyKnowledgeEdit(text string, e KnowledgeEdit) (string, string, error) {
 			summary = "removed: " + oneLine(e.Old, 200)
 		}
 		return join(front, strings.Replace(body, e.Old, repl, 1)), summary, nil
+	case KnowledgeRewrite:
+		if strings.TrimSpace(e.Text) == "" {
+			return "", "", fmt.Errorf("%w: rewrite needs the new text", ErrInvalid)
+		}
+		return join(front, e.Text+"\n"), "rewritten: " + diffSummary(body, e.Text), nil
 	case KnowledgeReplaceSection:
 		if e.Section == "" {
 			return "", "", fmt.Errorf("%w: replace_section needs section", ErrInvalid)
@@ -645,7 +728,59 @@ func (s Store) KnowledgeChanges(project, id string) ([]KnowledgeChange, error) {
 	if _, err := s.Project(project); err != nil {
 		return nil, err
 	}
-	return readChanges(s.knowledgeDir(project), normalizeKnowledgeID(id))
+	id = normalizeKnowledgeID(id)
+	if id == GlobalTasteDoc {
+		return readChanges(s.GlobalKnowledgePath(), id)
+	}
+	out, err := readChanges(s.knowledgeDir(project), id)
+	if err != nil || id != "" {
+		return out, err
+	}
+	// All of the project's changes include the global TASTE's.
+	global, err := readChanges(s.GlobalKnowledgePath(), GlobalTasteDoc)
+	if err != nil || len(global) == 0 {
+		return out, nil
+	}
+	out = append(out, global...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out, nil
+}
+
+// diffSummary says briefly what a rewrite changed: the lines it added and
+// removed.
+func diffSummary(old, now string) string {
+	count := func(text string) map[string]int {
+		m := map[string]int{}
+		for _, l := range strings.Split(text, "\n") {
+			if t := strings.TrimSpace(l); t != "" {
+				m[t]++
+			}
+		}
+		return m
+	}
+	before, after := count(old), count(now)
+	var added, removed []string
+	for _, l := range strings.Split(now, "\n") {
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") && before[t] == 0 {
+			added = append(added, t)
+		}
+	}
+	for _, l := range strings.Split(old, "\n") {
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") && after[t] == 0 {
+			removed = append(removed, t)
+		}
+	}
+	var parts []string
+	if len(added) > 0 {
+		parts = append(parts, "+ "+strings.Join(added, " / "))
+	}
+	if len(removed) > 0 {
+		parts = append(parts, "− "+strings.Join(removed, " / "))
+	}
+	if len(parts) == 0 {
+		return "layout"
+	}
+	return oneLine(strings.Join(parts, "; "), 300)
 }
 
 func readChanges(dir, id string) ([]KnowledgeChange, error) {

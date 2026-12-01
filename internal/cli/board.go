@@ -459,7 +459,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			if p.Repository != "" {
 				intro += fmt.Sprintf(" (github.com/%s; use a checkout under ~/repos/%s, cloning it if missing)", p.Repository, p.Repository)
 			}
-			intro += fmt.Sprintf(". What earlier agents learned about it is in ~/.fen/board/projects/%s/knowledge/; its TASTE.md (how the person likes things) and GOAL.md (what the project is for) apply to all work.", p.ID)
+			intro += fmt.Sprintf(". What earlier agents learned about it is in ~/.fen/board/projects/%s/knowledge/; its TASTE.md (how the person likes things) and GOAL.md (what the project is for) apply to all work, as does ~/.fen/board/knowledge/TASTE.md (the person's taste in all projects; the project's TASTE.md wins where they differ).", p.ID)
 			if message == "" {
 				message = intro + " Wait for instructions."
 			} else {

@@ -29,6 +29,9 @@ type Concept struct {
 	// Fixed: TASTE or GOAL, which every project has and nobody deletes
 	// (FEN-449); listed first.
 	Fixed bool `json:"fixed,omitempty"`
+	// Global: the account's TASTE.md, shared by every project (FEN-454),
+	// listed before the project's own fixed documents.
+	Global bool `json:"global,omitempty"`
 	// Changes are the newest logged edits of this document, newest first
 	// (FEN-449: the owner agent's edits, each with its reason).
 	Changes []KnowledgeChange `json:"changes,omitempty"`
@@ -89,6 +92,18 @@ func (s Store) Knowledge(project string) ([]Concept, error) {
 		}
 		return nil
 	})
+	// FEN-454: the global TASTE, shared by every project, comes first.
+	var global *Concept
+	if g, _, gerr := s.KnowledgeDoc(project, GlobalTasteDoc); gerr == nil {
+		if changes, cerr := readChanges(s.GlobalKnowledgePath(), GlobalTasteDoc); cerr == nil {
+			for i := len(changes) - 1; i >= 0 && len(g.Changes) < conceptChanges; i-- {
+				g.Changes = append(g.Changes, changes[i])
+			}
+		}
+		global = &g
+	} else {
+		log.Printf("knowledge %s: global TASTE: %v", project, gerr)
+	}
 	// The fixed documents first, in their order; then by id.
 	rank := func(c Concept) int {
 		for i, id := range FixedKnowledge {
@@ -114,6 +129,9 @@ func (s Store) Knowledge(project string) ([]Concept, error) {
 		for i := range concepts {
 			concepts[i].Changes = byID[concepts[i].ID]
 		}
+	}
+	if global != nil {
+		concepts = append([]Concept{*global}, concepts...)
 	}
 	return concepts, err
 }

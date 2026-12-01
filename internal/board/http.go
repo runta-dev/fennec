@@ -363,6 +363,17 @@ func (s Store) Handler() http.Handler {
 		list, err := s.Knowledge(r.PathValue("id"))
 		reply(w, list, err)
 	})
+	// FEN-454: the person edits a knowledge note from the Knowledge page,
+	// the global TASTE (id GLOBAL_TASTE) included. The edit is logged like
+	// an agent's, with its author and reason.
+	mux.HandleFunc("POST /v1/projects/{id}/knowledge/edit", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ ID, Action, Section, Text, Old, Why, By string }
+		if decode(w, r, &body) {
+			c, _, err := s.EditKnowledge(r.PathValue("id"), KnowledgeEdit{ID: body.ID, Action: body.Action, Section: body.Section,
+				Text: body.Text, Old: body.Old, Why: body.Why, By: body.By})
+			reply(w, c, err)
+		}
+	})
 	// FEN-291: the main channel, one per project since FEN-298. GET reads
 	// it; /wait/{stamp} answers once it differs from that stamp (or after
 	// 20 s); POST adds the person's message, which wakes the project's owner

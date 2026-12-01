@@ -15,9 +15,10 @@ func TestFixedKnowledgeIsCreatedAndKept(t *testing.T) {
 	os.MkdirAll(dir, 0700)
 	os.WriteFile(filepath.Join(dir, "INDEX.md"), []byte("# Index\n\n- [Old](old.md) — x\n"), 0600)
 	list, err := s.Knowledge(p.ID)
-	if err != nil || len(list) != 2 || list[0].ID != TasteDoc || list[1].ID != GoalDoc || list[0].Title != "TASTE.md" || list[0].Type != "Taste" {
+	if err != nil || len(list) != 3 || list[0].ID != GlobalTasteDoc || !list[0].Global || list[1].ID != TasteDoc || list[2].ID != GoalDoc || list[1].Title != "TASTE.md" || list[1].Type != "Taste" || list[1].Global {
 		t.Fatalf("%+v %v", list, err)
 	}
+	list = list[1:]
 	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Current priorities") {
 		t.Fatalf("templates %q %q", list[0].Body, list[1].Body)
 	}
@@ -124,7 +125,7 @@ func TestEditKnowledge(t *testing.T) {
 		t.Fatalf("snapshot %q %v", before, err)
 	}
 	list, _ := s.Knowledge(p.ID)
-	if len(list) != 3 || len(list[0].Changes) != 4 || list[0].Changes[0].Why != "#481 changed their mind" {
+	if len(list) != 4 || len(list[1].Changes) != 4 || list[1].Changes[0].Why != "#481 changed their mind" {
 		t.Fatalf("%+v", list)
 	}
 }
@@ -145,5 +146,46 @@ func TestEditKnowledgeKeepsForeignFrontMatter(t *testing.T) {
 	}
 	if _, _, err := s.EditKnowledge(p.ID, KnowledgeEdit{ID: "note", Action: KnowledgeReplaceSection, Section: "not a heading", Text: "x"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("heading inside a code block: %v", err)
+	}
+}
+
+// FEN-454: the global TASTE lives outside every project, in the account's
+// own folder; each project lists it first; edits are logged there; the
+// person can rewrite it whole.
+func TestGlobalTaste(t *testing.T) {
+	s := testStore(t)
+	a, _ := s.CreateProject(Project{Name: "Fennec"})
+	b, _ := s.CreateProject(Project{Name: "Blog"})
+	if _, _, err := s.EditKnowledge(a.ID, KnowledgeEdit{ID: "global_taste", Action: KnowledgeAppend, Section: "How work is done", Text: "- May mark done without asking (#561)", Why: "#563", By: "owner agent"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(s.Root(), "knowledge", "TASTE.md"))
+	if err != nil || !strings.Contains(string(data), "- May mark done without asking (#561)") || !strings.Contains(string(data), "tags: [fixed, global]") {
+		t.Fatalf("%q %v", data, err)
+	}
+	if _, text, _ := s.KnowledgeDoc(a.ID, TasteDoc); strings.Contains(text, "mark done") {
+		t.Fatal("landed in the project's TASTE")
+	}
+	list, _ := s.Knowledge(b.ID)
+	if len(list) != 3 || list[0].ID != GlobalTasteDoc || !list[0].Global || !list[0].Fixed || !strings.Contains(list[0].Body, "May mark done") || len(list[0].Changes) != 1 || list[0].Changes[0].Why != "#563" {
+		t.Fatalf("%+v", list)
+	}
+	// It can't be renamed or created again.
+	if _, _, err := s.EditKnowledge(b.ID, KnowledgeEdit{ID: GlobalTasteDoc, Action: KnowledgeSet, Title: "x", Why: "w"}); err == nil {
+		t.Fatal("renamed")
+	}
+	if _, _, err := s.EditKnowledge(b.ID, KnowledgeEdit{ID: GlobalTasteDoc, Action: KnowledgeCreate, Title: "x", Text: "y", Why: "w"}); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	// The person rewrites it from the Knowledge page.
+	c, ch, err := s.EditKnowledge(b.ID, KnowledgeEdit{ID: GlobalTasteDoc, Action: KnowledgeRewrite, Text: "# Taste\n\n## Wording\n\n- Follow my language\n", Why: "edited in Fennec", By: "human:shiqimei"})
+	if err != nil || !strings.Contains(c.Body, "- Follow my language") || strings.Contains(c.Body, "mark done") || !strings.Contains(ch.Summary, "+ - Follow my language") || !strings.Contains(ch.Summary, "− - May mark done") || ch.Before == "" {
+		t.Fatalf("%+v %+v %v", c, ch, err)
+	}
+	if _, text, _ := s.KnowledgeDoc(a.ID, GlobalTasteDoc); !strings.HasPrefix(text, "---\ntype: Taste\n") {
+		t.Fatalf("front matter lost: %q", text)
+	}
+	if changes, _ := s.KnowledgeChanges(a.ID, ""); len(changes) != 2 || changes[1].By != "human:shiqimei" {
+		t.Fatalf("%+v", changes)
 	}
 }

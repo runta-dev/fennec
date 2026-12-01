@@ -254,7 +254,9 @@ struct KnowledgeView: View {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || ($0.body ?? "").localizedCaseInsensitiveContains(query)
         }
         // FEN-449: TASTE and GOAL first, in the board's order, under their own header.
-        let fixed = concepts.filter { $0.fixed == true }
+        // FEN-454: the taste shared by all projects above them, under its own header.
+        let global = concepts.filter { $0.global == true }
+        let fixed = concepts.filter { $0.fixed == true && $0.global != true }
         let groups = Dictionary(grouping: concepts.filter { $0.fixed != true }) { $0.type ?? "" }
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -263,8 +265,19 @@ struct KnowledgeView: View {
                 } else if concepts.isEmpty {
                     Text(L10n.text("desktop.nothing_here")).font(.rowBody).foregroundStyle(Theme.fg2).padding(.top, 30)
                 }
+                if !global.isEmpty {
+                    GroupHeader(title: L10n.text("desktop.k_global"), count: global.count).padding(.horizontal, -18)
+                    ListCard {
+                        ForEach(Array(global.enumerated()), id: \.element.id) { index, concept in
+                            Button { path.append(.concept(projectID, concept.id)) } label: {
+                                ListRow(title: concept.title, subtitle: L10n.text("desktop.k_global_note"), showDivider: index < global.count - 1)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 if !fixed.isEmpty {
-                    GroupHeader(title: L10n.text("desktop.k_fixed"), count: fixed.count).padding(.horizontal, -18)
+                    GroupHeader(title: L10n.text(global.isEmpty ? "desktop.k_fixed" : "desktop.k_project_fixed"), count: fixed.count).padding(.horizontal, -18)
                     ListCard {
                         ForEach(Array(fixed.enumerated()), id: \.element.id) { index, concept in
                             Button { path.append(.concept(projectID, concept.id)) } label: {

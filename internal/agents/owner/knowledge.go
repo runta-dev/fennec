@@ -17,20 +17,26 @@ import (
 // they changed. Edits are targeted (board.EditKnowledge): nothing rewrites a
 // whole document, each edit is logged with its reason, and the text before
 // it is kept.
+//
+// FEN-454: above both sits the global TASTE (id GLOBAL_TASTE), the
+// account's TASTE.md shared by every project: preferences that hold
+// wherever the person works (authorisation, the way work is done,
+// wording). It comes first in the prompt; the project's TASTE.md wins
+// where they differ.
 
 var knowledgeTool = map[string]any{
 	"name": "knowledge",
-	"description": "The project's knowledge: notes the person reads in Fennec, which you and the coding agents keep. Two are fixed: TASTE (how the person likes things: design, wording, how work is done) and GOAL (what the project is for, current priorities, what is not wanted now); you were given both at the start. " +
+	"description": "The project's knowledge: notes the person reads in Fennec, which you and the coding agents keep. Three are fixed, and you were given all three at the start: GLOBAL_TASTE (the person's taste shared by all their projects: authorisation, how work is done, wording habits; every project's owner agent reads it), TASTE (this project's own taste: its product's design, wording, how its work is done; it wins over GLOBAL_TASTE where they differ) and GOAL (what the project is for, current priorities, what is not wanted now). " +
 		"action=list lists the notes (id, title), optionally only those matching query. action=read gives one note's whole text and its recent changes. action=history lists recent edits (all, or one note's), each with its reason. " +
 		"Edits are targeted and need why (one line: what the person said, with its message #N or thread): " +
 		"action=append adds text (usually one \"- \" line) to a section of a note (section: its heading, e.g. Design; a missing section is added); action=replace swaps an exact passage (old) for text, or removes it with empty text; action=replace_section rewrites one section; " +
 		"action=set changes a note's title, description, status (deprecated retires it), tags or sources; action=create makes a new note (id, title, text, optional type, description, tags, sources). " +
-		"Every edit is logged and shown to the person; an entry that is already there is refused, so edit it with replace instead of adding it again. Notes can't be deleted; TASTE and GOAL can't be renamed.",
+		"Every edit is logged and shown to the person; an entry that is already there is refused, so edit it with replace instead of adding it again. Notes can't be deleted; GLOBAL_TASTE, TASTE and GOAL can't be renamed.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action":      map[string]any{"type": "string", "enum": []string{"list", "read", "history", "append", "replace", "replace_section", "set", "create"}},
-			"id":          map[string]any{"type": "string", "description": "The note: TASTE, GOAL, or a note's id from list (lowercase words with dashes, optionally in a folder, e.g. decisions/no-toasts)."},
+			"id":          map[string]any{"type": "string", "description": "The note: GLOBAL_TASTE, TASTE, GOAL, or a note's id from list (lowercase words with dashes, optionally in a folder, e.g. decisions/no-toasts)."},
 			"query":       map[string]any{"type": "string", "description": "list: only notes whose title, description or text contain all these words."},
 			"section":     map[string]any{"type": "string", "description": "append, replace_section: the heading of the section, without the #s."},
 			"text":        map[string]any{"type": "string", "description": "append: what to add, Markdown, concise (one line per entry, in the person's language or their own words). replace: the new passage. replace_section: the section's new content. create: the note's body."},
@@ -130,8 +136,12 @@ func (t Tools) knowledge(raw json.RawMessage) (string, error) {
 	return "", errors.New("action is list, read, history, append, replace, replace_section, set or create")
 }
 
-// docName is how a note is named to the agent: TASTE.md, or its id.
+// docName is how a note is named to the agent: TASTE.md, GLOBAL_TASTE, or
+// its id.
 func docName(id string) string {
+	if id == board.GlobalTasteDoc {
+		return id
+	}
 	if board.IsFixedKnowledge(id) {
 		return id + ".md"
 	}
@@ -153,7 +163,9 @@ func listKnowledge(list []board.Concept, query string) string {
 		}
 		n++
 		fmt.Fprintf(&b, "- %s — %s", docName(c.ID), oneLine(c.Title, 100))
-		if c.Fixed {
+		if c.Global {
+			b.WriteString(" (fixed; shared by all projects)")
+		} else if c.Fixed {
 			b.WriteString(" (fixed)")
 		}
 		if c.Status == "deprecated" {
@@ -190,12 +202,12 @@ func writeChanges(b *strings.Builder, changes []board.KnowledgeChange, max int) 
 // rest with the knowledge tool.
 const maxDocPrompt = 6000
 
-// knowledgeContext is TASTE.md and GOAL.md for the prompt: their bodies
-// without front matter or blank lines, each capped. Reading them costs two
-// small file reads per run.
+// knowledgeContext is the global TASTE, TASTE.md and GOAL.md for the
+// prompt: their bodies without front matter or blank lines, each capped.
+// Reading them costs three small file reads per run.
 func (r Runner) knowledgeContext(project string) string {
 	var b strings.Builder
-	for _, id := range board.FixedKnowledge {
+	for _, id := range append([]string{board.GlobalTasteDoc}, board.FixedKnowledge...) {
 		c, _, err := r.Store.KnowledgeDoc(project, id)
 		if err != nil {
 			continue
@@ -212,7 +224,14 @@ func (r Runner) knowledgeContext(project string) string {
 			}
 			lines = append(lines, t)
 		}
-		fmt.Fprintf(&b, "## %s.md\n", id)
+		switch id {
+		case board.GlobalTasteDoc:
+			b.WriteString("## GLOBAL_TASTE (the person's taste in all their projects)\n")
+		case board.TasteDoc:
+			b.WriteString("## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n")
+		default:
+			fmt.Fprintf(&b, "## %s.md\n", id)
+		}
 		if entries == 0 {
 			b.WriteString("(empty so far)\n")
 			continue

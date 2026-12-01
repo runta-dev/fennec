@@ -16,7 +16,7 @@ func TestKnowledgeTool(t *testing.T) {
 		return tools.Call("knowledge", json.RawMessage(args))
 	}
 	out, err := call(`{"action":"list"}`)
-	if err != nil || !strings.HasPrefix(out, "- TASTE.md — TASTE.md (fixed)\n- GOAL.md — GOAL.md (fixed)\n") {
+	if err != nil || !strings.HasPrefix(out, "- GLOBAL_TASTE — TASTE.md (fixed; shared by all projects)\n- TASTE.md — TASTE.md (fixed)\n- GOAL.md — GOAL.md (fixed)\n") {
 		t.Fatalf("list = %q, %v", out, err)
 	}
 	if _, err := call(`{"action":"append","id":"TASTE","section":"Wording","text":"- No vibe copy"}`); err == nil || !strings.Contains(err.Error(), "needs why") {
@@ -57,7 +57,8 @@ func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 	r := Runner{Store: s}
 	m, _ := s.PostMain(p.ID, "shiqimei", "hi", false)
 	text := r.firstPrompt(p.ID, []board.MainMessage{m})
-	if !strings.HasPrefix(text, "# The person's taste and the project's goals") || !strings.Contains(text, "## TASTE.md\n(empty so far)\n## GOAL.md\n(empty so far)\n") {
+	if !strings.HasPrefix(text, "# The person's taste (in all projects, then this project's) and the project's goals") ||
+		!strings.Contains(text, "## GLOBAL_TASTE (the person's taste in all their projects)\n(empty so far)\n## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n(empty so far)\n## GOAL.md\n(empty so far)\n") {
 		t.Fatalf("first prompt:\n%s", text)
 	}
 	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.GoalDoc, Action: board.KnowledgeAppend, Section: "Current priorities", Text: "- Low idle CPU", Why: "w"})
@@ -69,17 +70,44 @@ func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 	c, _ := s.Main(p.ID)
 	o := &ownerSession{board: r.boardContext(p.ID), knowledge: know, seen: m.ID}
 	m2, _ := s.PostMain(p.ID, "shiqimei", "next", false)
-	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); strings.Contains(next, "TASTE.md and GOAL.md changed") {
+	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); strings.Contains(next, "taste or the project's goals changed") {
 		t.Fatalf("unchanged knowledge sent again:\n%s", next)
 	}
 	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Design", Text: "- Restrained UI", Why: "w"})
-	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.Contains(next, "TASTE.md and GOAL.md changed") || !strings.Contains(next, "- Restrained UI") {
+	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.Contains(next, "taste or the project's goals changed") || !strings.Contains(next, "- Restrained UI") {
 		t.Fatalf("changed knowledge not sent:\n%s", next)
 	}
 	// A long document is cut, with a pointer to the rest.
 	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Wording", Text: strings.Repeat("- a long entry about wording\n", 400), Why: "w"})
 	if know := r.knowledgeContext(p.ID); len(know) > 2*maxDocPrompt || !strings.Contains(know, "knowledge action=read id=TASTE has the rest") {
 		t.Fatalf("not cut: %d bytes", len(know))
+	}
+}
+
+// FEN-454: the global TASTE is shared by every project: an edit made from
+// one project's owner agent is in another's prompt, and is logged.
+func TestGlobalTasteIsShared(t *testing.T) {
+	s, p := setup(t)
+	q, _ := s.CreateProject(board.Project{Name: "Blog"})
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	out, err := tools.Call("knowledge", json.RawMessage(`{"action":"append","id":"GLOBAL_TASTE","section":"How work is done","text":"- owner agent may mark done (#561)","why":"#563"}`))
+	if err != nil || !strings.HasPrefix(out, "Added to GLOBAL_TASTE › How work is done") {
+		t.Fatalf("append = %q, %v", out, err)
+	}
+	r := Runner{Store: s}
+	if know := r.knowledgeContext(q.ID); !strings.Contains(know, "## GLOBAL_TASTE (the person's taste in all their projects)\n# Taste\n## Design\n## Wording\n## How work is done\n- owner agent may mark done (#561)\n") {
+		t.Fatalf("other project's context:\n%s", know)
+	}
+	other := Tools{Store: s, Author: "shiqimei", Project: q.ID}
+	if out, _ := other.Call("knowledge", json.RawMessage(`{"action":"history","id":"GLOBAL_TASTE"}`)); !strings.Contains(out, "append GLOBAL_TASTE › How work is done by owner agent") || !strings.Contains(out, "why: #563") {
+		t.Fatalf("history = %q", out)
+	}
+	if out, _ := other.Call("knowledge", json.RawMessage(`{"action":"history"}`)); !strings.Contains(out, "GLOBAL_TASTE") {
+		t.Fatalf("project history misses the global edit: %q", out)
+	}
+	// The project's TASTE is still its own.
+	if _, text, _ := s.KnowledgeDoc(q.ID, board.TasteDoc); strings.Contains(text, "mark done") {
+		t.Fatal("global edit landed in the project's TASTE")
 	}
 }
 

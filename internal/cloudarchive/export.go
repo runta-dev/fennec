@@ -106,6 +106,11 @@ func Export(ctx context.Context, home string, options Options, w io.Writer) (Man
 		manifest.Counts.Knowledge += len(planned)
 		files = append(files, planned...)
 	}
+	// FEN-454: the account's own knowledge (the global TASTE), shared by
+	// all projects.
+	planned := planTree(store.GlobalKnowledgePath(), "board/knowledge/"+GlobalKnowledge, nil, skip)
+	manifest.Counts.Knowledge += len(planned)
+	files = append(files, planned...)
 	for _, file := range files {
 		manifest.Counts.Bytes += file.size
 	}
