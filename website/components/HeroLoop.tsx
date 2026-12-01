@@ -95,16 +95,16 @@ function Scene({ layout }: { layout: Layout }) {
       <path className="hl-phone-link" d={phoneLink}/>
       <path className="hl-phone-pulse" d={phoneLink} pathLength={100}/>
       <g className="hl-phone">
-        <rect className="hl-phone-body" x="330" y="76" width="62" height="110" rx="12"/>
-        <rect className="hl-phone-screen" x="334" y="80" width="54" height="102" rx="9"/>
+        <rect className="hl-phone-body" x="330" y="76" width="62" height="100" rx="12"/>
+        <rect className="hl-phone-screen" x="334" y="80" width="54" height="92" rx="9"/>
         {/* Asleep: a quiet lock screen, never a black panel. */}
         <g className="hl-phone-lock">
-          <text className="hl-phone-clock" x="361" y="117" textAnchor="middle">9:41</text>
-          <text className="hl-phone-date" x="361" y="127" textAnchor="middle">Tuesday 1 December</text>
-          <rect className="hl-phone-home" x="350" y="175" width="22" height="2" rx="1"/>
+          <text className="hl-phone-clock" x="361" y="113" textAnchor="middle">9:41</text>
+          <text className="hl-phone-date" x="361" y="123" textAnchor="middle">Tuesday 1 December</text>
+          <rect className="hl-phone-home" x="350" y="166" width="22" height="2" rx="1"/>
         </g>
         <g className="hl-phone-on">
-          <rect className="hl-phone-lit" x="334" y="80" width="54" height="102" rx="9"/>
+          <rect className="hl-phone-lit" x="334" y="80" width="54" height="92" rx="9"/>
           <image href="/fennec.svg" x="339" y="91" width="9" height="9"/>
           <text className="hl-phone-head" x="351" y="98">3 running</text>
           {agents.map((a, i) => (
@@ -115,8 +115,8 @@ function Scene({ layout }: { layout: Layout }) {
             </g>
           ))}
           <g className="hl-phone-toast">
-            <rect x="337" y="157" width="48" height="15" rx="7.5"/>
-            <text x="361" y="167" textAnchor="middle">✓ tests pass</text>
+            <rect x="337" y="151" width="48" height="15" rx="7.5"/>
+            <text x="361" y="161" textAnchor="middle">✓ tests pass</text>
           </g>
         </g>
         <rect className="hl-phone-island" x="352" y="83" width="18" height="5" rx="2.5"/>

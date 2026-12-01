@@ -17,7 +17,7 @@
 }
 .fennec-window {
   height: 550px;
-  margin-top: 35px;
+  margin-top: 8px;
   border: 1px solid #dedee3;
   border-radius: 15px;
   overflow: hidden;
@@ -281,8 +281,66 @@
 @keyframes tour-spin { to { transform:rotate(360deg); } }
 @media(min-width:1400px) { .workflow-desktop { grid-template-columns:minmax(0,1fr) 390px; } .herdr-window { grid-template-columns:170px minmax(0,1fr); } }
 @media(max-width:1150px) { .workflow-desktop { grid-template-columns:minmax(0,1fr) 330px; } .herdr-window { grid-template-columns:1fr; } .herdr-sidebar { display:none; } }
-@media(max-width:800px) { .demo-wrap:has(.workflow-demo) { padding:0 16px; } .workflow-desktop { grid-template-columns:1fr; gap:16px; } .fennec-window { margin:0; height:350px; max-width:440px; width:100%; justify-self:center; } .herdr-window { height:450px; grid-template-columns:150px minmax(0,1fr); } .herdr-sidebar { display:block; } }
+@media(max-width:800px) { .demo-wrap:has(.workflow-demo) { padding:0 16px; } .workflow-desktop { grid-template-columns:1fr; gap:16px; } .fennec-column { max-width:440px; width:100%; justify-self:center; } .fennec-window { height:350px; } .herdr-window { height:450px; grid-template-columns:150px minmax(0,1fr); } .herdr-sidebar { display:block; } }
 @media(max-width:560px) { .herdr-window { grid-template-columns:1fr; height:340px; } .herdr-sidebar { display:none; } .herdr-terminal-heading { padding:0 13px; } .herdr-tabs { gap:2px; padding:0 6px; } .herdr-tabs>button { min-width:40px; padding:0 6px; gap:5px; } .recorded-terminal { padding:12px 4px; } }
-@media(prefers-reduced-motion:reduce) { .workflow-demo * { animation:none!important; scroll-behavior:auto!important; } }
+@media(prefers-reduced-motion:reduce) { .workflow-demo * { animation:none!important; scroll-behavior:auto!important; } .workflow-demo .fennec-window { transition:none; } }
 .workflow-demo[data-playing="false"] .herdr-state { animation-play-state:paused; }
 .herdr-window img[src$="/pi.svg"] { filter:invert(1) brightness(.9); }
+
+/* Menu bar slice above the Fennec panel: the agents' menu bar icons, the
+   battery and Fennec's fox, drawn as white template icons. The fox opens and
+   closes the panel like a menu bar popover; the panel keeps its space while
+   closed, so nothing below moves. */
+.fennec-column { min-width: 0; }
+.mac-menubar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #64739a, #4f6088);
+  box-shadow: inset 0 0 0 .5px #ffffff1f;
+  color: #fff;
+}
+.mac-menubar-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 21px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #fff;
+}
+.mac-menubar-item img { filter: brightness(0) invert(1); transition: transform .15s ease; }
+button.mac-menubar-fennec { cursor: pointer; transition: background-color .15s ease; }
+.mac-menubar-fennec:hover { background: #ffffff2e; }
+.mac-menubar-fennec[aria-expanded="true"] { background: #ffffff3d; }
+.mac-menubar-fennec:active img { transform: scale(.86); }
+.mac-menubar-fennec:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.mac-menubar-fennec[aria-expanded="false"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  animation: menubar-ping 1.6s ease-out infinite;
+}
+@keyframes menubar-ping {
+  from { box-shadow: 0 0 0 0 #ffffff80; }
+  to { box-shadow: 0 0 0 7px #ffffff00; }
+}
+.fennec-window {
+  transform-origin: calc(100% - 21px) -8px;
+  transition: opacity .24s ease, transform .32s cubic-bezier(.2, .9, .25, 1.12), visibility 0s;
+}
+.fennec-window[data-open="false"] {
+  opacity: 0;
+  transform: translateY(-10px) scale(.9);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .18s ease, transform .2s ease-in, visibility 0s .2s;
+}
