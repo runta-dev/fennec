@@ -6,12 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 // A mutation changes fields of one object, never overwrites a whole board.
@@ -453,31 +456,85 @@ func (s Store) seedObjects() error {
 	if err != nil {
 		return err
 	}
-	known := map[string]bool{}
-	for _, event := range state.Events {
-		known[event.Object] = true
+	var known map[string]bool
+	isKnown := func(object string) bool {
+		if known == nil {
+			known = make(map[string]bool, len(state.Events))
+			for _, event := range state.Events {
+				known[event.Object] = true
+			}
+		}
+		return known[object]
 	}
-	return filepath.WalkDir(filepath.Join(s.root(), "projects"), func(path string, entry os.DirEntry, walkErr error) error {
-		if os.IsNotExist(walkErr) {
-			return nil
+	return s.seedDir(filepath.Join(s.root(), "projects"), state.ID, isKnown)
+}
+
+// FEN-468: every sync exchange walked the whole projects tree, reading every
+// directory, to find files the journal doesn't know. A directory whose
+// identity hasn't changed since a walk found nothing unknown in it has the
+// same entries (files are added, removed and replaced by rename), so only
+// its subdirectories are looked at again.
+type seededDir struct {
+	key     fileKey
+	replica string // the journal it was checked against
+	dirs    []string
+}
+
+var seededDirs sync.Map // directory -> seededDir
+
+func (s Store) seedDir(dir, replica string, isKnown func(string) bool) error {
+	key, err := statKey(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		seededDirs.Delete(dir)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if v, ok := seededDirs.Load(dir); ok && v.(seededDir).key == key && v.(seededDir).replica == replica {
+		for _, sub := range v.(seededDir).dirs {
+			if err := s.seedDir(sub, replica, isKnown); err != nil {
+				return err
+			}
 		}
-		if walkErr != nil {
-			return walkErr
-		}
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var dirs []string
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
 		if entry.IsDir() {
-			return nil
+			dirs = append(dirs, path)
+			if err := s.seedDir(path, replica, isKnown); err != nil {
+				return err
+			}
+			continue
 		}
 		object, _ := filepath.Rel(s.root(), path)
 		object = filepath.ToSlash(object)
-		if !validObject(object) || known[object] {
-			return nil
+		if !validObject(object) || isKnown(object) {
+			continue
 		}
 		var value map[string]json.RawMessage
 		if err := readJSON(path, &value); err != nil {
 			return err
 		}
-		return s.commit(path, value)
-	})
+		if err := s.commit(path, value); err != nil {
+			return err
+		}
+	}
+	// Committing rewrote files here (a new directory time); and a directory
+	// changed within the file system's time granularity isn't trusted yet.
+	if after, err := statKey(dir); err == nil && after == key && time.Since(time.Unix(0, key.mtime)) > time.Second {
+		seededDirs.Store(dir, seededDir{key: key, replica: replica, dirs: dirs})
+	}
+	return nil
 }
 
 // Journal returns every board mutation, including objects written before the

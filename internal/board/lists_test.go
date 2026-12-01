@@ -174,3 +174,92 @@ func TestProjectFileIsCachedAsCopies(t *testing.T) {
 		t.Fatalf("deleted project: %v", err)
 	}
 }
+
+// FEN-468: Queue reads working requests through a cache, and still sees
+// every write.
+func TestQueueSeesRequestWrites(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.CreateRequest(p.ID, "me", "One", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := func() []Request {
+		t.Helper()
+		q, err := s.Queue()
+		if err != nil || len(q) != 1 {
+			t.Fatalf("queue: %v %v", q, err)
+		}
+		return q[0].Active
+	}
+	if a := active(); len(a) != 1 || a[0].Title != "One" {
+		t.Fatalf("new request not active: %+v", a)
+	}
+	active()
+	var full Request
+	readJSON(s.requestPath(p.ID, r.Number), &full)
+	full.Title = "Renamed"
+	if err := writeJSON(s.requestPath(p.ID, r.Number), full); err != nil {
+		t.Fatal(err)
+	}
+	if a := active(); len(a) != 1 || a[0].Title != "Renamed" {
+		t.Fatalf("rewrite not seen: %+v", a)
+	}
+	full.Status = Resolved
+	writeJSON(s.requestPath(p.ID, r.Number), full)
+	if a := active(); len(a) != 0 {
+		t.Fatalf("resolved request still active: %+v", a)
+	}
+}
+
+// FEN-468: seeding skips directories unchanged since the last walk, and a
+// file written outside the journal into a settled directory is still found.
+func TestSeedFindsFilesAfterTheWalkIsCached(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRequest(p.ID, "me", "One", ""); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	var dirs []string
+	filepath.WalkDir(filepath.Join(s.root(), "projects"), func(path string, e os.DirEntry, _ error) error {
+		if e != nil && e.IsDir() {
+			dirs = append(dirs, path)
+		}
+		return nil
+	})
+	for _, d := range dirs {
+		os.Chtimes(d, old, old)
+	}
+	has := func(object string) bool {
+		t.Helper()
+		journal, err := s.Journal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range journal {
+			if m.Object == object {
+				return true
+			}
+		}
+		return false
+	}
+	has("") // warms the directory cache
+	// A request file another build wrote without the journal.
+	var r Request
+	readJSON(s.requestPath(p.ID, 1), &r)
+	r.Number, r.Title = 7, "Outside the journal"
+	if err := writeJSON(s.requestPath(p.ID, 7), r); err != nil {
+		t.Fatal(err)
+	}
+	object := filepath.ToSlash(filepath.Join("projects", p.ID, "requests", "7.json"))
+	if !has(object) {
+		t.Fatal("a file outside the journal wasn't seeded")
+	}
+}
