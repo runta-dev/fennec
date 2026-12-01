@@ -144,7 +144,7 @@ pub struct FennecWindow {
     /// A usage read (with its retries) is under way.
     usage_reading: bool,
     /// Usages is redrawn once a minute while it is shown (#755).
-    usage_ticking: bool,
+    side_ticking: bool,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
     /// once while the board write runs. Board fetches still report the old
     /// status until the write lands, so it is applied over them until a
@@ -333,7 +333,7 @@ impl FennecWindow {
             load_failed: Default::default(),
             usage: None,
             usage_reading: false,
-            usage_ticking: false,
+            side_ticking: false,
             route: None,
             terms: HashMap::new(),
             search,

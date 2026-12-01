@@ -239,7 +239,7 @@ impl FennecWindow {
     /// read is tried again, sooner first (#719: the first read after an
     /// install ran while the cloud connection was coming back).
     pub(super) fn usage_tab_opened(&mut self, cx: &mut Context<Self>) {
-        self.usage_tick(cx);
+        self.side_tick(cx);
         if self.usage_reading {
             return;
         }
@@ -306,22 +306,23 @@ impl FennecWindow {
         }));
     }
 
-    /// The renewals read as time from now (#755), so while the tab is the
-    /// one shown it is drawn again once a minute, and not otherwise: the
-    /// loop ends when another tab opens or the pane closes.
-    fn usage_tick(&mut self, cx: &mut Context<Self>) {
-        if self.usage_ticking {
+    /// The renewals read as time from now (#755), as do the agenda's rows
+    /// (FEN-492), so while either tab is the one shown it is drawn again
+    /// once a minute, and not otherwise: the loop ends when another tab
+    /// opens or the pane closes.
+    pub(super) fn side_tick(&mut self, cx: &mut Context<Self>) {
+        if self.side_ticking {
             return;
         }
-        self.usage_ticking = true;
+        self.side_ticking = true;
         self._tasks.push(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
             let go_on = this.update(cx, |this, cx| {
-                let shown = this.side_tab == SideTab::Usage && !this.side_hidden;
+                let shown = matches!(this.side_tab, SideTab::Usage | SideTab::Agenda) && !this.side_hidden;
                 if shown {
                     cx.notify();
                 } else {
-                    this.usage_ticking = false;
+                    this.side_ticking = false;
                 }
                 shown
             });

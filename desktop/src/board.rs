@@ -170,6 +170,10 @@ pub struct Concept {
     pub changes: Vec<KnowledgeChange>,
     /// FEN-483: the note's version, on a single note's read.
     pub v: String,
+    /// FEN-492: when each item line of the agenda last changed (RFC 3339),
+    /// keyed by the item's words as `agenda::blocks` reads them; on the
+    /// agenda's read only.
+    pub line_times: std::collections::HashMap<String, String>,
 }
 
 /// One logged edit of a knowledge note (FEN-449).

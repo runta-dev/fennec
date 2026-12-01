@@ -448,10 +448,14 @@ func (s Store) KnowledgeDoc(project, id string) (Concept, string, error) {
 }
 
 // Agenda is the project's AGENDA.md: what Desktop shows beside the channel
-// (FEN-470). Only the document: #782 dropped the list of its newest edits
-// the tab showed under it, so it no longer reads the change log.
+// (FEN-470). Only the document (#782 dropped the list of its newest edits
+// the tab showed under it), with when each of its lines last changed
+// (FEN-492), which the log and the kept snapshots tell.
 func (s Store) Agenda(project string) (Concept, error) {
 	c, _, err := s.KnowledgeDoc(project, AgendaDoc)
+	if err == nil {
+		c.LineTimes = s.agendaTimes(project, c.Body)
+	}
 	return c, err
 }
 

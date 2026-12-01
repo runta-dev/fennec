@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // A Concept is one OKF knowledge file: YAML front matter, then markdown.
@@ -38,6 +39,9 @@ type Concept struct {
 	// Version is the file's (KnowledgeEntry.Version), on a single note's
 	// read (FEN-483).
 	Version string `json:"v,omitempty"`
+	// LineTimes is when each item line last changed, keyed by its words
+	// (agendaLineKey), on the agenda's read only (FEN-492).
+	LineTimes map[string]time.Time `json:"line_times,omitempty"`
 }
 
 // conceptChanges is how many logged edits a listed concept carries.

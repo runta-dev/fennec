@@ -17,6 +17,12 @@
 //!
 //! It is read when the tab opens and again when the channel moves while it
 //! is shown (the agent edits it as it works), never on a timer.
+//!
+//! FEN-492 (#847): each row ends with how long ago it moved: a thread's row
+//! when the thread was done (or last moved, while open), a top-level item
+//! its newest thread's, and a row without a thread when its line last
+//! changed in AGENDA.md (`line_times`, from the edit history). While the tab
+//! is shown it is drawn again once a minute (`side_tick`), not otherwise.
 use super::*;
 use super::{skeleton, thread_refs};
 
@@ -43,6 +49,7 @@ impl FennecWindow {
     /// The tab was picked (or the channel moved while it is shown): read
     /// the agenda again; what was read before stays on screen meanwhile.
     pub(super) fn agenda_tab_opened(&mut self, cx: &mut Context<Self>) {
+        self.side_tick(cx);
         if let Some(project) = self.channel_project().map(str::to_owned) {
             self.fetch_agenda(project, cx);
         }
@@ -57,7 +64,7 @@ impl FennecWindow {
                 let state = this.agenda.entry(project.clone()).or_default();
                 match read {
                     Ok(doc) => {
-                        if state.doc.as_ref().is_some_and(|d| d.body == doc.body) {
+                        if state.doc.as_ref().is_some_and(|d| d.body == doc.body && d.line_times == doc.line_times) {
                             return;
                         }
                         state.doc = Some(doc);
@@ -149,6 +156,17 @@ impl FennecWindow {
             };
             let blocks = blocks(&body);
             let folds = folds(&blocks);
+            let requests = self.requests.get(&p.id);
+            let times = row_times(
+                &blocks,
+                |md| {
+                    let n = item_thread(md, &p.key).1?;
+                    let r = requests?.iter().find(|r| r.number == n)?;
+                    Some(sessions::rfc3339_ms(&r.updated)).filter(|&ms| ms > 0)
+                },
+                |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
+            );
+            let now = sessions::now_ms();
             let open = self.agenda_open.get(&p.id);
             let mut doc_el = v_flex().id("agenda-doc").w_full().gap(px(5.0));
             for (i, block) in blocks.into_iter().enumerate() {
@@ -169,11 +187,7 @@ impl FennecWindow {
                         .child(h)
                         .into_any_element(),
                     Block::Item { depth, check, text: md } => {
-                        let (md, link) = thread_link(&md);
-                        let (md, refs) = split_refs(&md);
-                        // #790: the thread is the link's, else a KEY-n among its references.
-                        let own = format!("{}-", p.key);
-                        let thread = link.or_else(|| refs.iter().find_map(|r| r.strip_prefix(own.as_str())?.parse().ok()));
+                        let (md, thread) = item_thread(&md, &p.key);
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
                         let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
                         let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
@@ -239,6 +253,22 @@ impl FennecWindow {
                                         .text_size(px(12.5))
                                         .text_color(c("f_muted"))
                                         .child(label),
+                                )
+                            })
+                            // FEN-492: how long ago, small and muted at the row's end.
+                            .when_some(times[i], |row, ms| {
+                                row.child(
+                                    div()
+                                        .id(SharedString::from(format!("agenda-time-{i}")))
+                                        .debug_selector(move || format!("agenda-time-{i}"))
+                                        .flex_none()
+                                        .h(px(LINE))
+                                        .flex()
+                                        .items_center()
+                                        .whitespace_nowrap()
+                                        .text_size(px(12.0))
+                                        .text_color(c("f_muted"))
+                                        .child(crate::local_time::relative(ms, now)),
                                 )
                             })
                             // #776: the whole row opens its thread (its number too, #790).
@@ -489,6 +519,55 @@ pub(crate) fn folds(blocks: &[Block]) -> Vec<Fold> {
     out
 }
 
+/// #790: the thread an item stands for: its `thread:` link's, else the
+/// first of its own KEY-n references; and its text without either.
+pub(crate) fn item_thread(md: &str, key: &str) -> (String, Option<u64>) {
+    let (md, link) = thread_link(md);
+    let (md, refs) = split_refs(&md);
+    let own = format!("{key}-");
+    let thread = link.or_else(|| refs.iter().find_map(|r| r.strip_prefix(own.as_str())?.parse().ok()));
+    (md, thread)
+}
+
+/// FEN-492 (#847): the time (ms) each block shows. A row with a thread
+/// shows the thread's (`thread`: when it was done, or last moved), any other
+/// row when its line last changed (`line`). A top-level item shows the
+/// newest of its own and its sub-items' thread times, or, with no thread
+/// among them, the newest of their lines' times.
+pub(crate) fn row_times(
+    blocks: &[Block],
+    thread: impl Fn(&str) -> Option<u64>,
+    line: impl Fn(&str) -> Option<u64>,
+) -> Vec<Option<u64>> {
+    let mut out = vec![None; blocks.len()];
+    // The open top-level item: its index, newest thread time, newest line time.
+    let mut top: Option<(usize, Option<u64>, Option<u64>)> = None;
+    fn close(top: &mut Option<(usize, Option<u64>, Option<u64>)>, out: &mut [Option<u64>]) {
+        if let Some((i, threads, lines)) = top.take() {
+            out[i] = threads.or(lines);
+        }
+    }
+    for (i, b) in blocks.iter().enumerate() {
+        match b {
+            Block::Item { depth: 0, text, .. } => {
+                close(&mut top, &mut out);
+                top = Some((i, thread(text), line(text)));
+            }
+            Block::Item { text, .. } => {
+                let (t, l) = (thread(text), line(text));
+                out[i] = t.or(l);
+                if let Some((_, threads, lines)) = &mut top {
+                    *threads = (*threads).max(t);
+                    *lines = (*lines).max(l);
+                }
+            }
+            _ => close(&mut top, &mut out),
+        }
+    }
+    close(&mut top, &mut out);
+    out
+}
+
 /// #776: the thread an item stands for, written `[what](thread:FEN-482)`
 /// (or `thread:482`): the text with every such link left as its words, and
 /// the first one's number.
@@ -627,6 +706,32 @@ mod tests {
         assert_eq!(f[4].key, None, "a lone item has nothing to fold");
         assert!(f[1..5].iter().all(|f| f.gutter));
         assert!(!f[6].gutter && f[6].key.is_none(), "a plain list keeps no column");
+    }
+
+    /// FEN-492 (#847): a thread's row shows the thread's time, a top-level
+    /// item its newest thread's, and rows without threads their line's.
+    #[test]
+    fn rows_show_their_threads_or_lines_times() {
+        use super::{item_thread, row_times};
+        let b = blocks("## Done\n\n- [x] Milestone\n  - [x] Part (FEN-1)\n  - [x] Other (FEN-2)\n  - [x] No thread\n- [ ] Plain\n  - [ ] Sub\n- [ ] Alone (FEN-3)\n- [ ] Unknown\n");
+        let thread = |md: &str| match item_thread(md, "FEN").1? {
+            1 => Some(100),
+            2 => Some(300),
+            3 => Some(50),
+            _ => None,
+        };
+        let line = |md: &str| match md {
+            "Milestone" => Some(900),
+            "No thread" => Some(800),
+            "Plain" => Some(10),
+            "Sub" => Some(20),
+            "Alone (FEN-3)" => Some(999),
+            _ => None,
+        };
+        assert_eq!(
+            row_times(&b, thread, line),
+            vec![None, Some(300), Some(100), Some(300), Some(800), Some(20), Some(20), Some(50), None]
+        );
     }
 
     /// Four-space and uneven indents still nest one level at a time, and

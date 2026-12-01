@@ -205,6 +205,28 @@ fn sub_items_show_their_thread_number(cx: &mut TestAppContext) {
     app.read_with(cx, |app, _| assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fen482-refs".to_owned(), 6))));
 }
 
+/// FEN-492 (#847): every row with a time ends with it, right of its thread
+/// number: a top-level item the newest of its threads', a thread's row its
+/// thread's, a row without a thread when its line last changed; a row with
+/// none shows nothing.
+#[gpui::test]
+fn rows_end_with_how_long_ago(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## Recently done\n\n- [x] The channel is accurate\n  - [x] Event lines follow the thread (FEN-6)\n  - [x] Buttons match Mark done (FEN-5)\n- [ ] No time anywhere\n";
+    let (_, cx) = window_with(cx, "fen492-times", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body,
+        "line_times": {"The channel is accurate": "2026-11-01T00:00:00Z"}}));
+    // Blocks: 0 Recently done, 1 parent, 2 thread 6, 3 thread 5, 4 no time.
+    assert!(cx.debug_bounds("agenda-time-1").is_some(), "the parent shows its threads' newest time");
+    assert!(cx.debug_bounds("agenda-time-4").is_none(), "nothing without a time");
+    open_fold(cx, "agenda-fold-1");
+    let (row, number, time) = (
+        cx.debug_bounds("agenda-item-2").expect("row"),
+        cx.debug_bounds("agenda-ref-2").expect("FEN-6"),
+        cx.debug_bounds("agenda-time-2").expect("thread 6's time"),
+    );
+    assert!(time.left() >= number.right() && time.right() <= row.right(), "after the number, at the row's end");
+    assert!(cx.debug_bounds("agenda-time-3").is_some());
+}
+
 /// FEN-482 (#791): the pane's tabs stay put; only the agenda under them
 /// scrolls.
 #[gpui::test]
