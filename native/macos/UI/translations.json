@@ -346,6 +346,7 @@
     "desktop.new_session": {"en-US": "New session", "zh-CN": "新建会话"},
     "desktop.new_tab": {"en-US": "New tab (local shell)", "zh-CN": "新标签页（本地 shell）"},
     "desktop.no_open_requests": {"en-US": "No open requests", "zh-CN": "没有未完成的请求"},
+    "desktop.no_sessions": {"en-US": "No open sessions", "zh-CN": "没有进行中的会话"},
     "desktop.nothing_here": {"en-US": "Nothing here", "zh-CN": "这里没有内容"},
     "desktop.nothing_resolved": {"en-US": "Nothing resolved yet", "zh-CN": "还没有已解决的请求"},
     "desktop.now": {"en-US": "now", "zh-CN": "刚刚"},

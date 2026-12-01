@@ -1265,12 +1265,48 @@ impl FennecWindow {
     }
 
     fn open_thread_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.opening_thread_session {
-            return;
-        }
         let (Some(project), Some(number)) = (self.project_id(), self.open) else {
             return;
         };
+        self.open_request_session(project, number, window, cx);
+    }
+
+    /// FEN-296: a card in the Main page's Sessions list opens its agent's
+    /// screen in the session modal and stays on Main. A request whose agent
+    /// never started has no screen yet, so its thread opens instead.
+    fn open_main_session(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.project_id() else {
+            return;
+        };
+        let request = self
+            .requests
+            .get(&project)
+            .and_then(|list| list.iter().find(|r| r.number == number));
+        let Some(request) = request else {
+            return;
+        };
+        if let Some(session) = request.active_session(&self.sessions) {
+            let address = session.address.clone();
+            self.open_session_modal(address, window, cx);
+        } else if !request.runs.is_empty() {
+            self.open_request_session(project, number, window, cx);
+        } else {
+            self.open_request(number, window, cx);
+        }
+    }
+
+    /// Ask the board for a request's session (resuming it when it ended) and
+    /// show it in the modal, if its thread (or the Main page) is still shown.
+    fn open_request_session(
+        &mut self,
+        project: String,
+        number: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.opening_thread_session {
+            return;
+        }
         self.opening_thread_session = true;
         let origin = project.clone();
         let Some(scope) = self.board_scope.clone() else { return; };
@@ -1298,9 +1334,12 @@ impl FennecWindow {
                                 };
                             record["address"] = serde_json::json!(address);
                             this.adopt_local_terminal(record, false, cx);
-                            if this.project_id().as_deref() == Some(&origin)
-                                && this.open == Some(number)
-                            {
+                            let shown = if this.route == Some(Route::Main) {
+                                true
+                            } else {
+                                this.open == Some(number)
+                            };
+                            if this.project_id().as_deref() == Some(&origin) && shown {
                                 this.open_session_modal(address, window, cx);
                             }
                             this.refresh_now(window, cx);
@@ -2308,6 +2347,11 @@ impl FennecWindow {
     // ---------- project ----------
 
     fn project(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // FEN-296: beside the Main channel this column is a plain "Sessions"
+        // list of the open threads. Threads are filed by the owner agent, so
+        // there is no New Request box, no Active/Done switch and no tag filter.
+        let on_main = self.route == Some(Route::Main);
+        let show_resolved = self.resolved && !on_main;
         let q = self.query(cx);
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
         // FEN-133: requests on their way to the board, newest first, on top.
@@ -2316,8 +2360,8 @@ impl FennecWindow {
         }
         let mut shown: Vec<&Request> = all
             .iter()
-            .filter(|r| r.resolved() == self.resolved)
-            .filter(|r| self.tag.as_ref().is_none_or(|t| r.has_tag(t)))
+            .filter(|r| r.resolved() == show_resolved)
+            .filter(|r| on_main || self.tag.as_ref().is_none_or(|t| r.has_tag(t)))
             .filter(|r| q.is_empty() || r.title.to_lowercase().contains(&q))
             .collect();
         let group = |status: &str| match status {
@@ -2381,7 +2425,7 @@ impl FennecWindow {
                         .child(count.to_string()),
                 )
         };
-        let glide_scope = format!("{}|{}|{:?}|{q}", p.id, self.resolved, self.tag);
+        let glide_scope = format!("{}|{}|{:?}|{q}|{on_main}", p.id, self.resolved, self.tag);
         let frame_at = std::time::Instant::now();
         let appear = |key: &str| self.queue_glide.borrow_mut().appear(&glide_scope, key, frame_at);
         let cards = shown.iter().enumerate().map(|(index, r)| {
@@ -2427,7 +2471,13 @@ impl FennecWindow {
                 .when(selected, |d| d.bg(c("f_card")))
                 .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))))
                 .when(!standin, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| this.open_request(n, window, cx)))
+                    d.on_click(cx.listener(move |this, _, window, cx| {
+                        if on_main {
+                            this.open_main_session(n, window, cx)
+                        } else {
+                            this.open_request(n, window, cx)
+                        }
+                    }))
                 })
                 // A pointer on its way to a card starts reading its agent.
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -2621,9 +2671,29 @@ impl FennecWindow {
                         .child(offline_badge(&p.synced_at, now)),
                 )
             })
+            // FEN-296: on Main a header the height of the channel's, so the
+            // two lines up across the window.
+            .when(on_main, |d| {
+                d.child(
+                    h_flex()
+                        .id("sessions-head")
+                        .h(px(58.0))
+                        .flex_none()
+                        .px(px(18.0))
+                        .sep_b()
+                        .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c("f_text"))
+                                .child(t("sessions")),
+                        ),
+                )
+            })
             // FEN-155: the New Request box and the Active/Done row stay put;
             // only the request list below them scrolls.
-            .child(
+            .when(!on_main, |d| d.child(
                 v_flex()
                     .flex_none()
                     .px(px(14.0))
@@ -2758,7 +2828,7 @@ impl FennecWindow {
                                     .child(ui::icon("chevron", 13.0, c("f_muted"))),
                             ),
                     ),
-            )
+            ))
             .child(
                 v_flex()
                     .id("requests")
@@ -2768,6 +2838,7 @@ impl FennecWindow {
                     .track_scroll(&self.queue_scroll)
                     .px(px(14.0))
                     .pb(px(14.0))
+                    .when(on_main, |d| d.pt(px(6.0)))
                     .when(shown.is_empty(), |d| {
                         d.child(
                             div()
@@ -2776,7 +2847,9 @@ impl FennecWindow {
                                 .justify_center()
                                 .text_size(px(12.5))
                                 .text_color(c("f_muted"))
-                                .child(if self.resolved {
+                                .child(if on_main {
+                                    t("no_sessions")
+                                } else if self.resolved {
                                     t("nothing_resolved")
                                 } else {
                                     t("no_open_requests")

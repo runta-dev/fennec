@@ -248,7 +248,9 @@ impl FennecWindow {
     /// ⌘N: the New request box, from anywhere (FEN-106). An open thread
     /// stays open beside it.
     pub(super) fn focus_new_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.route, Some(Route::Project(_) | Route::Main)) {
+        // FEN-296: Main has no New Request box, so ⌘N there goes to the
+        // project it shows.
+        if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
         }
         self.menu = None;
