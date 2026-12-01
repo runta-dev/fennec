@@ -2329,7 +2329,7 @@ impl FennecWindow {
                         )
                     })
                     // FEN-444: all the meta on one quiet line, from the
-                    // left: "FEN-443 · <agent> · 3m". No tags (FEN-326) and
+                    // left: "FEN-443 <agent> · 3m". No tags (FEN-326) and
                     // no reply count (the user doesn't care about it).
                     .child(
                         h_flex()
@@ -2339,7 +2339,9 @@ impl FennecWindow {
                             .text_size(px(11.5))
                             .text_color(c("f_muted"))
                             .child(div().flex_none().child(format!("{}-{}", p.key, r.number)))
-                            .when(!r.agent.is_empty(), |d| d.child(dot()).child(ui::agent_icon(&r.agent, 13.0)))
+                            // The icon sets itself off from the key: no dot
+                            // there, only before the age (user, FEN-444).
+                            .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 13.0)))
                             .child(dot())
                             .child(age)
                             .when(r.votes > 0, |d| d.child(dot()).child(format!("+{}", r.votes)))
