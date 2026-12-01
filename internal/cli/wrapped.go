@@ -155,8 +155,10 @@ func runWrapped(arguments []string, w wrappedIO) error {
 			return errors.New("fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes")
 		}
 		fmt.Fprint(w.stderr, "Continue? [Y/n] ")
-		answer, _ := bufio.NewReader(w.stdin).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "" && a != "y" && a != "yes" {
+		// Enter or y means yes. End of input with no answer is not a yes.
+		answer, err := bufio.NewReader(w.stdin).ReadString('\n')
+		a := strings.ToLower(strings.TrimSpace(answer))
+		if err != nil && a == "" || a != "" && a != "y" && a != "yes" {
 			fmt.Fprintln(w.stderr, "Nothing was read.")
 			return nil
 		}

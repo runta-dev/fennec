@@ -75,7 +75,8 @@ func TestWrappedNonTTYNeedsYes(t *testing.T) {
 }
 
 func TestWrappedDecline(t *testing.T) {
-	for _, answer := range []string{"n\n", "no\n", "nope\n"} {
+	// End of input with no answer (a closed terminal, Ctrl-D) is not a yes.
+	for _, answer := range []string{"n\n", "no\n", "nope\n", "", "   "} {
 		f := newWrappedFake(t, []string{"claude", "codex", "cursor"}, answer, true)
 		if err := runWrapped(nil, f.io); err != nil {
 			t.Fatal(err)
@@ -123,6 +124,13 @@ func TestWrappedYesOpensCachePageAndRebuilds(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Dir(dir))
 	if len(entries) != 1 || entries[0].Name() != "2026" {
 		t.Fatalf("leftovers %v", entries)
+	}
+}
+
+func TestWrappedYesWithoutNewline(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "y", true)
+	if err := runWrapped(nil, f.io); err != nil || f.collected != 1 {
+		t.Fatalf("err %v collected %d", err, f.collected)
 	}
 }
 
