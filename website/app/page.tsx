@@ -33,7 +33,7 @@ export default function Home() {
       <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>
         <h2 id="supported-agents-title">Your agent. Your familiar workflow.</h2>
         <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
-        <p className="terminal-tools">Keep your terminal, <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span>, <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span>, <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span>, <span className="terminal-tool"><img src="/icons/rex.png" width="20" height="20" alt=""/>Rex</span>, and your editor.</p>
+        <p className="terminal-tools">Keep your terminal <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span> <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span> <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span> <span className="terminal-tool"><img src="/icons/rex.png" width="20" height="20" alt=""/>Rex</span> and your editor.</p>
       </section>
 
       <section className="landing-benefits" id="how-it-works" aria-labelledby="benefits-title">
