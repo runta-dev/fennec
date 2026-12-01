@@ -151,8 +151,8 @@ pub(super) fn typing(rise: f32) -> AnyElement {
 }
 
 /// The typing dots' size and spacing.
-const DOT: f32 = 6.0;
-const DOT_GAP: f32 = 4.0;
+pub(crate) const DOT: f32 = 6.0;
+pub(crate) const DOT_GAP: f32 = 4.0;
 
 /// FEN-372: Grok Bot's typing dots. Each runs a 1.4 s ease-in-out cycle:
 /// opacity .35 → 1 → .35, rising 2 px at 30%; the dots are .32 s and .16 s
@@ -163,7 +163,7 @@ fn typing_dots() -> impl IntoElement {
     let size = gpui::size(px(3.0 * DOT + 2.0 * DOT_GAP), px(DOT));
     // FEN-368: in the cached message list the motion layer paints them, so
     // their frames don't build the list again.
-    super::super::motion_layer::painted(size, paint_typing_dots, || {
+    super::super::motion_layer::typing_dots(size, paint_typing_dots, || {
         canvas(
             |_, _, _| {},
             |bounds, _, window, _| {
@@ -199,7 +199,7 @@ fn paint_typing_dots(bounds: Bounds<Pixels>, window: &mut Window) {
 }
 
 /// Seconds on the typing dots' shared clock.
-fn typing_clock() -> f32 {
+pub(crate) fn typing_clock() -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
 }

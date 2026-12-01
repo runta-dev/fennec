@@ -33,14 +33,25 @@ const LOW: f32 = 0.45;
 /// Text line height (the window's `line_height(relative(1.45))`).
 const LINE: f32 = 1.45;
 
+/// Seconds on the veils' shared clock (FEN-392: the native veils start
+/// their breath from it too, `native_motion.rs`).
+pub(crate) fn veil_clock() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
+}
+
+/// The veil's breath (seconds) and the bars' lowest opacity, for the
+/// native veils.
+pub(crate) const VEIL_PERIOD: f64 = PERIOD_MS as f64 / 1000.0;
+pub(crate) const VEIL_LOW: f64 = LOW as f64;
+
 /// How much of the surface colour covers the bars now (0 = bars at full
 /// strength), on one clock so every skeleton breathes in step.
 pub(crate) fn veil_alpha() -> f32 {
     if ui::reduce_motion() {
         return (1.0 - LOW) / 2.0;
     }
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let ms = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
+    let ms = (veil_clock() * 1000.0) as u128;
     let phase = (ms % PERIOD_MS) as f32 / PERIOD_MS as f32;
     // Full bars at the start of a breath, faintest halfway, eased (cosine).
     let opacity = LOW + (1.0 - LOW) * (0.5 + 0.5 * (phase * std::f32::consts::TAU).cos());

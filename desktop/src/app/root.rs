@@ -64,7 +64,7 @@ impl Render for Root {
 
 impl FennecWindow {
     /// Something is drawn over the panes (a menu, a dialog, a modal, one
-    /// fading out, the ⌘ prefix hint): the motion layer goes under it, in
+    /// fading out, the ⌘ prefix hint, a card's summary): the motion layer goes under it, in
     /// the window's own tree.
     pub(crate) fn overlay_open(&self) -> bool {
         self.prefix
@@ -75,6 +75,8 @@ impl FennecWindow {
             || self.ingestion_modal.is_some()
             || self.archive.is_some()
             || self.image_viewer.is_some()
+            // The Sessions card's summary, over the channel.
+            || self.summary.shown.is_some()
     }
 
     pub(crate) fn motion_entity(&mut self, cx: &mut Context<Self>) -> Entity<MotionLayer> {

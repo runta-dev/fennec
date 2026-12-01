@@ -14,6 +14,8 @@ mod main_channel;
 mod leaving;
 pub(crate) mod motion;
 mod motion_layer;
+#[cfg(target_os = "macos")]
+mod native_motion;
 mod panes;
 pub(crate) mod root;
 mod row_motion;

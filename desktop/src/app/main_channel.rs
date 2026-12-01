@@ -1249,7 +1249,7 @@ impl FennecWindow {
     }
 }
 
-mod bubbles;
+pub(super) mod bubbles;
 mod derived;
 mod empty;
 mod enter;

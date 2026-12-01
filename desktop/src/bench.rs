@@ -65,6 +65,14 @@ pub static OLD_IDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 pub fn old_idle() -> bool {
     OLD_IDLE.load(Relaxed)
 }
+
+/// FEN-392: while `/tmp/fennec-desktop-nonative` exists, the motion layer
+/// paints in gpui at 30 fps instead of using native layers (macOS).
+pub static NO_NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn no_native() -> bool {
+    NO_NATIVE.load(Relaxed)
+}
 static FRAME_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub fn frame_start() {
@@ -126,6 +134,7 @@ pub fn start() {
             std::thread::sleep(std::time::Duration::from_secs(1));
             NO_CACHE.store(std::path::Path::new("/tmp/fennec-desktop-nocache").exists(), Relaxed);
             OLD_IDLE.store(std::path::Path::new("/tmp/fennec-desktop-fen392-off").exists(), Relaxed);
+            NO_NATIVE.store(std::path::Path::new("/tmp/fennec-desktop-nonative").exists(), Relaxed);
             let path = match &env {
                 Some(p) => p.clone(),
                 None if toggle.exists() => toggle.with_extension("jsonl"),
@@ -147,9 +156,10 @@ pub fn start() {
             let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"cached":{},"fen392":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
+                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
                 !no_cache(),
                 !old_idle(),
+                !no_native(),
                 frame_us as f64 / 1000.0,
                 if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
                 FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,

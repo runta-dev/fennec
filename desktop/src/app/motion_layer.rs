@@ -44,7 +44,9 @@ const FRAME: std::time::Duration = std::time::Duration::from_millis(33);
 #[derive(Clone, Copy)]
 enum Kind {
     Spinner(Hsla),
-    Painted(fn(Bounds<Pixels>, &mut Window)),
+    /// Painted by its function; the bool: it is the channel's typing dots,
+    /// which macOS draws natively (FEN-392).
+    Painted(fn(Bounds<Pixels>, &mut Window), bool),
     /// FEN-398: a skeleton's veil: the surface colour and corner radius.
     Veil(Hsla, f32),
 }
@@ -154,14 +156,14 @@ pub(crate) fn spinner(id: impl Into<ElementId>) -> AnyElement {
     })
 }
 
-/// A slot of `size` the layer paints with `paint` on every frame (FEN-372's
-/// typing dots); outside a cached pane, `fallback` is drawn in place.
-pub(crate) fn painted(
+/// FEN-372's typing dots (`bubbles::typing_dots`): painted by `paint` on every frame,
+/// or drawn natively on macOS (`native_motion.rs`).
+pub(crate) fn typing_dots(
     size: Size<Pixels>,
     paint: fn(Bounds<Pixels>, &mut Window),
     fallback: impl FnOnce() -> AnyElement,
 ) -> AnyElement {
-    slot(size, Kind::Painted(paint), fallback)
+    slot(size, Kind::Painted(paint, true), fallback)
 }
 
 /// The layer itself: an empty view whose paint draws the slots.
@@ -180,6 +182,18 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     // their current turn); activating the window redraws it, and they go on.
     let active = window.is_window_active();
     let still = ui::reduce_motion();
+    // FEN-392: with nothing floating over the panes, macOS animates them
+    // natively and this layer asks for no frames at all.
+    #[cfg(target_os = "macos")]
+    if at_root() && !crate::bench::old_idle() && !crate::bench::no_native() {
+        if let Some(items) = native_items() {
+            if super::native_motion::sync(window, &items, active, still) {
+                return;
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    super::native_motion::clear();
     let mut moving = false;
     let mut veiled = false;
     SLOTS.with(|s| {
@@ -187,7 +201,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
         for slot in s.slots.iter().filter(|slot| s.present.contains(&slot.pane)) {
             // A still spinner (Reduce motion) needs no frames; the typing
             // dots pulse their opacity even then (FEN-372).
-            moving |= !still || matches!(slot.kind, Kind::Painted(_));
+            moving |= !still || matches!(slot.kind, Kind::Painted(..));
             window.with_content_mask(Some(slot.mask.clone()), |window| match slot.kind {
                 Kind::Spinner(color) => {
                     let turn = if still { 0.0 } else { ui::spinner_phase() };
@@ -205,7 +219,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
                         cx,
                     );
                 }
-                Kind::Painted(paint) => paint(slot.bounds, window),
+                Kind::Painted(paint, _) => paint(slot.bounds, window),
                 Kind::Veil(color, radius) => {
                     veiled = true;
                     crate::bench::cause("skeleton");
@@ -254,4 +268,39 @@ fn next_frame(layer: &WeakEntity<MotionLayer>, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// The present slots as native layers, or None when one can't be (a
+/// painted slot other than the typing dots).
+#[cfg(target_os = "macos")]
+fn native_items() -> Option<Vec<super::native_motion::Item>> {
+    use super::native_motion::{Item, Look};
+    use super::main_channel::bubbles;
+    SLOTS.with(|s| {
+        let s = s.borrow();
+        s.slots
+            .iter()
+            .filter(|slot| s.present.contains(&slot.pane))
+            .map(|slot| {
+                let look = match slot.kind {
+                    Kind::Spinner(color) => Look::Spinner { color, phase: ui::spinner_phase() as f64, period: 0.9 },
+                    Kind::Painted(_, true) => Look::Dots {
+                        color: c("f_muted"),
+                        clock: bubbles::typing_clock() as f64,
+                        dot: bubbles::DOT as f64,
+                        gap: bubbles::DOT_GAP as f64,
+                    },
+                    Kind::Painted(_, false) => return None,
+                    Kind::Veil(color, radius) => Look::Veil {
+                        color,
+                        radius: radius as f64,
+                        low: super::skeleton::VEIL_LOW,
+                        period: super::skeleton::VEIL_PERIOD,
+                        clock: super::skeleton::veil_clock(),
+                    },
+                };
+                Some(Item { look, bounds: slot.bounds, mask: slot.mask.bounds })
+            })
+            .collect()
+    })
 }
