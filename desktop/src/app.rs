@@ -384,6 +384,7 @@ impl FennecWindow {
         }
         if crate::preview::active() {
             this.app_preferences.billing = crate::preview::billing();
+            this.preview_profile(window, cx);
             this.app_preferences.dashboard_url = Some("https://dashboard.runta.com".into());
             this.request_images.by_queue=crate::preview::request_images();
             this.sessions = sessions::from_terminals(&crate::preview::terminals());

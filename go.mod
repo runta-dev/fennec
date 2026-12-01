@@ -21,7 +21,7 @@ require (
 	modernc.org/sqlite v1.38.2
 )
 
-require golang.org/x/image v0.47.0 // indirect
+require golang.org/x/image v0.47.0
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect

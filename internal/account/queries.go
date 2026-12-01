@@ -95,6 +95,10 @@ func (m *Manager) Profile(parent context.Context) (map[string]any, error) {
 			public[field] = value
 		}
 	}
+	// FEN-447: the sign-in provider's picture; absent when Runta has none.
+	if avatar := AvatarURL(result); avatar != "" {
+		public["avatar_url"] = avatar
+	}
 	return public, nil
 }
 func (m *Manager) Billing(ctx context.Context) (map[string]any, error) {

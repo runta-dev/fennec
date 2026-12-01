@@ -193,7 +193,7 @@ final class RuntaAuth {
         let json: String? = await Task.detached { try? goCall { core.profile($0) } }.value
         guard let json, let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        profile = Profile(displayName: object["display_name"] as? String ?? "", email: object["email"] as? String ?? "")
+        profile = Profile(object: object)
     }
 
     /// Follows account.Manager's change notifications for the app's lifetime.

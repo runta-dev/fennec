@@ -64,8 +64,26 @@ pub struct State {
     /// FEN-318: the signed-in account's name (`account.profile`), shown at
     /// the sidebar's foot; the Mac's user name until it is read.
     pub profile_name: Option<String>,
+    /// FEN-447: the account's `avatar_url` from Runta, None when it has none.
+    pub profile_avatar_url: Option<String>,
+    /// FEN-447: the picture read for a URL, decoded once and kept for the
+    /// app session (the daemon keeps the file in ~/Library/Caches/Fennec).
+    pub profile_avatar: Option<(String, std::sync::Arc<Image>)>,
 }
 impl State {
+    /// FEN-447: the picture to draw for the signed-in account, or None for
+    /// the initials: no `avatar_url`, still loading, or it failed to load.
+    pub fn account_avatar(&self) -> Option<std::sync::Arc<Image>> {
+        let url = self.profile_avatar_url.as_ref()?;
+        self.profile_avatar.as_ref().filter(|(read, _)| read == url).map(|(_, image)| image.clone())
+    }
+
+    /// The URL whose picture still has to be read: a new one, or one that
+    /// failed (tried again on the next ten-minute profile read).
+    pub fn avatar_to_read(&self) -> Option<String> {
+        self.account_avatar().is_none().then(|| self.profile_avatar_url.clone()).flatten()
+    }
+
     /// Keeps the last billing when a later read fails (offline, daemon
     /// restarting), so the plan label does not blink away.
     pub fn set_billing(&mut self, billing: Option<Value>, dashboard: Option<String>) {
@@ -206,23 +224,38 @@ impl FennecWindow {
         }));
     }
 
+    /// Preview windows read the account once: the fixture's `profile`, else
+    /// the running daemon's (FEN-447 screenshots of the account row). A
+    /// fixture's `avatar_file` (a PNG `account.avatar` made) skips the daemon.
+    pub(crate) fn preview_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fixture = crate::preview::profile();
+        if let Some((profile, file)) = fixture.as_ref().and_then(|f| Some((parse_profile(f), f["avatar_file"].as_str()?))) {
+            let picture = std::fs::read(file).ok().map(|bytes| std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+            self.app_preferences.profile_name = profile.name;
+            self.app_preferences.profile_avatar = profile.avatar_url.clone().zip(picture);
+            self.app_preferences.profile_avatar_url = profile.avatar_url;
+            return;
+        }
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let profile = match fixture {
+                Some(profile) => Some(parse_profile(&profile)),
+                None => cx.background_spawn(async move { fetch_profile() }).await,
+            };
+            read_profile(&this, profile, cx).await;
+        }));
+    }
+
     /// FEN-246: keeps billing fresh for the title bar's plan label, reading it
     /// at start and then every ten minutes.
     pub(crate) fn follow_billing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 let (billing, dashboard) = cx.background_spawn(async move { fetch_billing() }).await;
-                let name = cx.background_spawn(async move { fetch_profile_name() }).await;
-                let updated = this.update(cx, |this, cx| {
-                    this.app_preferences.set_billing(billing, dashboard);
-                    if name.is_some() {
-                        this.app_preferences.profile_name = name;
-                    }
-                    cx.notify();
-                });
-                if updated.is_err() {
+                let profile = cx.background_spawn(async move { fetch_profile() }).await;
+                if this.update(cx, |this, _| this.app_preferences.set_billing(billing, dashboard)).is_err() {
                     break;
                 }
+                read_profile(&this, profile, cx).await;
                 cx.background_executor().timer(std::time::Duration::from_secs(600)).await;
             }
         }));
@@ -841,14 +874,67 @@ fn group(value: f64) -> String {
     out
 }
 
-/// `account.billing` and the Runta dashboard URL, read from the daemon.
-/// FEN-318: the account's display name, else its email's local part.
-fn fetch_profile_name() -> Option<String> {
-    let profile = crate::control::call("account.profile", json!({})).ok()?;
+/// What the sidebar's foot shows about the signed-in account.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Profile {
+    /// FEN-318: the display name, else the email's local part.
+    pub name: Option<String>,
+    /// FEN-447: Runta's `avatar_url` when it is an https URL.
+    pub avatar_url: Option<String>,
+}
+
+pub(crate) fn parse_profile(profile: &Value) -> Profile {
     let name = profile["display_name"].as_str().map(str::trim).filter(|n| !n.is_empty());
     let email = profile["email"].as_str().and_then(|e| e.split('@').next()).filter(|n| !n.is_empty());
-    name.or(email).map(str::to_owned)
+    let avatar_url = profile["avatar_url"]
+        .as_str()
+        .map(str::trim)
+        .filter(|url| url.starts_with("https://") && url.len() > "https://".len());
+    Profile { name: name.or(email).map(str::to_owned), avatar_url: avatar_url.map(str::to_owned) }
 }
+
+fn fetch_profile() -> Option<Profile> {
+    crate::control::call("account.profile", json!({})).ok().map(|profile| parse_profile(&profile))
+}
+
+/// Takes a profile read (None when it failed: the last one stays) and,
+/// FEN-447, reads its picture once; the ten-minute reads after it find it
+/// in memory and ask nothing.
+async fn read_profile(this: &WeakEntity<FennecWindow>, profile: Option<Profile>, cx: &mut AsyncWindowContext) {
+    let to_read = this.update(cx, |this, cx| {
+        if let Some(profile) = profile {
+            if profile.name.is_some() {
+                this.app_preferences.profile_name = profile.name;
+            }
+            this.app_preferences.profile_avatar_url = profile.avatar_url;
+        }
+        cx.notify();
+        this.app_preferences.avatar_to_read()
+    });
+    let Ok(Some(url)) = to_read else { return };
+    let read = url.clone();
+    if let Some(image) = cx.background_spawn(async move { fetch_avatar(&read) }).await {
+        let _ = this.update(cx, |this, cx| {
+            this.app_preferences.profile_avatar = Some((url, image));
+            cx.notify();
+        });
+    }
+}
+
+/// The sidebar draws the picture 30 pt wide; 60 px is sharp on Retina.
+const AVATAR_PIXELS: u32 = 60;
+
+/// FEN-447: the daemon's square PNG of the picture (fetched once, then
+/// read from its disk cache), decoded here. None keeps the initials.
+fn fetch_avatar(url: &str) -> Option<std::sync::Arc<Image>> {
+    let reply = crate::control::call("account.avatar", json!({ "url": url, "pixels": AVATAR_PIXELS })).ok()?;
+    let path = reply["path"].as_str().filter(|path| !path.is_empty())?;
+    let bytes = std::fs::read(path).ok()?;
+    image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    Some(std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, bytes)))
+}
+
+/// `account.billing` and the Runta dashboard URL, read from the daemon.
 
 fn fetch_billing() -> (Option<Value>, Option<String>) {
     let billing = crate::control::call("account.billing", json!({})).ok();
@@ -894,6 +980,51 @@ pub(crate) fn plan_chip_label(billing: &Value) -> Option<(String, ChipKind)> {
     } else {
         (t("pay_as_you_go"), ChipKind::PayAsYouGo)
     })
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::{Profile, State, parse_profile};
+    use gpui::{Image, ImageFormat};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn profile_reads_name_and_https_avatar_url() {
+        let url = "https://lh3.googleusercontent.com/a/x=s96-c";
+        assert_eq!(
+            parse_profile(&json!({"display_name": " Shiqi Mei ", "email": "s@x.com", "avatar_url": url})),
+            Profile { name: Some("Shiqi Mei".into()), avatar_url: Some(url.into()) }
+        );
+        // Email sign-in: Runta sends null; older daemons leave it out.
+        for avatar in [json!(null), json!(""), json!("http://x/a.png"), json!("https://"), json!(7)] {
+            let read = parse_profile(&json!({"display_name": "", "email": "shiqi@x.com", "avatar_url": avatar}));
+            assert_eq!(read, Profile { name: Some("shiqi".into()), avatar_url: None }, "{avatar}");
+        }
+        assert_eq!(parse_profile(&json!({})), Profile::default());
+    }
+
+    #[test]
+    fn initials_until_the_picture_for_this_url_is_read() {
+        let image = Arc::new(Image::from_bytes(ImageFormat::Png, vec![1, 2, 3]));
+        let mut state = State::default();
+        // No avatar_url: initials, nothing to read.
+        assert!(state.account_avatar().is_none() && state.avatar_to_read().is_none());
+        // Loading: initials, and the URL is read once.
+        state.profile_avatar_url = Some("https://a/1.png".into());
+        assert!(state.account_avatar().is_none());
+        assert_eq!(state.avatar_to_read().as_deref(), Some("https://a/1.png"));
+        // Read: the picture, and the next profile reads ask for nothing.
+        state.profile_avatar = Some(("https://a/1.png".into(), image.clone()));
+        assert!(state.account_avatar().is_some() && state.avatar_to_read().is_none());
+        // A new picture: initials until it is read, never the old one.
+        state.profile_avatar_url = Some("https://a/2.png".into());
+        assert!(state.account_avatar().is_none());
+        assert_eq!(state.avatar_to_read().as_deref(), Some("https://a/2.png"));
+        // The account dropped its picture: initials.
+        state.profile_avatar_url = None;
+        assert!(state.account_avatar().is_none() && state.avatar_to_read().is_none());
+    }
 }
 
 #[cfg(test)]

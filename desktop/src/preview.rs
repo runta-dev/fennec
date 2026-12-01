@@ -103,6 +103,12 @@ pub fn swap_pin() -> Option<f32> {
 pub fn swap_from(id: &str) -> Option<String> {
     FIXTURE.as_ref().and_then(|f| f["swap_from"][id].as_str().map(str::to_owned))
 }
+/// FEN-447: optional `account.profile` reply (`display_name`, `email`,
+/// `avatar_url`, and `avatar_file`: a PNG to draw instead of asking the
+/// daemon); without it a preview reads the running daemon's.
+pub fn profile() -> Option<Value> {
+    FIXTURE.as_ref().map(|f| f["profile"].clone()).filter(|v| v.is_object())
+}
 /// Optional `account.billing` reply for the plan label and Settings › Billing & plan.
 pub fn billing() -> Option<Value> {
     FIXTURE.as_ref().map(|f| f["billing"].clone()).filter(|v| !v.is_null())

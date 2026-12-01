@@ -320,7 +320,7 @@ impl FennecWindow {
             .profile_name
             .clone()
             .unwrap_or_else(|| self.me.clone());
-        let initial = name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_default();
+        let avatar = account_avatar(&name, self.app_preferences.account_avatar(), 30.0);
         let settings_shown = self.route == Some(Route::AppSettings);
         h_flex()
             .id("rail-footer")
@@ -330,20 +330,7 @@ impl FennecWindow {
             .flex_none()
             .px(px(14.0))
             .gap(px(10.0))
-            .child(
-                div()
-                    .size(px(30.0))
-                    .flex_none()
-                    .rounded_full()
-                    .bg(c("orange"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(gpui::white())
-                    .child(initial),
-            )
+            .child(avatar)
             .child(
                 div()
                     .flex_1()
@@ -700,4 +687,31 @@ mod tests {
         assert_eq!(moved(ids(&["a", "b", "c"]), "b", 9), ids(&["a", "c", "b"]));
         assert_eq!(moved(ids(&["a", "b"]), "x", 0), ids(&["a", "b"]));
     }
+}
+
+/// FEN-447: the signed-in account's avatar, a circle `size` wide: Runta's
+/// picture once it is read, else (no picture, loading, failed) the orange
+/// circle with the name's initial (FEN-318). The picture is a square PNG
+/// at twice the size, so it is drawn 1:1 on Retina.
+pub(crate) fn account_avatar(name: &str, picture: Option<Arc<Image>>, size: f32) -> AnyElement {
+    let circle = div().size(px(size)).flex_none().rounded_full().overflow_hidden();
+    if let Some(picture) = picture {
+        return circle
+            .debug_selector(|| "account-avatar-picture".into())
+            .bg(c("f_line"))
+            .child(img(picture).size(px(size)).rounded_full().object_fit(ObjectFit::Fill))
+            .into_any_element();
+    }
+    let initial = name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_default();
+    circle
+        .debug_selector(|| "account-avatar-initial".into())
+        .bg(c("orange"))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px((size * 0.43).round()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(gpui::white())
+        .child(initial)
+        .into_any_element()
 }

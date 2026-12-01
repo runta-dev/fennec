@@ -192,9 +192,19 @@ func revokeToken(ctx context.Context, endpoint, token string) {
 	}
 }
 
+// Avatar returns the path of a square PNG of the account's picture at
+// `url`, `pixels` wide, kept in the app's caches; "" for an unusable URL.
+// Only the first call for a URL reads the network (FEN-447).
+func (a *Auth) Avatar(url string, pixels int) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return a.manager.Avatar(ctx, url, pixels)
+}
+
 func (a *Auth) DashboardURL() string { return a.manager.DashboardURL() }
 
-// Profile returns {"user_id","display_name","email"}.
+// Profile returns {"user_id","display_name","email"} and "avatar_url" when
+// the account has a picture (FEN-447).
 func (a *Auth) Profile() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

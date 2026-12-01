@@ -107,8 +107,10 @@ struct QueuesView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { path.append(.account) } label: {
-                        Text(auth.profile?.initials.isEmpty == false ? auth.profile!.initials : L10n.text("ios.me"))
-                            .font(.system(size: 13, weight: .medium))
+                        AccountAvatar(core: auth.core, url: auth.profile?.avatarURL, size: 28) {
+                            Text(auth.profile?.initials.isEmpty == false ? auth.profile!.initials : L10n.text("ios.me"))
+                                .font(.system(size: 13, weight: .medium))
+                        }
                     }
                     .accessibilityLabel(L10n.text("ui.account"))
                 }
