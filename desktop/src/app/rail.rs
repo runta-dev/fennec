@@ -4,9 +4,10 @@
 //! (one icon each), New queue, and Settings at the bottom. The queue column
 //! and the thread beside it fill the rest of the window.
 //!
-//! FEN-125: laid out like Slack. The title bar and the rail are one surface
-//! (the chrome, `f_bg`, with no line between them), the content is a rounded
-//! panel on it, and rail buttons grow under the pointer. A selected queue
+//! FEN-125: rail buttons grow under the pointer. FEN-308: the title bar and
+//! the rail share the chrome (`f_bg`); the content is flush with the window,
+//! set off by one hairline under the title bar and one right of the rail
+//! (FEN-125's Slack-style rounded content panel is gone). A selected queue
 //! gets a ring and a selected button a lighter square, with no pill at the
 //! rail's edge.
 use crate::ui::Hairline as _;
@@ -38,11 +39,6 @@ const GROW_OUT: Duration = Duration::from_millis(180);
 /// finding the slot under a dragged queue (FEN-281).
 const QUEUES_PAD: f32 = 4.0;
 const QUEUES_GAP: f32 = 2.0;
-
-/// The gap between the content panel and the window's right and bottom edges.
-pub(crate) const PANEL_INSET: f32 = 6.0;
-/// The content panel's corner radius.
-pub(crate) const PANEL_RADIUS: f32 = 10.0;
 
 /// A queue being dragged to a new place in the rail (FEN-281).
 #[derive(Clone)]
@@ -140,50 +136,6 @@ impl RailHover {
     fn is_hovered(&self, id: &str) -> bool {
         self.hovered.as_ref().is_some_and(|(h, ..)| h == id)
     }
-}
-
-/// FEN-125: the content panel's corners and edge. gpui clips children to the
-/// panel's rectangle, not its rounded corners (see gpui-rounded-clipping in
-/// the queue knowledge), so this paints the chrome over each corner outside
-/// the curve, then the panel's border on top. It's the panel's last child.
-pub(crate) fn panel_frame() -> impl IntoElement {
-    let chrome = c("f_bg");
-    let corners = canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let r = px(PANEL_RADIUS);
-            let (o, w, h) = (bounds.origin, bounds.size.width, bounds.size.height);
-            // Each corner, and the direction into the panel from it.
-            for (corner, dx, dy) in [
-                (o, 1.0, 1.0),
-                (point(o.x + w, o.y), -1.0, 1.0),
-                (point(o.x + w, o.y + h), -1.0, -1.0),
-                (point(o.x, o.y + h), 1.0, -1.0),
-            ] {
-                let mut path = PathBuilder::fill();
-                path.move_to(corner);
-                path.line_to(point(corner.x + r * dx, corner.y));
-                path.arc_to(point(r, r), px(0.0), false, dx * dy < 0.0, point(corner.x, corner.y + r * dy));
-                path.close();
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, chrome);
-                }
-            }
-        },
-    )
-    .absolute()
-    .inset_0();
-    div()
-        .absolute()
-        .inset_0()
-        .child(corners)
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(PANEL_RADIUS))
-                .sep(),
-        )
 }
 
 /// FEN-287: a sidebar row, as in a chat app's conversation list: the icon,
@@ -351,6 +303,8 @@ impl FennecWindow {
             .w_full()
             .h(px(TITLEBAR_HEIGHT))
             .flex_none()
+            // FEN-308: one hairline between the title bar and everything under it.
+            .sep_b()
             // FEN-287: search is centred over the content, right of the sidebar.
             .pl(px(RAIL_WIDTH + 12.0))
             .pr(px(12.0))
@@ -362,7 +316,7 @@ impl FennecWindow {
                 d.child(
                     h_flex()
                         .flex_none()
-                        .w(px(width - (12.0 - PANEL_INSET)))
+                        .w(px(width - 12.0))
                         .h_full()
                         .pl(px(9.0))
                         .gap(px(8.0))
@@ -767,6 +721,8 @@ impl FennecWindow {
             .w(px(RAIL_WIDTH))
             .h_full()
             .flex_none()
+            // FEN-308: one hairline between the sidebar and the content.
+            .sep_r()
             .items_center()
             .pt(px(4.0))
             .child(

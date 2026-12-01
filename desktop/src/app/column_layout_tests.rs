@@ -2,7 +2,7 @@
 //! (terminal, queues, settings) that replaces the sidebar; the queue column
 //! and the thread beside it fill the rest.
 
-use super::{FennecWindow, Route, rail::{PANEL_INSET, RAIL_WIDTH}};
+use super::{FennecWindow, Route, rail::RAIL_WIDTH};
 use crate::board::{Project, Request};
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext, px, size};
 
@@ -50,17 +50,17 @@ fn rail_holds_terminal_queues_and_settings(cx: &mut TestAppContext) {
     assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
     let column = cx.debug_bounds("queue-column").expect("queue column");
     // FEN-289: the thread is in the middle and the queue column on the right.
-    assert_eq!(column.right(), px(1200.0 - PANEL_INSET));
+    assert_eq!(column.right(), px(1200.0));
     assert!(column.left() > px(RAIL_WIDTH));
     assert!(column.top() >= title.bottom());
     assert!(cx.debug_bounds("new-request").is_some());
-    // FEN-125: the content is a panel inset from the window's right and
-    // bottom edges, on the chrome the title bar and rail share.
+    // FEN-308: the content is flush with the window's right and bottom
+    // edges (FEN-125 inset it as a rounded panel).
     let panel = cx.debug_bounds("main-panel").expect("content panel");
     assert_eq!(panel.left(), px(RAIL_WIDTH));
     assert_eq!(panel.top(), title.bottom());
-    assert_eq!(panel.right(), px(1200.0 - PANEL_INSET));
-    assert_eq!(panel.bottom(), px(800.0 - PANEL_INSET));
+    assert_eq!(panel.right(), px(1200.0));
+    assert_eq!(panel.bottom(), px(800.0));
 }
 
 #[gpui::test]
