@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"fennec/internal/board"
 )
@@ -90,7 +91,7 @@ func (t Tools) knowledge(raw json.RawMessage) (string, error) {
 		b.WriteString(text)
 		if changes, err := t.Store.KnowledgeChanges(t.Project, c.ID); err == nil && len(changes) > 0 {
 			b.WriteString("\n\n# Recent changes\n")
-			writeChanges(&b, changes, 5)
+			writeChanges(&b, changes, 5, t.zone())
 		}
 		return b.String(), nil
 	case "history":
@@ -102,7 +103,7 @@ func (t Tools) knowledge(raw json.RawMessage) (string, error) {
 			return "No edits logged yet.", nil
 		}
 		var b strings.Builder
-		writeChanges(&b, changes, 20)
+		writeChanges(&b, changes, 20, t.zone())
 		return b.String(), nil
 	case board.KnowledgeAppend, board.KnowledgeReplace, board.KnowledgeReplaceSection, board.KnowledgeSet, board.KnowledgeCreate:
 		if strings.TrimSpace(in.ID) == "" {
@@ -183,14 +184,14 @@ func listKnowledge(list []board.Concept, query string) string {
 }
 
 // writeChanges writes the newest max of changes, newest first.
-func writeChanges(b *strings.Builder, changes []board.KnowledgeChange, max int) {
+func writeChanges(b *strings.Builder, changes []board.KnowledgeChange, max int, loc *time.Location) {
 	for i := len(changes) - 1; i >= 0 && i >= len(changes)-max; i-- {
 		c := changes[i]
 		where := docName(c.ID)
 		if c.Section != "" {
 			where += " › " + c.Section
 		}
-		fmt.Fprintf(b, "- %s %s %s by %s: %s", c.At.UTC().Format("2006-01-02 15:04"), c.Action, where, c.By, c.Summary)
+		fmt.Fprintf(b, "- %s %s %s by %s: %s", stamp(c.At, loc, "2006-01-02 15:04"), c.Action, where, c.By, c.Summary)
 		if c.Why != "" {
 			fmt.Fprintf(b, " — why: %s", c.Why)
 		}

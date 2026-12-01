@@ -49,6 +49,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 		// Log only transitions: a silent 3.5-hour outage (THI-55) left the
 		// Mac showing a frozen board with nothing in daemon.log to explain it.
 		health := syncHealth{}
+		zone := timeZoneReporter{}
 		// After a good exchange with a cloud that holds idle exchanges open
 		// (CapabilityBoardWait), the next one starts at once: the Mac is
 		// always waiting on the cloud, which answers the moment its board
@@ -75,6 +76,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				store = next
 				_ = store.SetPrimary(false)
 				peerSeen, last = nil, time.Time{}
+				zone = timeZoneReporter{}
 				epoch = current
 				stopScheduler = startScheduler(store)
 			}
@@ -212,6 +214,9 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 					} else if added {
 						log.Printf("starter queue added to a board without projects")
 					}
+				}
+				if caughtUp {
+					zone.report(store)
 				}
 			} else {
 				reason := "sync: " + err.Error()

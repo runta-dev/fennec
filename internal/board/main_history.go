@@ -185,9 +185,10 @@ func (s Store) ImportMainArchive(project string) error {
 }
 
 // FormatMainMessage writes a message the way the owner agent reads it, in
-// its prompt and in the history files; who names the author.
-func FormatMainMessage(b *strings.Builder, m MainMessage, who string) {
-	fmt.Fprintf(b, "[%s] %s:\n", m.At.UTC().Format("2006-01-02 15:04 UTC"), who)
+// its prompt and in the history files; who names the author, and the time
+// is in loc, the person's time zone (FEN-469).
+func FormatMainMessage(b *strings.Builder, m MainMessage, who string, loc *time.Location) {
+	fmt.Fprintf(b, "[%s] %s:\n", LocalTime(m.At, loc, "2006-01-02 15:04"), who)
 	// FEN-366: a quote reply says which message it answers, and quotes it.
 	if q := m.Quote; q != nil {
 		quoted := q.Author
@@ -258,6 +259,9 @@ func stampOf(info os.FileInfo) stamp { return stamp{info.Size(), info.ModTime().
 type provisionedDay struct {
 	Record stamp `json:"record"`
 	File   stamp `json:"file"`
+	// Zone is the time zone the file's times are in (FEN-469): a day is
+	// rendered again when the person's changes.
+	Zone string `json:"zone,omitempty"`
 }
 
 // ProvisionMainHistory renders a project's records into dir as one text
@@ -281,6 +285,11 @@ func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
 		return p, err
 	}
 	p.Days = len(days)
+	loc := time.UTC
+	if proj, err := s.Project(project); err == nil {
+		loc = proj.Location()
+	}
+	zone := loc.String()
 	var before map[string]provisionedDay
 	if err := readJSON(filepath.Join(dir, provisionedName), &before); err != nil && !errors.Is(err, ErrNotFound) {
 		before = nil // a damaged manifest: render every day
@@ -296,7 +305,7 @@ func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
 		}
 		target := filepath.Join(dir, name)
 		if f, err := os.Lstat(target); err == nil && f.Mode().IsRegular() {
-			if was, ok := before[day]; ok && was.Record == stampOf(record) && was.File == stampOf(f) {
+			if was, ok := before[day]; ok && was.Record == stampOf(record) && was.File == stampOf(f) && was.Zone == zone {
 				after[day] = was
 				continue
 			}
@@ -307,7 +316,7 @@ func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
 		}
 		var b strings.Builder
 		for _, m := range d.Messages {
-			FormatMainMessage(&b, m, historyAuthor(m))
+			FormatMainMessage(&b, m, historyAuthor(m), loc)
 		}
 		if err := writeText(target, b.String()); err != nil {
 			return p, err
@@ -316,7 +325,7 @@ func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
 		if err != nil {
 			return p, err
 		}
-		after[day] = provisionedDay{Record: stampOf(record), File: stampOf(f)}
+		after[day] = provisionedDay{Record: stampOf(record), File: stampOf(f), Zone: zone}
 		p.Written++
 	}
 	if p.Written > 0 || len(after) != len(before) {

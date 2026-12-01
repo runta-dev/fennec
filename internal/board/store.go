@@ -87,7 +87,10 @@ type Project struct {
 	// Position is where the project sits in the project list, from 1; 0 is
 	// unplaced, after the placed ones by creation time (FEN-281: dragged in
 	// the desktop rail).
-	Position int       `json:"position,omitempty"`
+	Position int `json:"position,omitempty"`
+	// TimeZone is the person's IANA time zone, as their clients last
+	// reported it (FEN-469, timezone.go); empty is UTC.
+	TimeZone string    `json:"time_zone,omitempty"`
 	Created  time.Time `json:"created"`
 }
 
@@ -505,7 +508,7 @@ func validProject(p Project) error {
 		strings.TrimSpace(p.Name) != "" && utf8.RuneCountInString(p.Name) <= 80 && utf8.RuneCountInString(p.Description) <= 300 &&
 		(p.Repository == "" || repository.MatchString(p.Repository)) && color.MatchString(p.Color) &&
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
-		len(p.Workers) >= 1 && len(p.Workers) <= 12
+		len(p.Workers) >= 1 && len(p.Workers) <= 12 && (p.TimeZone == "" || ValidTimeZone(p.TimeZone))
 	if !ok {
 		return ErrInvalid
 	}
@@ -544,6 +547,9 @@ func (s Store) CreateProject(p Project) (Project, error) {
 			break
 		}
 		p.ID = fmt.Sprintf("%s-%d", base, i)
+	}
+	if p.TimeZone == "" {
+		p.TimeZone = s.timeZone()
 	}
 	return s.addProject(p)
 }

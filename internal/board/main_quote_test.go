@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // FEN-366: a message can quote an earlier one (a quote reply). The board
@@ -77,7 +78,7 @@ func TestMainQuoteHTTPAndPrompt(t *testing.T) {
 	}
 	// The owner agent (and the history files) read which message it answers.
 	var b strings.Builder
-	FormatMainMessage(&b, m, "shiqimei #2")
+	FormatMainMessage(&b, m, "shiqimei #2", time.UTC)
 	want := "shiqimei #2:\n(Replying to message #1 by the owner agent:)\n> Two options:\n> A or B\nB please\n"
 	if !strings.Contains(b.String(), want) {
 		t.Fatalf("formatted:\n%s\nwant:\n%s", b.String(), want)

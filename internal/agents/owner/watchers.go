@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"fennec/internal/board"
 )
@@ -90,7 +91,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 	}
 	switch in.Action {
 	case "list":
-		return listWatchers(f), nil
+		return listWatchers(f, t.zone()), nil
 	case "show":
 		cur := f.Find(name)
 		if cur == nil {
@@ -114,7 +115,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			if r.Stopped {
 				verb = "stopped"
 			}
-			return "", fmt.Errorf("the person %s a watcher like this on %s (%s): %s. Don't start it again unless they ask for it", verb, r.At.UTC().Format("2006-01-02"), r.Title, reasonOr(r.Reason))
+			return "", fmt.Errorf("the person %s a watcher like this on %s (%s): %s. Don't start it again unless they ask for it", verb, day(r.At, t.zone(), "2006-01-02"), r.Title, reasonOr(r.Reason))
 		}
 		if strings.TrimSpace(in.Why) == "" {
 			return "", errors.New("create needs why: the notice tells the person why you started it")
@@ -171,7 +172,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("no active watcher %q (action=list)", name)
 		}
 		if r := f.RejectedLike(board.ProposeRetire, *cur); r != nil && cur.Activated != nil && r.At.After(*cur.Activated) {
-			return "", fmt.Errorf("the person kept %s when you proposed retiring it on %s: %s", name, r.At.UTC().Format("2006-01-02"), reasonOr(r.Reason))
+			return "", fmt.Errorf("the person kept %s when you proposed retiring it on %s: %s", name, day(r.At, t.zone(), "2006-01-02"), reasonOr(r.Reason))
 		}
 		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeRetire, board.Watcher{Name: name}, in.Why, seen)
 		if err != nil {
@@ -292,7 +293,7 @@ func reasonOr(r string) string {
 }
 
 // listWatchers is action=list's answer.
-func listWatchers(f board.WatcherFile) string {
+func listWatchers(f board.WatcherFile, loc *time.Location) string {
 	var b strings.Builder
 	var live, past []board.Watcher
 	for _, w := range f.Watchers {
@@ -325,9 +326,9 @@ func listWatchers(f board.WatcherFile) string {
 			fmt.Fprintf(&b, "Learned from %s.\n", w.From)
 		}
 		if w.Activated != nil {
-			fmt.Fprintf(&b, "Active since %s; %d checks, %d wakes", w.Activated.UTC().Format("2006-01-02 15:04 UTC"), w.Stats.Checks, w.Stats.Wakes)
+			fmt.Fprintf(&b, "Active since %s; %d checks, %d wakes", stamp(*w.Activated, loc, "2006-01-02 15:04"), w.Stats.Checks, w.Stats.Wakes)
 			if w.Stats.LastWake != nil {
-				fmt.Fprintf(&b, ", last %s", w.Stats.LastWake.UTC().Format("2006-01-02 15:04 UTC"))
+				fmt.Fprintf(&b, ", last %s", stamp(*w.Stats.LastWake, loc, "2006-01-02 15:04"))
 			}
 			if w.Stats.Failures > 0 {
 				fmt.Fprintf(&b, ", %d failed checks", w.Stats.Failures)
@@ -358,7 +359,7 @@ func listWatchers(f board.WatcherFile) string {
 			if r.Stopped {
 				action = "stopped"
 			}
-			fmt.Fprintf(&b, "- %s %s %s (%s, %s): %s\n", r.At.UTC().Format("2006-01-02"), action, r.Title, r.Name, r.Watch, reasonOr(r.Reason))
+			fmt.Fprintf(&b, "- %s %s %s (%s, %s): %s\n", day(r.At, loc, "2006-01-02"), action, r.Title, r.Name, r.Watch, reasonOr(r.Reason))
 		}
 	}
 	return b.String()
@@ -384,6 +385,7 @@ func fixThreads(w board.Watcher) int {
 // the end of its log (FEN-458), so the owner agent can debug or change it.
 func (t Tools) showWatcher(w board.Watcher) string {
 	var b strings.Builder
+	loc := t.zone()
 	fmt.Fprintf(&b, "## %s (%s): %s\n", w.Title, w.Name, w.State)
 	if w.What != "" {
 		fmt.Fprintf(&b, "What: %s\n", w.What)
@@ -399,13 +401,13 @@ func (t Tools) showWatcher(w board.Watcher) string {
 	}
 	fmt.Fprintf(&b, "Checks/runs %d, fires %d, failed runs %d", w.Stats.Checks, w.Stats.Wakes, w.Stats.Failures)
 	if w.Stats.LastCheck != nil {
-		fmt.Fprintf(&b, ", last run ended %s", w.Stats.LastCheck.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Fprintf(&b, ", last run ended %s", stamp(*w.Stats.LastCheck, loc, "2006-01-02 15:04"))
 	}
 	if w.Stats.LastWake != nil {
-		fmt.Fprintf(&b, ", last fire %s", w.Stats.LastWake.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Fprintf(&b, ", last fire %s", stamp(*w.Stats.LastWake, loc, "2006-01-02 15:04"))
 	}
 	if w.Stats.Next != nil {
-		fmt.Fprintf(&b, ", next run %s", w.Stats.Next.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Fprintf(&b, ", next run %s", stamp(*w.Stats.Next, loc, "2006-01-02 15:04"))
 	}
 	b.WriteString(".\n")
 	if w.Watch.Kind != board.WatchScript {

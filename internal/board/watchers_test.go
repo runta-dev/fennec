@@ -228,7 +228,7 @@ func TestProposalCardsInHistoryAndOverHTTP(t *testing.T) {
 	m, _ := s.ProposeWatcher(p.ID, ProposeCreate, recheck("a"), "why", 0)
 	var b strings.Builder
 	c, _ := s.Main(p.ID)
-	FormatMainMessage(&b, c.Messages[len(c.Messages)-1], "owner agent")
+	FormatMainMessage(&b, c.Messages[len(c.Messages)-1], "owner agent", time.UTC)
 	if !strings.Contains(b.String(), `[watcher proposal: create "a" (thread FEN-1), every 1d, retires after 1 wake(s) — started at once (no approval needed); the person can stop it from the Triggers tab]`) {
 		t.Fatal(b.String())
 	}

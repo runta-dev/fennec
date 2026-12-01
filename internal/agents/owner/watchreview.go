@@ -483,7 +483,7 @@ func (r Runner) noteTaken(project string, c board.MainChannel, taken []board.Mai
 		if prev, ok := askedBefore(c, m); ok {
 			ts = append(ts, board.WatcherTrigger{Kind: "repeat_question", Ref: fmt.Sprintf("#%d", m.ID),
 				Text: fmt.Sprintf("the person asked again (#%d, %s) what they asked in #%d (%s): %s",
-					m.ID, m.At.UTC().Format("01-02 15:04"), prev.ID, prev.At.UTC().Format("01-02 15:04"), oneLine(m.Body, 160))})
+					m.ID, stamp(m.At, r.zone(project), "01-02 15:04"), prev.ID, stamp(prev.At, r.zone(project), "01-02 15:04"), oneLine(m.Body, 160))})
 		}
 	}
 	r.trigger(project, ts...)

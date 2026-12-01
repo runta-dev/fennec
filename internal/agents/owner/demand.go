@@ -218,7 +218,7 @@ func (r Runner) demandIfDue(project string, now time.Time) (time.Time, error) {
 	}
 	body := r.demandBody(project, taken, give, final, now)
 	if digest {
-		body += digestSection(activity)
+		body += digestSection(activity, r.zone(project))
 	}
 	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.DemandReviewName, Kind: "demand",
 		Finding: "demand review", Count: len(give)}, body); err != nil {
@@ -281,6 +281,7 @@ func (r Runner) demandStatus(project string, now time.Time, given int) {
 // latest rejections. The instructions are in the (cached) system prompt.
 func (r Runner) demandBody(project string, taken []board.WatcherTrigger, give []*board.DemandCandidate, d board.DemandBook, now time.Time) string {
 	var b strings.Builder
+	loc := r.zone(project)
 	b.WriteString("## Demand review\n\nWhy now: ")
 	var why []string
 	for _, t := range taken {
@@ -310,7 +311,7 @@ func (r Runner) demandBody(project string, taken []board.WatcherTrigger, give []
 		ev := append([]board.DemandEvidence(nil), c.Evidence...)
 		sort.SliceStable(ev, func(i, j int) bool { return ev[i].At.After(ev[j].At) })
 		for _, e := range ev[:min(len(ev), 3)] {
-			fmt.Fprintf(&b, "   - %s (%s): %s\n", e.Ref, e.At.UTC().Format("01-02 15:04"), oneLine(e.Text, 220))
+			fmt.Fprintf(&b, "   - %s (%s): %s\n", e.Ref, stamp(e.At, loc, "01-02 15:04"), oneLine(e.Text, 220))
 		}
 		if len(ev) > 3 {
 			fmt.Fprintf(&b, "   - and %d more\n", len(ev)-3)
@@ -330,7 +331,7 @@ func (r Runner) demandBody(project string, taken []board.WatcherTrigger, give []
 	if n := len(d.Rejected); n > 0 {
 		b.WriteString("\nRecently rejected proposals (never propose these or anything like them again):\n")
 		for _, x := range d.Rejected[max(0, n-5):] {
-			fmt.Fprintf(&b, "- %s %q: %s\n", x.At.UTC().Format("01-02"), x.Title, orNone(x.Reason))
+			fmt.Fprintf(&b, "- %s %q: %s\n", day(x.At, loc, "01-02"), x.Title, orNone(x.Reason))
 		}
 	}
 	if left := board.DemandPerDay - d.PostedToday(now); left <= 0 {
@@ -482,11 +483,11 @@ func (r Runner) triggerActivity(project string, since, now time.Time) []board.In
 }
 
 // digestSection hands the owner agent the triggers' activity to sum up.
-func digestSection(activity []board.IngestionEvent) string {
+func digestSection(activity []board.IngestionEvent, loc *time.Location) string {
 	var b strings.Builder
 	b.WriteString("\n## What the triggers did since the last summary\n\n")
 	for _, e := range activity[max(0, len(activity)-20):] {
-		fmt.Fprintf(&b, "- %s %s: %s\n", e.At.UTC().Format("01-02 15:04"), e.Ingestion, oneLine(e.Text, 160))
+		fmt.Fprintf(&b, "- %s %s: %s\n", stamp(e.At, loc, "01-02 15:04"), e.Ingestion, oneLine(e.Text, 160))
 	}
 	b.WriteString("\nThis is the day's only summary of them: if any of it is worth the person's attention, post ONE short message summing it up (what was fixed, what is still open); else post nothing.\n")
 	return b.String()

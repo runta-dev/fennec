@@ -371,8 +371,9 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 	if len(earlier) == 0 {
 		b.WriteString("(nothing)\n")
 	}
+	loc := r.zone(project)
 	for _, m := range earlier {
-		writeMessage(&b, m)
+		writeMessage(&b, m, loc)
 	}
 	if !r.Strategy.OldPrefix {
 		b.WriteString("\n# The project right now\n\n")
@@ -385,8 +386,9 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 // writeTurn is the new messages and what to do with them, the end of a
 // fresh conversation's first message and of a reused one's next.
 func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.MainMessage) {
-	writeNew(b, taken)
-	writeFindings(b, taken)
+	loc := r.zone(project)
+	writeNew(b, taken, loc)
+	writeFindings(b, taken, loc)
 	r.writeReview(b, project, taken)
 	switch {
 	case board.HasPersonMessage(taken):
@@ -408,7 +410,8 @@ func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.Main
 // the rest is in the conversation already.
 func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel, taken []board.MainMessage, boardNow string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Next turn (%s)\n\nYou are continuing your conversation: what follows is new since your last turn.\n", r.now().UTC().Format("2006-01-02 15:04 UTC"))
+	loc := r.zone(project)
+	fmt.Fprintf(&b, "# Next turn (%s)\n\nYou are continuing your conversation: what follows is new since your last turn.\n", stamp(r.now(), loc, "2006-01-02 15:04"))
 	var between []board.MainMessage
 	for _, m := range c.Messages {
 		if m.ID > o.seen && m.ID < taken[0].ID && !m.Quiet && !m.Agent {
@@ -418,7 +421,7 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
 	if len(between) > 0 {
 		b.WriteString("\n# Also posted in the channel since\n\n")
 		for _, m := range between {
-			writeMessage(&b, m)
+			writeMessage(&b, m, loc)
 		}
 	}
 	if know := r.knowledgeContext(project); know != o.knowledge {
@@ -488,7 +491,7 @@ func boardRef(line string) (string, bool) {
 
 // writeNew lists new messages: the person's first, then thread events with
 // what their agents said.
-func writeNew(b *strings.Builder, messages []board.MainMessage) {
+func writeNew(b *strings.Builder, messages []board.MainMessage, loc *time.Location) {
 	var person, events []board.MainMessage
 	for _, m := range messages {
 		if m.Quiet {
@@ -503,28 +506,28 @@ func writeNew(b *strings.Builder, messages []board.MainMessage) {
 	if len(person) > 0 {
 		b.WriteString("\n# New messages from the person\n\n")
 		for _, m := range person {
-			writeMessage(b, m)
+			writeMessage(b, m, loc)
 		}
 	}
 	if len(events) > 0 {
 		b.WriteString("\n# Threads that just finished a run\n\n")
 		for _, m := range events {
-			writeEvent(b, m)
+			writeEvent(b, m, loc)
 		}
 	}
 }
 
-func writeEvent(b *strings.Builder, m board.MainMessage) {
+func writeEvent(b *strings.Builder, m board.MainMessage, loc *time.Location) {
 	e := m.Event
 	if e == nil {
-		writeMessage(b, m)
+		writeMessage(b, m, loc)
 		return
 	}
 	// FEN-340: plain fields, not a "KEY-N → status" heading the agent
 	// would copy to the top of its post.
 	fmt.Fprintf(b, "## Thread %s\n", e.Ref)
 	fmt.Fprintf(b, "Title: %s\n", e.Title)
-	fmt.Fprintf(b, "Now: %s (since %s)\n", board.EventStatusWord(e.Status), m.At.Format("2006-01-02 15:04 UTC"))
+	fmt.Fprintf(b, "Now: %s (since %s)\n", board.EventStatusWord(e.Status), stamp(m.At, loc, "2006-01-02 15:04"))
 	if e.Agent != "" {
 		fmt.Fprintf(b, "Agent: %s\n", e.Agent)
 	}
@@ -597,14 +600,15 @@ func hasEvent(messages []board.MainMessage) bool {
 }
 
 func (r Runner) followPrompt(project string, more []board.MainMessage, interrupted bool) string {
-	text := followPrompt(more, interrupted)
+	loc := r.zone(project)
+	text := followPrompt(more, interrupted, loc)
 	var b strings.Builder
-	writeFindings(&b, more)
+	writeFindings(&b, more, loc)
 	r.writeReview(&b, project, more)
 	return text + b.String()
 }
 
-func followPrompt(more []board.MainMessage, interrupted bool) string {
+func followPrompt(more []board.MainMessage, interrupted bool, loc *time.Location) string {
 	var b strings.Builder
 	switch {
 	case board.HasPersonMessage(more) && interrupted:
@@ -616,11 +620,11 @@ func followPrompt(more []board.MainMessage, interrupted bool) string {
 	default:
 		b.WriteString("# More ingestion findings came in while you were working\n\nAct on them as the system prompt says.\n")
 	}
-	writeNew(&b, more)
+	writeNew(&b, more, loc)
 	return b.String()
 }
 
-func writeMessage(b *strings.Builder, m board.MainMessage) {
+func writeMessage(b *strings.Builder, m board.MainMessage, loc *time.Location) {
 	// The person's messages carry their id, so a thread can name the ones
 	// it comes from (request_messages, FEN-330).
 	who := fmt.Sprintf("%s #%d", m.Author, m.ID)
@@ -630,7 +634,7 @@ func writeMessage(b *strings.Builder, m board.MainMessage) {
 		// FEN-366: with its id too, so a quote of it ("message #N") can be placed.
 		who = fmt.Sprintf("you (owner agent) #%d", m.ID)
 	}
-	board.FormatMainMessage(b, m, who)
+	board.FormatMainMessage(b, m, who, loc)
 }
 
 // boardContext lists the project and its threads that are not done (and
@@ -787,7 +791,7 @@ Your tools:
 - thread_search, thread_list, thread_read: look up this project's threads, done ones included. thread_search finds threads by words in their title, the person's request and every message (the agents' reports, follow-ups), filtered by status and time; thread_list browses them by status and time; thread_read gives one thread in full (the person's original words and image ids, every message, the agent's whole latest report, its status history). They only read.
 
 The channel's history:
-- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. 2026-11-30). They are a read-only copy rendered from the channel's database when you start and refreshed when new messages are handed to you; your prompt always has the newest messages. Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
+- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. 2026-11-30). They are a read-only copy rendered from the channel's database when you start and refreshed when new messages are handed to you; your prompt always has the newest messages. Each message is a line "[YYYY-MM-DD HH:MM (UTC+8)] author:" (the time in the person's time zone, with its offset) followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
 The project's threads:
 - The board in your prompt shows only the open threads (each with the start of its latest message) and the last few done ones (title only). For anything else, look it up instead of guessing:
   - The person mentions earlier work ("that thread about X from before", "the Mark done fix", "what we did about X"): thread_search for its words (try both languages and the words the thread itself would use), then thread_read the one that fits.
@@ -868,5 +872,5 @@ func (r Runner) systemPrompt(project string) string {
 		example := board.MainHistoryFile(r.now().UTC().Format("2006-01-02"))
 		return withReviewGuide(strings.Replace(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir), "(e.g. 2026-11-30)", "(e.g. "+example+")", 1))
 	}
-	return withReviewGuide(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir))
+	return withReviewGuide(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir) + zoneGuide(r.zone(project), r.now()))
 }

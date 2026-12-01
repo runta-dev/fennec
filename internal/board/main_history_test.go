@@ -43,10 +43,10 @@ func TestMainHistoryRecordsAndProvisioning(t *testing.T) {
 	if err != nil || p.Days != 2 || p.Written != 2 || p.Removed != 2 {
 		t.Fatalf("provision = %+v, %v", p, err)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-11-30")); got != "[2026-11-30 23:59 UTC] shiqimei:\nfix the login bug\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-11-30")); got != "[2026-11-30 23:59 (UTC)] shiqimei:\nfix the login bug\n\n" {
 		t.Fatalf("30th = %q", got)
 	}
-	want := "[2026-12-01 00:00 UTC] owner agent:\nFiled FEN-3.\n\n[2026-12-01 00:01 UTC] shiqimei:\nthanks\n\n"
+	want := "[2026-12-01 00:00 (UTC)] owner agent:\nFiled FEN-3.\n\n[2026-12-01 00:01 (UTC)] shiqimei:\nthanks\n\n"
 	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != want {
 		t.Fatalf("1st = %q", got)
 	}
@@ -59,7 +59,7 @@ func TestMainHistoryRecordsAndProvisioning(t *testing.T) {
 	if p, _ = s.ProvisionMainHistory("p1", dir); p.Written != 1 {
 		t.Fatalf("after a post = %+v", p)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != want+"[2026-12-01 00:02 UTC] shiqimei:\none more\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != want+"[2026-12-01 00:02 (UTC)] shiqimei:\none more\n\n" {
 		t.Fatalf("1st after = %q", got)
 	}
 	// A file changed by anyone else is rendered again.
@@ -103,10 +103,10 @@ func TestMainHistoryImportsAndCatchesUp(t *testing.T) {
 	}
 	dir := s.MainWorkDir("p1")
 	s.ProvisionMainHistory("p1", dir)
-	if got := readText(t, filepath.Join(dir, "2026-11-02")); got != "[2026-11-02 08:05 UTC] shiqimei:\nan old idea\n[image img1, 676×850]\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-11-02")); got != "[2026-11-02 08:05 (UTC)] shiqimei:\nan old idea\n[image img1, 676×850]\n\n" {
 		t.Fatalf("2nd = %q", got)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-11-03")); got != "[2026-11-03 09:00 UTC] system:\nFEN-3 → review\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-11-03")); got != "[2026-11-03 09:00 (UTC)] system:\nFEN-3 → review\n\n" {
 		t.Fatalf("3rd = %q", got)
 	}
 	// A message in channel.json that its record missed (a crash between

@@ -247,7 +247,10 @@ func run() (int, error) {
 		os.Setenv("PATH", filepath.Join(home, ".local/fennec/node/bin")+":"+filepath.Join(home, ".local/fennec/agents/bin")+":"+filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH"))
 		// Ingestions (FEN-334): a supervisor runs each project's board
 		// patrol and judges its health; findings wake the owner agent.
-		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: owner.HealthBody}}
+		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: func(st ingestion.Status) string {
+			p, _ := store.Project(st.Project)
+			return owner.HealthBody(st, p.Location())
+		}}}
 		go queuescheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
 		// The main channel's owner agents (FEN-291) run beside the scheduler.
 		// They are their own module (internal/agents/owner, FEN-443): they

@@ -116,10 +116,24 @@ final class QueueStore {
             unavailable = false
             lastSync = .now
             saveCache()
+            await reportTimeZone()
         } catch {
             unavailable = true
         }
         loaded = true
+    }
+
+    /// Tells the board the phone's time zone, so the agent on the cloud
+    /// computer writes times in the person's own (FEN-469). Sent only when it
+    /// differs from what this phone sent last: a Mac at home and the phone
+    /// abroad don't take turns overwriting each other's.
+    private func reportTimeZone() async {
+        let zone = TimeZone.autoupdatingCurrent.identifier
+        let key = "queues.timeZone"
+        guard !zone.isEmpty, defaults.string(forKey: key) != zone else { return }
+        if (try? await call("POST", "/v1/time_zone", ["time_zone": zone])) != nil {
+            defaults.set(zone, forKey: key)
+        }
     }
 
     func loadRequests(_ project: String) async throws {

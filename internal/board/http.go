@@ -122,6 +122,17 @@ func (s Store) Handler() http.Handler {
 			reply(w, p, err)
 		}
 	})
+	// FEN-469: a client reports the system time zone (an IANA name); every
+	// project takes it, for the owner agent's times.
+	mux.HandleFunc("POST /v1/time_zone", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			TimeZone string `json:"time_zone"`
+		}
+		if decode(w, r, &body) {
+			changed, err := s.SetTimeZone(body.TimeZone)
+			reply(w, map[string]int{"changed": changed}, err)
+		}
+	})
 	// FEN-145: the agents the composer offers, with their models and
 	// reasoning efforts, as this computer's agent configuration lists them.
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {

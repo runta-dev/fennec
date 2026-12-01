@@ -141,8 +141,9 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 			return "This project has no ingestions.", nil
 		}
 		var b strings.Builder
+		loc := t.zone()
 		for _, st := range list {
-			writeStatus(&b, st, 12)
+			writeStatus(&b, st, 12, loc)
 		}
 		if book, err := t.Store.WatcherBook(t.Project); err == nil {
 			writeLedger(&b, book, list, time.Now())
@@ -217,27 +218,27 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 }
 
 // writeStatus spells out an ingestion's status, with up to logs log lines.
-func writeStatus(b *strings.Builder, st ingestion.Status, logs int) {
+func writeStatus(b *strings.Builder, st ingestion.Status, logs int, loc *time.Location) {
 	fmt.Fprintf(b, "## %s (%s): %s", st.Title, st.Name, st.Health)
 	if st.Reason != "" {
 		fmt.Fprintf(b, " — %s", st.Reason)
 	}
 	fmt.Fprintf(b, "\nEvery %s, at most %s a run.", st.Cadence, st.MaxRun)
 	if !st.Running.IsZero() {
-		fmt.Fprintf(b, " A run is in progress since %s.", st.Running.UTC().Format("15:04:05 UTC"))
+		fmt.Fprintf(b, " A run is in progress since %s.", stamp(st.Running, loc, "15:04:05"))
 	}
 	if st.Last != nil {
 		if st.Last.OK {
-			fmt.Fprintf(b, " Last run %s: ok, %d items.", st.Last.At.UTC().Format("15:04 UTC"), st.Last.Items)
+			fmt.Fprintf(b, " Last run %s: ok, %d items.", stamp(st.Last.At, loc, "15:04"), st.Last.Items)
 		} else {
-			fmt.Fprintf(b, " Last run %s: failed: %s.", st.Last.At.UTC().Format("15:04 UTC"), st.Last.Error)
+			fmt.Fprintf(b, " Last run %s: failed: %s.", stamp(st.Last.At, loc, "15:04"), st.Last.Error)
 		}
 	}
 	if st.Probe != nil {
 		if st.Probe.OK {
-			fmt.Fprintf(b, " Probe %s: ok.", st.Probe.At.UTC().Format("15:04 UTC"))
+			fmt.Fprintf(b, " Probe %s: ok.", stamp(st.Probe.At, loc, "15:04"))
 		} else {
-			fmt.Fprintf(b, " Probe %s: failed: %s.", st.Probe.At.UTC().Format("15:04 UTC"), st.Probe.Error)
+			fmt.Fprintf(b, " Probe %s: failed: %s.", stamp(st.Probe.At, loc, "15:04"), st.Probe.Error)
 		}
 	}
 	b.WriteString("\n")
@@ -256,16 +257,16 @@ func writeStatus(b *strings.Builder, st ingestion.Status, logs int) {
 
 // HealthBody is the quiet message that wakes the owner agent when one of
 // its ingestions turns down or suspicious: the recent logs, the last output
-// and the probe result.
-func HealthBody(st ingestion.Status) string {
+// and the probe result; loc is the person's time zone.
+func HealthBody(st ingestion.Status, loc *time.Location) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Ingestion %s is %s\n\n", st.Name, st.Health)
-	writeStatus(&b, st, 20)
+	writeStatus(&b, st, 20, loc)
 	return b.String()
 }
 
 // writeFindings lists the quiet wakes among new messages.
-func writeFindings(b *strings.Builder, messages []board.MainMessage) {
+func writeFindings(b *strings.Builder, messages []board.MainMessage, loc *time.Location) {
 	var quiet []board.MainMessage
 	for _, m := range messages {
 		if m.Quiet {
@@ -277,7 +278,7 @@ func writeFindings(b *strings.Builder, messages []board.MainMessage) {
 	}
 	b.WriteString("\n# Ingestion findings (not shown to the person)\n\n")
 	for _, m := range quiet {
-		fmt.Fprintf(b, "%s\n(%s)\n", m.Body, m.At.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Fprintf(b, "%s\n(%s)\n", m.Body, stamp(m.At, loc, "2006-01-02 15:04"))
 		if m.Wake != nil && m.Wake.Hush {
 			// FEN-442: a down-weighted watcher.
 			b.WriteString("The person has found this watcher's reports unhelpful lately: act on it if needed, but post nothing about it unless it needs their decision; the watcher review sums it up.\n")
@@ -425,6 +426,7 @@ func (t Tools) outcomes(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	loc := t.zone()
 	var b strings.Builder
 	if h := f.Logic[name]; h != nil {
 		fmt.Fprintf(&b, "## %s logic (v%d in force)\n", name, h.Active)
@@ -434,7 +436,7 @@ func (t Tools) outcomes(name string) (string, error) {
 			if json.Unmarshal(v.Logic, &l) == nil {
 				desc = l.Describe() + " — " + string(v.Logic)
 			}
-			fmt.Fprintf(&b, "- v%d (%s, by %s): %s. %s\n", v.V, v.At.UTC().Format("2006-01-02"), v.By, desc, v.Why)
+			fmt.Fprintf(&b, "- v%d (%s, by %s): %s. %s\n", v.V, day(v.At, loc, "2006-01-02"), v.By, desc, v.Why)
 		}
 	} else if name == "board-patrol" {
 		raw, _ := json.Marshal(board.DefaultPatrolLogic)
@@ -461,7 +463,7 @@ func (t Tools) outcomes(name string) (string, error) {
 		if o.Running != "" {
 			running = "running: " + o.Running
 		}
-		fmt.Fprintf(&b, "- #%d %s v%d %s %s %s: %s, %d min silent, %s, thread %q", o.ID, o.At.UTC().Format("01-02 15:04"), o.Version, o.Ref, o.Kind, o.Verb, o.Verdict, o.Gap, running, o.Title)
+		fmt.Fprintf(&b, "- #%d %s v%d %s %s %s: %s, %d min silent, %s, thread %q", o.ID, stamp(o.At, loc, "01-02 15:04"), o.Version, o.Ref, o.Kind, o.Verb, o.Verdict, o.Gap, running, o.Title)
 		if o.Why != "" {
 			fmt.Fprintf(&b, "; %s", o.Why)
 		}
