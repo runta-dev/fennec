@@ -84,3 +84,14 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .paste button{margin-top:8px;font:600 14px -apple-system,BlinkMacSystemFont,sans-serif;border:0;border-radius:16px;padding:8px 18px;background:#333;color:#fff;cursor:pointer}
 .paste .pt{margin-top:12px}.paste .pm{margin-top:8px;min-height:18px;color:#f0a060}
 .c3 .m[hidden]{display:none}
+.ct .q{font-size:84px;letter-spacing:-3.5px}
+.ct .big{font-size:170px;font-weight:500;letter-spacing:-8px;line-height:1;margin-top:70px;white-space:nowrap}
+.ct .t{font-size:80px;font-weight:500;letter-spacing:-3px;line-height:1.1;color:var(--gray);margin-top:10px}
+.ct .panel{margin-top:64px;border:1px solid var(--border);border-radius:28px;background:var(--soft);padding:10px 36px}
+.ct .m{display:flex;gap:30px;align-items:center;padding:24px 0;border-top:1px solid var(--border)}
+.ct .m:first-child{border-top:0}
+.ct .m .ic{width:80px;height:80px;border-radius:20px;font-size:36px}
+.ct .m .ic img{width:48px;height:48px}
+.ct .mn{font-size:36px;font-weight:600;letter-spacing:-.8px}
+.ct .sig{font-size:30px;margin-top:4px}
+.ct .sig b{color:var(--primary);font-weight:600}

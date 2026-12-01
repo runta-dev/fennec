@@ -132,17 +132,17 @@ func TestAgentsParsed(t *testing.T) {
 	if c.Sessions != 1 || c.MessagesFromMe != 2 || c.WordsFromMe != 5 || c.FirstDate != "2026-03-02" || c.BusiestMonth != "March" {
 		t.Fatalf("claude %+v", c)
 	}
-	if got := c.TokensByModel["claude-fixture-1"]; got != (Tokens{10, 5, 5, 20}) {
+	if got := c.TokensByModel["claude-fixture-1"]; got != (Tokens{Input: 10, Output: 5, CacheRead: 3, CacheWrite: 2, Total: 20}) {
 		t.Fatalf("claude tokens %+v", got)
 	}
 	x := r.Agents["codex"]
 	if x.MessagesFromMe != 1 || x.WordsFromMe != 4 || x.BusiestHour != 14 {
 		t.Fatalf("codex %+v", x)
 	}
-	if got := x.TokensByModel["gpt-fixture"]; got != (Tokens{60, 40, 20, 120}) {
+	if got := x.TokensByModel["gpt-fixture"]; got != (Tokens{Input: 60, CacheRead: 40, Output: 20, Total: 120}) {
 		t.Fatalf("codex tokens %+v", got)
 	}
-	if got := x.TokensByModel["gpt-fixture-mini"]; got != (Tokens{40, 10, 10, 60}) {
+	if got := x.TokensByModel["gpt-fixture-mini"]; got != (Tokens{Input: 40, CacheRead: 10, Output: 10, Total: 60}) {
 		t.Fatalf("codex delta tokens %+v", got)
 	}
 	g := r.Agents["grok"]
@@ -153,8 +153,15 @@ func TestAgentsParsed(t *testing.T) {
 	if u.Sessions != 1 || u.MessagesFromMe != 1 || u.WordsFromMe != 4 || u.Events != 3 || u.LongestBackAndForth != 2 || u.BusiestWeekday != "Wednesday" {
 		t.Fatalf("cursor %+v", u)
 	}
-	if len(u.Unavailable) != 1 || u.Unavailable[0] != "tokens_by_model" || u.TokensByModel != nil {
+	if len(u.Unavailable) != 1 || u.Unavailable[0] != "tokens" || u.TokensByModel != nil || u.Tokens != nil {
 		t.Fatalf("cursor unavailable %+v", u)
+	}
+	// Cursor records no tokens, so the total is Claude, Codex and Grok only.
+	if r.Total.Tokens == nil || *r.Total.Tokens != (Tokens{Input: 117, Output: 38, CacheRead: 53, CacheWrite: 2, Total: 210}) {
+		t.Fatalf("total tokens %+v", r.Total.Tokens)
+	}
+	if f := cardByID(r, "tokens").Footnote; f != "Input, output and cached tokens from the Claude, Codex and Grok Bot logs on this computer. Not counted: Cursor, which keeps no token counts locally." {
+		t.Fatalf("footnote %q", f)
 	}
 	if r.Total.WordsFromMe != 15 || r.Total.Sessions != 4 || r.Total.ActiveDays != 4 {
 		t.Fatalf("total %+v", r.Total)
@@ -424,7 +431,7 @@ func TestPastedLines(t *testing.T) {
 			t.Fatalf("pasted %d %+v", i, p)
 		}
 	}
-	rows := r.Cards[2].Vars["rows"].([]map[string]any)
+	rows := cardByID(r, "crew").Vars["rows"].([]map[string]any)
 	var agents []string
 	for _, row := range rows {
 		agents = append(agents, row["agent"].(string))
@@ -486,5 +493,102 @@ func TestClaudeLocations(t *testing.T) {
 	files := claudeFiles(home)
 	if len(files) != 6 || !slices.Contains(files, filepath.Join(config, "projects/q/s6.jsonl")) || slices.Contains(files, filepath.Join(home, ".claude/projects/q/s6.jsonl")) {
 		t.Fatalf("files %v", files)
+	}
+}
+
+func cardByID(r Report, id string) Card {
+	for _, c := range r.Cards {
+		if c.ID == id {
+			return c
+		}
+	}
+	return Card{}
+}
+
+// TestTokenCounting covers the token rules: Claude usage once per message
+// and request, Codex running totals counted by their increase (once per
+// conversation copy), Pi usage once per entry, and Cursor unavailable.
+func TestTokenCounting(t *testing.T) {
+	home := t.TempDir()
+	usage := `"usage":{"input_tokens":100,"output_tokens":10,"cache_read_input_tokens":1000,"cache_creation_input_tokens":50}`
+	reply := func(uuid, id, request string) string {
+		return `{"sessionId":"c1","type":"assistant","uuid":"` + uuid + `","requestId":"` + request + `","timestamp":"` + at("2026-06-01 10:00") +
+			`","message":{"id":"` + id + `","model":"claude-fixture-1","content":[{"type":"text","text":"zebra"}],` + usage + `}}`
+	}
+	write(t, filepath.Join(home, ".claude/projects/p/c1.jsonl"),
+		withSession(claudeUser("u1", "2026-06-01 09:59", "hello there"), "c1"),
+		reply("a1", "msg_1", "req_1"), reply("a2", "msg_1", "req_1"), // two blocks of one streamed message
+		reply("a3", "msg_2", "req_1"), // the same request logged under another message ID
+		reply("a4", "msg_3", "req_2"))
+	// A resumed conversation repeats msg_3 under a new record ID.
+	write(t, filepath.Join(home, ".claude/projects/p/c2.jsonl"), strings.Replace(reply("a5", "msg_3", "req_2"), `"c1"`, `"c2"`, 1))
+
+	meta := codexLine("session_meta", "2026-06-02 10:00", `{"id":"x1","cwd":"/fixture"}`)
+	rollout := []string{meta, codexLine("turn_context", "2026-06-02 10:00", `{"model":"gpt-fixture"}`),
+		codexUser("2026-06-02 10:00", "go"),
+		codexTokens("2026-06-02 10:01", 100, 40, 10), codexTokens("2026-06-02 10:02", 300, 140, 30),
+		codexTokens("2026-06-02 10:02", 300, 140, 30), // repeated running total adds nothing
+		codexTokens("2026-06-02 10:03", 50, 0, 5)}     // the counter restarted
+	write(t, filepath.Join(home, ".codex/sessions/2026/06/02/rollout-x1.jsonl"), rollout...)
+	write(t, filepath.Join(home, ".codex/archived_sessions/rollout-x1.jsonl"), rollout[:4]...) // a shorter archived copy
+
+	piUsage := `{"type":"message","id":"e2","timestamp":"` + at("2026-06-03 10:01") + `","message":{"role":"assistant","model":"pi-fixture","content":[{"type":"text","text":"ok"}],"usage":{"input":7,"output":3,"cacheRead":20,"cacheWrite":5,"totalTokens":35}}}`
+	write(t, filepath.Join(home, ".pi/agent/sessions/s/p1.jsonl"),
+		`{"type":"message","id":"e1","timestamp":"`+at("2026-06-03 10:00")+`","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}`, piUsage, piUsage)
+
+	r, data := collect(t, home)
+	if got := *r.Agents["claude"].Tokens; got != (Tokens{Input: 200, Output: 20, CacheRead: 2000, CacheWrite: 100, Total: 2320}) {
+		t.Fatalf("claude %+v", got)
+	}
+	// 300 total (input 160 fresh + 140 cached, 30 out) then 50 more after the restart.
+	if got := *r.Agents["codex"].Tokens; got != (Tokens{Input: 210, Output: 35, CacheRead: 140, Total: 385}) {
+		t.Fatalf("codex %+v", got)
+	}
+	if got := *r.Agents["pi"].Tokens; got != (Tokens{Input: 7, Output: 3, CacheRead: 20, CacheWrite: 5, Total: 35}) {
+		t.Fatalf("pi %+v", got)
+	}
+	if r.Total.Tokens.Total != 2320+385+35 {
+		t.Fatalf("total %+v", r.Total.Tokens)
+	}
+	var ids []string
+	for _, c := range r.Cards {
+		ids = append(ids, c.ID)
+	}
+	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,persona" {
+		t.Fatalf("order %v", ids)
+	}
+	tc := cardByID(r, "tokens")
+	if tc.Lines[1] != "2,740 tokens." || tc.Vars["total"] != int64(2740) || tc.Footnote != "Input, output and cached tokens from the Claude, Codex and Pi logs on this computer." {
+		t.Fatalf("tokens card %+v", tc)
+	}
+	_, again := collect(t, home)
+	if !bytes.Equal(data, again) {
+		t.Fatal("not deterministic")
+	}
+
+	// Moving the ID in CardOrder moves the card.
+	defer func(old []string) { CardOrder = old }(CardOrder)
+	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "persona"}
+	if r, _ := collect(t, home); r.Cards[0].ID != "tokens" {
+		t.Fatalf("first %s", r.Cards[0].ID)
+	}
+}
+
+func TestNoTokensNoCard(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".pi/agent/sessions/s/p1.jsonl"),
+		`{"type":"message","id":"e1","timestamp":"`+at("2026-06-03 10:00")+`","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}`)
+	r, _ := collect(t, home)
+	if r.Total.Tokens != nil || cardByID(r, "tokens").ID != "" || !slices.Contains(r.Agents["pi"].Unavailable, "tokens") {
+		t.Fatalf("%+v %+v", r.Total, r.Agents["pi"])
+	}
+}
+
+func TestCompact(t *testing.T) {
+	for n, want := range map[int64]string{999_999: "999,999", 1_000_000: "1 million", 1_250_000: "1.3 million", 316_400_000: "316 million",
+		2_449_000_000: "2.4 billion", 9_960_000_000: "10 billion", 12_345_678_901: "12 billion"} {
+		if got := Compact(n); got != want {
+			t.Errorf("%d: %s, want %s", n, got, want)
+		}
 	}
 }

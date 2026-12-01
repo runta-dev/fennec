@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,38 +32,58 @@ type Options struct {
 	Location *time.Location
 }
 
-// Tokens is token use for one model.
+// Tokens is token use as the agent's own logs recorded it. Input is fresh
+// input only: cache reads and cache writes are kept apart, so Total is
+// Input + Output + CacheRead + CacheWrite, every token the models handled.
 type Tokens struct {
-	Input       int64 `json:"input_tokens"`
-	CachedInput int64 `json:"cached_input_tokens"`
-	Output      int64 `json:"output_tokens"`
-	Total       int64 `json:"total_tokens"`
+	Input      int64 `json:"input_tokens"`
+	Output     int64 `json:"output_tokens"`
+	CacheRead  int64 `json:"cache_read_tokens"`
+	CacheWrite int64 `json:"cache_write_tokens"`
+	Total      int64 `json:"total_tokens"`
 }
 
 func (t *Tokens) add(o Tokens) {
 	t.Input += o.Input
-	t.CachedInput += o.CachedInput
 	t.Output += o.Output
+	t.CacheRead += o.CacheRead
+	t.CacheWrite += o.CacheWrite
 	t.Total += o.Total
+}
+
+// sumTokens adds up every model's tokens; nil when none were recorded.
+func sumTokens(byModel map[string]Tokens) *Tokens {
+	if len(byModel) == 0 {
+		return nil
+	}
+	var sum Tokens
+	for _, t := range byModel {
+		sum.add(t)
+	}
+	return &sum
 }
 
 // Stats is one agent's year, or every agent's combined.
 type Stats struct {
-	Sessions            int               `json:"sessions"`
-	ActiveDays          int               `json:"active_days"`
-	MessagesFromMe      int               `json:"messages_from_me"`
-	WordsFromMe         int               `json:"words_from_me"`
-	Events              int               `json:"timestamped_events"`
-	BusiestHour         int               `json:"busiest_hour_local"`
-	BusiestWeekday      string            `json:"busiest_weekday"`
-	BusiestMonth        string            `json:"busiest_month"`
-	HourHistogram       [24]int           `json:"hour_histogram"`
-	LongestFocusMinutes int               `json:"longest_focus_active_minutes"`
-	TotalRunMinutes     int               `json:"total_run_minutes"`
-	LongestBackAndForth int               `json:"longest_back_and_forth"`
-	FirstDate           string            `json:"first_date"`
-	LastDate            string            `json:"last_date"`
-	TokensByModel       map[string]Tokens `json:"tokens_by_model,omitempty"`
+	Sessions            int     `json:"sessions"`
+	ActiveDays          int     `json:"active_days"`
+	MessagesFromMe      int     `json:"messages_from_me"`
+	WordsFromMe         int     `json:"words_from_me"`
+	Events              int     `json:"timestamped_events"`
+	BusiestHour         int     `json:"busiest_hour_local"`
+	BusiestWeekday      string  `json:"busiest_weekday"`
+	BusiestMonth        string  `json:"busiest_month"`
+	HourHistogram       [24]int `json:"hour_histogram"`
+	LongestFocusMinutes int     `json:"longest_focus_active_minutes"`
+	TotalRunMinutes     int     `json:"total_run_minutes"`
+	LongestBackAndForth int     `json:"longest_back_and_forth"`
+	FirstDate           string  `json:"first_date"`
+	LastDate            string  `json:"last_date"`
+	// Tokens is the sum of TokensByModel. Agents whose local logs record no
+	// token counts have none and list "tokens" in Unavailable; tokens are
+	// never estimated from words.
+	Tokens        *Tokens           `json:"tokens,omitempty"`
+	TokensByModel map[string]Tokens `json:"tokens_by_model,omitempty"`
 	// Unavailable names fields this agent's local data cannot supply.
 	Unavailable []string `json:"unavailable,omitempty"`
 	weekday     [7]int
@@ -144,7 +165,11 @@ func Collect(home string, opt Options) Report {
 			continue
 		}
 		stats.TokensByModel = data.tokens
+		stats.Tokens = sumTokens(data.tokens)
 		stats.Unavailable = data.unavailable
+		if stats.Tokens == nil && !slices.Contains(stats.Unavailable, "tokens") {
+			stats.Unavailable = append(slices.Clone(stats.Unavailable), "tokens")
+		}
 		report.Agents[agent] = stats
 		all.sessions = append(all.sessions, data.sessions...)
 		for model, t := range data.tokens {
@@ -153,6 +178,7 @@ func Collect(home string, opt Options) Report {
 	}
 	report.Total = summarize(all.sessions, opt.Location)
 	report.Total.TokensByModel = all.tokens
+	report.Total.Tokens = sumTokens(all.tokens)
 	report.Persona = Choose(nil, PersonaInputFrom(report))
 	report.Cards = buildCards(report)
 	return report

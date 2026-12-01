@@ -15,7 +15,8 @@ import (
 )
 
 // report builds a report from a synthetic Claude Code log.
-func report(t *testing.T) wrapped.Report {
+func report(t *testing.T, extra ...string) wrapped.Report {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home := t.TempDir()
 	file := filepath.Join(home, ".claude/projects/fixture/s.jsonl")
 	os.MkdirAll(filepath.Dir(file), 0700)
@@ -24,6 +25,7 @@ func report(t *testing.T) wrapped.Report {
 		when := time.Date(2026, 9, 1+i%4, 14, i, 0, 0, time.UTC).Format(time.RFC3339)
 		lines = append(lines, `{"type":"user","uuid":"u`+string(rune('a'+i))+`","timestamp":"`+when+`","message":{"role":"user","content":"alpha bravo charlie"}}`)
 	}
+	lines = append(lines, extra...)
 	os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0600)
 	return wrapped.Collect(home, wrapped.Options{Year: 2026, Location: time.UTC})
 }
@@ -162,4 +164,37 @@ func TestBrowserCheckMatchesGo(t *testing.T) {
 			t.Errorf("%q: go %v, browser %s", c, goOK, out)
 		}
 	}
+}
+
+func TestTokensCard(t *testing.T) {
+	r := report(t, `{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1200000,"output_tokens":300000,"cache_read_input_tokens":900000000,"cache_creation_input_tokens":1000000}}}`)
+	page, err := Deck(r, Options{PNG: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(page)
+	for _, want := range []string{`id="card-2"><div class="wrap">`, `<b>02</b> / Your tokens`, `<b>03</b> / Your words`, `<b>06</b> / Your persona`,
+		`href="card-6.png"`, ">903 million<", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
+		if !strings.Contains(html, want) {
+			t.Errorf("deck lacks %q", want)
+		}
+	}
+	if strings.Count(html, `class="seg"`) != 6 || Cards(r) != 6 {
+		t.Fatalf("segments %d", strings.Count(html, `class="seg"`))
+	}
+	if p, _ := Card(r, 2); !strings.Contains(string(p), "Your tokens") || strings.Contains(string(p), "Your words") {
+		t.Fatal("card 2 is not the tokens card")
+	}
+	if p, _ := Card(r, 1); regexp.MustCompile(`[0-9]`).MatchString(stripTags(string(p))) {
+		t.Fatal("card 1 shows a number")
+	}
+	if _, err := Card(r, 7); err == nil {
+		t.Fatal("card 7 rendered")
+	}
+}
+
+// stripTags is the visible text of a page's card section.
+func stripTags(page string) string {
+	section := regexp.MustCompile(`(?s)<section.*</section>`).FindString(page)
+	return html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(section, " "))
 }

@@ -32,7 +32,7 @@ func CheckOutputDir(dir string) error {
 	}
 }
 
-// Write puts index.html and, when chrome is set, card-1.png .. card-5.png
+// Write puts index.html and, when chrome is set, card-1.png .. card-N.png, one per card
 // into dir. music, when set, is copied to dir/music.mp3; an existing
 // dir/music.mp3 is used as is. Notes go to log.
 func Write(r wrapped.Report, dir, chrome, music string, log io.Writer) error {
@@ -61,7 +61,7 @@ func Write(r wrapped.Report, dir, chrome, music string, log io.Writer) error {
 	if !pngs {
 		fmt.Fprintln(log, "no local Chrome found: writing the HTML only. Pass --chrome <path> to make the PNG cards.")
 	}
-	for n := 1; pngs && n <= 5; n++ {
+	for n := 1; pngs && n <= Cards(r); n++ {
 		page, err := Card(r, n)
 		if err != nil {
 			return err

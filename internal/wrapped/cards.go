@@ -3,6 +3,7 @@ package wrapped
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -107,6 +108,77 @@ func grouped(n int) string {
 
 func says(agent, quote string) string { return displayNames[agent] + " says... \"" + quote + "\"" }
 
+// CardOrder is the deck order by card ID. Card 1 stays the number-free
+// opener; move "tokens" first to lead with the headline total. A card with
+// nothing to show (no recorded tokens) is left out.
+var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "persona"}
+
+// Compact writes a large count the way a headline says it: 2.4 billion,
+// 316 million, or the grouped number below a million.
+func Compact(n int64) string {
+	for _, u := range []struct {
+		size int64
+		name string
+	}{{1e12, "trillion"}, {1e9, "billion"}, {1e6, "million"}} {
+		if n >= u.size {
+			tenths := (n*10 + u.size/2) / u.size
+			if tenths >= 100 {
+				return fmt.Sprintf("%d %s", (tenths+5)/10, u.name)
+			}
+			return strings.TrimSuffix(fmt.Sprintf("%d.%d", tenths/10, tenths%10), ".0") + " " + u.name
+		}
+	}
+	return grouped(int(n))
+}
+
+// tokensCard is the headline total of every token the agents' own logs
+// recorded, cache reads and writes included; agents without recorded
+// tokens are named, not estimated.
+func tokensCard(r Report) (Card, bool) {
+	if r.Total.Tokens == nil || r.Total.Tokens.Total == 0 {
+		return Card{}, false
+	}
+	var rows []map[string]any
+	var counted, missing []string
+	for _, agent := range Agents {
+		s, ok := r.Agents[agent]
+		if !ok {
+			continue
+		}
+		if s.Tokens == nil {
+			missing = append(missing, displayNames[agent])
+			continue
+		}
+		counted = append(counted, displayNames[agent])
+		t := *s.Tokens
+		rows = append(rows, map[string]any{"agent": agent, "total": t.Total, "input": t.Input, "output": t.Output,
+			"cache_read": t.CacheRead, "cache_write": t.CacheWrite, "line": grouped(int(t.Total)) + " tokens"})
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["total"].(int64) > rows[j]["total"].(int64) })
+	total := r.Total.Tokens.Total
+	foot := "Input, output and cached tokens from the " + joinAnd(counted) + " logs on this computer."
+	if len(missing) > 0 {
+		foot += " Not counted: " + joinAnd(missing) + ", which keeps no token counts locally."
+		if len(missing) > 1 {
+			foot = strings.TrimSuffix(foot, "which keeps no token counts locally.") + "which keep no token counts locally."
+		}
+	}
+	t := *r.Total.Tokens
+	return Card{ID: "tokens", Speaker: "crew", TemplateID: "tokens_v1",
+		Lines:    []string{"Your crew went through", Compact(total) + " tokens.", grouped(int(total)) + " tokens, as their own logs counted them."},
+		Footnote: foot,
+		Vars: map[string]any{"total": total, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
+			"rows": rows, "unavailable": missing}}, true
+}
+
+// joinAnd lists names as "A", "A and B" or "A, B and C".
+func joinAnd(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
 func buildCards(r Report) []Card {
 	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v8", Vars: map[string]any{},
 		Lines: []string{"Hi, I'm Fennec.", "Your agents had a lot to say about you."}}
@@ -181,7 +253,17 @@ func buildCards(r Report) []Card {
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v8", Lines: []string{verdict, "You're " + p.Title + "."},
 		Vars: map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "agents_with_data": len(r.Agents),
 			"sessions": r.Total.Sessions, "active_days": r.Total.ActiveDays, "first_date": r.Total.FirstDate}}
-	return []Card{opening, wordsCard, crew, rhythm, persona}
+	byID := map[string]Card{"opening": opening, "words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona}
+	if tokens, ok := tokensCard(r); ok {
+		byID["tokens"] = tokens
+	}
+	var cards []Card
+	for _, id := range CardOrder {
+		if c, ok := byID[id]; ok {
+			cards = append(cards, c)
+		}
+	}
+	return cards
 }
 
 // Persona is one of the ten fixed personas. Each frames a pattern as a

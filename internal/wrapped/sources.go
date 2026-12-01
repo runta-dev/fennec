@@ -175,12 +175,13 @@ func claudeFiles(home string) []string {
 // messages.
 func collectClaude(home string, inYear func(int64) bool) agentData {
 	var data agentData
-	seenRecord, seenMessage := map[string]bool{}, map[string]bool{}
+	seenRecord, seenMessage, seenRequest := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, file := range claudeFiles(home) {
 		skip := func(line []byte) bool {
 			var r struct {
 				Type      string `json:"type"`
 				UUID      string `json:"uuid"`
+				RequestID string `json:"requestId"`
 				Timestamp string `json:"timestamp"`
 				Sidechain bool   `json:"isSidechain"`
 				Message   struct {
@@ -203,12 +204,16 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 				}
 				seenRecord[r.UUID] = true
 			}
+			// Streaming writes one record per content block, all with the
+			// same usage, and a resume repeats them: count each message and
+			// each request once.
 			u := r.Message.Usage
 			if r.Type == "assistant" && !r.Sidechain && u != nil && r.Message.Model != "<synthetic>" && inYear(timeMS(r.Timestamp)) &&
-				(r.Message.ID == "" || !seenMessage[r.Message.ID]) {
+				(r.Message.ID == "" || !seenMessage[r.Message.ID]) && (r.RequestID == "" || !seenRequest[r.RequestID]) {
 				seenMessage[r.Message.ID] = r.Message.ID != ""
-				cached := u.CacheCreation + u.CacheRead
-				data.addTokens(r.Message.Model, Tokens{u.Input, cached, u.Output, u.Input + cached + u.Output})
+				seenRequest[r.RequestID] = r.RequestID != ""
+				data.addTokens(r.Message.Model, Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheCreation,
+					Total: u.Input + u.Output + u.CacheRead + u.CacheCreation})
 			}
 			return false
 		}
@@ -274,8 +279,9 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 						}
 						last = now
 						if inYear(timeMS(r.Timestamp)) {
-							// Codex counts cached input inside input_tokens.
-							tokens.addTokens(model, Tokens{d.Input - d.Cached, d.Cached, d.Output, d.Total})
+							// Codex counts cached input inside input_tokens, and its
+							// total is input plus output.
+							tokens.addTokens(model, Tokens{Input: d.Input - d.Cached, CacheRead: d.Cached, Output: d.Output, Total: d.Total})
 						}
 					}
 					return false
@@ -402,11 +408,17 @@ func grokUsage(v any, model string, add func(string, Tokens)) {
 			}
 			return 0
 		}
-		t := Tokens{Input: num("input_tokens", "prompt_tokens"), CachedInput: num("cached_input_tokens", "cached_prompt_tokens", "cache_read_input_tokens"),
-			Output: num("output_tokens", "completion_tokens"), Total: num("total_tokens")}
+		// OpenAI-style counts include cached input in the input count;
+		// Anthropic-style cache_read_input_tokens come on top of it.
+		cachedInside := num("cached_input_tokens", "cached_prompt_tokens")
+		t := Tokens{Input: num("input_tokens", "prompt_tokens") - cachedInside, CacheRead: cachedInside + num("cache_read_input_tokens"),
+			CacheWrite: num("cache_creation_input_tokens"), Output: num("output_tokens", "completion_tokens"), Total: num("total_tokens")}
+		if t.Input < 0 {
+			t.Input = 0
+		}
 		if t != (Tokens{}) {
 			if t.Total == 0 {
-				t.Total = t.Input + t.Output
+				t.Total = t.Input + t.Output + t.CacheRead + t.CacheWrite
 			}
 			add(model, t)
 			return
@@ -436,7 +448,7 @@ var cursorStores = []string{"Library/Application Support/Cursor/User/globalStora
 // own. A bubble of type 1 is the person's message, type 2 the agent's.
 // Local bubbles carry no token counts, so tokens are reported unavailable.
 func collectCursor(home string, inYear func(int64) bool) agentData {
-	data := agentData{unavailable: []string{"tokens_by_model"}}
+	data := agentData{unavailable: []string{"tokens"}}
 	for _, store := range cursorStores {
 		file := filepath.Join(home, store)
 		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
@@ -536,7 +548,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 // transcriptFiles reads logs that transcript.Parse already understands,
 // one session a file. These agents' logs carry no token counts fennec reads.
 func transcriptFiles(files []string, inYear func(int64) bool) agentData {
-	data := agentData{unavailable: []string{"tokens_by_model"}}
+	data := agentData{unavailable: []string{"tokens"}}
 	for _, file := range files {
 		data.sessions = append(data.sessions, transcriptSession(file, inYear, nil))
 	}
@@ -549,7 +561,46 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 	for _, dir := range runtime.AgentHomes(home, "pi") {
 		files = append(files, logFiles(filepath.Join(dir, "sessions"), func(n string) bool { return strings.HasSuffix(n, ".jsonl") })...)
 	}
-	return transcriptFiles(files, inYear)
+	// Pi keeps each reply's usage on its assistant message, with fresh
+	// input, output, cache reads and cache writes apart. Entries count once
+	// by ID, since a branched session repeats them.
+	var data agentData
+	seen := map[string]bool{}
+	for _, file := range files {
+		skip := func(line []byte) bool {
+			var r struct {
+				Type      string `json:"type"`
+				ID        string `json:"id"`
+				Timestamp string `json:"timestamp"`
+				Message   struct {
+					Role  string `json:"role"`
+					Model string `json:"model"`
+					Usage *struct {
+						Input      int64 `json:"input"`
+						Output     int64 `json:"output"`
+						CacheRead  int64 `json:"cacheRead"`
+						CacheWrite int64 `json:"cacheWrite"`
+					} `json:"usage"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(line, &r) != nil {
+				return true
+			}
+			if r.ID != "" {
+				if seen[r.ID] {
+					return true
+				}
+				seen[r.ID] = true
+			}
+			if u := r.Message.Usage; r.Type == "message" && r.Message.Role == "assistant" && u != nil && inYear(timeMS(r.Timestamp)) {
+				data.addTokens(r.Message.Model, Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
+					Total: u.Input + u.Output + u.CacheRead + u.CacheWrite})
+			}
+			return false
+		}
+		data.sessions = append(data.sessions, transcriptSession(file, inYear, skip))
+	}
+	return data
 }
 
 // collectKimi reads Kimi Code's sessions/*/session_*/agents/main/wire.jsonl;

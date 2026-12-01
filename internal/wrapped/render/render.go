@@ -19,7 +19,9 @@ import (
 //go:embed assets/*
 var assets embed.FS
 
-var page = template.Must(template.ParseFS(assets, "assets/deck.html.tmpl"))
+var page = template.Must(template.New("deck.html.tmpl").Funcs(template.FuncMap{
+	"slot": func(v view, id string) slotOf { return slotOf{v, id} },
+}).ParseFS(assets, "assets/deck.html.tmpl"))
 
 func dataURL(name, mime string) template.URL {
 	data, err := assets.ReadFile("assets/" + name)
@@ -80,6 +82,18 @@ func PastePrompt() string {
 
 type pasteAgent struct{ ID, Name string }
 
+type tokenRow struct {
+	Who   who
+	Total string
+}
+
+// slotOf pairs the view with one card ID for the "slot" template, which
+// draws that card; the deck ranges over the report's card order.
+type slotOf struct {
+	V  view
+	ID string
+}
+
 type stat struct{ Value, Label string }
 
 type view struct {
@@ -110,7 +124,13 @@ type view struct {
 		Verdict, Lead, Rest, Last string
 		Stats                     []stat
 	}
-	Only      int
+	Tokens struct {
+		Lead, Head, Unit, Exact, Footnote string
+		Rows                              []tokenRow
+	}
+	Order     []string
+	Pos       map[string]int
+	Only      string
 	Story     bool
 	HasPNG    bool
 	HasMusic  bool
@@ -166,8 +186,20 @@ func build(r wrapped.Report) view {
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
 	v.Opening = dataURL("opening.webp", "image/webp")
-	for _, c := range r.Cards {
+	v.Pos = map[string]int{}
+	for i, c := range r.Cards {
+		v.Order = append(v.Order, c.ID)
+		v.Pos[c.ID] = i + 1
 		switch c.ID {
+		case "tokens":
+			v.Tokens.Lead, v.Tokens.Exact, v.Tokens.Footnote = line(c, 0), line(c, 2), c.Footnote
+			head := strings.TrimSuffix(line(c, 1), " tokens.") // "2.4 billion"
+			v.Tokens.Head, v.Tokens.Unit = head, "tokens."
+			if rows, ok := c.Vars["rows"].([]map[string]any); ok {
+				for _, m := range rows {
+					v.Tokens.Rows = append(v.Tokens.Rows, tokenRow{agent(str(m["agent"])), strings.TrimSuffix(str(m["line"]), " tokens")})
+				}
+			}
 		case "opening":
 			hello := line(c, 0) // "Hi, I'm Fennec."
 			v.Hello, v.HelloName = strings.TrimSuffix(hello, "Fennec."), "Fennec."
@@ -261,17 +293,24 @@ func ShareText(r wrapped.Report) string {
 func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	v := build(r)
 	js, _ := assets.ReadFile("assets/story.js")
-	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, 5), template.JS(js)
+	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, len(v.Order)), template.JS(js)
 	v.Prompt = PastePrompt()
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "deck", v)
 	return b.Bytes(), err
 }
 
-// Card renders card n (1-5) alone at 1080x1920, for screenshots.
+// Cards is how many cards the deck has, in wrapped.CardOrder.
+func Cards(r wrapped.Report) int { return len(r.Cards) }
+
+// Card renders card n (1-based, in the report's order) alone at 1080x1920,
+// for screenshots.
 func Card(r wrapped.Report, n int) ([]byte, error) {
+	if n < 1 || n > len(r.Cards) {
+		return nil, fmt.Errorf("no card %d", n)
+	}
 	v := build(r)
-	v.Only = n
+	v.Only = r.Cards[n-1].ID
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "single", v)
 	return b.Bytes(), err
