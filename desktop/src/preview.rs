@@ -42,7 +42,12 @@ pub fn shells() -> std::collections::HashMap<String, Vec<String>> {
 pub fn call(method: &str, path: &str) -> Option<anyhow::Result<Value>> {
     let fixture = FIXTURE.as_ref()?;
     Some(if method != "GET" {
-        Err(anyhow::anyhow!("Visual preview is read-only"))
+        // FEN-342: a fixture may let a write succeed, to show its result
+        // (`"writes": {"PATCH /v1/projects/p/requests/1": {}}`).
+        fixture["writes"]
+            .get(format!("{method} {path}"))
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("Visual preview is read-only"))
     } else {
         fixture["responses"]
             .get(path)
