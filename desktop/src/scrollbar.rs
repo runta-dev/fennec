@@ -1,13 +1,16 @@
-//! Fennec's one scrollbar look, first drawn by the terminal (Herdr's
-//! proportions) and shared with the project channel since FEN-416: a 4 px
-//! `muted` thumb with fully rounded ends over a 1 px rail at 35%, 2 px in
+//! Fennec's one scrollbar look, shared by the terminal and the project
+//! channel (FEN-416). Grok Bot's (1.4.0 CSS): only a thumb, no track or
+//! line, 6 px wide (`--scrollbar-size`), fully rounded, the text color at
+//! 14% (`--cursor-scrollbar-thumb-background`), 26% while dragged; 2 px in
 //! from the right edge. It shows whenever there is something to scroll and
 //! doesn't fade, so it never asks for frames of its own (FEN-392).
+//! (FEN-416's first version had a 4 px `muted` thumb on a 1 px rail; the
+//! user found it over-designed.)
 
 use gpui::{Bounds, Pixels, Window, fill, point, px, size};
 
 /// The thumb's width.
-pub const WIDTH: Pixels = px(4.0);
+pub const WIDTH: Pixels = px(6.0);
 /// The gap between the thumb and the lane's right edge.
 pub const INSET: Pixels = px(2.0);
 
@@ -43,21 +46,24 @@ pub fn grab_at(top: f32, len: f32, y: f32) -> f32 {
     if y >= top && y < top + len { y - top } else { len / 2.0 }
 }
 
-/// Paints the rail and the thumb in a lane ending at `right`, `track` tall
-/// from `top`, the thumb `thumb_top` px down it and `thumb_len` long. `snap`
-/// rounds a box to device pixels. Returns the thumb's box.
+/// The thumb's opacity over the text color, at rest and while dragged.
+const REST: f32 = 0.14;
+const DRAGGED: f32 = 0.26;
+
+/// Paints the thumb in a lane ending at `right` whose track starts at
+/// `top`, the thumb `thumb_top` px down it and `thumb_len` long; `dragged`
+/// while the person holds it. `snap` rounds a box to device pixels.
+/// Returns the thumb's box.
 pub fn paint(
     window: &mut Window,
     right: Pixels,
     top: Pixels,
-    track: Pixels,
     (thumb_top, thumb_len): (f32, f32),
+    dragged: bool,
     snap: impl Fn(Bounds<Pixels>) -> Bounds<Pixels>,
 ) -> Bounds<Pixels> {
     let x = right - WIDTH - INSET;
-    let color = crate::settings::color("muted");
-    let rail = Bounds::new(point(x + WIDTH / 2.0 - px(0.5), top), size(px(1.0), track));
-    window.paint_quad(fill(snap(rail), color.opacity(0.35)));
+    let color = crate::ui::c("f_text").opacity(if dragged { DRAGGED } else { REST });
     let thumb = Bounds::new(point(x, top + px(thumb_top)), size(WIDTH, px(thumb_len)));
     window.paint_quad(fill(snap(thumb), color).corner_radii(WIDTH / 2.0));
     thumb

@@ -2371,7 +2371,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
             && let Some((top, len)) = scrollbar_thumb(sb.total, sb.offset, sb.len, track, f32::from(cell.height))
         {
             let lane = scrollbar_lane(bounds, origin, cell.width * f32::from(g.vt.cols), px(track));
-            let thumb = crate::scrollbar::paint(window, lane.origin.x + lane.size.width, origin.y, px(track), (top, len), &snap_box);
+            let thumb = crate::scrollbar::paint(window, lane.origin.x + lane.size.width, origin.y, (top, len), false, &snap_box);
             g.thumb = Some(Bounds::new(point(lane.origin.x, thumb.origin.y), size(lane.size.width, thumb.size.height)));
             g.track = Some(lane);
         }

@@ -1,6 +1,6 @@
-//! FEN-416: the channel's scrollbar, in the terminal's look
-//! (`crate::scrollbar`: 4 px `muted` thumb, 1 px rail at 35%, 2 px in from
-//! the edge), at the right edge of the message list, in the list's 22 px
+//! FEN-416: the channel's scrollbar, in Fennec's one look
+//! (`crate::scrollbar`: Grok Bot's 6 px thumb, text color at 14%, no
+//! track), at the right edge of the message list, in the list's 22 px
 //! side padding so it never covers a bubble. It shows whenever the list is
 //! taller than its view, and it can be dragged or pressed like the
 //! terminal's.
@@ -83,7 +83,7 @@ impl FennecWindow {
                     let (y0, y1) = (s(b.origin.y), s(b.origin.y + b.size.height));
                     Bounds::new(point(x0, y0), size(x1 - x0, y1 - y0))
                 };
-                scrollbar::paint(window, bar.lane.right(), bar.lane.top(), bar.lane.size.height, bar.thumb, snap);
+                scrollbar::paint(window, bar.lane.right(), bar.lane.top(), bar.thumb, grab.get().is_some(), snap);
                 // The pane draws again when the offset changes (only it, as
                 // on a wheel scroll).
                 let pane = window.current_view();
@@ -116,6 +116,7 @@ impl FennecWindow {
                         }
                         if ev.pressed_button != Some(MouseButton::Left) {
                             grab.set(None);
+                            cx.notify(pane);
                             return;
                         }
                         let y = f32::from(ev.position.y - bar.lane.top());
@@ -131,6 +132,8 @@ impl FennecWindow {
                 window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture && ev.button == MouseButton::Left && grab.take().is_some() {
                         cx.stop_propagation();
+                        // Back to the resting shade.
+                        cx.notify(pane);
                     }
                 });
             },
