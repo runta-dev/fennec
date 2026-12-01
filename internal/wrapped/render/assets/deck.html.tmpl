@@ -2,6 +2,7 @@
 {{define "brand"}}<div class="top"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="tag">{{.Tag}}</div></div>{{end}}
 {{define "icon"}}<div class="ic">{{if .Icon}}<img alt="" src="{{.Icon}}">{{else}}{{.Initial}}{{end}}</div>{{end}}
 {{define "speaker"}}<div class="spk">{{template "icon" .}}<span class="nm">{{.Name}}</span><span class="says">says&hellip;</span></div>{{end}}
+{{define "insight"}}{{with .}}<div class="beats"><div class="in">{{.Insight}}</div></div>{{end}}{{end}}
 {{define "beats"}}{{with .}}<div class="beats"><div class="in">{{.Insight}}</div><div class="tk">{{.Takeaway}}</div></div>{{end}}{{end}}
 {{define "opening"}}<section class="card c1" id="card-{{index .Pos "opening"}}"><div class="wrap">{{template "brand" .Brand1}}
  <img class="art" alt="" src="{{.Opening}}">
@@ -15,8 +16,8 @@
  <div class="q">&ldquo;{{.Words.Quote}}&rdquo;</div>
  <div class="rule"></div>
  <div class="n"><span class="o">{{.Words.Count}}</span> {{.Words.CountRest}}</div>
- <div class="t">{{.Words.Tweets}}</div>
- {{template "beats" index .Beats "words"}}
+ {{if .Words.Book}}<div class="bk">&#x1F4DA; {{.Words.Book}}</div>{{end}}
+ {{template "insight" index .Beats "words"}}
  <div class="note">{{.Words.Footnote}}</div></div>
  <div class="foot"><span>Counted by {{.Words.Speaker.Name}}</span><span>fennec.runta.com</span></div></section>{{end}}
 {{define "crew"}}<section class="card c3" id="card-{{index .Pos "crew"}}"><div class="wrap">{{template "brand" .Brand}}
@@ -40,24 +41,43 @@
  <div class="label"><b>{{printf "%02d" (index .Pos "persona")}}</b> / Your persona</div>
  <img class="art" alt="" src="{{.Persona.Art}}" data-slot="{{.Persona.Slot}}">
  <div class="lede">{{.Persona.Lead}}</div>
- <div class="hero h o">{{.Persona.Name}}</div>
+ <div class="hero h o{{if gt (len .Persona.Name) 14}} long{{end}}">{{.Persona.Name}}</div>
  <div class="pl">{{.Persona.Line}}</div>
- <div class="chips">{{range .Persona.Axes}}<span>{{.}}</span>{{end}}{{range .Persona.Badges}}<span class="bd">&#x2605; {{.}}</span>{{end}}</div>
- <div class="row">{{range .Persona.Stats}}<div><b{{if .ID}} id="{{.ID}}"{{end}}>{{.Value}}</b>{{.Label}}</div>{{end}}</div>
+ <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sl"><span class="si">{{.Icon}}</span><span class="sn">{{.Trait}}</span><span class="lv">{{.Level}}</span></div><div class="tr"><i style="width:{{.Fill}}%"></i></div></div>{{end}}</div>
+ {{if .Persona.Badges}}<div class="ach"><div class="ah">Achievements unlocked</div><div class="al">{{range .Persona.Badges}}<div class="a a-{{.ID}}"><div class="ai">{{.Icon}}</div><div class="an">{{.Name}}</div><div class="ap">{{.Perk}}</div></div>{{end}}</div></div>{{end}}
  {{template "actions" .}}</div>
  <div class="foot"><span>{{.Persona.Verdict}}</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{end}}{{end}}{{end}}
+{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "models"}}{{template "models" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "advice"}}{{template "advice" .}}{{end}}{{end}}{{end}}
 {{define "tokens"}}<section class="card ct" id="card-{{index .Pos "tokens"}}"><div class="wrap">{{template "brand" .Brand}}
  <div class="label"><b>{{printf "%02d" (index .Pos "tokens")}}</b> / Your tokens</div>
  <div class="q">{{.Tokens.Lead}}</div>
  <div class="big"><span class="o">{{.Tokens.Head}}</span></div>
  <div class="t">{{.Tokens.Unit}}</div>
+ {{if .Tokens.Book}}<div class="bk">&#x1F4DA; {{.Tokens.Book}}</div>{{end}}
  <div class="panel">{{range .Tokens.Rows}}
   <div class="m">{{template "icon" .Who}}<div><div class="mn">{{.Who.Name}}</div><div class="sig"><b>{{.Total}}</b> tokens</div></div></div>{{end}}
  </div>
- {{template "beats" index .Beats "tokens"}}
+ {{template "insight" index .Beats "tokens"}}
  <div class="note">{{.Tokens.Exact}} {{.Tokens.Footnote}}</div></div>
  <div class="foot"><span>Counted from local logs</span><span>fennec.runta.com</span></div></section>{{end}}
+{{define "models"}}<section class="card cm" id="card-{{index .Pos "models"}}"><div class="wrap">{{template "brand" .Brand}}
+ <div class="label"><b>{{printf "%02d" (index .Pos "models")}}</b> / Your models</div>
+ <div class="q">{{.Models.Lead}}</div>
+ <div class="big o">{{.Models.Name}}</div>
+ <div class="t">{{.Models.Tried}}</div>
+ <div class="panel">{{range .Models.Agents}}
+  <div class="m"><div class="mh">{{template "icon" .Who}}<span class="mn">{{.Who.Name}}</span><span class="per">{{.Per}}</span></div>
+   <div class="sbar">{{range .Segs}}<i style="width:{{.Pct}}%;background:{{.Color}}"></i>{{end}}</div>
+   <div class="lg">{{range .Segs}}<span><i style="background:{{.Color}}"></i>{{.Label}}</span>{{end}}</div></div>{{end}}
+ </div>
+ <div class="note">{{.Models.Footnote}}</div></div>
+ <div class="foot"><span>From the agents' own records</span><span>fennec.runta.com</span></div></section>{{end}}
+{{define "advice"}}<section class="card cv" id="card-{{index .Pos "advice"}}"><div class="wrap">{{template "brand" .Brand}}
+ <div class="label"><b>{{printf "%02d" (index .Pos "advice")}}</b> / Your playbook</div>
+ <div class="q">{{.Advice.Head}}</div>
+ <div class="tips">{{range .Advice.Tips}}<div class="tp"><div class="ti">{{.Icon}}</div><div><div class="tl2">{{.Label}}</div><div class="tx">{{.Text}}</div></div></div>{{end}}</div>
+ <div class="note">{{.Advice.Footnote}}</div></div>
+ <div class="foot"><span>See you next year</span><span>fennec.runta.com</span></div></section>{{end}}
 {{define "deck"}}{{template "head" .}}<body class="story">
 <div class="bars" aria-hidden="true">{{range .Segments}}<span class="seg"><i></i></span>{{end}}</div>
 {{if .HasMusic}}<audio id="music" loop preload="none" src="music.mp3"></audio><button type="button" id="mute" aria-label="Mute music">Sound on</button>{{end}}

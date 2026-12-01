@@ -82,14 +82,14 @@ type Persona struct {
 
 // Personas is the fixed enum. The art key is the ID.
 var Personas = []Persona{
-	{"speedrunner", "Speedrunner", "Done before coffee.", false, false, false},
-	{"storyteller", "Storyteller", "My prompt has a prequel.", false, false, true},
-	{"conductor", "Conductor", "One nod. Whole orchestra.", false, true, false},
-	{"dungeon_master", "Dungeon Master", "Even the intern has lore.", false, true, true},
-	{"midnight_tinkerer", "Midnight Tinkerer", "Just one little fix.", true, false, false},
-	{"night_philosopher", "Night Philosopher", "Okay, but hear me out.", true, false, true},
-	{"raccoon_king", "Raccoon King", "Lights out. Crew up.", true, true, false},
-	{"vampire_ceo", "Vampire CEO", "Sunrise? Meeting adjourned.", true, true, true},
+	{"speedrunner", "Speedrunner", "Quick asks, fast ships. You make it look easy.", false, false, false},
+	{"storyteller", "Storyteller", "You give your agent the whole story, and it shows in every answer.", false, false, true},
+	{"conductor", "Conductor", "A few words from you and the whole crew moves in time.", false, true, false},
+	{"dungeon_master", "Dungeon Master", "You build the world, set the quest, and your crew plays it out.", false, true, true},
+	{"midnight_tinkerer", "Midnight Tinkerer", "While the world sleeps, you quietly fix everything.", true, false, false},
+	{"night_philosopher", "Night Philosopher", "Big questions, late hours, and answers worth staying up for.", true, false, true},
+	{"raccoon_king", "Raccoon King", "Lights out, crew out. You rule the night shift.", true, true, false},
+	{"vampire_ceo", "Vampire CEO", "You run the whole company before the sun comes up.", true, true, true},
 }
 
 func persona(id string) Persona {
@@ -223,11 +223,13 @@ func messageAxes(sessions []session, loc *time.Location) PersonaInput {
 	return in
 }
 
-// Badges are at most MaxBadges extras, from data the axes do not use,
-// earned only on their own thresholds (never lowered to fill the slots)
-// and ranked by BadgeRarity, rarest first. The rarity order is a fixed
-// guess to tune later.
-const MaxBadges = 2
+// Badges are at most MaxBadges achievements, from data the axes do not
+// use, earned only on their own thresholds (never lowered to fill the
+// slots) and ranked by BadgeRarity, rarest first. The rarity order is a
+// fixed guess to tune later. The first six are rare by design; Crew
+// Captain, Marathoner and Model Collector mark ordinary regular use, so a
+// typical year earns two or three in all.
+const MaxBadges = 3
 
 // Badge thresholds. Busiest hours are local hours of all timestamped
 // activity: Witching Hour Club is 00:00 up to 05:00, Early Bird 05:00 up
@@ -241,13 +243,31 @@ const (
 	BingeMaxActivePercent    = 40 // active on at most this share of the span
 	BingeMessagesPerDay      = 50 // and this many messages a day when active
 	HeavyLifterTokensPerWord = 20000
+	CaptainSessions          = 3   // Crew Captain: this many sessions running at once, at least once
+	MarathonerMinutes        = 120 // Marathoner: one focused stretch this long
+	CollectorModels          = 3   // Model Collector: this many distinct models answered
 )
 
 // BadgeRarity is the ranking, rarest first.
-var BadgeRarity = []string{"perfect_attendance", "witching_hour", "heavy_lifter", "weekend_warrior", "binge_builder", "early_bird"}
+var BadgeRarity = []string{"perfect_attendance", "witching_hour", "heavy_lifter", "weekend_warrior", "binge_builder", "early_bird",
+	"crew_captain", "marathoner", "model_collector"}
 
 var badgeNames = map[string]string{"perfect_attendance": "Perfect Attendance", "witching_hour": "Witching Hour Club", "heavy_lifter": "Heavy Lifter",
-	"weekend_warrior": "Weekend Warrior", "binge_builder": "Binge Builder", "early_bird": "Early Bird"}
+	"weekend_warrior": "Weekend Warrior", "binge_builder": "Binge Builder", "early_bird": "Early Bird",
+	"crew_captain": "Crew Captain", "marathoner": "Marathoner", "model_collector": "Model Collector"}
+
+// badgePerks are the achievement lines, like an RPG starting perk.
+var badgePerks = map[string]string{
+	"perfect_attendance": "Showed up nearly every single day.",
+	"witching_hour":      "Your power peaks after midnight.",
+	"heavy_lifter":       "Every word you type moves mountains.",
+	"weekend_warrior":    "Weekends are your power-up.",
+	"binge_builder":      "When you build, you go all in.",
+	"early_bird":         "Shipping before the world wakes up.",
+	"crew_captain":       "Commands several sessions at once.",
+	"marathoner":         "Hours of unbroken focus.",
+	"model_collector":    "Has a whole roster of models.",
+}
 
 // BadgeCheck is one candidate's raw value against its rule.
 type BadgeCheck struct {
@@ -261,6 +281,7 @@ type BadgeCheck struct {
 type Badge struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	Perk string `json:"perk"`
 }
 
 // Badges is the earned list and every candidate's check.
@@ -328,10 +349,94 @@ func computeBadges(r Report) *Badges {
 		perWord = float64(tokens) / float64(words)
 	}
 	check("heavy_lifter", tokens > 0 && words > 0, tokens >= HeavyLifterTokensPerWord*int64(words), perWord, "tokens per word typed to agents with token records >= 20000")
+	maxSessions := 0
+	if r.Overlap != nil {
+		maxSessions = r.Overlap.MaxSessions
+	}
+	check("crew_captain", r.Overlap != nil, maxSessions >= CaptainSessions, float64(maxSessions), "sessions running at once >= 3")
+	check("marathoner", timed, t.LongestFocusMinutes >= MarathonerMinutes, float64(t.LongestFocusMinutes), "longest focused stretch >= 120 minutes")
+	models := 0
+	if t.Models != nil {
+		for model := range t.Models.ByModel {
+			if !isAuto(model) {
+				models++
+			}
+		}
+	}
+	check("model_collector", t.Models != nil, models >= CollectorModels, float64(models), "distinct models >= 3")
 	for _, id := range BadgeRarity {
 		if b.Checks[id].Earned && len(b.Earned) < MaxBadges {
-			b.Earned = append(b.Earned, Badge{id, badgeNames[id]})
+			b.Earned = append(b.Earned, Badge{id, badgeNames[id], badgePerks[id]})
 		}
 	}
 	return b
+}
+
+// StatBar is one axis as an RPG stat: the trait that won and how strongly,
+// Fill from 50 (right at the cutoff) to 100, with a level word.
+type StatBar struct {
+	Axis  string `json:"axis"`
+	Trait string `json:"trait"`
+	Fill  int    `json:"fill"`
+	Level string `json:"level"`
+}
+
+// Strength cutoffs for the level words.
+const (
+	LegendaryFill = 90
+	EpicFill      = 75
+	StrongFill    = 60
+	// ChattyFullUnits is the median message that fills the Chatty bar.
+	ChattyFullUnits = 60
+)
+
+func level(fill int) string {
+	switch {
+	case fill >= LegendaryFill:
+		return "Legendary"
+	case fill >= EpicFill:
+		return "Epic"
+	case fill >= StrongFill:
+		return "Strong"
+	}
+	return "Rising"
+}
+
+func clamp01(x float64) float64 { return math.Max(0, math.Min(1, x)) }
+
+// StatBars turns the axes into three bars. Each bar is how far past its
+// cutoff the winning side is: Night by the night share above the cutoff,
+// Day by how far below it; Team by the larger of overlap and mix above
+// their cutoffs, Solo by the smaller margin below; Chatty by the median
+// above its cutoff up to ChattyFullUnits, Brief by how far below.
+func StatBars(a *Axes, night, team, chatty bool) []StatBar {
+	strength := [3]float64{.5, .5, .5}
+	if a != nil {
+		c := float64(a.Time.Cutoff)
+		if night {
+			strength[0] = (a.Time.NightPercent - c) / (100 - c)
+		} else if c > 0 {
+			strength[0] = (c - a.Time.NightPercent) / c
+		}
+		oc, mc := float64(a.Crew.OverlapCutoff), float64(a.Crew.MixCutoff)
+		if team {
+			strength[1] = math.Max((a.Crew.OverlapPercent-oc)/(100-oc), (a.Crew.OtherPercent-mc)/(100-mc))
+		} else if oc > 0 && mc > 0 {
+			strength[1] = math.Min((oc-a.Crew.OverlapPercent)/oc, (mc-a.Crew.OtherPercent)/mc)
+		}
+		u, tc := float64(a.Talk.MedianUnits), float64(a.Talk.Cutoff)
+		if chatty {
+			strength[2] = (u - tc) / (ChattyFullUnits - tc)
+		} else if tc > 0 {
+			strength[2] = (tc - u) / tc
+		}
+	}
+	traits := [3]string{map[bool]string{false: "Day", true: "Night"}[night], map[bool]string{false: "Solo", true: "Team"}[team],
+		map[bool]string{false: "Brief", true: "Chatty"}[chatty]}
+	var bars []StatBar
+	for i, axis := range []string{"time", "crew", "talk"} {
+		fill := 50 + int(math.Round(50*clamp01(strength[i])))
+		bars = append(bars, StatBar{axis, traits[i], fill, level(fill)})
+	}
+	return bars
 }

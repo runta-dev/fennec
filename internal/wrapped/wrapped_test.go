@@ -163,6 +163,12 @@ func TestAgentsParsed(t *testing.T) {
 	if f := cardByID(r, "tokens").Footnote; f != "Input, output and cached tokens from the Claude, Codex and Grok Bot logs on this computer. Not counted: Cursor, which keeps no token counts locally." {
 		t.Fatalf("footnote %q", f)
 	}
+	// Models: split by tokens per model; Cursor's fixture records none and is named.
+	mc := cardByID(r, "models")
+	if mc.Lines[0] != "Your favorite model" || mc.Lines[1] != "Claude Fixture 1" || mc.Lines[2] != "You tried four models this year." ||
+		!strings.HasSuffix(mc.Footnote, "No model records: Cursor.") || len(mc.Vars["agents"].([]AgentModels)) != 3 {
+		t.Fatalf("models card %+v", mc)
+	}
 	if r.Total.WordsFromMe != 15 || r.Total.Sessions != 4 || r.Total.ActiveDays != 4 {
 		t.Fatalf("total %+v", r.Total)
 	}
@@ -208,7 +214,7 @@ func TestSpeakersAndTies(t *testing.T) {
 	r.Total.WordsFromMe = 11
 	r.Persona = Choose(nil, PersonaInputFrom(r))
 	cards := buildCards(r)
-	ids := []string{"opening", "words", "crew", "rhythm", "persona"}
+	ids := []string{"opening", "words", "crew", "rhythm", "persona", "advice"}
 	if len(cards) != len(ids) {
 		t.Fatalf("%d cards", len(cards))
 	}
@@ -222,7 +228,7 @@ func TestSpeakersAndTies(t *testing.T) {
 		t.Fatalf("speakers %v %v %v %v", cards[1].Speaker, cards[2].Speaker, cards[3].Speaker, cards[4].Speaker)
 	}
 	// The speaker quotes its own words, not the total.
-	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "5 words to me. That's about 0 tweets." || cards[1].Vars["words"] != 5 {
+	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "5 words to me. That's a short story already, and counting." || cards[1].Vars["words"] != 5 {
 		t.Fatalf("words lines %q", cards[1].Lines)
 	}
 	if cards[2].Lines[0] != `Grok Bot says... "You run a whole crew."` {
@@ -276,10 +282,21 @@ func TestPiKimiAgy(t *testing.T) {
 	}
 }
 
-func TestTweetsRounding(t *testing.T) {
-	for words, want := range map[int]int{0: 0, 14460: 299, 24: 0, 25: 1, 72: 1, 73: 2} {
-		if got := Tweets(words); got != want {
-			t.Errorf("Tweets(%d) = %d, want %d", words, got, want)
+func TestBookLines(t *testing.T) {
+	for words, want := range map[int]string{0: "That's a short story already, and counting.", 16535: "You out-wrote The Little Prince.",
+		106232: "You out-wrote The Hobbit.", 190712: "You out-wrote The Hobbit, twice over.", 587287 * 3: "You out-wrote War and Peace, three times over.", 94188: "You out-wrote The Great Gatsby, twice over.",
+		587287: "You out-wrote War and Peace.", 587287 * 30: "You out-wrote War and Peace, more than twenty times over."} {
+		if got := WordBookLine(words); got != want {
+			t.Errorf("WordBookLine(%d) = %q, want %q", words, got, want)
+		}
+	}
+	if BookTokens(Book{"War and Peace", 587287}) != 783049 {
+		t.Fatal("book tokens")
+	}
+	for tokens, want := range map[int64]string{306825216: "That's about 392 copies of War and Peace.", 1174574: "That's about 2 copies of War and Peace.",
+		1174573: "That's about 4 copies of Moby-Dick.", 22047: "That's about the length of The Little Prince.", 22046: ""} {
+		if got := TokenBookLine(tokens); got != want {
+			t.Errorf("TokenBookLine(%d) = %q, want %q", tokens, got, want)
 		}
 	}
 }
@@ -338,7 +355,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 0 || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }
@@ -547,7 +564,7 @@ func TestTokenCounting(t *testing.T) {
 	for _, c := range r.Cards {
 		ids = append(ids, c.ID)
 	}
-	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,persona" {
+	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,models,persona,advice" {
 		t.Fatalf("order %v", ids)
 	}
 	tc := cardByID(r, "tokens")
@@ -561,7 +578,7 @@ func TestTokenCounting(t *testing.T) {
 
 	// Moving the ID in CardOrder moves the card.
 	defer func(old []string) { CardOrder = old }(CardOrder)
-	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "persona"}
+	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "models", "persona", "advice"}
 	if r, _ := collect(t, home); r.Cards[0].ID != "tokens" {
 		t.Fatalf("first %s", r.Cards[0].ID)
 	}
@@ -583,5 +600,46 @@ func TestCompact(t *testing.T) {
 		if got := Compact(n); got != want {
 			t.Errorf("%d: %s, want %s", n, got, want)
 		}
+	}
+}
+
+func TestModelLabel(t *testing.T) {
+	for id, want := range map[string]string{"gpt-5.6-sol": "GPT 5.6 Sol", "claude-opus-5-5": "Claude Opus 5.5", "claude-3-5-sonnet-20241022": "Claude 3.5 Sonnet",
+		"grok-4.7": "Grok 4.7", "default": "Auto", "gpt-4o": "GPT 4o", "gpt-6-astra": "GPT 6 Astra"} {
+		if got := ModelLabel(id); got != want {
+			t.Errorf("ModelLabel(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+// TestModelsCard: an agent without per-model tokens splits by turns, the
+// favorite weighs each split by the messages sent, Auto never wins, and
+// past MaxModelRows the rest are Others.
+func TestModelsCard(t *testing.T) {
+	r := Report{Agents: map[string]Stats{
+		"codex":  {MessagesFromMe: 10, TokensByModel: map[string]Tokens{"gpt-a": {Total: 60}, "gpt-b": {Total: 40}}, Models: &ModelStats{CountedPer: "turn", ByModel: map[string]int{"gpt-a": 1, "gpt-b": 9}}},
+		"cursor": {MessagesFromMe: 30, Models: &ModelStats{CountedPer: "turn", ByModel: map[string]int{"default": 50, "m1": 20, "m2": 10, "m3": 10, "m4": 5, "m5": 5}}},
+		"kimi":   {MessagesFromMe: 5},
+	}}
+	c, ok := modelsCard(r)
+	if !ok {
+		t.Fatal("no card")
+	}
+	agents := c.Vars["agents"].([]AgentModels)
+	if agents[0].Agent != "codex" || agents[0].Per != "tokens" || agents[0].Split[0] != (ModelShare{"gpt-a", "GPT A", 60}) {
+		t.Fatalf("codex %+v", agents[0])
+	}
+	if a := agents[1]; a.Per != "turns" || len(a.Split) != MaxModelRows+1 || a.Split[0].Label != "Auto" || a.Split[MaxModelRows] != (ModelShare{"others", "Others", 10}) {
+		t.Fatalf("cursor %+v", a)
+	}
+	// m1 scores 30*0.2 = 6 against gpt-a's 10*0.6 = 6: the tie goes to the name first in order.
+	if c.Vars["favorite"] != "gpt-a" || c.Lines[2] != "You tried seven models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions. No model records: Kimi." {
+		t.Fatalf("card %q %q %v", c.Lines, c.Footnote, c.Vars["favorite"])
+	}
+	if anyDigit.MatchString(c.Lines[0] + c.Lines[2] + c.Footnote) {
+		t.Fatal("digits in models copy")
+	}
+	if _, ok := modelsCard(Report{Agents: map[string]Stats{"kimi": {}}}); ok {
+		t.Fatal("card without models")
 	}
 }

@@ -95,7 +95,63 @@ type slotOf struct {
 	ID string
 }
 
-type stat struct{ Value, Label, ID string }
+// statBar is one persona axis drawn as an RPG stat bar; Class picks its
+// colors in style.css.
+type statBar struct {
+	Trait, Level, Class string
+	Icon                template.HTML
+	Fill                int
+}
+
+// badge is one achievement tile.
+type badge struct {
+	ID, Name, Perk string
+	Icon           template.HTML
+}
+
+type modelSeg struct {
+	Label, Color string
+	Pct          float64
+}
+
+type modelAgent struct {
+	Who  who
+	Per  string
+	Segs []modelSeg
+}
+
+type tip struct {
+	Label, Text string
+	Icon        template.HTML
+}
+
+// statLook is each trait's bar class and icon.
+var statLook = map[string]struct {
+	class string
+	icon  template.HTML
+}{
+	"Day": {"day", "&#x2600;&#xFE0F;"}, "Night": {"night", "&#x1F319;"},
+	"Team": {"team", "&#x1F6E1;&#xFE0F;"}, "Solo": {"solo", "&#x1F5E1;&#xFE0F;"},
+	"Chatty": {"chatty", "&#x1F4DC;"}, "Brief": {"brief", "&#x26A1;"},
+}
+
+// badgeIcons are the achievement emblems.
+var badgeIcons = map[string]template.HTML{
+	"perfect_attendance": "&#x1F4C5;", "witching_hour": "&#x1F52E;", "heavy_lifter": "&#x1F3CB;&#xFE0F;",
+	"weekend_warrior": "&#x2694;&#xFE0F;", "binge_builder": "&#x1F525;", "early_bird": "&#x1F305;",
+	"crew_captain": "&#x1F9ED;", "marathoner": "&#x23F3;", "model_collector": "&#x1F48E;",
+}
+
+// modelColors color an agent's split in order; Others is gray.
+var modelColors = []string{"#f07818", "#7b4dff", "#18b37e", "#1fb6ff"}
+
+var tipLook = map[string]struct {
+	label string
+	icon  template.HTML
+}{
+	"tokens": {"Tokens", "&#x1FA99;"}, "words": {"Words", "&#x270D;&#xFE0F;"},
+	"crew": {"Crew", "&#x1F3AC;"}, "rhythm": {"Rhythm", "&#x23F1;&#xFE0F;"},
+}
 
 // PersonaArtSlot is where persona id's art lives in assets; the files are
 // placeholders until the redrawn persona images replace them one for one.
@@ -125,8 +181,8 @@ type view struct {
 	Beats      map[string]*wrapped.Beat
 	PersonaIDs string
 	Words      struct {
-		Speaker                                   who
-		Quote, Count, CountRest, Tweets, Footnote string
+		Speaker                                 who
+		Quote, Count, CountRest, Book, Footnote string
 	}
 	Crew struct {
 		Speaker         who
@@ -141,13 +197,22 @@ type view struct {
 	Persona struct {
 		Art                             template.URL
 		Slot, Verdict, Lead, Name, Line string
-		Axes, Badges                    []string
-		Stats                           []stat
+		Axes                            []string
+		Bars                            []statBar
+		Badges                          []badge
 		Crew                            int
 	}
 	Tokens struct {
-		Lead, Head, Unit, Exact, Footnote string
-		Rows                              []tokenRow
+		Lead, Head, Unit, Exact, Book, Footnote string
+		Rows                                    []tokenRow
+	}
+	Models struct {
+		Lead, Name, Tried, Footnote string
+		Agents                      []modelAgent
+	}
+	Advice struct {
+		Head, Footnote string
+		Tips           []tip
 	}
 	Order     []string
 	Pos       map[string]int
@@ -228,7 +293,7 @@ func build(r wrapped.Report) view {
 		}
 		switch c.ID {
 		case "tokens":
-			v.Tokens.Lead, v.Tokens.Exact, v.Tokens.Footnote = line(c, 0), line(c, 2), c.Footnote
+			v.Tokens.Lead, v.Tokens.Exact, v.Tokens.Book, v.Tokens.Footnote = line(c, 0), line(c, 2), line(c, 3), c.Footnote
 			head := strings.TrimSuffix(line(c, 1), " tokens.") // "2.4 billion"
 			v.Tokens.Head, v.Tokens.Unit = head, "tokens."
 			if rows, ok := c.Vars["rows"].([]map[string]any); ok {
@@ -237,15 +302,15 @@ func build(r wrapped.Report) view {
 				}
 			}
 		case "opening":
-			if len(c.Lines) == 4 {
-				v.Questions, v.Lede = c.Lines[:3], c.Lines[3]
+			if n := len(c.Lines); n >= 2 {
+				v.Questions, v.Lede = c.Lines[:n-1], c.Lines[n-1]
 			}
 		case "words":
 			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
-			count, rest, _ := strings.Cut(line(c, 1), ". ") // "N words to me" / "That's about M tweets."
+			count, rest, _ := strings.Cut(line(c, 1), ". ") // "N words to me" / "You out-wrote The Hobbit."
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(count, " ")
 			v.Words.CountRest += "."
-			v.Words.Tweets = rest
+			v.Words.Book = rest
 		case "crew":
 			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			rows, _ := c.Vars["rows"].([]map[string]any)
@@ -290,19 +355,38 @@ func build(r wrapped.Report) view {
 			}
 			v.Persona.Line = line(c, 1)
 			v.Persona.Axes, _ = c.Vars["axes"].([]string)
+			bars, _ := c.Vars["stat_bars"].([]wrapped.StatBar)
+			for _, b := range bars {
+				look := statLook[b.Trait]
+				v.Persona.Bars = append(v.Persona.Bars, statBar{b.Trait, b.Level, look.class, look.icon, b.Fill})
+			}
 			if badges, ok := c.Vars["badges"].([]wrapped.Badge); ok {
 				for _, b := range badges {
-					v.Persona.Badges = append(v.Persona.Badges, b.Name)
+					v.Persona.Badges = append(v.Persona.Badges, badge{b.ID, b.Name, b.Perk, badgeIcons[b.ID]})
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
-			first := str(c.Vars["first_date"])
-			since := "active days"
-			if len(first) == 10 {
-				since = "active days since " + monthDay(first)
+		case "models":
+			v.Models.Lead, v.Models.Name, v.Models.Tried, v.Models.Footnote = line(c, 0), line(c, 1), line(c, 2), c.Footnote
+			agents, _ := c.Vars["agents"].([]wrapped.AgentModels)
+			for _, a := range agents {
+				m := modelAgent{Who: agent(a.Agent), Per: "by " + a.Per}
+				for i, sh := range a.Split {
+					color := "#c9c9c9"
+					if sh.Model != "others" && i < len(modelColors) {
+						color = modelColors[i]
+					}
+					m.Segs = append(m.Segs, modelSeg{sh.Label, color, sh.Percent})
+				}
+				v.Models.Agents = append(v.Models.Agents, m)
 			}
-			v.Persona.Stats = []stat{{fmt.Sprint(v.Persona.Crew), "agents in your crew", "crewn"},
-				{fmt.Sprint(num(c.Vars["sessions"])), "sessions", ""}, {fmt.Sprint(num(c.Vars["active_days"])), since, ""}}
+		case "advice":
+			v.Advice.Head, v.Advice.Footnote = line(c, 0), c.Footnote
+			tips, _ := c.Vars["tips"].([]map[string]any)
+			for _, t := range tips {
+				look := tipLook[str(t["card"])]
+				v.Advice.Tips = append(v.Advice.Tips, tip{look.label, str(t["takeaway"]), look.icon})
+			}
 		}
 	}
 	return v
@@ -312,17 +396,6 @@ func build(r wrapped.Report) view {
 func crewRole(_ wrapped.Card, id string) string {
 	return map[string]string{"claude": "The strategist", "codex": "The camera crew", "cursor": "The builders", "grok": "The coordinator",
 		"pi": "The scout", "kimi": "The researcher", "agy": "The architect"}[id]
-}
-
-var months = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
-
-// monthDay turns 2026-09-16 into "Sep 16".
-func monthDay(date string) string {
-	var y, m, d int
-	if _, err := fmt.Sscanf(date, "%d-%d-%d", &y, &m, &d); err != nil || m < 1 || m > 12 {
-		return date
-	}
-	return fmt.Sprintf("%s %d", months[m-1], d)
 }
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.

@@ -97,9 +97,6 @@ func HourLabel(hour int) string {
 	return strconv.Itoa(hour%12) + " " + suffix
 }
 
-// Tweets is round(words * 5.79 / 280), in integers so it never drifts.
-func Tweets(words int) int { return (words*579*2 + 28000) / 56000 }
-
 func grouped(n int) string {
 	s := strconv.Itoa(n)
 	for i := len(s) - 3; i > 0; i -= 3 {
@@ -111,10 +108,10 @@ func grouped(n int) string {
 func says(agent, quote string) string { return displayNames[agent] + " says... \"" + quote + "\"" }
 
 // CardOrder is the deck order by card ID. Card 1 is the number-free
-// opener with the three axis questions; the persona reveal is last and
-// carries the share action. A card with nothing to show (no recorded
-// tokens) is left out.
-var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "persona"}
+// opener; the persona reveal carries the share action and the advice card
+// after it collects the takeaways. A card with nothing to show (no
+// recorded tokens, no recorded models) is left out.
+var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "models", "persona", "advice"}
 
 // Compact writes a large count the way a headline says it: 2.4 billion,
 // 316 million, or the grouped number below a million.
@@ -168,10 +165,16 @@ func tokensCard(r Report) (Card, bool) {
 	}
 	t := *r.Total.Tokens
 	beat := tokensBeat(r)
+	book, copies, hasBook := TokenBook(total)
+	lines := []string{"Your crew went through", Compact(total) + " tokens.", grouped(int(total)) + " tokens, as their own logs counted them."}
+	if hasBook {
+		lines = append(lines, TokenBookLine(total))
+		foot += " Books at about three quarters of a word per token."
+	}
 	return Card{ID: "tokens", Speaker: "crew", TemplateID: "tokens_v2", Beat: &beat,
-		Lines:    []string{"Your crew went through", Compact(total) + " tokens.", grouped(int(total)) + " tokens, as their own logs counted them."},
+		Lines:    lines,
 		Footnote: foot,
-		Vars: map[string]any{"total": total, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
+		Vars: map[string]any{"total": total, "book": book.Title, "book_tokens": BookTokens(book), "book_copies": copies, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
 			"rows": rows, "unavailable": missing}}, true
 }
 
@@ -185,15 +188,18 @@ func joinAnd(names []string) string {
 
 func buildCards(r Report) []Card {
 	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v9", Vars: map[string]any{"art": "persona_silhouette"},
-		Lines: []string{"Day or Night?", "Solo or Team?", "Brief or Chatty?", "Your year answers them."}}
+		Lines: []string{"Meet your", "agent persona.", "We read how you worked with your agents this year to find it. Sun or moon? Solo or squad? A few words or a whole saga? Tap to find out."}}
 
 	// The speaker quotes its own count, never the total.
 	writer := pick(r, func(s Stats) int { return s.WordsFromMe })
 	w := r.Agents[writer].WordsFromMe
 	wordsCard := Card{ID: "words", Speaker: writer, TemplateID: "words_v8",
-		Lines:    []string{says(writer, "You never stop typing."), fmt.Sprintf("%s words to me. That's about %s tweets.", grouped(w), grouped(Tweets(w)))},
-		Footnote: "280 characters per tweet, 4.79 letters per English word plus a space",
-		Vars:     map[string]any{"words": w, "tweets": Tweets(w)}}
+		Lines:    []string{says(writer, "You never stop typing."), fmt.Sprintf("%s words to me. %s", grouped(w), WordBookLine(w))},
+		Footnote: "Book lengths are their published word counts.",
+		Vars:     map[string]any{"words": w}}
+	if b, times, ok := WordBook(w); ok {
+		wordsCard.Vars["book"], wordsCard.Vars["book_words"], wordsCard.Vars["book_times"] = b.Title, b.Words, times
+	}
 
 	pasted := map[string]string{}
 	for _, p := range r.Pasted {
@@ -257,14 +263,18 @@ func buildCards(r Report) []Card {
 	pp := persona(p.Persona)
 	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Team"}[pp.Team],
 		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
+	var a *Axes
+	if p.Axes != nil && p.Persona == p.Deterministic {
+		a = p.Axes // a picked persona that differs from the rule gets even bars
+	}
+	bars := StatBars(a, pp.Night, pp.Team, pp.Chatty)
 	var badges []Badge
 	if r.Badges != nil {
 		badges = r.Badges.Earned
 	}
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: verdict,
-		Vars: map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "badges": badges, "agents_with_data": CrewSize(r),
-			"sessions": r.Total.Sessions, "active_days": r.Total.ActiveDays, "first_date": r.Total.FirstDate}}
+		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "badges": badges, "agents_with_data": CrewSize(r)}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b
@@ -273,6 +283,10 @@ func buildCards(r Report) []Card {
 	if tokens, ok := tokensCard(r); ok {
 		byID["tokens"] = tokens
 	}
+	if models, ok := modelsCard(r); ok {
+		byID["models"] = models
+	}
+	byID["advice"] = adviceCard(byID)
 	var cards []Card
 	for _, id := range CardOrder {
 		if c, ok := byID[id]; ok {
@@ -430,4 +444,19 @@ func Choose(picker PersonaPicker, in PersonaInput) PersonaResult {
 	}
 	p := persona(c.Persona)
 	return PersonaResult{p.ID, axesOf(in), p.Title, p.ID, strings.TrimSpace(c.Praise), source, det.Persona, p.ID != det.Persona, source == "fallback"}
+}
+
+// adviceCard collects every stat card's takeaway, in deck order, so the
+// tokens and words cards can end on their insight alone.
+func adviceCard(byID map[string]Card) Card {
+	var tips []map[string]any
+	lines := []string{"Your playbook for next year"}
+	for _, id := range CardOrder {
+		if c, ok := byID[id]; ok && c.Beat != nil && c.Beat.Takeaway != "" {
+			tips = append(tips, map[string]any{"card": id, "beat": c.Beat.ID, "takeaway": c.Beat.Takeaway})
+			lines = append(lines, c.Beat.Takeaway)
+		}
+	}
+	return Card{ID: "advice", Speaker: "fennec", TemplateID: "advice_v1", Lines: lines, Footnote: "From your own year with your agents.",
+		Vars: map[string]any{"tips": tips}}
 }

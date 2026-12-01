@@ -79,12 +79,13 @@ func TestCardOneHasNoNumbers(t *testing.T) {
 	}
 	section := regexp.MustCompile(`(?s)<section.*</section>`).FindString(string(page))
 	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(section, " "))
-	if section == "" || regexp.MustCompile(`[0-9]`).MatchString(visible) || !strings.Contains(visible, "Your year answers them.") ||
-		!strings.Contains(visible, "Day or Night?") || !strings.Contains(visible, "Solo or Team?") || !strings.Contains(visible, "Brief or Chatty?") {
+	if section == "" || regexp.MustCompile(`[0-9]`).MatchString(visible) || !strings.Contains(visible, "Meet your") || !strings.Contains(visible, "agent persona.") ||
+		!strings.Contains(visible, "We read how you worked with your agents") || !strings.Contains(visible, "Solo or squad?") || !strings.Contains(visible, "Tap to find out.") {
 		t.Fatalf("card 1 text %q", visible)
 	}
-	for n := 2; n <= 5; n++ {
-		p, err := Card(report(t), n)
+	r := report(t)
+	for n := 2; n <= Cards(r); n++ {
+		p, err := Card(r, n)
 		if err != nil || network.Match(p) || strings.Contains(string(p), "<script") || strings.Contains(string(p), "Share to X") {
 			t.Fatalf("card %d: %v", n, err)
 		}
@@ -97,14 +98,20 @@ func TestCardCopyAndArt(t *testing.T) {
 	if !strings.Contains(string(p), "36</span> words to me.") || !strings.Contains(string(p), "Counted by Claude") {
 		t.Fatal("words card")
 	}
-	p, _ = Card(r, 5)
-	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), "Your crew agrees.") || !strings.Contains(string(p), "agents in your crew") ||
+	p, _ = Card(r, pos(r, "persona"))
+	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), "Your crew agrees.") || !strings.Contains(string(p), `<div class="stats">`) ||
 		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
 	}
-	// The persona reveal is the last card; the deck has no finale and puts the share action on it.
-	if Cards(r) != 5 || strings.Contains(string(p), "Share to X") {
-		t.Fatal("persona card is not last, or the PNG card has the share action")
+	// Three RPG stat bars with a word level each, no numbers shown; no stats row.
+	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(regexp.MustCompile(`(?s)<div class="stats">.*?(<div class="ach">|<div class="foot">)`).FindString(string(p)), " "))
+	if strings.Count(string(p), `<div class="sb `) != 3 || regexp.MustCompile(`[0-9]`).MatchString(visible) || strings.Contains(string(p), `class="row"`) ||
+		!regexp.MustCompile(`(Legendary|Epic|Strong|Rising)`).MatchString(visible) {
+		t.Fatalf("stat bars %q", visible)
+	}
+	// The persona reveal is the share card, second to last; the advice card follows it.
+	if pos(r, "persona") != Cards(r)-1 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), "Share to X") {
+		t.Fatal("persona card is not second to last, or the PNG card has the share action")
 	}
 	deck, _ := Deck(r, Options{PNG: true})
 	reveal := regexp.MustCompile(`(?s)<section class="card c5".*?</section>`).FindString(string(deck))
@@ -158,7 +165,7 @@ func TestPastedRowsAndPrompt(t *testing.T) {
 		t.Fatal("PNG card lacks the pasted line")
 	}
 	// The pasted agent counts: Claude plus Grok is a crew of two everywhere.
-	if got := wrapped.CrewSize(r); got != 2 || !strings.Contains(ShareText(r), " with 2 agents ") || !strings.Contains(html, `id="crewn">2<`) || !strings.Contains(html, `data-crew="2"`) {
+	if got := wrapped.CrewSize(r); got != 2 || !strings.Contains(ShareText(r), " with 2 agents ") || !strings.Contains(html, `data-crew="2"`) {
 		t.Fatalf("crew count %d %q", got, ShareText(r))
 	}
 }
@@ -213,13 +220,13 @@ func TestTokensCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(page)
-	for _, want := range []string{`id="card-2"><div class="wrap">`, `<b>02</b> / Your tokens`, `<b>03</b> / Your words`, `<b>06</b> / Your persona`,
-		`href="card-6.png"`, ">903 million<", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
+	for _, want := range []string{`id="card-2"><div class="wrap">`, `<b>02</b> / Your tokens`, `<b>03</b> / Your words`, `<b>06</b> / Your models`, `<b>07</b> / Your persona`, `<b>08</b> / Your playbook`,
+		`href="card-7.png"`, ">903 million<", "That&#39;s about 1,153 copies of War and Peace.", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
 		if !strings.Contains(html, want) {
 			t.Errorf("deck lacks %q", want)
 		}
 	}
-	if strings.Count(html, `class="seg"`) != 6 || Cards(r) != 6 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
+	if strings.Count(html, `class="seg"`) != 8 || Cards(r) != 8 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
 		t.Fatalf("segments %d", strings.Count(html, `class="seg"`))
 	}
 	if p, _ := Card(r, 2); !strings.Contains(string(p), "Your tokens") || strings.Contains(string(p), "Your words") {
@@ -228,8 +235,8 @@ func TestTokensCard(t *testing.T) {
 	if p, _ := Card(r, 1); regexp.MustCompile(`[0-9]`).MatchString(stripTags(string(p))) {
 		t.Fatal("card 1 shows a number")
 	}
-	if _, err := Card(r, 7); err == nil {
-		t.Fatal("card 8 rendered")
+	if _, err := Card(r, 9); err == nil {
+		t.Fatal("card 9 rendered")
 	}
 }
 
@@ -302,15 +309,21 @@ func TestPersonaArtSlots(t *testing.T) {
 	}
 }
 
-// Each stat card shows its insight and takeaway, with no digits in them.
+// Each stat card shows its insight, with no digits in it; crew and rhythm
+// keep their takeaway, and the advice card collects every takeaway.
 func TestStatCardsShowBeats(t *testing.T) {
 	r := report(t)
+	advice, _ := Card(r, pos(r, "advice"))
 	for n := 1; n <= Cards(r); n++ {
 		p, _ := Card(r, n)
 		id := r.Cards[n-1].ID
 		beats := regexp.MustCompile(`(?s)<div class="beats">.*?</div></div>`).FindString(string(p))
 		if b := r.Cards[n-1].Beat; b != nil {
-			if !strings.Contains(beats, html.EscapeString(b.Insight)) || !strings.Contains(beats, html.EscapeString(b.Takeaway)) ||
+			keeps := id == "crew" || id == "rhythm"
+			if !strings.Contains(string(advice), html.EscapeString(b.Takeaway)) {
+				t.Errorf("advice lacks the %s takeaway", id)
+			}
+			if !strings.Contains(beats, html.EscapeString(b.Insight)) || strings.Contains(beats, html.EscapeString(b.Takeaway)) != keeps ||
 				regexp.MustCompile(`[0-9]`).MatchString(html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(beats, " "))) {
 				t.Errorf("%s beats %q", id, beats)
 			}
@@ -332,5 +345,30 @@ func TestPersonaArtFallback(t *testing.T) {
 		} else if !strings.HasPrefix(string(got), "data:image/png;base64,") {
 			t.Errorf("%s: art file not used", p.ID)
 		}
+	}
+}
+
+// pos is card id's 1-based place in the deck.
+func pos(r wrapped.Report, id string) int {
+	for i, c := range r.Cards {
+		if c.ID == id {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// The models card names the favorite and splits each agent with bars; no
+// percentages are printed.
+func TestModelsCardRender(t *testing.T) {
+	r := report(t, `{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}}`)
+	n := pos(r, "models")
+	if n == 0 || n != pos(r, "persona")-1 {
+		t.Fatalf("models card at %d", n)
+	}
+	p, _ := Card(r, n)
+	if !strings.Contains(string(p), "Your favorite model") || !strings.Contains(string(p), ">Claude Fixture 1<") || !strings.Contains(string(p), `<div class="sbar"><i style="width:100%;background:#f07818">`) ||
+		strings.Contains(stripTags(string(p)), "%") {
+		t.Fatal("models card")
 	}
 }

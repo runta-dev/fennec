@@ -3,6 +3,7 @@ package wrapped
 import (
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -139,12 +140,25 @@ func TestBadges(t *testing.T) {
 	if b.Checks["binge_builder"].Earned || b.Checks["early_bird"].Earned {
 		t.Error("binge or early earned")
 	}
-	// At most two, rarest first.
-	if len(b.Earned) != MaxBadges || b.Earned[0] != (Badge{"perfect_attendance", "Perfect Attendance"}) || b.Earned[1].ID != "witching_hour" {
+	// At most three, rarest first.
+	if len(b.Earned) != MaxBadges || b.Earned[0] != (Badge{"perfect_attendance", "Perfect Attendance", "Showed up nearly every single day."}) ||
+		b.Earned[1].ID != "witching_hour" || b.Earned[2].ID != "heavy_lifter" {
 		t.Fatalf("earned %+v", b.Earned)
 	}
-	if !slices.Equal(BadgeRarity, []string{"perfect_attendance", "witching_hour", "heavy_lifter", "weekend_warrior", "binge_builder", "early_bird"}) {
+	if !slices.Equal(BadgeRarity, []string{"perfect_attendance", "witching_hour", "heavy_lifter", "weekend_warrior", "binge_builder", "early_bird",
+		"crew_captain", "marathoner", "model_collector"}) {
 		t.Fatal("rarity order changed")
+	}
+	for _, id := range BadgeRarity {
+		if badgeNames[id] == "" || ValidateLine(badgePerks[id]) != nil {
+			t.Errorf("%s has no name or a bad perk", id)
+		}
+	}
+	// Without overlap, focus or model records the common badges are unavailable.
+	for _, id := range []string{"crew_captain", "marathoner", "model_collector"} {
+		if c := b.Checks[id]; c.Earned || id != "marathoner" && c.Available {
+			t.Errorf("%s %+v", id, c)
+		}
 	}
 	// The hour windows do not overlap: 4 AM is witching, 5 AM early, 9 AM neither.
 	for hour, want := range map[int][2]bool{4: {true, false}, 5: {false, true}, 8: {false, true}, 9: {false, false}, 0: {true, false}} {
@@ -173,6 +187,55 @@ func TestBadges(t *testing.T) {
 	}
 	if b := computeBadges(Report{}); len(b.Earned) != 0 {
 		t.Fatal("badges from nothing")
+	}
+}
+
+// TestCommonBadges: a regular year (three sessions at once, a two-hour
+// stretch, three models) earns the three common badges at their exact
+// thresholds and not one below; Auto is not a model.
+func TestCommonBadges(t *testing.T) {
+	r := badgeReport(14)
+	r.Total.ActiveDays, r.Total.MessagesFromMe, r.Total.weekday = 30, 300, [7]int{0, 180, 180, 180, 180, 180, 0}
+	r.Agents["codex"] = Stats{WordsFromMe: 100}
+	r.Overlap = &Overlap{MaxSessions: CaptainSessions}
+	r.Total.LongestFocusMinutes = MarathonerMinutes
+	r.Total.Models = &ModelStats{ByModel: map[string]int{"a": 1, "b": 1, "c": 1, "default": 9}}
+	b := computeBadges(r)
+	var ids []string
+	for _, x := range b.Earned {
+		ids = append(ids, x.ID)
+	}
+	if !slices.Equal(ids, []string{"crew_captain", "marathoner", "model_collector"}) || b.Checks["model_collector"].Value != 3 {
+		t.Fatalf("earned %v %+v", ids, b.Checks)
+	}
+	r.Overlap.MaxSessions, r.Total.LongestFocusMinutes = CaptainSessions-1, MarathonerMinutes-1
+	delete(r.Total.Models.ByModel, "c")
+	if b := computeBadges(r); len(b.Earned) != 0 {
+		t.Fatalf("below thresholds %+v", b.Earned)
+	}
+}
+
+func TestStatBars(t *testing.T) {
+	a := &Axes{}
+	a.Time.NightPercent, a.Time.Cutoff = 4.3, NightShareCutoff
+	a.Crew.OverlapPercent, a.Crew.OverlapCutoff, a.Crew.OtherPercent, a.Crew.MixCutoff = 36.9, TeamOverlapCutoff, 44.7, TeamMixCutoff
+	a.Talk.MedianUnits, a.Talk.Cutoff = 21, ChattyMedianUnits
+	got := StatBars(a, false, true, true)
+	want := []StatBar{{"time", "Day", 93, "Legendary"}, {"crew", "Team", 63, "Strong"}, {"talk", "Chatty", 51, "Rising"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("bars %+v", got)
+	}
+	// Night at the cutoff is half full; full Night, Solo and Brief cap at a hundred.
+	a.Time.NightPercent, a.Crew.OverlapPercent, a.Crew.OtherPercent, a.Talk.MedianUnits = 100, 0, 0, 0
+	if got := StatBars(a, true, false, false); got[0].Fill != 100 || got[1].Fill != 100 || got[2].Fill != 100 || got[2].Trait != "Brief" || got[0].Level != "Legendary" {
+		t.Fatalf("full %+v", got)
+	}
+	a.Time.NightPercent = NightShareCutoff
+	if got := StatBars(a, true, false, false); got[0].Fill != 50 {
+		t.Fatalf("cutoff %+v", got[0])
+	}
+	if got := StatBars(nil, true, true, true); got[0].Fill != 75 || got[0].Level != "Epic" {
+		t.Fatalf("no axes %+v", got)
 	}
 }
 
@@ -273,11 +336,21 @@ func TestCardOrder(t *testing.T) {
 	for _, c := range buildCards(r) {
 		ids = append(ids, c.ID)
 	}
-	if !slices.Equal(ids, []string{"opening", "tokens", "words", "crew", "rhythm", "persona"}) {
+	if !slices.Equal(ids, []string{"opening", "tokens", "words", "crew", "rhythm", "persona", "advice"}) {
 		t.Fatalf("order %v", ids)
 	}
-	if o := cardByIDIn(buildCards(r), "opening"); !slices.Equal(o.Lines, []string{"Day or Night?", "Solo or Team?", "Brief or Chatty?", "Your year answers them."}) {
+	o := cardByIDIn(buildCards(r), "opening")
+	if len(o.Lines) != 3 || !strings.Contains(o.Lines[2], "how you worked with your agents") || !strings.HasSuffix(o.Lines[2], "Tap to find out.") || anyDigit.MatchString(strings.Join(o.Lines, " ")) {
 		t.Fatalf("opening %q", o.Lines)
+	}
+	// The advice card collects every takeaway in deck order.
+	adv := cardByIDIn(buildCards(r), "advice")
+	var want []string
+	for _, id := range []string{"tokens", "words", "crew", "rhythm"} {
+		want = append(want, cardByIDIn(buildCards(r), id).Beat.Takeaway)
+	}
+	if adv.Lines[0] != "Your playbook for next year" || !slices.Equal(adv.Lines[1:], want) {
+		t.Fatalf("advice %q", adv.Lines)
 	}
 	for _, id := range []string{"tokens", "words", "crew", "rhythm"} {
 		if cardByIDIn(buildCards(r), id).Beat == nil {

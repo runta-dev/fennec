@@ -119,3 +119,61 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .beats .tk{margin-top:22px;font-size:32px;line-height:1.35;color:var(--muted);border-left:6px solid var(--primary);padding-left:24px}
 .c3 .beats{bottom:170px}
 .c4 .beats{bottom:390px}
+/* v10: opener copy, book comparisons, models card, RPG persona stats, achievements, playbook. */
+.c1 .art{width:600px;height:600px;margin:70px auto 0}
+.c1 .qs{margin-top:30px;font-size:120px;letter-spacing:-5px;line-height:1.02}
+.c1 .lede{margin-top:40px;font-size:44px;line-height:1.3}
+.ct .bk{margin-top:34px;font-size:44px;font-weight:600;letter-spacing:-1px;color:#202020;background:#fff4e8;border:2px solid #f6c9a0;border-radius:24px;padding:22px 30px;display:inline-block}
+.ct .bk,.c2 .bk{font-size:42px}
+.c2 .bk{margin-top:44px;font-weight:600;letter-spacing:-1px;color:#202020;background:#fff4e8;border:2px solid #f6c9a0;border-radius:24px;padding:22px 30px;display:inline-block}
+.ct .beats{bottom:330px}
+.cm .q{font-size:84px;letter-spacing:-3.5px}
+.cm .big{font-size:132px;font-weight:600;letter-spacing:-6px;line-height:1.02;margin-top:30px}
+.cm .t{font-size:52px;font-weight:500;letter-spacing:-1px;color:var(--gray);margin-top:24px}
+.cm .panel{margin-top:60px;border:1px solid var(--border);border-radius:28px;background:var(--soft);padding:10px 36px}
+.cm .m{padding:28px 0;border-top:1px solid var(--border)}
+.cm .m:first-child{border-top:0}
+.cm .mh{display:flex;align-items:center;gap:20px}
+.cm .mh .ic{width:64px;height:64px;border-radius:16px;font-size:30px}
+.cm .mh .ic img{width:40px;height:40px}
+.cm .mn{font-size:36px;font-weight:600;letter-spacing:-.8px}
+.cm .per{margin-left:auto;font-size:24px;letter-spacing:2px;text-transform:uppercase;color:var(--faint)}
+.cm .sbar{display:flex;height:30px;border-radius:15px;overflow:hidden;margin-top:20px;background:#eee;gap:3px}
+.cm .sbar i{display:block;height:100%;min-width:6px}
+.cm .lg{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:16px;font-size:28px;color:#3a3a3a}
+.cm .lg span{display:flex;align-items:center;gap:10px}
+.cm .lg i{width:18px;height:18px;border-radius:5px;display:inline-block}
+.c5 .label{margin-top:70px}
+.c5 .art{width:420px;height:420px;margin-top:0}
+.c5 .lede{margin-top:0;font-size:46px}
+.c5 .h{font-size:120px;letter-spacing:-5px}
+.c5 .h.long{font-size:100px;letter-spacing:-4px}
+.c5 .pl{font-size:42px;line-height:1.25;margin-top:20px}
+.c5 .stats{margin-top:36px;display:flex;flex-direction:column;gap:16px}
+.c5 .sb .sl{display:flex;align-items:center;gap:14px;font-size:30px;font-weight:700;letter-spacing:3px;text-transform:uppercase}
+.c5 .sb .si{font-size:34px;letter-spacing:0}
+.c5 .sb .lv{margin-left:auto;font-size:24px;letter-spacing:3px;padding:6px 16px;border-radius:12px;color:#fff;background:var(--c1)}
+.c5 .sb .tr{margin-top:10px;height:34px;border-radius:10px;border:3px solid #202020;background:#f1f1f1;overflow:hidden;position:relative}
+.c5 .sb .tr i{display:block;height:100%;background:linear-gradient(90deg,var(--c1),var(--c2));box-shadow:inset 0 6px 0 rgba(255,255,255,.35)}
+.c5 .sb .tr:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 76px,rgba(0,0,0,.18) 76px 79px)}
+.c5 .sb.day{--c1:#ffb703;--c2:#ffe14d}.c5 .sb.day .sn{color:#d98e00}
+.c5 .sb.night{--c1:#1a1f6b;--c2:#7b4dff}.c5 .sb.night .sn{color:#3b2fb5}
+.c5 .sb.night .tr i{background:linear-gradient(90deg,#0d1147,#3b2fb5 60%,#9d7bff);box-shadow:inset 0 6px 0 rgba(255,255,255,.2),0 0 18px #7b4dff}
+.c5 .sb.team{--c1:#0f9d6e;--c2:#4fe3a6}.c5 .sb.team .sn{color:#0f8a61}
+.c5 .sb.solo{--c1:#c62f2f;--c2:#ff7a59}.c5 .sb.solo .sn{color:#b72b2b}
+.c5 .sb.chatty{--c1:#c2188b;--c2:#ff6ec7}.c5 .sb.chatty .sn{color:#b0167e}
+.c5 .sb.brief{--c1:#0a84c6;--c2:#4fd2ff}.c5 .sb.brief .sn{color:#0a77b3}
+.c5 .ach{margin-top:34px}
+.c5 .ah{font-size:24px;letter-spacing:3px;text-transform:uppercase;color:var(--muted)}
+.c5 .al{display:flex;gap:18px;margin-top:16px}
+.c5 .a{flex:1;min-width:0;border-radius:24px;padding:20px 18px 22px;background:linear-gradient(160deg,#fff8ec,#ffe7c4);border:3px solid #f0b45a;box-shadow:0 6px 0 #e0a040;text-align:center}
+.c5 .ai{width:76px;height:76px;margin:0 auto;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd37a 60%,#f0a030);border:3px solid #c97d10;display:flex;align-items:center;justify-content:center;font-size:40px}
+.c5 .an{margin-top:12px;font-size:28px;font-weight:700;letter-spacing:-.5px;line-height:1.1}
+.c5 .ap{margin-top:6px;font-size:22px;line-height:1.25;color:#7a5a2a}
+.story .c5 .foot{display:none}
+.cv .q{font-size:96px;letter-spacing:-4px}
+.cv .tips{margin-top:70px;display:flex;flex-direction:column;gap:30px}
+.cv .tp{display:flex;gap:30px;align-items:flex-start;border:1px solid var(--border);background:var(--soft);border-radius:28px;padding:32px 36px}
+.cv .ti{flex:none;width:88px;height:88px;border-radius:22px;background:#fff4e8;border:2px solid #f6c9a0;display:flex;align-items:center;justify-content:center;font-size:44px}
+.cv .tl2{font-size:24px;letter-spacing:3px;text-transform:uppercase;color:var(--primary);font-weight:600}
+.cv .tx{margin-top:8px;font-size:40px;line-height:1.28;font-weight:500;letter-spacing:-.5px}
