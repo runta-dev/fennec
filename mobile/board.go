@@ -3,6 +3,7 @@ package fennecmobile
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -46,6 +47,15 @@ func boardScript(method, path string) (string, error) {
 	return "exec \"$HOME/.local/fennec/bin/fennec-terminal\" board-call " + method + " '" + path + "'\n", nil
 }
 
+func boardReadScript(path string) (string, error) {
+	command, err := boardScript("GET", path)
+	if err != nil {
+		return "", err
+	}
+	command = strings.TrimSpace(command) + " | gzip -c"
+	return "bash -o pipefail -c '" + strings.ReplaceAll(command, "'", "'\\''") + "'", nil
+}
+
 // Board makes one call to the queue board on the cloud computer and returns
 // its JSON reply: projects, requests, threads, knowledge (internal/board
 // http.go has the API). Reads retry over a dropped link; changes never
@@ -54,12 +64,25 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	defer func() { err = boardError(classify(err)) }()
 	script := func(string) (string, error) { return boardScript(method, path) }
 	if method == "GET" {
-		if requestList.MatchString(path) {
-			raw, _, err := s.runReadPlain(script)
+		if path != "/v1/projects" && !requestList.MatchString(path) {
+			raw, _, err := s.runRead(script)
 			return string(raw), err
 		}
-		raw, _, err := s.runRead(script)
-		return string(raw), err
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		raw, _, err := s.runOnContext(ctx, func(string) (string, error) {
+			return boardReadScript(path)
+		}, nil, true)
+		if err != nil {
+			return "", err
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return "", err
+		}
+		defer reader.Close()
+		decoded, err := io.ReadAll(reader)
+		return string(decoded), err
 	}
 	var input []byte
 	if body != "" {

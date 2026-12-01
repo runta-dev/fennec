@@ -57,14 +57,25 @@ struct QueuesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if !queues.loaded { ListSkeleton() }
-                // FEN-231: the board always keeps a project (the starter, with
-                // Fennec's icon), so none yet means it hasn't arrived.
-                else if queues.projects.isEmpty { ListSkeleton() }
-                else if let project = queues.selected { list(project) }
+                switch queues.homeState {
+                case .failed, .empty: loadFailure
+                case .loading: ListSkeleton()
+                case .ready:
+                    if let project = queues.selected {
+                        if queues.requests[project.id] != nil { list(project) }
+                        else if queues.unavailable { loadFailure }
+                        else { ListSkeleton() }
+                    }
+                }
             }
             .pageBackground()
             .refreshable { await queues.refresh() }
+            .task(id: "\(refreshTick)/\(queues.selected?.id ?? "")") {
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                if queues.homeState == .loading || queues.selected.map({ queues.requests[$0.id] == nil }) == true {
+                    queues.unavailable = true
+                }
+            }
             .task(id: refreshTick) {
                 // FEN-60: the board pushes changes over one stream while the
                 // app is in front (QueueStore.startWatching). Polling is only
@@ -84,7 +95,7 @@ struct QueuesView: View {
                     while queues.watchPending, Date.now < deadline, !Task.isCancelled {
                         try? await Task.sleep(for: .milliseconds(100))
                     }
-                    if !queues.live { await queues.refresh() }
+                    if !queues.live || queues.selected.map({ queues.requests[$0.id] == nil }) == true { await queues.refresh() }
                     // The board can't be read: ask the cloud client why
                     // (signed out, computer stopped, no network), for the banner.
                     if queues.unavailable { await store.refresh(transcripts: false) }
@@ -336,14 +347,27 @@ struct QueuesView: View {
 
     @ViewBuilder
     private var banners: some View {
-        if queues.unavailable, let issue = store.issue {
+        if queues.unavailable, !queues.projects.isEmpty, let issue = store.issue {
             ConnectionIssueBanner(issue: issue, onSignIn: { auth.signOut() })
                 .padding(.horizontal, 16).padding(.bottom, 4)
-        } else if queues.unavailable {
-            QueueBanner(icon: queues.lastSync == nil ? "icloud.slash" : "arrow.triangle.2.circlepath",
+        } else if queues.unavailable, let project = queues.selected, queues.requests[project.id] != nil {
+            HStack {
+                QueueBanner(icon: queues.lastSync == nil ? "icloud.slash" : "arrow.triangle.2.circlepath",
                         text: queues.lastSync.map { L10n.text("ios.queue_stale", values: ["age": age($0)]) }
                             ?? L10n.text("desktop.board_unavailable"))
+                Button(L10n.text("desktop.k_retry")) { Task { await queues.refresh() } }
+                    .padding(.trailing, 16)
+            }
         }
+    }
+
+    private var loadFailure: some View {
+        VStack(spacing: 12) {
+            Text(L10n.text("ios.list_load_failed")).foregroundStyle(Theme.fg2)
+            Button(L10n.text("desktop.k_retry")) { Task { await queues.refresh() } }
+                .accessibilityIdentifier("projects-retry")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func age(_ date: Date) -> String {

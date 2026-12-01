@@ -49,6 +49,12 @@ final class QueueStore {
     var selected: BoardProject? {
         projects.first { $0.id == selectedID } ?? projects.first
     }
+    enum HomeState { case loading, failed, empty, ready }
+    var homeState: HomeState {
+        if !projects.isEmpty { return .ready }
+        if unavailable { return .failed }
+        return loaded ? .empty : .loading
+    }
     func project(_ id: String) -> BoardProject? { projects.first { $0.id == id } }
     func list(_ project: String) -> [BoardRequest] { requests[project] ?? [] }
     func thread(_ project: String, _ number: Int) -> BoardRequest? {
@@ -109,6 +115,7 @@ final class QueueStore {
             async let projectList = get("/v1/projects", as: [BoardProject].self)
             async let early = readRequests(guess)
             projects = try await projectList
+            loaded = true
             let rows = try await early
             if let id = selected?.id {
                 if id == guess, let rows { applyRequests(id, rows) } else { try await loadRequests(id) }
@@ -116,7 +123,7 @@ final class QueueStore {
             unavailable = false
             lastSync = .now
             saveCache()
-            await reportTimeZone()
+            Task { await reportTimeZone() }
         } catch {
             unavailable = true
         }
@@ -182,11 +189,13 @@ final class QueueStore {
     /// The current stream's receiver; events from an older one are dropped.
     @ObservationIgnored private var sink: BoardSink?
     /// True while changes arrive by push; the views then poll rarely.
-    var live: Bool { watch != nil && lastPush.map { Date.now.timeIntervalSince($0) < 45 } == true }
+    var live: Bool { !projects.isEmpty && loaded && !unavailable && watch != nil && lastPush.map { Date.now.timeIntervalSince($0) < 45 } == true }
     /// A stream is opening and hasn't said anything yet. Its first events
     /// are the projects and the whole list, so reading them as well would
     /// fetch the list twice over the same slow link (FEN-248).
-    var watchPending: Bool { watchStarting || (watch != nil && lastPush == nil) }
+    var watchPending: Bool {
+        watchStarting || (watch != nil && (lastPush == nil || selected.map({ requests[$0.id] == nil }) == true))
+    }
 
     /// Opens the stream if it isn't open. Safe to call often.
     func startWatching() {
@@ -270,7 +279,6 @@ final class QueueStore {
 
     fileprivate func pushed(_ text: String, from sink: BoardSink) {
         guard sink === self.sink else { return }
-        lastPush = .now
         let data = Data(text.utf8)
         let decoder = JSONDecoder()
         guard let kind = try? decoder.decode(PushKind.self, from: data) else { return }
@@ -296,10 +304,11 @@ final class QueueStore {
             applyThread(event.project, event.number, thread)
         default: break // ping
         }
+        lastPush = .now
     }
 
     private func markSynced() {
-        unavailable = false
+        if selected.map({ requests[$0.id] != nil }) ?? true { unavailable = false }
         lastSync = .now
         loaded = true
         saveCache()
@@ -338,9 +347,9 @@ final class QueueStore {
     }
 
     private func saveCache() {
-        guard let cache, let id = selected?.id else { return }
+        guard let cache, let id = selected?.id, let rows = requests[id] else { return }
         // Only what the board said: no stand-ins for requests still being sent.
-        let current = Cached(projects: projects, project: id, requests: list(id).filter { $0.number > 0 })
+        let current = Cached(projects: projects, project: id, requests: rows.filter { $0.number > 0 })
         guard current != saved, let data = try? JSONEncoder().encode(current) else { return }
         saved = current
         Task.detached(priority: .utility) { try? data.write(to: cache, options: .atomic) }
@@ -775,6 +784,14 @@ extension QueueStore {
         store.me = "you"
         store.loaded = true
         store.lastSync = .now
+#if DEBUG
+        if let state = UserDefaults.standard.string(forKey: "PreviewProjectsState") {
+            store.projects = []
+            store.requests = [:]
+            store.loaded = state != "loading"
+            store.unavailable = state == "failed"
+        }
+#endif
         return store
     }
 

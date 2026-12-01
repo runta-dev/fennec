@@ -4,6 +4,18 @@ import XCTest
 
 @MainActor
 final class FennecTests: XCTestCase {
+    func testProjectHomeEndsLoadingOnEmptyAndFailure() {
+        let queues = QueueStore(core: nil)
+        XCTAssertEqual(queues.homeState, .loading)
+        queues.loaded = true
+        XCTAssertEqual(queues.homeState, .empty)
+        queues.unavailable = true
+        XCTAssertEqual(queues.homeState, .failed)
+        queues.projects = [BoardProject(id: "example", key: "EX", name: "Example", workers: [])]
+        XCTAssertEqual(queues.homeState, .ready)
+        queues.unavailable = false
+        XCTAssertEqual(queues.homeState, .ready)
+    }
     func testProfileReadsAnHTTPSAvatarURLOnly() {
         let url = "https://lh3.googleusercontent.com/a/x=s96-c"
         let google = Profile(object: ["display_name": "Shiqi Mei", "email": "s@x.com", "avatar_url": url])

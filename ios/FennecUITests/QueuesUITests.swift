@@ -6,6 +6,32 @@ import XCTest
 final class QueuesUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testProjectFailureShowsRetry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
+        shot(app, "projects-failed")
+    }
+
+    func testEmptyProjectsEndsLoading() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "empty", "-appLanguage", "en-US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
+        shot(app, "projects-empty")
+    }
+
+    func testStalledProjectsStopsShowingSkeleton() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 15))
+        shot(app, "projects-timeout")
+    }
+
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]

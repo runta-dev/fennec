@@ -152,6 +152,7 @@
       "en-US": "The first enabled agent handles new requests using its Run location",
       "zh-CN": "新请求由首个启用的 Agent 处理，沿用该 Agent 的运行位置"
     },
+    "ios.list_load_failed": {"en-US": "Couldn’t load the list.", "zh-CN": "列表没有加载出来。"},
     "desktop.all": {"en-US": "All", "zh-CN": "全部"},
     "desktop.back_to_requests": {"en-US": "Back to requests", "zh-CN": "返回请求列表"},
     "desktop.based_on": {"en-US": "Based on", "zh-CN": "来源"},

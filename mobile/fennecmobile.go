@@ -604,6 +604,10 @@ type commandSession interface {
 func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []byte, plain bool) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	return s.runOnContext(ctx, script, stdin, plain)
+}
+
+func (s *Sessions) runOnContext(ctx context.Context, script func(runtimeID string) (string, error), stdin []byte, plain bool) ([]byte, string, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		s.mu.Lock()
@@ -632,6 +636,7 @@ func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []
 		var session commandSession
 		if plain {
 			var channel *ssh.Session
+			stopOpening := context.AfterFunc(ctx, func() { s.drop(client) })
 			if channel, err = client.NewSession(); err == nil {
 				channel.Stderr = &stderr
 				if stdin != nil {
@@ -639,6 +644,7 @@ func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []
 				}
 				session = channel
 			}
+			stopOpening()
 		} else {
 			var resident *commandstream.Session
 			if resident, err = commandstream.NewSession(ctx, client); err == nil {
