@@ -1523,15 +1523,25 @@ impl FennecWindow {
     fn event_line(&self, project: &str, key: &str, m: &board::MainMessage, cx: &mut Context<Self>) -> AnyElement {
         if m.author == "agenda" || (m.author == "system" && m.body == "Agenda updated"
             && m.event.as_ref().is_some_and(|event| event.number == 0 && event.title.is_empty() && event.status.is_empty())) {
+            let project = project.to_owned();
+            let message = m.id;
             return h_flex()
                 .id(SharedString::from(format!("main-event-{}", m.id)))
+                .debug_selector(move || format!("main-event-{message}"))
                 .max_w_full()
                 .min_w_0()
                 .gap(px(8.0))
                 .px(px(10.0))
                 .py(px(4.0))
+                .rounded(px(10.0))
+                .cursor_pointer()
+                .hover(|style| style.bg(c("f_line")))
+                .active(|style| style.bg(ui::press_bg()))
                 .text_size(px(12.0))
                 .text_color(c("f_muted"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_agenda_update(project.clone(), message, window, cx);
+                }))
                 .child(t("agenda_updated"))
                 .into_any_element();
         }

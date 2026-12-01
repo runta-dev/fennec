@@ -300,6 +300,8 @@
     "desktop.ago_years": {"en-US": "{n} yr ago", "zh-CN": "{n} 年前"},
     "desktop.agenda_empty": {"en-US": "No agenda yet", "zh-CN": "还没有议程"},
     "desktop.agenda_updated": {"en-US": "Agenda updated", "zh-CN": "议程已更新"},
+    "desktop.agenda_update_unavailable": {"en-US": "This older update has no saved location", "zh-CN": "这条较早的更新未保存变更位置"},
+    "desktop.agenda_update_missing": {"en-US": "The changed content is no longer in this agenda", "zh-CN": "这次更新的内容已不在当前议程中"},
     "desktop.in_progress": {"en-US": "{n} in progress", "zh-CN": "{n} 个进行中"},
     "desktop.k_current": {"en-US": "Current", "zh-CN": "当前"},
     "desktop.k_deprecated": {"en-US": "Deprecated", "zh-CN": "已弃用"},

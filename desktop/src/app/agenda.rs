@@ -26,6 +26,8 @@
 use super::*;
 use super::{skeleton, thread_refs};
 
+mod changes;
+
 /// FEN-482 (#766): the document's text, one line of it, and how far each
 /// level of a nested list steps in.
 const TEXT_SIZE: f32 = 13.5;
@@ -43,6 +45,8 @@ const FOLD: f32 = 28.0;
 #[derive(Default)]
 pub(crate) struct Agenda {
     pub(crate) doc: Option<board::Concept>,
+    focus: Option<changes::Focus>,
+    focus_generation: u64,
 }
 
 impl FennecWindow {
@@ -66,6 +70,9 @@ impl FennecWindow {
                     Ok(doc) => {
                         if state.doc.as_ref().is_some_and(|d| d.body == doc.body && d.line_times == doc.line_times) {
                             return;
+                        }
+                        if state.doc.as_ref().is_some_and(|old| old.body != doc.body) {
+                            state.focus = None;
                         }
                         state.doc = Some(doc);
                         this.load_failed.remove(&format!("agenda:{project}"));
@@ -119,6 +126,7 @@ impl FennecWindow {
     }
 
     fn agenda_doc(&self, p: &Project, doc: &board::Concept, cx: &mut Context<Self>) -> AnyElement {
+        let focus = self.agenda.get(&p.id).and_then(|state| state.focus.as_ref());
         let body = shown_body(&doc.body);
         let page = v_flex()
             .id("agenda")
@@ -127,6 +135,9 @@ impl FennecWindow {
             .pt(px(super::SIDE_LIST_TOP))
             .px(px(6.0))
             .gap(px(14.0));
+        let page = page.when_some(focus.and_then(|focus| focus.notice), |page, notice| {
+            page.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t(notice)))
+        });
         let page = if body.is_empty() {
             page.child(agenda_empty())
         } else {
@@ -180,7 +191,7 @@ impl FennecWindow {
                     continue;
                 }
                 let lead = if fold.gutter { FOLD } else { 0.0 };
-                doc_el = doc_el.child(match block {
+                let row = match block {
                     Block::Heading(h) => div()
                         .when(i > 0, |d| d.pt(px(14.0)))
                         .pb(px(2.0))
@@ -308,7 +319,8 @@ impl FennecWindow {
                             .into_any_element()
                     }
                     Block::Text(md) => text(i, &strip_refs(&thread_link(&md).0), c("f_text")).into_any_element(),
-                });
+                };
+                doc_el = doc_el.child(changes::decorate(row, i, focus));
             }
             page.child(doc_el)
         };

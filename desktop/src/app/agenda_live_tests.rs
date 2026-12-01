@@ -73,6 +73,29 @@ fn open_fold(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+#[gpui::test]
+fn agenda_event_opens_its_changed_child_and_clears_highlight(cx: &mut TestAppContext) {
+    let project = "fen494-click";
+    let before = "## Now\n- [ ] Parent\n  - [ ] Old";
+    let after = "## Now\n- [ ] Parent\n  - [ ] Updated\n  - [ ] Unchanged";
+    test_board::set(&format!("/v1/projects/{project}/agenda/updates/2"), json!({"available": true, "before": before, "after": after}));
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": after}));
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.side_tab = SideTab::Sessions;
+        app.show_main(MainChannel { messages: vec![MainMessage { id: 2, author: "agenda".into(), agent: true, system: true, body: "Agenda updated".into(), ..Default::default() }], next: 3, ..Default::default() }, false, cx);
+    }));
+    cx.run_until_parked();
+    let event = cx.debug_bounds("main-event-2").expect("agenda event drawn");
+    cx.simulate_click(event.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, SideTab::Agenda));
+    assert!(cx.debug_bounds("agenda-change-2").is_some(), "changed child expanded and highlighted");
+    assert!(cx.debug_bounds("agenda-change-1").is_none(), "parent is unchanged");
+    cx.executor().advance_clock(std::time::Duration::from_secs(5));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-change-2").is_none(), "highlight expires");
+}
+
 // Each test reads its own project's agenda: the test board's answers are
 // shared by tests running at once.
 

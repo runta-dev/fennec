@@ -18,23 +18,24 @@ func legacyAgendaEvent(message MainMessage) bool {
 		(message.Event.State == "" || message.Event.State == "agenda_updated")
 }
 
-func (s Store) agendaVersion(project string) (string, error) {
+func (s Store) agendaSnapshot(project string) (string, string, error) {
 	data, err := os.ReadFile(filepath.Join(s.knowledgeDir(project), "AGENDA.md"))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	text := strings.ReplaceAll(string(data), "\r\n", "\n")
 	if _, body, ok := splitFrontMatter(text); ok {
 		text = body
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(text)))), nil
+	text = strings.TrimSpace(text)
+	return text, fmt.Sprintf("%x", sha256.Sum256([]byte(text))), nil
 }
 
 func (s Store) noteMainAgenda(project string) error {
 	if err := checkMainProject(project); err != nil {
 		return err
 	}
-	version, err := s.agendaVersion(project)
+	_, version, err := s.agendaSnapshot(project)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -49,7 +50,8 @@ func (s Store) noteMainAgenda(project string) error {
 	for _, message := range channel.Messages {
 		needsRepair = needsRepair || legacyAgendaEvent(message)
 	}
-	if channel.Ends[agendaVersionKey] == version && !needsRepair {
+	_, snapshotErr := os.Stat(s.agendaSnapshotPath(project, version))
+	if channel.Ends[agendaVersionKey] == version && !needsRepair && snapshotErr == nil {
 		return nil
 	}
 	_, err = s.changeMain(project, func(channel *MainChannel) error {
@@ -64,20 +66,27 @@ func (s Store) noteMainAgenda(project string) error {
 		if err := s.upsertArchive(project, repaired); err != nil {
 			return err
 		}
-		version, err := s.agendaVersion(project)
+		body, version, err := s.agendaSnapshot(project)
 		if err != nil {
+			return err
+		}
+		if err := s.saveAgendaSnapshot(project, version, body); err != nil {
 			return err
 		}
 		if channel.Ends[agendaVersionKey] == version {
 			return nil
 		}
 		first := channel.Ends[agendaVersionKey] == ""
+		previous := channel.Ends[agendaVersionKey]
 		if channel.Ends == nil {
 			channel.Ends = map[string]string{}
 		}
 		channel.Ends[agendaVersionKey] = version
 		if first {
 			return nil
+		}
+		if err := writeJSON(s.agendaUpdatePath(project, channel.Next), agendaUpdateVersions{Before: previous, After: version}); err != nil {
+			return err
 		}
 		channel.Messages = append(channel.Messages, MainMessage{
 			ID: channel.Next, Author: "agenda", Agent: true, System: true,

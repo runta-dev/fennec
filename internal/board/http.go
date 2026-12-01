@@ -433,6 +433,15 @@ func (s Store) Handler() http.Handler {
 	// the images' thumbnails (MainChannel.Bare); a client reads those
 	// separately from /main/thumbnails/{ids}. The plain routes still carry
 	// them, for clients that predate it.
+	mux.HandleFunc("GET /v1/projects/{id}/agenda/updates/{message}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("message"))
+		if err != nil {
+			reply(w, nil, ErrInvalid)
+			return
+		}
+		update, err := s.MainAgendaUpdate(r.PathValue("id"), id)
+		reply(w, update, err)
+	})
 	for _, prefix := range []string{"/v1/projects/{id}/main", "/v1/projects/{id}/main/bare"} {
 		bare := strings.HasSuffix(prefix, "/bare")
 		send := func(w http.ResponseWriter, c MainChannel, err error) {

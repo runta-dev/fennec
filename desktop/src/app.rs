@@ -723,6 +723,11 @@ impl FennecWindow {
                     self.jump_to_quote(id, window, cx);
                 }
             }
+            (Some("agenda-update"), Some(id), _) => {
+                if let (Some(project), Ok(id)) = (self.project_id(), id.parse()) {
+                    self.open_agenda_update(project, id, window, cx);
+                }
+            }
             // FEN-432: the jump drawn <ms> after it was asked for (`off`:
             // real time again), for shots of the glide and the fade.
             (Some("seek-clock"), Some(ms), _) if crate::preview::active() => {
