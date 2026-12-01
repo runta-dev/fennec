@@ -30,6 +30,9 @@ type MainMessage struct {
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
 	Agent bool `json:"agent,omitempty"`
+	// Model is the model an owner agent's message was written on, a
+	// Magpie id such as codex/gpt-6-astra (FEN-485).
+	Model string `json:"model,omitempty"`
 	// System marks a thread event (FEN-312, see main_events.go): neither the
 	// person's nor the owner agent's. Like a person's message it starts an
 	// owner agent; Event says what happened.

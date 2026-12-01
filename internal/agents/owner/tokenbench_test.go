@@ -597,7 +597,7 @@ func livePrices() (Prices, bool) {
 	if m.verify(ctx) != nil {
 		return Prices{}, false
 	}
-	if p := m.prices.Load(); p != nil {
+	if p := m.pricesFor(m.model); p != nil {
 		return *p, true
 	}
 	return Prices{}, false
@@ -1011,43 +1011,66 @@ func TestTokenBenchLive(t *testing.T) {
 	eventSettle = 0
 	template := t.TempDir()
 	benchBoard(t, template, 1)
-	prices, ok := livePrices()
-	if !ok {
+	if _, ok := livePrices(); !ok {
 		t.Skip("Magpie is not answering on " + MagpieURL)
 	}
+	// FEN-485: each owner model with FEN-420's savings (the old way too
+	// with FENNEC_TOKEN_BENCH_LIVE_OLD=1), pinned to it. Base tokens are
+	// a model's own input price, so models compare in dollars (Magpie's
+	// list prices, what the tokens would cost on the API) and in tokens.
+	models := OwnerModels
+	if v := os.Getenv("FENNEC_TOKEN_BENCH_MODELS"); v != "" {
+		models = strings.Split(v, ",")
+	}
+	strategies := []benchStrategy{benchStrategies[4]}
+	if os.Getenv("FENNEC_TOKEN_BENCH_LIVE_OLD") != "" {
+		strategies = []benchStrategy{benchStrategies[0], benchStrategies[4]}
+	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "# Live: %d messages %s apart, real Magpie (%s)\n\n| strategy | runs (reused) | calls/msg | read/msg | write/msg | output/msg | cost/msg | with output |\n|---|---:|---:|---:|---:|---:|---:|---:|\n", n, gap, OwnerModel)
-	for _, st := range []benchStrategy{benchStrategies[0], benchStrategies[4]} {
-		home := t.TempDir()
-		copyTree(t, template, home)
-		s := board.Store{Home: home, Role: "cloud"}
-		ps, _ := s.Projects()
-		p := ps[0]
-		r := Runner{Store: s, Magpie: NewMagpie(), Strategy: st.Strategy, sessions: newSessionStore(), boards: &boardCache{}, Reuse: ReuseConfig{}}
-		for i := 0; i < n; i++ {
-			if i > 0 {
-				time.Sleep(gap)
+	fmt.Fprintf(&out, "# Live: %d messages %s apart, real Magpie\n\n| model | strategy | runs (reused) | calls/msg | prompt/msg | read/msg | write/msg | output/msg | cost/msg | $/msg | s/msg |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n", n, gap)
+	for _, model := range models {
+		for _, st := range strategies {
+			home := t.TempDir()
+			copyTree(t, template, home)
+			s := board.Store{Home: home, Role: "cloud"}
+			ps, _ := s.Projects()
+			p := ps[0]
+			m := NewMagpie()
+			m.models, m.model = []string{model}, model
+			r := Runner{Store: s, Magpie: m, Strategy: st.Strategy, sessions: newSessionStore(), boards: &boardCache{}, Reuse: ReuseConfig{}}
+			var busy time.Duration
+			for i := 0; i < n; i++ {
+				if i > 0 {
+					time.Sleep(gap)
+				}
+				s.PostMain(p.ID, "shiqimei", questions[i%len(questions)], false)
+				c, _ := s.Main(p.ID)
+				began := time.Now()
+				if err := r.answer(context.Background(), p.ID, c, time.Now()); err != nil {
+					t.Fatalf("%s %s: %v", model, st.Name, err)
+				}
+				busy += time.Since(began)
 			}
-			s.PostMain(p.ID, "shiqimei", questions[i%len(questions)], false)
-			c, _ := s.Main(p.ID)
-			if err := r.answer(context.Background(), p.ID, c, time.Now()); err != nil {
-				t.Fatalf("%s: %v", st.Name, err)
+			recs := readUsage(t, s, p.ID)
+			var u Calls
+			reused := 0
+			for _, rec := range recs {
+				u = u.Plus(rec.Calls)
+				if rec.Reused {
+					reused++
+				}
+				if rec.Model != model {
+					t.Errorf("%s: a run went on %s", model, rec.Model)
+				}
+				t.Logf("%s %s: reused=%v %s calls=%d input=%d read=%d write=%d out=%d", model, st.Name, rec.Reused, rec.Why, rec.Calls.Calls, rec.Calls.Input, rec.Calls.CacheRead, rec.Calls.CacheWrite, rec.Calls.Output)
 			}
+			prices := r.pricesOf(model)
+			ttl := r.reuseFor(model).ttl()
+			f := float64(n)
+			fmt.Fprintf(&out, "| %s | %s | %d (%d) | %.1f | %s | %s | %s | %s | %s | $%.3f | %.1f |\n", model, st.Name, len(recs), reused, float64(u.Calls)/f,
+				kTokens(float64(u.Prompt())/f), kTokens(float64(u.CacheRead)/f), kTokens(float64(u.CacheWrite)/f), kTokens(float64(u.Output)/f),
+				kTokens(prices.Cost(u, ttl)/f), m.inputPrice(model)*prices.Cost(u, ttl)/f, busy.Seconds()/f)
 		}
-		recs := readUsage(t, s, p.ID)
-		var u Calls
-		reused := 0
-		for _, rec := range recs {
-			u = u.Plus(rec.Calls)
-			if rec.Reused {
-				reused++
-			}
-			t.Logf("%s: reused=%v %s calls=%d read=%d write=%d out=%d", st.Name, rec.Reused, rec.Why, rec.Calls.Calls, rec.Calls.CacheRead, rec.Calls.CacheWrite, rec.Calls.Output)
-		}
-		m := float64(n)
-		fmt.Fprintf(&out, "| %s | %d (%d) | %.1f | %s | %s | %s | **%s** | %s |\n", st.Name, len(recs), reused, float64(u.Calls)/m,
-			kTokens(float64(u.CacheRead)/m), kTokens(float64(u.CacheWrite)/m), kTokens(float64(u.Output)/m),
-			kTokens(prices.PromptCost(u, time.Hour)/m), kTokens(prices.Cost(u, time.Hour)/m))
 	}
 	fmt.Println(out.String())
 	if path := os.Getenv("FENNEC_TOKEN_BENCH_OUT"); path != "" {

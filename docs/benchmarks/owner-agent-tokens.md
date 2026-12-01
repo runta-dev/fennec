@@ -179,3 +179,33 @@ Notes:
   10.4k). Claude Code chooses the TTL (Magpie's Claude setting, for every
   Claude Code session), so this stays a Magpie setting; the hour suits the
   channel's sparse hours, and costs nothing over the real day.
+
+## GPT-6-Astra vs Opus 5.5 (FEN-485, 2026-12-02)
+
+The owner agent now picks its model by provider (Codex > Claude > others,
+`board.ProviderOrder`), so it runs on `codex/gpt-6-astra`. Live run,
+`FENNEC_TOKEN_BENCH_LIVE=1 go test ./internal/agents/owner -run '^TestTokenBenchLive$'`
+(6 messages 30 s apart on the generated board, FEN-420's savings, real
+Magpie, each model pinned):
+
+| model | runs (reused) | calls/msg | prompt/msg | read/msg | write/msg | output/msg | $/msg (API list price) | s/msg |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| codex/gpt-6-astra | 6 (5) | 3.3 | 113.2k | 106.9k | 0 | 0.1k | $0.175 | 12.1 |
+| claude/claude-opus-5-5 | 6 (5) | 3.3 | 179.0k | 171.2k | 7.7k | 0.6k | $0.107 | 9.3 |
+
+- **Tokens: −37% prompt, −83% output on Astra.** Through Magpie Opus runs
+  inside the real Claude Code, whose own system prompt and tools are part of
+  every prompt; Astra gets only ours (plus Codex's ~4k instructions).
+- **FEN-420 still works:** 5 of 6 turns went on in the conversation on both.
+  Codex caches the prefix by itself: no cache writes (`cache_write_tokens`
+  0, new tokens are billed as input), so `implicitCache` sets its write
+  price to 1×; C\* came out 49k–63k on Astra (166k on Opus) because its
+  fresh conversation is smaller.
+- **Cache lifetime:** a Codex conversation's cache was still read after 6
+  and 12 minutes idle and 45 minutes idle;
+  `codexCacheTTL` keeps reuse within it.
+- **Dollars** are what the tokens would cost on the API at Magpie's list
+  prices (Astra's input is 2.5× Opus's). Both run on subscriptions, so what
+  counts is the allowance: the owner agent moves to the provider with room.
+- **Latency:** Astra is ~3 s slower per message here (12.1 s vs 9.3 s; with
+  the reply tool, 4–6 s for a plain answer vs 2–3 s on Opus).

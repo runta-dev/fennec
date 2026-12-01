@@ -40,7 +40,7 @@ func TestMagpieBindingRefusesEverythingElse(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://proxy.example:8080")
 	t.Setenv("HTTP_PROXY", "http://proxy.example:8080")
 	m := NewMagpie()
-	if m.url != MagpieURL || m.model != OwnerModel || m.Check() != nil {
+	if m.url != MagpieURL || m.model != OwnerModels[0] || len(m.models) != len(OwnerModels) || m.Check() != nil {
 		t.Fatalf("NewMagpie = %q %q %v", m.url, m.model, m.Check())
 	}
 	if tr := m.client.Transport.(*http.Transport); tr.Proxy != nil {
@@ -74,7 +74,7 @@ func TestMagpieBindingRefusesEverythingElse(t *testing.T) {
 	redirect := newFakeMagpie(t)
 	redirect.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
-			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"id": OwnerModel, "magpie_label": "x"}}})
+			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"id": ClaudeModel, "magpie_label": "x"}}})
 			return
 		}
 		http.Redirect(w, r, "https://api.anthropic.com/v1/messages", http.StatusTemporaryRedirect)
@@ -133,7 +133,7 @@ func TestMagpieUnavailableFailsVisiblyAndRetries(t *testing.T) {
 	dead.Close() // connections there are refused
 	var target atomic.Value
 	target.Store(deadAddr)
-	m := &Magpie{url: MagpieURL, model: OwnerModel, client: magpieClient(func(ctx context.Context, network, a string) (net.Conn, error) {
+	m := &Magpie{url: MagpieURL, model: ClaudeModel, client: magpieClient(func(ctx context.Context, network, a string) (net.Conn, error) {
 		if a != magpieAddr {
 			return nil, ErrNotMagpie
 		}
@@ -263,7 +263,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 	if len(first.Messages) != 2 || len(second.Messages) != 2 || first.Messages[0]["role"] != "system" {
 		t.Fatalf("runs did not start fresh: %d and %d messages", len(first.Messages), len(second.Messages))
 	}
-	if second.Model != OwnerModel || len(second.Tools) != len(toolList)+len(threadLookupTools)+len(historyTools) {
+	if second.Model != ClaudeModel || len(second.Tools) != len(toolList)+len(threadLookupTools)+len(historyTools) {
 		t.Fatalf("model %q, %d tools", second.Model, len(second.Tools))
 	}
 }

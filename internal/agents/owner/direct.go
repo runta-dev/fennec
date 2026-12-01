@@ -47,6 +47,7 @@ var ownerTools = func() []map[string]any {
 // run is one owner agent run for a project.
 type run struct {
 	magpie   *Magpie
+	model    string // the model it runs on (FEN-485)
 	tools    Tools
 	dir      string
 	history  chan struct{} // closed once the history files are provisioned
@@ -74,7 +75,7 @@ type turnResult struct {
 // results), so an interrupted turn leaves a valid conversation.
 func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 	for step := 0; step < maxSteps; step++ {
-		reply, err := r.magpie.chatIn(ctx, r.session, r.messages, ownerTools, sent)
+		reply, err := r.magpie.chatIn(ctx, r.model, r.session, r.messages, ownerTools, sent)
 		sent = nil
 		if err != nil {
 			return turnResult{err: err}
@@ -189,9 +190,12 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	if !watched {
 		watchers = nil
 	}
-	a := &run{magpie: r.Magpie, dir: dir, history: history, now: r.now,
+	// FEN-485: the model by the provider order and the quota (model.go).
+	choice := r.Magpie.choose(r.modelQuota(), r.now())
+	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project)}}
+	a.tools.Model = &a.model
 	r.noteTaken(project, c, pending)
 	wakes, quiet := wakesOf(pending), allQuiet(pending)
 	settled := false
@@ -208,13 +212,18 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	boardNow := r.boardContext(project)
 	fresh := r.firstPromptIn(project, c, pending)
 	images := r.reviewImages(project, pending)
-	rec := usageRecord{At: r.now().UTC(), TTL: r.Reuse.ttl().String(), Messages: len(pending)}
+	rec := usageRecord{At: r.now().UTC(), TTL: r.reuseFor(a.model).ttl().String(), Messages: len(pending)}
 	kept, turns := r.sessions.take(project), 0
+	if kept != nil && kept.model != "" && kept.model != a.model {
+		// Its cache is the other model's: start fresh on this one.
+		log.Printf("main channel %s: owner agent starts fresh on %s (%s); its conversation was on %s", project, a.model, choice.Why, kept.model)
+		kept = nil
+	}
 	if kept != nil && !r.Strategy.NoReuse && !r.Reuse.Off {
 		next := r.nextPrompt(project, kept, c, pending, boardNow)
 		est := r.sessions.estimates(project)
 		t := Turn{C: float64(kept.context), S: est.S, D: est.PerByte * float64(len(fresh)), M: est.PerByte * float64(len(next)), N: est.N}
-		d := r.Reuse.decide(r.prices(), t, r.now().Sub(kept.last))
+		d := r.reuseFor(a.model).decide(r.pricesOf(a.model), t, r.now().Sub(kept.last))
 		if r.Strategy.LongSession {
 			d.reuse, d.why = true, "long session: "+d.why
 		}
@@ -227,12 +236,16 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 			rec.Reused = true
 		}
 	}
-	if !rec.Reused {
+	startFresh := func() {
 		a.session = newSessionID(project)
-		a.messages = []chatMessage{{Role: "system", Content: r.systemPrompt(project)}}
+		a.messages = []chatMessage{{Role: "system", Content: r.systemPromptOn(project, a.model)}}
 		a.add(r.contentWith(fresh, pending, images))
 	}
-	rec.Session = a.session
+	if !rec.Reused {
+		startFresh()
+	}
+	log.Printf("main channel %s: owner agent runs on %s (%s)", project, a.model, choice.Why)
+	rec.Session, rec.Model = a.session, a.model
 	untouched := len(a.messages)
 	runTurns := 1
 	defer func() {
@@ -298,6 +311,24 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 					settled = true // given back: the next run counts them
 					return res.err // nothing done: the runner retries later
 				}
+				// FEN-485: the model refused or failed before anything was
+				// done: pass it over and start again on the next one.
+				var me *modelError
+				if errors.As(res.err, &me) && !a.acted && len(a.messages) == untouched && runTurns == 1 {
+					r.Magpie.failed(me.model, r.now())
+					if next := r.Magpie.choose(r.modelQuota(), r.now()); next.Model != a.model {
+						log.Printf("main channel %s: owner agent on %s failed (%v); starts again on %s (%s)", project, a.model, res.err, next.Model, next.Why)
+						stopTurn()
+						a.model = next.Model
+						rec.Reused, rec.Model = false, a.model
+						startFresh()
+						rec.Session = a.session
+						untouched = len(a.messages)
+						startTurn(nil)
+						busy = true
+						continue
+					}
+				}
 				return finish(res.err)
 			}
 			lastText = res.text
@@ -321,7 +352,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				// Everything answered; the next message may go on in this
 				// conversation (FEN-420).
 				if !r.Strategy.NoReuse && !r.Reuse.Off && a.first != nil && a.context > 0 {
-					r.sessions.keep(project, &ownerSession{id: a.session, messages: a.messages, last: a.lastCall,
+					r.sessions.keep(project, &ownerSession{id: a.session, model: a.model, messages: a.messages, last: a.lastCall,
 						context: a.context, board: boardNow, knowledge: r.knowledgeContext(project), seen: seen, turns: turns + runTurns})
 				}
 				return nil
@@ -376,14 +407,14 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	}
 }
 
-// prices are the owner model's prices: the configured ones, else Magpie's
-// list, else Anthropic's ratios.
-func (r Runner) prices() Prices {
+// pricesOf are a model's prices: the configured ones, else Magpie's list,
+// else Anthropic's ratios.
+func (r Runner) pricesOf(model string) Prices {
 	if r.Reuse.Prices != nil {
 		return *r.Reuse.Prices
 	}
 	if r.Magpie != nil {
-		if p := r.Magpie.prices.Load(); p != nil {
+		if p := r.Magpie.pricesFor(model); p != nil {
 			return *p
 		}
 	}
@@ -396,9 +427,10 @@ func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBy
 	if a.usage.Calls == 0 {
 		return
 	}
-	p := r.prices()
+	p := r.pricesOf(a.model)
 	rec.Turns, rec.Calls = turns, a.usage
-	rec.Cost, rec.Prompt = p.Cost(a.usage, r.Reuse.ttl()), p.PromptCost(a.usage, r.Reuse.ttl())
+	ttl := r.reuseFor(a.model).ttl()
+	rec.Cost, rec.Prompt = p.Cost(a.usage, ttl), p.PromptCost(a.usage, ttl)
 	prefix, firstTokens := 0, 0
 	if f := a.first; f != nil {
 		if rec.Reused {

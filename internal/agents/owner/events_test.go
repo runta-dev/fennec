@@ -166,7 +166,7 @@ func TestLiveNeedsYou(t *testing.T) {
 	s.TakeMain(p.ID)
 	s.SetMainWorking(p.ID, false)
 	_ = c
-	go r.Run(ctx)
+	runOwner(t, ctx, r)
 	time.Sleep(1500 * time.Millisecond) // the runner's first look baselines
 	s.Reconcile(p.ID, req.Number, "calm-fox", "live")
 	s.Ask(p.ID, req.Number, "calm-fox")

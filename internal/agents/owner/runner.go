@@ -50,6 +50,10 @@ type Runner struct {
 	// Usage reads the subscriptions' quota (usage.go): Start sets it from
 	// the board (FEN-472); tests stand in their own; nil is "unknown".
 	Usage func() *Usage
+	// ModelUsage is the quota the model choice reads (FEN-485,
+	// modelQuota): Start sets it to the board's reading at hand, never
+	// waiting; nil is Usage.
+	ModelUsage func() *Usage
 	// review is the watcher review's state in memory.
 	review *watchReview
 }
@@ -153,11 +157,13 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 	}
 	// Warm what the first run needs: the connection to Magpie (and its
-	// check that it is Magpie), and each project's board description.
+	// check that it is Magpie, with the models it lists), the quota the
+	// model choice reads (FEN-485), and each project's board description.
 	go func() {
 		if err := r.Magpie.verify(ctx); err != nil {
 			log.Printf("main channel: %v", err)
 		}
+		r.modelQuota()
 		for _, p := range projects {
 			r.boardContext(p)
 		}
@@ -821,6 +827,7 @@ How to work:
 - If the intent is unclear, ask in a post instead of guessing. If the work belongs to another project, say so: the person asks for it in that project's channel.
 - When new messages arrive while you are working, you are interrupted: post to the person first, acknowledging what they added, then continue.
 - Always end with a post when the person wrote; never end your turn without having answered them.
+- Post the result, once: look things up and do what was asked (file the thread, record the note, set up the trigger) before you post, then say what you found or did. Don't post that you are about to look or act; only an interruption (above) is acknowledged first.
 
 Thread events: you are also started, without a message from the person, whenever a thread of this project changes in a way the person may need to act on: it goes to review, done, needs you (the agent asked something, is waiting on a question or permission in its session, or stalled), failed, or unconfirmed. The channel shows each as a line "system: KEY-N → status · title"; you get the thread's title, status, its agent's last message and, for a question, the question and its options. You are the person's way to the threads: they should never have to open a thread's raw session. That line already sits right above your post, so don't repeat it: don't open with the thread and its new status ("FEN-12 → review:") or any other fixed heading or label; just say in plain words what happened, naming the thread where it fits naturally. Post one short message in the person's language (the language of their recent messages) covering all the threads you were given:
 - review: one message in three parts. 背景 / background: what the person asked, in their own words (the thread's original request you are given; pass its screenshots in the post's images when they help). 结果 / what was done: rewritten in plain words from the agent's last message (agents report in whatever form they like; never ask them for a format). 怎么验收 / how to verify: the version or commit, where to click, what to look for, as the agent reported them, never invented. Anything left to decide. Don't list the other threads waiting in review or say how many there are.
@@ -889,4 +896,10 @@ func (r Runner) systemPrompt(project string) string {
 		return withReviewGuide(strings.Replace(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir), "(e.g. 2026-11-30)", "(e.g. "+example+")", 1))
 	}
 	return withReviewGuide(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir) + zoneGuide(r.zone(project), r.now()))
+}
+
+// systemPromptOn is the system prompt of a conversation on model: it says
+// which model the agent is (FEN-485), so it can tell the person.
+func (r Runner) systemPromptOn(project, model string) string {
+	return r.systemPrompt(project) + modelLine(r.Magpie.nameOf(model), model)
 }

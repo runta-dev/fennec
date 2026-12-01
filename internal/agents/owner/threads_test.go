@@ -175,10 +175,10 @@ func TestLiveOwnerThreads(t *testing.T) {
 		r, _ := s.CreateRequest(p.ID, "shiqimei", fmt.Sprintf("Unrelated chore %d", i), "Tidy something.")
 		s.Change(p.ID, r.Number, board.Resolved)
 	}
-	r := Runner{Store: s}
+	r := Runner{Store: s, Agenda: AgendaConfig{Off: true}} // no work session writing past the test
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go r.Run(ctx)
+	runOwner(t, ctx, r)
 	s.PostMain(p.ID, "shiqimei", "之前那个 Mark done 按钮的 thread 最后提交的 commit 是哪个？", false)
 	waitFor(t, 4*time.Minute, func() bool {
 		c, _ := s.Main(p.ID)

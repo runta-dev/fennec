@@ -26,6 +26,9 @@ import (
 type Usage struct {
 	ReadAt    time.Time       `json:"readAt"`
 	Providers []UsageProvider `json:"providers"`
+	// Own is the provider the owner agent runs on now (FEN-485, its
+	// model's); "" is Claude.
+	Own string `json:"-"`
 }
 
 // UsageProvider is one subscription account.
@@ -94,8 +97,9 @@ func windowLevel(w UsageWindow, now time.Time) string {
 
 var levelRank = map[string]int{QuotaTight: 0, QuotaNormal: 1, QuotaUnknown: 1, QuotaPlenty: 2}
 
-// ownerProvider is the provider the owner agent itself runs on
-// (OwnerModel, claude/…): its level caps the overall one.
+// ownerProvider is the provider the owner agent runs on when Usage.Own
+// doesn't say (before FEN-485 it always ran on Claude): its level caps
+// the overall one.
 const ownerProvider = "claude"
 
 // providerLevel is a provider's tightest window; "" when it has none
@@ -123,6 +127,10 @@ func (u *Usage) Level(now time.Time) string {
 		return QuotaUnknown
 	}
 	best, own := "", ""
+	self := u.Own
+	if self == "" {
+		self = ownerProvider
+	}
 	for _, p := range u.Providers {
 		l := providerLevel(p, now)
 		if l == "" {
@@ -131,7 +139,7 @@ func (u *Usage) Level(now time.Time) string {
 		if best == "" || levelRank[l] > levelRank[best] {
 			best = l
 		}
-		if strings.EqualFold(p.Provider, ownerProvider) && (own == "" || levelRank[l] < levelRank[own]) {
+		if strings.EqualFold(p.Provider, self) && (own == "" || levelRank[l] < levelRank[own]) {
 			own = l
 		}
 	}
@@ -220,7 +228,35 @@ func fromBoard(u board.Usage) *Usage {
 // set by Start; tests stand in their own), nil (unknown) without one.
 func (r Runner) quota() *Usage {
 	if r.Usage != nil {
+		u := r.Usage()
+		if u != nil && r.Magpie != nil {
+			u.Own = providerOf(r.Magpie.Current())
+		}
+		return u
+	}
+	return nil
+}
+
+// modelQuota is the reading the model choice goes by (FEN-485): the
+// board's last one without waiting for a stale one to be read again (a
+// person's message must not wait for Magpie's quota report); the read it
+// starts serves the next run. Runner.ModelUsage, else Runner.Usage.
+func (r Runner) modelQuota() *Usage {
+	if r.ModelUsage != nil {
+		return r.ModelUsage()
+	}
+	if r.Usage != nil {
 		return r.Usage()
 	}
 	return nil
+}
+
+// boardQuotaNow is Runner.ModelUsage reading the board: whatever it has,
+// at once.
+func boardQuotaNow(b UsageBoard) func() *Usage {
+	return func() *Usage {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		return fromBoard(b.SubscriptionUsage(ctx))
+	}
 }

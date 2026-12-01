@@ -26,6 +26,8 @@ type fakeMagpie struct {
 	delay  time.Duration
 	// noLabel answers /models without Magpie's labels.
 	noLabel bool
+	// listed are the models /models names; nil is ClaudeModel alone.
+	listed []string
 
 	mu       sync.Mutex
 	requests []fakeRequest
@@ -64,7 +66,15 @@ func newFakeMagpie(t *testing.T) *fakeMagpie {
 			if f.noLabel {
 				label = ""
 			}
-			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"id": OwnerModel, "magpie_label": label}}})
+			ids := f.listed
+			if ids == nil {
+				ids = []string{ClaudeModel}
+			}
+			var data []any
+			for _, id := range ids {
+				data = append(data, map[string]any{"id": id, "display_name": strings.ToUpper(id), "magpie_label": label})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"data": data})
 		case "/v1/chat/completions":
 			var q fakeRequest
 			json.NewDecoder(r.Body).Decode(&q)
@@ -91,7 +101,7 @@ func newFakeMagpie(t *testing.T) *fakeMagpie {
 
 func (f *fakeMagpie) magpie() *Magpie {
 	addr := f.srv.Listener.Addr().String()
-	return &Magpie{url: MagpieURL, model: OwnerModel, client: magpieClient(func(ctx context.Context, network, a string) (net.Conn, error) {
+	return &Magpie{url: MagpieURL, model: ClaudeModel, client: magpieClient(func(ctx context.Context, network, a string) (net.Conn, error) {
 		if a != magpieAddr {
 			return nil, ErrNotMagpie
 		}

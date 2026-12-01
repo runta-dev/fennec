@@ -72,12 +72,12 @@ func TestLiveOwnerAgent(t *testing.T) {
 		t.Skip("set FENNEC_LIVE_OWNER=1 to run against the real Magpie")
 	}
 	s, p := setup(t)
-	r := Runner{Store: s}
+	r := Runner{Store: s, Agenda: AgendaConfig{Off: true}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	start, _ := s.Requests(p.ID)
 	before := len(start)
-	go r.Run(ctx)
+	runOwner(t, ctx, r)
 	s.PostMain(p.ID, "shiqimei", "File a thread to add a dark mode toggle to the settings screen. Before you file it, think carefully about the exact acceptance criteria.", false)
 	// Interrupt it as soon as it is working.
 	waitFor(t, 60*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Working })
@@ -125,10 +125,10 @@ func TestLiveOwnerHistory(t *testing.T) {
 	s.TakeMain(p.ID)
 	s.SetMainWorking(p.ID, false)
 	s.Now = nil
-	r := Runner{Store: s}
+	r := Runner{Store: s, Agenda: AgendaConfig{Off: true}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go r.Run(ctx)
+	runOwner(t, ctx, r)
 	asked, _ := s.PostMain(p.ID, "shiqimei", "What codename did I give the iPad redesign at the start of November? Just the name.", false)
 	today := board.MainHistoryFile(asked.At.Format("2006-01-02"))
 	waitFor(t, 4*time.Minute, func() bool {
@@ -165,4 +165,18 @@ func waitFor(t *testing.T, d time.Duration, ok func() bool) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// runOwner runs r until ctx ends, and the test's cleanup waits for it to
+// stop, so the scratch board isn't removed while it still writes there.
+func runOwner(t *testing.T, ctx context.Context, r Runner) {
+	done := make(chan struct{})
+	go func() { defer close(done); r.Run(ctx) }()
+	t.Cleanup(func() {
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Error("the runner did not stop")
+		}
+	})
 }

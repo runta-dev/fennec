@@ -191,6 +191,23 @@ func ReuseConfigFromEnv() ReuseConfig {
 	return c
 }
 
+// codexCacheTTL is how long Codex keeps a conversation's prompt cache
+// (FEN-485, measured through Magpie on 2026-12-02: a conversation idle
+// 6, 12, 25 and 45 minutes still read its whole prefix from the cache;
+// longer was not measured).
+var codexCacheTTL = 45 * time.Minute
+
+// reuseFor is the reuse setting for a conversation on model: Codex keeps
+// its cache shorter than the hour Claude Code's marks last, unless
+// FENNEC_OWNER_CACHE_TTL says otherwise.
+func (r Runner) reuseFor(model string) ReuseConfig {
+	c := r.Reuse
+	if c.CacheTTL == 0 && providerOf(model) == "codex" {
+		c.CacheTTL = codexCacheTTL
+	}
+	return c
+}
+
 func (c ReuseConfig) ttl() time.Duration {
 	if c.CacheTTL > 0 {
 		return c.CacheTTL

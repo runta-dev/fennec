@@ -53,6 +53,8 @@ type Tools struct {
 	// Credit records which watchers' wakes this run did something about,
 	// for the watcher ledger (FEN-442); nil records nothing.
 	Credit *Credit
+	// Model is the model the run is on (FEN-485): its posts record it.
+	Model *string
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -326,6 +328,9 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		}
 		numbers, events, refused := t.claim(refs)
 		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
+		if t.Model != nil {
+			reply.Model = *t.Model
+		}
 		if t.Seen != nil {
 			reply.Seen = *t.Seen
 		}

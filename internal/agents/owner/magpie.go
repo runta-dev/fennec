@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -41,9 +43,8 @@ const MagpieURL = "http://127.0.0.1:3425/v1"
 // magpieAddr is the one address the client dials.
 const magpieAddr = "127.0.0.1:3425"
 
-// OwnerModel is the owner agent's model, a Magpie route: the same model the
-// Claude Code owner agent ran through Magpie before (FEN-314 keeps it).
-const OwnerModel = "claude/claude-opus-5-5"
+// The owner agent's models are Magpie routes, picked per run (model.go,
+// FEN-485): OwnerModels.
 
 // callTimeout bounds one model call.
 const callTimeout = 10 * time.Minute
@@ -67,19 +68,122 @@ func checkMagpieURL(raw string) error {
 // Magpie is the owner agent's model client.
 type Magpie struct {
 	// url is MagpieURL; tests set another one to check it is refused.
-	url    string
+	url string
+	// models are the models the owner agent may run on (FEN-485); nil is
+	// model alone.
+	models []string
+	// model is the one a call without a model of its own uses, and the
+	// only one when models is nil.
 	model  string
 	client *http.Client
 	// verified is set once the listener proved to be Magpie.
 	verified atomic.Bool
-	// prices is the model's pricing as Magpie lists it (FEN-420), read
-	// with the check that the listener is Magpie.
-	prices atomic.Pointer[Prices]
+	// listed are the models Magpie's /v1/models names, with their names
+	// and pricing (FEN-420), read with the check that the listener is
+	// Magpie; nil until then.
+	listed atomic.Pointer[map[string]listedModel]
+	// down are the models whose call failed, and when (FEN-485).
+	downMu sync.Mutex
+	down   map[string]time.Time
+	// current is the model the last run took.
+	current atomic.Pointer[string]
+}
+
+// listedModel is one model of Magpie's list.
+type listedModel struct {
+	name   string
+	prices *Prices
+	input  float64 // dollars per input token
 }
 
 // NewMagpie is the client the queue service's runner uses.
 func NewMagpie() *Magpie {
-	return &Magpie{url: MagpieURL, model: OwnerModel, client: magpieClient(magpieDial)}
+	return &Magpie{url: MagpieURL, models: OwnerModels, model: OwnerModels[0], client: magpieClient(magpieDial)}
+}
+
+// candidates are the models a run may take.
+func (m *Magpie) candidates() []string {
+	if len(m.models) > 0 {
+		return m.models
+	}
+	return []string{m.model}
+}
+
+// state is what the model choice knows of a model: whether Magpie lists it
+// (unknown before the first check: taken as listed) and whether it failed
+// lately.
+func (m *Magpie) state(model string, now time.Time) modelState {
+	var s modelState
+	if l := m.listed.Load(); l != nil {
+		_, ok := (*l)[model]
+		s.unlisted = !ok
+	}
+	m.downMu.Lock()
+	at, ok := m.down[model]
+	m.downMu.Unlock()
+	s.down = ok && now.Sub(at) < modelDownFor
+	return s
+}
+
+// failed passes a model over for modelDownFor.
+func (m *Magpie) failed(model string, now time.Time) {
+	m.downMu.Lock()
+	defer m.downMu.Unlock()
+	if m.down == nil {
+		m.down = map[string]time.Time{}
+	}
+	m.down[model] = now
+}
+
+// choose is the model for a run, by the quota u (model.go).
+func (m *Magpie) choose(u *Usage, now time.Time) modelChoice {
+	c := chooseModel(m.candidates(), func(id string) modelState { return m.state(id, now) }, u, now)
+	if c.Model == "" {
+		c.Model = m.model
+	}
+	m.current.Store(&c.Model)
+	return c
+}
+
+// Current is the model the last run took; before any, the first choice.
+func (m *Magpie) Current() string {
+	if m == nil {
+		return ""
+	}
+	if c := m.current.Load(); c != nil {
+		return *c
+	}
+	if o := orderedModels(m.candidates()); len(o) > 0 {
+		return o[0]
+	}
+	return m.model
+}
+
+// pricesFor is a model's pricing as Magpie lists it; nil when it lists
+// none (or before the first check).
+func (m *Magpie) pricesFor(model string) *Prices {
+	if l := m.listed.Load(); l != nil {
+		return (*l)[model].prices
+	}
+	return nil
+}
+
+// inputPrice is a model's listed dollars per input token; 0 unknown.
+func (m *Magpie) inputPrice(model string) float64 {
+	if l := m.listed.Load(); l != nil {
+		return (*l)[model].input
+	}
+	return 0
+}
+
+// nameOf is a model's name as Magpie lists it, else its id.
+func (m *Magpie) nameOf(model string) string {
+	if l := m.listed.Load(); l != nil {
+		if d := (*l)[model]; d.name != "" {
+			return d.name
+		}
+	}
+	return model
 }
 
 // magpieDial is the client's only way to connect: to Magpie.
@@ -154,6 +258,7 @@ func (m *Magpie) verify(ctx context.Context) error {
 	var list struct {
 		Data []struct {
 			ID      string       `json:"id"`
+			Name    string       `json:"display_name"`
 			Label   string       `json:"magpie_label"`
 			Pricing listedPrices `json:"pricing"`
 		} `json:"data"`
@@ -161,16 +266,29 @@ func (m *Magpie) verify(ctx context.Context) error {
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&list) != nil {
 		return fmt.Errorf("%w: %s did not answer like Magpie (%s)", ErrNotMagpie, MagpieURL, resp.Status)
 	}
+	listed := map[string]listedModel{}
 	for _, d := range list.Data {
-		if d.ID == m.model && d.Label != "" {
-			if p, ok := d.Pricing.prices(); ok {
-				m.prices.Store(&p)
+		if d.Label == "" {
+			continue
+		}
+		lm := listedModel{name: d.Name}
+		lm.input, _ = strconv.ParseFloat(d.Pricing.Prompt, 64)
+		if p, ok := d.Pricing.prices(); ok {
+			if implicitCache(d.ID) {
+				p.Write, p.Write1h = 1, 1
 			}
+			lm.prices = &p
+		}
+		listed[d.ID] = lm
+	}
+	for _, id := range m.candidates() {
+		if _, ok := listed[id]; ok {
+			m.listed.Store(&listed)
 			m.verified.Store(true)
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: %s lists no Magpie model %s", ErrNotMagpie, MagpieURL, m.model)
+	return fmt.Errorf("%w: %s lists none of the models %s", ErrNotMagpie, MagpieURL, strings.Join(m.candidates(), ", "))
 }
 
 // chatMessage is one message of the OpenAI chat format.
@@ -251,15 +369,24 @@ func (c Calls) Prompt() int { return c.Input + c.CacheRead + c.CacheWrite }
 // keeps the conversation on one account, whose cache it wrote, and tells
 // its calls apart in Magpie's usage log.
 func (m *Magpie) chat(ctx context.Context, messages []chatMessage, tools []map[string]any, sent func(time.Time)) (chatReply, error) {
-	return m.chatIn(ctx, "", messages, tools, sent)
+	return m.chatIn(ctx, "", "", messages, tools, sent)
 }
 
-func (m *Magpie) chatIn(ctx context.Context, session string, messages []chatMessage, tools []map[string]any, sent func(time.Time)) (chatReply, error) {
+// chatIn is chat on model ("" is m.model) in a named conversation.
+func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []chatMessage, tools []map[string]any, sent func(time.Time)) (chatReply, error) {
 	var reply chatReply
 	if err := m.verify(ctx); err != nil {
 		return reply, err
 	}
-	body, err := json.Marshal(map[string]any{"model": m.model, "messages": messages, "tools": tools, "max_tokens": 16000})
+	if model == "" {
+		model = m.model
+	}
+	if l := m.listed.Load(); l != nil {
+		if _, ok := (*l)[model]; !ok {
+			return reply, &modelError{model: model, err: fmt.Errorf("Magpie lists no model %s", model)}
+		}
+	}
+	body, err := json.Marshal(map[string]any{"model": model, "messages": messages, "tools": tools, "max_tokens": 16000})
 	if err != nil {
 		return reply, err
 	}
@@ -292,19 +419,19 @@ func (m *Magpie) chatIn(ctx context.Context, session string, messages []chatMess
 		}
 		if resp.StatusCode == http.StatusOK {
 			if err := json.Unmarshal(data, &reply); err != nil {
-				return reply, fmt.Errorf("Magpie's answer: %v", err)
+				return reply, &modelError{model: model, err: fmt.Errorf("Magpie's answer: %v", err)}
 			}
 			if reply.Error != nil {
-				return reply, errors.New(reply.Error.Message)
+				return reply, &modelError{model: model, err: errors.New(reply.Error.Message)}
 			}
 			if len(reply.Choices) == 0 {
-				return reply, errors.New("Magpie's answer has no choices")
+				return reply, &modelError{model: model, err: errors.New("Magpie's answer has no choices")}
 			}
 			return reply, nil
 		}
 		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		if !retry || attempt >= 2 {
-			return reply, fmt.Errorf("Magpie: %s: %s", resp.Status, oneLine(string(data), 300))
+			return reply, &modelError{model: model, err: fmt.Errorf("Magpie: %s: %s", resp.Status, oneLine(string(data), 300))}
 		}
 		sent = nil
 		select {
@@ -314,3 +441,19 @@ func (m *Magpie) chatIn(ctx context.Context, session string, messages []chatMess
 		}
 	}
 }
+
+// modelError is a call Magpie answered with an error for the model (its
+// accounts out of allowance, signed out, refusing): another model may
+// answer (FEN-485). Reaching Magpie at all is errUnavailable instead.
+type modelError struct {
+	model string
+	err   error
+}
+
+func (e *modelError) Error() string { return e.err.Error() }
+func (e *modelError) Unwrap() error { return e.err }
+
+// implicitCache reports whether a model's provider caches prompts by
+// itself, with no charge to write the cache (FEN-485): Codex (OpenAI)
+// bills new prompt tokens as input and reports no cache writes.
+func implicitCache(model string) bool { return providerOf(model) == "codex" }

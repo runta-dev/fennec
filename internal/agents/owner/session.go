@@ -23,6 +23,7 @@ import (
 // ownerSession is a conversation kept for the next turn.
 type ownerSession struct {
 	id       string
+	model    string // the model it ran on (FEN-485)
 	messages []chatMessage
 	last     time.Time // end of its last model call
 	context  int       // its last call's prompt tokens plus its answer
@@ -131,6 +132,7 @@ func newSessionID(project string) string {
 type usageRecord struct {
 	At       time.Time `json:"at"`
 	Session  string    `json:"session"`
+	Model    string    `json:"model,omitempty"` // FEN-485
 	Reused   bool      `json:"reused"`
 	Why      string    `json:"why,omitempty"`
 	Turns    int       `json:"turns"`
