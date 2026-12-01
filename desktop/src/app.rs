@@ -141,6 +141,9 @@ pub struct FennecWindow {
     /// FEN-318: the sidebar shows its search field (focused or holding a
     /// query), as of the last frame.
     search_shown: std::cell::Cell<bool>,
+    /// FEN-318: the Sessions card under the pointer, whose summary shows
+    /// in a popover (`group_hover` doesn't reach a deferred element).
+    hovered_card: Option<u64>,
     /// FEN-302: a Mark done from the Sessions list or the session modal,
     /// held back a few seconds so Undo can take it back.
     pending_done: Option<mark_done::PendingDone>,
@@ -290,6 +293,7 @@ impl FennecWindow {
             side_tab: Default::default(),
             side_hidden: false,
             search_shown: Default::default(),
+            hovered_card: None,
             pending_done: None,
             done_generation: 0,
 			local_profiles: Default::default(),
@@ -1765,10 +1769,15 @@ impl FennecWindow {
             let next_project = project.clone();
             let menu_project = project.clone();
             let card_key = format!("req-{n}");
-            let card_group = SharedString::from(format!("card-{n}"));
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
-                .group(card_group.clone())
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    let next = if *hovered { Some(n) } else { this.hovered_card.filter(|h| *h != n) };
+                    if this.hovered_card != next {
+                        this.hovered_card = next;
+                        cx.notify();
+                    }
+                }))
                 .relative()
                 .debug_selector(move || format!("session-card-{n}"))
                 .opacity(appear(&card_key))
@@ -1852,7 +1861,7 @@ impl FennecWindow {
                         .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
                         .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
                 )
-                .when(!latest.text.is_empty(), |d| d.child(summary_popover(latest, card_group.clone())))
+                .when(!latest.text.is_empty() && self.hovered_card == Some(n), |d| d.child(summary_popover(latest)))
                 .when(r.status == "queued", |d| {
                     d.child(
                         h_flex().child(
@@ -2409,17 +2418,16 @@ fn offline_badge(synced_at: &str, now: u64) -> impl IntoElement {
 /// FEN-318: a Sessions card's latest message (or why it's stuck), shown on
 /// hover just under the card instead of as a line of its own. Deferred, so
 /// it draws over the cards below without moving them.
-fn summary_popover(latest: card_preview::Preview, group: SharedString) -> impl IntoElement {
+fn summary_popover(latest: card_preview::Preview) -> impl IntoElement {
     let dark = crate::settings::get().dark;
     deferred(
         div()
+            .debug_selector(|| "session-card-summary".into())
             .absolute()
             .top_full()
             .left(px(8.0))
             .right(px(8.0))
             .mt(px(2.0))
-            .invisible()
-            .group_hover(group, |s| s.visible())
             .child(
                 div()
                     .px(px(10.0))

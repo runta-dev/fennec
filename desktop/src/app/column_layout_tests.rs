@@ -28,7 +28,13 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
 }
 
 fn request(number: u64) -> Request {
-    Request { number, title: format!("Request {number}"), status: "queued".into(), ..Default::default() }
+    Request {
+        number,
+        title: format!("Request {number}"),
+        status: "queued".into(),
+        latest: Some(crate::board::Message { body: format!("Latest on {number}"), ..Default::default() }),
+        ..Default::default()
+    }
 }
 
 #[gpui::test]
@@ -172,4 +178,17 @@ fn a_typing_bubble_shows_while_the_owner_agent_works(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("main-typing").is_none());
+}
+
+/// FEN-318: a Sessions card's latest message isn't on the card; it shows in
+/// a popover while the pointer is over the card.
+#[gpui::test]
+fn a_cards_summary_shows_on_hover(cx: &mut TestAppContext) {
+    let (_app, cx) = window(cx);
+    assert!(cx.debug_bounds("session-card-summary").is_none());
+    let card = cx.debug_bounds("session-card-1").expect("card");
+    cx.simulate_mouse_move(card.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    let summary = cx.debug_bounds("session-card-summary").expect("summary popover");
+    assert!(summary.top() >= card.bottom());
 }
