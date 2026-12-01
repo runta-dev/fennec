@@ -23,6 +23,8 @@ pub fn available() -> bool {
 /// Blocking: call from a background task.
 #[cfg(unix)]
 pub fn call(method: &str, params: Value) -> Result<Value> {
+    // FEN-464: what each call costs this thread, while the bench measures.
+    let cost = crate::bench::rpc_start(method, &params);
     let mut stream =
         std::os::unix::net::UnixStream::connect(socket()).context("Fennec isn't running")?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
@@ -40,7 +42,11 @@ pub fn call(method: &str, params: Value) -> Result<Value> {
     stream.write_all(&line)?;
     let mut reply = String::new();
     BufReader::new(stream).take(8 << 20).read_line(&mut reply)?;
-    let reply: Value = serde_json::from_str(&reply).context("invalid reply from Fennec")?;
+    let bytes = reply.len();
+    let mut reply: Value = serde_json::from_str(&reply).context("invalid reply from Fennec")?;
+    if let Some(cost) = cost {
+        cost.done(bytes);
+    }
     if reply["id"] != id {
         bail!("invalid reply from Fennec");
     }
@@ -52,7 +58,7 @@ pub fn call(method: &str, params: Value) -> Result<Value> {
                 .unwrap_or("Fennec could not do that")
         ));
     }
-    Ok(reply["result"].clone())
+    Ok(reply.get_mut("result").map(Value::take).unwrap_or(Value::Null))
 }
 
 #[cfg(not(unix))]

@@ -19,6 +19,10 @@
 //! a switch between the two doesn't jump. With the window inactive they
 //! hold still at their current phase; with Reduce motion the spinner holds
 //! still, the dots only brighten and the veils don't breathe, as in gpui.
+//!
+//! FEN-464: a focused input's caret too (`native_caret`): on for a moment
+//! after each keystroke, then 500 ms off, 500 ms on, as gpui's blink. Typing
+//! remakes it with a new start; nothing ticks while it blinks.
 #![cfg(target_os = "macos")]
 
 use gpui::{Bounds, Hsla, Pixels, Window};
@@ -41,6 +45,20 @@ pub(crate) enum Look {
     Dots { color: Hsla, clock: f64, dot: f64, gap: f64 },
     /// FEN-398's skeleton veil: the surface colour breathing over the bars.
     Veil { color: Hsla, radius: f64, low: f64, period: f64, clock: f64 },
+    /// FEN-464: an input's caret, on until `solid_at` (`clock_of`), then
+    /// blinking. Part of its key: typing remakes it.
+    Caret { color: Hsla, solid_at: f64 },
+}
+
+/// FEN-464: `at` as seconds on one clock of this process, for a caret's
+/// blink start (an `Instant` has no number of its own).
+pub(crate) fn clock_of(at: std::time::Instant) -> f64 {
+    static ANCHOR: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let anchor = *ANCHOR.get_or_init(std::time::Instant::now);
+    match at.checked_duration_since(anchor) {
+        Some(d) => d.as_secs_f64(),
+        None => -(anchor - at).as_secs_f64(),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -75,6 +93,10 @@ fn key(item: &Item, scale: f32) -> Key {
         Look::Spinner { color, period, .. } => (0, c(color), [(period as f32).to_bits(), 0]),
         Look::Dots { color, dot, gap, .. } => (1, c(color), [(dot as f32).to_bits(), (gap as f32).to_bits()]),
         Look::Veil { color, radius, low, .. } => (2, c(color), [(radius as f32).to_bits(), (low as f32).to_bits()]),
+        Look::Caret { color, solid_at } => {
+            let ms = (solid_at * 1000.0).round() as i64 as u64;
+            (3, c(color), [(ms >> 32) as u32, ms as u32])
+        }
     };
     Key { kind, color, extra, bounds: q(item.bounds), mask: q(item.mask) }
 }
@@ -422,6 +444,28 @@ unsafe fn make(item: &Item, active: bool, still: bool, scale: f32) -> Retained<A
                 let _: () = msg_send![&*layer, setOpacity: (top / 2.0) as f32];
                 let _: () = msg_send![&*clip, addSublayer: &*layer];
             }
+            Look::Caret { color, solid_at } => {
+                let layer: Retained<AnyObject> = msg_send![class!(CALayer), new];
+                let _: () = msg_send![&*layer, setFrame: inner];
+                set_color(&layer, "background", color);
+                // Before `solid_at` the layer shows as it is (on); from then
+                // a cycle of off, then on, each `INTERVAL`, held per step.
+                if active {
+                    let step = gpui_base::input::native_caret::INTERVAL.as_secs_f64();
+                    let a: Retained<AnyObject> =
+                        msg_send![class!(CAKeyframeAnimation), animationWithKeyPath: &*NSString::from_str("opacity")];
+                    let _: () = msg_send![&*a, setCalculationMode: &*NSString::from_str("discrete")];
+                    let _: () = msg_send![&*a, setKeyTimes: &*array(&[number(0.0), number(0.5), number(1.0)])];
+                    let _: () = msg_send![&*a, setValues: &*array(&[number(0.0), number(1.0)])];
+                    let _: () = msg_send![&*a, setDuration: 2.0 * step];
+                    let _: () = msg_send![&*a, setRepeatCount: f32::INFINITY];
+                    let begin = CACurrentMediaTime() + (solid_at - clock_of(std::time::Instant::now()));
+                    let _: () = msg_send![&*a, setBeginTime: begin];
+                    let _: () = msg_send![&*a, setRemovedOnCompletion: Bool::NO];
+                    add(&layer, &a, "blink");
+                }
+                let _: () = msg_send![&*clip, addSublayer: &*layer];
+            }
         }
         clip
     }
@@ -461,11 +505,16 @@ mod tests {
                         bounds: at(90.0 + dx, 120.0),
                         mask: at(0.0, 400.0),
                     },
+                    Item {
+                        look: Look::Caret { color, solid_at: clock_of(std::time::Instant::now()) + 0.3 },
+                        bounds: at(220.0 + dx, 1.5),
+                        mask: at(0.0, 400.0),
+                    },
                 ]
             };
             for (active, still) in [(true, false), (true, true), (false, false)] {
                 native.sync(&items(0.0), active, still, 2.0);
-                assert_eq!(native.layers.len(), 3);
+                assert_eq!(native.layers.len(), 4);
                 let kept = native.layers[0].1.clone();
                 native.sync(&items(0.0), active, still, 2.0);
                 assert!(std::ptr::eq(&*kept, &*native.layers[0].1), "an unmoved slot keeps its layer");

@@ -16,6 +16,7 @@
 //! (a view notified during a draw is dirty for that draw), so the layer is
 //! never drawn twice or not at all.
 use super::motion_layer::{self, MotionLayer};
+use gpui_base::input::native_caret;
 use super::*;
 
 pub(crate) struct Root {
@@ -42,8 +43,13 @@ impl Render for Root {
         let cached = panes::cached() && !crate::bench::old_idle();
         let (overlay, motion) = self.app.update(cx, |w, cx| (w.overlay_open(), w.motion_entity(cx)));
         let at_root = cached && !overlay;
-        if at_root != motion_layer::at_root() {
+        // FEN-464: with nothing over the panes, macOS draws a focused input's
+        // caret natively (`native_motion`), so its blink draws no frames. The
+        // inputs read this when they paint: the window draws again on a change.
+        let caret = cfg!(target_os = "macos") && at_root && !crate::bench::no_native() && !crate::bench::gpui_caret();
+        if at_root != motion_layer::at_root() || caret != native_caret::enabled() {
             motion_layer::set_at_root(at_root);
+            native_caret::set_enabled(caret);
             self.app.update(cx, |_, cx| cx.notify());
         }
         let app = if cached {

@@ -1,8 +1,8 @@
 use gpui::{Context, Pixels, Task, px};
-use instant::Duration;
+use instant::{Duration, Instant};
 
-static INTERVAL: Duration = Duration::from_millis(500);
-static PAUSE_DELAY: Duration = Duration::from_millis(300);
+pub(crate) const INTERVAL: Duration = Duration::from_millis(500);
+pub(crate) const PAUSE_DELAY: Duration = Duration::from_millis(300);
 
 // On Windows, Linux, we should use integer to avoid blurry cursor.
 #[cfg(not(target_os = "macos"))]
@@ -16,10 +16,18 @@ pub(super) const CURSOR_WIDTH: Pixels = px(1.5);
 /// Every loop will notify the view to update the `visible`, and Input will observe this update to touch repaint.
 ///
 /// The input painter will check if this in visible state, then it will draw the cursor.
+///
+/// While the host draws the caret (`native_caret`), it doesn't tick at all:
+/// `start` and `pause` only note when the host's blink starts (`solid_until`)
+/// and notify once, so the input paints that.
 pub(crate) struct BlinkCursor {
     visible: bool,
     paused: bool,
     epoch: usize,
+    /// The host draws the caret: no ticking.
+    native: bool,
+    /// The host's caret is on until then, then blinks.
+    solid_until: Instant,
 
     _task: Task<()>,
 }
@@ -30,13 +38,61 @@ impl BlinkCursor {
             visible: false,
             paused: false,
             epoch: 0,
+            native: false,
+            solid_until: Instant::now(),
             _task: Task::ready(()),
         }
     }
 
     /// Start the blinking
     pub(crate) fn start(&mut self, cx: &mut Context<Self>) {
+        if self.native {
+            // As gpui's: on for one interval, then off.
+            self.restart(INTERVAL, cx);
+            return;
+        }
         self.blink(self.epoch, cx);
+    }
+
+    /// The host's caret starts again: on for `solid`, then blinking.
+    fn restart(&mut self, solid: Duration, cx: &mut Context<Self>) {
+        self.next_epoch();
+        self.paused = false;
+        self.visible = true;
+        self.solid_until = Instant::now() + solid;
+        self._task = Task::ready(());
+        cx.notify();
+    }
+
+    /// Whether the host draws the caret, and from when it blinks.
+    pub(crate) fn native(&self) -> Option<Instant> {
+        self.native.then_some(self.solid_until)
+    }
+
+    /// The host draws the caret from now on, blinking after `solid_until`
+    /// (`Some`), or gpui does again (`None`): a focused input blinks again.
+    /// Called while the input paints, so it doesn't notify for itself; going
+    /// back to gpui does, to paint the caret it then draws.
+    pub(crate) fn set_native(&mut self, solid_until: Option<Instant>, cx: &mut Context<Self>) {
+        match solid_until {
+            Some(at) => {
+                self.native = true;
+                self.solid_until = at;
+                self.paused = false;
+                self.visible = true;
+                self._task = Task::ready(());
+            }
+            None if self.native => {
+                self.native = false;
+                if self.epoch != 0 {
+                    // Blinking again from a visible caret.
+                    self.visible = false;
+                    let epoch = self.next_epoch();
+                    self.blink(epoch, cx);
+                }
+            }
+            None => {}
+        }
     }
 
     /// Stop the blinking and clear the blink state, so the next [`Self::start`]
@@ -59,6 +115,10 @@ impl BlinkCursor {
         if epoch != self.epoch {
             return;
         }
+        if self.native {
+            self.visible = true;
+            return;
+        }
 
         if self.paused {
             self.visible = true;
@@ -79,8 +139,8 @@ impl BlinkCursor {
     }
 
     pub(crate) fn visible(&self) -> bool {
-        // Keep showing the cursor if paused
-        self.paused || self.visible
+        // Keep showing the cursor if paused; the host blinks its own.
+        self.native || self.paused || self.visible
     }
 
     /// Show the cursor immediately and restart the idle delay before blinking resumes.
@@ -92,6 +152,10 @@ impl BlinkCursor {
     /// is left to stop, and every blink repaints the view that the input is in.
     pub(crate) fn pause(&mut self, cx: &mut Context<Self>) {
         if self.epoch == 0 {
+            return;
+        }
+        if self.native {
+            self.restart(PAUSE_DELAY, cx);
             return;
         }
 
@@ -222,6 +286,79 @@ mod tests {
         cursor.update(cx, |cursor, cx| cursor.start(cx));
         cx.run_until_parked();
         assert!(cursor.read_with(cx, |cursor, _| cursor.visible()));
+    }
+
+    fn counting(cursor: &gpui::Entity<BlinkCursor>, cx: &mut TestAppContext) -> (Rc<Cell<usize>>, gpui::Subscription) {
+        let notifies = Rc::new(Cell::new(0usize));
+        let count = notifies.clone();
+        let observer = cx.update(|cx| cx.observe(cursor, move |_, _| count.set(count.get() + 1)));
+        (notifies, observer)
+    }
+
+    #[gpui::test]
+    fn a_native_caret_does_not_tick(cx: &mut TestAppContext) {
+        let cursor = cx.new(|_| BlinkCursor::new());
+        cursor.update(cx, |cursor, cx| cursor.start(cx));
+        cx.run_until_parked();
+        // gpui's test clock doesn't move `Instant`: a start already passed.
+        let at = Instant::now();
+        cursor.update(cx, |cursor, cx| cursor.set_native(Some(at), cx));
+        let (notifies, _observer) = counting(&cursor, cx);
+        cx.run_until_parked();
+
+        cx.executor().advance_clock(INTERVAL * 10);
+        cx.run_until_parked();
+        assert_eq!(notifies.get(), 0, "a caret the host draws kept ticking");
+        assert!(cursor.read_with(cx, |cursor, _| cursor.visible()));
+        assert_eq!(cursor.read_with(cx, |cursor, _| cursor.native()), Some(at));
+
+        // Typing restarts the host's blink with one notify, and no timer.
+        cursor.update(cx, |cursor, cx| cursor.pause(cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(INTERVAL * 10);
+        cx.run_until_parked();
+        assert_eq!(notifies.get(), 1);
+        let since = cursor.read_with(cx, |cursor, _| cursor.native()).unwrap();
+        assert!(since > at, "typing moved the blink's start");
+
+        // Blurred and focused again: one notify for the new start.
+        cursor.update(cx, |cursor, cx| cursor.stop(cx));
+        cursor.update(cx, |cursor, cx| cursor.start(cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(INTERVAL * 10);
+        cx.run_until_parked();
+        assert_eq!(notifies.get(), 3);
+    }
+
+    #[gpui::test]
+    fn a_caret_given_back_to_gpui_blinks_again(cx: &mut TestAppContext) {
+        let cursor = cx.new(|_| BlinkCursor::new());
+        cursor.update(cx, |cursor, cx| cursor.start(cx));
+        cx.run_until_parked();
+        cursor.update(cx, |cursor, cx| cursor.set_native(Some(Instant::now()), cx));
+        cx.run_until_parked();
+        cursor.update(cx, |cursor, cx| cursor.set_native(None, cx));
+        cx.run_until_parked();
+        assert!(cursor.read_with(cx, |cursor, _| cursor.visible()));
+        let (notifies, _observer) = counting(&cursor, cx);
+        cx.executor().advance_clock(INTERVAL);
+        cx.run_until_parked();
+        assert!(!cursor.read_with(cx, |cursor, _| cursor.visible()));
+        cx.executor().advance_clock(INTERVAL);
+        cx.run_until_parked();
+        assert!(cursor.read_with(cx, |cursor, _| cursor.visible()));
+        assert_eq!(notifies.get(), 2);
+    }
+
+    #[gpui::test]
+    fn an_unfocused_caret_given_back_to_gpui_stays_still(cx: &mut TestAppContext) {
+        let cursor = cx.new(|_| BlinkCursor::new());
+        cursor.update(cx, |cursor, cx| cursor.set_native(Some(Instant::now()), cx));
+        cursor.update(cx, |cursor, cx| cursor.set_native(None, cx));
+        let (notifies, _observer) = counting(&cursor, cx);
+        cx.executor().advance_clock(INTERVAL * 6);
+        cx.run_until_parked();
+        assert_eq!(notifies.get(), 0);
     }
 
     #[gpui::test]

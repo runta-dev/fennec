@@ -53,6 +53,153 @@ fn take_causes() -> String {
     s
 }
 
+/// FEN-464: the bench is writing lines (counters below are kept only then).
+static MEASURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// FEN-464: control calls per second while measuring: per method (a board
+/// call per path, ids as `*`), the calls, the calling thread's CPU time in
+/// microseconds (sending, reading and parsing the reply; not the wait) and
+/// the reply's bytes.
+static RPC: std::sync::Mutex<Vec<(String, u64, u64, u64)>> = std::sync::Mutex::new(Vec::new());
+
+/// A control call being measured (`rpc_start`).
+pub struct RpcCost {
+    key: String,
+    cpu: u64,
+}
+
+/// Starts measuring a control call, while the bench measures.
+pub fn rpc_start(method: &str, params: &serde_json::Value) -> Option<RpcCost> {
+    if !MEASURING.load(Relaxed) {
+        return None;
+    }
+    let key = match params.get("path").and_then(|p| p.as_str()) {
+        Some(path) => {
+            let path = path.split('?').next().unwrap_or_default();
+            let mut prev = "";
+            let parts: Vec<&str> = path
+                .split('/')
+                .map(|part| {
+                    let id = matches!(prev, "projects" | "requests" | "sessions" | "threads" | "triggers" | "ingestions")
+                        || (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+                    prev = part;
+                    if id { "*" } else { part }
+                })
+                .collect();
+            format!("{} {}", params.get("method").and_then(|m| m.as_str()).unwrap_or(""), parts.join("/"))
+        }
+        None => method.to_owned(),
+    };
+    Some(RpcCost { key, cpu: thread_cpu_us() })
+}
+
+impl RpcCost {
+    pub fn done(self, bytes: usize) {
+        let cpu = thread_cpu_us().saturating_sub(self.cpu);
+        let mut rpc = RPC.lock().unwrap();
+        match rpc.iter_mut().find(|(k, ..)| *k == self.key) {
+            Some((_, n, us, b)) => {
+                *n += 1;
+                *us += cpu;
+                *b += bytes as u64;
+            }
+            None => rpc.push((self.key, 1, cpu, bytes as u64)),
+        }
+    }
+}
+
+/// This thread's CPU time so far, in microseconds.
+#[cfg(not(target_os = "macos"))]
+fn thread_cpu_us() -> u64 {
+    0
+}
+
+#[cfg(target_os = "macos")]
+fn thread_cpu_us() -> u64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000
+}
+
+fn take_rpc() -> String {
+    let mut rpc = RPC.lock().unwrap();
+    let s: Vec<String> = rpc
+        .iter()
+        .filter(|(_, n, ..)| *n > 0)
+        .map(|(k, n, us, b)| format!(r#"{}:[{n},{us},{b}]"#, serde_json::Value::from(k.as_str())))
+        .collect();
+    rpc.clear();
+    format!(r#","rpc":{{{}}}"#, s.join(","))
+}
+
+/// FEN-464: every thread's CPU time (microseconds) by its name (the first
+/// one listed is the main thread; unnamed ones by their thread id).
+#[cfg(target_os = "macos")]
+fn threads_cpu() -> Vec<(String, u64)> {
+    unsafe extern "C" {
+        fn mach_port_deallocate(task: libc::mach_port_t, name: libc::mach_port_t) -> libc::kern_return_t;
+    }
+    let mut out = Vec::new();
+    unsafe {
+        let task = libc::mach_task_self();
+        let mut list: libc::thread_act_array_t = std::ptr::null_mut();
+        let mut n: libc::mach_msg_type_number_t = 0;
+        if libc::task_threads(task, &mut list, &mut n) != 0 {
+            return out;
+        }
+        for i in 0..n as usize {
+            let thread = *list.add(i);
+            let mut basic: libc::thread_basic_info = std::mem::zeroed();
+            let mut count = libc::THREAD_BASIC_INFO_COUNT;
+            let ok = libc::thread_info(thread, libc::THREAD_BASIC_INFO as _, &mut basic as *mut _ as libc::thread_info_t, &mut count) == 0;
+            let mut ext: libc::thread_extended_info = std::mem::zeroed();
+            let mut count = libc::THREAD_EXTENDED_INFO_COUNT;
+            libc::thread_info(thread, libc::THREAD_EXTENDED_INFO as _, &mut ext as *mut _ as libc::thread_info_t, &mut count);
+            let mut ident: libc::thread_identifier_info = std::mem::zeroed();
+            let mut count = libc::THREAD_IDENTIFIER_INFO_COUNT;
+            libc::thread_info(thread, libc::THREAD_IDENTIFIER_INFO as _, &mut ident as *mut _ as libc::thread_info_t, &mut count);
+            mach_port_deallocate(task, thread);
+            if !ok {
+                continue;
+            }
+            let us = |t: libc::time_value_t| t.seconds as u64 * 1_000_000 + t.microseconds as u64;
+            let name = std::ffi::CStr::from_ptr(ext.pth_name.as_ptr()).to_string_lossy().into_owned();
+            let name = match (i, name.is_empty()) {
+                (0, _) => "main".to_owned(),
+                (_, true) => format!("t{}", ident.thread_id),
+                (_, false) => format!("{name}#{}", ident.thread_id),
+            };
+            out.push((name, us(basic.user_time) + us(basic.system_time)));
+        }
+        libc::vm_deallocate(task, list as libc::vm_address_t, n as usize * std::mem::size_of::<libc::thread_act_t>());
+    }
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
+fn threads_cpu() -> Vec<(String, u64)> {
+    Vec::new()
+}
+
+/// FEN-464: the threads that used CPU since `last` (microseconds this
+/// second, busiest first, at most 8, and the rest summed as `other`).
+fn take_threads(last: &mut std::collections::HashMap<String, u64>) -> String {
+    let now = threads_cpu();
+    let mut busy: Vec<(String, u64)> = now
+        .iter()
+        .map(|(name, us)| (name.clone(), us.saturating_sub(last.get(name).copied().unwrap_or(*us))))
+        .filter(|(_, d)| *d > 0)
+        .collect();
+    *last = now.into_iter().collect();
+    busy.sort_by(|a, b| b.1.cmp(&a.1));
+    let other: u64 = busy.iter().skip(8).map(|(_, d)| d).sum();
+    let mut s: Vec<String> = busy.iter().take(8).map(|(n, d)| format!(r#"{}:{d}"#, serde_json::Value::from(n.as_str()))).collect();
+    if other > 0 {
+        s.push(format!(r#""other":{other}"#));
+    }
+    format!(r#","threads_us":{{{}}}"#, s.join(","))
+}
+
 /// FEN-368: while `/tmp/fennec-desktop-nocache` exists, the panes are drawn
 /// as before (uncached, spinners in place, nothing derived kept), to compare
 /// both ways in the same running app.
@@ -79,6 +226,15 @@ pub static NO_NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 
 pub fn no_native() -> bool {
     NO_NATIVE.load(Relaxed)
+}
+
+/// FEN-464: while `/tmp/fennec-desktop-gpui-caret` exists, a focused
+/// input's caret blinks in gpui as before (a frame every 500 ms), not as a
+/// native layer (macOS).
+pub static GPUI_CARET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn gpui_caret() -> bool {
+    GPUI_CARET.load(Relaxed)
 }
 
 /// FEN-452: while `/tmp/fennec-desktop-nocull` exists, the channel builds
@@ -162,16 +318,18 @@ pub fn count(c: &AtomicU64) {
 
 pub fn start() {
     let env = std::env::var_os("HERDR_APP_BENCH").map(std::path::PathBuf::from);
-    std::thread::spawn(move || {
+    let _ = std::thread::Builder::new().name("fennec-bench".into()).spawn(move || {
         use std::io::Write;
         let toggle = std::path::Path::new("/tmp/fennec-desktop-bench");
         let mut last = [0u64; 4];
+        let mut last_threads = std::collections::HashMap::new();
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
             NO_CACHE.store(std::path::Path::new("/tmp/fennec-desktop-nocache").exists(), Relaxed);
             OLD_IDLE.store(std::path::Path::new("/tmp/fennec-desktop-fen392-off").exists(), Relaxed);
             NO_NATIVE.store(std::path::Path::new("/tmp/fennec-desktop-nonative").exists(), Relaxed);
             NO_CULL.store(std::path::Path::new("/tmp/fennec-desktop-nocull").exists(), Relaxed);
+            GPUI_CARET.store(std::path::Path::new("/tmp/fennec-desktop-gpui-caret").exists(), Relaxed);
             // FEN-459: while `/tmp/fennec-desktop-fen459-off` exists, a cached
             // view rendering again rebuilds every cached view inside it, as
             // before (the message list on each caret blink or rail frame).
@@ -182,6 +340,9 @@ pub fn start() {
                 Some(p) => p.clone(),
                 None if toggle.exists() => toggle.with_extension("jsonl"),
                 None => {
+                    MEASURING.store(false, Relaxed);
+                    RPC.lock().unwrap().clear();
+                    last_threads.clear();
                     gpui::frame_requests::set_counting(false);
                     // Not measuring: start the next second from zero.
                     for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US, &CHANNEL, &CHANNEL_ROWS, &CHANNEL_US] {
@@ -192,6 +353,8 @@ pub fn start() {
                 }
             };
             gpui::frame_requests::set_counting(true);
+            MEASURING.store(true, Relaxed);
+            let threads = take_threads(&mut last_threads);
             let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { continue };
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let now = [SCRIPT_RENDERS.load(Relaxed), SCRIPT_US.load(Relaxed), MATERIALIZE.load(Relaxed), MATERIALIZE_US.load(Relaxed)];
@@ -201,12 +364,13 @@ pub fn start() {
             let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"nested":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"channel_rows":{},"channel_ms":{:.2},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
+                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"nested":{},"native_caret":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"channel_rows":{},"channel_ms":{:.2},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}{}{}}}"#,
                 !no_cache(),
                 !old_idle(),
                 !no_native(),
                 !no_cull(),
                 NESTED.load(Relaxed),
+                !gpui_caret(),
                 frame_us as f64 / 1000.0,
                 if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
                 FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,
@@ -223,6 +387,8 @@ pub fn start() {
                 d[2],
                 d[3] as f64 / 1000.0,
                 take_causes(),
+                take_rpc(),
+                threads,
             );
         }
     });

@@ -17,7 +17,7 @@ use std::{ops::Range, rc::Rc};
 
 use crate::{
     Scrollbar,
-    input::{RopeExt as _, blink_cursor::CURSOR_WIDTH, display_map::LineLayout},
+    input::{RopeExt as _, blink_cursor::CURSOR_WIDTH, display_map::LineLayout, native_caret},
 };
 
 use super::{
@@ -3230,10 +3230,38 @@ impl<M: InputModeKind> Element for TextElement<M> {
             element.paint(window, cx);
         }
 
-        // Paint blinking cursors (shared blink state for all carets)
-        if focused && show_cursor {
-            for cursor_info in prepaint.cursor_infos_with_scroll() {
-                window.paint_quad(fill(cursor_info.bounds, editor_style.caret));
+        // Paint blinking cursors (shared blink state for all carets), or hand
+        // them to the host to draw (`native_caret`): then nothing ticks, also
+        // while the window is inactive and shows no caret.
+        let blink = self.state.read(cx).blink_cursor.clone();
+        let native = blink.read(cx).native();
+        if native_caret::enabled() && focused && !disabled {
+            let solid_until = native.unwrap_or_else(|| instant::Instant::now() + native_caret::INTERVAL);
+            if !window.is_window_active() {
+                native_caret::forget(self.state.entity_id());
+            } else {
+                native_caret::put(native_caret::Caret {
+                    window: window.window_handle().window_id(),
+                    input: self.state.entity_id(),
+                    focus: focus_handle.clone(),
+                    bounds: prepaint.cursor_infos_with_scroll().into_iter().map(|c| c.bounds).collect(),
+                    mask: window.content_mask().bounds,
+                    color: editor_style.caret,
+                    solid_until,
+                });
+            }
+            if native.is_none() {
+                cx.defer(move |cx| blink.update(cx, |blink, cx| blink.set_native(Some(solid_until), cx)));
+            }
+        } else {
+            native_caret::forget(self.state.entity_id());
+            if native.is_some() {
+                cx.defer(move |cx| blink.update(cx, |blink, cx| blink.set_native(None, cx)));
+            }
+            if focused && show_cursor {
+                for cursor_info in prepaint.cursor_infos_with_scroll() {
+                    window.paint_quad(fill(cursor_info.bounds, editor_style.caret));
+                }
             }
         }
 

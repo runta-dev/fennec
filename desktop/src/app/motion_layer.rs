@@ -24,7 +24,14 @@
 //! asks for at most 30 frames a second (a timer, not the display's 120 Hz),
 //! and none while the window isn't the active one or isn't drawn at all
 //! (hidden, minimized, covered): the spinners hold still until it is again.
+//!
+//! FEN-464: a focused input's blinking caret is drawn here too. On macOS
+//! with nothing over the panes the inputs don't paint it (`native_caret`):
+//! it is a native layer like the spinners, so its blink draws no frames.
+//! When this layer paints in gpui meanwhile, it paints the caret, with a
+//! frame only when it turns on or off.
 use super::*;
+use gpui_base::input::native_caret::{self, Caret};
 use gpui::{fill, ContentMask, Hsla, TransformationMatrix, WeakEntity};
 use std::cell::RefCell;
 
@@ -87,8 +94,8 @@ struct Slots {
     present: Vec<PaneId>,
     /// The pane being built now, which the slots made meanwhile belong to.
     building: Option<PaneId>,
-    /// FEN-392: the next frame is already asked for.
-    tick: bool,
+    /// FEN-392: when the next frame is asked for, if it is.
+    tick: Option<std::time::Instant>,
     /// The root draws the layer, beside the window's view (`root.rs`).
     /// Otherwise (a dialog or menu is open: the layer has to stay under it;
     /// or no root, as in tests) the window's own view draws it.
@@ -221,16 +228,28 @@ impl Render for MotionLayer {
     }
 }
 
+/// FEN-464: the carets of this window's focused inputs that the inputs
+/// left to the host; none in an inactive window (gpui shows none there).
+fn carets(window: &Window) -> Vec<Caret> {
+    if !window.is_window_active() {
+        return Vec::new();
+    }
+    let id = window.window_handle().window_id();
+    native_caret::carets().into_iter().filter(|c| c.window == id && c.focus.is_focused(window)).collect()
+}
+
 fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     // FEN-392: an inactive window's spinners hold still (they are drawn at
     // their current turn); activating the window redraws it, and they go on.
     let active = window.is_window_active();
     let still = ui::reduce_motion();
+    let carets = carets(window);
     // FEN-392: with nothing floating over the panes, macOS animates them
     // natively and this layer asks for no frames at all.
     #[cfg(target_os = "macos")]
     if at_root() && !crate::bench::old_idle() && !crate::bench::no_native() {
-        if let Some(items) = native_items() {
+        if let Some(mut items) = native_items() {
+            items.extend(caret_items(&carets));
             if super::native_motion::sync(window, &items, active, still) {
                 return;
             }
@@ -284,6 +303,17 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
             });
         }
     });
+    // FEN-464: carets the inputs didn't paint, blinking on their own clock.
+    let now = std::time::Instant::now();
+    for caret in &carets {
+        if caret.on_at(now) {
+            window.with_content_mask(Some(ContentMask { bounds: caret.mask }), |window| {
+                for bounds in &caret.bounds {
+                    window.paint_quad(fill(*bounds, caret.color));
+                }
+            });
+        }
+    }
     if (moving || flashing) && crate::bench::old_idle() {
         window.request_animation_frame();
     } else if (moving || flashing) && active {
@@ -291,7 +321,22 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     } else if veiled && active && !still {
         // FEN-398: a skeleton breathes on the same 30 fps frames.
         next_frame(layer, cx);
+    } else if let Some(change) = carets.iter().map(|c| c.next_change(now)).min() {
+        frame_in(layer, change, cx);
     }
+}
+
+/// FEN-464: the carets as native layers.
+#[cfg(target_os = "macos")]
+fn caret_items(carets: &[Caret]) -> Vec<super::native_motion::Item> {
+    use super::native_motion::{clock_of, Item, Look};
+    carets
+        .iter()
+        .flat_map(|c| {
+            let look = Look::Caret { color: c.color, solid_at: clock_of(c.solid_until) };
+            c.bounds.iter().map(move |b| Item { look, bounds: *b, mask: c.mask })
+        })
+        .collect()
 }
 
 /// FEN-398: a skeleton painted outside the layer (in a dialog) asks for the
@@ -310,13 +355,34 @@ pub(crate) fn tick(window: &Window, cx: &mut App) {
 /// display link sleeps in between. A window that isn't drawn meanwhile
 /// (hidden, minimized, covered) doesn't paint the layer, so it stops asking.
 fn next_frame(layer: &WeakEntity<MotionLayer>, cx: &mut App) {
-    if SLOTS.with(|s| std::mem::replace(&mut s.borrow_mut().tick, true)) {
+    frame_in(layer, FRAME, cx);
+}
+
+/// Asks for the layer's frame `after` from now, unless one is asked for
+/// by then already (FEN-464: a caret's next blink is 500 ms away, a
+/// spinner's frame 33 ms).
+fn frame_in(layer: &WeakEntity<MotionLayer>, after: std::time::Duration, cx: &mut App) {
+    let at = std::time::Instant::now() + after;
+    let asked = SLOTS.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.tick.is_some_and(|t| t <= at) {
+            return true;
+        }
+        s.tick = Some(at);
+        false
+    });
+    if asked {
         return;
     }
     let layer = layer.clone();
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(FRAME).await;
-        SLOTS.with(|s| s.borrow_mut().tick = false);
+        cx.background_executor().timer(after).await;
+        SLOTS.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.tick == Some(at) {
+                s.tick = None;
+            }
+        });
         let _ = layer.update(cx, |_, cx| {
             crate::bench::cause("motion");
             cx.notify()

@@ -133,3 +133,58 @@ fn a_status_swap_in_the_queue_pane_leaves_the_list_alone(cx: &mut TestAppContext
     frame_in(&app, PaneId::Channel, cx);
     assert_eq!(list_builds() - before, 1, "the list's own frame draws it");
 }
+
+/// FEN-464: on macOS a focused composer's caret is a native layer: its
+/// blink notifies nothing, so the window draws no frames for it. Typing
+/// restarts the blink with one notify, and nothing after it.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_native_caret_blinks_without_frames(cx: &mut TestAppContext) {
+    use gpui_base::input::native_caret;
+    use gpui::Focusable as _;
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    let (app, cx) = window(cx);
+    let input = app.read_with(cx, |app, _| app.main.input.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        let focus = input.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+    });
+    cx.run_until_parked();
+    assert!(native_caret::enabled(), "nothing is over the panes, so the host draws carets");
+    let carets = native_caret::carets();
+    assert_eq!(carets.len(), 1, "the focused composer handed its caret over");
+    assert_eq!(carets[0].bounds.len(), 1);
+    let solid = carets[0].solid_until;
+
+    let notifies = Rc::new(Cell::new(0usize));
+    let count = notifies.clone();
+    let _observer = cx.update(|_, cx| cx.observe(&input, move |_, _| count.set(count.get() + 1)));
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(notifies.get(), 0, "the caret blink notified the composer");
+
+    cx.simulate_keystrokes("a");
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    let typed = notifies.get();
+    assert!(typed >= 1);
+    // (gpui's test clock doesn't move `Instant`: compare, don't order.)
+    assert_ne!(native_caret::carets()[0].solid_until, solid, "typing restarts the blink");
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(notifies.get(), typed, "after typing, the blink notified again");
+
+    // Something over the panes: gpui blinks the caret again.
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.prefix = true;
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    assert!(!native_caret::enabled());
+    assert!(native_caret::carets().is_empty(), "the composer paints its own caret again");
+    let before = notifies.get();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(notifies.get() >= before + 3, "gpui's blink ticks every 500 ms");
+}

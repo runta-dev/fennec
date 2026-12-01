@@ -15,6 +15,8 @@ mod auto_close;
 mod base;
 #[path = "base/blink_cursor.rs"]
 pub(crate) mod blink_cursor;
+#[path = "base/native_caret.rs"]
+pub mod native_caret;
 #[path = "base/change.rs"]
 mod change;
 #[path = "base/cursor.rs"]
