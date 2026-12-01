@@ -22,6 +22,13 @@ while :; do
   case "$line" in
     INSTALL_OK*|SKIP*|FAILED*|BUILD_ONLY_OK*) printf '%s\n' "$line"; exit 0 ;;
   esac
+  # The install script is gone and the log stopped growing: it ended
+  # without a result line (an older script, or it was killed).
+  if ! pgrep -f "dev-install-mac.sh" >/dev/null 2>&1 &&
+    [ -f "$log" ] && [ $(( $(date +%s) - $(stat -c %Y "$log" 2>/dev/null || stat -f %m "$log") )) -gt 15 ]; then
+    printf 'FAILED: the install script ended without a result; last line: %s\n' "$line"
+    exit 0
+  fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
     printf '%s\n' "$line"
     exit 3

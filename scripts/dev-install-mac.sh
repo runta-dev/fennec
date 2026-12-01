@@ -32,6 +32,9 @@
 # the log is final), not by polling `tail` over ssh: every ssh command runs
 # through the Fennec daemon's relay (FEN-468).
 set -eu
+# A step that fails under set -e (a compile error, say) would end the log
+# without a result line, and dev-install-wait.sh would wait out its timeout.
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 
 main() {
   force=0
@@ -96,7 +99,7 @@ main() {
 }
 
 step() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
-fail() { echo "FAILED: $*" >&2; exit 1; }
+fail() { echo "FAILED: $*" >&2; trap - EXIT; exit 1; }
 
 acquire_lock() {
   lock="$state_dir/build.lock"
