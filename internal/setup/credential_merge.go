@@ -416,6 +416,15 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				}
 				if sourceHash == currentHash {
 					setLegacy(key, credentialHash(legacyCredentialJSON(existing["auth"])))
+					if staleLapse(existing, entry) {
+						// FEN-472 (#929): the cloud's magpie marked this account
+						// signed out (Claude Code there switched to another
+						// account, which it took for a logout), while the Mac
+						// signs in with this very credential and keeps it
+						// renewed. The Mac's word holds: the mark goes.
+						delete(existing, "lapsed")
+						report.Revived++
+					}
 				}
 				baseline["v2:"+key], _ = json.Marshal(credentialPair{Source: sourceHash, Remote: currentHash})
 			}
@@ -832,4 +841,13 @@ func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMe
 	recordProviderStore(mac, baseline)
 	data, err := json.MarshalIndent(out, "", "  ")
 	return data, err == nil
+}
+
+// staleLapse says the cloud's record of an account carries a sign-out mark
+// of its own (no vendor refusal of a credential: Refused empty) while the
+// Mac, holding the same credential, has none: the cloud's magpie inferred
+// it, and the Mac shows the credential works.
+func staleLapse(cloud, mac map[string]any) bool {
+	return credentialTruth(cloud["lapsed"]) && !credentialTruth(cloud["refused"]) &&
+		!credentialTruth(mac["lapsed"]) && !credentialTruth(mac["refused"])
 }

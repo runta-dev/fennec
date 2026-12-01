@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,9 +30,10 @@ import (
 type accountSet struct {
 	paths []string
 
-	mu  sync.Mutex
-	sig string // the files' signatures the stamp was taken at
-	key string
+	mu    sync.Mutex
+	sig   string // the files' signatures the stamp was taken at
+	key   string
+	names []string // what key is of (accountNames)
 
 	watch sync.Once
 	gen   chan struct{} // closed when the stamp changes
@@ -67,13 +69,85 @@ func (a *accountSet) stamp() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if sig != a.sig {
-		a.sig, a.key = sig, accountsKey(a.paths...)
+		a.names = accountNames(a.paths...)
+		a.sig, a.key = sig, namesKey(a.names)
 	}
 	return a.key
 }
 
-// accountsKey reads only the accounts' names, never their sign-ins.
-func accountsKey(paths ...string) string {
+// stampNames is stamp and the names it is of.
+func (a *accountSet) stampNames() (string, []string) {
+	if a == nil {
+		return "", nil
+	}
+	key := a.stamp()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return key, a.names
+}
+
+// bump wakes the waiters as a change of the stamp does: a reading the
+// board took again of the same accounts (FEN-472 #929).
+func (a *accountSet) bump() {
+	if a == nil {
+		return
+	}
+	a.changed() // the watch, so gen is the one waiters hold
+	a.mu.Lock()
+	close(a.gen)
+	a.gen = make(chan struct{})
+	a.mu.Unlock()
+}
+
+// newProviders are the Magpie providers that gained an account or were
+// switched on between two account lists (accountNames): the cards Magpie
+// has to read before a reading can show them.
+func newProviders(before, after []string) []string {
+	had := map[string]bool{}
+	for _, n := range before {
+		had[n] = true
+	}
+	has := map[string]bool{}
+	for _, n := range after {
+		has[n] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, n := range after {
+		if had[n] {
+			continue
+		}
+		parts := strings.Split(n, "\x00")
+		switch parts[0] {
+		case "login":
+			if len(parts) > 1 {
+				add(strings.TrimPrefix(parts[1], "plugin:"))
+			}
+		case "plugin":
+			if len(parts) > 1 {
+				add(strings.SplitN(parts[1], "#", 2)[0])
+			}
+		}
+	}
+	for _, n := range before {
+		if parts := strings.Split(n, "\x00"); parts[0] == "off" && !has[n] && len(parts) > 1 {
+			add(parts[1]) // switched on
+		}
+	}
+	return out
+}
+
+// accountsKey is the stamp of the accounts in the stores.
+func accountsKey(paths ...string) string { return namesKey(accountNames(paths...)) }
+
+// accountNames reads only the accounts' names, never their sign-ins.
+func accountNames(paths ...string) []string {
 	logins, plugins := paths[0], paths[1]
 	var names []string
 	if len(paths) > 2 {
@@ -118,6 +192,10 @@ func accountsKey(paths ...string) string {
 		}
 	}
 	sort.Strings(names)
+	return names
+}
+
+func namesKey(names []string) string {
 	sum := sha256.New()
 	for _, n := range names {
 		sum.Write([]byte(n + "\n"))

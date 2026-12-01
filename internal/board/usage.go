@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -273,6 +274,11 @@ type usageReader struct {
 	// nil in tests. seen is the stamp the last reading was taken at.
 	accounts *accountSet
 	seen     string
+	names    []string // the account names of seen
+	// retryGap is Magpie's own limit on a refresh of one card (its
+	// remoteRefreshGap, 30 s), after which a card still missing is asked
+	// for once more (#929).
+	retryGap time.Duration
 
 	url    string
 	client *http.Client
@@ -309,7 +315,7 @@ func newUsageReader(url string) *usageReader {
 // stops waiting (ctx) gets the last reading and leaves the read to finish
 // for the next caller, so a prompt built in a hurry doesn't spoil it.
 func (u *usageReader) read(ctx context.Context) Usage {
-	stamp := u.accounts.stamp()
+	stamp, names := u.accounts.stampNames()
 	u.mu.Lock()
 	ttl := usageTTL
 	if !u.ok {
@@ -327,7 +333,11 @@ func (u *usageReader) read(ctx context.Context) Usage {
 	if wait == nil {
 		wait = make(chan struct{})
 		u.flight = wait
-		go u.refresh(wait, stamp, moved)
+		var added []string
+		if moved {
+			added = newProviders(u.names, names)
+		}
+		go u.refresh(wait, stamp, names, moved, added)
 	}
 	u.mu.Unlock()
 	select {
@@ -342,15 +352,44 @@ func (u *usageReader) read(ctx context.Context) Usage {
 // refresh reads Magpie once and closes done. With fresh, Magpie reads every
 // account again first (its own copy is up to a minute old and has no row
 // for an account added since): only when the accounts changed.
-func (u *usageReader) refresh(done chan struct{}, stamp string, fresh bool) {
+//
+// FEN-472 (#929): Magpie refreshes all its cards at most once in 30 s, and
+// a provider switched back on (Devin off then on, 11 s apart) got no read:
+// the board took a reading without it and kept it. Now each provider that
+// gained an account or was switched on is asked for by itself (Magpie's
+// limit is per card), and one still missing from the reading is asked for
+// again once the limit has passed, and the waiters woken with it.
+func (u *usageReader) refresh(done chan struct{}, stamp string, names []string, fresh bool, added []string) {
 	if fresh {
-		u.askMagpieAgain()
+		if len(added) == 0 {
+			u.askMagpieAgain("")
+		}
+		for _, p := range added {
+			u.askMagpieAgain(p)
+		}
 	}
 	providers, err := u.fetch(context.Background())
+	if err == nil {
+		if missing := missingProviders(added, providers); len(missing) > 0 {
+			gap := u.retryGap
+			if gap == 0 {
+				gap = 31 * time.Second
+			}
+			time.AfterFunc(gap, func() {
+				for _, p := range missing {
+					u.askMagpieAgain(p)
+				}
+				u.mu.Lock()
+				u.at = time.Time{} // read again on the next ask
+				u.mu.Unlock()
+				u.accounts.bump()
+			})
+		}
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.at = u.now()
-	u.seen = stamp
+	u.seen, u.names = stamp, names
 	u.ok = err == nil
 	if err == nil {
 		if u.metered == nil {
@@ -370,10 +409,15 @@ func (u *usageReader) refresh(done chan struct{}, stamp string, fresh bool) {
 
 // askMagpieAgain has Magpie read every account's usage now (POST
 // /v1/magpie/quotas/refresh, which it rate-limits itself), waiting for it.
-func (u *usageReader) askMagpieAgain() {
+// A provider ("devin") has only its cards read; "" every card.
+func (u *usageReader) askMagpieAgain(provider string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(u.url, "/quotas")+"/quotas/refresh", nil)
+	target := strings.TrimSuffix(u.url, "/quotas") + "/quotas/refresh"
+	if provider != "" {
+		target += "?provider=" + url.QueryEscape(provider)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
 	if err != nil {
 		return
 	}
@@ -381,6 +425,24 @@ func (u *usageReader) askMagpieAgain() {
 		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
 		res.Body.Close()
 	}
+}
+
+// missingProviders are those of want with no row in a reading.
+func missingProviders(want []string, ps []ProviderUsage) []string {
+	var out []string
+	for _, w := range want {
+		found := false
+		for _, p := range ps {
+			if p.Provider == w {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 func (u *usageReader) fetch(ctx context.Context) ([]ProviderUsage, error) {

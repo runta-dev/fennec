@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -132,5 +134,70 @@ func TestAccountStampFollowsProvidersSwitchedOff(t *testing.T) {
 	writeStore(t, providers, `{"providers":[{"id":"devin","models":["a","b"]}]}`)
 	if a.stamp() == off {
 		t.Fatal("switching Devin on kept the stamp")
+	}
+}
+
+// FEN-472 (#929): Devin switched off then on 11 s later. The provider
+// switched on is asked for by itself; Magpie's reading still lacked it
+// (its refresh limit), so after the gap it is asked for again and the
+// waiters are woken with a reading that has it.
+func TestProviderSwitchedBackOnIsReadAgain(t *testing.T) {
+	dir := t.TempDir()
+	logins, plugins, providers := filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json"), filepath.Join(dir, "providers.json")
+	writeStore(t, logins, `[]`)
+	writeStore(t, providers, `{"providers":[{"id":"devin"}]}`)
+	var devin atomic.Bool
+	var asked []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/magpie/quotas/refresh":
+			mu.Lock()
+			asked = append(asked, r.URL.Query().Get("provider"))
+			n := len(asked)
+			mu.Unlock()
+			if n >= 3 { // the retry after the gap reads it
+				devin.Store(true)
+			}
+		case "/v1/magpie/quotas":
+			if devin.Load() {
+				w.Write([]byte(`{"data":[{"provider":"devin","kind":"subscription","windows":[{"name":"1 day","used":0,"remaining":100}]}]}`))
+				return
+			}
+			w.Write([]byte(`{"data":[]}`))
+		}
+	}))
+	defer srv.Close()
+	u := newUsageReader(srv.URL + "/v1/magpie/quotas")
+	u.accounts = newAccountSet(logins, plugins, providers)
+	u.retryGap = 200 * time.Millisecond
+	ctx := context.Background()
+	first := u.read(ctx)
+	writeStore(t, providers, `{"providers":[{"id":"devin","off":true}]}`)
+	off := u.read(ctx)
+	writeStore(t, providers, `{"providers":[{"id":"devin"}]}`)
+	on := u.read(ctx)
+	if len(on.Providers) != 0 || on.Accounts == off.Accounts || first.Accounts != on.Accounts {
+		t.Fatalf("on: %+v", on)
+	}
+	start := time.Now()
+	v := u.wait(ctx, on.Accounts, 5*time.Second)
+	if len(v.Providers) != 1 || v.Providers[0].Provider != "devin" {
+		t.Fatalf("after the retry: %+v (asked %v)", v, asked)
+	}
+	t.Logf("devin back after %v; refreshes asked %q", time.Since(start), asked)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) < 3 || asked[1] != "devin" || asked[2] != "devin" {
+		t.Fatalf("refreshes %q", asked)
+	}
+}
+
+func TestNewProviders(t *testing.T) {
+	before := []string{"login\x00claude\x00a\x00x", "off\x00devin", "plugin\x00grok"}
+	after := []string{"login\x00claude\x00a\x00x", "login\x00claude\x00b\x00y", "plugin\x00grok", "plugin\x00cursor#2"}
+	got := newProviders(before, after)
+	if strings.Join(got, ",") != "claude,cursor,devin" {
+		t.Fatalf("got %v", got)
 	}
 }

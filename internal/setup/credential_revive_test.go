@@ -238,3 +238,35 @@ func TestProvidersMergeEntryByEntry(t *testing.T) {
 		t.Fatalf("merge: %s", data)
 	}
 }
+
+// FEN-472 (#929): Claude Team signed out on the cloud only: its magpie took
+// Claude Code switching to another account for a logout and marked the
+// saved account lapsed, though the Mac signs in with the same credential.
+// The Mac's sync clears that mark; a vendor refusal (refused) stays.
+func TestCloudOnlySignOutMarkGoesWithTheMacsCredential(t *testing.T) {
+	home := t.TempDir()
+	auth := map[string]any{"claudeAiOauth": map[string]any{"refreshToken": "r1", "expiresAt": 1}}
+	mac := map[string]any{"agent": "claude", "id": "team", "user": "a", "auth": auth, "on": true}
+	if _, err := migrateFixture(home, "logins.json", loginsJSON(mac)); err != nil {
+		t.Fatal(err)
+	}
+	got := readLogins(t, home)
+	got[0]["lapsed"] = "Claude Code is no longer signed in; sign in again in magpie"
+	writeLogins(t, home, got)
+	report, err := migrateFixture(home, "logins.json", loginsJSON(mac))
+	if err != nil || report.Revived != 1 {
+		t.Fatalf("%+v %v", report, err)
+	}
+	if l := readLogins(t, home)[0]; l["lapsed"] != nil {
+		t.Fatalf("still lapsed: %v", l)
+	}
+	got = readLogins(t, home)
+	got[0]["lapsed"], got[0]["refused"] = "refused", "v1"
+	writeLogins(t, home, got)
+	if _, err := migrateFixture(home, "logins.json", loginsJSON(mac)); err != nil {
+		t.Fatal(err)
+	}
+	if l := readLogins(t, home)[0]; l["lapsed"] == nil {
+		t.Fatal("a vendor refusal was cleared")
+	}
+}
