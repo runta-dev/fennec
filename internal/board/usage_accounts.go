@@ -136,8 +136,12 @@ func newProviders(before, after []string) []string {
 		}
 	}
 	for _, n := range before {
-		if parts := strings.Split(n, "\x00"); parts[0] == "off" && !has[n] && len(parts) > 1 {
+		parts := strings.Split(n, "\x00")
+		switch {
+		case parts[0] == "off" && !has[n] && len(parts) > 1:
 			add(parts[1]) // switched on
+		case parts[0] == "lapsed" && !has[n] && len(parts) > 1:
+			add(strings.TrimPrefix(parts[1], "plugin:")) // signed in again
 		}
 	}
 	return out
@@ -173,6 +177,7 @@ func accountNames(paths ...string) []string {
 			ID     string          `json:"id"`
 			User   string          `json:"user"`
 			Hidden json.RawMessage `json:"hidden"`
+			Lapsed string          `json:"lapsed"`
 		}
 		if json.Unmarshal(data, &ls) == nil {
 			for _, l := range ls {
@@ -180,6 +185,11 @@ func accountNames(paths ...string) []string {
 					continue
 				}
 				names = append(names, "login\x00"+l.Agent+"\x00"+l.ID+"\x00"+l.User)
+				if l.Lapsed != "" {
+					// #929: an account marked signed out, or the mark gone,
+					// is a change its card has to be read again for.
+					names = append(names, "lapsed\x00"+l.Agent+"\x00"+l.ID)
+				}
 			}
 		}
 	}

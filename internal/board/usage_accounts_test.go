@@ -194,10 +194,28 @@ func TestProviderSwitchedBackOnIsReadAgain(t *testing.T) {
 }
 
 func TestNewProviders(t *testing.T) {
-	before := []string{"login\x00claude\x00a\x00x", "off\x00devin", "plugin\x00grok"}
+	before := []string{"login\x00claude\x00a\x00x", "off\x00devin", "plugin\x00grok", "lapsed\x00codex\x00t"}
 	after := []string{"login\x00claude\x00a\x00x", "login\x00claude\x00b\x00y", "plugin\x00grok", "plugin\x00cursor#2"}
 	got := newProviders(before, after)
-	if strings.Join(got, ",") != "claude,cursor,devin" {
+	if strings.Join(got, ",") != "claude,cursor,devin,codex" {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// #929: a sign-out mark cleared (the merge clearing a stale one) changes
+// the stamp, so the board asks Magpie for that card again.
+func TestAccountStampFollowsSignOutMarks(t *testing.T) {
+	dir := t.TempDir()
+	logins, plugins := filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json")
+	writeStore(t, logins, `[{"agent":"claude","id":"team","user":"x","lapsed":"Claude Code is no longer signed in"}]`)
+	a := newAccountSet(logins, plugins)
+	marked, before := a.stampNames()
+	writeStore(t, logins, `[{"agent":"claude","id":"team","user":"x"}]`)
+	cleared, after := a.stampNames()
+	if marked == cleared {
+		t.Fatal("clearing the mark kept the stamp")
+	}
+	if got := newProviders(before, after); len(got) != 1 || got[0] != "claude" {
+		t.Fatalf("to refresh: %v", got)
 	}
 }
