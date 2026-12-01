@@ -23,6 +23,7 @@ fn channel(count: u64) -> MainChannel {
         messages: (1..=count).map(|id| message(id, id % 2 == 0)).collect(),
         working: false,
         next: count + 1,
+        ..Default::default()
     }
 }
 
@@ -117,7 +118,7 @@ fn switching_back_keeps_the_scroll_position(cx: &mut TestAppContext) {
     // stays where the person left it.
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
-            let delta = MainChannel { messages: vec![message(41, true)], working: true, next: 42 };
+            let delta = MainChannel { messages: vec![message(41, true)], working: true, next: 42, ..Default::default() };
             app.show_main(delta, true, cx);
         });
     });
@@ -159,7 +160,7 @@ fn a_channel_left_at_the_bottom_comes_back_at_the_bottom(cx: &mut TestAppContext
 #[test]
 fn merge_takes_a_delta_or_the_whole_channel() {
     let mut kept = channel(3);
-    kept.merge(MainChannel { messages: vec![message(4, true)], working: true, next: 5 });
+    kept.merge(MainChannel { messages: vec![message(4, true)], working: true, next: 5, ..Default::default() });
     assert_eq!(kept.messages.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2, 3, 4]);
     assert!(kept.working);
     // A board without the delta routes sends everything: nothing twice.

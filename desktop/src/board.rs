@@ -815,6 +815,9 @@ pub fn main_head(project: &str) -> Result<MainHead> {
 pub struct MainChannel {
     pub messages: Vec<MainMessage>,
     pub working: bool,
+    /// FEN-336: the person's last message an owner agent was given; None
+    /// from a board that doesn't say.
+    pub handled: Option<u64>,
     pub next: u64,
 }
 
@@ -822,6 +825,15 @@ impl MainChannel {
     /// What the board's `/v1/projects/{id}/main/wait/{stamp}` compares against.
     pub fn stamp(&self) -> String {
         format!("{}-{}", self.next.max(1), u8::from(self.working))
+    }
+
+    /// FEN-336: a message from the person that no owner agent has taken
+    /// yet (posted, but the runner hasn't started on it). The channel shows
+    /// the typing bubble for it too, so the bubble doesn't drop out between
+    /// the send and `working`.
+    pub fn awaiting_agent(&self) -> bool {
+        self.handled
+            .is_some_and(|handled| self.messages.iter().any(|m| !m.agent && !m.system && m.id > handled))
     }
 
     /// The newest message's id; 0 for an empty channel.
@@ -832,9 +844,10 @@ impl MainChannel {
     /// FEN-322: folds a later read into this one. `later` may hold only the
     /// messages after `last_id` (a delta) or the whole channel (a board
     /// without the delta routes); either way each message goes in once, by
-    /// id, in order. Working and Next are the later read's.
+    /// id, in order. Working, Handled and Next are the later read's.
     pub fn merge(&mut self, later: MainChannel) {
         self.working = later.working;
+        self.handled = later.handled;
         self.next = later.next;
         for m in later.messages {
             match self.messages.binary_search_by_key(&m.id, |x| x.id) {

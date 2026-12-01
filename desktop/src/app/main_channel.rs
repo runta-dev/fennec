@@ -55,6 +55,10 @@ pub(crate) struct MainState {
     /// A channel came back scrolled up (FEN-322): the read that catches it
     /// up doesn't move the list.
     hold_scroll: bool,
+    /// FEN-336: whether the last frame drew the typing bubble. When it
+    /// appears with the list at the bottom, the list scrolls to show it
+    /// whole (it comes without a new message, which is what scrolls).
+    typing_shown: std::cell::Cell<bool>,
 }
 
 /// A channel left for another project (FEN-322), as it was shown.
@@ -131,6 +135,7 @@ impl MainState {
             focus_scroll: std::cell::Cell::new(false),
             kept: Default::default(),
             hold_scroll: false,
+            typing_shown: std::cell::Cell::new(false),
         }
     }
 
@@ -696,8 +701,21 @@ impl FennecWindow {
                 self.main.scroll.scroll_to_item(ix);
             }
         }
-        // A failed send wakes nobody, so it shows no typing bubble.
-        let working = self.main.channel.working || self.main.pending.iter().any(|p| p.failed.is_none());
+        // A failed send wakes nobody, so it shows no typing bubble. A sent
+        // one shows it until the owner agent answers (FEN-336): while it is
+        // on its way, while no owner agent has taken it, and while one works.
+        let working = self.main.channel.working
+            || self.main.channel.awaiting_agent()
+            || self.main.pending.iter().any(|p| p.failed.is_none());
+        if working && !self.main.typing_shown.get() {
+            // The last frame's offset: at the bottom, it stays there with the
+            // bubble below the last message in view, not under the box.
+            let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0);
+            if at_bottom {
+                self.main.scroll.scroll_to_bottom();
+            }
+        }
+        self.main.typing_shown.set(working);
         let empty = self.main.loaded && items.is_empty();
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
             || self.request_images.has_images(&self.main.key);

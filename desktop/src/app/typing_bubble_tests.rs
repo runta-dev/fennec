@@ -1,0 +1,127 @@
+//! FEN-336: after a send, the typing bubble shows below the person's last
+//! message, whole and above the box, and stays until the owner agent
+//! answers: while the message is on its way, while no owner agent has taken
+//! it (`handled`), and while one works.
+
+use super::request_attachments::main_draft;
+use super::{FennecWindow, Route};
+use crate::board::{MainChannel, MainMessage, Project};
+use gpui::{point, px, size, Entity, TestAppContext, VisualTestContext};
+
+fn message(id: u64, agent: bool) -> MainMessage {
+    MainMessage {
+        id,
+        agent,
+        author: if agent { "owner agent" } else { "shiqimei" }.into(),
+        at: "2026-12-01T03:00:00Z".into(),
+        body: format!("Message {id}"),
+        ..Default::default()
+    }
+}
+
+/// A loaded channel of 40 messages (taller than the window), all handled,
+/// scrolled to the bottom. No board scope, so nothing polls.
+fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
+    cx.update(gpui_base::init);
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let (_, receive) = async_channel::unbounded();
+        let mut app = FennecWindow::build(receive, window, cx, false);
+        app.board_scope = None;
+        app.projects = vec![Project { id: "alpha".into(), name: "alpha".into(), key: "AL".into(), ..Default::default() }];
+        app.route = Some(Route::Project("alpha".into()));
+        app.main.switch_channel(main_draft("alpha"), window, cx);
+        app.main.project = Some("alpha".into());
+        app.main.polling = Some("alpha".into());
+        app.main.loaded = true;
+        // As a read brings it, so the list knows message 40 was seen.
+        let channel = MainChannel {
+            messages: (1..=40).map(|id| message(id, id % 2 == 0)).collect(),
+            handled: Some(39),
+            next: 41,
+            ..Default::default()
+        };
+        app.show_main(channel, false, cx);
+        app
+    });
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.run_until_parked();
+    // The resize leaves the list where it was; the person is at the end.
+    app.update(cx, |app, cx| {
+        app.main.scroll.scroll_to_bottom();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let max = app.main.scroll.max_offset().y;
+        assert!(max > px(200.0), "40 messages overflow the window");
+        assert_eq!(app.main.scroll.offset().y, -max, "at the bottom, nothing left pending");
+    });
+    (app, cx)
+}
+
+/// A read of the channel as the board answers it (a delta after 40).
+fn read(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, delta: MainChannel) {
+    cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(delta, true, cx)));
+    cx.run_until_parked();
+}
+
+/// The bubble is drawn, below `last` and whole above the box.
+fn assert_typing_in_view(cx: &mut VisualTestContext, last: &'static str) {
+    let typing = cx.debug_bounds("main-typing").expect("typing bubble");
+    let last = cx.debug_bounds(last).expect("last message");
+    let input = cx.debug_bounds("main-input").expect("box");
+    assert!(typing.top() >= last.bottom(), "below the last message");
+    assert!(typing.bottom() <= input.top(), "whole above the box: {typing:?} vs box top {:?}", input.top());
+}
+
+/// The screenshot in FEN-336: the owner agent starts working with no new
+/// message, and the bubble used to land below the list's end, peeking out
+/// under the box.
+#[gpui::test]
+fn the_bubble_shows_whole_when_the_owner_agent_starts(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("main-typing").is_none());
+    read(&app, cx, MainChannel { working: true, handled: Some(39), next: 41, ..Default::default() });
+    assert_typing_in_view(cx, "main-message-40");
+}
+
+/// From the send to the owner agent's reply, the bubble never drops out.
+#[gpui::test]
+fn the_bubble_stays_from_the_send_until_the_reply(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    // Posted, nobody has taken it yet (the runner hasn't started).
+    read(&app, cx, MainChannel { messages: vec![message(41, false)], handled: Some(39), next: 42, ..Default::default() });
+    assert_typing_in_view(cx, "main-message-41");
+    // The owner agent took it and works.
+    read(&app, cx, MainChannel { working: true, handled: Some(41), next: 42, ..Default::default() });
+    assert_typing_in_view(cx, "main-message-41");
+    // Its reply is in: no bubble.
+    read(&app, cx, MainChannel { messages: vec![message(42, true)], handled: Some(41), next: 43, ..Default::default() });
+    assert!(cx.debug_bounds("main-typing").is_none());
+}
+
+/// A board that doesn't report `handled` shows the bubble only while
+/// `working`, as before: an unanswered old message keeps no bubble up.
+#[gpui::test]
+fn no_bubble_for_an_old_board_without_handled(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    read(&app, cx, MainChannel { messages: (1..=41).map(|id| message(id, id % 2 == 0)).collect(), next: 42, ..Default::default() });
+    assert!(cx.debug_bounds("main-typing").is_none());
+}
+
+/// Someone scrolled up to read stays where they are when the bubble comes.
+#[gpui::test]
+fn a_list_scrolled_up_stays_put(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let y = app.read_with(cx, |app, _| {
+        let y = -(app.main.scroll.max_offset().y - px(150.0));
+        app.main.scroll.set_offset(point(px(0.0), y));
+        y
+    });
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert_eq!(app.main.scroll.offset().y, y));
+    read(&app, cx, MainChannel { working: true, handled: Some(39), next: 41, ..Default::default() });
+    assert!(cx.debug_bounds("main-typing").is_some());
+    app.read_with(cx, |app, _| assert_eq!(app.main.scroll.offset().y, y));
+}
