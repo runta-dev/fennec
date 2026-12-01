@@ -1093,8 +1093,8 @@ impl FennecWindow {
             })
             .when(empty, |d| {
                 d.justify_center().items_center().child(
-                    // FEN-414: avatar, title, one line and suggestions.
-                    self.main_empty(self.main.project.as_deref(), cx),
+                    // FEN-414: the project's avatar and a title.
+                    self.main_empty(self.main.project.as_deref()),
                 )
             })
             // FEN-358: child 0, always there so the messages' child
