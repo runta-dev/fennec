@@ -193,6 +193,11 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	if !watched {
 		watchers = nil
 	}
+	// The model choice and the model's name in the system prompt read
+	// Magpie's model list, which the start-up check may still be fetching:
+	// wait for it (FEN-512). Once verified this is an atomic load; an error
+	// is the request's to report.
+	_ = r.Magpie.verify(ctx)
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
 	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, now: r.now,

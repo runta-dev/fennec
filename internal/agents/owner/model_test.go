@@ -72,6 +72,28 @@ func TestQuotaLevelFollowsTheOwnersProvider(t *testing.T) {
 	}
 }
 
+// FEN-512: a run that starts while the start-up check is still reading
+// Magpie's model list waits for the list, so its system prompt names the
+// model as Magpie lists it, not by its bare id.
+func TestFirstRunNamesTheModelBeforeTheListArrives(t *testing.T) {
+	s, p := setup(t)
+	f := newFakeMagpie(t)
+	f.modelsDelay = 300 * time.Millisecond
+	f.answer = func(r *http.Request, q fakeRequest) map[string]any {
+		return toolAnswer([2]string{"post", `{"text":"hi"}`})
+	}
+	m := f.magpie()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.PostMain(p.ID, "shiqimei", "Which model are you?", false)
+	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
+	waitFor(t, 5*time.Second, func() bool { return len(f.calls()) > 0 })
+	sys, _ := f.calls()[0].Messages[0]["content"].(string)
+	if want := "You run on the model " + strings.ToUpper(ClaudeModel) + " (" + ClaudeModel + ")"; !strings.Contains(sys, want) {
+		t.Fatalf("system prompt doesn't name the model: …%s", sys[max(0, len(sys)-200):])
+	}
+}
+
 // End to end: the run goes on Claude, says so in its system prompt and its
 // post; when Claude refuses, the same run starts again on Codex, and Claude
 // is passed over for a while.

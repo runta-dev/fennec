@@ -28,6 +28,8 @@ type fakeMagpie struct {
 	noLabel bool
 	// listed are the models /models names; nil is ClaudeModel alone.
 	listed []string
+	// modelsDelay holds /models back, like a slow start-up check.
+	modelsDelay time.Duration
 
 	mu       sync.Mutex
 	requests []fakeRequest
@@ -62,6 +64,7 @@ func newFakeMagpie(t *testing.T) *fakeMagpie {
 		switch r.URL.Path {
 		case "/v1/models":
 			f.models.Add(1)
+			time.Sleep(f.modelsDelay)
 			label := "Claude Opus 5.5 · Claude Code"
 			if f.noLabel {
 				label = ""
