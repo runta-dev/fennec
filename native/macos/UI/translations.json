@@ -232,6 +232,8 @@
     "desktop.channel_soon_short": {"en-GB": "Coming later", "en-US": "Coming later", "zh-CN": "之后支持"},
     "desktop.channel_set_up": {"en-GB": "Set up", "en-US": "Set up", "zh-CN": "设置"},
     "desktop.channel_edit": {"en-GB": "Edit", "en-US": "Edit", "zh-CN": "编辑"},
+    "desktop.main_not_sent": {"en-GB": "Not sent", "en-US": "Not sent", "zh-CN": "未发送"},
+    "desktop.main_edit_box_busy": {"en-GB": "Send or clear the box first, then edit the unsent message.", "en-US": "Send or clear the box first, then edit the unsent message.", "zh-CN": "请先发送或清空输入框，再编辑未发送的消息。"},
     "desktop.channel_connect_title": {"en-GB": "Connect {name}", "en-US": "Connect {name}", "zh-CN": "连接 {name}"},
     "desktop.channel_edit_title": {"en-GB": "{name} settings", "en-US": "{name} settings", "zh-CN": "{name} 设置"},
     "desktop.channel_discord_steps": {"en-GB": "Only the bot token is needed: in the Developer Portal create an application, open Bot, press Reset Token and paste it here. Saving hands the rest to the project's agent: inviting the bot to your server, choosing the forum, turning on Message Content and starting the intake, then checking a message really comes in.", "en-US": "Only the bot token is needed: in the Developer Portal create an application, open Bot, press Reset Token and paste it here. Saving hands the rest to the project's agent: inviting the bot to your server, choosing the forum, turning on Message Content and starting the intake, then checking a message really comes in.", "zh-CN": "只需要 bot token：在开发者后台新建一个应用，打开 Bot 页，点 Reset Token，把 token 粘贴到这里。保存后剩下的交给项目的 agent：把 bot 邀请进你的服务器、选论坛、打开 Message Content、启动接入服务，最后确认消息真的能进来。"},

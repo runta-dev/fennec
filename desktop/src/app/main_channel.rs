@@ -68,18 +68,41 @@ pub(crate) struct KeptChannel {
 }
 
 /// A message on its way, with the images pasted into it (FEN-294).
-struct PendingMain {
+///
+/// FEN-324: it shows from the moment Send is pressed. The POST's answer
+/// is the board's own copy (`sent`), so the bubble turns solid right then
+/// instead of waiting for the long-poll to bring the channel back (which
+/// took seconds from a Mac). It stays here until the channel itself holds
+/// that id: putting it into `channel` early would leave a gap before it,
+/// and FEN-322's delta read (`after` = the newest id) would skip that gap.
+/// A failed send stays as a "Not sent" bubble with Retry and Edit, so the
+/// text and images are never lost.
+pub(super) struct PendingMain {
+    token: u64,
     body: String,
     images: Vec<board::Attachment>,
+    /// The channel's `next` when it was sent: an unconfirmed message can
+    /// only be one with this id or later (an older one with the same text
+    /// isn't it).
+    floor: u64,
+    sent: Option<board::MainMessage>,
+    failed: Option<String>,
 }
 
 impl PendingMain {
     fn is(&self, m: &board::MainMessage) -> bool {
-        self.body.trim() == m.body.trim()
+        if let Some(sent) = &self.sent {
+            return sent.id == m.id;
+        }
+        self.failed.is_none()
+            && m.id >= self.floor
+            && self.body.trim() == m.body.trim()
             && self.images.len() == m.attachments.len()
             && self.images.iter().zip(&m.attachments).all(|(a, b)| a.id == b.id)
     }
 }
+
+static PENDING_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl MainState {
     pub(super) fn new(window: &mut Window, cx: &mut Context<FennecWindow>) -> Self {
@@ -419,7 +442,7 @@ impl FennecWindow {
         } else {
             read
         };
-        // A message on its way shows until the board has it.
+        // A message on its way shows until the channel has it.
         for m in channel.messages.iter().filter(|m| !m.agent) {
             if let Some(i) = self.main.pending.iter().position(|p| p.is(m)) {
                 self.main.pending.remove(i);
@@ -456,43 +479,129 @@ impl FennecWindow {
         if text.is_empty() && images.is_empty() {
             return;
         }
-        let Some(scope) = self.board_scope.clone() else { return };
-        self.main.pending.push(PendingMain { body: text.clone(), images: images.clone() });
+        if self.board_scope.is_none() {
+            return;
+        }
+        let token = PENDING_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let floor = self.main.channel.next.max(1);
+        self.main.pending.push(PendingMain { token, body: text, images, floor, sent: None, failed: None });
         self.request_images.by_queue.remove(&key);
         self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.main.scroll.scroll_to_bottom();
         cx.notify();
-        let me = self.me.clone();
-        let worker_scope = scope.clone();
+        self.post_pending(project, token, window, cx);
+    }
+
+    /// The pending message `token` of `project`'s channel, shown or kept
+    /// (the person may have switched projects while it went out).
+    fn pending_mut(&mut self, project: &str, token: u64) -> Option<&mut PendingMain> {
+        let list = if self.main.project.as_deref() == Some(project) {
+            &mut self.main.pending
+        } else {
+            &mut self.main.kept.get_mut(project)?.pending
+        };
+        list.iter_mut().find(|p| p.token == token)
+    }
+
+    /// Sends (or resends) a pending message (FEN-324). Success makes its
+    /// bubble solid at once with the board's copy; failure keeps it as
+    /// "Not sent" with Retry and Edit.
+    fn post_pending(&mut self, project: String, token: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let Some(p) = self.pending_mut(&project, token) else { return };
+        p.failed = None;
+        let text = p.body.clone();
         // The board needs only the IDs; the thumbnails stay here.
         let ids: Vec<board::Attachment> =
-            images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
-        let submitted = text.clone();
+            p.images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
+        let me = self.me.clone();
+        cx.notify();
+        let started = std::time::Instant::now();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let posting = project.clone();
             let sent = cx
-                .background_spawn(async move { worker_scope.run(|| board::post_main(&project, &me, &text, &ids)) })
+                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids)) })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Err(e) = sent {
-                    this.main.pending.clear();
-                    // The text too, unless something new was typed (or another
-                    // channel is shown) meanwhile.
-                    if this.main.key == key && this.main.input.read(cx).value().trim().is_empty() {
-                        this.main.input.update(cx, |s, cx| s.set_value(submitted, window, cx));
-                    }
-                    // Put the images back in the box, so they aren't lost.
-                    let draft = this.request_images.by_queue.entry(key).or_default();
-                    for image in images {
-                        if !draft.iter().any(|a| a.id == image.id) {
-                            draft.push(image);
+            tracing::info!(
+                "main channel send: board answered in {} ms ({})",
+                started.elapsed().as_millis(),
+                if sent.is_ok() { "ok" } else { "failed" }
+            );
+            let _ = this.update_in(cx, |this, _, cx| {
+                let shown = this.main.project.as_deref() == Some(project.as_str());
+                let have = |id: u64, this: &Self| shown && this.main.channel.messages.iter().any(|m| m.id == id);
+                match sent {
+                    // The long-poll beat the answer: the channel shows it already.
+                    Ok(m) if have(m.id, this) => this.main.pending.retain(|p| p.token != token),
+                    Ok(m) => {
+                        if let Some(p) = this.pending_mut(&project, token) {
+                            p.sent = Some(m);
                         }
                     }
-                    this.say(format!("{e:#}"), cx);
+                    Err(e) => {
+                        tracing::warn!("main channel send failed: {e:#}");
+                        if let Some(p) = this.pending_mut(&project, token) {
+                            p.failed = Some(format!("{e:#}"));
+                        }
+                    }
                 }
                 cx.notify();
             });
         }));
+    }
+
+    /// "Edit" on a message that wasn't sent: it goes back into the box
+    /// (text and images), unless the box has something else in it.
+    fn edit_unsent(&mut self, token: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.main.input.read(cx).value().trim().is_empty() || self.request_images.has_images(&self.main.key) {
+            self.say(t("main_edit_box_busy").to_string(), cx);
+            return;
+        }
+        let Some(i) = self.main.pending.iter().position(|p| p.token == token && p.failed.is_some()) else { return };
+        let p = self.main.pending.remove(i);
+        self.main.input.update(cx, |s, cx| s.set_value(p.body, window, cx));
+        if !p.images.is_empty() {
+            self.request_images.by_queue.insert(self.main.key.clone(), p.images);
+        }
+        self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn unsent_actions(&self, token: u64, cx: &Context<Self>) -> Vec<AnyElement> {
+        let button = |id: String, label: SharedString| {
+            h_flex()
+                .id(SharedString::from(id.clone()))
+                .debug_selector(move || id.clone())
+                .flex_none()
+                .h(px(24.0))
+                .px(px(9.0))
+                .rounded(px(7.0))
+                .border_1()
+                .border_color(c("f_field"))
+                .bg(c("f_card"))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c("f_text"))
+                .cursor_pointer()
+                .hover(|s| s.bg(c("f_text").opacity(0.12)).border_color(c("f_text").opacity(0.45)))
+                .child(label)
+        };
+        let project = self.main.project.clone().unwrap_or_default();
+        vec![
+            div()
+                .id(SharedString::from(format!("main-unsent-{token}")))
+                .text_size(px(12.0))
+                .text_color(c("orange"))
+                .child(t("main_not_sent"))
+                .into_any_element(),
+            button(format!("main-retry-{token}"), t("retry_request").into())
+                .on_click(cx.listener(move |this, _, window, cx| this.post_pending(project.clone(), token, window, cx)))
+                .into_any_element(),
+            button(format!("main-edit-{token}"), t("channel_edit").into())
+                .on_click(cx.listener(move |this, _, window, cx| this.edit_unsent(token, window, cx)))
+                .into_any_element(),
+        ]
     }
 
     pub(super) fn main_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -555,16 +664,25 @@ impl FennecWindow {
         let now = chrono::Utc::now().to_rfc3339();
         for (i, p) in self.main.pending.iter().enumerate() {
             let images = (!p.images.is_empty()).then(|| self.stored_images(&p.images, u64::MAX - i as u64, cx));
+            // FEN-324: confirmed by the board → drawn like any sent message
+            // (same key, so nothing jumps when the channel brings it).
+            let (key, at) = match &p.sent {
+                Some(m) => (m.id.to_string(), m.at.clone()),
+                None => (format!("pending-{}", p.token), now.clone()),
+            };
             rows.push(bubbles::Row {
-                key: format!("pending-{i}"),
+                key,
                 agent: false,
-                at: now.clone(),
+                at,
                 body: p.body.clone(),
                 images,
-                pending: true,
+                pending: p.sent.is_none() && p.failed.is_none(),
                 note: None,
                 on_link: None,
-                actions: Vec::new(),
+                actions: match &p.failed {
+                    Some(_) => self.unsent_actions(p.token, cx),
+                    None => Vec::new(),
+                },
             });
         }
         let focus = self
@@ -578,7 +696,8 @@ impl FennecWindow {
                 self.main.scroll.scroll_to_item(ix);
             }
         }
-        let working = self.main.channel.working || !self.main.pending.is_empty();
+        // A failed send wakes nobody, so it shows no typing bubble.
+        let working = self.main.channel.working || self.main.pending.iter().any(|p| p.failed.is_none());
         let empty = self.main.loaded && items.is_empty();
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
             || self.request_images.has_images(&self.main.key);
