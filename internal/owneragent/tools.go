@@ -1,18 +1,17 @@
 // Package owneragent answers the projects' main channels (FEN-291; one per
 // project since FEN-298). A channel is not an agent session: every message the person posts (or burst of them)
-// starts a fresh owner agent, a headless Claude Code with no built-in tools.
-// It only has the tools below, served over MCP: `reply`, its answer in the
-// channel, and `thread`, which files a Fennec thread, changes a thread's
-// status or sends a follow-up to the agent working on a thread. Messages the
-// person posts while it works interrupt it and are handed to it.
+// starts a fresh owner agent run, a goroutine of the queue service that
+// calls the model through Magpie, and only Magpie (FEN-314). Its tools are
+// `reply`, its answer in the channel, `thread`, which files a Fennec thread,
+// changes a thread's status or sends a follow-up to the agent working on a
+// thread, and the read-only history tools. Messages the person posts while
+// it works interrupt it and are handed to it.
 package owneragent
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"fennec/internal/board"
@@ -27,8 +26,6 @@ type Tools struct {
 	Author  string
 	Project string
 }
-
-const serverName = "fennec"
 
 var toolList = []map[string]any{
 	{
@@ -265,67 +262,6 @@ func (t Tools) find(ref string) (board.Project, int, error) {
 		return p, n, fmt.Errorf("%s is in project %s, which has its own owner agent; ask there", strings.TrimSpace(ref), p.Name)
 	}
 	return p, n, nil
-}
-
-// ServeMCP serves the tools over MCP on stdio (newline-delimited JSON-RPC),
-// for the owner agent's Claude Code.
-func (t Tools) ServeMCP(in io.Reader, out io.Writer) error {
-	enc := json.NewEncoder(out)
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for sc.Scan() {
-		var req struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-			Params json.RawMessage `json:"params"`
-		}
-		if json.Unmarshal(sc.Bytes(), &req) != nil {
-			continue
-		}
-		if len(req.ID) == 0 {
-			continue // a notification
-		}
-		answer := func(result any) error {
-			return enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
-		}
-		var err error
-		switch req.Method {
-		case "initialize":
-			var p struct {
-				ProtocolVersion string `json:"protocolVersion"`
-			}
-			json.Unmarshal(req.Params, &p)
-			if p.ProtocolVersion == "" {
-				p.ProtocolVersion = "2025-06-18"
-			}
-			err = answer(map[string]any{
-				"protocolVersion": p.ProtocolVersion,
-				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": serverName, "version": "1"},
-			})
-		case "ping":
-			err = answer(map[string]any{})
-		case "tools/list":
-			err = answer(map[string]any{"tools": toolList})
-		case "tools/call":
-			var p struct {
-				Name      string          `json:"name"`
-				Arguments json.RawMessage `json:"arguments"`
-			}
-			json.Unmarshal(req.Params, &p)
-			text, callErr := t.Call(p.Name, p.Arguments)
-			if callErr != nil {
-				text = callErr.Error()
-			}
-			err = answer(map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": callErr != nil})
-		default:
-			err = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return sc.Err()
 }
 
 // sameLabel compares an answer with an option label, ignoring case and a

@@ -1,13 +1,10 @@
 package owneragent
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,68 +12,12 @@ import (
 	"fennec/internal/board"
 )
 
-// TestMain doubles as a fake owner agent: with FAKE_OWNER_LOG set it speaks
-// Claude Code's stream-json, logs each user message, takes 1.5 s per turn
-// and ends a turn at once when interrupted.
-func TestMain(m *testing.M) {
-	if path := os.Getenv("FAKE_OWNER_LOG"); path != "" {
-		fakeOwner(path)
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
-
-func fakeOwner(path string) {
-	lines := make(chan string)
-	go func() {
-		sc := bufio.NewScanner(os.Stdin)
-		sc.Buffer(nil, 32<<20)
-		for sc.Scan() {
-			lines <- sc.Text()
-		}
-		close(lines)
-	}()
-	var turn <-chan time.Time
-	result := func(text string) { fmt.Printf("{\"type\":\"result\",\"result\":%q}\n", text) }
-	for {
-		select {
-		case line, ok := <-lines:
-			if !ok {
-				return
-			}
-			var m struct {
-				Type    string `json:"type"`
-				Message struct {
-					Content any `json:"content"`
-				} `json:"message"`
-			}
-			json.Unmarshal([]byte(line), &m)
-			switch m.Type {
-			case "user":
-				text, _ := m.Message.Content.(string)
-				f, _ := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-				fmt.Fprintf(f, "%s\n=====\n", text)
-				f.Close()
-				turn = time.After(1500 * time.Millisecond)
-			case "control_request":
-				turn = nil
-				result("interrupted")
-			}
-		case <-turn:
-			turn = nil
-			result("ok")
-		}
-	}
-}
-
-func fakeRunner(t *testing.T, s board.Store) (Runner, string) {
-	log := filepath.Join(t.TempDir(), "prompts.log")
-	exe, _ := os.Executable()
-	return Runner{Store: s, Terminal: "true", Command: func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error) {
-		cmd := exec.CommandContext(ctx, exe)
-		cmd.Env = append(os.Environ(), "FAKE_OWNER_LOG="+log)
-		return cmd, nil
-	}}, log
+// fakeRunner answers through a fake Magpie that records each call and
+// takes 1.5 s per answer, ended early when the call is cancelled.
+func fakeRunner(t *testing.T, s board.Store) (Runner, *fakeMagpie) {
+	f := newFakeMagpie(t)
+	f.delay = 1500 * time.Millisecond
+	return Runner{Store: s, Magpie: f.magpie()}, f
 }
 
 func finish(t *testing.T, s board.Store, p board.Project, title, session, body, outcome string) string {
@@ -97,7 +38,7 @@ func finish(t *testing.T, s board.Store, p board.Project, title, session, body, 
 func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 	eventSettle = 500 * time.Millisecond
 	s, p := setup(t)
-	r, log := fakeRunner(t, s)
+	r, f := fakeRunner(t, s)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s.NoteMainEvents(p.ID) // the runner's first look happens before any thread
@@ -111,10 +52,12 @@ func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 		c, _ := s.Main(p.ID)
 		return !c.Working && len(c.MainPending()) == 0
 	})
-	data, _ := os.ReadFile(log)
-	prompts := strings.Split(strings.TrimSuffix(string(data), "\n=====\n"), "\n=====\n")
+	var prompts []string
+	for _, q := range f.calls() {
+		prompts = append(prompts, q.lastText())
+	}
 	if len(prompts) != 2 {
-		t.Fatalf("%d prompts:\n%s", len(prompts), data)
+		t.Fatalf("%d prompts:\n%s", len(prompts), strings.Join(prompts, "\n=====\n"))
 	}
 	first := prompts[0]
 	for _, want := range []string{a + " → review", b + " → needs you", "abc123", "Blue or green?", "No message from the person"} {
@@ -202,22 +145,11 @@ func TestAnswerTool(t *testing.T) {
 // person's answer there reaches the session as an Answer. FENNEC_LIVE_DUMP
 // names a file to write the channel to (for a screenshot fixture).
 func TestLiveNeedsYou(t *testing.T) {
-	terminal := os.Getenv("FENNEC_LIVE_OWNER")
-	if terminal == "" {
-		t.Skip("set FENNEC_LIVE_OWNER to a built fennec-terminal")
+	if os.Getenv("FENNEC_LIVE_OWNER") == "" {
+		t.Skip("set FENNEC_LIVE_OWNER=1 to run against the real Magpie")
 	}
 	s, p := setup(t)
-	r := Runner{Store: s, Terminal: terminal, Command: func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error) {
-		if trace := os.Getenv("FENNEC_LIVE_TRACE"); trace != "" {
-			// Keep the agent's stream for debugging.
-			cmd := exec.CommandContext(ctx, "bash", append([]string{"-c", `"$0" "$@" | tee -a "$FENNEC_LIVE_TRACE"`, agent}, args...)...)
-			cmd.Env = append(os.Environ(), "IS_SANDBOX=1")
-			return cmd, nil
-		}
-		cmd := exec.CommandContext(ctx, agent, args...)
-		cmd.Env = append(os.Environ(), "IS_SANDBOX=1")
-		return cmd, nil
-	}}
+	r := Runner{Store: s}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Earlier talk, so the agent knows the person's language.

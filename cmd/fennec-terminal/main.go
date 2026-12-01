@@ -179,15 +179,6 @@ func run() (int, error) {
 		}
 		return 0, output.Flush()
 	}
-	// The owner agent's tools, over MCP on stdio (FEN-291).
-	if len(os.Args) == 2 && os.Args[1] == "owner-mcp" {
-		boardHome := home
-		if h := os.Getenv("FENNEC_MAIN_HOME"); filepath.IsAbs(h) {
-			boardHome = h
-		}
-		tools := owneragent.Tools{Store: board.Store{Home: boardHome, Role: "cloud"}, Author: os.Getenv("FENNEC_MAIN_AUTHOR"), Project: os.Getenv("FENNEC_MAIN_PROJECT")}
-		return 0, tools.ServeMCP(os.Stdin, os.Stdout)
-	}
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
 		board.RenderIcon = projecticon.FromSVGFile // `queue icon` (FEN-267)
 		return 0, board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
@@ -236,7 +227,13 @@ func run() (int, error) {
 		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
 		// The main channel's owner agents (FEN-291) run beside the scheduler.
 		os.Setenv("PATH", filepath.Join(home, ".local/fennec/node/bin")+":"+filepath.Join(home, ".local/fennec/agents/bin")+":"+filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH"))
-		go owneragent.Runner{Store: store, Terminal: filepath.Join(home, ".local/fennec/bin/fennec-terminal"), Command: queuescheduler.AgentCommand}.Run(ctx)
+		// They call the model through Magpie only (FEN-314); Run refuses to
+		// start otherwise.
+		go func() {
+			if err := (owneragent.Runner{Store: store}).Run(ctx); err != nil {
+				log.Printf("main channel: %v", err)
+			}
+		}()
 		scheduler.Run(ctx)
 		return 0, nil
 	}

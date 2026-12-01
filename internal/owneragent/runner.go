@@ -1,41 +1,38 @@
 package owneragent
 
 import (
-	"bufio"
 	"context"
-	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"log"
-	"os"
-	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"fennec/internal/board"
 )
 
-// Runner starts owner agents for the main channel. It runs in the cloud
-// computer's queue service, next to the scheduler.
+// Runner answers the projects' channels with owner agents. It runs in the
+// cloud computer's queue service, next to the scheduler; each run is a
+// goroutine calling the model through Magpie (FEN-314).
 type Runner struct {
 	Store board.Store
-	// Terminal is fennec-terminal, which serves the agent's tools
-	// (`owner-mcp`).
-	Terminal string
-	// Command builds the agent's process; queuescheduler.AgentCommand.
-	Command func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error)
+	// Magpie is the model client; nil means NewMagpie().
+	Magpie *Magpie
+	// boards caches each project's board description (FEN-314).
+	boards *boardCache
+	// sent, in tests, gets each run's wake, prompt-ready and request-sent
+	// times.
+	sent func(project string, woke, prepared, sent time.Time)
 }
 
 // MaxRun ends an owner agent that is still going after this long.
 var MaxRun = 30 * time.Minute
 
-// interruptWait is how long an interrupted turn may take to end.
-const interruptWait = 15 * time.Second
-
-// mainPoll is how often the runner looks for posts written by another
-// process (the board API); its own writes wake it at once.
+// mainPoll is how often the runner looks again without being woken: the
+// watcher wakes it for posts by other processes (the board API), and its
+// own writes wake it too.
 const mainPoll = time.Second
 
 // eventSettle is how long thread events wait for more before an owner agent
@@ -46,9 +43,31 @@ var eventSettle = 3 * time.Second
 // eventRescan is how often thread events are looked for without a change.
 const eventRescan = 10 * time.Second
 
+// retryFirst and retryMax pace the retries while Magpie is unavailable.
+var (
+	retryFirst = 30 * time.Second
+	retryMax   = 5 * time.Minute
+)
+
+// runDone is how a run ended.
+type runDone struct {
+	project     string
+	unavailable error // Magpie could not be reached; nothing was done
+}
+
 // Run answers every project's channel until ctx ends: each project has its
-// own owner agent (FEN-298), and the projects' agents run side by side.
-func (r Runner) Run(ctx context.Context) {
+// own owner agent (FEN-298), and the projects' agents run side by side. It
+// refuses to start unless its model client is bound to Magpie.
+func (r Runner) Run(ctx context.Context) error {
+	if r.Magpie == nil {
+		r.Magpie = NewMagpie()
+	}
+	if err := r.Magpie.Check(); err != nil {
+		return fmt.Errorf("owner agent: %w", err)
+	}
+	if r.boards == nil {
+		r.boards = &boardCache{}
+	}
 	if moved, err := r.Store.MigrateMain(); err != nil {
 		log.Printf("main channel: migrate: %v", err)
 	} else if moved != "" {
@@ -66,47 +85,106 @@ func (r Runner) Run(ctx context.Context) {
 			log.Printf("main channel %s: message records: %v", p, err)
 		}
 	}
+	// Warm what the first run needs: the connection to Magpie (and its
+	// check that it is Magpie), and each project's board description.
+	go func() {
+		if err := r.Magpie.verify(ctx); err != nil {
+			log.Printf("main channel: %v", err)
+		}
+		for _, p := range projects {
+			r.boardContext(p)
+		}
+	}()
+	watch := watchChannels(ctx, r.Store.MainProjectsDir())
 	running := map[string]bool{}
-	done := make(chan string)
+	retryAt := map[string]time.Time{}
+	retries := map[string]int{}
+	done := make(chan runDone)
 	stamp, scanned := "", time.Time{}
+	woke, first := time.Now(), ""
 	for ctx.Err() == nil {
 		signal := board.MainChanged()
+		projects, err := r.Store.MainProjects()
+		if err != nil {
+			log.Printf("main channel: %v", err)
+		}
+		// The project the watcher named goes first.
+		sort.SliceStable(projects, func(i, j int) bool { return projects[i] == first && projects[j] != first })
+		now := time.Now()
+		for _, p := range projects {
+			if running[p] || now.Before(retryAt[p]) {
+				continue
+			}
+			c, err := r.Store.Main(p)
+			if err != nil || !ready(c.MainPending(), now) {
+				continue
+			}
+			running[p] = true
+			go func(p string, c board.MainChannel, woke time.Time) {
+				done <- r.start(ctx, p, c, woke, retries[p] > 0)
+			}(p, c, woke)
+		}
 		// Also every eventRescan: an asking run's event may be waiting for
 		// its question without any board change to wake us.
 		if now := r.Store.ChangeStamp(); now != stamp || now == "" || time.Since(scanned) >= eventRescan {
 			stamp, scanned = now, time.Now()
 			r.noteEvents()
 		}
-		projects, err := r.Store.MainProjects()
-		if err != nil {
-			log.Printf("main channel: %v", err)
-		}
-		for _, p := range projects {
-			if running[p] {
-				continue
-			}
-			if c, err := r.Store.Main(p); err != nil || !ready(c.MainPending(), time.Now()) {
-				continue
-			}
-			running[p] = true
-			go func(p string) {
-				if err := r.session(ctx, p); err != nil {
-					log.Printf("main channel %s: owner agent: %v", p, err)
-				}
-				done <- p
-			}(p)
-		}
+		first = ""
 		select {
 		case <-ctx.Done():
-		case p := <-done:
-			delete(running, p)
+		case d := <-done:
+			delete(running, d.project)
+			if d.unavailable != nil {
+				retries[d.project]++
+				wait := min(retryFirst<<(retries[d.project]-1), retryMax)
+				retryAt[d.project] = time.Now().Add(wait)
+				log.Printf("main channel %s: %v; retrying in %s", d.project, d.unavailable, wait)
+			} else {
+				delete(retries, d.project)
+				delete(retryAt, d.project)
+			}
+		case p, ok := <-watch:
+			if !ok {
+				watch = nil
+			}
+			first = p
 		case <-signal:
 		case <-time.After(mainPoll):
 		}
+		woke = time.Now()
 	}
 	for len(running) > 0 {
-		delete(running, <-done)
+		delete(running, (<-done).project)
 	}
+	return nil
+}
+
+// start runs an owner agent on a project's pending messages. When Magpie
+// can't be reached it gives the messages back, so they are answered once
+// it is, and says so in the channel the first time (known: it already did
+// for this outage).
+func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time, known bool) runDone {
+	defer func() {
+		if err := r.Store.SetMainWorking(project, false); err != nil {
+			log.Printf("main channel %s: %v", project, err)
+		}
+	}()
+	err := r.answer(ctx, project, c, woke)
+	if !errors.Is(err, errUnavailable) {
+		if err != nil {
+			log.Printf("main channel %s: owner agent: %v", project, err)
+		}
+		return runDone{project: project}
+	}
+	pending := c.MainPending()
+	if err := r.Store.ReleaseMain(project, c.Handled, pending[len(pending)-1].ID); err != nil {
+		log.Printf("main channel %s: %v", project, err)
+	}
+	if !known && board.HasPersonMessage(pending) {
+		r.Store.PostMain(project, "owner", fmt.Sprintf("The owner agent can't reach Magpie (%s), the only model gateway it is allowed to use: %v. Your message is kept: it will be answered as soon as Magpie is back (next try in %s).", MagpieURL, err, retryFirst), true)
+	}
+	return runDone{project: project, unavailable: err}
 }
 
 // noteEvents posts every project's finished threads to its channel.
@@ -136,171 +214,6 @@ func ready(pending []board.MainMessage, now time.Time) bool {
 	return now.Sub(pending[len(pending)-1].At) >= eventSettle
 }
 
-type event struct {
-	kind   string // "result", "exit"
-	result string
-	err    error
-}
-
-// session runs one fresh owner agent for a project until it has answered
-// everything the person posted in its channel.
-func (r Runner) session(parent context.Context, project string) error {
-	taken, err := r.Store.TakeMain(project)
-	if err != nil || len(taken) == 0 {
-		return err
-	}
-	defer func() {
-		if err := r.Store.SetMainWorking(project, false); err != nil {
-			log.Printf("main channel %s: %v", project, err)
-		}
-	}()
-	before, _ := r.Store.Main(project)
-	start := before.Next
-	ctx, cancel := context.WithTimeout(parent, MaxRun)
-	defer cancel()
-
-	author := r.author(project, taken)
-	person := board.HasPersonMessage(taken)
-	// The agent works where its channel's history is provisioned as daily
-	// text files (FEN-310), so ls, grep and cat reach them directly. They
-	// are rendered from the message records now, and again whenever new
-	// messages are handed to it.
-	dir := r.Store.MainWorkDir(project)
-	provision := func() {
-		p, err := r.Store.ProvisionMainHistory(project, dir)
-		if err != nil {
-			log.Printf("main channel %s: history files: %v", project, err)
-			return
-		}
-		log.Printf("main channel %s: history files: %d days, %d written, %d removed in %s", project, p.Days, p.Written, p.Removed, p.Took.Round(time.Microsecond))
-	}
-	provision()
-	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{serverName: map[string]any{
-		"type": "stdio", "command": r.Terminal, "args": []string{"owner-mcp"},
-		"env": map[string]string{"FENNEC_MAIN_AUTHOR": author, "FENNEC_MAIN_HOME": r.Store.Home, "FENNEC_MAIN_PROJECT": project},
-	}}})
-	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--no-session-persistence", "--tools", strings.Join(readTools, ","), "--strict-mcp-config", "--mcp-config", string(mcp),
-		"--allowedTools", strings.Join(allowedTools(), ","),
-		"--permission-mode", "dontAsk", "--append-system-prompt", r.systemPrompt(project)}
-	cmd, err := r.Command(ctx, r.Store.Home, "claude", args)
-	if err != nil {
-		r.fail(project, start, "", err)
-		return err
-	}
-	cmd.Dir = dir
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	var stderr strings.Builder
-	cmd.Stderr = &limited{w: &stderr, n: 4 << 10}
-	if err := cmd.Start(); err != nil {
-		r.fail(project, start, "", err)
-		return err
-	}
-	events := make(chan event, 16)
-	go read(stdout, events, cmd)
-	send := func(v any) error {
-		b, _ := json.Marshal(v)
-		_, err := stdin.Write(append(b, '\n'))
-		return err
-	}
-	first := true
-	user := func(text string, messages []board.MainMessage) error {
-		if !first {
-			provision()
-		}
-		first = false
-		return send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": r.content(text, messages)}})
-	}
-	if err := user(r.firstPrompt(project, taken), taken); err != nil {
-		stdin.Close()
-		for range events {
-		}
-		r.fail(project, start, "", err)
-		return err
-	}
-	busy, last := true, ""
-	check := time.NewTicker(300 * time.Millisecond)
-	defer check.Stop()
-	finish := func(e event) error {
-		if e.err != nil && stderr.Len() > 0 {
-			e.err = fmt.Errorf("%w: %s", e.err, strings.TrimSpace(stderr.String()))
-		}
-		if person || e.err != nil {
-			r.fail(project, start, last, e.err)
-		}
-		return e.err
-	}
-	for {
-		select {
-		case e := <-events:
-			if e.kind == "exit" {
-				return finish(e)
-			}
-			busy, last = false, e.result
-		case <-check.C:
-		}
-		c, err := r.Store.Main(project)
-		if err != nil {
-			continue
-		}
-		pending := c.MainPending()
-		if busy && len(pending) > 0 && !board.HasPersonMessage(pending) {
-			// Thread events don't interrupt: they wait for the turn to end
-			// and then go in as the next message, so one answer is never
-			// cut in two.
-			continue
-		}
-		if len(pending) == 0 {
-			if !busy {
-				// Everything answered: this agent's job is over. The next
-				// message starts a fresh one.
-				stdin.Close()
-				for e := range events {
-					if e.kind == "exit" {
-						return finish(e)
-					}
-				}
-				return nil
-			}
-			continue
-		}
-		more, err := r.Store.TakeMain(project)
-		if err != nil || len(more) == 0 {
-			continue
-		}
-		if busy {
-			// The person added to what they said: stop the agent's turn and
-			// hand it the new messages.
-			send(map[string]any{"type": "control_request", "request_id": fmt.Sprintf("interrupt-%d", more[0].ID), "request": map[string]any{"subtype": "interrupt"}})
-			timeout := time.After(interruptWait)
-		wait:
-			for {
-				select {
-				case e := <-events:
-					if e.kind == "exit" {
-						return finish(e)
-					}
-					break wait
-				case <-timeout:
-					break wait
-				}
-			}
-		}
-		person = person || board.HasPersonMessage(more)
-		if err := user(followPrompt(more, busy), more); err != nil {
-			continue
-		}
-		busy = true
-	}
-}
-
 // fail posts what the person should know when an agent ended without a
 // reply: its last words, or that it failed.
 func (r Runner) fail(project string, start int, last string, err error) {
@@ -326,36 +239,6 @@ func (r Runner) fail(project string, start int, last string, err error) {
 	r.Store.PostMain(project, "owner", text, true)
 }
 
-func read(stdout io.Reader, events chan<- event, cmd *exec.Cmd) {
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64<<10), 32<<20)
-	for sc.Scan() {
-		var m struct {
-			Type   string `json:"type"`
-			Result string `json:"result"`
-		}
-		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Type == "result" {
-			events <- event{kind: "result", result: m.Result}
-		}
-	}
-	events <- event{kind: "exit", err: cmd.Wait()}
-	close(events)
-}
-
-type limited struct {
-	w io.Writer
-	n int
-}
-
-func (l *limited) Write(p []byte) (int, error) {
-	if l.n > 0 {
-		k := min(len(p), l.n)
-		l.w.Write(p[:k])
-		l.n -= k
-	}
-	return len(p), nil
-}
-
 // recentMessages is how many earlier channel messages a fresh agent's
 // prompt holds; the history files have the rest (FEN-310).
 const recentMessages = 20
@@ -363,13 +246,12 @@ const recentMessages = 20
 // author is who the agent acts for when it files or follows up a thread:
 // the person behind the newest message, else the last person who wrote in
 // the channel, else the author of the thread an event is about.
-func (r Runner) author(project string, taken []board.MainMessage) string {
+func (r Runner) authorIn(project string, c board.MainChannel, taken []board.MainMessage) string {
 	for i := len(taken) - 1; i >= 0; i-- {
 		if m := taken[i]; !m.System && !m.Agent {
 			return m.Author
 		}
 	}
-	c, _ := r.Store.Main(project)
 	for i := len(c.Messages) - 1; i >= 0; i-- {
 		if m := c.Messages[i]; !m.System && !m.Agent {
 			return m.Author
@@ -388,11 +270,16 @@ func (r Runner) author(project string, taken []board.MainMessage) string {
 // firstPrompt hands a fresh agent its project's board, the recent channel
 // and the new messages: the person's, and thread events.
 func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
+	c, _ := r.Store.Main(project)
+	return r.firstPromptIn(project, c, taken)
+}
+
+// firstPromptIn is firstPrompt from the channel c as the runner read it.
+func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board.MainMessage) string {
 	var b strings.Builder
 	b.WriteString("# The project right now\n\n")
 	b.WriteString(r.boardContext(project))
 	b.WriteString("\n# Earlier in the project's channel (recent only; older messages are in the history files)\n\n")
-	c, _ := r.Store.Main(project)
 	var earlier []board.MainMessage
 	for _, m := range c.Messages {
 		if m.ID < taken[0].ID {
@@ -534,67 +421,41 @@ func writeMessage(b *strings.Builder, m board.MainMessage) {
 	board.FormatMainMessage(b, m, who)
 }
 
-// readTools are the built-in tools the owner agent has besides reply and
-// thread (FEN-310): enough to look through its channel's history files.
-var readTools = []string{"Bash", "Read", "Grep", "Glob"}
-
-// readCommands are the shell commands it may run. The agent runs in
-// dontAsk mode: anything not allowed here is refused rather than asked
-// about, so it can't write files (no redirects, no rm, no touch), and Claude
-// Code only lets these commands, and Read, Grep and Glob, read inside its
-// working directory, the channel's history.
-var readCommands = []string{"ls", "cat", "grep", "rg", "head", "tail", "wc"}
-
-func allowedTools() []string {
-	out := []string{"mcp__" + serverName + "__reply", "mcp__" + serverName + "__thread"}
-	for _, c := range readCommands {
-		out = append(out, "Bash("+c+":*)")
-	}
-	return out
-}
-
-// maxImageBytes and maxImageSide are what the model accepts per image.
-const (
-	maxImageBytes = 5 << 20
-	maxImageSide  = 8000
-)
-
-// content is a user message for the agent: text, then the images of the
-// person's new messages (FEN-294), so the agent sees them. An image it
-// can't be shown is named in the text instead.
-func (r Runner) content(text string, messages []board.MainMessage) any {
-	var blocks []map[string]any
-	var notes []string
-	for _, m := range messages {
-		for _, a := range m.Attachments {
-			data, err := os.ReadFile(r.Store.AttachmentPath(a))
-			switch {
-			case err != nil:
-				notes = append(notes, fmt.Sprintf("image %s could not be read here", a.ID))
-			case len(data) > maxImageBytes || a.Width > maxImageSide || a.Height > maxImageSide:
-				notes = append(notes, fmt.Sprintf("image %s is too large to show you", a.ID))
-			default:
-				blocks = append(blocks,
-					map[string]any{"type": "text", "text": fmt.Sprintf("image %s:", a.ID)},
-					map[string]any{"type": "image", "source": map[string]any{
-						"type": "base64", "media_type": a.MediaType, "data": base64.StdEncoding.EncodeToString(data),
-					}})
-			}
-		}
-	}
-	if len(blocks) == 0 && len(notes) == 0 {
-		return text
-	}
-	if len(notes) > 0 {
-		text += "\n\n(" + strings.Join(notes, "; ") + ")"
-	}
-	return append([]map[string]any{{"type": "text", "text": text}}, blocks...)
-}
-
 // boardContext lists the project and its threads that are not done (and
 // the last few done ones), so the agent can refer to them. Other projects
 // belong to their own owner agents (FEN-298), so they are only named.
 func (r Runner) boardContext(project string) string {
+	if r.boards == nil {
+		return r.describeBoard(project)
+	}
+	return r.boards.get(r.Store.ProjectStamp(project), project, r.describeBoard)
+}
+
+// boardCache keeps each project's board description until its stamp moves.
+type boardCache struct {
+	mu   sync.Mutex
+	byID map[string][2]string // project: stamp, description
+}
+
+func (c *boardCache) get(stamp, project string, describe func(string) string) string {
+	c.mu.Lock()
+	if e, ok := c.byID[project]; ok && e[0] == stamp {
+		c.mu.Unlock()
+		return e[1]
+	}
+	c.mu.Unlock()
+	text := describe(project)
+	c.mu.Lock()
+	if c.byID == nil {
+		c.byID = map[string][2]string{}
+	}
+	c.byID[project] = [2]string{stamp, text}
+	c.mu.Unlock()
+	return text
+}
+
+// describeBoard is boardContext read from the board.
+func (r Runner) describeBoard(project string) string {
 	projects, err := r.Store.Projects()
 	if err != nil {
 		return "(the board could not be read)\n"
@@ -668,11 +529,11 @@ The project's channel is the person's asynchronous line to this project, not a c
 Your tools:
 - reply: post to the person in the project's channel. The person never sees your plain text output, only what you post with reply.
 - thread: create a thread in this project (an agent starts on it), change a thread's status (done, reopen, retry), or send a follow-up message to the agent working on a thread.
-- Bash (only ls, cat, grep, rg, head, tail, wc), Read, Grep and Glob: read the channel's history files. Nothing else can be run, and nothing can be written.
+- history_list, history_read, history_grep: read the channel's history files. They only read; nothing can be run or written.
 
 The channel's history:
-- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. %s). They are a read-only copy rendered from the channel's database when you start and refreshed when new messages are handed to you; your prompt always has the newest messages. Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
-- When the person refers to something said earlier that is not in your prompt ("what I said last week", "that idea about X"), look it up before answering: ls to see the days, grep -n -i (or rg) for words across all of them (grep -n -i word *), then cat or Read the day or the lines around a match. Don't guess at earlier conversations.
+- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. %s). They are a read-only copy rendered from the channel's database when you start and refreshed when new messages are handed to you; your prompt always has the newest messages. Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
+- When the person refers to something said earlier that is not in your prompt ("what I said last week", "that idea about X"), look it up before answering: history_grep for words across all the days, history_list to see the days, then history_read the day or the lines around a match. Don't guess at earlier conversations.
 
 How to work:
 - Answer in the person's language. Be brief and concrete; name threads as KEY-N (e.g. FEN-12).

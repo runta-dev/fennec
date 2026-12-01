@@ -26,14 +26,14 @@ func TestOwnerAgentGetsImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := Runner{Store: s}
-	blocks, ok := r.content(r.firstPrompt(p.ID, []board.MainMessage{m}), []board.MainMessage{m}).([]map[string]any)
-	if !ok || len(blocks) != 3 || blocks[2]["type"] != "image" || !strings.Contains(blocks[0]["text"].(string), "[image "+shot.ID) {
+	blocks := r.content(r.firstPrompt(p.ID, []board.MainMessage{m}), []board.MainMessage{m})
+	if len(blocks) != 3 || blocks[2]["type"] != "image_url" || !strings.Contains(blocks[0]["text"].(string), "[image "+shot.ID) {
 		t.Fatalf("content = %v", blocks)
 	}
-	if source := blocks[2]["source"].(map[string]any); source["media_type"] != shot.MediaType || source["data"] == "" {
-		t.Fatalf("image block = %v", source)
+	if url := blocks[2]["image_url"].(map[string]any)["url"].(string); !strings.HasPrefix(url, "data:"+shot.MediaType+";base64,") || len(url) < 40 {
+		t.Fatalf("image part = %v", blocks[2])
 	}
-	if plain := r.content("hi", nil); plain != "hi" {
+	if plain := r.content("hi", nil); len(plain) != 1 || plain[0]["text"] != "hi" {
 		t.Fatalf("text-only content = %v", plain)
 	}
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}

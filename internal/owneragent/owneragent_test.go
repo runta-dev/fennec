@@ -1,12 +1,10 @@
 package owneragent
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -67,44 +65,14 @@ func TestThreadTool(t *testing.T) {
 	}
 }
 
-func TestServeMCP(t *testing.T) {
-	s, p := setup(t)
-	in := strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reply","arguments":{"text":"hi"}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thread","arguments":{"action":"status","ref":"NR-9","status":"done"}}}`,
-	}, "\n") + "\n"
-	var out bytes.Buffer
-	if err := (Tools{Store: s, Author: "p", Project: p.ID}).ServeMCP(strings.NewReader(in), &out); err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("answers: %s", out.String())
-	}
-	if !strings.Contains(lines[0], `"protocolVersion":"2025-06-18"`) || !strings.Contains(lines[1], `"name":"thread"`) {
-		t.Fatalf("init/list: %s", out.String())
-	}
-	if !strings.Contains(lines[2], `"isError":false`) || !strings.Contains(lines[3], `"isError":true`) {
-		t.Fatalf("calls: %s", out.String())
-	}
-}
-
-// TestLiveOwnerAgent runs a real Claude Code owner agent against a scratch
-// board: FENNEC_LIVE_OWNER=<path to a built fennec-terminal>.
+// TestLiveOwnerAgent runs a real owner agent, through Magpie, against a scratch
+// board: FENNEC_LIVE_OWNER=1 (real Magpie).
 func TestLiveOwnerAgent(t *testing.T) {
-	terminal := os.Getenv("FENNEC_LIVE_OWNER")
-	if terminal == "" {
-		t.Skip("set FENNEC_LIVE_OWNER to a built fennec-terminal")
+	if os.Getenv("FENNEC_LIVE_OWNER") == "" {
+		t.Skip("set FENNEC_LIVE_OWNER=1 to run against the real Magpie")
 	}
 	s, p := setup(t)
-	r := Runner{Store: s, Terminal: terminal, Command: func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error) {
-		cmd := exec.CommandContext(ctx, agent, args...)
-		cmd.Env = append(os.Environ(), "IS_SANDBOX=1")
-		return cmd, nil
-	}}
+	r := Runner{Store: s}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	start, _ := s.Requests(p.ID)
@@ -141,11 +109,10 @@ func TestLiveOwnerAgent(t *testing.T) {
 
 // TestLiveOwnerHistory checks a real owner agent finds, in the daily
 // history files provisioned from the records (FEN-310), a message older than its prompt's recent part:
-// FENNEC_LIVE_OWNER=<path to a built fennec-terminal>.
+// FENNEC_LIVE_OWNER=1 (real Magpie).
 func TestLiveOwnerHistory(t *testing.T) {
-	terminal := os.Getenv("FENNEC_LIVE_OWNER")
-	if terminal == "" {
-		t.Skip("set FENNEC_LIVE_OWNER to a built fennec-terminal")
+	if os.Getenv("FENNEC_LIVE_OWNER") == "" {
+		t.Skip("set FENNEC_LIVE_OWNER=1 to run against the real Magpie")
 	}
 	s, p := setup(t)
 	day := time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)
@@ -158,11 +125,7 @@ func TestLiveOwnerHistory(t *testing.T) {
 	s.TakeMain(p.ID)
 	s.SetMainWorking(p.ID, false)
 	s.Now = nil
-	r := Runner{Store: s, Terminal: terminal, Command: func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error) {
-		cmd := exec.CommandContext(ctx, agent, args...)
-		cmd.Env = append(os.Environ(), "IS_SANDBOX=1")
-		return cmd, nil
-	}}
+	r := Runner{Store: s}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go r.Run(ctx)

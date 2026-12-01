@@ -192,3 +192,33 @@ func TestMainHeadPreview(t *testing.T) {
 		t.Fatal("empty channel has a preview")
 	}
 }
+
+func TestTakeMainThroughLeavesLaterPending(t *testing.T) {
+	s := Store{Home: t.TempDir(), Role: "cloud"}
+	p, _ := s.CreateProject(Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
+	a, _ := s.PostMain(p.ID, "shiqimei", "one", false)
+	s.PostMain(p.ID, "shiqimei", "two", false)
+	taken, err := s.TakeMainThrough(p.ID, a.ID)
+	if err != nil || len(taken) != 1 || taken[0].Body != "one" {
+		t.Fatalf("taken %+v %v", taken, err)
+	}
+	c, _ := s.Main(p.ID)
+	if pending := c.MainPending(); len(pending) != 1 || pending[0].Body != "two" || !c.Working {
+		t.Fatalf("pending %+v working %v", pending, c.Working)
+	}
+}
+
+func TestProjectStampMovesWithRequests(t *testing.T) {
+	s := Store{Home: t.TempDir(), Role: "cloud"}
+	p, _ := s.CreateProject(Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
+	before := s.ProjectStamp(p.ID)
+	if s.ProjectStamp(p.ID) != before {
+		t.Fatal("stamp moved with no change")
+	}
+	if _, err := s.CreateRequest(p.ID, "shiqimei", "Post", "", "Write it."); err != nil {
+		t.Fatal(err)
+	}
+	if s.ProjectStamp(p.ID) == before {
+		t.Fatal("stamp did not move when a request was filed")
+	}
+}

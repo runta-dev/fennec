@@ -274,6 +274,46 @@ func HasPersonMessage(messages []MainMessage) bool {
 	return false
 }
 
+// TakeMainThrough is TakeMain for the messages up to and including id: the
+// owner agent's runner already read them (FEN-314) and starts on them
+// while this write runs; anything posted since stays pending.
+func (s Store) TakeMainThrough(project string, id int) ([]MainMessage, error) {
+	var taken []MainMessage
+	_, err := s.changeMain(project, func(c *MainChannel) error {
+		for _, m := range c.MainPending() {
+			if m.ID <= id {
+				taken = append(taken, m)
+			}
+		}
+		if len(taken) > 0 {
+			c.Handled = taken[len(taken)-1].ID
+			c.Working = true
+		}
+		return nil
+	})
+	return taken, err
+}
+
+// ReleaseMain gives back messages an owner agent couldn't start on (its
+// model gateway was unavailable, FEN-314): the ones after handled, up to
+// through, are pending again, unless something was handled since.
+func (s Store) ReleaseMain(project string, handled, through int) error {
+	_, err := s.changeMain(project, func(c *MainChannel) error {
+		if c.Handled == through {
+			c.Handled = handled
+		}
+		c.Working = false
+		return nil
+	})
+	return err
+}
+
+// MainProjectsDir holds every project's channel directory.
+func (s Store) MainProjectsDir() string { return filepath.Join(s.root(), "main", "projects") }
+
+// MainChannelFile is the name of a project's channel file in its MainDir.
+const MainChannelFile = "channel.json"
+
 // TakeMain hands the pending messages to the owner agent: they
 // count as handled, and the channel shows it working.
 func (s Store) TakeMain(project string) ([]MainMessage, error) {
