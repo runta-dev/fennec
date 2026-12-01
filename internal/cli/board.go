@@ -71,7 +71,7 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 	return transport.DialSocket(ctx, terminalstream.SocketBoard, "")
 }
 
-var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}$`)
+var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1|before=[0-9]{1,20}))?$`)
 
 // knowledgePath matches a project's knowledge endpoints, the Agenda tab's
 // read (FEN-470) included. The bundle is files agents write on the cloud
