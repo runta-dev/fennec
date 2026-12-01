@@ -63,3 +63,56 @@ func TestMainEventsFromFinishedRuns(t *testing.T) {
 		t.Fatal("person's message lost among events")
 	}
 }
+
+// FEN-312 (second part): an agent waiting on a question in its session is
+// an event carrying the question; one that stalls is too.
+func TestMainEventsForAskingAndStalled(t *testing.T) {
+	s := testStore(t)
+	p, _ := s.CreateProject(Project{Name: "Fennec"})
+	a, _ := s.CreateRequest(p.ID, "shiqi", "Warm pool", "", "body")
+	b, _ := s.CreateRequest(p.ID, "shiqi", "Quiet one", "", "body")
+	for _, x := range []struct {
+		n       int
+		session string
+	}{{a.Number, "calm-fox"}, {b.Number, "bold-owl"}} {
+		s.Claim(p.ID, x.n, x.session, "claude")
+		if _, err := s.Reconcile(p.ID, x.n, x.session, "live"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.NoteMainEvents(p.ID)
+	if _, err := s.Ask(p.ID, a.Number, "calm-fox"); err != nil {
+		t.Fatal(err)
+	}
+	// The question is read out of the session a moment later: wait for it.
+	if n, _ := s.NoteMainEvents(p.ID); n != 0 {
+		t.Fatalf("asking event before its question: %d", n)
+	}
+	q := Question{ID: "toolu_1", App: "claude-code", Kind: "question", Items: []QuestionItem{{Question: "Pool size?", Options: []QuestionOption{{Label: "1"}, {Label: "2", Description: "recommended"}}}}}
+	if _, err := s.SetQuestion(p.ID, a.Number, "calm-fox", q); err != nil {
+		t.Fatal(err)
+	}
+	s.Stall(p.ID, b.Number, "bold-owl")
+	if n, _ := s.NoteMainEvents(p.ID); n != 2 {
+		t.Fatalf("events = %d", n)
+	}
+	c, _ := s.Main(p.ID)
+	var asking, stalled *MainEvent
+	for _, m := range c.Messages {
+		switch m.Event.Number {
+		case a.Number:
+			asking = m.Event
+		case b.Number:
+			stalled = m.Event
+		}
+	}
+	if asking == nil || asking.State != "asking" || asking.Question == nil || asking.Question.Items[0].Question != "Pool size?" {
+		t.Fatalf("asking = %+v", asking)
+	}
+	if stalled == nil || stalled.State != "stalled" || stalled.Status != NeedsYou {
+		t.Fatalf("stalled = %+v", stalled)
+	}
+	if n, _ := s.NoteMainEvents(p.ID); n != 0 {
+		t.Fatalf("noted twice: %d", n)
+	}
+}

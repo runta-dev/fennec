@@ -19,8 +19,10 @@ pub(super) struct Row {
     pub note: Option<AnyElement>,
 }
 
-/// The rows as bubbles, with the times between them.
-pub(super) fn bubbles(rows: Vec<Row>) -> Vec<AnyElement> {
+/// The rows as bubbles, with the times between them, and the index (among
+/// them) of the row keyed `focus`, drawn highlighted (FEN-312).
+pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>) -> (Vec<AnyElement>, Option<usize>) {
+    let mut focus_ix = None;
     let mut items = Vec::with_capacity(rows.len());
     // The side of the last bubble (None after an event line) and its time.
     let mut last: Option<(Option<bool>, String)> = None;
@@ -38,14 +40,29 @@ pub(super) fn bubbles(rows: Vec<Row>) -> Vec<AnyElement> {
         if !row.at.is_empty() {
             last = Some((side, row.at.clone()));
         }
-        match row.note {
-            Some(note) => items.push(
-                h_flex().w_full().justify_center().pt(px(10.0)).child(note).into_any_element(),
-            ),
-            None => items.push(bubble(row, follows)),
+        let focused = focus == Some(row.key.as_str());
+        if focused {
+            focus_ix = Some(items.len());
         }
+        let item = match row.note {
+            Some(note) => h_flex().w_full().justify_center().pt(px(10.0)).child(note).into_any_element(),
+            None => bubble(row, follows),
+        };
+        items.push(if focused {
+            div()
+                .w_full()
+                .mx(px(-8.0))
+                .px(px(8.0))
+                .pb(px(4.0))
+                .rounded(px(12.0))
+                .bg(c("accent").opacity(0.10))
+                .child(item)
+                .into_any_element()
+        } else {
+            item
+        });
     }
-    items
+    (items, focus_ix)
 }
 
 fn time_divider(at: &str) -> AnyElement {

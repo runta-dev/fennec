@@ -633,6 +633,12 @@ impl FennecWindow {
                     self.open_main_session(n, window, cx);
                 }
             }
+            // FEN-312: a Sessions card's click: the channel's message about it.
+            (Some("main-focus"), Some(n), _) => {
+                if let Ok(n) = n.parse() {
+                    self.focus_channel_thread(n, cx);
+                }
+            }
             (Some("request"), Some(n), _) => {
                 if let Ok(n) = n.parse() {
                     self.open_request(n, window, cx);
@@ -2521,7 +2527,11 @@ impl FennecWindow {
                 .when(!standin, |d| {
                     d.on_click(cx.listener(move |this, _, window, cx| {
                         if on_main {
-                            this.open_main_session(n, window, cx)
+                            // FEN-312: the channel is the way in; the card
+                            // points at what the owner agent said about it.
+                            if !this.focus_channel_thread(n, cx) {
+                                this.open_main_session(n, window, cx)
+                            }
                         } else {
                             this.open_request(n, window, cx)
                         }
@@ -2618,8 +2628,28 @@ impl FennecWindow {
                                 .ml_auto()
                                 .flex_none()
                                 .gap(px(10.0))
-                                .when(!r.agent.is_empty(), |d| {
+                                .when(!r.agent.is_empty() && !(on_main && !standin), |d| {
                                     d.child(ui::agent_icon(&r.agent, 14.0))
+                                })
+                                // FEN-312: beside the channel the agent icon is
+                                // the secondary way to the raw session, for
+                                // looking into details.
+                                .when(!r.agent.is_empty() && on_main && !standin, |d| {
+                                    d.child(
+                                        div()
+                                            .id(SharedString::from(format!("session-details-{n}")))
+                                            .p(px(2.0))
+                                            .m(px(-2.0))
+                                            .rounded(px(4.0))
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(c("f_line")))
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                cx.stop_propagation();
+                                                this.open_main_session(n, window, cx);
+                                            }))
+                                            .child(ui::agent_icon(&r.agent, 14.0)),
+                                    )
                                 })
                                 .child(
                                     h_flex()
@@ -2631,8 +2661,9 @@ impl FennecWindow {
                                 .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
                         ),
                 )
-                // THI-176: a question the thread can answer.
-                .when(r.answerable().is_some(), |d| {
+                // THI-176: a question the thread can answer. Beside the
+                // channel the owner agent asks it there instead (FEN-312).
+                .when(r.answerable().is_some() && !on_main, |d| {
                     d.child(
                         h_flex().child(
                             secondary_button(

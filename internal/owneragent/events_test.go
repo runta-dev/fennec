@@ -169,3 +169,30 @@ func TestReady(t *testing.T) {
 		t.Fatal("a person's message waited")
 	}
 }
+
+// The owner agent answers a question a thread's agent waits on in its
+// session, so the person never opens the session (FEN-312).
+func TestAnswerTool(t *testing.T) {
+	s, p := setup(t)
+	r, _ := s.CreateRequest(p.ID, "shiqimei", "Warm pool", "", "body")
+	s.Claim(p.ID, r.Number, "calm-fox", "claude")
+	s.Reconcile(p.ID, r.Number, "calm-fox", "live")
+	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
+	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+	if _, err := tools.Call("thread", json.RawMessage(`{"action":"answer","ref":"`+ref+`","answers":["2"]}`)); err == nil {
+		t.Fatal("answered a thread that asks nothing")
+	}
+	s.Ask(p.ID, r.Number, "calm-fox")
+	s.SetQuestion(p.ID, r.Number, "calm-fox", board.Question{ID: "toolu_1", App: "claude-code", Kind: "question", Items: []board.QuestionItem{
+		{Question: "Pool size?", Options: []board.QuestionOption{{Label: "1"}, {Label: "2"}}},
+		{Question: "Where?", Options: []board.QuestionOption{{Label: "cloud"}}},
+	}})
+	out, err := tools.Call("thread", json.RawMessage(`{"action":"answer","ref":"`+ref+`","answers":["2","on the Mac, please"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Request(p.ID, r.Number)
+	if a := got.Answer; a == nil || len(a.Picks) < 1 || len(a.Picks[0]) != 1 || a.Picks[0][0] != 1 || a.Text != "on the Mac, please" || a.Author != "shiqimei" {
+		t.Fatalf("%s: answer = %+v", out, got.Answer)
+	}
+}

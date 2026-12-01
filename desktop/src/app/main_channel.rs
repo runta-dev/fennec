@@ -37,6 +37,10 @@ pub(crate) struct MainState {
     /// is past what was seen shows the unread dot in the sidebar; it
     /// replaced the "thread finished" toast.
     heads: std::collections::HashMap<String, u64>,
+    /// FEN-312: the message a Sessions card pointed at (highlighted for a
+    /// few seconds), and whether the list still has to scroll to it.
+    focus: Option<(u64, u64)>,
+    focus_scroll: std::cell::Cell<bool>,
     pub(super) read: std::collections::BTreeMap<String, u64>,
     /// Unsent text of the channels not shown, by key.
     drafts: std::collections::BTreeMap<String, String>,
@@ -78,6 +82,8 @@ impl MainState {
             drafts: Default::default(),
             heads: Default::default(),
             read: Default::default(),
+            focus: None,
+            focus_scroll: std::cell::Cell::new(false),
         }
     }
 
@@ -140,6 +146,25 @@ impl FennecWindow {
     /// The project whose channel the window shows: the project page's,
     /// with no thread open there. A thread on its way keeps the channel
     /// until it is in, so the middle never flashes empty.
+    /// FEN-312: a Sessions card was clicked: scroll the channel to the
+    /// newest message about its thread (the owner agent's, else the event
+    /// line) and highlight it. False when the channel says nothing about it.
+    pub(super) fn focus_channel_thread(&mut self, number: u64, cx: &mut Context<Self>) -> bool {
+        let Some(project) = self.channel_project().map(str::to_owned) else { return false };
+        let key = self.projects.iter().find(|p| p.id == project).map(|p| p.key.clone()).unwrap_or_default();
+        let id = channel_message_about(&self.main.channel.messages, &key, number);
+        let Some(id) = id else { return false };
+        self.main.focus = Some((id, sessions::now_ms()));
+        self.main.focus_scroll.set(true);
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(FOCUS_MS + 50)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        });
+        self._tasks.push(task);
+        cx.notify();
+        true
+    }
+
     /// FEN-312: whether a project's owner agent wrote since the person last
     /// looked at its channel.
     pub(super) fn main_unread(&self, project: &str) -> bool {
@@ -406,7 +431,17 @@ impl FennecWindow {
                 note: None,
             });
         }
-        let items = bubbles::bubbles(rows);
+        let focus = self
+            .main
+            .focus
+            .filter(|(_, at)| sessions::now_ms().saturating_sub(*at) < FOCUS_MS)
+            .map(|(id, _)| id.to_string());
+        let (items, focus_ix) = bubbles::bubbles(rows, focus.as_deref());
+        if let Some(ix) = focus_ix {
+            if self.main.focus_scroll.replace(false) {
+                self.main.scroll.scroll_to_item(ix);
+            }
+        }
         let working = self.main.channel.working || !self.main.pending.is_empty();
         let empty = self.main.loaded && items.is_empty();
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
@@ -500,6 +535,30 @@ impl FennecWindow {
 }
 
 mod bubbles;
+
+/// How long a message a Sessions card pointed at stays highlighted.
+const FOCUS_MS: u64 = 2500;
+
+/// The newest channel message about a thread: the owner agent's mentioning
+/// it (KEY-n as a whole word), else its event line.
+fn channel_message_about(messages: &[board::MainMessage], key: &str, number: u64) -> Option<u64> {
+    let reference = format!("{key}-{number}");
+    let mentions = |body: &str| {
+        !key.is_empty()
+            && body.match_indices(&reference).any(|(i, _)| {
+                !body[i + reference.len()..].starts_with(|c: char| c.is_ascii_digit())
+                    && !body[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
+            })
+    };
+    let event = |m: &board::MainMessage| m.system && m.event.as_ref().is_some_and(|e| e.number == number);
+    let last_event = messages.iter().rposition(event);
+    // The owner agent's answer to that event (or a later word on the
+    // thread) says more than the bare line.
+    let reply = messages.iter().enumerate().rev().find(|(i, m)| {
+        m.agent && mentions(&m.body) && last_event.is_none_or(|e| *i > e)
+    });
+    reply.map(|(_, m)| m.id).or_else(|| last_event.map(|i| messages[i].id))
+}
 
 impl FennecWindow {
     /// FEN-312: a thread event as a centred line: status, reference and

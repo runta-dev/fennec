@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Thread events (FEN-312). When a thread's run ends (the agent hands it over
@@ -30,6 +31,12 @@ type MainEvent struct {
 	Failure string `json:"failure,omitempty"`
 	// Reason is the agent's reason when it closed the thread itself.
 	Reason string `json:"reason,omitempty"`
+	// State is how the run ended when that says more than Status: "asking"
+	// (the agent waits on a question in its session) or "stalled" (it went
+	// idle without reporting).
+	State string `json:"state,omitempty"`
+	// Question is what an asking agent asks, with its options.
+	Question *Question `json:"question,omitempty"`
 }
 
 // MainEventAuthor is the author of thread events in a channel.
@@ -46,15 +53,24 @@ func EventStatusWord(status string) string {
 		return "done"
 	case NeedsYou:
 		return "needs you"
+	case Unknown:
+		return "unconfirmed"
 	}
 	return status
 }
 
+// questionWait is how long an asking run's event waits for the question it
+// asks to be read out of its session (SetQuestion comes after Ask).
+const questionWait = 20 * time.Second
+
 // runEnd names the end of a request's latest run, or "" while none ended.
-// A new end (another run, or a later reply of the same run) names itself
-// differently. A person's own status change (Mark done, Reopen) records no
-// run end, so it is never an event.
-func runEnd(r Request) string {
+// A new end (another run, a later reply of the same run, a new question)
+// names itself differently. A person's own status change (Mark done,
+// Reopen) records no run end, so it is never an event. Since FEN-312's
+// second part every status the person may need to act on counts: review,
+// done, needs you (a reply, a question in the session, or a stall), failed,
+// and an execution that could not be confirmed.
+func runEnd(r Request, now time.Time) string {
 	if len(r.Runs) == 0 {
 		if r.Status == Failed {
 			return "start:failed:" + r.Failure
@@ -64,6 +80,22 @@ func runEnd(r Request) string {
 	run := r.Runs[len(r.Runs)-1]
 	if run.Finished != nil && (run.State == Resolved || run.State == NeedsYou || run.State == Failed) {
 		return run.ID + ":" + run.State + ":" + strconv.FormatInt(run.Finished.UnixNano(), 10)
+	}
+	if run.Finished != nil && r.Status == NeedsYou && (run.State == "asking" || run.State == "stalled") {
+		end := run.ID + ":" + run.State + ":" + strconv.FormatInt(run.Finished.UnixNano(), 10)
+		if run.State == "asking" {
+			if r.Question == nil {
+				if now.Sub(*run.Finished) < questionWait {
+					return ""
+				}
+				return end
+			}
+			return end + ":" + r.Question.ID
+		}
+		return end
+	}
+	if r.Status == Unknown {
+		return run.ID + ":unknown"
 	}
 	if r.Status == Failed {
 		// The session could not start: no run end is recorded for that.
@@ -77,7 +109,7 @@ func runEnd(r Request) string {
 // for the next run: an intermediate step, so no event.
 func eventStatus(status string) bool {
 	switch status {
-	case Review, Resolved, NeedsYou, Failed:
+	case Review, Resolved, NeedsYou, Failed, Unknown:
 		return true
 	}
 	return false
@@ -100,7 +132,7 @@ func (s Store) NoteMainEvents(project string) (int, error) {
 	sort.SliceStable(list, func(i, j int) bool { return list[i].Updated.Before(list[j].Updated) })
 	ends := map[string]string{}
 	for _, r := range list {
-		if e := runEnd(r.Request); e != "" {
+		if e := runEnd(r.Request, s.now()); e != "" {
 			ends[strconv.Itoa(r.Number)] = e
 		}
 	}
@@ -160,7 +192,12 @@ func eventOf(key string, r Request) MainEvent {
 	}
 	run := ""
 	if len(r.Runs) > 0 {
-		run = r.Runs[len(r.Runs)-1].ID
+		last := r.Runs[len(r.Runs)-1]
+		run = last.ID
+		if r.Status == NeedsYou && (last.State == "asking" || last.State == "stalled") {
+			e.State = last.State
+			e.Question = r.Question
+		}
 	}
 	for i := len(r.Messages) - 1; i >= 0; i-- {
 		m := r.Messages[i]

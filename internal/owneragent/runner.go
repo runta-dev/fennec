@@ -43,6 +43,9 @@ const mainPoll = time.Second
 // (FEN-312). A person's message never waits.
 var eventSettle = 3 * time.Second
 
+// eventRescan is how often thread events are looked for without a change.
+const eventRescan = 10 * time.Second
+
 // Run answers every project's channel until ctx ends: each project has its
 // own owner agent (FEN-298), and the projects' agents run side by side.
 func (r Runner) Run(ctx context.Context) {
@@ -65,11 +68,13 @@ func (r Runner) Run(ctx context.Context) {
 	}
 	running := map[string]bool{}
 	done := make(chan string)
-	stamp := ""
+	stamp, scanned := "", time.Time{}
 	for ctx.Err() == nil {
 		signal := board.MainChanged()
-		if now := r.Store.ChangeStamp(); now != stamp || now == "" {
-			stamp = now
+		// Also every eventRescan: an asking run's event may be waiting for
+		// its question without any board change to wake us.
+		if now := r.Store.ChangeStamp(); now != stamp || now == "" || time.Since(scanned) >= eventRescan {
+			stamp, scanned = now, time.Now()
 			r.noteEvents()
 		}
 		projects, err := r.Store.MainProjects()
@@ -454,12 +459,55 @@ func writeEvent(b *strings.Builder, m board.MainMessage) {
 	if e.Reason != "" {
 		fmt.Fprintf(b, "Closed by its agent, reason: %s\n", e.Reason)
 	}
+	switch e.State {
+	case "asking":
+		b.WriteString("The agent is waiting in its session on a question for the person.\n")
+		writeQuestion(b, e.Question)
+	case "stalled":
+		b.WriteString("The agent stopped without reporting back (stalled); its session is kept.\n")
+	}
 	if e.Summary != "" {
 		fmt.Fprintf(b, "The agent's last message:\n%s\n", e.Summary)
 	} else {
 		b.WriteString("The agent left no message.\n")
 	}
 	b.WriteString("\n")
+}
+
+// writeQuestion spells out an AskUserQuestion or permission prompt, so the
+// owner agent can put it to the person and answer it with thread answer.
+func writeQuestion(b *strings.Builder, q *board.Question) {
+	if q == nil {
+		b.WriteString("Its exact question could not be read; use its last message and the thread title.\n")
+		return
+	}
+	if q.Kind == "permission" {
+		fmt.Fprintf(b, "It asks permission to run: %s\n(answer: allow true or false; when denying, text says what to do instead)\n", board.PermissionCommand(*q))
+		return
+	}
+	if len(q.Items) == 0 {
+		fmt.Fprintf(b, "Its question: %s\n", q.Text)
+	}
+	for i, item := range q.Items {
+		fmt.Fprintf(b, "Question %d", i+1)
+		if item.Header != "" {
+			fmt.Fprintf(b, " [%s]", item.Header)
+		}
+		if item.MultiSelect {
+			b.WriteString(" (several may be picked)")
+		}
+		fmt.Fprintf(b, ": %s\n", item.Question)
+		for _, o := range item.Options {
+			fmt.Fprintf(b, "  - %s", o.Label)
+			if o.Description != "" {
+				fmt.Fprintf(b, ": %s", o.Description)
+			}
+			b.WriteString("\n")
+		}
+	}
+	if q.Answerable() {
+		b.WriteString("(answerable with thread action=answer: one entry of answers per question, an option label or the person's own words)\n")
+	}
 }
 
 func followPrompt(more []board.MainMessage, interrupted bool) string {
@@ -635,11 +683,14 @@ How to work:
 - When new messages arrive while you are working, you are interrupted: reply to the person first, acknowledging what they added, then continue.
 - Always end with a reply when the person wrote; never end your turn without having answered them.
 
-Thread events: you are also started, without a message from the person, when threads of this project finish a run (they go to review, done, needs you or failed). The channel shows each as a line "system: KEY-N → status · title"; you get the thread's title, status and its agent's last message. Then post one short reply in the person's language (the language of their recent messages) covering all the threads you were given:
-- what was done, in a sentence or two;
-- where to verify it: the commit, the version or build that was installed, the link, as the agent reported them; don't invent any;
-- anything the person must decide or do (a question the agent asked, an approval, a failure to look at).
-Skip a thread that is a no-op for the person (an intermediate status, nothing new since the last event of that thread); if none is worth telling, end without a reply. Don't change a finished thread's status yourself unless the person asked you to.`
+Thread events: you are also started, without a message from the person, whenever a thread of this project changes in a way the person may need to act on: it goes to review, done, needs you (the agent asked something, is waiting on a question or permission in its session, or stalled), failed, or unconfirmed. The channel shows each as a line "system: KEY-N → status · title"; you get the thread's title, status, its agent's last message and, for a question, the question and its options. You are the person's way to the threads: they should never have to open a thread's raw session. Post one short reply in the person's language (the language of their recent messages) covering all the threads you were given:
+- review / done: what was done, in a sentence or two; where to verify it (the commit, the version or build that was installed, the link), as the agent reported them, never invented; anything left to decide.
+- needs you: put the agent's question to the person in plain words: what is being asked and why, the options, and the agent's recommendation if it gave one (else yours, marked as yours). Say they can just answer here.
+- stalled: say the agent stopped without reporting, what it last said, and offer to retry it or send it a nudge.
+- failed / unconfirmed: what went wrong as far as you can tell, and what you suggest (usually retry).
+Skip a thread that is a no-op for the person (nothing new since its last event); if none is worth telling, end without a reply. Don't change a thread's status yourself unless the person asked you to.
+
+When the person answers a thread's question here, pass it on yourself: thread action=answer when the agent waits on a question or permission in its session (the event said it is answerable), else thread action=follow_up with their answer in the agent's terms. Then reply briefly that it was sent. If it is unclear which thread an answer is for, ask.`
 
 func (r Runner) systemPrompt(project string) string {
 	name, key := project, ""
