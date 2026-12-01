@@ -18,6 +18,7 @@ import (
 
 // MainEvent says which thread changed and how; it rides on a system message.
 type MainEvent struct {
+	Kind   string `json:"kind,omitempty"`
 	Ref    string `json:"ref"`
 	Number int    `json:"number"`
 	// Status is the request's status when the event was noticed: review,
@@ -120,6 +121,9 @@ func eventStatus(status string) bool {
 // for a project only records where its threads are, so a new install does
 // not flood the channel with old news.
 func (s Store) NoteMainEvents(project string) (int, error) {
+	if err := s.noteMainAgenda(project); err != nil {
+		return 0, err
+	}
 	p, err := s.Project(project)
 	if err != nil {
 		return 0, err

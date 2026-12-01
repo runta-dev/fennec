@@ -55,6 +55,7 @@ fn event(id: u64, number: u64, status: &str) -> MainMessage {
         at: "2026-12-01T03:00:00Z".into(),
         body: format!("FEN-{number} → {status}"),
         event: Some(MainEvent {
+            kind: String::new(),
             number,
             status: status.into(),
             title: format!("Request {number}"),

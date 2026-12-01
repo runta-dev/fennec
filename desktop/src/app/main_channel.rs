@@ -1528,6 +1528,19 @@ impl FennecWindow {
                 .child(m.body.clone())
                 .into_any_element();
         };
+        if e.kind == "agenda_updated" {
+            return h_flex()
+                .id(SharedString::from(format!("main-event-{}", m.id)))
+                .max_w_full()
+                .min_w_0()
+                .gap(px(8.0))
+                .px(px(10.0))
+                .py(px(4.0))
+                .text_size(px(12.0))
+                .text_color(c("f_muted"))
+                .child(t("agenda_updated"))
+                .into_any_element();
+        }
         // Events retain their historical snapshot. Render the current request
         // state, refreshed by the existing board change subscription, even
         // when an owner-agent status action posts no new channel message.

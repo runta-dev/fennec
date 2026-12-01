@@ -297,6 +297,7 @@
     "desktop.ago_months": {"en-US": "{n} mo ago", "zh-CN": "{n} 个月前"},
     "desktop.ago_years": {"en-US": "{n} yr ago", "zh-CN": "{n} 年前"},
     "desktop.agenda_empty": {"en-US": "No agenda yet", "zh-CN": "还没有议程"},
+    "desktop.agenda_updated": {"en-US": "Agenda updated", "zh-CN": "议程已更新"},
     "desktop.in_progress": {"en-US": "{n} in progress", "zh-CN": "{n} 个进行中"},
     "desktop.k_current": {"en-US": "Current", "zh-CN": "当前"},
     "desktop.k_deprecated": {"en-US": "Deprecated", "zh-CN": "已弃用"},

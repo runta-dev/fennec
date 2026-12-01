@@ -112,7 +112,8 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
-	Messages []MainMessage `json:"messages"`
+	AgendaVersion string        `json:"agenda_version,omitempty"`
+	Messages      []MainMessage `json:"messages"`
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
