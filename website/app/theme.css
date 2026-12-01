@@ -143,7 +143,8 @@ body {
 :root[data-theme="dark"] .hero-loop .hl-type-cover { fill: #0e0f12; }
 :root[data-theme="dark"] .hero-loop .hl-base { fill: #22252e; stroke: #303440; }
 :root[data-theme="dark"] .hero-loop .hl-notch { fill: #353945; }
-:root[data-theme="dark"] .hero-loop .hl-arc { stroke: #343844; }
+:root[data-theme="dark"] .hero-loop .hl-arc,
+:root[data-theme="dark"] .hero-loop .hl-phone-link { stroke: #343844; }
 :root[data-theme="dark"] .hero-loop .hl-panel { fill: #15171c; stroke: #262932; }
 :root[data-theme="dark"] .hero-loop .hl-card { fill: #1b1d24; stroke: #2a2e38; }
 :root[data-theme="dark"] .hero-loop .hl-block:not(.hl-block-accent) { fill: #363a46; }

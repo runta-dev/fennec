@@ -155,6 +155,33 @@
 @keyframes hl-caption-live { 0%, 50% { opacity:1; } 53%, 86% { opacity:0; } 90%, 100% { opacity:1; } }
 @keyframes hl-caption-away { 0%, 53% { opacity:0; } 56%, 83% { opacity:1; } 86%, 100% { opacity:0; } }
 
+/* iPhone: dark until the Mac sleeps (57%), then wakes on the cloud link,
+   shows the three running agents and a finished-check notice (64%), and
+   sleeps again as the Mac reopens (84%). */
+.hero-loop :is(.hl-phone-body,.hl-phone-link) { vector-effect:non-scaling-stroke; }
+.hero-loop .hl-phone-body { fill:var(--surface); stroke:var(--border); }
+.hero-loop .hl-phone-screen { fill:#1b1c21; }
+.hero-loop .hl-phone-island { fill:#0b0b0d; }
+.hero-loop .hl-phone-lit { fill:var(--bg); }
+.hero-loop .hl-phone-on { opacity:0; animation:hl-phone-on 5s infinite; }
+.hero-loop .hl-phone-head { font-size:7.5px; font-weight:500; fill:var(--muted); }
+.hero-loop .hl-phone-bar { fill:var(--border); }
+.hero-loop .hl-phone-toast { opacity:0; animation:hl-phone-toast 5s infinite; }
+.hero-loop .hl-phone-toast rect { fill:var(--green); fill-opacity:.14; }
+.hero-loop .hl-phone-toast text { font-size:7px; font-weight:500; fill:var(--green); }
+.hero-loop .hl-phone-link { fill:none; stroke:#d2d2d2; stroke-width:1.2; stroke-dasharray:3 5; stroke-linecap:round; }
+.hero-loop .hl-phone-pulse { fill:none; stroke:var(--primary); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:10 90; stroke-dashoffset:100; opacity:0; animation:hl-phone-pulse 5s infinite; }
+@keyframes hl-phone-on { 0%, 57% { opacity:0; } 60%, 82% { opacity:1; } 85%, 100% { opacity:0; } }
+@keyframes hl-phone-toast { 0%, 64% { opacity:0; transform:translateY(4px); } 67%, 82% { opacity:1; transform:translateY(0); } 85%, 100% { opacity:0; } }
+@keyframes hl-phone-pulse {
+  0%, 57% { opacity:0; stroke-dashoffset:100; }
+  58% { opacity:1; stroke-dashoffset:100; animation-timing-function:linear; }
+  70% { opacity:1; stroke-dashoffset:0; }
+  70.01% { stroke-dashoffset:100; animation-timing-function:linear; }
+  82% { opacity:1; stroke-dashoffset:0; }
+  84%, 100% { opacity:0; stroke-dashoffset:0; }
+}
+
 @media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
 @media (prefers-reduced-motion: reduce) {
   .hero-loop *, .hero-loop { animation:none !important; }

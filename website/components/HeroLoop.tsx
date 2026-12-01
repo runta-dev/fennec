@@ -36,7 +36,7 @@ function LanePeriod({ offset, blocks }: { offset: number; blocks: Block[] }) {
 
 export default function HeroLoop() {
   return (
-    <svg className="hero-loop" viewBox="0 0 760 210" role="img" aria-label="Codex, Claude Code and Antigravity sessions started on your Mac move to the cloud and keep running while the laptop sleeps, then reopen on the same sessions.">
+    <svg className="hero-loop" viewBox="0 0 760 210" role="img" aria-label="Codex, Claude Code and Antigravity sessions started on your Mac move to the cloud and keep running while the laptop sleeps; your iPhone follows them, and the Mac reopens on the same sessions.">
       <defs>
         <clipPath id="hl-term-clip"><rect x="40" y="34" width="160" height="104" rx="5"/></clipPath>
         <clipPath id="hl-lane-clip"><rect x={LANE_X} y="66" width={LANE_WIDTH} height="72"/></clipPath>
@@ -72,6 +72,32 @@ export default function HeroLoop() {
         <text className="hl-zz hl-z1" x="132" y="134">z</text>
         <text className="hl-zz hl-z2" x="143" y="122">Z</text>
         <text className="hl-label" x="120" y="196" textAnchor="middle">Your Mac</text>
+      </g>
+
+      {/* Your iPhone: wakes while the Mac sleeps and follows the same cloud sessions. */}
+      <g className="hl-phone">
+        <path className="hl-phone-link" d="M452 150C430 150 414 132 393 132"/>
+        <path className="hl-phone-pulse" d="M452 150C430 150 414 132 393 132" pathLength={100}/>
+        <rect className="hl-phone-body" x="330" y="76" width="62" height="110" rx="12"/>
+        <rect className="hl-phone-screen" x="334" y="80" width="54" height="102" rx="9"/>
+        <g className="hl-phone-on">
+          <rect className="hl-phone-lit" x="334" y="80" width="54" height="102" rx="9"/>
+          <image href="/fennec.svg" x="339" y="91" width="9" height="9"/>
+          <text className="hl-phone-head" x="351" y="98">3 running</text>
+          {agents.map((a, i) => (
+            <g key={a.cmd}>
+              <image href={a.icon} x="339" y={108 + i * 15} width="9" height="9"/>
+              <circle className="hl-running-dot" cx="353" cy={112.5 + i * 15} r="1.6"/>
+              <rect className="hl-phone-bar" x="357" y={110.5 + i * 15} width={[26, 20, 24][i]} height="4" rx="2"/>
+            </g>
+          ))}
+          <g className="hl-phone-toast">
+            <rect x="337" y="157" width="48" height="15" rx="7.5"/>
+            <text x="361" y="167" textAnchor="middle">✓ tests pass</text>
+          </g>
+        </g>
+        <rect className="hl-phone-island" x="352" y="83" width="18" height="5" rx="2.5"/>
+        <text className="hl-label" x="361" y="196" textAnchor="middle">Your iPhone</text>
       </g>
 
       {/* One shared connection carries every session. */}
