@@ -71,7 +71,7 @@ var fixedTemplates = map[string]struct {
 		sections:    []string{"Design", "Wording", "How work is done", "Rejected proposals"},
 	},
 	AgendaDoc: {
-		description: "What the project is for and what is being worked on: the direction the person set, the one or two things in focus with a number to reach, routines, loose ends, and what is not now. The owner agent keeps it and works from it; the person can edit it.",
+		description: "What the project is for and what is being worked on: the direction the person set, the one or two things in focus with a number to reach, routines, loose ends, and what is not now. The owner agent keeps it and works from it; the person reads it beside the channel.",
 		heading:     "Agenda",
 		sections:    agendaSections,
 	},

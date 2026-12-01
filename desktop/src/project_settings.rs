@@ -780,7 +780,8 @@ impl FennecWindow {
                                         .font_weight(FontWeight::MEDIUM)
                                         .child(k.title.clone()),
                                 )
-                                .when(k.fixed && edit.is_none(), |d| {
+                                // FEN-470 (#669): the agenda is the agent's to keep.
+                                .when(k.fixed && k.id != board::AGENDA_DOC && edit.is_none(), |d| {
                                     let k = k.clone();
                                     d.child(secondary_button("knowledge-edit", t("k_edit"), false).flex_none().on_click(
                                         cx.listener(move |this, _, window, cx| this.edit_knowledge(&k, window, cx)),

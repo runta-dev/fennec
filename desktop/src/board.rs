@@ -731,6 +731,9 @@ pub fn knowledge(id: &str) -> Result<Vec<Concept>> {
     )?)?)
 }
 
+/// FEN-470: the knowledge note the Agenda tab shows (board.AgendaDoc).
+pub const AGENDA_DOC: &str = "AGENDA";
+
 /// FEN-470: the project's agenda (AGENDA.md) with its newest edits, newest
 /// first.
 pub fn agenda(project: &str) -> Result<Concept> {

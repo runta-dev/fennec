@@ -156,7 +156,7 @@ pub struct FennecWindow {
     side_tab: local_state::SideTab,
     /// FEN-334: each project's Ingestions feed, as last polled.
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
-    /// FEN-470: each project's agenda as last read, and its edit.
+    /// FEN-470: each project's agenda as last read.
     agenda: HashMap<String, agenda::Agenda>,
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
@@ -2183,6 +2183,9 @@ impl FennecWindow {
                     .child(
                         v_flex()
                             .w_full()
+                            // FEN-470 (#669): the agenda fills the pane, so
+                            // its empty state sits in the middle.
+                            .when(agenda, |d| d.flex_1())
                             // FEN-436: another project's list fades in too.
                             .when(sliding || project_in < 1.0, |d| {
                                 let tab = if sliding {
@@ -2669,9 +2672,6 @@ impl FennecWindow {
             .input
             .update(cx, |s, _| s.set_editor_style(style.clone()));
         self.settings.sync_input_styles(&style, cx);
-        for input in self.agenda.values().filter_map(|a| a.editing.as_ref()) {
-            input.update(cx, |s, _| s.set_editor_style(style.clone()));
-        }
         if let Some(project) = &self.new_project {
             project.name.update(cx, |s, _| s.set_editor_style(style.clone()));
         }

@@ -2,25 +2,22 @@
 //! Triggers: the project's AGENDA.md (what the project is for, what is in
 //! focus, routines, loose ends, what is not now), kept by the agent that
 //! runs the project, drawn as a document (headings, lists, checkboxes;
-//! KEY-n opens that thread), then its newest edits: when, by whom, which
-//! section, and why, in local time. The person edits it in place: the
-//! whole text in a box, saved as one logged edit; the agent sees the new
-//! text on its next turn and works from it.
+//! KEY-n opens that thread), then the threads done most recently and the
+//! agenda's newest edits: when, by whom, which section, and why.
 //!
-//! #659: it is the pane's main view (first, and where the pane opens), so
-//! it also lists the threads done most recently, between the document and
-//! its edits.
+//! #659: it is the pane's main view (first, and where the pane opens).
+//! #669: it is read-only; the agent keeps it (knowledge tool), and the
+//! person corrects a priority by saying so in the channel. With nothing on
+//! it, one line under a thin icon in the middle of the pane.
+//! #667: times are relative ("5 min ago", "Yesterday"), in local time.
 //!
 //! The tab's name is the `desktop.agenda` string, the one place to rename
-//! it; `AGENDA_DOC` is the note it shows.
+//! it; `board::AGENDA_DOC` is the note it shows.
 //!
 //! It is read when the tab opens and again when the channel moves while it
 //! is shown (the agent edits it as it works), never on a timer.
 use super::*;
 use super::{skeleton, thread_refs};
-
-/// The knowledge note the tab shows (board.AgendaDoc).
-pub(crate) const AGENDA_DOC: &str = "AGENDA";
 
 /// How many recently done threads the tab lists.
 const DONE_SHOWN: usize = 5;
@@ -28,13 +25,10 @@ const DONE_SHOWN: usize = 5;
 /// How many of its newest edits the tab lists.
 const CHANGES_SHOWN: usize = 5;
 
-/// One project's agenda as last read, and the edit in progress.
+/// One project's agenda as last read.
 #[derive(Default)]
 pub(crate) struct Agenda {
     pub(crate) doc: Option<board::Concept>,
-    pub(crate) editing: Option<Entity<TextareaState>>,
-    saving: bool,
-    failed: bool,
 }
 
 impl FennecWindow {
@@ -55,8 +49,11 @@ impl FennecWindow {
                 let state = this.agenda.entry(project.clone()).or_default();
                 match read {
                     Ok(doc) => {
-                        let same = state.doc.as_ref().is_some_and(|d| d.body == doc.body && d.changes.len() == doc.changes.len()
-                            && d.changes.first().map(|c| &c.at) == doc.changes.first().map(|c| &c.at));
+                        let same = state.doc.as_ref().is_some_and(|d| {
+                            d.body == doc.body
+                                && d.changes.len() == doc.changes.len()
+                                && d.changes.first().map(|c| &c.at) == doc.changes.first().map(|c| &c.at)
+                        });
                         if same {
                             return;
                         }
@@ -76,68 +73,11 @@ impl FennecWindow {
         }));
     }
 
-    /// Opens the agenda's text for editing.
-    fn edit_agenda(&mut self, project: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(state) = self.agenda.get_mut(project) else { return };
-        let body = state.doc.as_ref().map(|d| d.body.trim().to_owned()).unwrap_or_default();
-        let input = cx.new(|cx| {
-            let mut s = TextareaState::new(window, cx).auto_grow(10, 2000);
-            s.set_value(body, window, cx);
-            s
-        });
-        input.read(cx).focus_handle(cx).focus(window, cx);
-        state.editing = Some(input);
-        state.failed = false;
-        cx.notify();
-    }
-
-    /// Saves the edited text as one logged rewrite, then shows what the
-    /// board kept.
-    fn save_agenda(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(scope) = self.board_scope.clone() else { return };
-        let by = format!("human:{}", self.me);
-        let Some(state) = self.agenda.get_mut(&project) else { return };
-        let Some(input) = state.editing.clone() else { return };
-        if state.saving {
-            return;
-        }
-        let text = input.read(cx).value().to_string();
-        if state.doc.as_ref().is_some_and(|d| d.body.trim() == text.trim()) {
-            state.editing = None;
-            cx.notify();
-            return;
-        }
-        state.saving = true;
-        state.failed = false;
-        cx.notify();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let p = project.clone();
-            let saved = cx
-                .background_spawn(async move {
-                    scope.run(|| board::rewrite_knowledge(&p, AGENDA_DOC, &text, &by, &t("agenda_edited_why")))?;
-                    scope.run(|| board::agenda(&p))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                let state = this.agenda.entry(project).or_default();
-                state.saving = false;
-                match saved {
-                    Ok(doc) => {
-                        state.doc = Some(doc);
-                        state.editing = None;
-                    }
-                    Err(_) => state.failed = true,
-                }
-                cx.notify();
-            });
-        }));
-    }
-
     /// The tab's content: a skeleton until the first read, then the
-    /// document (or its editor) and its newest edits.
+    /// document, the threads done lately and its newest edits.
     pub(super) fn agenda_view(&self, p: &Project, cx: &mut Context<Self>) -> AnyElement {
         let state = self.agenda.get(&p.id);
-        let content = state.and_then(|s| s.doc.as_ref().map(|doc| self.agenda_doc(p, s, doc, cx)));
+        let content = state.and_then(|s| s.doc.as_ref().map(|doc| self.agenda_doc(p, doc, cx)));
         skeleton::reveal(
             format!("agenda-reveal-{}", p.id),
             content,
@@ -146,115 +86,61 @@ impl FennecWindow {
             || agenda_bars().into_any_element(),
         )
         .w_full()
+        .flex_1()
         .into_any_element()
     }
 
-    fn agenda_doc(&self, p: &Project, state: &Agenda, doc: &board::Concept, cx: &mut Context<Self>) -> AnyElement {
-        let project = p.id.clone();
-        let edit = state.editing.as_ref();
+    fn agenda_doc(&self, p: &Project, doc: &board::Concept, cx: &mut Context<Self>) -> AnyElement {
         let body = shown_body(&doc.body);
+        let now = sessions::now_ms();
         let page = v_flex()
             .id("agenda")
             .debug_selector(|| "agenda".into())
             .w_full()
+            .flex_1()
             .pt(px(super::SIDE_LIST_TOP))
             .px(px(6.0))
             .gap(px(14.0));
-        let page = match edit {
-            Some(input) => page.child(
-                v_flex()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .px(px(10.0))
-                            .py(px(8.0))
-                            .rounded(px(8.0))
-                            .border_1()
-                            .border_color(c("f_field"))
-                            .bg(c("background"))
-                            .text_size(px(13.0))
-                            .child(Textarea::new(input)),
-                    )
-                    .child(
-                        h_flex()
-                            .gap(px(8.0))
-                            .child({
-                                let project = project.clone();
-                                primary_button("agenda-save", t("save_changes").to_string())
-                                    .when(state.saving, |d| d.opacity(0.6))
-                                    .on_click(cx.listener(move |this, _, window, cx| this.save_agenda(project.clone(), window, cx)))
-                            })
-                            .child({
-                                let project = project.clone();
-                                secondary_button("agenda-cancel", t("cancel"), false).on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(s) = this.agenda.get_mut(&project) {
-                                        s.editing = None;
-                                        s.failed = false;
-                                    }
-                                    cx.notify();
-                                }))
-                            })
-                            .when(state.failed, |d| {
-                                d.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t("k_save_failed")))
-                            }),
-                    ),
-            ),
-            None => {
-                let known: HashSet<u64> = self.requests.get(&p.id).map(|l| l.iter().map(|r| r.number).collect()).unwrap_or_default();
-                let on_link = {
-                    let project = project.clone();
-                    let this = cx.weak_entity();
-                    move |url: &SharedString, window: &mut Window, cx: &mut App| match thread_refs::request_link(url) {
-                        Some(n) => {
-                            let project = project.clone();
-                            let _ = this.update(cx, |this, cx| this.open_thread(project, n, window, cx));
-                        }
-                        None => cx.open_url(url),
-                    }
-                };
-                page.child(
-                    h_flex().justify_end().child({
+        let page = if body.is_empty() {
+            page.child(agenda_empty())
+        } else {
+            let known: HashSet<u64> = self.requests.get(&p.id).map(|l| l.iter().map(|r| r.number).collect()).unwrap_or_default();
+            let on_link = {
+                let project = p.id.clone();
+                let this = cx.weak_entity();
+                move |url: &SharedString, window: &mut Window, cx: &mut App| match thread_refs::request_link(url) {
+                    Some(n) => {
                         let project = project.clone();
-                        secondary_button("agenda-edit", t("k_edit"), false)
-                            .on_click(cx.listener(move |this, _, window, cx| this.edit_agenda(&project, window, cx)))
-                    }),
+                        let _ = this.update(cx, |this, cx| this.open_thread(project, n, window, cx));
+                    }
+                    None => cx.open_url(url),
+                }
+            };
+            page.child(
+                gpui_base::text::TextView::markdown(
+                    SharedString::from(format!("agenda-{}", p.id)),
+                    thread_refs::link_refs(&body, &p.key, &known),
                 )
-                .child(if body.is_empty() {
-                    div()
-                        .id("agenda-empty")
-                        .debug_selector(|| "agenda-empty".into())
-                        .py(px(28.0))
-                        .text_size(px(13.0))
-                        .text_color(c("f_muted"))
-                        .child(t("agenda_empty"))
-                        .into_any_element()
-                } else {
-                    gpui_base::text::TextView::markdown(
-                        SharedString::from(format!("agenda-{}", p.id)),
-                        thread_refs::link_refs(&body, &p.key, &known),
-                    )
-                    .style(ui::markdown_style())
-                    .text_size(px(13.5))
-                    .text_color(c("f_text"))
-                    .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
-                    .into_any_element()
-                })
-            }
+                .style(ui::markdown_style())
+                .text_size(px(13.5))
+                .text_color(c("f_text"))
+                .on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
+            )
         };
-        page.when(edit.is_none(), |d| d.children(self.recently_done(p, cx)))
-            .when(!doc.changes.is_empty(), |d| d.child(agenda_changes(&doc.changes)))
+        page.children(self.recently_done(p, now, cx))
+            .when(!doc.changes.is_empty(), |d| d.child(agenda_changes(&doc.changes, now)))
             .into_any_element()
     }
 
     /// #659: the threads done most recently, newest first, under the
     /// document: what was finished lately, big and small. A row opens its
     /// thread.
-    fn recently_done(&self, p: &Project, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn recently_done(&self, p: &Project, now: u64, cx: &mut Context<Self>) -> Option<AnyElement> {
         let mut done: Vec<&Request> = self.requests.get(&p.id)?.iter().filter(|r| r.resolved()).collect();
         if done.is_empty() {
             return None;
         }
-        done.sort_by(|a, b| b.updated.cmp(&a.updated));
+        done.sort_by(|a, b| sessions::rfc3339_ms(&b.updated).cmp(&sessions::rfc3339_ms(&a.updated)));
         let rows = done.into_iter().take(DONE_SHOWN).map(|r| {
             let (project, n) = (p.id.clone(), r.number);
             h_flex()
@@ -271,7 +157,13 @@ impl FennecWindow {
                 .on_click(cx.listener(move |this, _, window, cx| this.open_thread(project.clone(), n, window, cx)))
                 .child(div().flex_none().text_color(c("f_muted")).child(format!("{}-{n}", p.key)))
                 .child(div().flex_1().min_w_0().truncate().text_color(c("f_text")).child(r.title.split_whitespace().collect::<Vec<_>>().join(" ")))
-                .child(div().flex_none().text_size(px(11.5)).text_color(c("f_muted")).child(crate::local_time::day(&r.updated)))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .text_color(c("f_muted"))
+                        .child(crate::local_time::relative(&r.updated, now)),
+                )
         });
         Some(
             v_flex()
@@ -295,6 +187,22 @@ impl FennecWindow {
     }
 }
 
+/// #669: nothing on the agenda: a thin icon over one line, in the middle
+/// of the space the document would take (the pane, when nothing is under
+/// it). No subtitle, no button.
+fn agenda_empty() -> impl IntoElement {
+    v_flex()
+        .id("agenda-empty")
+        .debug_selector(|| "agenda-empty".into())
+        .flex_1()
+        .min_h(px(160.0))
+        .items_center()
+        .justify_center()
+        .gap(px(10.0))
+        .child(ui::icon("agenda", 22.0, c("f_muted").opacity(0.7)))
+        .child(div().text_size(px(13.0)).text_color(c("f_muted")).child(t("agenda_empty")))
+}
+
 /// What the document shows: its text without the "# Agenda" title (the tab
 /// already says it) and without sections that have nothing in them yet.
 pub(crate) fn shown_body(body: &str) -> String {
@@ -302,10 +210,6 @@ pub(crate) fn shown_body(body: &str) -> String {
     if lines.first().is_some_and(|l| l.starts_with("# ")) {
         lines.remove(0);
     }
-    // Sections: a heading and the lines under it, up to the next heading.
-    let mut out: Vec<&str> = Vec::new();
-    let mut pending: Vec<&str> = Vec::new();
-    let mut fence = false;
     fn heading(l: &str) -> bool {
         l.starts_with("## ") || l.starts_with("### ")
     }
@@ -316,6 +220,10 @@ pub(crate) fn shown_body(body: &str) -> String {
         }
         pending.clear();
     }
+    // Sections: a heading and the lines under it, up to the next heading.
+    let mut out: Vec<&str> = Vec::new();
+    let mut pending: Vec<&str> = Vec::new();
+    let mut fence = false;
     for l in lines {
         if l.trim_start().starts_with("```") {
             fence = !fence;
@@ -341,9 +249,9 @@ pub(crate) fn editor(by: &str) -> String {
     }
 }
 
-/// The newest edits under the document, set off by a hairline: when (local
-/// time), who, which section on one muted line, why under it.
-fn agenda_changes(changes: &[board::KnowledgeChange]) -> impl IntoElement {
+/// The newest edits under the document, set off by a hairline: when
+/// (relative, local), who, which section on one muted line, why under it.
+fn agenda_changes(changes: &[board::KnowledgeChange], now: u64) -> impl IntoElement {
     v_flex()
         .id("agenda-changes")
         .debug_selector(|| "agenda-changes".into())
@@ -359,7 +267,7 @@ fn agenda_changes(changes: &[board::KnowledgeChange]) -> impl IntoElement {
                 .child(t("agenda_changes")),
         )
         .children(changes.iter().take(CHANGES_SHOWN).map(|ch| {
-            let head = [crate::local_time::stamp(&ch.at), editor(&ch.by), ch.section.clone()]
+            let head = [crate::local_time::relative(&ch.at, now), editor(&ch.by), ch.section.clone()]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
@@ -374,15 +282,14 @@ fn agenda_changes(changes: &[board::KnowledgeChange]) -> impl IntoElement {
         }))
 }
 
-/// The document's place until its first read: an Edit button's slot, then
-/// three sections of lines, as `agenda_doc` lays them out.
+/// The document's place until its first read: three sections of lines,
+/// as `agenda_doc` lays them out.
 fn agenda_bars() -> Div {
     v_flex()
         .w_full()
         .pt(px(super::SIDE_LIST_TOP))
         .px(px(6.0))
         .gap(px(18.0))
-        .child(h_flex().justify_end().child(skeleton::bar(px(44.0), 24.0)))
         .child(skeleton::section(13.5, 3, 0))
         .child(skeleton::section(13.5, 2, 1))
         .child(skeleton::section(13.5, 3, 2))
