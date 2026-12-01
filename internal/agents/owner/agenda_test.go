@@ -157,6 +157,9 @@ func drain(t *testing.T, s board.Store, p board.Project) {
 // at once; a restart while the alignment card waits doesn't ask again.
 func TestWorkSessionStartsAtOnce(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaUnknown)
+	// FEN-475: with the agenda alignment on, no Focus is its to ask; the
+	// session at start is for when it is off.
+	r.Agenda.AlignOff = true
 	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- x\n\n## Focus\n\n## Dirty work\n")
 	// An empty project gets no session.
 	tick(r, p, *now)
@@ -402,6 +405,7 @@ func lastProposal(t *testing.T, s board.Store, p board.Project) board.MainMessag
 // last aligned, and the session asks; not while an alignment card waits.
 func TestAlignmentSection(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
+	r.Agenda.AlignOff = true // FEN-475: else no Focus is the alignment's to ask
 	a := board.AgendaBook{Aligned: now.Add(-time.Hour)}
 	if got := r.alignSection(p.ID, a, nil, *now); !strings.Contains(got, "has no Focus") {
 		t.Fatalf("no focus: %q", got)

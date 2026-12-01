@@ -842,6 +842,9 @@ pub struct WatcherProposal {
 #[serde(default)]
 pub struct AgendaWeek {
     pub kind: String,
+    /// FEN-475: "metrics" on an alignment card asking what the project is
+    /// measured by.
+    pub topic: String,
     pub week: String,
     pub done: Vec<String>,
     pub plan: Vec<String>,

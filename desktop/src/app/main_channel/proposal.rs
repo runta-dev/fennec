@@ -48,7 +48,12 @@ impl FennecWindow {
         // priorities. No icon; the body is the two lists; it ends in Approve
         // alone (the person changes it by answering in a few words).
         if let Some(a) = p.agenda.as_ref().filter(|_| p.action == "agenda") {
-            let head = if a.kind == "align" { "agenda_align" } else { "agenda_week" };
+            // FEN-475: the agenda alignment's question, what to measure.
+            let head = match (a.kind.as_str(), a.topic.as_str()) {
+                ("align", "metrics") => "agenda_metrics",
+                ("align", _) => "agenda_align",
+                _ => "agenda_week",
+            };
             return self.card(m, t(head), None, w.title.clone(), on_link)
                 .child(self.proposal_footer(project, key, m.id, p, window, cx))
                 .into_any_element();

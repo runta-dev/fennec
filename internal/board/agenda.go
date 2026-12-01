@@ -36,10 +36,27 @@ const (
 	AgendaCardAlign = "align"
 )
 
+// AgendaAlignName (FEN-475) is the agenda alignment's name among the
+// triggers: when the agenda is empty, thin or long unconfirmed, it wakes the
+// owner agent to ask the person what the project should be measured by,
+// with its own recommendation, on an alignment card.
+const AgendaAlignName = "agenda-align"
+
+// AgendaTopicMetrics marks an alignment card that asks for the project's
+// north-star metrics (FEN-475): its list is the recommended metrics.
+const AgendaTopicMetrics = "metrics"
+
 // AgendaWeek is an agenda card's content.
 type AgendaWeek struct {
 	// Kind is AgendaCardWeek (the default) or AgendaCardAlign.
 	Kind string `json:"kind,omitempty"`
+	// Topic is AgendaTopicMetrics on an alignment card asking for the
+	// project's metrics (FEN-475), else empty.
+	Topic string `json:"topic,omitempty"`
+	// Direction is, on a metrics card for an agenda with none yet, the
+	// Direction the owner agent drafted for the person to confirm
+	// (FEN-475, #691).
+	Direction []string `json:"direction,omitempty"`
 	// Week is the ISO week it was posted in, e.g. "2026-W49", in the
 	// person's zone.
 	Week string `json:"week"`
@@ -85,6 +102,24 @@ type AgendaBook struct {
 	// asked for once a week, not at every session until it is posted.
 	Asked    string          `json:"asked,omitempty"`
 	Sessions []AgendaSession `json:"sessions,omitempty"`
+	// AlignSeen is when the agenda alignment first saw a gap it could ask
+	// about; the first ask waits a little after it (FEN-475).
+	AlignSeen time.Time `json:"align_seen,omitzero"`
+	// Ask is the agenda alignment's last question (FEN-475).
+	Ask *AgendaAsk `json:"ask,omitempty"`
+}
+
+// AgendaAsk is when the agenda alignment last woke the owner agent to ask
+// the person, why, and how many times in a row it went unanswered.
+type AgendaAsk struct {
+	At time.Time `json:"at"`
+	// Gaps: what the agenda lacked ("no Focus", "Direction thin", ...).
+	Gaps []string `json:"gaps,omitempty"`
+	// Tries counts the asks since the person last answered an agenda card.
+	Tries int `json:"tries"`
+	// Ignored is when the person ignored the metrics card this ask led to
+	// (FEN-477): not now, so the next ask waits the longest.
+	Ignored time.Time `json:"ignored,omitzero"`
 }
 
 const agendaSessionsKept = 60
@@ -139,11 +174,15 @@ func ISOWeek(t time.Time, loc *time.Location) string {
 // rewritten.
 func (s Store) ProposeAgendaWeek(project, title, body string, week AgendaWeek, seen int) (MainMessage, bool, error) {
 	title, body = strings.TrimSpace(title), strings.TrimSpace(body)
-	week.Done, week.Plan = agendaLines(week.Done), agendaLines(week.Plan)
+	week.Done, week.Plan, week.Direction = agendaLines(week.Done), agendaLines(week.Plan), agendaLines(week.Direction)
 	if week.Kind == "" {
 		week.Kind = AgendaCardWeek
 	}
 	switch {
+	case week.Topic != "" && (week.Topic != AgendaTopicMetrics || week.Kind != AgendaCardAlign):
+		return MainMessage{}, false, fmt.Errorf("%w: topic metrics is an alignment card's", ErrInvalid)
+	case len(week.Direction) > 0 && week.Topic != AgendaTopicMetrics, len(week.Direction) > 7:
+		return MainMessage{}, false, fmt.Errorf("%w: direction: on a metrics card, at most 7 lines", ErrInvalid)
 	case week.Kind != AgendaCardWeek && week.Kind != AgendaCardAlign:
 		return MainMessage{}, false, fmt.Errorf("%w: kind is week or align", ErrInvalid)
 	case title == "" || utf8.RuneCountInString(title) > 80 || strings.ContainsAny(title, "\r\n"):
@@ -212,6 +251,12 @@ func (s Store) ProposeAgendaWeek(project, title, body string, week AgendaWeek, s
 	return out, rewritten, err
 }
 
+// SupersedeAgendaCard withdraws a waiting agenda card (FEN-475: the
+// agenda alignment asks anew when one went unanswered).
+func (s Store) SupersedeAgendaCard(project string, id int) {
+	s.supersede(project, id)
+}
+
 func agendaLines(in []string) []string {
 	var out []string
 	for _, l := range in {
@@ -275,8 +320,12 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 	if err != nil {
 		return out, err
 	}
+	ignoredMetrics := wake == "ignored" && out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics
 	if _, err := s.ChangeAgenda(project, func(a *AgendaBook) error {
 		a.Aligned = now
+		if ignoredMetrics && a.Ask != nil {
+			a.Ask.Ignored = now
+		}
 		return nil
 	}); err != nil {
 		return out, err
@@ -285,6 +334,12 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 	switch wake {
 	case "approved":
 		body = fmt.Sprintf("## Agenda card answered\n\nThe person approved your alignment card #%d. Make AGENDA.md say what it proposed (targeted edits, why: card #%d approved), then move on it. Post nothing about it.", id, id)
+		if out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics {
+			body = fmt.Sprintf("## Agenda card answered\n\nThe person approved the metrics on your card #%d. Write them into AGENDA.md (targeted edits, why: card #%d approved): the main one into Direction as what the project is measured by, and each as a Focus: with its number now (or that it is to be measured) and its target, or as the done criterion it is. Then, for each one with a number, create the trigger that measures it (watcher action=create, focus = the entry); a done criterion gets none: its progress is the threads done and the person's word. Post nothing about it.", id, id)
+			if d := out.Proposal.Agenda.Direction; len(d) > 0 {
+				body += "\nThe card's Direction was approved too; write each line into AGENDA.md › Direction first:\n- " + strings.Join(d, "\n- ")
+			}
+		}
 	case "ignored":
 		body = fmt.Sprintf("## Agenda card answered\n\nThe person ignored agenda card #%d: it is NOT approved. Don't put what it proposed into AGENDA.md and don't post it again unchanged; keep working from AGENDA.md as it is. Post nothing about it.", id)
 	case "rejected":
@@ -295,6 +350,9 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 			body += " without saying why"
 		}
 		body += ".\nChange AGENDA.md as they said (with why), then post the card again with agenda (same kind: it is posted anew). With no reason, ask them in one short line what to change."
+		if out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics {
+			body += " If they named their own metrics or targets, take them as approved: write them into AGENDA.md (the main one into Direction, each as a Focus with its target or done criterion), create the trigger that measures each one with a number, and don't post the card again."
+		}
 	}
 	if body != "" {
 		if _, err := s.WakeOwner(project, OwnerWake{Ingestion: AgendaName, Kind: "agenda", Finding: "agenda card answered"}, body); err != nil {

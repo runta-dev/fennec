@@ -210,6 +210,13 @@ func (r Runner) tickReviews(now time.Time, projects []string) {
 		} else if !dd.IsZero() && dd.Before(due) {
 			due = dd
 		}
+		// FEN-475: the agenda alignment.
+		if al, err := r.alignIfDue(p, now); err != nil {
+			log.Printf("agenda alignment %s: %v", p, err)
+			due = now.Add(time.Minute)
+		} else if !al.IsZero() && al.Before(due) {
+			due = al
+		}
 		w.mu.Lock()
 		if w.pokes[p] == poked { // else a trigger came in meanwhile: read again
 			w.next[p] = due
@@ -760,6 +767,11 @@ func (r Runner) settleLedger(project string, a *run, wakes []board.OwnerWake, on
 			}
 			continue
 		}
+		if w.Kind == "align" {
+			// FEN-475: the ask is recorded when it starts; the card is
+			// the outcome.
+			continue
+		}
 		if w.Kind == "agenda" {
 			// FEN-471: how the work session ended.
 			if err := r.Store.FinishAgendaSession(project, a.actions); err != nil {
@@ -883,7 +895,7 @@ func onlyReview(messages []board.MainMessage) bool {
 	n := 0
 	for _, m := range messages {
 		if m.Quiet && m.Wake != nil {
-			if m.Wake.Kind != "review" && m.Wake.Kind != "demand" && m.Wake.Kind != "agenda" {
+			if m.Wake.Kind != "review" && m.Wake.Kind != "demand" && m.Wake.Kind != "agenda" && m.Wake.Kind != "align" {
 				return false
 			}
 			n++
@@ -917,7 +929,7 @@ var reviewWithoutCards = strings.NewReplacer(
 // withReviewGuide puts the watcher review's part before the prompt's last
 // paragraph.
 func withReviewGuide(prompt string) string {
-	guide := reviewGuide + demandGuide + agendaGuide
+	guide := reviewGuide + demandGuide + agendaGuide + agendaAlignGuide
 	if !hasTool("watcher") {
 		guide = reviewWithoutCards.Replace(guide)
 	}

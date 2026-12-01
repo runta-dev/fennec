@@ -53,6 +53,22 @@ type AgendaConfig struct {
 	// Settle, MaxWait and MinGap pace sessions after changes (5, 15 and
 	// 10 min).
 	Settle, MaxWait, MinGap time.Duration
+	// AlignOff turns the agenda alignment off (FEN-475, agenda_align.go).
+	AlignOff bool
+	// Repos is where the projects' repositories are checked out (default
+	// ~/repos/<owner>/<name>); a new project's README comes from there.
+	Repos string
+}
+
+func (c AgendaConfig) repos() string {
+	if c.Repos != "" {
+		return c.Repos
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "repos")
 }
 
 func (c AgendaConfig) settle() time.Duration  { return orDuration(c.Settle, 5*time.Minute) }
@@ -63,10 +79,12 @@ func (c AgendaConfig) minGap() time.Duration  { return orDuration(c.MinGap, 10*t
 const agendaCheck = time.Minute
 
 // AgendaConfigFromEnv: FENNEC_AGENDA=off, FENNEC_AGENDA_SETTLE (5m),
-// FENNEC_AGENDA_MAX_WAIT (15m), FENNEC_AGENDA_MIN_GAP (10m).
+// FENNEC_AGENDA_MAX_WAIT (15m), FENNEC_AGENDA_MIN_GAP (10m),
+// FENNEC_AGENDA_ALIGN=off.
 func AgendaConfigFromEnv() AgendaConfig {
 	var c AgendaConfig
 	c.Off = strings.EqualFold(os.Getenv("FENNEC_AGENDA"), "off")
+	c.AlignOff = strings.EqualFold(os.Getenv("FENNEC_AGENDA_ALIGN"), "off")
 	for name, into := range map[string]*time.Duration{
 		"FENNEC_AGENDA_SETTLE":   &c.Settle,
 		"FENNEC_AGENDA_MAX_WAIT": &c.MaxWait,
@@ -170,7 +188,9 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		// project as it is (never woke, or something changed since), and
 		// not for a project with nothing in it yet.
 		m.started = true
-		if len(focus) == 0 && !r.alignWaiting(project, a) && r.hasActivity(project) {
+		// FEN-475: with the agenda alignment on, an agenda without a Focus
+		// is its to ask about (with its own pace), not a session's.
+		if len(focus) == 0 && r.Agenda.AlignOff && !r.alignWaiting(project, a) && r.hasActivity(project) {
 			if changed, _ := r.agendaChanges(project, since, now); a.Woke.IsZero() || len(changed) > 0 {
 				why = append(why, "start, no Focus")
 			}
@@ -295,10 +315,11 @@ func (r Runner) alignSection(project string, a board.AgendaBook, focus []string,
 	}
 	var b strings.Builder
 	switch {
-	case len(focus) == 0:
+	case len(focus) == 0 && r.Agenda.AlignOff:
 		b.WriteString("\n## Alignment\n\nThe agenda has no Focus. From what is done and what is open, propose the roadmap: the next milestone and the one or two Focus to get there, each with its number (agenda action=align).\n")
 	case done >= alignAfter:
 		fmt.Fprintf(&b, "\n## Alignment\n\n%d threads were done since the person last aligned with you (%s). Check the direction: is a Focus reached, stuck, or no longer the most valuable thing? If the next milestone or the priorities should change, propose it (agenda action=align); if they still hold, do nothing about it.\n", done, stamp(since, r.zone(project), "01-02 15:04"))
+		b.WriteString(unmeasured(focus))
 	}
 	return b.String()
 }
@@ -461,7 +482,12 @@ func (r Runner) agendaBody(project string, now, since time.Time, why, lines, foc
 	}
 	b.WriteString("\nFocus, and what measures it:\n")
 	if len(focus) == 0 {
-		b.WriteString("- (no Focus in AGENDA.md: if the agenda and the threads make one clear, propose it to the person; else leave it)\n")
+		if r.Agenda.AlignOff {
+			b.WriteString("- (no Focus in AGENDA.md: if the agenda and the threads make one clear, propose it to the person; else leave it)\n")
+		} else {
+			// FEN-475: the agenda alignment asks the person for it.
+			b.WriteString("- (no Focus in AGENDA.md yet: the agenda alignment asks the person for it; go on with the Direction meanwhile)\n")
+		}
 	}
 	if f, err := r.Store.Watchers(project); err == nil {
 		var feed board.IngestionFeed
@@ -470,6 +496,11 @@ func (r Runner) agendaBody(project string, now, since time.Time, why, lines, foc
 		}
 		for _, e := range focus {
 			w := focusWatcher(f, e)
+			if w == nil && !measurable(e) {
+				// #697: a done criterion; no trigger to ask for.
+				fmt.Fprintf(&b, "- %s — no number: judge it by the threads done and the person's word\n", oneLine(e, 160))
+				continue
+			}
 			if w == nil {
 				fmt.Fprintf(&b, "- %s — no trigger measures it yet: create one (watcher create, focus=this entry)\n", oneLine(e, 160))
 				continue
@@ -495,8 +526,24 @@ func (r Runner) agendaBody(project string, now, since time.Time, why, lines, foc
 	}
 	if weekly {
 		b.WriteString(r.weekSection(project, now))
+		b.WriteString(unmeasured(focus))
 	}
 	return b.String()
+}
+
+// unmeasured asks, on the card, about the Focus without a number (#697):
+// their progress is the person's call, so the card asks in one line.
+func unmeasured(focus []string) string {
+	var list []string
+	for _, f := range focus {
+		if !measurable(f) {
+			list = append(list, "- "+oneLine(f, 160))
+		}
+	}
+	if len(list) == 0 {
+		return ""
+	}
+	return "\nFocus without a number (progress is the person's call):\n" + strings.Join(list, "\n") + "\nIf you post a card, add a line in its text asking whether this is going as they expect, with what was done for it.\n"
 }
 
 // weekSection asks for the weekly agenda card, with last week's facts.
@@ -566,15 +613,17 @@ var agendaTool = map[string]any{
 	"description": "Agenda cards, the person's one light way to align your priorities: they approve with one tap or answer in a few words. " +
 		"action=week posts this week's card: what moved last week (done) and what you plan this week (plan). " +
 		"action=align, whenever progress calls for it: a milestone reached, a Focus done or stuck, the direction looking wrong, or wider authority you'd like (e.g. accepting a kind of thread yourself): done = what moved since they last aligned, plan = the next milestone, Focus or priorities you propose. Approved, you are told to write it into AGENDA.md (or TASTE.md). " +
-		"While a card waits, calling the same action again rewrites it. The card is the message: don't also describe it in a post.",
+		"action=metrics, when an \"## Agenda alignment\" finding asks: the question what the project should be measured by (text), your recommended metrics, each \"metric: now → target\" (plan), and what you based them on (done). " +
+		"While a card waits, calling the same action again rewrites it (week, or align and metrics alike). The card is the message: don't also describe it in a post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"action": map[string]any{"type": "string", "enum": []string{"week", "align"}},
-			"title":  map[string]any{"type": "string", "description": "a few words in the person's language, e.g. \"本周议程 12-01 – 12-07\"."},
-			"text":   map[string]any{"type": "string", "description": "optional: one or two sentences above the lists (e.g. what changed in direction), in the person's language."},
-			"done":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "what moved (last week, or since the last alignment), 0 to 7 lines, with threads (FEN-12) and numbers where there are some."},
-			"plan":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "week: what you plan this week; align: what you propose next (milestone, Focus, priorities); 1 to 7 lines, most important first."},
+			"action":    map[string]any{"type": "string", "enum": []string{"week", "align", "metrics"}},
+			"title":     map[string]any{"type": "string", "description": "a few words in the person's language, e.g. \"本周议程 12-01 – 12-07\"."},
+			"text":      map[string]any{"type": "string", "description": "optional: one or two sentences above the lists (e.g. what changed in direction), in the person's language."},
+			"done":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "what moved (last week, or since the last alignment), 0 to 7 lines, with threads (FEN-12) and numbers where there are some."},
+			"plan":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "week: what you plan this week; align: what you propose next (milestone, Focus, priorities); metrics: the 1 to 3 metrics you recommend, \"metric: now → target\" where a number can be measured, else a checkable done criterion; 1 to 7 lines, most important first."},
+			"direction": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "metrics only, when the agenda has no Direction yet: the Direction you draft, 2 to 4 short lines."},
 		},
 		"required":             []string{"action", "title", "plan"},
 		"additionalProperties": false,
@@ -583,45 +632,57 @@ var agendaTool = map[string]any{
 
 func (t Tools) agenda(raw json.RawMessage) (string, error) {
 	var in struct {
-		Action, Title, Text string
-		Done, Plan          []string
+		Action, Title, Text   string
+		Done, Plan, Direction []string
 	}
 	if json.Unmarshal(raw, &in) != nil {
 		return "", errors.New("invalid arguments")
 	}
-	if in.Action != board.AgendaCardWeek && in.Action != board.AgendaCardAlign {
-		return "", errors.New("action is week or align")
+	kind, topic := in.Action, ""
+	if in.Action == "metrics" {
+		kind, topic = board.AgendaCardAlign, board.AgendaTopicMetrics
 	}
-	week := board.AgendaWeek{Kind: in.Action, Week: board.ISOWeek(time.Now(), t.zone()), Done: in.Done, Plan: in.Plan}
+	if kind != board.AgendaCardWeek && kind != board.AgendaCardAlign {
+		return "", errors.New("action is week, align or metrics")
+	}
+	week := board.AgendaWeek{Kind: kind, Topic: topic, Week: board.ISOWeek(time.Now(), t.zone()), Done: in.Done, Plan: in.Plan, Direction: in.Direction}
 	seen := 0
 	if t.Seen != nil {
 		seen = *t.Seen
 	}
-	m, again, err := t.Store.ProposeAgendaWeek(t.Project, in.Title, agendaCardBody(in.Action, in.Text, in.Done, in.Plan), week, seen)
+	m, again, err := t.Store.ProposeAgendaWeek(t.Project, in.Title, agendaCardBody(in.Action, in.Text, in.Done, in.Plan, in.Direction...), week, seen)
 	if err != nil {
 		return "", err
 	}
 	t.Credit.give(board.AgendaName)
+	if topic != "" {
+		t.Credit.give(board.AgendaAlignName)
+	}
 	if again {
 		return fmt.Sprintf("Agenda card #%d rewritten. Don't repeat it in a post.", m.ID), nil
 	}
-	if in.Action == board.AgendaCardAlign {
+	if kind == board.AgendaCardAlign {
 		return fmt.Sprintf("Alignment card #%d posted. Until the person answers, go on with the agenda as it stands. Don't repeat it in a post.", m.ID), nil
 	}
 	return fmt.Sprintf("Agenda card #%d posted. Don't repeat it in a post.", m.ID), nil
 }
 
 // agendaCardBody is the card's Markdown: the text, then the two lists.
-func agendaCardBody(kind, text string, done, plan []string) string {
+func agendaCardBody(kind, text string, done, plan []string, direction ...string) string {
 	zh := false
-	for _, r := range strings.Join(append(append([]string{text}, done...), plan...), "") {
+	for _, r := range strings.Join(append(append(append([]string{text}, done...), plan...), direction...), "") {
 		if r >= 0x4e00 && r <= 0x9fff {
 			zh = true
 			break
 		}
 	}
 	last, this := "Last week", "This week"
+	metrics := kind == "metrics"
 	switch {
+	case metrics && zh:
+		last, this = "依据", "推荐"
+	case metrics:
+		last, this = "Based on", "Recommended"
 	case kind == board.AgendaCardAlign && zh:
 		last, this = "已完成", "接下来"
 	case kind == board.AgendaCardAlign:
@@ -644,8 +705,20 @@ func agendaCardBody(kind, text string, done, plan []string) string {
 		}
 		b.WriteString("\n")
 	}
-	list(last, done)
-	list(this, plan)
+	if metrics {
+		// The drafted Direction (a new agenda), the recommendation, then
+		// what it rests on.
+		head := "Direction"
+		if zh {
+			head = "方向"
+		}
+		list(head, direction)
+		list(this, plan)
+		list(last, done)
+	} else {
+		list(last, done)
+		list(this, plan)
+	}
 	return strings.TrimSpace(b.String())
 }
 
@@ -660,10 +733,10 @@ func cleanLines(in []string) []string {
 }
 
 // agendaGuide is the system prompt's part on the agenda (FEN-471).
-const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): Direction (what the project is for; the person's), Focus (one or two directions pushed now, each with a number and a target), Routines (recurring care), Dirty work (loose ends, small bugs) and Parking lot (not now). You work on it around the clock: besides events, work sessions wake you (a "## Work session" finding) soon after something changes (threads finishing, the person writing, a Focus number moving), right after a restart when there is no Focus yet, and for the weekly card; each tells you what changed. In a work session:
+const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): Direction (what the project is for; the person's), Focus (one or two directions pushed now, each with a number and a target, or a checkable done criterion where a number would be made up), Routines (recurring care), Dirty work (loose ends, small bugs) and Parking lot (not now). You work on it around the clock: besides events, work sessions wake you (a "## Work session" finding) soon after something changes (threads finishing, the person writing, a Focus number moving), right after a restart when there is no Focus yet, and for the weekly card; each tells you what changed. In a work session:
 - Pick what is most worth moving now: a Focus first, then what blocks it, then a Routine that is due, then Dirty work. Do it: file a thread (thread_search first), follow up on or retry one that is stuck, close what you verified done. Don't restart what is already moving.
 - Then update AGENDA.md with targeted knowledge edits, each with why (the thread, the number, the person's words): each Focus's latest number and next step, what got done (remove it), new Dirty work you found. Keep it short and current: it is how the person sees what you are busy with.
-- Each Focus needs a trigger that measures its number: when the session says none does, create one (watcher action=create, focus = the Focus entry's text): a cheap script that reads the number and fires only when it changes (key it by the value), printing the number. When it wakes you, write the new number into the Focus line.
+- A Focus with a number needs a trigger that measures it: when the session says none does, create one (watcher action=create, focus = the Focus entry's text): a cheap script that reads the number and fires only when it changes (key it by the value), printing the number. When it wakes you, write the new number into the Focus line. Much is hard to put a number on (whether the experience is good, whether the design is consistent): such a Focus is a checkable done criterion or a milestone, with no trigger and no made-up number; judge its progress by the threads done and the person's feedback, and on the weekly or milestone card ask in one line whether it is going as they expect.
 - The person's attention is the budget. Dirty work, Routines and whatever GLOBAL_TASTE or TASTE.md already lets you decide: do it and close it yourself, and post nothing about it (the agenda's edits show it). Come to the person only to change a Focus or the Direction, or for what their taste says to ask first. Nothing needs them: end without posting.
 - Align with the person when progress calls for it, not only weekly: when a Focus is reached or stuck, a milestone is done, what you see says the priorities are wrong, or the session's "## Alignment" asks, propose the next milestone, Focus or priorities on one card (agenda action=align): done = what moved, plan = what you propose. Their attention goes to two things only: seeing what you are busy with (the agenda), and correcting your priorities when they are wrong (this card). So make it decidable in seconds; until they answer, carry on with the agenda as it stands.
 - Weekly card: when the session asks for it, post one card with agenda action=week: done = what moved last week (threads, numbers), plan = this week's plan (the Focus first), a line each in the person's language, no internal terms, limits or quota figures. The card is the message. The person approves it with one tap, or answers it in a few words: change AGENDA.md as they said, then call agenda action=week again (the waiting card is rewritten).
