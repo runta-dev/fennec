@@ -27,7 +27,7 @@ var watcherTool = map[string]any{
 		"action=retire proposes retiring an active watcher (needs name, why). " +
 		"action=update with logic proposes a new version of how a built-in watcher judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
 		"action=reason saves the person's reason for rejecting a card or stopping a watcher (needs proposal: the card's or notice's message id, and text: their reason in their words), when they tell you why afterwards, e.g. in a reply quoting it; it goes to the project's knowledge so the idea isn't tried again. " +
-		"The notice or card is the message: don't also describe it in a reply.",
+		"The notice or card is the message: don't also describe it in a post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -130,7 +130,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Watcher %s started; its first check is in %s. Notice #%d tells the person, who can stop it. Don't repeat it in a reply.", w.Name, firstIn(w), m.ID) + drew, nil
+		return fmt.Sprintf("Watcher %s started; its first check is in %s. Notice #%d tells the person, who can stop it. Don't repeat it in a post.", w.Name, firstIn(w), m.ID) + drew, nil
 	case "update":
 		if len(in.Logic) > 0 && string(in.Logic) != "null" {
 			// FEN-442: a new version of a built-in watcher's logic.
@@ -141,7 +141,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("Proposal card #%d posted; %s keeps its current logic (v%d) until the person approves the change. Don't repeat it in a reply.", m.ID, name, m.Proposal.Logic.From), nil
+			return fmt.Sprintf("Proposal card #%d posted; %s keeps its current logic (v%d) until the person approves the change. Don't repeat it in a post.", m.ID, name, m.Proposal.Logic.From), nil
 		}
 		cur := f.Find(name)
 		if cur == nil || cur.State != board.WatcherActive {

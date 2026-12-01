@@ -18,7 +18,7 @@ import (
 
 // An owner agent run (FEN-314) is a goroutine in the queue service, not a
 // process: it calls the model through Magpie (magpie.go) and runs its tools
-// in process: reply and thread are Tools.Call, the thread lookup tools
+// in process: post and thread are Tools.Call, the thread lookup tools
 // (FEN-350) Tools.Lookup, and the history tools read
 // the channel's day files (history.go). A run starts a fresh conversation,
 // or goes on in the project's last one when that costs less (FEN-420,
@@ -332,7 +332,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 			continue // thread events wait for the turn to end
 		}
 		// Thread events alone don't bring the typing bubble back after a
-		// reply (FEN-346); a person's message does.
+		// post (FEN-346); a person's message does.
 		taken, err := r.Store.TakeMainThrough(project, more[len(more)-1].ID, board.HasPersonMessage(more))
 		if err != nil || len(taken) == 0 {
 			continue

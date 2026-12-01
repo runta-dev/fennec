@@ -34,10 +34,10 @@ func reviewEvents(t *testing.T, s board.Store, p board.Project, titles ...string
 	return out
 }
 
-func reply(t *testing.T, tools Tools, args map[string]any) (board.MainMessage, string) {
+func post(t *testing.T, tools Tools, args map[string]any) (board.MainMessage, string) {
 	t.Helper()
 	raw, _ := json.Marshal(args)
-	out, err := tools.Call("reply", raw)
+	out, err := tools.Call("post", raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,12 +54,12 @@ func TestReplyToReviewEventCarriesTheThread(t *testing.T) {
 	reviews := &Reviews{}
 	reviews.Add(events)
 	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
-	m, _ := reply(t, tools, map[string]any{"text": fmt.Sprintf("**%s-%d → in review**", p.Key, n)})
+	m, _ := post(t, tools, map[string]any{"text": fmt.Sprintf("**%s-%d → in review**", p.Key, n)})
 	if !slices.Equal(m.Reviews, []int{n}) || !slices.Equal(m.ReplyTo, []int{events[0].ID}) {
 		t.Fatalf("reviews %v reply_to %v", m.Reviews, m.ReplyTo)
 	}
 	// A second reply of the same run mentions it again: no second button.
-	m, _ = reply(t, tools, map[string]any{"text": fmt.Sprintf("%s-%d may also explain the delay.", p.Key, n)})
+	m, _ = post(t, tools, map[string]any{"text": fmt.Sprintf("%s-%d may also explain the delay.", p.Key, n)})
 	if len(m.Reviews) != 0 {
 		t.Fatalf("a passing mention carries %v", m.Reviews)
 	}
@@ -75,12 +75,12 @@ func TestPassingMentionCarriesNoReview(t *testing.T) {
 	reviews := &Reviews{}
 	reviews.Add([]board.MainMessage{person})
 	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
-	m, _ := reply(t, tools, map[string]any{"text": fmt.Sprintf("I opened FEN-99; %s-%d may be the cause.", p.Key, n)})
+	m, _ := post(t, tools, map[string]any{"text": fmt.Sprintf("I opened FEN-99; %s-%d may be the cause.", p.Key, n)})
 	if len(m.Reviews) != 0 {
 		t.Fatalf("passing mention carries %v", m.Reviews)
 	}
 	// Naming it explicitly doesn't help either: its event wasn't given.
-	m, out := reply(t, tools, map[string]any{"text": "again", "review": []string{fmt.Sprintf("%s-%d", p.Key, n)}})
+	m, out := post(t, tools, map[string]any{"text": "again", "review": []string{fmt.Sprintf("%s-%d", p.Key, n)}})
 	if len(m.Reviews) != 0 || !strings.Contains(out, "No Mark done") {
 		t.Fatalf("reviews %v, tool said %q", m.Reviews, out)
 	}
@@ -99,11 +99,11 @@ func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
 	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
 	text := fmt.Sprintf("Filed %s. %s and %s are mentioned; %s is ready.", ref(other.Number), ref(a), ref(other.Number), ref(b))
-	m, _ := reply(t, tools, map[string]any{"text": "Filed it."})
+	m, _ := post(t, tools, map[string]any{"text": "Filed it."})
 	if len(m.Reviews) != 0 {
 		t.Fatalf("the person's run gave %v without naming any", m.Reviews)
 	}
-	m, out := reply(t, tools, map[string]any{"text": text, "review": []string{ref(b), ref(other.Number)}})
+	m, out := post(t, tools, map[string]any{"text": text, "review": []string{ref(b), ref(other.Number)}})
 	if !slices.Equal(m.Reviews, []int{b}) || !slices.Equal(m.ReplyTo, []int{events[1].ID}) {
 		t.Fatalf("reviews %v reply_to %v", m.Reviews, m.ReplyTo)
 	}
@@ -113,14 +113,14 @@ func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
 	// Events only, no review given: one reply covers both.
 	reviews = &Reviews{}
 	reviews.Add(events)
-	m, _ = reply(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "both done"})
+	m, _ = post(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "both done"})
 	if !slices.Equal(m.Reviews, []int{a, b}) {
 		t.Fatalf("event-only reply carries %v", m.Reviews)
 	}
 	// review: [] means none.
 	reviews = &Reviews{}
 	reviews.Add(events)
-	m, _ = reply(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "fyi", "review": []string{}})
+	m, _ = post(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "fyi", "review": []string{}})
 	if len(m.Reviews) != 0 {
 		t.Fatalf("review [] carries %v", m.Reviews)
 	}
@@ -136,7 +136,7 @@ func TestReviewListAnchorsEachItem(t *testing.T) {
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
 	// A patrol run (FEN-334) was given no events: items still count.
 	tools := Tools{Store: s, Project: p.ID, Reviews: &Reviews{}}
-	m, out := reply(t, tools, map[string]any{
+	m, out := post(t, tools, map[string]any{
 		"text": "Awaiting your review:",
 		"items": []map[string]any{
 			{"ref": ref(a), "text": "**" + ref(a) + "** · One\nDone in abc123."},
@@ -182,7 +182,7 @@ func TestReviewListKeepsAnAlreadyDoneThread(t *testing.T) {
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
 	item := func(n int) map[string]any { return map[string]any{"ref": ref(n), "text": "**" + ref(n) + "** · item"} }
 	tools := Tools{Store: s, Project: p.ID, Reviews: &Reviews{}}
-	m, out := reply(t, tools, map[string]any{
+	m, out := post(t, tools, map[string]any{
 		"text":  "Ready for review:",
 		"items": []map[string]any{item(a), item(done), item(working.Number), item(b)},
 	})
@@ -218,7 +218,7 @@ func TestReviewOfAThreadDoneBeforeTheReply(t *testing.T) {
 	}
 	reviews := &Reviews{}
 	reviews.Add(events)
-	m, out := reply(t, Tools{Store: s, Project: p.ID, Reviews: reviews},
+	m, out := post(t, Tools{Store: s, Project: p.ID, Reviews: reviews},
 		map[string]any{"text": "ready", "review": []string{fmt.Sprintf("%s-%d", p.Key, n)}})
 	if !slices.Equal(m.Reviews, []int{n}) || !strings.Contains(out, "already done") {
 		t.Fatalf("reviews %v, tool said %q", m.Reviews, out)

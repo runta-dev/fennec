@@ -56,7 +56,7 @@ func TestThreadTool(t *testing.T) {
 	if out, err = tools.Call("thread", json.RawMessage(`{"action":"status","ref":"`+ref+`","status":"done"}`)); err == nil || !strings.Contains(err.Error(), "working") {
 		t.Fatalf("done on working = %q, %v", out, err)
 	}
-	if _, err = tools.Call("reply", json.RawMessage(`{"text":"Filed NR-1."}`)); err != nil {
+	if _, err = tools.Call("post", json.RawMessage(`{"text":"Filed NR-1."}`)); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := s.Main(p.ID)

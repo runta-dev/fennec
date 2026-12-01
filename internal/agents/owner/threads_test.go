@@ -144,7 +144,7 @@ func TestLookupIsNotActing(t *testing.T) {
 	for _, tool := range ownerTools {
 		names[tool["function"].(map[string]any)["name"].(string)] = true
 	}
-	for _, n := range []string{"thread_search", "thread_list", "thread_read", "thread", "reply", "history_grep"} {
+	for _, n := range []string{"thread_search", "thread_list", "thread_read", "thread", "post", "history_grep"} {
 		if !names[n] {
 			t.Fatalf("model lacks %s", n)
 		}

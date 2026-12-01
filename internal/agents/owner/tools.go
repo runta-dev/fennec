@@ -2,7 +2,7 @@
 // project since FEN-298). A channel is not an agent session: every message the person posts (or burst of them)
 // starts a fresh owner agent run, a goroutine of the queue service that
 // calls the model through Magpie, and only Magpie (FEN-314). Its tools are
-// `reply`, its answer in the channel, `thread`, which files a Fennec thread,
+// `post`, its message in the channel, `thread`, which files a Fennec thread,
 // changes a thread's status or sends a follow-up to the agent working on a
 // thread, the read-only thread lookup tools (FEN-350) and the read-only
 // history tools. Messages the person posts while
@@ -22,7 +22,7 @@ import (
 
 // Tools is what the owner agent can do; Author is the person it acts for:
 // threads it files and follow-ups it sends are theirs. Project is the one
-// the agent owns (FEN-298): it replies in that project's channel and acts
+// the agent owns (FEN-298): it posts in that project's channel and acts
 // on that project's threads only.
 type Tools struct {
 	Store   Board
@@ -33,18 +33,18 @@ type Tools struct {
 	// words (FEN-330), unless it names others in request_messages.
 	Given *[]int
 	// Seen is the id of the newest channel message handed to this run; a
-	// reply passes it on, so the channel stops showing the agent working
+	// post passes it on, so the channel stops showing the agent working
 	// once it has answered everything it was given (FEN-346).
 	Seen *int
 	// Reviews are the review events handed to this run (FEN-338): a
-	// reply's Mark done can only be for these threads.
+	// post's Mark done can only be for these threads.
 	Reviews *Reviews
 	// Findings are the ingestion findings this run was woken for, by thread
 	// number (FEN-334): what it does about those threads is recorded in the
 	// Ingestions feed.
 	Findings map[int]board.OwnerWake
 	// Watchers are the ingestions whose findings woke this run, while
-	// nothing else (the person, a finished thread) did: its replies are
+	// nothing else (the person, a finished thread) did: its posts are
 	// tagged with them (FEN-410). Empty once anything else is handed over.
 	Watchers *[]string
 	// Ingestions is the supervisor, for the ingestion tool; nil outside the
@@ -56,10 +56,10 @@ type Tools struct {
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
-// them a reply already reports.
+// them a post already reports.
 type Reviews struct {
 	Events []board.MainMessage
-	// Person: the run was also given a message from the person, so a reply
+	// Person: the run was also given a message from the person, so a post
 	// covers review events only when it names them.
 	Person  bool
 	claimed map[int]bool
@@ -76,11 +76,11 @@ func (r *Reviews) Add(messages []board.MainMessage) {
 	}
 }
 
-// claim picks the review events a reply reports: those of refs (thread
+// claim picks the review events a post reports: those of refs (thread
 // references, e.g. FEN-12), or with refs nil, all not yet reported when
 // the run was started for events only. A thread no longer in review gets
 // no button, unless it is done (FEN-412: the person may accept it before
-// the reply is posted; it is stored and shows "✓ Done"). It returns the
+// the post is made; it is stored and shows "✓ Done"). It returns the
 // thread numbers, the event ids and what it refused, for the tool's answer.
 func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
 	r := t.Reviews
@@ -134,7 +134,7 @@ func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
 }
 
 // acceptable reports whether thread n of this project can be stored as a
-// reply's review: in review now, or already done (FEN-412: a list that
+// post's review: in review now, or already done (FEN-412: a list that
 // names a thread the person accepted earlier keeps its item, shown as
 // "✓ Done", instead of dropping it). A thread back at work is refused.
 func (t Tools) acceptable(n int) bool {
@@ -197,10 +197,10 @@ func (t Tools) doneRefs(numbers []int) []string {
 	return out
 }
 
-// replyAnswer is the reply tool's answer: which threads show "✓ Done"
+// postAnswer is the post tool's answer: which threads show "✓ Done"
 // instead of a button (FEN-412: so the agent doesn't take a missing
 // button for a fault), and which got nothing.
-func replyAnswer(done, refused []string) string {
+func postAnswer(done, refused []string) string {
 	out := "Posted to the channel."
 	if len(done) > 0 {
 		out += fmt.Sprintf(" %s already done: shown as \"✓ Done\" where its Mark done would be; nothing for the person to do.", strings.Join(done, ", "))
@@ -235,14 +235,14 @@ func personIDs(messages []board.MainMessage) []int {
 
 var toolList = []map[string]any{
 	{
-		"name":        "reply",
-		"description": "Post a message to the person in the project's channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
+		"name":        "post",
+		"description": "Post a message to the project's channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier reply covered; [] for none."},
+					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
 				"items": map[string]any{"type": "array",
 					"description": "A list of threads in review for the person to accept, one item per thread, shown after text, each with its own Mark done button right after the item. Use it whenever one message asks the person to accept more than one thread (e.g. a list of everything awaiting review). Any thread of this project that is in review now, or already done (its item shows \"✓ Done\", not a button).",
 					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
@@ -288,7 +288,7 @@ var toolList = []map[string]any{
 // Call runs one tool and returns its text result.
 func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	switch name {
-	case "reply":
+	case "post":
 		var in struct {
 			Text, After string
 			Review      []string
@@ -303,7 +303,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			hasItems = hasItems || strings.TrimSpace(it.Text) != ""
 		}
 		if strings.TrimSpace(in.Text) == "" && !hasItems {
-			return "", errors.New("reply needs text")
+			return "", errors.New("post needs text")
 		}
 		// An explicit [] means none; a missing review is nil. A list of
 		// items names its threads itself: nothing else by default.
@@ -350,7 +350,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 				return "", err
 			}
 		}
-		return replyAnswer(t.doneRefs(m.Reviews), refused), nil
+		return postAnswer(t.doneRefs(m.Reviews), refused), nil
 	case "ingestion":
 		return t.ingestion(raw)
 	case "watcher":

@@ -169,11 +169,11 @@ func (c *cacheSim) count(q fakeRequest, sys string) chatUsage {
 // tool calls the scripted model makes before it replies (the measured
 // runs made 3 calls: one lookup, the reply, the end).
 var askPlans = map[string][]string{
-	"status":  {"thread_list", "reply"},
-	"file":    {"thread_search", "thread", "reply"},
-	"chat":    {"reply"},
-	"lookup":  {"thread_read", "reply"},
-	"history": {"history_grep", "history_read", "reply"},
+	"status":  {"thread_list", "post"},
+	"file":    {"thread_search", "thread", "post"},
+	"chat":    {"post"},
+	"lookup":  {"thread_read", "post"},
+	"history": {"history_grep", "history_read", "post"},
 }
 
 var askKinds = []string{"status", "file", "chat", "lookup", "history", "chat", "file", "status", "lookup", "chat"}
@@ -229,7 +229,7 @@ func (s *scriptedModel) answer(q fakeRequest) (map[string]any, float64) {
 		k, _, _ := strings.Cut(last[i+len("(ask:"):], ")")
 		kind = k
 	}
-	plan := []string{"reply"}
+	plan := []string{"post"}
 	if p, ok := askPlans[kind]; ok {
 		plan = p
 	}
@@ -256,7 +256,7 @@ func (s *scriptedModel) answer(q fakeRequest) (map[string]any, float64) {
 		args = map[string]any{"pattern": "scroll"}
 	case "history_read":
 		args = map[string]any{"day": "2026-11-30", "limit": 80}
-	case "reply":
+	case "post":
 		text := cjk(rng, 120+rng.Intn(400)) + "\n\n" + ref + " is the thread."
 		args = map[string]any{"text": text}
 	}

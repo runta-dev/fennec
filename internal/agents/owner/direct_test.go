@@ -145,7 +145,7 @@ func TestMagpieUnavailableFailsVisiblyAndRetries(t *testing.T) {
 			return textAnswer("done")
 		}
 		answered = true
-		return toolAnswer([2]string{"reply", `{"text":"answered"}`})
+		return toolAnswer([2]string{"post", `{"text":"answered"}`})
 	}
 	s, p := setup(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -238,7 +238,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 		case last["role"] == "user":
 			return toolAnswer([2]string{"history_grep", `{"pattern":"codename"}`})
 		case last["role"] == "tool" && strings.Contains(fmt.Sprint(last["content"]), "Marmalade Heron"):
-			return toolAnswer([2]string{"reply", `{"text":"It was Marmalade Heron."}`})
+			return toolAnswer([2]string{"post", `{"text":"It was Marmalade Heron."}`})
 		default:
 			return textAnswer("done")
 		}

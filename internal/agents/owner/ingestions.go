@@ -280,7 +280,7 @@ func writeFindings(b *strings.Builder, messages []board.MainMessage) {
 		fmt.Fprintf(b, "%s\n(%s)\n", m.Body, m.At.UTC().Format("2006-01-02 15:04 UTC"))
 		if m.Wake != nil && m.Wake.Hush {
 			// FEN-442: a down-weighted watcher.
-			b.WriteString("The person has found this watcher's reports unhelpful lately: act on it if needed, but post no reply about it unless it needs their decision; the watcher review sums it up.\n")
+			b.WriteString("The person has found this watcher's reports unhelpful lately: act on it if needed, but post nothing about it unless it needs their decision; the watcher review sums it up.\n")
 		}
 		b.WriteString("\n")
 	}
@@ -328,7 +328,7 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 	}
 	sort.SliceStable(review, func(i, j int) bool { return inReviewSince(review[i].Request).Before(inReviewSince(review[j].Request)) })
 	now := time.Now()
-	b.WriteString("\n# List every thread in review for the person\n\nPost ONE reply with items (one per thread below, in this order) instead of a single review message; as the system prompt says, never mention a limit or how many there may be.\n\n")
+	b.WriteString("\n# List every thread in review for the person\n\nPost ONE message with items (one per thread below, in this order) instead of a single review message; as the system prompt says, never mention a limit or how many there may be.\n\n")
 	for _, s := range review {
 		req, err := r.Store.Request(project, s.Number)
 		if err != nil {

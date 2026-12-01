@@ -24,7 +24,7 @@ func TestWorkingEndsWithTheReply(t *testing.T) {
 		quiet, wait := silent, hold
 		mu.Unlock()
 		if q.Messages[len(q.Messages)-1]["role"] == "user" && !quiet {
-			return toolAnswer([2]string{"reply", `{"text":"On it."}`})
+			return toolAnswer([2]string{"post", `{"text":"On it."}`})
 		}
 		// The call that closes the turn, or a run that won't reply: held
 		// until the test has looked.

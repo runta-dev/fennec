@@ -863,7 +863,7 @@ func onlyReview(messages []board.MainMessage) bool {
 
 // reviewGuide is the system prompt's part on watcher reviews (FEN-442).
 // Proposals go on FEN-441's cards through its watcher tool; a build
-// without that tool asks for them in a reply instead. Either way the text
+// without that tool asks for them in a post instead. Either way the text
 // is the same for every run of a build, so the prompt's prefix stays
 // cached.
 const reviewGuide = `Watcher review: now and then the watcher review wakes you (a "## Watcher review" finding) with why it started (threads done, failed, sent back, stuck or nudged; a release; the person asking the same thing again or rejecting a proposal; a watcher ignored several times in a row, quiet for long, down or back; or the timer), each watcher's ledger (fired = woke you, acted = you did something about it, proposals accepted and rejected, ignored = wakes in a row with nothing done) and what its actions led to. From that evidence only, answer three questions:
@@ -871,14 +871,14 @@ const reviewGuide = `Watcher review: now and then the watcher review wakes you (
 - Adjust: a noisy watcher (fires much, rarely acted on, ignored in a row) or one that missed something. When a watcher's actions turned out negative (it interrupted work), find out why its judgment was wrong (ingestion action=outcomes: what was running, the thread, the gap, the agent's answer) and change its logic, not only a number: e.g. tell "a command is still running" from "nothing is running", or give threads with naturally long gaps (profiling, long builds) their own wait. Decide on several clear outcomes (at least 5), never on one, and never on unclear ones. Propose the new logic with the watcher tool (action=update with logic): the person approves it on a card, it becomes a new version and the old ones are kept, so going back is proposing an old version again. When the fix needs code the logic can't express, file a thread instead. Once a new version has its own outcomes, compare it with the one before and propose going back if it did worse.
 - Retire: a watcher whose subject is gone, or that found nothing useful for long.
 Weight: the person's reactions to what a watcher led to set its weight (shown in the ledger). Low weight makes it quiet (its wakes come hushed: post nothing about them yourself), then rare, then paused; resume it (ingestion action=resume) only when the person asks. A watcher the person keeps reacting badly to is a candidate to adjust or retire.
-Write each lesson you draw with ingestion action=lesson and its evidence (e.g. "6 of the last 8 nudges interrupted a running build"). Never start or propose what the person stopped or rejected before (their reasons are in the project's knowledge). With no conclusion, end without a reply and without changing anything: the review is only recorded in the ledger. Never show the person the ledger itself; a proposal card says why.
+Write each lesson you draw with ingestion action=lesson and its evidence (e.g. "6 of the last 8 nudges interrupted a running build"). Never start or propose what the person stopped or rejected before (their reasons are in the project's knowledge). With no conclusion, end without posting and without changing anything: the review is only recorded in the ledger. Never show the person the ledger itself; a proposal card says why.
 `
 
 // reviewWithoutCards replaces the proposal steps when the watcher tool is
 // missing.
 var reviewWithoutCards = strings.NewReplacer(
-	"start a watcher (it needs no approval; the person can stop it).", "say in one short reply what watcher you would add and why.",
-	"Propose the new logic with the watcher tool (action=update with logic): the person approves it on a card, it becomes a new version and the old ones are kept, so going back is proposing an old version again.", "Describe the new logic in one short reply for the person to approve (proposal cards are not available in this build).",
+	"start a watcher (it needs no approval; the person can stop it).", "say in one short post what watcher you would add and why.",
+	"Propose the new logic with the watcher tool (action=update with logic): the person approves it on a card, it becomes a new version and the old ones are kept, so going back is proposing an old version again.", "Describe the new logic in one short post for the person to approve (proposal cards are not available in this build).",
 	"propose going back if it did worse.", "say so if it did worse.",
 )
 
@@ -915,7 +915,7 @@ func hasTool(name string) bool {
 var noiseWords = regexp.MustCompile(`(?i)\b(noise|noisy|spam|useless|annoying|unnecessary|not needed|don't need|no need|stop (it|this|that|nudging|telling|pinging))\b|没用|别再|不用|不需要|烦|多余|噪音|别提醒|不要再|没必要`)
 
 // feedbackFrom reads a person's message m for feedback about the watchers
-// behind the owner agent's earlier replies: a quote reply to one is
+// behind the owner agent's earlier posts: a quote reply to one is
 // feedback on it (noise, or engaging with it); a reply posted after one
 // without quoting it or naming its thread ignores it, a weak negative.
 func (r Runner) feedbackFrom(project string, c board.MainChannel, m board.MainMessage) {

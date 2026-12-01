@@ -94,7 +94,7 @@ func TestOwnerReusesWarmConversation(t *testing.T) {
 		mu.Unlock()
 		last := q.Messages[len(q.Messages)-1]
 		if last["role"] == "user" {
-			return usageAnswer(q, toolAnswer([2]string{"reply", `{"text":"on it"}`}))
+			return usageAnswer(q, toolAnswer([2]string{"post", `{"text":"on it"}`}))
 		}
 		return usageAnswer(q, textAnswer(""))
 	}

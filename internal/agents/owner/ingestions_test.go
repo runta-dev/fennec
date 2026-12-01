@@ -135,16 +135,16 @@ func TestWatcherWokenReplyIsTagged(t *testing.T) {
 	s, p := setup(t)
 	watchers := []string{"board-patrol"}
 	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Watchers: &watchers}
-	m, _ := reply(t, tools, map[string]any{"text": "Noticed FEN-1 was stuck and nudged it."})
+	m, _ := post(t, tools, map[string]any{"text": "Noticed FEN-1 was stuck and nudged it."})
 	if !slices.Equal(m.Watchers, []string{"board-patrol"}) {
 		t.Fatalf("watchers %v", m.Watchers)
 	}
 	watchers = nil // the person wrote in the same run
-	m, _ = reply(t, tools, map[string]any{"text": "Sure."})
+	m, _ = post(t, tools, map[string]any{"text": "Sure."})
 	if len(m.Watchers) != 0 {
 		t.Fatalf("watchers %v", m.Watchers)
 	}
-	m, _ = reply(t, Tools{Store: s, Project: p.ID, Author: "shiqimei"}, map[string]any{"text": "plain"})
+	m, _ = post(t, Tools{Store: s, Project: p.ID, Author: "shiqimei"}, map[string]any{"text": "plain"})
 	if len(m.Watchers) != 0 {
 		t.Fatalf("watchers %v", m.Watchers)
 	}

@@ -44,7 +44,7 @@ package. A new board call means a new method on `Board`.
 | `direct.go` | one run: the model/tool loop, interrupts, usage accounting |
 | `session.go`, `cost.go` | conversation reuse by cost (FEN-420) |
 | `magpie.go` | the Magpie-only model client |
-| `tools.go` | `reply`, `thread` |
+| `tools.go` | `post`, `thread` |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |
