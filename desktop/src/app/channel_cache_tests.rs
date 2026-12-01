@@ -170,3 +170,58 @@ fn merge_takes_a_delta_or_the_whole_channel() {
     assert_eq!(kept.next, 6);
     assert_eq!(kept.last_id(), 5);
 }
+
+/// FEN-358: messages `from..=to`, with more history before them.
+fn page(from: u64, to: u64, older: bool) -> MainChannel {
+    MainChannel {
+        messages: (from..=to).map(|id| message(id, id % 2 == 0)).collect(),
+        next: to + 1,
+        older,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_earlier_page_goes_in_front_once() {
+    let mut shown = page(4, 6, true);
+    shown.prepend(page(1, 4, false));
+    assert_eq!(shown.messages.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+    assert!(!shown.older, "the board said nothing is left");
+    // A delta read after it keeps what the page said.
+    let mut later = page(40, 41, true);
+    later.merge(MainChannel { messages: vec![message(42, true)], next: 43, ..Default::default() });
+    assert!(later.older, "a delta doesn't say anything about history");
+}
+
+#[gpui::test]
+fn an_earlier_page_keeps_the_view_still(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.channel = page(41, 80, true);
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    // Scrolled up to near the top, where the earlier page is read.
+    app.read_with(cx, |app, _| app.main.scroll.set_offset(point(px(0.0), px(-130.0))));
+    cx.update(|_, cx| app.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let before = cx.debug_bounds("main-message-45").expect("message 45 shows").top();
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.put_older(page(11, 40, true));
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let after = cx.debug_bounds("main-message-45").expect("message 45 still shows").top();
+    assert!((after - before).abs() < px(1.0), "no jump: {before:?} → {after:?}");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.main.channel.messages.first().map(|m| m.id), Some(11));
+        assert!(app.main.channel.older);
+    });
+    assert!(cx.debug_bounds("main-message-40").is_some(), "the earlier page is in the list");
+}

@@ -4240,6 +4240,9 @@ enum ScrollStrategy {
     #[default]
     FirstVisible,
     Top,
+    /// Fennec (FEN-358): the item's top this far from the view's top
+    /// (negative: partly scrolled out), as `logical_scroll_top` gave it.
+    TopAt(Pixels),
 }
 
 /// A handle to the scrollable aspects of an element.
@@ -4337,6 +4340,16 @@ impl ScrollHandle {
         });
     }
 
+    /// Fennec (FEN-358): puts the child's top `from_top` below the view's
+    /// top in prepaint, so content added above it doesn't move what shows.
+    pub fn scroll_to_item_at(&self, ix: usize, from_top: Pixels) {
+        let mut state = self.0.borrow_mut();
+        state.active_item = Some(ScrollActiveItem {
+            index: ix,
+            strategy: ScrollStrategy::TopAt(from_top),
+        });
+    }
+
     /// Scrolls the minimal amount to either ensure that the child is
     /// fully visible or the top element of the view depends on the
     /// scroll strategy
@@ -4367,6 +4380,9 @@ impl ScrollHandle {
                     }
                     ScrollStrategy::Top => {
                         scroll_offset.y = state.bounds.top() - bounds.top();
+                    }
+                    ScrollStrategy::TopAt(from_top) => {
+                        scroll_offset.y = state.bounds.top() - bounds.top() + from_top;
                     }
                 }
 

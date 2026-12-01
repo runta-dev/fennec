@@ -381,6 +381,25 @@ func (s Store) Handler() http.Handler {
 		c, err := s.Main(r.PathValue("id"))
 		reply(w, c.Visible().After(after), err)
 	})
+	// FEN-358: one page of the channel, the newest {limit} messages (before
+	// message {before}, for the page above the one shown); "older" says
+	// whether there is more history before it.
+	mainPage := func(w http.ResponseWriter, r *http.Request, before string) {
+		limit, err := strconv.Atoi(r.PathValue("limit"))
+		b, berr := strconv.Atoi(before)
+		if err != nil || berr != nil || limit < 1 || b < 0 {
+			reply(w, nil, ErrInvalid)
+			return
+		}
+		c, err := s.Main(r.PathValue("id"))
+		reply(w, c.Visible().Page(b, limit), err)
+	}
+	mux.HandleFunc("GET /v1/projects/{id}/main/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
+		mainPage(w, r, "0")
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/main/before/{before}/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
+		mainPage(w, r, r.PathValue("before"))
+	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}/after/{after}", func(w http.ResponseWriter, r *http.Request) {
 		after, err := strconv.Atoi(r.PathValue("after"))
 		if err != nil {

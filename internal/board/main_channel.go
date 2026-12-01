@@ -85,6 +85,9 @@ type MainChannel struct {
 	// ReviewsLinked: the replies posted before FEN-338 have been linked to
 	// the review events they answer (LinkMainReviews), once.
 	ReviewsLinked bool `json:"reviews_linked,omitempty"`
+	// Older is set only on a page read (FEN-358, Page): the channel has
+	// messages before the first one returned. Never stored.
+	Older bool `json:"older,omitempty"`
 }
 
 // MainKeep is how many messages the channel keeps.
@@ -405,6 +408,28 @@ func (c MainChannel) After(id int) MainChannel {
 	}
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
 	c.Messages = append([]MainMessage{}, c.Messages[i:]...)
+	c.Ends = nil
+	return c
+}
+
+// MainPageMax caps a page read (FEN-358).
+const MainPageMax = 200
+
+// Page keeps only the newest limit messages older than before (FEN-358):
+// a client opening the channel reads the last page (before 0), then each
+// earlier page as the person scrolls up, instead of the whole history.
+// Older says whether anything is left before the page. Working, Handled
+// and Next stay, so the stamp is the whole channel's and the client's
+// delta reads (After) go on from the page's newest message.
+func (c MainChannel) Page(before, limit int) MainChannel {
+	limit = max(1, min(limit, MainPageMax))
+	end := len(c.Messages)
+	if before > 0 {
+		end = sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= before })
+	}
+	start := max(0, end-limit)
+	c.Messages = append([]MainMessage{}, c.Messages[start:end]...)
+	c.Older = start > 0
 	c.Ends = nil
 	return c
 }

@@ -64,7 +64,20 @@ pub(crate) struct MainState {
     /// FEN-344: this channel has had its first read since it was shown, so
     /// what a read adds is new (it rises) rather than history.
     live: bool,
+    /// FEN-358: an earlier page is being read (the spinner at the top).
+    loading_older: bool,
+    /// FEN-358: what was at the top of the view when an earlier page came
+    /// in, as (child index, its top's distance from the view's top); the
+    /// next frame puts it back there.
+    older_anchor: std::cell::Cell<Option<(usize, Pixels)>>,
+    /// FEN-358: the rows the last frame drew, so a frame knows whether the
+    /// scroll handle's layout is the list it is drawing.
+    rows_drawn: std::cell::Cell<usize>,
 }
+
+/// FEN-358: an earlier page is read when the view's top is this close to
+/// the list's.
+const OLDER_NEAR: f32 = 600.0;
 
 /// A channel left for another project (FEN-322), as it was shown.
 pub(crate) struct KeptChannel {
@@ -152,6 +165,9 @@ impl MainState {
             typing_shown: std::cell::Cell::new(false),
             entering: Default::default(),
             live: false,
+            loading_older: false,
+            older_anchor: std::cell::Cell::new(None),
+            rows_drawn: std::cell::Cell::new(0),
         }
     }
 
@@ -177,6 +193,9 @@ impl MainState {
         // FEN-344: what came in meanwhile shows in place, it doesn't rise.
         self.live = false;
         self.entering.get_mut().clear();
+        // FEN-358: a page on its way for the old channel is dropped.
+        self.loading_older = false;
+        self.older_anchor.set(None);
         match self.kept.remove(project) {
             Some(kept) => {
                 self.channel = kept.channel;
@@ -199,6 +218,18 @@ impl MainState {
             }
         }
         self.project = Some(project.to_owned());
+    }
+
+    /// FEN-358: an earlier page in front of the channel, with what is at
+    /// the top of the view kept there (the next frame scrolls by what was
+    /// added). Child 0 is the spinner row, so the anchor is a message's.
+    pub(super) fn put_older(&mut self, page: board::MainChannel) {
+        let ix = self.scroll.top_item().max(1);
+        if let Some(b) = self.scroll.bounds_for_item(ix) {
+            let from_top = b.top() + self.scroll.offset().y - self.scroll.bounds().top();
+            self.older_anchor.set(Some((ix, from_top)));
+        }
+        self.channel.prepend(page);
     }
 
     /// A board switch: the other board's heads and what was read there.
@@ -421,7 +452,12 @@ impl FennecWindow {
                 };
                 let read = cx
                     .background_spawn(async move {
-                        worker_scope.run(|| board::main_channel(&reading, wait.as_deref(), after))
+                        // FEN-358: a channel not read yet opens on its last
+                        // page; earlier pages come as the person scrolls up.
+                        worker_scope.run(|| match (after, wait.as_deref()) {
+                            (0, None) => board::main_page(&reading, 0, board::MAIN_PAGE),
+                            _ => board::main_channel(&reading, wait.as_deref(), after),
+                        })
                     })
                     .await;
                 let keep = this
@@ -504,6 +540,52 @@ impl FennecWindow {
         self.main.loaded = true;
         self.main.live = true;
         cx.notify();
+    }
+
+    /// FEN-358: whether the view is near the top of a channel that has
+    /// more history on the board, and no earlier page is on its way.
+    fn wants_older_main(&self) -> bool {
+        self.main.loaded
+            && self.main.channel.older
+            && !self.main.loading_older
+            && !self.main.channel.messages.is_empty()
+            && self.main.scroll.offset().y > px(-OLDER_NEAR)
+    }
+
+    /// FEN-358: reads the page before the first message shown and puts it
+    /// in front, keeping what is in view where it is.
+    pub(super) fn load_older_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.wants_older_main() {
+            return;
+        }
+        let (Some(project), Some(scope)) = (self.main.project.clone(), self.board_scope.clone()) else { return };
+        let before = self.main.channel.messages[0].id;
+        self.main.loading_older = true;
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let reading = project.clone();
+            let page = cx
+                .background_spawn(async move { scope.run(|| board::main_page(&reading, before, board::MAIN_PAGE)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let main = &mut this.main;
+                if !main.loading_older
+                    || main.project.as_deref() != Some(project.as_str())
+                    || main.channel.messages.first().map(|m| m.id) != Some(before)
+                {
+                    return;
+                }
+                main.loading_older = false;
+                match page {
+                    Ok(page) => main.put_older(page),
+                    Err(e) => {
+                        // Don't retry in a loop; scrolling again does.
+                        tracing::warn!("main channel page: {e:#}");
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -765,11 +847,29 @@ impl FennecWindow {
         if self.main.entering.borrow_mut().prune(frame) {
             window.request_animation_frame();
         }
+        let row_count = rows.len();
         let (items, focus_ix) = bubbles::bubbles(rows, focus.as_deref());
+        // FEN-358: child 0 of the list is the earlier-page spinner row, so
+        // a message's child index is its item's + 1.
         if let Some(ix) = focus_ix {
             if self.main.focus_scroll.replace(false) {
-                self.main.scroll.scroll_to_item(ix);
+                self.main.scroll.scroll_to_item(ix + 1);
             }
+        }
+        // An earlier page came in: what was at the top stays there. The
+        // rows it added are all in front, so the old child moved down by
+        // the number of new items (rows plus their time dividers).
+        let drawn = self.main.rows_drawn.replace(row_count);
+        if let Some((ix, from_top)) = self.main.older_anchor.take() {
+            let children_before = self.main.scroll.children_count();
+            // children = spinner row + items (+ the typing bubble).
+            let items_before = children_before.saturating_sub(1 + usize::from(self.main.typing_shown.get()));
+            let moved = items.len().saturating_sub(items_before);
+            self.main.scroll.scroll_to_item_at(ix + moved, from_top);
+        } else if drawn == row_count && self.wants_older_main() {
+            // The last layout is this list's, and its top is near: read the
+            // page before it (also when the list doesn't fill the view).
+            cx.defer_in(window, |this, window, cx| this.load_older_main(window, cx));
         }
         // A failed send wakes nobody, so it shows no typing bubble. A sent
         // one shows it until the owner agent answers (FEN-336): while it is
@@ -805,6 +905,12 @@ impl FennecWindow {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.main.scroll)
+                    // FEN-358: scrolling up near the top reads an earlier page.
+                    .on_scroll_wheel(cx.listener(|this, _: &ScrollWheelEvent, window, cx| {
+                        if this.wants_older_main() {
+                            this.load_older_main(window, cx);
+                        }
+                    }))
                     .px(px(22.0))
                     // FEN-318: no title bar above; a little more air at the top.
                     .pt(px(20.0))
@@ -819,6 +925,19 @@ impl FennecWindow {
                                 .child(t("main_empty")),
                         )
                     })
+                    // FEN-358: child 0, always there so the messages' child
+                    // indexes don't shift: the spinner while an earlier page
+                    // is read.
+                    .child(
+                        h_flex()
+                            .id("main-older")
+                            .debug_selector(|| "main-older".to_owned())
+                            .w_full()
+                            .justify_center()
+                            .when(self.main.loading_older, |d| {
+                                d.pb(px(10.0)).child(ui::activity_spinner("main-older-spinner"))
+                            }),
+                    )
                     .children(items)
                     // FEN-318: a typing bubble, not a line of text.
                     .when(working, |d| d.child(bubbles::typing(last_rise))),

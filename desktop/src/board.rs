@@ -814,6 +814,9 @@ pub struct MainChannel {
     /// from a board that doesn't say.
     pub handled: Option<u64>,
     pub next: u64,
+    /// FEN-358: there is history before the first message here, read a
+    /// page at a time as the person scrolls up (`main_page`).
+    pub older: bool,
 }
 
 impl MainChannel {
@@ -836,6 +839,16 @@ impl MainChannel {
         self.messages.last().map_or(0, |m| m.id)
     }
 
+    /// FEN-358: puts an earlier page (`main_page` before the first message
+    /// here) in front; `older` becomes the page's.
+    pub fn prepend(&mut self, page: MainChannel) {
+        let first = self.messages.first().map_or(u64::MAX, |m| m.id);
+        let mut earlier: Vec<MainMessage> = page.messages.into_iter().filter(|m| m.id < first).collect();
+        earlier.extend(std::mem::take(&mut self.messages));
+        self.messages = earlier;
+        self.older = page.older;
+    }
+
     /// FEN-322: folds a later read into this one. `later` may hold only the
     /// messages after `last_id` (a delta) or the whole channel (a board
     /// without the delta routes); either way each message goes in once, by
@@ -853,6 +866,8 @@ impl MainChannel {
         // The board keeps 500 (`MainKeep`); so does the copy here.
         let extra = self.messages.len().saturating_sub(MAIN_KEEP);
         self.messages.drain(..extra);
+        // FEN-358: what was dropped is still on the board.
+        self.older |= extra > 0;
     }
 }
 
@@ -877,6 +892,30 @@ pub fn main_channel(project: &str, since: Option<&str>, after: u64) -> Result<Ma
         }
     }
     Ok(serde_json::from_value(call("GET", &path, None)?)?)
+}
+
+/// FEN-358: how many messages the channel shows on opening, and reads per
+/// page as the person scrolls up. The whole channel was ~800 KB (base64
+/// image thumbnails mostly) and took 5–6 s to reach the Mac.
+pub const MAIN_PAGE: u64 = 30;
+
+/// FEN-358: one page of a project's channel, the newest `limit` messages
+/// before message `before` (0: the newest of all); `older` says whether
+/// there is more before it. A board without the page routes (an older
+/// cloud) gets the whole channel for the first page and nothing more.
+pub fn main_page(project: &str, before: u64, limit: u64) -> Result<MainChannel> {
+    let path = match before {
+        0 => format!("/v1/projects/{project}/main/last/{limit}"),
+        _ => format!("/v1/projects/{project}/main/before/{before}/last/{limit}"),
+    };
+    match call("GET", &path, None).and_then(|v| Ok(serde_json::from_value(v)?)) {
+        Ok(c) => Ok(c),
+        Err(e) if before == 0 => {
+            tracing::debug!("main channel page: {e:#}");
+            Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/main"), None)?)?)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Posts the person's message to a project's channel, which wakes its owner

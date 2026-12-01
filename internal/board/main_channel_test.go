@@ -3,8 +3,10 @@ package board
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -263,5 +265,62 @@ func TestMainChannelAfter(t *testing.T) {
 	}
 	if code, _ = get("/v1/projects/" + p.ID + "/main/after/x"); code == http.StatusOK {
 		t.Fatalf("after x: %d", code)
+	}
+}
+
+// FEN-358: the channel opens on its last page and reads earlier pages as
+// the person scrolls up; "older" says whether more history is left.
+func TestMainChannelPage(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Pages", Key: "PG", Color: "#6b7cff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 5; i++ {
+		if _, err := s.PostMain(p.ID, "shiqimei", strconv.Itoa(i), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := s.Handler()
+	get := func(path string) (int, MainChannel) {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "board.fennec"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var c MainChannel
+		_ = json.Unmarshal(w.Body.Bytes(), &c)
+		return w.Code, c
+	}
+	ids := func(c MainChannel) (out []int) {
+		for _, m := range c.Messages {
+			out = append(out, m.ID)
+		}
+		return out
+	}
+	code, c := get("/v1/projects/" + p.ID + "/main/last/2")
+	if code != http.StatusOK || fmt.Sprint(ids(c)) != "[4 5]" || !c.Older || c.Stamp() != "6-0" {
+		t.Fatalf("last 2: %d %+v", code, c)
+	}
+	if _, c = get("/v1/projects/" + p.ID + "/main/before/4/last/2"); fmt.Sprint(ids(c)) != "[2 3]" || !c.Older {
+		t.Fatalf("before 4: %+v", c)
+	}
+	if _, c = get("/v1/projects/" + p.ID + "/main/before/2/last/2"); fmt.Sprint(ids(c)) != "[1]" || c.Older {
+		t.Fatalf("before 2: %+v", c)
+	}
+	if _, c = get("/v1/projects/" + p.ID + "/main/before/1/last/2"); len(c.Messages) != 0 || c.Messages == nil || c.Older {
+		t.Fatalf("before 1: %+v", c)
+	}
+	if _, c = get("/v1/projects/" + p.ID + "/main/last/50"); len(c.Messages) != 5 || c.Older {
+		t.Fatalf("last 50: %+v", c)
+	}
+	for _, bad := range []string{"/main/last/0", "/main/last/x", "/main/before/x/last/2"} {
+		if code, _ = get("/v1/projects/" + p.ID + bad); code == http.StatusOK {
+			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+	// The stored channel never carries the page flag.
+	stored, _ := s.Main(p.ID)
+	if stored.Older {
+		t.Fatal("stored older")
 	}
 }
