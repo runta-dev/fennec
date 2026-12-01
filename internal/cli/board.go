@@ -73,10 +73,13 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 
 var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}$`)
 
-// knowledgePath matches a project's knowledge endpoints. The bundle is files
-// agents write on the cloud computer; replication does not carry it, so the
-// Mac's local board never has it. It is always read in the cloud.
-var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/knowledge(?:/|$)`)
+// knowledgePath matches a project's knowledge endpoints, the Agenda tab's
+// read (FEN-470) included. The bundle is files agents write on the cloud
+// computer; replication does not carry it, so the Mac's local board never
+// has it. It is always read in the cloud. FEN-482: /agenda was left out, so
+// the Mac answered it from its own blank AGENDA.md and the tab said "No
+// agenda yet" while the cloud's had Direction, Dirty work and Not now.
+var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/(?:knowledge(?:/|$)|agenda$)`)
 
 // agentsPath is the composer's agent list (FEN-145): the agents ready on the
 // cloud computer, where requests run. Answered by the Mac's local board, it

@@ -61,6 +61,8 @@ func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
 	for path, wantLocal := range map[string]bool{
 		"/v1/projects/this/knowledge":   false,
 		"/v1/projects/this/knowledge/x": false,
+		"/v1/projects/this/agenda":      false, // FEN-482
+		"/v1/projects/this/agendas":     true,
 		"/v1/projects/this":             true,
 		"/v1/projects/this/requests":    true,
 		"/v1/projects/knowledge":        true,

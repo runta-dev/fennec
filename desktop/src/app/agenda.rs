@@ -303,6 +303,17 @@ mod tests {
         assert_eq!(shown_body(body), "## Direction\n\n- Hand work to agents (FEN-298)\n\n## Routines\n\n- [ ] CI green");
     }
 
+    /// FEN-482: the Fennec project's agenda then: Direction, Dirty work
+    /// and Not now with entries, Focus and Routines empty.
+    #[test]
+    fn an_agenda_without_focus_keeps_its_other_sections() {
+        let body = "\n# Agenda\n\n## Direction\n\n- Lower the cost of review (#53, #150)\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n- [ ] TestOverheadUnderTenMilliseconds times out at times (FEN-471)\n\n## Not now\n\n- Keep the owner agent's model (#85)\n";
+        assert_eq!(
+            shown_body(body),
+            "## Direction\n\n- Lower the cost of review (#53, #150)\n\n## Dirty work\n\n- [ ] TestOverheadUnderTenMilliseconds times out at times (FEN-471)\n\n## Not now\n\n- Keep the owner agent's model (#85)"
+        );
+    }
+
     #[test]
     fn an_empty_agenda_shows_nothing() {
         assert_eq!(shown_body("# Agenda\n\n## Direction\n\n## Focus\n"), "");

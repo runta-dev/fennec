@@ -22,8 +22,12 @@ fn message(id: u64) -> MainMessage {
 }
 
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
+    window_with(cx, agenda("Idle CPU: 5% → under 1%"))
+}
+
+fn window_with(cx: &mut TestAppContext, doc: serde_json::Value) -> (Entity<FennecWindow>, &mut VisualTestContext) {
     cx.update(gpui_base::init);
-    test_board::set(&format!("/v1/projects/{PROJECT}/agenda"), agenda("Idle CPU: 5% → under 1%"));
+    test_board::set(&format!("/v1/projects/{PROJECT}/agenda"), doc);
     let (app, cx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
@@ -61,5 +65,24 @@ fn the_pane_opens_on_the_agenda_and_follows_the_channel(cx: &mut TestAppContext)
     cx.update(|_, cx| {
         let body = app.read(cx).agenda.get(PROJECT).and_then(|a| a.doc.as_ref()).map(|d| d.body.clone()).unwrap_or_default();
         assert!(body.contains("Send latency"), "{body}");
+    });
+}
+
+/// FEN-482: an agenda with Direction, Dirty work and Not now but nothing in
+/// Focus or Routines is shown (those two sections hidden), not the empty
+/// state; the empty state is only for an agenda with nothing in it.
+#[gpui::test]
+fn an_agenda_without_focus_is_shown(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## Direction\n\n- Hand work to agents, one channel per project (FEN-298, #53)\n- Lower the cost of review (#53, #150)\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n- [ ] TestOverheadUnderTenMilliseconds times out at times (FEN-471)\n\n## Not now\n\n- Keep the owner agent's model for now (#85)\n";
+    let doc = json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body,
+        "changes": [{"at": "2026-12-01T15:19:00Z", "by": "owner agent", "action": "append", "section": "Dirty work", "summary": "- [ ] TestOverheadUnderTenMilliseconds", "why": "FEN-471"}]});
+    let (app, cx) = window_with(cx, doc);
+    assert!(cx.debug_bounds("agenda").is_some());
+    assert!(cx.debug_bounds("agenda-empty").is_none(), "Direction has entries: not \"No agenda yet\"");
+    assert!(cx.debug_bounds("agenda-changes").is_some(), "its edits are listed");
+    cx.update(|_, cx| {
+        let shown = super::agenda::shown_body(&app.read(cx).agenda.get(PROJECT).and_then(|a| a.doc.as_ref()).unwrap().body);
+        assert!(shown.contains("## Direction") && shown.contains("## Dirty work") && shown.contains("## Not now"), "{shown}");
+        assert!(!shown.contains("## Focus") && !shown.contains("## Routines"), "{shown}");
     });
 }
