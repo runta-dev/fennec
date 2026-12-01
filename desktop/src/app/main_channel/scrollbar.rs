@@ -102,7 +102,10 @@ impl FennecWindow {
                             scroll.set_offset(point(px(0.0), bar.offset_for(y - held)));
                         }
                         // The person takes over from a FEN-382 glide.
-                        let _ = this.update(cx, |this, _| this.main.follow.set(None));
+                        let _ = this.update(cx, |this, _| {
+                            this.main.follow.set(None);
+                            this.main.stop_seek();
+                        });
                         cx.stop_propagation();
                         cx.notify(pane);
                     });
@@ -123,7 +126,10 @@ impl FennecWindow {
                         let to = bar.offset_for(y - held);
                         if (f32::from(to) + bar.offset).abs() >= 0.5 {
                             scroll.set_offset(point(px(0.0), to));
-                            let _ = this.update(cx, |this, _| this.main.follow.set(None));
+                            let _ = this.update(cx, |this, _| {
+                            this.main.follow.set(None);
+                            this.main.stop_seek();
+                        });
                             cx.notify(pane);
                         }
                         cx.stop_propagation();

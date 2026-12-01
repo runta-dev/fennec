@@ -662,6 +662,18 @@ impl FennecWindow {
                     self.start_reply(id, window, cx);
                 }
             }
+            // FEN-432: a jump to channel message <id>, as a click on its quote.
+            (Some("main-jump"), Some(id), _) => {
+                if let Ok(id) = id.parse() {
+                    self.jump_to_quote(id, window, cx);
+                }
+            }
+            // FEN-432: the jump drawn <ms> after it was asked for (`off`:
+            // real time again), for shots of the glide and the fade.
+            (Some("seek-clock"), Some(ms), _) if crate::preview::active() => {
+                main_channel::set_seek_clock(ms.parse().ok().map(Duration::from_millis));
+                cx.notify();
+            }
             (Some("main-menu"), Some(id), xy) => {
                 let at = xy
                     .and_then(|xy| xy.split_once(','))

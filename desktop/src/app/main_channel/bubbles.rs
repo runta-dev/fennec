@@ -13,10 +13,6 @@ pub(super) type LinkClick = Arc<dyn Fn(&SharedString, &mut Window, &mut App) + S
 /// FEN-366: a message row's hover group: its tray shows while it's hovered.
 pub(super) const ROW_GROUP: &str = "main-row";
 
-/// FEN-366: how long Grok Bot's focus ring plays on a message a quote
-/// jumped to (`sand-message-focus-ring`, 2.5 s ease-out).
-pub(super) const RING: Duration = Duration::from_millis(2500);
-
 /// FEN-366: opens a message's menu on a right-click.
 pub(super) type MenuOpen = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 
@@ -45,16 +41,13 @@ pub(super) struct Row {
     /// FEN-366: the hover tray beside the bubble, and the right-click menu.
     pub tray: Option<AnyElement>,
     pub on_menu: Option<MenuOpen>,
-    /// FEN-366: the focus ring's animation id while it plays here.
-    pub ring: Option<SharedString>,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
-/// them) of the row keyed `focus`, drawn highlighted (FEN-312), and of the
-/// row keyed `ring` (FEN-366: a quote's message, jumped to).
-pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>, ring: Option<&str>) -> (Vec<AnyElement>, Option<usize>, Option<usize>) {
-    let mut focus_ix = None;
-    let mut ring_ix = None;
+/// them) of the row `lit` names: a message jumped to (FEN-432), drawn on
+/// the accent at that strength (0..=1).
+pub(super) fn bubbles(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<AnyElement>, Option<usize>) {
+    let mut lit_ix = None;
     let mut items = Vec::with_capacity(rows.len());
     // The side of the last bubble (None after an event line) and its time.
     let mut last: Option<(Option<bool>, String)> = None;
@@ -72,13 +65,12 @@ pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>, ring: Option<&str>) -
         if !row.at.is_empty() {
             last = Some((side, row.at.clone()));
         }
-        let focused = focus == Some(row.key.as_str());
-        if focused {
-            focus_ix = Some(items.len());
+        let light = lit.filter(|(key, _)| *key == row.key).map(|(_, light)| light);
+        if light.is_some() {
+            lit_ix = Some(items.len());
         }
-        if ring == Some(row.key.as_str()) {
-            ring_ix = Some(items.len());
-        }
+        // The row's own top padding: the band starts 6 px above its content.
+        let pad = if row.note.is_some() || !follows { 10.0 } else { 4.0 };
         let item = match row.note {
             Some(note) => h_flex()
                 .w_full()
@@ -88,21 +80,35 @@ pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>, ring: Option<&str>) -
                 .into_any_element(),
             None => bubble(row, follows),
         };
-        items.push(if focused {
-            div()
-                .w_full()
-                .mx(px(-8.0))
-                .px(px(8.0))
-                .pb(px(4.0))
-                .rounded(px(12.0))
-                .bg(c("accent").opacity(0.10))
-                .child(item)
-                .into_any_element()
-        } else {
-            item
+        items.push(match light {
+            Some(light) => lit_row(item, light, pad),
+            None => item,
         });
     }
-    (items, focus_ix, ring_ix)
+    (items, lit_ix)
+}
+
+/// FEN-432: a row jumped to, on a band of the accent colour that fades
+/// with `light`. The band is an absolute layer under the row, reaching a
+/// little past it, so the row is laid out exactly as when it isn't lit
+/// (only a colour changes while it fades).
+fn lit_row(item: AnyElement, light: f32, pad: f32) -> AnyElement {
+    div()
+        .relative()
+        .w_full()
+        .child(
+            div()
+                .debug_selector(|| "main-lit".into())
+                .absolute()
+                .top(px(pad - 6.0))
+                .bottom(px(-6.0))
+                .left(px(-8.0))
+                .right(px(-8.0))
+                .rounded(px(14.0))
+                .bg(c("accent").opacity(super::seek::TINT * light.clamp(0.0, 1.0))),
+        )
+        .child(item)
+        .into_any_element()
 }
 
 fn time_divider(at: &str) -> AnyElement {
@@ -254,8 +260,6 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
     let (bubble_actions, loose) = if has_body { (row.actions, Vec::new()) } else { (Vec::new(), row.actions) };
     let loose_actions =
         (!loose.is_empty()).then(|| actions_row(row.key.clone(), loose, 0.0).when(agent, |d| d.justify_start()));
-    let radius = ui::BUBBLE_RADIUS;
-    let ring = row.ring.clone();
     let text_bubble = has_body.then(|| {
         v_flex()
             .relative()
@@ -306,10 +310,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
             })
             .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, 10.0)))
-            .when_some(ring.clone(), |d, id| d.child(focus_ring(id, radius)))
     });
-    // No text: the ring goes round the images.
-    let column_ring = if has_body { None } else { ring };
     // Grok Bot: the quote sits 4 px above the bubble (the column's gap is 8).
     let quote = row.quote.map(|q| div().flex().mb(px(-4.0)).child(q));
     h_flex()
@@ -333,52 +334,10 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .children(row.images)
                 .children(loose_actions)
                 .children(text_bubble)
-                .when_some(column_ring, |d, id| d.child(focus_ring(id, 12.0)))
                 .children(row.tray)
                 .when_some(row.on_menu, |d, open| d.on_mouse_down(MouseButton::Right, open)),
             row.rise,
         ))
-        .into_any_element()
-}
-
-/// FEN-366: Grok Bot's focus ring (`@keyframes` of
-/// `sand-message-focus-ring`): a 3 px ring in the text color grows out of
-/// the bubble's edge by 8% of 2.5 s, holds until 40%, then fades out, each
-/// stretch ease-out. It is drawn over the bubble, outside it, so nothing
-/// moves. Reduce motion shows it still, then it goes.
-fn focus_ring(id: SharedString, radius: f32) -> AnyElement {
-    let ring = |spread: f32, alpha: f32| {
-        div()
-            .absolute()
-            .top(px(-spread))
-            .left(px(-spread))
-            .right(px(-spread))
-            .bottom(px(-spread))
-            .rounded(px(radius + spread))
-            .border(px(spread))
-            .border_color(c("f_text").opacity(alpha))
-    };
-    if ui::reduce_motion() {
-        return ring(3.0, 1.0).into_any_element();
-    }
-    let ease_out = |t: f32| super::enter::bezier((0.0, 0.0, 0.58, 1.0), t);
-    ring(0.0, 0.0)
-        .with_animation(id, Animation::new(RING), move |d, t| {
-            let (spread, alpha) = if t < 0.08 {
-                (3.0 * ease_out(t / 0.08), 1.0)
-            } else if t < 0.4 {
-                (3.0, 1.0)
-            } else {
-                (3.0, 1.0 - ease_out((t - 0.4) / 0.6))
-            };
-            d.top(px(-spread))
-                .left(px(-spread))
-                .right(px(-spread))
-                .bottom(px(-spread))
-                .rounded(px(radius + spread))
-                .border(px(spread))
-                .border_color(c("f_text").opacity(alpha))
-        })
         .into_any_element()
 }
 

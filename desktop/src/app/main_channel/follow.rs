@@ -18,25 +18,33 @@ use std::time::Instant;
 pub(super) const NEAR: Pixels = px(32.0);
 
 /// A glide to the bottom: the scroll offset it started from, and when.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Follow {
     from: Pixels,
     started: Instant,
+    duration: std::time::Duration,
+    curve: motion::Bezier,
 }
 
 impl Follow {
     pub(super) fn new(from: Pixels, started: Instant) -> Self {
-        Follow { from, started }
+        Follow { from, started, duration: motion::FOLLOW, curve: motion::DRAWER }
+    }
+
+    /// FEN-432: the same glide aimed at a message jumped to (`seek`), on
+    /// Grok's strong ease-out.
+    pub(super) fn to_message(from: Pixels, started: Instant) -> Self {
+        Follow { from, started, duration: motion::SEEK, curve: motion::OUT_STRONG }
     }
 
     /// The offset at `now` towards `bottom` (the list's lowest offset,
-    /// `-max_offset.y`), and whether the glide still runs.
+    /// `-max_offset.y`, or FEN-432's message), and whether it still runs.
     pub(super) fn at(&self, bottom: Pixels, now: Instant) -> (Pixels, bool) {
-        let t = now.saturating_duration_since(self.started).as_secs_f32() / motion::FOLLOW.as_secs_f32();
+        let t = now.saturating_duration_since(self.started).as_secs_f32() / self.duration.as_secs_f32();
         if t >= 1.0 {
             return (bottom, false);
         }
-        let k = motion::DRAWER.at(t);
+        let k = self.curve.at(t);
         (self.from + (bottom - self.from) * k, true)
     }
 

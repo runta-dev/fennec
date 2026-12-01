@@ -41,10 +41,6 @@ pub(crate) struct MainState {
     /// FEN-318: each project's newest message as last polled (`MainHead`'s
     /// preview), the sidebar row's second line.
     previews: std::collections::HashMap<String, String>,
-    /// FEN-312: the message a session page's title pointed at (highlighted
-    /// for a few seconds), and whether the list still has to scroll to it.
-    focus: Option<(u64, u64)>,
-    focus_scroll: std::cell::Cell<bool>,
     pub(super) read: std::collections::BTreeMap<String, u64>,
     /// Unsent text of the channels not shown, by key.
     drafts: std::collections::BTreeMap<String, String>,
@@ -98,11 +94,9 @@ pub(crate) struct MainState {
     /// FEN-366: the message the next one replies to (a quote reply, like
     /// Grok Bot's): shown above the box until it is sent or cancelled.
     pub(super) replying: Option<board::MainQuote>,
-    /// FEN-366: the message a quote jumped to, ringed for a moment (Grok
-    /// Bot's focus ring), with when the ring started.
-    pub(super) ring: Option<(u64, std::time::Instant, u64)>,
-    /// FEN-366: the list still has to scroll to the ringed message.
-    ring_scroll: std::cell::Cell<bool>,
+    /// FEN-432: a message jumped to (a quote, FEN-312's session page
+    /// title): the list glides to it, then its row lights up and fades.
+    seek: std::cell::Cell<Option<seek::Seek>>,
     /// FEN-366: a quoted message not loaded yet, looked for in earlier pages.
     seeking: Option<u64>,
 }
@@ -196,8 +190,6 @@ impl MainState {
             heads: Default::default(),
             previews: Default::default(),
             read: Default::default(),
-            focus: None,
-            focus_scroll: std::cell::Cell::new(false),
             kept: Default::default(),
             hold_scroll: false,
             typing_shown: std::cell::Cell::new(false),
@@ -215,8 +207,7 @@ impl MainState {
             rows_drawn: std::cell::Cell::new(0),
             derived: Default::default(),
             replying: None,
-            ring: None,
-            ring_scroll: std::cell::Cell::new(false),
+            seek: std::cell::Cell::new(None),
             seeking: None,
         }
     }
@@ -244,7 +235,7 @@ impl MainState {
                 },
             );
         }
-        self.focus = None;
+        self.seek.set(None);
         // FEN-344: what came in meanwhile shows in place, it doesn't rise.
         self.live = false;
         self.entering.get_mut().clear();
@@ -259,7 +250,6 @@ impl MainState {
         self.load_failed = false;
         // FEN-366: a reply being written stays with its channel.
         self.replying = None;
-        self.ring = None;
         self.seeking = None;
         match self.kept.remove(project) {
             Some(kept) => {
@@ -366,15 +356,7 @@ impl FennecWindow {
         let key = self.projects.iter().find(|p| p.id == project).map(|p| p.key.clone()).unwrap_or_default();
         let id = channel_message_about(&self.main.channel.messages, &key, number);
         let Some(id) = id else { return false };
-        self.main.focus = Some((id, sessions::now_ms()));
-        self.main.focus_scroll.set(true);
-        self.main.follow.set(None);
-        let task = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(FOCUS_MS + 50)).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        });
-        self._tasks.push(task);
-        cx.notify();
+        self.seek_message(id, cx);
         true
     }
 
@@ -591,6 +573,7 @@ impl FennecWindow {
         // FEN-382: only when the list follows the bottom: scrolled up, the
         // person reads where they are and the list doesn't move.
         let following = !self.main.hold_scroll
+            && !self.main.seek_moving()
             && (!self.main.live || self.main.follow.get().is_some() || follow::near_bottom(&self.main.scroll));
         let rise = self.main.live && following && !ui::reduce_motion();
         let before = self.main.seen;
@@ -974,7 +957,6 @@ impl FennecWindow {
                 quote,
                 tray,
                 on_menu,
-                ring: self.ring_on(m.id),
             });
         }
         drop(cache);
@@ -1003,11 +985,6 @@ impl FennecWindow {
                 ..Default::default()
             });
         }
-        let focus = self
-            .main
-            .focus
-            .filter(|(_, at)| sessions::now_ms().saturating_sub(*at) < FOCUS_MS)
-            .map(|(id, _)| id.to_string());
         // FEN-344: rising messages are drawn below their place, until done.
         let frame = std::time::Instant::now();
         let entering = self.main.entering.borrow();
@@ -1045,26 +1022,37 @@ impl FennecWindow {
             window.request_animation_frame();
         }
         let row_count = rows.len();
-        let ring_key = self.main.ring.map(|(id, _, _)| id.to_string());
-        let (items, focus_ix, ring_ix) = bubbles::bubbles(rows, focus.as_deref(), ring_key.as_deref());
-        // FEN-366: a quote's message, jumped to, comes into view near the top.
-        if let Some(ix) = ring_ix {
-            if self.main.ring_scroll.replace(false) {
-                self.main.older_anchor.set(None);
-                self.main.scroll.scroll_to_item_at(ix + 1, px(quote::JUMP_TOP));
-            }
-        }
-        // FEN-358: child 0 of the list is the earlier-page spinner row, so
-        // a message's child index is its item's + 1.
-        if let Some(ix) = focus_ix {
-            if self.main.focus_scroll.replace(false) {
-                self.main.scroll.scroll_to_item(ix + 1);
-            }
+        // FEN-432: the message jumped to, lit while the list goes there,
+        // then fading.
+        let reduce = ui::reduce_motion();
+        let mut seek = self.main.seek.get().filter(|s| !s.done(s.clock(frame), reduce));
+        let lit = seek.map(|s| (s.id.to_string(), s.light(s.clock(frame), reduce)));
+        let (items, lit_ix) = bubbles::bubbles(rows, lit.as_ref().map(|(key, (light, _))| (key.as_str(), *light)));
+        if lit.as_ref().is_some_and(|(_, (_, changing))| *changing) && !reduce {
+            window.request_animation_frame();
         }
         // An earlier page came in: what was at the top stays there. The
         // rows it added are all in front, so the old child moved down by
         // the number of new items (rows plus their time dividers).
         let drawn = self.main.rows_drawn.replace(row_count);
+        // FEN-432: the glide, once the last layout is this list's (an
+        // earlier page that just came in is put back first, below). FEN-358:
+        // child 0 of the list is the earlier-page spinner row, so a
+        // message's child index is its item's + 1.
+        let anchoring = self.main.older_anchor.get().is_some();
+        match (&mut seek, lit_ix) {
+            (Some(s), Some(ix)) => {
+                let fresh = drawn == row_count && !anchoring;
+                let now = s.clock(frame);
+                if s.step(&self.main.scroll, ix + 1, fresh, now, reduce) {
+                    window.request_animation_frame();
+                }
+            }
+            // Not in the list (any more): nothing to go to.
+            (Some(_), None) => seek = None,
+            _ => {}
+        }
+        self.main.seek.set(seek);
         if let Some((ix, from_top)) = self.main.older_anchor.take() {
             let children_before = self.main.scroll.children_count();
             // children = spinner row + items (+ the typing bubble).
@@ -1086,8 +1074,9 @@ impl FennecWindow {
             // The last frame's offset: at the bottom, it stays there with the
             // bubble below the last message in view, not under the box.
             let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0);
-            // A glide on its way already ends at the bottom, bubble included.
-            if at_bottom && self.main.follow.get().is_none() {
+            // A glide on its way already ends at the bottom, bubble included;
+            // FEN-432: a jump to a message keeps going there.
+            if at_bottom && self.main.follow.get().is_none() && !self.main.seek_moving() {
                 self.main.scroll.scroll_to_bottom();
             }
         }
@@ -1104,6 +1093,8 @@ impl FennecWindow {
             .on_scroll_wheel(cx.listener(|this, _: &ScrollWheelEvent, window, cx| {
                 // FEN-382: the person scrolling takes over from a glide.
                 this.main.follow.set(None);
+                // FEN-432: and from a jump to a message (its light fades).
+                this.main.stop_seek();
                 if this.wants_older_main() {
                     this.load_older_main(window, cx);
                 }
@@ -1310,6 +1301,10 @@ mod quote;
 #[cfg(test)]
 mod quote_tests;
 mod scrollbar;
+mod seek;
+pub(crate) use seek::set_preview_clock as set_seek_clock;
+#[cfg(test)]
+mod seek_tests;
 #[cfg(test)]
 mod scrollbar_tests;
 #[cfg(test)]
@@ -1318,7 +1313,6 @@ mod images;
 pub(super) mod thumbs;
 
 /// How long a message pointed at stays highlighted.
-const FOCUS_MS: u64 = 2500;
 
 /// Whether `body` names thread `number` as `KEY-n`, a whole word.
 fn mentions(body: &str, key: &str, number: u64) -> bool {

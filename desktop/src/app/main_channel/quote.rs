@@ -5,7 +5,8 @@
 //! message's start above the box (`sand-prompt-reply-pill`, with a × and
 //! Esc to cancel); the sent message carries the quote, drawn as the same
 //! pill above its bubble (`sand-reply-quote`), and a click on it scrolls to
-//! the original and rings it (`sand-message-focus-ring`). Right-click or
+//! the original (FEN-432: a glide, then the row lights up and fades;
+//! Grok Bot rings it, `sand-message-focus-ring`). Right-click or
 //! the tray's "…" opens the message menu: Reply and Copy. Reactions are
 //! left out.
 use super::*;
@@ -68,12 +69,12 @@ impl FennecWindow {
         }
     }
 
-    /// A click on a quote: scrolls to the quoted message and rings it. One
+    /// A click on a quote: glides to the quoted message and lights it. One
     /// not loaded yet (FEN-358 opens the channel on its last page) is
     /// looked for in earlier pages; one the channel no longer has says so.
-    pub(super) fn jump_to_quote(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn jump_to_quote(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         if self.main.channel.messages.iter().any(|m| m.id == id) {
-            self.ring_message(id, cx);
+            self.seek_message(id, cx);
             return;
         }
         let first = self.main.channel.messages.first().map_or(0, |m| m.id);
@@ -126,7 +127,7 @@ impl FennecWindow {
                         this.main.seeking = None;
                         this.main.loading_older = false;
                         if found {
-                            this.ring_message(id, cx);
+                            this.seek_message(id, cx);
                         } else {
                             this.say(t("main_quote_gone").to_string(), cx);
                         }
@@ -147,31 +148,6 @@ impl FennecWindow {
                 }
             });
         }));
-    }
-
-    /// Scrolls to message `id` (loaded) and plays the ring on it.
-    fn ring_message(&mut self, id: u64, cx: &mut Context<Self>) {
-        static RINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let n = RINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.main.ring = Some((id, std::time::Instant::now(), n));
-        self.main.ring_scroll.set(true);
-        // FEN-382: nor does a glide down to a new message.
-        self.main.follow.set(None);
-        // An earlier page's anchor would undo the jump in the same frame.
-        self.main.older_anchor.set(None);
-        // Drawn once more when it's over, so it goes.
-        let task = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(bubbles::RING + Duration::from_millis(50)).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        });
-        self._tasks.push(task);
-        cx.notify();
-    }
-
-    /// The ring's animation id while it plays on `id`'s bubble.
-    pub(super) fn ring_on(&self, id: u64) -> Option<SharedString> {
-        let (ring, at, n) = self.main.ring?;
-        (ring == id && at.elapsed() < bubbles::RING).then(|| SharedString::from(format!("main-ring-{id}-{n}")))
     }
 
     /// FEN-366: the tray beside a message's bubble (Grok Bot's

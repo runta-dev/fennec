@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// A CSS `cubic-bezier(x1, y1, x2, y2)` timing function.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bezier(pub f32, pub f32, pub f32, pub f32);
 
 impl Bezier {
@@ -68,6 +68,13 @@ pub const DRAWER: Bezier = Bezier(0.32, 0.72, 0.0, 1.0);
 /// for Grok's drawer duration (500 ms) on its drawer curve: most of the way
 /// in the first ~150 ms, then a soft landing. Reduce motion jumps instead.
 pub const FOLLOW: Duration = Duration::from_millis(500);
+
+/// Grok's strong ease-out, `(.23,1,.32,1)` (its new-message rise).
+pub const OUT_STRONG: Bezier = Bezier(0.23, 1.0, 0.32, 1.0);
+/// FEN-432: the channel gliding to a message jumped to (a quote, a session
+/// page's title), on `OUT_STRONG`. Far ones jump to a view away first, so
+/// this is never more than about two views of travel.
+pub const SEEK: Duration = Duration::from_millis(450);
 
 /// With Reduce motion on, entrances and exits are this long a fade only.
 pub const REDUCED: Duration = Duration::from_millis(120);

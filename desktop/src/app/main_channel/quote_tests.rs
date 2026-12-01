@@ -1,6 +1,7 @@
 //! FEN-366: quote replies. Reply on a message's hover tray puts its quote
 //! above the box (Esc or × drops it); a sent reply draws the quote above
-//! its bubble, and a click on it scrolls back to the original and rings it.
+//! its bubble, and a click on it goes back to the original and lights it
+//! (FEN-432, `seek_tests`).
 
 use super::super::request_attachments::main_draft;
 use super::super::{FennecWindow, Route};
@@ -100,15 +101,19 @@ fn the_menu_offers_reply_and_copy(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_quote_jumps_back_to_the_original_and_rings_it(cx: &mut TestAppContext) {
+fn a_quote_jumps_back_to_the_original_and_lights_it(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("main-quote-40").is_some(), "the reply draws its quote");
     let offset = app.read_with(cx, |app, _| app.main.scroll.offset().y);
     click(cx, "main-quote-40");
-    app.update(cx, |_, cx| cx.notify());
-    cx.run_until_parked();
-    let (ring, moved) = app.read_with(cx, |app, _| (app.main.ring.map(|r| r.0), app.main.scroll.offset().y));
-    assert_eq!(ring, Some(3), "the original is ringed");
+    // FEN-432: it glides there; wait it out.
+    std::thread::sleep(super::super::motion::SEEK);
+    for _ in 0..3 {
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+    let (lit, moved) = app.read_with(cx, |app, _| (app.main.seek.get().map(|s| s.id), app.main.scroll.offset().y));
+    assert_eq!(lit, Some(3), "the original is lit");
     assert!(moved > offset, "the list scrolled up to it: {offset:?} -> {moved:?}");
     let list = app.read_with(cx, |app, _| app.main.scroll.bounds());
     let original = cx.debug_bounds("main-message-3").expect("message 3 drawn");
