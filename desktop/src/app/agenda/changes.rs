@@ -95,11 +95,12 @@ impl FennecWindow {
         state.focus_generation += 1;
         state.focus = None;
         let generation = state.focus_generation;
+        let messages = super::super::main_channel::agenda_group(&self.main.channel.messages, message);
         cx.notify();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let reading = project.clone();
-            let (doc, update) = cx.background_spawn(async move {
-                scope.run(|| (board::agenda(&reading), board::agenda_update(&reading, message)))
+            let (doc, updates) = cx.background_spawn(async move {
+                scope.run(|| (board::agenda(&reading), messages.into_iter().map(|message| board::agenda_update(&reading, message).unwrap_or_default()).collect::<Vec<_>>()))
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.channel_project() != Some(project.as_str()) || this.side_tab != SideTab::Agenda {
@@ -113,13 +114,13 @@ impl FennecWindow {
                     state.doc = Some(doc);
                 }
                 let current = blocks(&shown_body(&state.doc.as_ref().map(|doc| doc.body.as_str()).unwrap_or_default()));
-                let update = update.unwrap_or_default();
-                let rows = targets(&update, &current);
+                let rows: HashSet<_> = updates.iter().flat_map(|update| targets(update, &current)).collect();
                 let folds = folds(&current);
                 this.agenda_open.entry(project.clone()).or_default().extend(rows.iter().filter_map(|index| folds[*index].under.clone()));
                 let first = rows.iter().copied().min();
                 let anchor = ScrollAnchor::for_handle(this.queue_scroll.clone());
-                let notice = rows.is_empty().then_some(if update.available { "agenda_update_missing" } else { "agenda_update_unavailable" });
+                let unavailable = updates.iter().any(|update| !update.available);
+                let notice = if unavailable { Some("agenda_update_unavailable") } else if rows.is_empty() { Some("agenda_update_missing") } else { None };
                 state.focus = Some(Focus { rows, first, anchor: anchor.clone(), generation, notice });
                 if first.is_some() {
                     anchor.scroll_to(window, cx);
@@ -157,7 +158,7 @@ pub(super) fn decorate(row: AnyElement, index: usize, focus: Option<&Focus>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{blocks, board, targets, HashSet};
 
     fn update(before: &str, after: &str) -> board::AgendaUpdate {
         board::AgendaUpdate { available: true, before: before.into(), after: after.into() }

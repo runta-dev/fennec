@@ -1001,7 +1001,10 @@ impl FennecWindow {
         let mut cache = self.main.derived.borrow_mut();
         cache.prune(&self.main.channel.messages);
         let accepts = cache.accepts(&self.main.channel.messages);
-        for m in &self.main.channel.messages {
+        for (index, m) in self.main.channel.messages.iter().enumerate() {
+            if agenda_event(m) && index > 0 && agenda_event(&self.main.channel.messages[index - 1]) {
+                continue;
+            }
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {
                 // Only what the list's items depend on: the time and the
@@ -1461,6 +1464,18 @@ pub(super) mod thumbs;
 /// How long a message pointed at stays highlighted.
 
 /// Whether `body` names thread `number` as `KEY-n`, a whole word.
+pub(super) fn agenda_event(message: &board::MainMessage) -> bool {
+    message.system && (message.author == "agenda" || (message.author == "system" && message.body == "Agenda updated"
+        && message.event.as_ref().is_some_and(|event| event.number == 0 && event.title.is_empty() && event.status.is_empty())))
+}
+
+pub(super) fn agenda_group(messages: &[board::MainMessage], id: u64) -> Vec<u64> {
+    let Some(index) = messages.iter().position(|message| message.id == id) else { return vec![id] };
+    if !agenda_event(&messages[index]) { return Vec::new() }
+    let start = messages[..index].iter().rposition(|message| !agenda_event(message)).map_or(0, |index| index + 1);
+    messages[start..].iter().take_while(|message| agenda_event(message)).map(|message| message.id).collect()
+}
+
 fn mentions(body: &str, key: &str, number: u64) -> bool {
     let reference = format!("{key}-{number}");
     !key.is_empty()
@@ -1532,8 +1547,7 @@ impl FennecWindow {
     /// title; a click opens the thread (FEN-316: its session modal). Mark
     /// done is under the owner agent's reply, not here (one hover per row).
     fn event_line(&self, project: &str, key: &str, m: &board::MainMessage, cx: &mut Context<Self>) -> AnyElement {
-        if m.author == "agenda" || (m.author == "system" && m.body == "Agenda updated"
-            && m.event.as_ref().is_some_and(|event| event.number == 0 && event.title.is_empty() && event.status.is_empty())) {
+        if agenda_event(m) {
             let project = project.to_owned();
             let message = m.id;
             return h_flex()

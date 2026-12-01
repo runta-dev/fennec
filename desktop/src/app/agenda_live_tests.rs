@@ -77,19 +77,25 @@ fn open_fold(cx: &mut VisualTestContext, selector: &'static str) {
 fn agenda_event_opens_its_changed_child_and_clears_highlight(cx: &mut TestAppContext) {
     let project = "fen494-click";
     let before = "## Now\n- [ ] Parent\n  - [ ] Old";
-    let after = "## Now\n- [ ] Parent\n  - [ ] Updated\n  - [ ] Unchanged";
+    let after = "## Now\n- [ ] Parent\n  - [ ] Updated";
+    let current = format!("{after}\n  - [ ] Second update");
     test_board::set(&format!("/v1/projects/{project}/agenda/updates/2"), json!({"available": true, "before": before, "after": after}));
-    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": after}));
+    test_board::set(&format!("/v1/projects/{project}/agenda/updates/3"), json!({"available": true, "before": after, "after": current}));
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": current}));
     cx.update(|_, cx| app.update(cx, |app, cx| {
         app.side_tab = SideTab::Sessions;
-        app.show_main(MainChannel { messages: vec![MainMessage { id: 2, author: "agenda".into(), agent: true, system: true, body: "Agenda updated".into(), ..Default::default() }], next: 3, ..Default::default() }, false, cx);
+        let event = |id| MainMessage { id, author: "agenda".into(), agent: true, system: true, body: "Agenda updated".into(), ..Default::default() };
+        app.show_main(MainChannel { messages: vec![event(2), event(3), message(4), event(5)], next: 6, ..Default::default() }, false, cx);
     }));
     cx.run_until_parked();
     let event = cx.debug_bounds("main-event-2").expect("agenda event drawn");
+    assert!(cx.debug_bounds("main-event-3").is_none(), "consecutive update merged");
+    assert!(cx.debug_bounds("main-event-5").is_some(), "intervening message separates groups");
     cx.simulate_click(event.center(), Modifiers::default());
     cx.run_until_parked();
     cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, SideTab::Agenda));
     assert!(cx.debug_bounds("agenda-change-2").is_some(), "changed child expanded and highlighted");
+    assert!(cx.debug_bounds("agenda-change-3").is_some(), "both updates contribute their changes");
     assert!(cx.debug_bounds("agenda-change-1").is_none(), "parent is unchanged");
     cx.executor().advance_clock(std::time::Duration::from_secs(5));
     cx.run_until_parked();
