@@ -117,6 +117,17 @@ impl FennecWindow {
         }
     }
 
+    /// A pane's view, for tests that notify it as a frame inside it would.
+    #[cfg(test)]
+    pub(super) fn pane_view(&mut self, id: PaneId, cx: &mut Context<Self>) -> Entity<Pane> {
+        let panes = self.panes(cx);
+        match id {
+            PaneId::Rail => panes.rail.clone(),
+            PaneId::Queue => panes.queue.clone(),
+            PaneId::Channel | PaneId::Window => panes.channel.clone(),
+        }
+    }
+
     pub(super) fn motion_layer(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.panes(cx).motion.clone().into_any_element()
     }
