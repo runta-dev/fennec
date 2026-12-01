@@ -535,20 +535,18 @@ impl FennecWindow {
                                 // selection.
                                 .child(ui::project_icon(p, size)),
                             )
-                            // Needs you: a dot at the top right, as in Slack,
-                            // outside the dimmed icon so it stays bright. On
-                            // the round icon (FEN-380) it sits on the rim.
+                            // Needs you: a dot outside the dimmed icon so it
+                            // stays bright. FEN-474: at the bottom right, its
+                            // centre on the circle's rim, flat with no ring.
                             .when(needs_you > 0, |d| {
                                     d.child(
                                         div()
                                             .absolute()
-                                            .top(px(-1.0))
-                                            .right(px(-1.0))
-                                            .size(px(10.0))
+                                            .bottom(px(1.0))
+                                            .right(px(1.0))
+                                            .size(px(8.0))
                                             .rounded_full()
-                                            .bg(c("orange"))
-                                            .border_2()
-                                            .border_color(c("f_bg")),
+                                            .bg(c("orange")),
                                     )
                                 })
                             // FEN-312: the owner agent wrote since the person
@@ -557,13 +555,11 @@ impl FennecWindow {
                                     d.child(
                                         div()
                                             .absolute()
-                                            .top(px(-1.0))
-                                            .right(px(-1.0))
-                                            .size(px(10.0))
+                                            .bottom(px(1.0))
+                                            .right(px(1.0))
+                                            .size(px(8.0))
                                             .rounded_full()
-                                            .bg(c("ok"))
-                                            .border_2()
-                                            .border_color(c("f_bg")),
+                                            .bg(c("ok")),
                                     )
                                 }),
                         )
