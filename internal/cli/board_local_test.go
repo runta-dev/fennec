@@ -56,6 +56,37 @@ func TestQueueBackupKeepsSavedCloudLocation(t *testing.T) {
 	}
 }
 
+func TestLocalRoutineListIncludesRetiredQuery(t *testing.T) {
+	home := t.TempDir()
+	client := boardClient{s: &daemonServices{home: home}, local: true}
+	raw, err := client.call(context.Background(), http.MethodPost, "/v1/projects", map[string]string{"name": "Routines"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var project struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &project); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = client.call(context.Background(), http.MethodGet, "/v1/projects/"+project.ID+"/ingestions?include_retired=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list board.IngestionList
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatal(err)
+	}
+	if !boardPath.MatchString("/v1/projects/example/ingestions/patrol?before=123") {
+		t.Fatal("history pagination rejected")
+	}
+	for _, path := range []string{"/v1/projects/example/ingestions?include_retired=1;echo", "/v1/projects/example/ingestions?include_retired=1&other=x", "/v1/projects/example/ingestions?before=-1"} {
+		if boardPath.MatchString(path) {
+			t.Fatalf("accepted unsupported query %s", path)
+		}
+	}
+}
+
 func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
 	local := boardClient{local: true}
 	for path, wantLocal := range map[string]bool{
