@@ -604,6 +604,12 @@ impl FennecWindow {
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = if which == "ingestions" { SideTab::Ingestions } else { SideTab::Sessions };
             }
+            // FEN-302: Mark done on a card of the shown project (the Undo toast).
+            (Some("mark-done"), Some(n), _) => {
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {
+                    self.mark_done(project, n, window, cx);
+                }
+            }
             // FEN-296: a click on a Sessions card beside the channel.
             (Some("main-session"), Some(n), _) => {
                 if let Some(route) = self.home_route() {
