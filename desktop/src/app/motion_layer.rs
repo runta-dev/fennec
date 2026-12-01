@@ -47,6 +47,9 @@ enum Kind {
     /// Painted by its function; the bool: it is the channel's typing dots,
     /// which macOS draws natively (FEN-392).
     Painted(fn(Bounds<Pixels>, &mut Window), bool),
+    /// FEN-384: the channel's waiting fox: its paint (whether it wants the
+    /// next frame) and whether it can be seen at all.
+    Mascot(fn(Bounds<Pixels>, &mut Window) -> bool, fn() -> bool),
     /// FEN-398: a skeleton's veil: the surface colour and corner radius.
     Veil(Hsla, f32),
     /// FEN-410: a watcher card's highlight when the watcher acted: colour,
@@ -194,6 +197,19 @@ pub(crate) fn typing_dots(
     slot(size, Kind::Painted(paint, true), fallback)
 }
 
+/// FEN-384: the channel's waiting fox (`main_channel/waiting.rs`), painted
+/// by `paint` on the layer's frames while it says it moves; `shown` is
+/// false once it has faded out, so it then holds back nothing (macOS's
+/// native spinners). Outside a cached pane, `fallback` is drawn in place.
+pub(crate) fn mascot(
+    size: Size<Pixels>,
+    paint: fn(Bounds<Pixels>, &mut Window) -> bool,
+    shown: fn() -> bool,
+    fallback: impl FnOnce() -> AnyElement,
+) -> AnyElement {
+    slot(size, Kind::Mascot(paint, shown), fallback)
+}
+
 /// The layer itself: an empty view whose paint draws the slots.
 pub(crate) struct MotionLayer;
 
@@ -230,7 +246,9 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
         for slot in s.slots.iter().filter(|slot| s.present.contains(&slot.pane)) {
             // A still spinner (Reduce motion) needs no frames; the typing
             // dots pulse their opacity even then (FEN-372).
-            moving |= !still && !matches!(slot.kind, Kind::Flash(..)) || matches!(slot.kind, Kind::Painted(..));
+            // The waiting fox says itself (FEN-384: still with Reduce motion).
+            moving |= !still && !matches!(slot.kind, Kind::Flash(..) | Kind::Mascot(..))
+                || matches!(slot.kind, Kind::Painted(..));
             window.with_content_mask(Some(slot.mask.clone()), |window| match slot.kind {
                 Kind::Spinner(color) => {
                     let turn = if still { 0.0 } else { ui::spinner_phase() };
@@ -249,6 +267,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
                     );
                 }
                 Kind::Painted(paint, _) => paint(slot.bounds, window),
+                Kind::Mascot(paint, _) => moving |= paint(slot.bounds, window),
                 Kind::Veil(color, radius) => {
                     veiled = true;
                     crate::bench::cause("skeleton");
@@ -319,6 +338,8 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
             .filter(|slot| s.present.contains(&slot.pane))
             // FEN-410: a highlight that is over is nothing to draw.
             .filter(|slot| !matches!(slot.kind, Kind::Flash(_, _, start) if flash_level(start.elapsed()).is_none()))
+            // FEN-384: nor is a waiting fox that has faded out.
+            .filter(|slot| !matches!(slot.kind, Kind::Mascot(_, shown) if !shown()))
             .map(|slot| {
                 let look = match slot.kind {
                     Kind::Spinner(color) => Look::Spinner { color, phase: ui::spinner_phase() as f64, period: 0.9 },
@@ -329,7 +350,8 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
                         gap: bubbles::DOT_GAP as f64,
                     },
                     // FEN-410: a live highlight: the layer draws this second.
-                    Kind::Painted(_, false) | Kind::Flash(..) => return None,
+                    // FEN-384: the waiting fox too.
+                    Kind::Painted(_, false) | Kind::Flash(..) | Kind::Mascot(..) => return None,
                     Kind::Veil(color, radius) => Look::Veil {
                         color,
                         radius: radius as f64,

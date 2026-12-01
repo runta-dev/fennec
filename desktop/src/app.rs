@@ -485,6 +485,9 @@ impl FennecWindow {
                 }
                 self.show_channel(window, cx);
             }
+            // FEN-384: the channel waiting for its first read, or that read
+            // coming in. Preview only.
+            (Some("main-wait"), Some(which), _) if crate::preview::active() => self.preview_wait(which, cx),
             // FEN-296: the right column's width, to check the title bar's tabs
             // follow it. Preview only; nothing is saved.
             (Some("column-width"), Some(w), _) if crate::preview::active() => {

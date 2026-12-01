@@ -99,6 +99,19 @@ pub(crate) struct MainState {
     seek: std::cell::Cell<Option<seek::Seek>>,
     /// FEN-366: a quoted message not loaded yet, looked for in earlier pages.
     seeking: Option<u64>,
+    /// FEN-384: this wait for a first read; a new one replays the waiting
+    /// state's fade in (`waiting.rs`).
+    wait_episode: u64,
+    /// FEN-384: the waiting state was drawn during this wait.
+    wait_shown: std::cell::Cell<bool>,
+    /// FEN-384: the first read came in after a wait: when, how visible the
+    /// waiting state was then, and whether it said "connecting". It fades
+    /// out over the messages fading in.
+    reveal: Option<(std::time::Instant, f32, bool)>,
+    /// FEN-384 (preview only, `main-wait:` shots): reads are held back so
+    /// the waiting state stays, and the last one is kept for `reveal`.
+    pub(super) preview_hold: bool,
+    pub(super) preview_held: Option<board::MainChannel>,
 }
 
 /// FEN-358: an earlier page is read when the view's top is this close to
@@ -209,6 +222,11 @@ impl MainState {
             replying: None,
             seek: std::cell::Cell::new(None),
             seeking: None,
+            wait_episode: 0,
+            wait_shown: std::cell::Cell::new(false),
+            reveal: None,
+            preview_hold: false,
+            preview_held: None,
         }
     }
 
@@ -248,6 +266,7 @@ impl MainState {
         self.loading_older = false;
         self.older_anchor.set(None);
         self.load_failed = false;
+        self.reveal = None;
         // FEN-366: a reply being written stays with its channel.
         self.replying = None;
         self.seeking = None;
@@ -271,9 +290,17 @@ impl MainState {
                 self.loaded = false;
                 self.hold_scroll = false;
                 self.scroll.scroll_to_bottom();
+                self.begin_wait();
             }
         }
         self.project = Some(project.to_owned());
+    }
+
+    /// FEN-384: a new wait for a first read starts.
+    pub(super) fn begin_wait(&mut self) {
+        self.wait_episode += 1;
+        self.wait_shown.set(false);
+        self.reveal = None;
     }
 
     /// FEN-358: an earlier page in front of the channel, with what is at
@@ -525,7 +552,11 @@ impl FennecWindow {
                         match &read {
                             Ok(channel) => {
                                 since = Some(channel.stamp());
-                                this.show_main(channel.clone(), after > 0, cx);
+                                if this.main.preview_hold {
+                                    this.main.preview_held = Some(channel.clone());
+                                } else {
+                                    this.show_main(channel.clone(), after > 0, cx);
+                                }
                             }
                             Err(e) => {
                                 tracing::warn!("main channel: {e:#}");
@@ -629,6 +660,10 @@ impl FennecWindow {
         if !self.main.loaded {
             // FEN-376: when the text first shows, to time a launch against.
             tracing::info!("main channel: first read shown, {} messages", channel.messages.len());
+            // FEN-384: after a wait the messages fade in as it fades out.
+            if self.main.wait_shown.get() {
+                self.main.reveal = Some((std::time::Instant::now(), waiting::alpha(), self.main.load_failed));
+            }
         }
         self.main.channel = channel;
         self.main.loaded = true;
@@ -638,6 +673,31 @@ impl FennecWindow {
             crate::bench::cause("channel_read");
             cx.notify();
         }
+    }
+
+    /// FEN-384 (preview only): the `main-wait:<loading|connecting|reveal>`
+    /// shot. `loading` / `connecting` put the channel back before its first
+    /// read and hold reads back, so the waiting state stays (a read that
+    /// failed says "connecting"); `reveal` lets the held read in, as the
+    /// first read after a wait.
+    pub(super) fn preview_wait(&mut self, which: &str, cx: &mut Context<Self>) {
+        if which == "reveal" {
+            self.main.preview_hold = false;
+            if let Some(read) = self.main.preview_held.take() {
+                self.show_main(read, false, cx);
+            }
+            return;
+        }
+        self.main.preview_hold = true;
+        if self.main.loaded {
+            self.main.preview_held = Some(std::mem::take(&mut self.main.channel));
+            self.main.loaded = false;
+            // As a channel not read yet: its first read goes to the bottom.
+            self.main.seen = 0;
+            self.main.begin_wait();
+        }
+        self.main.load_failed = which == "connecting";
+        cx.notify();
     }
 
     /// FEN-358: whether the view is near the top of a channel that has
@@ -1099,8 +1159,19 @@ impl FennecWindow {
         }
         self.main.typing_shown.set(working);
         let empty = self.main.loaded && items.is_empty();
-        // FEN-364: no first read yet: say so rather than a blank page.
-        let waiting = !self.main.loaded && items.is_empty();
+        // FEN-364: no first read yet: say so rather than a blank page
+        // (FEN-384: the onboarding's fox, over the list, `waiting.rs`).
+        let episode = self.main.wait_episode;
+        let overlay = if !self.main.loaded && items.is_empty() {
+            self.main.wait_shown.set(true);
+            Some(waiting::waiting(episode, self.main.load_failed))
+        } else {
+            self.main
+                .reveal
+                .filter(|(at, ..)| waiting::running(at.elapsed(), waiting::FADE_OUT))
+                .map(|(_, from, failed)| waiting::leaving(episode, failed, from))
+        };
+        let revealing = self.main.reveal.is_some_and(|(at, ..)| waiting::running(at.elapsed(), waiting::REVEAL));
         let list = v_flex()
             .id("main-messages")
             .size_full()
@@ -1122,22 +1193,6 @@ impl FennecWindow {
             // FEN-406: at the bottom, the last message sits fully above the
             // fade drawn over the list's last `LIST_FADE` px.
             .pb(px(LIST_FADE + 8.0))
-            .when(waiting, |d| {
-                d.justify_center().items_center().child(
-                    v_flex()
-                        .id("main-loading")
-                        .debug_selector(|| "main-loading".to_owned())
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(super::motion_layer::spinner("main-loading-spinner"))
-                        .child(
-                            div()
-                                .text_size(px(13.0))
-                                .text_color(c("f_muted"))
-                                .child(t(if self.main.load_failed { "main_connecting" } else { "main_loading" })),
-                        ),
-                )
-            })
             .when(empty, |d| {
                 d.justify_center().items_center().child(
                     // FEN-414: the project's avatar and a title.
@@ -1160,6 +1215,7 @@ impl FennecWindow {
             .children(items)
             // FEN-318: a typing bubble, not a line of text.
             .when(working, |d| d.child(bubbles::typing(last_rise)));
+        let list = if revealing { waiting::reveal(episode, list) } else { list.into_any_element() };
         // FEN-406: the list ends above the composer (Grok Bot's input dock is
         // a block under its transcript too), and its last `LIST_FADE` px fade
         // into the background, so a message scrolled past the bottom
@@ -1189,6 +1245,11 @@ impl FennecWindow {
                         linear_color_stop(c("background").opacity(0.0), 1.0),
                     )),
             )
+            // FEN-384: the waiting fox over the empty list, fading out as
+            // the messages fade in.
+            .children(overlay.map(|o| {
+                div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(o)
+            }))
             // FEN-416: the scrollbar, drawn over the fade like the button.
             .child(self.main_scrollbar(cx))
             .when_some(jump_look, |d, look| d.child(self.main_jump_button(look, cx)))
@@ -1316,6 +1377,9 @@ mod proposal;
 #[cfg(test)]
 mod jump_tests;
 mod quote;
+mod waiting;
+#[cfg(test)]
+mod waiting_tests;
 #[cfg(test)]
 mod quote_tests;
 pub(super) mod scrollbar;

@@ -25,6 +25,8 @@
 //! `motion-pin:<t>` (FEN-436: transitions started next hold at progress t,
 //! `off` lets go; preview only), `theme:<dark|light>` (the theme switch, as
 //! Settings makes it; preview only),
+//! `main-wait:<loading|connecting|reveal>` (FEN-384: the shown channel
+//! waiting for its first read, or that read coming in; preview only),
 //! or nothing) and save its next frame to the PNG, then delete the request.
 
 use std::io::Write as _;
