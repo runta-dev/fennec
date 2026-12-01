@@ -111,7 +111,7 @@ export default function MagpieArchitecture() {
           <div className="magpie-agents-stack">
             <div className="magpie-agent-card"><img src="/icons/claudecode-color.svg" width="18" height="18" alt=""/><strong>Claude Code</strong><i className="magpie-dot magpie-dot-right" style={{ animationDelay: '0s' }} aria-hidden="true"/></div>
             <div className="magpie-agent-card"><img src="/icons/codex-color.svg" width="18" height="18" alt=""/><strong>Codex</strong><i className="magpie-dot magpie-dot-right" style={{ animationDelay: '0.65s' }} aria-hidden="true"/></div>
-            <div className="magpie-agent-card"><img src="/icons/geminicli-color.svg" width="18" height="18" alt=""/><strong>Gemini CLI</strong><i className="magpie-dot magpie-dot-right" style={{ animationDelay: '1.3s' }} aria-hidden="true"/></div>
+            <div className="magpie-agent-card"><img src="/icons/antigravity.svg" width="18" height="18" alt=""/><strong>Antigravity</strong><i className="magpie-dot magpie-dot-right" style={{ animationDelay: '1.3s' }} aria-hidden="true"/></div>
             <div className="magpie-agent-card"><img src="/icons/opencode.svg" width="18" height="18" alt=""/><strong>OpenCode</strong><i className="magpie-dot magpie-dot-right" style={{ animationDelay: '1.95s' }} aria-hidden="true"/></div>
             <div className="magpie-agent-card magpie-agent-more">
               <span>+ 40 more</span>
@@ -214,7 +214,7 @@ export default function MagpieArchitecture() {
                 <li><img src="/icons/claude-color.svg" width="15" height="15" alt=""/>Claude</li>
                 <li><img src="/icons/chatgpt.svg" width="15" height="15" alt=""/>ChatGPT</li>
                 <li><CopilotIcon/>Copilot</li>
-                <li className="magpie-provider-featured"><GeminiStarIcon/>Gemini Neon</li>
+                <li><GeminiStarIcon/>Gemini</li>
               </ul>
             </div>
             <div className="magpie-provider-card">

@@ -112,63 +112,6 @@
 @media(max-width:360px) { .landing-mobile { margin-inline:20px; } .mobile-showcase { width:230px; } }
 .hero .hero-self-hosted { display:inline-flex; align-items:center; gap:4px; margin-top:14px; font-size:14px; }
 
-/* Gemini Neon spotlight pill in hero and Antigravity highlight in supported agents. */
-.hero-neon-pill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px 6px 10px;
-  margin-bottom: 18px;
-  border-radius: 999px;
-  background: linear-gradient(#ffffff, #ffffff) padding-box,
-              linear-gradient(120deg, #4285f4, #9b72cb, #d96570, #f07818, #4285f4) border-box;
-  border: 1.25px solid transparent;
-  background-size: 100% 100%, 240% 240%;
-  font-size: 12.5px;
-  line-height: 1.2;
-  color: var(--muted);
-  box-shadow: 0 4px 18px rgba(155, 114, 203, 0.14);
-  animation: hero-rise 0.62s cubic-bezier(0.16, 1, 0.3, 1) both, neon-border-shift 5.5s linear infinite;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
-}
-.hero-neon-pill:hover {
-  opacity: 1;
-  transform: translateY(-1.5px);
-  box-shadow: 0 8px 24px rgba(155, 114, 203, 0.22);
-}
-.hero-neon-pill strong {
-  font-weight: 500;
-  background: linear-gradient(95deg, #2b6ef3, #8f56d9, #d95b66);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.fennec-landing .supported-agents li.agent-featured {
-  padding: 5px 11px 5px 9px;
-  margin: -5px 0;
-  border-radius: 999px;
-  background: linear-gradient(#ffffff, #ffffff) padding-box,
-              linear-gradient(120deg, #4285f4, #9b72cb, #d96570, #f07818, #4285f4) border-box;
-  border: 1px solid transparent;
-  background-size: 100% 100%, 240% 240%;
-  box-shadow: 0 3px 14px rgba(155, 114, 203, 0.12);
-  animation: neon-border-shift 5.5s linear infinite;
-}
-.agent-neon-tag {
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: linear-gradient(95deg, rgba(66, 133, 244, 0.12), rgba(155, 114, 203, 0.14), rgba(217, 101, 112, 0.12));
-  color: #5b45b8;
-  letter-spacing: -0.01em;
-}
-@keyframes neon-border-shift {
-  0% { background-position: 0% 50%, 0% 50%; }
-  100% { background-position: 0% 50%, 240% 50%; }
-}
-
 /* Landing motion system: staggered entrance, scroll reveals, live proof choreography, tactile hover feedback. */
 @keyframes hero-rise {
   from { opacity:0; transform:translateY(16px); }
@@ -337,8 +280,6 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
 
 @media (prefers-reduced-motion: reduce) {
   .hero-enter,
-  .hero-neon-pill,
-  .fennec-landing .supported-agents li.agent-featured,
   .terminal-cursor,
   .permission-proof li,
   .permission-proof li > svg,

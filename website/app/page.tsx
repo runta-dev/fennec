@@ -22,11 +22,6 @@ export default function Home() {
     <main className="fennec-landing">
       <section className="hero">
         <HeroLoop/>
-        <a className="hero-neon-pill hero-enter" href="#supported-agents-title">
-          <img src="/icons/antigravity.svg" width="16" height="16" alt=""/>
-          <strong>Gemini Neon</strong>
-          <span>in the cloud via Antigravity</span>
-        </a>
         <h1 className="hero-enter">Cloud agents. <span>Local tools.</span></h1>
         <p className="hero-enter hero-delay-1">Keep using Codex, Claude Code, and Antigravity. Fennec runs your agents in the cloud, <br/>seamlessly in the background. Step away. Come back to the same session.</p>
         <div className="hero-actions hero-enter hero-delay-2"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
@@ -37,7 +32,7 @@ export default function Home() {
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
       <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>
         <h2 id="supported-agents-title">Your agent. Your familiar workflow.</h2>
-        <ul>{agents.map((a, i) => <li key={a.cmd} className={a.badge ? 'agent-featured' : undefined} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}{a.badge && <span className="agent-neon-tag">{a.badge}</span>}</li>)}</ul>
+        <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
         <p className="terminal-tools">Keep your terminal, <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span>, <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span>, <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span>, and your editor.</p>
       </section>
 

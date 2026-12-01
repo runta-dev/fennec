@@ -393,11 +393,6 @@
   white-space: nowrap;
 }
 
-.magpie-provider-list li.magpie-provider-featured {
-  color: var(--text, #202020);
-  font-weight: 500;
-}
-
 .magpie-provider-list img,
 .provider-icon {
   width: 15px;

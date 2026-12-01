@@ -6,12 +6,12 @@
     ['codex-desktop', 'ChatGPT', 'chatgpt.svg'],
     ['codex', 'Codex', 'codex-color.svg'],
     ['claude', 'Claude Code', 'claudecode-color.svg'],
+    ['agy', 'Antigravity', 'antigravity.svg'],
     ['pi', 'Pi', 'pi.svg'], ['kimi', 'Kimi Code', 'kimi-color.svg'],
     ['opencode', 'OpenCode', 'opencode.svg'], ['grok', 'Grok Build', 'xai.svg'],
     ['cursor', 'Cursor CLI', 'cursor.svg'],
     ['claude-desktop', 'Claude Desktop', 'claude-color.svg'],
-    ['gemini', 'Gemini CLI', 'geminicli-color.svg'],
-  ].map(([id, name, icon], i) => ({ id, name, icon, installed: true, cloudSupported: i < 8 }));
+  ].map(([id, name, icon], i) => ({ id, name, icon, installed: true, cloudSupported: i < 9 }));
   let prefs = { magpie: false, theme: 'light', language: 'en-US', permission_mode: 'auto', initialized: true, get_started_hidden: true };
   let selected = agents.filter(a => a.cloudSupported).map(a => a.id);
   let entries = [], currentTab = 'agents', automatic = false;
