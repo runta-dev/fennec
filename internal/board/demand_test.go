@@ -59,16 +59,42 @@ func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 	if res4.Filed == 0 || res4.Again["make check: gofmt"] != res.Filed {
 		t.Fatalf("back again: %+v", res4)
 	}
-	// The channel heard of each thread, tagged with the watcher.
+	// #572: the channel heard nothing; the trigger's activity has each.
 	c, _ := s.Main(p.ID)
-	n := 0
 	for _, m := range c.Messages {
-		if m.Agent && len(m.Watchers) == 1 && m.Watchers[0] == "ci-main" {
+		if m.Agent && m.Proposal == nil { // the notice of the trigger itself is fine
+			t.Fatalf("posted to the channel: %+v", m)
+		}
+	}
+	feed, _ := s.Ingestions(p.ID)
+	n := 0
+	for _, e := range feed.Events {
+		if e.Ingestion == "ci-main" && e.Code == "fix" {
 			n++
 		}
 	}
 	if n != 3 {
-		t.Fatalf("%d notices", n)
+		t.Fatalf("%d activity entries", n)
+	}
+	// #574: fixed twice, back a third time: raised as demand for a root
+	// fix, not filed again.
+	r4, _ := s.Request(p.ID, res4.Filed)
+	r4.Status = Review
+	writeJSON(s.requestPath(p.ID, res4.Filed), r4)
+	if _, err := s.Change(p.ID, res4.Filed, Resolved); err != nil {
+		t.Fatal(err)
+	}
+	res5, _ := s.FileFix(p.ID, "ci-main", again)
+	if res5.Filed != 0 || len(res5.Root) != 2 {
+		t.Fatalf("root: %+v", res5)
+	}
+	b0, _ := s.WatcherBook(p.ID)
+	if b0.Demand == nil || len(b0.Demand.Pending) == 0 || b0.Demand.Pending[len(b0.Demand.Pending)-1].Kind != "fix_recurring" {
+		t.Fatalf("no demand review asked for: %+v", b0.Demand)
+	}
+	// Seen again while that waits: still not filed.
+	if res6, _ := s.FileFix(p.ID, "ci-main", again); res6.Filed != 0 || len(res6.Root) != 2 {
+		t.Fatalf("again: %+v", res6)
 	}
 	b, _ := s.WatcherBook(p.ID)
 	if l := b.Ledger["ci-main"]; l == nil || l.Fired != 3 || l.Acted != 3 {

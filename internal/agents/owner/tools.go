@@ -462,6 +462,12 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 			return "", err
 		}
 		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), map[string]string{"done": "marked done", "reopen": "reopened", "retry": "retried"}[status], status, "")
+		if r.Trigger != "" && status == "done" {
+			// #572: a trigger's thread closes in its activity, not the channel.
+			ref := fmt.Sprintf("%s-%d", p.Key, n)
+			t.Store.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: r.Trigger, Kind: board.IngestionAction, Ref: ref, Number: n,
+				Text: ref + " done: " + oneLine(r.Title, 120), Code: "closed", Verb: "done", Detail: oneLine(r.Title, 160)})
+		}
 		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
 	case "follow_up":
 		p, n, err := t.find(ref)

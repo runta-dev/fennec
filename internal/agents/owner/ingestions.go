@@ -313,7 +313,7 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 		fmt.Fprintf(b, "## %s-%d\n", key, n)
 		if req.Trigger != "" {
 			// #570: not the person's to accept.
-			fmt.Fprintf(b, "Opened by the trigger %s, not by the person: mark it done yourself if it did what it was for, and say the result in one line (no review, no items).\n", req.Trigger)
+			fmt.Fprintf(b, "Opened by the trigger %s, not by the person: if it did what it was for, mark it done yourself and post nothing about it; if not, follow up on it yourself as the system prompt says.\n", req.Trigger)
 		}
 		writeBackground(b, req, 3000)
 	}

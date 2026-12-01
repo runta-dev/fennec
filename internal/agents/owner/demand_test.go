@@ -186,3 +186,31 @@ func TestThreadsRecordTheTriggerThatOpenedThem(t *testing.T) {
 		t.Fatalf("a person's thread got trigger %q", r.Trigger)
 	}
 }
+
+// #572: what triggers did reaches the channel at most once a day, through
+// the demand review's run; with nothing done, nothing.
+func TestTriggerActivityIsSummedUpOnceADay(t *testing.T) {
+	r, s, p, now := reviewRunner(t)
+	r.tickReviews(*now, []string{p.ID}) // the first look starts the clock
+	*now = now.Add(11 * time.Minute)
+	r.tickReviews(*now, []string{p.ID})
+	if len(pendingDemand(t, s, p)) != 0 {
+		t.Fatal("a wake with nothing to say")
+	}
+	s.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: "ci-main", Kind: board.IngestionFinding, Ref: "NR-1", Number: 1, Text: "CI on main: NR-1", Code: "fix"})
+	*now = now.Add(24*time.Hour + time.Minute)
+	r.tickReviews(*now, []string{p.ID})
+	got := pendingDemand(t, s, p)
+	if len(got) != 1 || !strings.Contains(got[0].Body, "What the triggers did") || !strings.Contains(got[0].Body, "ci-main") {
+		t.Fatalf("summary: %+v", got)
+	}
+	s.TakeMain(p.ID)
+	// More activity a few hours later, an event-driven run: no second summary.
+	s.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: "ci-main", Kind: board.IngestionAction, Ref: "NR-1", Number: 1, Text: "NR-1 done", Code: "closed"})
+	r.demandTrigger(p.ID, board.WatcherTrigger{Kind: "thread_done", Ref: "NR-1", At: *now})
+	*now = now.Add(4 * time.Hour)
+	r.tickReviews(*now, []string{p.ID})
+	if got := pendingDemand(t, s, p); len(got) != 0 {
+		t.Fatalf("a second summary the same day: %+v", got)
+	}
+}

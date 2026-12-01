@@ -154,6 +154,9 @@ type DemandBook struct {
 	Rejected []DemandRejection         `json:"rejected,omitempty"`
 	// Posted: when each card went out (for the day's share).
 	Posted []time.Time `json:"posted,omitempty"`
+	// LastDigest is when the owner agent was last given the triggers'
+	// activity to sum up in the channel (#572: at most once a day).
+	LastDigest time.Time `json:"last_digest,omitzero"`
 }
 
 // Source is a source's ledger, created on first use.

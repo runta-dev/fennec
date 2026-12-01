@@ -263,7 +263,7 @@ func TestWatcherLedgerFromRuns(t *testing.T) {
 	if len(calls) == before {
 		t.Fatal("the review never reached the model")
 	}
-	if text := calls[before].lastText(); !strings.Contains(text, "this is a watcher review") {
+	if text := calls[before].lastText(); !strings.Contains(text, "this is a review (watcher or demand)") {
 		t.Fatalf("review turn:\n%s", text)
 	}
 	b, _ = s.WatcherBook(p.ID)

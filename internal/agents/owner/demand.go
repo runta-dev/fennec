@@ -161,8 +161,12 @@ func (r Runner) demandIfDue(project string, now time.Time) (time.Time, error) {
 	if err != nil {
 		return next, err
 	}
+	// #572: what the triggers did since the last summary, for at most one
+	// channel summary a day.
+	activity := r.triggerActivity(project, book.LastDigest, now)
 	var give []*board.DemandCandidate
 	var final board.DemandBook
+	digest := false
 	final, err = r.Store.ChangeDemand(project, func(d *board.DemandBook) error {
 		for k, c := range found {
 			cur := d.Candidates[k]
@@ -188,8 +192,12 @@ func (r Runner) demandIfDue(project string, now time.Time) (time.Time, error) {
 				open++
 			}
 		}
+		digest = len(activity) > 0 && now.Sub(d.LastDigest) >= digestEvery
+		if digest {
+			d.LastDigest = now
+		}
 		run := board.DemandRun{At: now, Triggers: board.WatcherTriggerKinds(taken), Found: open, Given: len(give), Outcome: "quiet"}
-		if len(give) > 0 {
+		if len(give) > 0 || digest {
 			run.Outcome = "pending"
 		}
 		d.Runs = append(d.Runs, run)
@@ -203,12 +211,15 @@ func (r Runner) demandIfDue(project string, now time.Time) (time.Time, error) {
 	if err != nil {
 		return next, err
 	}
-	if len(give) == 0 {
+	if len(give) == 0 && !digest {
 		log.Printf("demand review %s: %d candidate(s), nothing new; the model was not called", project, len(found))
 		r.demandStatus(project, now, 0)
 		return next, nil
 	}
 	body := r.demandBody(project, taken, give, final, now)
+	if digest {
+		body += digestSection(activity)
+	}
 	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.DemandReviewName, Kind: "demand",
 		Finding: "demand review", Count: len(give)}, body); err != nil {
 		return now.Add(time.Minute), err
@@ -446,4 +457,53 @@ func init() {
 	ownerTools = append(ownerTools, map[string]any{"type": "function", "function": map[string]any{
 		"name": demandTool["name"], "description": demandTool["description"], "parameters": demandTool["inputSchema"],
 	}})
+}
+
+// digestEvery: the triggers' activity is summed up in the channel at most
+// this often (#572).
+const digestEvery = 20 * time.Hour
+
+// triggerActivity is what triggers did since: threads a fix trigger filed
+// and trigger threads closed, from the triggers' activity.
+func (r Runner) triggerActivity(project string, since, now time.Time) []board.IngestionEvent {
+	feed, err := r.Store.Ingestions(project)
+	if err != nil {
+		return nil
+	}
+	// No summary yet: everything (both kinds are new with #546 and #570).
+	var out []board.IngestionEvent
+	for _, e := range feed.Events {
+		if e.At.After(since) && e.At.Before(now.Add(time.Second)) && (e.Code == "fix" || e.Code == "closed") {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// digestSection hands the owner agent the triggers' activity to sum up.
+func digestSection(activity []board.IngestionEvent) string {
+	var b strings.Builder
+	b.WriteString("\n## What the triggers did since the last summary\n\n")
+	for _, e := range activity[max(0, len(activity)-20):] {
+		fmt.Fprintf(&b, "- %s %s: %s\n", e.At.UTC().Format("01-02 15:04"), e.Ingestion, oneLine(e.Text, 160))
+	}
+	b.WriteString("\nThis is the day's only summary of them: if any of it is worth the person's attention, post ONE short message summing it up (what was fixed, what is still open); else post nothing.\n")
+	return b.String()
+}
+
+// onlyTriggerThreads reports whether the thread events among messages are
+// all about threads a trigger opened (#570, #572).
+func (r Runner) onlyTriggerThreads(project string, messages []board.MainMessage) bool {
+	n := 0
+	for _, m := range messages {
+		if m.Event == nil {
+			continue
+		}
+		req, err := r.Store.Request(project, m.Event.Number)
+		if err != nil || req.Trigger == "" {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }

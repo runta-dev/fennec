@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,11 +16,14 @@ import (
 // back ("fix CI", "fix the crash", "bring idle CPU down", "free the disk");
 // the owner agent makes it standing: a watcher (the sensor) with a Fix rule.
 // When the watcher fires, the queue service files a thread to fix what it
-// saw, without waking the owner agent and without asking the person, and
-// says so in one short channel message tagged with the watcher (so the
-// person's reactions weigh it, FEN-442). A failure that a thread of this
-// watcher is still working on is not filed again; one that comes back
-// after its thread was done is filed again, naming that thread.
+// saw, without waking the owner agent and without asking the person. The
+// channel hears nothing (#572): the filing is in the trigger's activity,
+// the thread records the trigger (#570), and the owner agent closes it and
+// sums the day up at most once. A failure that a thread of this watcher is
+// still working on is not filed again; one that comes back after its
+// thread was done is filed again, naming that thread; one fixed
+// FixRootAfter times that comes back once more is raised as demand for a
+// fix at the root instead (#574).
 //
 // The watcher's command prints one failure per line, then the count (as
 // every command watcher does). A line may carry a link after a tab:
@@ -89,6 +93,59 @@ type FixResult struct {
 	// Again: failures that came back after their thread was done (line →
 	// that thread).
 	Again map[string]int
+	// Root: failures that keep coming back, raised as demand for a fix at
+	// the root instead of another thread (#574).
+	Root []FixFailure
+}
+
+// FixRootAfter: a failure fixed in this many threads that comes back again
+// is raised as demand for a root-cause fix instead of being filed again.
+const FixRootAfter = 2
+
+// rootCause raises a failure that keeps coming back as a demand candidate
+// (source recur) and asks for a demand review. It reports whether the
+// failure is (still) waiting there; false when the person rejected the
+// root-cause idea or it was dropped, so it is filed as before.
+func (s Store) rootCause(project string, w Watcher, x FixFailure, numbers []int) bool {
+	p, err := s.Project(project)
+	if err != nil {
+		return false
+	}
+	sum := FixSignature(x.Sig)
+	if len(sum) > 60 {
+		sum = sum[:60]
+	}
+	key := "root:" + w.Name + ":" + sum
+	now := s.now()
+	waiting := false
+	_, err = s.ChangeDemand(project, func(d *DemandBook) error {
+		if c := d.Candidates[key]; c != nil {
+			switch c.State {
+			case DemandRejected, DemandDropped:
+				return nil
+			case DemandAccepted:
+				// Its root-cause thread: waiting while that is open.
+				if n, ok := refNumberOf(strings.TrimPrefix(c.Note, "thread #"), ""); ok {
+					if r, err := s.Request(project, n); err == nil && r.Status == Resolved {
+						return nil
+					}
+				}
+			}
+			waiting = true
+			return nil
+		}
+		c := &DemandCandidate{Key: key, Source: DemandRecur, Title: oneLine(x.Line, 80), First: now, Last: now,
+			Terms: []string{strings.ToLower(w.Name)}}
+		for _, n := range numbers {
+			c.Evidence = append(c.Evidence, DemandEvidence{Ref: fmt.Sprintf("%s-%d", p.Key, n), At: now,
+				Text: fmt.Sprintf("fixed here, then the trigger %s saw it again: %s", w.Name, oneLine(x.Line, 160))})
+		}
+		d.Candidates[key] = c
+		d.Pending = append(d.Pending, WatcherTrigger{At: now, Kind: "fix_recurring", Watcher: w.Name, Text: oneLine(x.Line, 200)})
+		waiting = true
+		return nil
+	})
+	return err == nil && waiting
 }
 
 var (
@@ -162,9 +219,13 @@ func (s Store) FileFix(project, name, out string) (FixResult, error) {
 		return res, nil
 	}
 	latest := map[string]FixRecord{}
+	threads := map[string][]int{} // sig → the threads filed for it
 	for _, r := range w.Stats.Fixes {
 		if old, ok := latest[r.Sig]; !ok || r.At.After(old.At) {
 			latest[r.Sig] = r
+		}
+		if !slices.Contains(threads[r.Sig], r.Number) {
+			threads[r.Sig] = append(threads[r.Sig], r.Number)
 		}
 	}
 	for _, x := range failures {
@@ -175,6 +236,14 @@ func (s Store) FileFix(project, name, out string) (FixResult, error) {
 			case err == nil && req.Status != Resolved:
 				res.Covered[x.Line] = r.Number
 				continue
+			case err == nil && len(threads[x.Sig]) >= FixRootAfter:
+				// #574: fixed again and again: not another report but
+				// demand to fix it at the root.
+				if s.rootCause(project, *w, x, threads[x.Sig]) {
+					res.Root = append(res.Root, x)
+					continue
+				}
+				res.Again[x.Line] = r.Number
 			case err == nil:
 				res.Again[x.Line] = r.Number
 			}
@@ -222,10 +291,9 @@ func (s Store) FileFix(project, name, out string) (FixResult, error) {
 	}); err != nil {
 		log.Printf("fix watcher %s/%s: record: %v", project, name, err)
 	}
+	// #572: nothing in the channel; the trigger's activity has it, and the
+	// owner agent's daily summary (demand review) mentions it if worth it.
 	ref := fmt.Sprintf("%s-%d", p.Key, req.Number)
-	if _, err := s.PostMainReply(project, MainReply{Text: fixNotice(*w, res, ref, p.Key), Watchers: []string{name}}); err != nil {
-		log.Printf("fix watcher %s/%s: notice: %v", project, name, err)
-	}
 	// The ledger: it fired, and the firing was acted on (a thread filed).
 	if err := s.LedgerFired(project, name); err != nil {
 		log.Printf("watcher ledger %s: %v", project, err)
@@ -271,20 +339,6 @@ func fixBody(w Watcher, res FixResult, key string, now time.Time) string {
 		fmt.Fprintf(&b, " Learned from %s.", w.From)
 	}
 	b.WriteString(" Fix the cause, verify the check passes, and push.")
-	return b.String()
-}
-
-// fixNotice is the channel's one short message: the thread and what it is
-// for, no more.
-func fixNotice(w Watcher, res FixResult, ref, key string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s · %s", w.Fix.Title, ref)
-	for _, x := range res.New {
-		fmt.Fprintf(&b, "\n- %s", x.Line)
-		if n := res.Again[x.Line]; n > 0 {
-			fmt.Fprintf(&b, " (%s-%d)", key, n)
-		}
-	}
 	return b.String()
 }
 
