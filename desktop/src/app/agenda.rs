@@ -167,9 +167,13 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
+            // #868: Recently done reads newest first, by the times shown.
+            let order = shown_order(&blocks, &times);
+            let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
             let mut doc_el = v_flex().id("agenda-doc").w_full().gap(px(5.0));
-            for (i, block) in blocks.into_iter().enumerate() {
+            for i in order {
+                let Some(block) = blocks[i].take() else { continue };
                 let fold = &folds[i];
                 // #786: sub-items stay folded until their top-level item is opened.
                 if fold.under.as_ref().is_some_and(|k| !open.is_some_and(|o| o.contains(k))) {
@@ -568,6 +572,59 @@ pub(crate) fn row_times(
     out
 }
 
+/// The "Recently done" section's titles (FEN-484's template, both
+/// languages; board `agendaTitles`).
+const DONE_TITLES: [&str; 2] = ["Recently done", "\u{6700}\u{8fd1}\u{5b8c}\u{6210}"];
+
+/// #868: the order blocks are drawn in. In "Recently done" the top-level
+/// items go newest first by the time each shows (`row_times`), and the
+/// sub-items under each too, each carrying its own sub-items along; items
+/// without a time go last, keeping their order. Every other section keeps
+/// the order it is written in (Now, Next and Later are by priority).
+pub(crate) fn shown_order(blocks: &[Block], times: &[Option<u64>]) -> Vec<usize> {
+    // A run of items: each item at `depth` with the deeper ones under it.
+    fn sorted(run: &[usize], blocks: &[Block], times: &[Option<u64>], depth: usize) -> Vec<usize> {
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for &i in run {
+            match &blocks[i] {
+                Block::Item { depth: d, .. } if *d <= depth || groups.is_empty() => groups.push(vec![i]),
+                _ => groups.last_mut().expect("a group").push(i),
+            }
+        }
+        // Newest first; a stable sort keeps the written order among equals.
+        groups.sort_by_key(|g| std::cmp::Reverse(times[g[0]]));
+        groups
+            .into_iter()
+            .flat_map(|g| {
+                let mut out = vec![g[0]];
+                if depth == 0 {
+                    out.extend(sorted(&g[1..], blocks, times, 1));
+                } else {
+                    out.extend_from_slice(&g[1..]);
+                }
+                out
+            })
+            .collect()
+    }
+    let mut out = Vec::with_capacity(blocks.len());
+    let mut i = 0;
+    while i < blocks.len() {
+        let done = matches!(&blocks[i], Block::Heading(h) if DONE_TITLES.iter().any(|t| t.eq_ignore_ascii_case(h.trim())));
+        out.push(i);
+        i += 1;
+        if !done {
+            continue;
+        }
+        // The section's items, up to the next heading or text.
+        let start = i;
+        while i < blocks.len() && matches!(blocks[i], Block::Item { .. }) {
+            i += 1;
+        }
+        out.extend(sorted(&(start..i).collect::<Vec<_>>(), blocks, times, 0));
+    }
+    out
+}
+
 /// #776: the thread an item stands for, written `[what](thread:FEN-482)`
 /// (or `thread:482`): the text with every such link left as its words, and
 /// the first one's number.
@@ -732,6 +789,17 @@ mod tests {
             row_times(&b, thread, line),
             vec![None, Some(300), Some(100), Some(300), Some(800), Some(20), Some(20), Some(50), None]
         );
+    }
+
+    /// #868: Recently done goes newest first by the times shown, groups
+    /// and the tickets in them alike; other sections keep their order.
+    #[test]
+    fn recently_done_reads_newest_first() {
+        use super::shown_order;
+        let b = blocks("## \u{6700}\u{8fd1}\u{5b8c}\u{6210}\n\n- [x] A\n  - [x] a1\n  - [x] a2\n    - [x] a2 detail\n- [x] B\n- [x] C\n  - [x] c1\n\n## Now\n\n- [ ] Old\n- [ ] New\n");
+        // 0 heading, 1 A, 2 a1, 3 a2, 4 a2 detail, 5 B, 6 C, 7 c1, 8 Now, 9 Old, 10 New
+        let t = [None, Some(10), Some(5), Some(10), None, None, Some(60), Some(60), None, Some(1), Some(99)];
+        assert_eq!(shown_order(&b, &t), vec![0, 6, 7, 1, 3, 4, 2, 5, 8, 9, 10]);
     }
 
     /// Four-space and uneven indents still nest one level at a time, and
