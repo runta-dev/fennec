@@ -88,7 +88,8 @@ fn time_divider(at: &str) -> AnyElement {
 /// A bubble's fill: `f_text` at this opacity.
 fn fill(agent: bool) -> f32 {
     match (agent, crate::settings::get().dark) {
-        (true, true) => 0.065,
+        // FEN-342: #1c1c1c over #111111, Grok bot's reply surface.
+        (true, true) => 0.047,
         (true, false) => 0.045,
         (false, true) => 0.15,
         (false, false) => 0.085,

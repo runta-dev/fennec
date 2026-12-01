@@ -531,7 +531,7 @@ impl FennecWindow {
                 .flex_none()
                 .rounded_full()
                 .p(px(2.0))
-                .bg(if on { c("ok") } else { c("f_field") })
+                .bg(if on { c("accent") } else { c("f_field") })
                 .flex()
                 .when(on, |d| d.justify_end())
                 .child(div().size(px(15.0)).rounded_full().bg(rgb(0xffffff)))

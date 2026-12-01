@@ -40,7 +40,7 @@ pub fn markdown_style() -> gpui_base::text::TextViewStyle {
         .with_dark(crate::settings::get().dark)
         .with_foreground(c("f_text"))
         .with_muted_foreground(c("f_muted"))
-        .with_link(c("accent_text"))
+        .with_link(c("f_text"))
         .with_border(c("f_line"))
         .with_selection(c("f_text").opacity(0.2))
         .with_code_background(c("f_line"))

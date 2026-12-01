@@ -443,7 +443,7 @@ impl FennecWindow {
             .child(
                 rail_row(ROW_HEIGHT, content(scale, hovered), name, detail, selected || hovered)
                     .when(selected, |d| d.bg(c("f_field")))
-                    .when(!selected && hovered, |d| d.bg(c("f_line"))),
+                    .when(!selected && hovered, |d| d.bg(c("f_line").opacity(0.5))),
             )
     }
 

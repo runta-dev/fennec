@@ -152,15 +152,26 @@ fn fennec_colors(dark: bool) -> BTreeMap<String, String> {
             ("accent_text", "#f6aa5c"),
             ("bug", "#ee5b51"),
             ("ok", "#5fc081"),
-            ("f_bg", "#1b1c20"),
-            ("f_card", "#25262c"),
-            ("f_expanded", "#212227"),
-            ("f_text", "#eeeef0"),
-            ("f_muted", "#9c9ca6"),
-            ("f_line", "#ffffff12"),
-            // FEN-273: hairline separators (ui::Hairline), as faint as WeChat's.
-            ("f_sep", "#ffffff0b"),
-            ("f_field", "#ffffff1f"),
+            // FEN-342: the dark chrome is Grok bot's palette, sampled from
+            // the user's 2x screenshot of its desktop window (no source to
+            // take tokens from). `theme_for` copies these roles onto the
+            // f_* aliases, so set them here, not on f_*.
+            ("chrome", "#0e0e0e"),     // f_bg: sidebar
+            ("background", "#111111"), // channel, Sessions pane, terminals
+            ("surface", "#111111"),
+            ("raised", "#1f1f1f"),     // f_card: cards, composer, pills
+            ("popover", "#1c1c1c"),    // f_expanded: its message bubble surface
+            ("foreground", "#fafafa"), // f_text
+            ("muted", "#adadad"),      // f_muted: subtitles, section labels
+            // f_line / f_field: #1f1f1f over the sidebar (its round buttons
+            // and selected row); as a card outline on #1f1f1f, its #2d2d2d
+            // edge. Translucent so hovers still show on cards.
+            ("border", "#ffffff12"),
+            ("input", "#ffffff12"),
+            ("accent", "#116dd2"), // its blue toggles
+            // FEN-273: hairline separators (ui::Hairline). FEN-342: #1d1d1d
+            // over #111111, Grok bot's pane divider.
+            ("f_sep", "#ffffff0d"),
         ]
     } else {
         &[
@@ -401,3 +412,28 @@ pub const DEFAULT_FONT: &str = "JetBrains Mono";
 pub const UI_FONT: &str = ".SystemUIFont";
 #[cfg(not(target_os = "macos"))]
 pub const UI_FONT: &str = "Geist";
+
+#[cfg(test)]
+mod tests {
+    use super::theme_for;
+
+    /// FEN-342: the dark theme is Grok bot's palette, sampled from its window.
+    #[test]
+    fn dark_theme_is_grok_bots_palette() {
+        let t = theme_for(true);
+        for (name, want) in [
+            ("f_bg", "#0e0e0e"),
+            ("background", "#111111"),
+            ("f_card", "#1f1f1f"),
+            ("f_expanded", "#1c1c1c"),
+            ("f_text", "#fafafa"),
+            ("f_muted", "#adadad"),
+            ("f_line", "#ffffff12"),
+            ("f_field", "#ffffff12"),
+            ("f_sep", "#ffffff0d"),
+            ("accent", "#116dd2"),
+        ] {
+            assert_eq!(t[name], want, "{name}");
+        }
+    }
+}

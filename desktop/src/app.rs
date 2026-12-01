@@ -1867,9 +1867,10 @@ impl FennecWindow {
             .min_w_0()
             .h_full()
             .flex_none()
-            // FEN-318: the project details pane, on the chrome like the
-            // sidebar, its groups on lighter rounded cards.
-            .bg(c("f_bg"))
+            // FEN-318: the project details pane, its groups on lighter
+            // rounded cards. FEN-342: on the channel's background, like
+            // Grok bot's right panel (only the sidebar is darker).
+            .bg(c("background"))
             .sep_l()
             .child(self.side_top(p, cx))
             .child(

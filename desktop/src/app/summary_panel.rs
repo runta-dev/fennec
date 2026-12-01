@@ -119,8 +119,7 @@ impl FennecWindow {
         let center = f32::from(card.center().y);
         let top = (f32::from(card.top()) - 8.0).min(height - MARGIN - 160.0).max(MARGIN);
         let arrow_y = (center - top - ARROW).max(10.0);
-        let dark = crate::settings::get().dark;
-        let bg: Hsla = if dark { gpui::rgb(0x1f2025).into() } else { c("f_card") };
+        let bg: Hsla = c("f_card"); // FEN-342: Grok bot's raised surface in dark
         let border = c("f_field");
         let arrow = canvas(
             |_, _, _| {},
