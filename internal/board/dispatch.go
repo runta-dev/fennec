@@ -153,7 +153,18 @@ func closeHint(r Request) string {
 // names only the root of the queue's OKF knowledge bundle; the agent decides
 // what goes in it and how it is arranged.
 func RunPrompt(p Project, r Request, command string) string {
-	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages)), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
+	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
+}
+
+// zoneNote tells the agent which time zone the thread's times are in and to
+// write the person's times in it (FEN-473), the way the owner agent is told
+// (FEN-469). Nothing is added while the zone is UTC.
+func zoneNote(p Project, now time.Time) string {
+	loc := p.Location()
+	if loc == time.UTC {
+		return ""
+	}
+	return fmt.Sprintf("\nTimes: the person's time zone is %s (%s), and the times above are in it. When you write a time for the person (your reply, knowledge notes), write it in their time with its offset, e.g. %s, never in UTC.\n", loc, ZoneOffset(now.In(loc)), LocalTime(now, loc, "2006-01-02 15:04"))
 }
 
 func knowledgeNote(p Project) string {

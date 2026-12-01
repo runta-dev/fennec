@@ -314,7 +314,7 @@ func listWatchers(f board.WatcherFile, loc *time.Location) string {
 		if w.Watch.Kind == board.WatchScript {
 			fmt.Fprintf(&b, "Runs %s (action=show for its script and log).\n", w.WatchLine())
 		} else {
-			fmt.Fprintf(&b, "Older fixed watcher: watches %s every %s; wakes on %s; retires %s. Give it a script (run/files) to make it a script trigger.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine())
+			fmt.Fprintf(&b, "Older fixed watcher: watches %s every %s; wakes on %s; retires %s. Give it a script (run/files) to make it a script trigger.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine(loc))
 		}
 		if w.Wake.Note != "" {
 			fmt.Fprintf(&b, "When woken: %s\n", w.Wake.Note)
@@ -411,7 +411,7 @@ func (t Tools) showWatcher(w board.Watcher) string {
 	}
 	b.WriteString(".\n")
 	if w.Watch.Kind != board.WatchScript {
-		fmt.Fprintf(&b, "Older fixed watcher: %s every %s, wakes on %s, retires %s.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine())
+		fmt.Fprintf(&b, "Older fixed watcher: %s every %s, wakes on %s, retires %s.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine(loc))
 		return b.String()
 	}
 	dir := t.Store.TriggerDir(t.Project, w.Name)

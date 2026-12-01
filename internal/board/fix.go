@@ -352,7 +352,7 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 	if len(res.New) == 1 {
 		title = oneLine(title+": "+res.New[0].Line, maxTitle)
 	}
-	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now(), detail))
+	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
 	if err != nil {
 		return res, w, fmt.Errorf("file the fix: %w", err)
 	}
@@ -452,14 +452,15 @@ func (s Store) recordFixFire(project string, w Watcher, res FixResult, fire FixF
 }
 
 // fixBody is the fixing agent's brief: what the person wants, each
-// failure with its link, and where it was learned.
+// failure with its link, and where it was learned. now is in the person's
+// time zone (FEN-473).
 func fixBody(w Watcher, res FixResult, key string, now time.Time, detail string) string {
 	var b strings.Builder
 	if w.Fix.Brief != "" {
 		b.WriteString(w.Fix.Brief)
 		b.WriteString("\n\n")
 	}
-	fmt.Fprintf(&b, "Failures the watcher \"%s\" saw (%s):\n", w.Title, now.UTC().Format("2006-01-02 15:04 UTC"))
+	fmt.Fprintf(&b, "Failures the watcher \"%s\" saw (%s):\n", w.Title, LocalTime(now, now.Location(), "2006-01-02 15:04"))
 	for _, x := range res.New {
 		fmt.Fprintf(&b, "- %s", x.Line)
 		if x.Link != "" {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Every queue's threads are mirrored as markdown under
@@ -76,6 +77,10 @@ func (s Store) MirrorThreads(project string) error {
 // threadMarkdown is one request as a mirror file.
 func threadMarkdown(p Project, r Request, related []Related) string {
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
+	// FEN-473: times are in the person's time zone; the front matter keeps
+	// RFC 3339, with the zone's offset.
+	loc := p.Location()
+	at := func(t time.Time) string { return LocalTime(t, loc, "2006-01-02 15:04") }
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "id: %s\n", ref(r.Number))
@@ -86,8 +91,8 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 	if r.Agent != "" {
 		fmt.Fprintf(&b, "agent: %s\n", r.Agent)
 	}
-	fmt.Fprintf(&b, "created: %s\n", r.Created.UTC().Format("2006-01-02T15:04:05Z"))
-	fmt.Fprintf(&b, "updated: %s\n", r.Updated.UTC().Format("2006-01-02T15:04:05Z"))
+	fmt.Fprintf(&b, "created: %s\n", r.Created.In(loc).Format(time.RFC3339))
+	fmt.Fprintf(&b, "updated: %s\n", r.Updated.In(loc).Format(time.RFC3339))
 	if d := r.DuplicateOf(); d != 0 {
 		fmt.Fprintf(&b, "duplicate_of: %s\n", ref(d))
 	}
@@ -121,12 +126,12 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 				if m.Agent != "" {
 					who = m.Agent + " (agent)"
 				}
-				fmt.Fprintf(&b, "  - %s, %s: %s\n", who, m.At.UTC().Format("2006-01-02 15:04 UTC"), m.Excerpt)
+				fmt.Fprintf(&b, "  - %s, %s: %s\n", who, at(m.At), m.Excerpt)
 			}
 		}
 	}
 	for _, m := range r.Messages {
-		fmt.Fprintf(&b, "\n## %s, %s\n\n%s\n", m.Who(), m.At.UTC().Format("2006-01-02 15:04 UTC"), strings.TrimRight(m.Body, "\n"))
+		fmt.Fprintf(&b, "\n## %s, %s\n\n%s\n", m.Who(), at(m.At), strings.TrimRight(m.Body, "\n"))
 		for _, a := range m.Attachments {
 			fmt.Fprintf(&b, "\n[image: %s]\n", a.Name)
 		}

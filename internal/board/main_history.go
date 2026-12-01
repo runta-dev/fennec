@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -25,7 +27,10 @@ import (
 // An owner agent reads the history as plain text: when it starts, and when
 // new messages are handed to it, ProvisionMainHistory renders the records
 // into one file per day (YYYY-MM-DD, no extension) in its working
-// directory. Those files are a disposable copy: only days whose record
+// directory. Those days are the person's (FEN-473): a file holds the
+// messages of one date in the project's time zone, gathered from the UTC
+// records it overlaps, so the records never need migrating when the zone
+// changes. Those files are a disposable copy: only days whose record
 // changed are rendered again, and nothing ever reads them back.
 
 // MainArchiveDir is where a project's daily message records are.
@@ -39,8 +44,9 @@ func (s Store) MainWorkDir(project string) string {
 	return filepath.Join(s.MainDir(project), "work")
 }
 
-// MainHistoryFile names the provisioned text file of a UTC day
-// ("2026-12-01"): the day itself, with no extension (the person asked).
+// MainHistoryFile names the provisioned text file of a day in the person's
+// time zone ("2026-12-01"): the day itself, with no extension (the person
+// asked).
 func MainHistoryFile(day string) string { return day }
 
 var historyDay = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -217,7 +223,7 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string, loc *time.
 		}
 		fmt.Fprintf(b, "[proposal: a thread %q (%s), from %s — %s]\n", p.Demand.Title, p.Demand.Key, strings.Join(refs, ", "), outcome)
 	} else if p != nil {
-		fmt.Fprintf(b, "[watcher proposal: %s %q (%s), every %s, retires %s — %s]\n", p.Action, p.Watcher.Name, p.Watcher.WatchLine(), p.Watcher.Every, p.Watcher.RetireLine(), proposalOutcome(p))
+		fmt.Fprintf(b, "[watcher proposal: %s %q (%s), every %s, retires %s — %s]\n", p.Action, p.Watcher.Name, p.Watcher.WatchLine(), p.Watcher.Every, p.Watcher.RetireLine(loc), proposalOutcome(p))
 	}
 	for _, a := range m.Attachments {
 		fmt.Fprintf(b, "[image %s, %d×%d]\n", a.ID, a.Width, a.Height)
@@ -245,8 +251,8 @@ type Provisioned struct {
 }
 
 // provisionedName is the manifest ProvisionMainHistory keeps in dir: for
-// each day, the size and modification time its record and its file had
-// when the file was rendered.
+// each local day, the size and modification time of the UTC records it was
+// rendered from and of its file.
 const provisionedName = ".provisioned"
 
 type stamp struct {
@@ -257,8 +263,12 @@ type stamp struct {
 func stampOf(info os.FileInfo) stamp { return stamp{info.Size(), info.ModTime().UnixNano()} }
 
 type provisionedDay struct {
-	Record stamp `json:"record"`
-	File   stamp `json:"file"`
+	// Sources are the UTC records the day overlaps, by their day.
+	Sources map[string]stamp `json:"sources"`
+	File    stamp            `json:"file"`
+	// Empty: none of the sources' messages fall on the day, so it has no
+	// file (a UTC record's edge can touch a local day without a message).
+	Empty bool `json:"empty,omitempty"`
 	// Zone is the time zone the file's times are in (FEN-469): a day is
 	// rendered again when the person's changes.
 	Zone string `json:"zone,omitempty"`
@@ -284,40 +294,78 @@ func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
 	if err != nil {
 		return p, err
 	}
-	p.Days = len(days)
 	loc := time.UTC
 	if proj, err := s.Project(project); err == nil {
 		loc = proj.Location()
 	}
 	zone := loc.String()
+	// Each UTC record covers [00:00, 24:00) UTC, which falls on two (or,
+	// around a DST change, three) dates in loc; hourly samples find them.
+	sources := map[string]map[string]stamp{}
+	for _, d := range days {
+		record, err := os.Stat(filepath.Join(s.MainArchiveDir(project), d+".json"))
+		if err != nil {
+			return p, err
+		}
+		midnight, err := time.Parse("2006-01-02", d)
+		if err != nil {
+			continue
+		}
+		for h := 0; h <= 24; h++ {
+			at := midnight.Add(time.Duration(h) * time.Hour)
+			if h == 24 {
+				at = at.Add(-time.Nanosecond)
+			}
+			on := at.In(loc).Format("2006-01-02")
+			if sources[on] == nil {
+				sources[on] = map[string]stamp{}
+			}
+			sources[on][d] = stampOf(record)
+		}
+	}
+	local := slices.Sorted(maps.Keys(sources))
 	var before map[string]provisionedDay
 	if err := readJSON(filepath.Join(dir, provisionedName), &before); err != nil && !errors.Is(err, ErrNotFound) {
 		before = nil // a damaged manifest: render every day
 	}
 	after := map[string]provisionedDay{}
 	keep := map[string]bool{provisionedName: true}
-	for _, day := range days {
+	read := map[string][]MainMessage{}
+	for _, day := range local {
 		name := MainHistoryFile(day)
-		keep[name] = true
-		record, err := os.Stat(filepath.Join(s.MainArchiveDir(project), day+".json"))
-		if err != nil {
-			return p, err
-		}
 		target := filepath.Join(dir, name)
-		if f, err := os.Lstat(target); err == nil && f.Mode().IsRegular() {
-			if was, ok := before[day]; ok && was.Record == stampOf(record) && was.File == stampOf(f) && was.Zone == zone {
-				after[day] = was
-				continue
-			}
-		}
-		d, err := s.readDay(project, day)
-		if err != nil {
-			return p, err
+		was, ok := before[day]
+		ok = ok && was.Zone == zone && maps.Equal(was.Sources, sources[day])
+		f, ferr := os.Lstat(target)
+		switch {
+		case ok && was.Empty && errors.Is(ferr, os.ErrNotExist):
+			after[day] = was
+			continue
+		case ok && !was.Empty && ferr == nil && f.Mode().IsRegular() && was.File == stampOf(f):
+			keep[name] = true
+			after[day] = was
+			continue
 		}
 		var b strings.Builder
-		for _, m := range d.Messages {
-			FormatMainMessage(&b, m, historyAuthor(m), loc)
+		for _, src := range slices.Sorted(maps.Keys(sources[day])) {
+			if _, done := read[src]; !done {
+				d, err := s.readDay(project, src)
+				if err != nil {
+					return p, err
+				}
+				read[src] = d.Messages
+			}
+			for _, m := range read[src] {
+				if m.At.In(loc).Format("2006-01-02") == day {
+					FormatMainMessage(&b, m, historyAuthor(m), loc)
+				}
+			}
 		}
+		if b.Len() == 0 {
+			after[day] = provisionedDay{Sources: sources[day], Empty: true, Zone: zone}
+			continue
+		}
+		keep[name] = true
 		if err := writeText(target, b.String()); err != nil {
 			return p, err
 		}
@@ -325,10 +373,13 @@ func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
 		if err != nil {
 			return p, err
 		}
-		after[day] = provisionedDay{Record: stampOf(record), File: stampOf(f), Zone: zone}
+		after[day] = provisionedDay{Sources: sources[day], File: stampOf(f), Zone: zone}
 		p.Written++
 	}
-	if p.Written > 0 || len(after) != len(before) {
+	p.Days = len(keep) - 1
+	if p.Written > 0 || !maps.EqualFunc(after, before, func(a, b provisionedDay) bool {
+		return a.Zone == b.Zone && a.Empty == b.Empty && a.File == b.File && maps.Equal(a.Sources, b.Sources)
+	}) {
 		if err := writeJSON(filepath.Join(dir, provisionedName), after); err != nil {
 			return p, err
 		}

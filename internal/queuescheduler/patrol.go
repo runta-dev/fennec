@@ -279,7 +279,7 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 				f.Detail = fmt.Sprintf("%s's agent hit the same error %d times in its last %d tool results (latest %s ago).", ref, n, patrolRecentResults, minutes(now.Sub(at)))
 			} else if after := logic.StuckAfter(r.Title, tool != ""); listed && s.Status == "working" && after > 0 && now.Sub(activity) >= after {
 				f.Kind, f.Short, f.Minutes, f.Running = "stuck", "stuck "+minutes(now.Sub(activity)), mins(now.Sub(activity)), tool
-				f.Detail = fmt.Sprintf("%s's agent reports working but has written nothing for %s (last activity %s).", ref, minutes(now.Sub(activity)), activity.UTC().Format("15:04 UTC"))
+				f.Detail = fmt.Sprintf("%s's agent reports working but has written nothing for %s (last activity %s).", ref, minutes(now.Sub(activity)), board.LocalTime(activity, proj.Location(), "15:04"))
 				if tool != "" {
 					f.Detail += fmt.Sprintf(" A command is still running in its session, started %s ago: %s", minutes(now.Sub(since)), tool)
 				} else if tail != nil {
@@ -361,7 +361,7 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 		fmt.Fprintf(&b, " · agent %s", r.Agent)
 	}
 	if n := len(r.Runs); n > 0 {
-		fmt.Fprintf(&b, " · run started %s", r.Runs[n-1].Started.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Fprintf(&b, " · run started %s", board.LocalTime(r.Runs[n-1].Started, proj.Location(), "2006-01-02 15:04"))
 	}
 	b.WriteString("\n")
 	if f.Error != "" {
@@ -381,7 +381,7 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 		}
 	}
 	if m, ok := board.LastAgentMessage(r); ok {
-		fmt.Fprintf(&b, "\nIts agent's last message (%s):\n%s\n", m.At.UTC().Format("15:04 UTC"), clip(m.Body, 3000))
+		fmt.Fprintf(&b, "\nIts agent's last message (%s):\n%s\n", board.LocalTime(m.At, proj.Location(), "15:04"), clip(m.Body, 3000))
 	} else {
 		b.WriteString("\nIts agent has not written to the thread yet.\n")
 	}

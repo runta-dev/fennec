@@ -582,8 +582,9 @@ func (w Watcher) WatchLine() string {
 	return "timer"
 }
 
-// RetireLine says when it retires, for the owner agent.
-func (w Watcher) RetireLine() string {
+// RetireLine says when it retires, for the owner agent; a time is in loc,
+// the person's time zone.
+func (w Watcher) RetireLine(loc *time.Location) string {
 	var parts []string
 	if w.Retire.Wakes > 0 {
 		parts = append(parts, fmt.Sprintf("after %d wake(s)", w.Retire.Wakes))
@@ -592,7 +593,7 @@ func (w Watcher) RetireLine() string {
 		parts = append(parts, "after "+w.Retire.After.String())
 	}
 	if w.Retire.Until != nil {
-		parts = append(parts, "at "+w.Retire.Until.UTC().Format("2006-01-02 15:04 UTC"))
+		parts = append(parts, "at "+LocalTime(*w.Retire.Until, loc, "2006-01-02 15:04"))
 	}
 	if w.Retire.ThreadDone {
 		parts = append(parts, "when its thread is done")

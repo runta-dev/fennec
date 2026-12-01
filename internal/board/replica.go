@@ -326,6 +326,10 @@ func (s Store) materializeObjects(state ReplicaState, only map[string]bool) erro
 		}
 		if parts := strings.Split(object, "/"); len(parts) == 4 && parts[2] == "requests" {
 			mirror[parts[1]] = true
+		} else if len(parts) == 3 && parts[2] == "project.json" {
+			// The mirror shows the project's name, key and time zone
+			// (FEN-473): a new zone renders every thread's times again.
+			mirror[parts[1]] = true
 		}
 	}
 	s.mirrorThreads(objects, mirror)

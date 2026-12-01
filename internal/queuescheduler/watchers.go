@@ -269,7 +269,11 @@ func (w Watcher) wake(d board.Watcher, saw string, now time.Time) error {
 		fmt.Fprintf(&b, "What you asked to do now: %s\n", d.Wake.Note)
 	}
 	wakes := d.Stats.Wakes + 1
-	fmt.Fprintf(&b, "This is wake %d; it retires %s.\n", wakes, d.RetireLine())
+	loc := time.UTC
+	if p, err := w.Store.Project(w.Project); err == nil {
+		loc = p.Location()
+	}
+	fmt.Fprintf(&b, "This is wake %d; it retires %s.\n", wakes, d.RetireLine(loc))
 	n := 0
 	if d.Watch.Kind == board.WatchThread {
 		if req, err := w.thread(); err == nil {

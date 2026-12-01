@@ -31,7 +31,7 @@ var dayName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 var historyTools = []map[string]any{
 	{
 		"name":        "history_list",
-		"description": "List the channel's history files: one per UTC day, named YYYY-MM-DD, oldest first, with their sizes.",
+		"description": "List the channel's history files: one per day in the person's time zone, named YYYY-MM-DD, oldest first, with their sizes.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 	},
 	{
