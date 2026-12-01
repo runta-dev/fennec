@@ -26,7 +26,7 @@ export default function MagpieArchitecture() {
             <div className="magpie-agent-card"><img src="/icons/antigravity.svg" width="18" height="18" alt=""/><strong>Antigravity</strong><i className="magpie-dot magpie-dot-right" style={{ animationDelay: '1.3s' }} aria-hidden="true"/></div>
             <div className="magpie-agent-card"><img src="/icons/opencode.svg" width="18" height="18" alt=""/><strong>OpenCode</strong><i className="magpie-dot magpie-dot-right" style={{ animationDelay: '1.95s' }} aria-hidden="true"/></div>
             <div className="magpie-agent-card magpie-agent-more">
-              <span>+ 40 more</span>
+              <span>+ 5 more</span>
               <div className="magpie-more-icons" aria-hidden="true">
                 <img src="/icons/cursor.svg" width="14" height="14" alt=""/>
                 <img src="/icons/pi.svg" width="14" height="14" alt=""/>
@@ -58,39 +58,8 @@ export default function MagpieArchitecture() {
           <div className="magpie-fennec">
             <span className="magpie-fennec-legend"><img src="/fennec.svg" width="16" height="16" alt=""/>Fennec</span>
             <div className="magpie-hub">
-              <div className="magpie-hub-head">
-                <div className="magpie-hub-brand"><img className="magpie-bird" src="/icons/magpie.svg" width="22" height="22" alt=""/><strong>magpie</strong></div>
-                <code className="magpie-addr"><i className="magpie-live-dot" aria-hidden="true"/>127.0.0.1:3425</code>
-              </div>
-              <ol className="magpie-hub-layers">
-                <span className="magpie-spine-pulse" aria-hidden="true"/>
-                <li>
-                  <span className="magpie-node-ring" aria-hidden="true"/>
-                  <div>
-                    <strong>Gateway</strong>
-                    <div className="magpie-chips">
-                      <span>Chat</span>
-                      <span>Responses</span>
-                      <span>Messages</span>
-                      <span>Gemini</span>
-                    </div>
-                  </div>
-                </li>
-                <li>
-                  <span className="magpie-node-ring" aria-hidden="true"/>
-                  <div>
-                    <strong>Routing groups</strong>
-                    <p>fail-over · smart · pace</p>
-                  </div>
-                </li>
-                <li>
-                  <span className="magpie-node-ring" aria-hidden="true"/>
-                  <div>
-                    <strong>Plugins &amp; middleware</strong>
-                    <p>OpenCode plugins · request hooks</p>
-                  </div>
-                </li>
-              </ol>
+              <div className="magpie-hub-brand"><img className="magpie-bird" src="/icons/magpie.svg" width="22" height="22" alt=""/><strong>magpie</strong></div>
+              <p className="magpie-hub-tagline">Routes each agent to the model you choose.</p>
             </div>
           </div>
         </div>
