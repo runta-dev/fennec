@@ -60,6 +60,11 @@ export default function MagpieArchitecture() {
             <div className="magpie-hub">
               <div className="magpie-hub-brand"><img className="magpie-bird" src="/icons/magpie.svg" width="22" height="22" alt=""/><strong>magpie</strong></div>
               <p className="magpie-hub-tagline">Routes each agent to the model you choose.</p>
+              <ul className="magpie-components" aria-label="Magpie components">
+                <li>Gateway</li>
+                <li>Routing</li>
+                <li>Plugins</li>
+              </ul>
             </div>
           </div>
         </div>

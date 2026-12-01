@@ -250,6 +250,26 @@
   color: var(--magpie-hub-muted);
 }
 
+.magpie-components {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.magpie-components li {
+  padding: 4px 11px;
+  border: 1px solid var(--magpie-hub-border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--magpie-hub-fg);
+}
+
 
 .magpie-providers-stack {
   display: flex;
