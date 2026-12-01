@@ -366,6 +366,12 @@ func (s Store) Handler() http.Handler {
 		list, err := s.Knowledge(r.PathValue("id"))
 		reply(w, list, err)
 	})
+	// FEN-470: the project's agenda (AGENDA.md) and its newest edits, for
+	// the Agenda tab beside the channel.
+	mux.HandleFunc("GET /v1/projects/{id}/agenda", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.Agenda(r.PathValue("id"))
+		reply(w, c, err)
+	})
 	// FEN-454: the person edits a knowledge note from the Knowledge page,
 	// the global TASTE (id GLOBAL_TASTE) included. The edit is logged like
 	// an agent's, with its author and reason.

@@ -64,9 +64,10 @@ impl FennecWindow {
             .child(self.side_tabs(slide, cx))
     }
 
-    /// FEN-296: Sessions and Ingestions; the picked one on a faint pill.
+    /// FEN-296: Sessions and Ingestions; FEN-470 (#659): Agenda first, the
+    /// pane's main view. The picked one on a faint pill.
     /// FEN-418: the pill slides between them and the labels cross-fade
-    /// (`segment_slide`); `slide` is the pill's position (0 = Sessions).
+    /// (`segment_slide`); `slide` is the pill's position (0 = Agenda, 1 = Sessions, 2 = Triggers).
     fn side_tabs(&self, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, which: SideTab| {
             let i = side_index(which);
@@ -92,8 +93,10 @@ impl FennecWindow {
                     this.watcher_focus = None;
                     // FEN-334: the list shows from what was prefetched, and
                     // is read again at once.
-                    if which == SideTab::Ingestions {
-                        this.ingestions_tab_opened(cx);
+                    match which {
+                        SideTab::Ingestions => this.ingestions_tab_opened(cx),
+                        SideTab::Agenda => this.agenda_tab_opened(cx),
+                        SideTab::Sessions => {}
                     }
                     cx.notify();
                 }))
@@ -135,6 +138,7 @@ impl FennecWindow {
                 .absolute()
                 .inset_0(),
             )
+            .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
             .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
             .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
     }
@@ -156,7 +160,8 @@ impl FennecWindow {
 /// FEN-418: a side tab's place in the segment.
 pub(super) fn side_index(tab: SideTab) -> usize {
     match tab {
-        SideTab::Sessions => 0,
-        SideTab::Ingestions => 1,
+        SideTab::Agenda => 0,
+        SideTab::Sessions => 1,
+        SideTab::Ingestions => 2,
     }
 }

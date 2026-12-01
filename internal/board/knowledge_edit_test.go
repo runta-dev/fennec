@@ -15,24 +15,24 @@ func TestFixedKnowledgeIsCreatedAndKept(t *testing.T) {
 	os.MkdirAll(dir, 0700)
 	os.WriteFile(filepath.Join(dir, "INDEX.md"), []byte("# Index\n\n- [Old](old.md) — x\n"), 0600)
 	list, err := s.Knowledge(p.ID)
-	if err != nil || len(list) != 3 || list[0].ID != GlobalTasteDoc || !list[0].Global || list[1].ID != TasteDoc || list[2].ID != GoalDoc || list[1].Title != "TASTE.md" || list[1].Type != "Taste" || list[1].Global {
+	if err != nil || len(list) != 3 || list[0].ID != GlobalTasteDoc || !list[0].Global || list[1].ID != TasteDoc || list[2].ID != AgendaDoc || list[1].Title != "TASTE.md" || list[1].Type != "Taste" || list[1].Global {
 		t.Fatalf("%+v %v", list, err)
 	}
 	list = list[1:]
-	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Current priorities") {
+	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Direction\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n## Not now\n") {
 		t.Fatalf("templates %q %q", list[0].Body, list[1].Body)
 	}
 	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
-	if !strings.HasPrefix(string(index), "# Index\n\n- [TASTE.md](TASTE.md)") || !strings.Contains(string(index), "- [GOAL.md](GOAL.md)") || !strings.Contains(string(index), "- [Old](old.md)") {
+	if !strings.HasPrefix(string(index), "# Index\n\n- [TASTE.md](TASTE.md)") || !strings.Contains(string(index), "- [AGENDA.md](AGENDA.md)") || !strings.Contains(string(index), "- [Old](old.md)") {
 		t.Fatalf("index %q", index)
 	}
 	// Deleted by hand: back on the next read, and the index isn't doubled.
-	os.Remove(filepath.Join(dir, "GOAL.md"))
-	if _, _, err := s.KnowledgeDoc(p.ID, "goal.md"); err != nil {
+	os.Remove(filepath.Join(dir, "AGENDA.md"))
+	if _, _, err := s.KnowledgeDoc(p.ID, "agenda.md"); err != nil {
 		t.Fatal(err)
 	}
 	index, _ = os.ReadFile(filepath.Join(dir, "INDEX.md"))
-	if strings.Count(string(index), "(GOAL.md)") != 1 {
+	if strings.Count(string(index), "(AGENDA.md)") != 1 {
 		t.Fatalf("index %q", index)
 	}
 	// An edit doesn't wipe what the person wrote by hand.
@@ -66,7 +66,7 @@ func TestEditKnowledge(t *testing.T) {
 		t.Fatalf("duplicate: %v", err)
 	}
 	// A missing section is added at the end.
-	c, _, err = edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeAppend, Section: "Users", Text: "Solo developers", Why: "#3"})
+	c, _, err = edit(KnowledgeEdit{ID: "AGENDA", Action: KnowledgeAppend, Section: "Users", Text: "Solo developers", Why: "#3"})
 	if err != nil || !strings.HasSuffix(c.Body, "## Not now\n\n## Users\n\nSolo developers\n") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
@@ -83,15 +83,15 @@ func TestEditKnowledge(t *testing.T) {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	// replace_section rewrites one section only.
-	c, _, err = edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Current priorities", Text: "- Owner agent learns taste\n- Idle CPU", Why: "#490"})
-	if err != nil || !strings.Contains(c.Body, "## Current priorities\n\n- Owner agent learns taste\n- Idle CPU\n\n## Not now") || !strings.Contains(c.Body, "Solo developers") {
+	c, _, err = edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Focus", Text: "- Owner agent learns taste\n- Idle CPU", Why: "#490"})
+	if err != nil || !strings.Contains(c.Body, "## Focus\n\n- Owner agent learns taste\n- Idle CPU\n\n## Routines") || !strings.Contains(c.Body, "Solo developers") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
-	if _, _, err := edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Nope", Text: "x", Why: "y"}); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Current priorities") {
+	if _, _, err := edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Nope", Text: "x", Why: "y"}); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Dirty work") {
 		t.Fatal(err)
 	}
 	// Fixed documents keep their title; nothing rewrites a whole existing one.
-	if _, _, err := edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeSet, Title: "Goals", Why: "y"}); !errors.Is(err, ErrInvalid) {
+	if _, _, err := edit(KnowledgeEdit{ID: "AGENDA", Action: KnowledgeSet, Title: "Goals", Why: "y"}); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
 	if _, _, err := edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeCreate, Title: "x", Text: "y", Why: "y"}); !errors.Is(err, ErrConflict) {
@@ -187,5 +187,57 @@ func TestGlobalTaste(t *testing.T) {
 	}
 	if changes, _ := s.KnowledgeChanges(a.ID, ""); len(changes) != 2 || changes[1].By != "human:shiqimei" {
 		t.Fatalf("%+v", changes)
+	}
+}
+
+// FEN-470: a project's GOAL.md becomes its AGENDA.md: what the project is
+// for and its priorities under Direction, Not now kept, other sections
+// after; GOAL.md leaves the bundle and the index, its text is kept, and
+// "GOAL" still names the agenda.
+func TestGoalBecomesAgenda(t *testing.T) {
+	s := testStore(t)
+	p, _ := s.CreateProject(Project{Name: "Fennec"})
+	dir := s.KnowledgePath(p.ID)
+	os.MkdirAll(dir, 0700)
+	os.WriteFile(filepath.Join(dir, "INDEX.md"), []byte("# Index\n\n- [TASTE.md](TASTE.md) — t\n- [GOAL.md](GOAL.md) — g\n- [Old](old.md) — x\n"), 0600)
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("---\ntype: Goal\ntitle: GOAL.md\ntags: [fixed]\n---\n\n# Goal\n\n## What the project is for\n\n- Hand work to agents (FEN-298)\n\n## Current priorities\n\n- Idle CPU (#287)\n- Proactive owner agent (FEN-441)\n\n## Users\n\n- Solo developers\n\n## Not now\n\n- Another model (#85)\n"), 0600)
+	os.WriteFile(filepath.Join(dir, ".changes.jsonl"), []byte(`{"at":"2026-12-01T10:00:00Z","by":"owner agent","id":"GOAL","action":"append","section":"Current priorities","summary":"- Idle CPU (#287)","why":"#287"}`+"\n"), 0600)
+	c, err := s.Agenda(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\n# Agenda\n\n## Direction\n\n- Hand work to agents (FEN-298)\n- Idle CPU (#287)\n- Proactive owner agent (FEN-441)\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n## Not now\n\n- Another model (#85)\n\n## Users\n\n- Solo developers\n"
+	if c.ID != AgendaDoc || !c.Fixed || c.Title != "AGENDA.md" || c.Type != "Agenda" || c.Body != want {
+		t.Fatalf("%+v\n%q", c, c.Body)
+	}
+	// The move, then GOAL.md's own edits, newest first.
+	if len(c.Changes) != 2 || c.Changes[0].Why != "FEN-470" || c.Changes[0].Before == "" || c.Changes[1].ID != AgendaDoc || c.Changes[1].Why != "#287" {
+		t.Fatalf("%+v", c.Changes)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "GOAL.md")); !os.IsNotExist(err) {
+		t.Fatalf("GOAL.md still there: %v", err)
+	}
+	if old, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(c.Changes[0].Before))); err != nil || !strings.Contains(string(old), "Another model") {
+		t.Fatalf("kept %q %v", old, err)
+	}
+	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
+	if strings.Contains(string(index), "GOAL.md") || strings.Count(string(index), "(AGENDA.md)") != 1 || !strings.Contains(string(index), "(old.md)") {
+		t.Fatalf("index %q", index)
+	}
+	list, _ := s.Knowledge(p.ID)
+	for _, k := range list {
+		if k.ID == "GOAL" {
+			t.Fatal("GOAL listed")
+		}
+	}
+	// "GOAL" names the agenda, and the move happens once.
+	if k, _, err := s.KnowledgeDoc(p.ID, "GOAL"); err != nil || k.ID != AgendaDoc {
+		t.Fatalf("%+v %v", k, err)
+	}
+	if _, _, err := s.EditKnowledge(p.ID, KnowledgeEdit{ID: "goal", Action: KnowledgeAppend, Section: "Focus", Text: "- Idle CPU: 5% → under 1%", Why: "#652", By: "owner agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := s.Agenda(p.ID); len(c.Changes) != 3 || c.Changes[0].Section != "Focus" || !strings.Contains(c.Body, "## Focus\n\n- Idle CPU: 5% → under 1%\n\n## Routines") {
+		t.Fatalf("%+v %q", c.Changes, c.Body)
 	}
 }

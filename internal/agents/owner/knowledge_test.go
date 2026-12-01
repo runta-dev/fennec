@@ -16,7 +16,7 @@ func TestKnowledgeTool(t *testing.T) {
 		return tools.Call("knowledge", json.RawMessage(args))
 	}
 	out, err := call(`{"action":"list"}`)
-	if err != nil || !strings.HasPrefix(out, "- GLOBAL_TASTE — TASTE.md (fixed; shared by all projects)\n- TASTE.md — TASTE.md (fixed)\n- GOAL.md — GOAL.md (fixed)\n") {
+	if err != nil || !strings.HasPrefix(out, "- GLOBAL_TASTE — TASTE.md (fixed; shared by all projects)\n- TASTE.md — TASTE.md (fixed)\n- AGENDA.md — AGENDA.md (fixed)\n") {
 		t.Fatalf("list = %q, %v", out, err)
 	}
 	if _, err := call(`{"action":"append","id":"TASTE","section":"Wording","text":"- No vibe copy"}`); err == nil || !strings.Contains(err.Error(), "needs why") {
@@ -57,24 +57,24 @@ func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 	r := Runner{Store: s}
 	m, _ := s.PostMain(p.ID, "shiqimei", "hi", false)
 	text := r.firstPrompt(p.ID, []board.MainMessage{m})
-	if !strings.HasPrefix(text, "# The person's taste (in all projects, then this project's) and the project's goals") ||
-		!strings.Contains(text, "## GLOBAL_TASTE (the person's taste in all their projects)\n(empty so far)\n## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n(empty so far)\n## GOAL.md\n(empty so far)\n") {
+	if !strings.HasPrefix(text, "# The person's taste (in all projects, then this project's) and your agenda for the project") ||
+		!strings.Contains(text, "## GLOBAL_TASTE (the person's taste in all their projects)\n(empty so far)\n## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n(empty so far)\n## AGENDA.md (your agenda for this project)\n(empty so far)\n") {
 		t.Fatalf("first prompt:\n%s", text)
 	}
-	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.GoalDoc, Action: board.KnowledgeAppend, Section: "Current priorities", Text: "- Low idle CPU", Why: "w"})
+	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Focus", Text: "- Idle CPU: 5% → under 1%", Why: "w"})
 	know := r.knowledgeContext(p.ID)
-	if !strings.Contains(know, "## GOAL.md\n# Goal\n## What the project is for\n## Current priorities\n- Low idle CPU\n## Not now\n") || strings.Contains(know, "description:") {
+	if !strings.Contains(know, "## AGENDA.md (your agenda for this project)\n# Agenda\n## Direction\n## Focus\n- Idle CPU: 5% → under 1%\n## Routines\n## Dirty work\n## Not now\n") || strings.Contains(know, "description:") {
 		t.Fatalf("context:\n%s", know)
 	}
 	// A kept conversation gets them again only when they changed.
 	c, _ := s.Main(p.ID)
 	o := &ownerSession{board: r.boardContext(p.ID), knowledge: know, seen: m.ID}
 	m2, _ := s.PostMain(p.ID, "shiqimei", "next", false)
-	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); strings.Contains(next, "taste or the project's goals changed") {
+	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); strings.Contains(next, "taste or the project's agenda changed") {
 		t.Fatalf("unchanged knowledge sent again:\n%s", next)
 	}
 	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Design", Text: "- Restrained UI", Why: "w"})
-	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.Contains(next, "taste or the project's goals changed") || !strings.Contains(next, "- Restrained UI") {
+	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.Contains(next, "taste or the project's agenda changed") || !strings.Contains(next, "- Restrained UI") {
 		t.Fatalf("changed knowledge not sent:\n%s", next)
 	}
 	// A long document is cut, with a pointer to the rest.
@@ -113,7 +113,8 @@ func TestGlobalTasteIsShared(t *testing.T) {
 
 func TestSystemPromptNamesTheKnowledgeTool(t *testing.T) {
 	sp := systemPrompt
-	if !strings.Contains(sp, "- knowledge: ") || !strings.Contains(sp, "Taste and goals:") {
+	if !strings.Contains(sp, "- knowledge: ") || !strings.Contains(sp, "Taste and agenda:") ||
+		!strings.Contains(sp, "Focus: one or two things at a time") || strings.Contains(sp+demandGuide, "GOAL") {
 		t.Fatal("system prompt doesn't describe the knowledge tool")
 	}
 	found := false

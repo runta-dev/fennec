@@ -674,6 +674,13 @@ impl FennecWindow {
                 self.main.reveal = Some((std::time::Instant::now(), waiting::alpha(), self.main.load_failed));
             }
         }
+        // FEN-470: the Agenda tab follows its channel: read again when
+        // another channel shows or a message comes (the agent edits the
+        // agenda as it works), not on a timer.
+        let moved = !self.main.loaded || channel.messages.last().map(|m| m.id) != self.main.channel.messages.last().map(|m| m.id);
+        if moved && self.side_tab == SideTab::Agenda {
+            self.agenda_tab_opened(cx);
+        }
         self.main.channel = channel;
         self.main.loaded = true;
         self.main.load_failed = false;

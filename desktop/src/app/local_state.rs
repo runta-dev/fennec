@@ -21,6 +21,9 @@ pub(crate) struct Saved {
     /// under the same key.
     pub main: BTreeMap<String, String>,
     /// FEN-296: the tab last picked in the channel page's right column.
+    /// FEN-470 (#659): saved under a new key, so everyone opens on Agenda,
+    /// the pane's main view, once; the old `side_tab` key is ignored.
+    #[serde(rename = "side_view")]
     pub side_tab: SideTab,
     /// FEN-318: the project details panel (right) is closed.
     pub side_hidden: bool,
@@ -33,7 +36,10 @@ pub(crate) struct Saved {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SideTab {
+    /// FEN-470 (#659): the project's agenda (AGENDA.md), the pane's main
+    /// view: first, and where it opens.
     #[default]
+    Agenda,
     Sessions,
     /// What it lists is still to be decided by the user; a placeholder.
     Ingestions,

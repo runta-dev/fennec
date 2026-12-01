@@ -71,6 +71,8 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     let (app, cx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
+        // FEN-470: the pane opens on Agenda; these look at Sessions.
+        app.side_tab = super::SideTab::Sessions;
         app.projects = vec![Project {
             id: "fennec".into(),
             name: "Fennec".into(),

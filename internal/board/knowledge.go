@@ -26,7 +26,7 @@ type Concept struct {
 	GeneratedBy string   `json:"generated_by,omitempty"`
 	GeneratedAt string   `json:"generated_at,omitempty"`
 	Body        string   `json:"body"`
-	// Fixed: TASTE or GOAL, which every project has and nobody deletes
+	// Fixed: TASTE or AGENDA, which every project has and nobody deletes
 	// (FEN-449); listed first.
 	Fixed bool `json:"fixed,omitempty"`
 	// Global: the account's TASTE.md, shared by every project (FEN-454),

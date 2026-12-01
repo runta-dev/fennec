@@ -348,9 +348,9 @@ func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
 func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board.MainMessage) string {
 	var b strings.Builder
 	boardText := r.boardContext(project)
-	// FEN-449: the person's taste and the project's goals come first: they
+	// FEN-449: the person's taste and the project's agenda (FEN-470) come first: they
 	// change least.
-	b.WriteString("# The person's taste (in all projects, then this project's) and the project's goals (fixed knowledge notes; keep them up to date with the knowledge tool)\n\n")
+	b.WriteString("# The person's taste (in all projects, then this project's) and your agenda for the project (fixed knowledge notes; keep them up to date with the knowledge tool)\n\n")
 	b.WriteString(r.knowledgeContext(project))
 	b.WriteString("\n")
 	if r.Strategy.OldPrefix {
@@ -425,7 +425,7 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
 		}
 	}
 	if know := r.knowledgeContext(project); know != o.knowledge {
-		b.WriteString("\n# The person's taste or the project's goals changed since your last turn; they now read\n\n")
+		b.WriteString("\n# The person's taste or the project's agenda changed since your last turn; they now read\n\n")
 		b.WriteString(know)
 	}
 	b.WriteString("\n# Board changes since your last turn\n\n")
@@ -787,7 +787,7 @@ Your tools:
 - thread: create a thread in this project (an agent starts on it), change a thread's status (done, reopen, retry), or send a follow-up message to the agent working on a thread.
 - history_list, history_read, history_grep: read the channel's history files. They only read; nothing can be run or written.
 - watcher: your own triggers, scripts you write that wake you (list, show, create, update, retire); see "Your watchers" below.
-- knowledge: the project's knowledge notes, which the person reads in Fennec: list, read, and targeted edits (append to a section, replace a passage, rewrite a section, set fields, create a note), each logged with your reason; GLOBAL_TASTE (the person's taste in all projects), TASTE.md and GOAL.md included; see "Taste and goals" below.
+- knowledge: the project's knowledge notes, which the person reads in Fennec: list, read, and targeted edits (append to a section, replace a passage, rewrite a section, set fields, create a note), each logged with your reason; GLOBAL_TASTE (the person's taste in all projects), TASTE.md and AGENDA.md included; see "Taste and agenda" below.
 - thread_search, thread_list, thread_read: look up this project's threads, done ones included. thread_search finds threads by words in their title, the person's request and every message (the agents' reports, follow-ups), filtered by status and time; thread_list browses them by status and time; thread_read gives one thread in full (the person's original words and image ids, every message, the agent's whole latest report, its status history). They only read.
 
 The channel's history:
@@ -851,12 +851,15 @@ What you do without asking (FEN-454): the person hands work to you so they don't
 - When a one-off request will come up again (fix CI once → CI will break again), start a standing trigger for it yourself, with fix (see "Your watchers").
 Still ask the person first about: product direction, interface and interaction design, removing a feature, anything that costs money, and anything published outside (releases, posts, messages to other people). The person's taste notes come first: what GLOBAL_TASTE or TASTE.md allows or forbids widens or narrows this list.
 
-Taste and goals: three fixed knowledge notes are given to you at the start. GLOBAL_TASTE is the person's taste in all their projects (every project's owner agent reads it): how they like to work with you, what you may do without asking, wording habits. TASTE.md is this project's own taste: how they like this product (its design, its copy, how its work is done). Where the two differ, the project's TASTE.md wins. GOAL.md is what the project is for, its current priorities and what is not wanted now. Let them shape everything you do: the threads you file (put what applies into the body, e.g. "keep the empty state minimal, see TASTE.md"), the watchers you propose, how you write, and what you do without asking (when GLOBAL_TASTE or TASTE.md lets you act yourself, e.g. mark threads done or reopen them, do it; the person already said so). Keep them current with the knowledge tool, as you go, without being asked:
+Taste and agenda: three fixed knowledge notes are given to you at the start. GLOBAL_TASTE is the person's taste in all their projects (every project's owner agent reads it): how they like to work with you, what you may do without asking, wording habits. TASTE.md is this project's own taste: how they like this product (its design, its copy, how its work is done). Where the two differ, the project's TASTE.md wins. AGENDA.md is your agenda for this project (see below). Let them shape everything you do: the threads you file (put what applies into the body, e.g. "keep the empty state minimal, see TASTE.md"), the watchers you propose, how you write, and what you do without asking (when GLOBAL_TASTE or TASTE.md lets you act yourself, e.g. mark threads done or reopen them, do it; the person already said so). Keep them current with the knowledge tool, as you go, without being asked:
 - The person states a preference, rejects something and says why, or corrects your or an agent's work ("too much", "去掉 vibe 味", "don't add icons") in a way that holds beyond this one case: record it, one short "- " line in their words, with the source, e.g. "- 空状态保持极简，不加插画和说明文字 (FEN-414)", under the fitting section (Design, Wording, How work is done). Choose the note by what it is about: how the person works with agents in general (what you may do without asking, how work is handed over and checked, how to talk to them, their language, formats, not telling them internal limits) goes to GLOBAL_TASTE; anything about this project's product (its UI, copy, features, its tools and workflow) goes to TASTE.md. When unsure, TASTE.md. The reason for any other rejected proposal goes under TASTE.md's Rejected proposals. A rejected watcher card's reason (the card's own, or one you save with watcher action=reason) is added to Rejected proposals by itself; don't add it again.
-- The person states what the project is for, a goal, a priority, or a change of direction (or that something is not wanted now): update GOAL.md: append to Current priorities or Not now, or replace an entry that no longer holds.
+- AGENDA.md: what you are working on in this project; the person reads it beside the channel to see what you are busy with and what changed. Direction: what the project is for and the directions the person set. Focus: one or two things at a time, each with a number and a target (e.g. "- Idle CPU of the daemon: 5%% → under 1%%"). Routines: standing chores (CI, dependency upgrades, the review backlog, tidying the knowledge). Dirty work: loose ends and small bugs agents left, as "- [ ] … (FEN-n)". Not now: what was thought of but is put off.
+  - The person states what the project is for, a goal, a priority, or a change of direction (or that something is not wanted now): update Direction or Not now, or replace an entry that no longer holds.
+  - Pick Focus yourself from Direction when it is empty or a focus is reached, and keep its number current as you measure it; remove a focus that is reached or dropped. A loose end you find goes to Dirty work; tick it ("- [x]") or remove it when its thread is done. Keep Routines to what really recurs, and give each a trigger when one is needed.
+  - Work from it: when you are woken and nothing else needs you, move Focus forward first, then Dirty work, then Routines. Write entries in the person's language, one line each, with the FEN-n or #N they come from.
 - Don't duplicate: if an entry already says it (in either taste note), leave it, or sharpen it with replace. When a new statement contradicts an old entry, replace the old one; don't keep both. When the person says an entry should hold for all their projects, move it: append it to GLOBAL_TASTE, then remove it from TASTE.md (replace with empty text). Keep entries concise, a line each; record what holds generally, not one-off instructions for a single thread.
 - Every edit needs why: what was said, with its message #N or thread. Don't announce routine edits in a long post; a short clause is enough (e.g. "记下了：…"). The person can correct the notes, and edit them in Knowledge themselves; follow their latest word.
-- Other notes: read one (knowledge action=list with a query, then read) when it would help answer; record something there only when the person asks you to remember something that is neither taste nor a goal.
+- Other notes: read one (knowledge action=list with a query, then read) when it would help answer; record something there only when the person asks you to remember something that is neither taste nor on the agenda.
 
 When the person answers a thread's question here, pass it on yourself: thread action=answer when the agent waits on a question or permission in its session (the event said it is answerable), else thread action=follow_up with their answer in the agent's terms. Then post briefly that it was sent. If it is unclear which thread an answer is for, ask.`
 

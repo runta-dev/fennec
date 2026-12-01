@@ -47,7 +47,7 @@ pub struct State {
     pub(crate) channel_form: Option<crate::project_channels::ChannelForm>,
 }
 
-/// A fixed note (the shared TASTE, the project's TASTE or GOAL) open for
+/// A fixed note (the shared TASTE, the project's TASTE or AGENDA) open for
 /// editing: its whole text in a box, saved as one logged rewrite.
 pub(crate) struct Editing {
     id: String,
@@ -631,7 +631,7 @@ impl FennecWindow {
                 .child(label)
                 .child(div().text_color(c("f_muted")).child(count.to_string()))
         });
-        // TASTE and GOAL first (FEN-449), then known folders in a fixed
+        // TASTE and AGENDA first (FEN-449), then known folders in a fixed
         // order, the rest by name; newest entries first inside a folder.
         let mut sections: Vec<(String, Vec<&Concept>)> = Vec::new();
         for k in s.knowledge.iter().filter(|k| show(k)) {
@@ -658,7 +658,7 @@ impl FennecWindow {
             }
         };
         sections.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
-        // The fixed notes keep the board's order: TASTE, then GOAL.
+        // The fixed notes keep the board's order: TASTE, then AGENDA.
         for (_, list) in sections.iter_mut().filter(|(f, _)| f != FIXED_SECTION && f != GLOBAL_SECTION) {
             list.sort_by(|a, b| {
                 b.generated_at
@@ -953,7 +953,7 @@ impl FennecWindow {
     }
 }
 
-/// The section the fixed notes (TASTE, GOAL) are listed under.
+/// The section the fixed notes (TASTE, AGENDA) are listed under.
 const FIXED_SECTION: &str = "\u{0}fixed";
 /// FEN-454: the section of the taste shared by all projects, above them.
 const GLOBAL_SECTION: &str = "\u{0}global";

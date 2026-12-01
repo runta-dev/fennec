@@ -133,7 +133,8 @@ pub struct Concept {
     pub status: String,
     pub generated_by: String,
     pub generated_at: String,
-    /// TASTE or GOAL, which every project has (FEN-449): listed first.
+    /// TASTE or AGENDA, which every project has (FEN-449, FEN-470): listed
+    /// first.
     pub fixed: bool,
     /// FEN-454: the person's TASTE shared by all their projects (id
     /// GLOBAL_TASTE), listed before the project's own.
@@ -728,6 +729,12 @@ pub fn knowledge(id: &str) -> Result<Vec<Concept>> {
         &format!("/v1/projects/{id}/knowledge"),
         None,
     )?)?)
+}
+
+/// FEN-470: the project's agenda (AGENDA.md) with its newest edits, newest
+/// first.
+pub fn agenda(project: &str) -> Result<Concept> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/agenda"), None)?)?)
 }
 
 /// FEN-454: the person rewrites a knowledge note from the Knowledge page

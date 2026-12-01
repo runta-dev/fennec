@@ -4,6 +4,7 @@
 //! terminal in the session modal (FEN-316).
 
 mod activity;
+mod agenda;
 mod card_preview;
 mod cloud;
 mod context_menu;
@@ -52,6 +53,8 @@ mod channel_cache_tests;
 mod typing_bubble_tests;
 #[cfg(test)]
 mod triggers_live_tests;
+#[cfg(test)]
+mod agenda_live_tests;
 #[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
@@ -150,6 +153,8 @@ pub struct FennecWindow {
     side_tab: local_state::SideTab,
     /// FEN-334: each project's Ingestions feed, as last polled.
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
+    /// FEN-470: each project's agenda as last read, and its edit.
+    agenda: HashMap<String, agenda::Agenda>,
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
     /// FEN-410: the watcher a channel message's tag jumped to: its card is
@@ -327,6 +332,7 @@ impl FennecWindow {
             local_state: Default::default(),
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
+            agenda: HashMap::new(),
             ingestion_modal: None,
             watcher_focus: None,
             watcher_flash: HashMap::new(),
@@ -612,13 +618,19 @@ impl FennecWindow {
             }
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
-                self.side_tab = if which == "ingestions" { SideTab::Ingestions } else { SideTab::Sessions };
-                if self.side_tab == SideTab::Ingestions {
-                    self.ingestions_tab_opened(cx);
+                self.side_tab = match which {
+                    "ingestions" => SideTab::Ingestions,
+                    "agenda" => SideTab::Agenda,
+                    _ => SideTab::Sessions,
+                };
+                match self.side_tab {
+                    SideTab::Ingestions => self.ingestions_tab_opened(cx),
+                    SideTab::Agenda => self.agenda_tab_opened(cx),
+                    SideTab::Sessions => {}
                 }
             }
             // FEN-418 (preview only): the segment's pill held at a position
-            // between Sessions (0) and Ingestions (1); `side-slide:off` lets go.
+            // between the tabs (0 Agenda, 1 Sessions, 2 Triggers); `side-slide:off` lets go.
             (Some("side-slide"), Some(pos), _) if crate::preview::active() => {
                 segment_slide::SIDE_PIN.with(|p| p.set(pos.parse().ok()));
             }
@@ -1993,6 +2005,8 @@ impl FennecWindow {
         // FEN-316: there is no thread page any more, so the project page is
         // always the channel and this list; a card opens its session modal.
         let ingestions = self.side_tab == SideTab::Ingestions;
+        let agenda = self.side_tab == SideTab::Agenda;
+        let sessions = self.side_tab == SideTab::Sessions;
         // FEN-418: the segment's pill slides and the list fades up from
         // half opacity; frames only while that runs.
         let (slide, slide_in, sliding) =
@@ -2174,8 +2188,10 @@ impl FennecWindow {
                             })
                     // FEN-334: ingestions' health and their feed.
                     .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
+                    // FEN-470: the project's agenda.
+                    .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-434: the skeleton crossfades into the cards.
-                    .when(!ingestions, |d| {
+                    .when(sessions, |d| {
                         let content = (!unread).then(|| {
                             v_flex()
                                 .w_full()
@@ -2220,7 +2236,7 @@ impl FennecWindow {
             )
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
-            .when(!ingestions, |d| d.children(self.summary_panel(p, window)))
+            .when(sessions, |d| d.children(self.summary_panel(p, window)))
     }
 
     /// One Sessions card. `live: false` is the copy fading out after the
@@ -2645,6 +2661,9 @@ impl FennecWindow {
             .input
             .update(cx, |s, _| s.set_editor_style(style.clone()));
         self.settings.sync_input_styles(&style, cx);
+        for input in self.agenda.values().filter_map(|a| a.editing.as_ref()) {
+            input.update(cx, |s, _| s.set_editor_style(style.clone()));
+        }
         if let Some(project) = &self.new_project {
             project.name.update(cx, |s, _| s.set_editor_style(style.clone()));
         }

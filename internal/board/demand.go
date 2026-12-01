@@ -48,7 +48,7 @@ const (
 	// DemandSensor: trouble nobody can see (intermittent, unexplained):
 	// a watcher or a sensor would make it visible.
 	DemandSensor = "sensor"
-	// DemandGoal: a current priority in GOAL.md that nothing recent works
+	// DemandGoal: an entry of AGENDA.md's Focus or Direction that nothing recent works
 	// on: the gap between goal and now (#565).
 	DemandGoal = "goal"
 )

@@ -122,7 +122,7 @@ type WatcherBoard interface {
 	WakeOwner(project string, w board.OwnerWake, body string) (board.MainMessage, error)
 }
 
-// KnowledgeBoard is the project's knowledge, TASTE.md and GOAL.md
+// KnowledgeBoard is the project's knowledge, TASTE.md and AGENDA.md
 // included: what the knowledge tool reads and edits.
 type KnowledgeBoard interface {
 	Knowledge(project string) ([]board.Concept, error)

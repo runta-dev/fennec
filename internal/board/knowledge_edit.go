@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -16,9 +17,11 @@ import (
 )
 
 // FEN-449: every project's knowledge bundle has two fixed documents,
-// TASTE.md (how the person likes things done) and GOAL.md (what the project
-// is for and what matters now). They are created from a template when
-// missing, can't be deleted or renamed through Fennec, and are listed first.
+// TASTE.md (how the person likes things done) and AGENDA.md (FEN-470, in
+// place of GOAL.md: what the project is for and what is being worked on:
+// Direction, Focus, Routines, Dirty work, Not now). They are created from a
+// template when missing, can't be deleted or renamed through Fennec, and
+// are listed first.
 // The owner agent edits them, and any other note, with targeted edits
 // (EditKnowledge); each edit is logged with its reason, and the text before
 // it is kept, so the person can see what changed and why.
@@ -26,7 +29,16 @@ import (
 // Fixed knowledge documents, in the order they are listed.
 const (
 	TasteDoc = "TASTE"
-	GoalDoc  = "GOAL"
+	// AgendaDoc (FEN-470) is the project's agenda: the direction the person
+	// set, the one or two things in focus (each with a number and a
+	// target), routines, loose ends and what is not now. The owner agent
+	// keeps it and works from it; Desktop shows it beside the channel. The
+	// name the person sees is the desktop.agenda string; this is the file.
+	AgendaDoc = "AGENDA"
+	// legacyGoalDoc is the note AGENDA.md replaced (FEN-449's GOAL.md). An
+	// existing GOAL.md is moved into AGENDA.md (migrateGoal), and the id
+	// still names the agenda, for agents that learnt the old name.
+	legacyGoalDoc = "GOAL"
 	// GlobalTasteDoc (FEN-454) is the account's TASTE.md, shared by every
 	// project: how the person likes things wherever they work
 	// (authorisation, the way work is done, wording). It lives outside any
@@ -38,11 +50,16 @@ const (
 
 // FixedKnowledge lists the project's fixed documents' IDs in display order.
 // The global TASTE (GlobalTasteDoc) is listed before them.
-var FixedKnowledge = []string{TasteDoc, GoalDoc}
+var FixedKnowledge = []string{TasteDoc, AgendaDoc}
 
 // IsFixedKnowledge reports whether id is one of the fixed documents, the
 // global TASTE included.
-func IsFixedKnowledge(id string) bool { return id == TasteDoc || id == GoalDoc || id == GlobalTasteDoc }
+func IsFixedKnowledge(id string) bool {
+	return id == TasteDoc || id == AgendaDoc || id == GlobalTasteDoc
+}
+
+// agendaSections are AGENDA.md's sections, in order.
+var agendaSections = []string{"Direction", "Focus", "Routines", "Dirty work", "Not now"}
 
 var fixedTemplates = map[string]struct {
 	description, heading string
@@ -53,10 +70,10 @@ var fixedTemplates = map[string]struct {
 		heading:     "Taste",
 		sections:    []string{"Design", "Wording", "How work is done", "Rejected proposals"},
 	},
-	GoalDoc: {
-		description: "What the project is for and what matters now. The owner agent keeps it up to date when the person states goals or changes direction.",
-		heading:     "Goal",
-		sections:    []string{"What the project is for", "Current priorities", "Not now"},
+	AgendaDoc: {
+		description: "What the project is for and what is being worked on: the direction the person set, the one or two things in focus with a number to reach, routines, loose ends, and what is not now. The owner agent keeps it and works from it; the person can edit it.",
+		heading:     "Agenda",
+		sections:    agendaSections,
 	},
 	GlobalTasteDoc: {
 		description: "How the person likes things in every project: authorisation, the way work is done, wording. Every project's owner agent reads it before the project's own TASTE.md, which wins where they differ.",
@@ -70,6 +87,16 @@ var fixedTemplates = map[string]struct {
 var knowledgeMu sync.Mutex
 
 func fixedTemplate(id string, now time.Time) string {
+	var b strings.Builder
+	b.WriteString(fixedTemplateHead(id, now))
+	for _, s := range fixedTemplates[id].sections {
+		fmt.Fprintf(&b, "\n## %s\n", s)
+	}
+	return b.String()
+}
+
+// fixedTemplateHead is a fixed document's front matter and title.
+func fixedTemplateHead(id string, now time.Time) string {
 	t := fixedTemplates[id]
 	var b strings.Builder
 	file, tags := id, "[fixed]"
@@ -77,10 +104,7 @@ func fixedTemplate(id string, now time.Time) string {
 		file, tags = TasteDoc, "[fixed, global]"
 	}
 	fmt.Fprintf(&b, "---\ntype: %s\ntitle: %s.md\ndescription: %s\ntags: %s\ngenerated: {by: fennec, at: %s}\n---\n\n# %s\n",
-		map[string]string{TasteDoc: "Taste", GoalDoc: "Goal", GlobalTasteDoc: "Taste"}[id], file, quoteYAML(t.description), tags, now.UTC().Format(time.RFC3339), t.heading)
-	for _, s := range t.sections {
-		fmt.Fprintf(&b, "\n## %s\n", s)
-	}
+		map[string]string{TasteDoc: "Taste", AgendaDoc: "Agenda", GlobalTasteDoc: "Taste"}[id], file, quoteYAML(t.description), tags, now.UTC().Format(time.RFC3339), t.heading)
 	return b.String()
 }
 
@@ -106,6 +130,14 @@ func (s Store) EnsureFixedKnowledge(project string) error {
 	now := s.now()
 	for _, id := range missing {
 		path := filepath.Join(dir, id+".md")
+		if id == AgendaDoc {
+			if moved, err := migrateGoal(dir, now); err != nil || moved {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if errors.Is(err, os.ErrExist) {
 			continue
@@ -122,6 +154,109 @@ func (s Store) EnsureFixedKnowledge(project string) error {
 		}
 	}
 	return indexFixed(dir)
+}
+
+// migrateGoal moves a GOAL.md written before FEN-470 into a new AGENDA.md:
+// "What the project is for" and "Current priorities" (the direction the
+// person set) go under Direction, "Not now" stays Not now, and any other
+// section is kept under its own heading after them. Focus, Routines and
+// Dirty work start empty, for the owner agent to fill. GOAL.md's text is
+// kept in .history/GOAL/, it leaves INDEX.md, and the move is logged on
+// AGENDA. It reports whether there was a GOAL.md to move. The caller holds
+// knowledgeMu.
+func migrateGoal(dir string, now time.Time) (bool, error) {
+	old := filepath.Join(dir, legacyGoalDoc+".md")
+	data, err := os.ReadFile(old)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	text := agendaFromGoal(strings.ReplaceAll(string(data), "\r\n", "\n"), now)
+	f, err := os.OpenFile(filepath.Join(dir, AgendaDoc+".md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = f.WriteString(text)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return false, err
+	}
+	snap, err := snapshotKnowledge(dir, legacyGoalDoc, data, now)
+	if err != nil {
+		return true, err
+	}
+	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return true, err
+	}
+	if index, err := os.ReadFile(filepath.Join(dir, "INDEX.md")); err == nil {
+		var keep []string
+		for _, l := range strings.Split(string(index), "\n") {
+			if !strings.Contains(l, "("+legacyGoalDoc+".md)") {
+				keep = append(keep, l)
+			}
+		}
+		if err := writeAtomic(filepath.Join(dir, "INDEX.md"), []byte(strings.Join(keep, "\n"))); err != nil {
+			return true, err
+		}
+	}
+	return true, appendChange(dir, KnowledgeChange{At: now, By: "fennec", ID: AgendaDoc, Action: KnowledgeCreate,
+		Summary: "created from the earlier goal note", Why: "FEN-470", Before: snap})
+}
+
+// agendaFromGoal is AGENDA.md made from GOAL.md's text (migrateGoal).
+func agendaFromGoal(goal string, now time.Time) string {
+	_, body, ok := splitFrontMatter(goal)
+	if !ok {
+		body = goal
+	}
+	into := map[string]string{"what the project is for": "Direction", "current priorities": "Direction", "not now": "Not now"}
+	// Each section's chunks: a GOAL.md section moved into it is one.
+	content := map[string][]string{}
+	var extra []string // other sections, in their order
+	section := "Direction"
+	chunk := []string{}
+	flush := func() {
+		if text := strings.Trim(strings.Join(chunk, "\n"), "\n"); strings.TrimSpace(text) != "" {
+			content[section] = append(content[section], text)
+		}
+		chunk = nil
+	}
+	for _, l := range strings.Split(body, "\n") {
+		if m := headingRE.FindStringSubmatch(l); m != nil && len(m[1]) <= 2 {
+			if len(m[1]) == 1 {
+				continue // "# Goal"
+			}
+			flush()
+			name := strings.TrimSpace(m[2])
+			if to, ok := into[strings.ToLower(name)]; ok {
+				section = to
+			} else {
+				section = name
+				if !slices.Contains(extra, name) && !slices.Contains(agendaSections, name) {
+					extra = append(extra, name)
+				}
+			}
+			continue
+		}
+		chunk = append(chunk, l)
+	}
+	flush()
+	var b strings.Builder
+	b.WriteString(strings.TrimRight(fixedTemplateHead(AgendaDoc, now), "\n") + "\n")
+	for _, name := range append(append([]string{}, agendaSections...), extra...) {
+		fmt.Fprintf(&b, "\n## %s\n", name)
+		if len(content[name]) > 0 {
+			b.WriteString("\n" + strings.Join(content[name], "\n") + "\n")
+		}
+	}
+	return b.String()
 }
 
 // GlobalKnowledgePath is the account's own knowledge folder, shared by all
@@ -255,7 +390,7 @@ type KnowledgeEdit struct {
 	By                               string
 }
 
-var errKnowledgeID = fmt.Errorf("%w: a knowledge id is GLOBAL_TASTE, TASTE, GOAL, or lowercase words with dashes, optionally in folders (e.g. decisions/no-toasts)", ErrInvalid)
+var errKnowledgeID = fmt.Errorf("%w: a knowledge id is GLOBAL_TASTE, TASTE, AGENDA, or lowercase words with dashes, optionally in folders (e.g. decisions/no-toasts)", ErrInvalid)
 
 // ValidKnowledgeID reports whether id names a document Fennec lists.
 func ValidKnowledgeID(id string) bool { return IsFixedKnowledge(id) || conceptID.MatchString(id) }
@@ -293,8 +428,26 @@ func (s Store) KnowledgeDoc(project, id string) (Concept, string, error) {
 	return c, string(data), nil
 }
 
+// Agenda is the project's AGENDA.md with its newest logged edits, newest
+// first: what Desktop shows beside the channel (FEN-470). It costs a stat
+// or two, a file read and the change log's read.
+func (s Store) Agenda(project string) (Concept, error) {
+	c, _, err := s.KnowledgeDoc(project, AgendaDoc)
+	if err != nil {
+		return Concept{}, err
+	}
+	changes, err := readChanges(s.knowledgeDir(project), AgendaDoc)
+	if err != nil {
+		return Concept{}, err
+	}
+	for i := len(changes) - 1; i >= 0 && len(c.Changes) < conceptChanges; i-- {
+		c.Changes = append(c.Changes, changes[i])
+	}
+	return c, nil
+}
+
 // normalizeKnowledgeID accepts "TASTE.md", "taste", "decisions/x.md",
-// "global_taste", "global/TASTE.md".
+// "global_taste", "global/TASTE.md", and "GOAL" for AGENDA (FEN-470).
 func normalizeKnowledgeID(id string) string {
 	id = strings.TrimSuffix(strings.TrimSpace(id), ".md")
 	if up := strings.ToUpper(id); up == "GLOBAL/TASTE" || up == "GLOBAL TASTE" || up == "GLOBAL-TASTE" {
@@ -302,6 +455,8 @@ func normalizeKnowledgeID(id string) string {
 	}
 	if up := strings.ToUpper(id); IsFixedKnowledge(up) {
 		return up
+	} else if up == legacyGoalDoc {
+		return AgendaDoc
 	}
 	return id
 }
@@ -797,7 +952,13 @@ func readChanges(dir, id string) ([]KnowledgeChange, error) {
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
 		var c KnowledgeChange
-		if json.Unmarshal(sc.Bytes(), &c) == nil && (id == "" || c.ID == id) {
+		if json.Unmarshal(sc.Bytes(), &c) != nil {
+			continue
+		}
+		if c.ID == legacyGoalDoc {
+			c.ID = AgendaDoc // GOAL.md's edits are the agenda's history (FEN-470)
+		}
+		if id == "" || c.ID == id {
 			out = append(out, c)
 		}
 	}

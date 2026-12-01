@@ -114,9 +114,9 @@ func TestKnowledge(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "no-type.md"), []byte("---\ntitle: x\n---\n"), 0600)
 	os.WriteFile(filepath.Join(s.KnowledgePath("fennec"), "INDEX.md"), []byte("# Index\n"), 0600)
 	list, err := s.Knowledge("fennec")
-	// FEN-449: the fixed TASTE and GOAL come first, created when missing.
+	// FEN-449: the fixed TASTE and AGENDA (FEN-470) come first, created when missing.
 	// FEN-454: the global TASTE before them.
-	if err != nil || len(list) != 5 || list[0].ID != "GLOBAL_TASTE" || !list[0].Global || list[1].ID != "TASTE" || !list[1].Fixed || list[2].ID != "GOAL" || !list[2].Fixed ||
+	if err != nil || len(list) != 5 || list[0].ID != "GLOBAL_TASTE" || !list[0].Global || list[1].ID != "TASTE" || !list[1].Fixed || list[2].ID != "AGENDA" || !list[2].Fixed ||
 		list[4].ID != "runbooks/no-type" || list[4].Title != "x" || list[4].Fixed {
 		t.Fatal(list, err)
 	}

@@ -136,7 +136,7 @@ type demandScan struct {
 	// (the project's own name, its product words) identify nothing.
 	df     map[string]int
 	common int
-	goal   string // GOAL.md
+	agenda string // AGENDA.md
 }
 
 // blockedHit is a report's sentence saying the work waits on something.
@@ -195,8 +195,8 @@ func (r Runner) scanDemand(project string, book board.DemandBook, triggers []boa
 	}
 	s.channel, _ = r.Store.Main(project)
 	s.watchers, _ = r.Store.Watchers(project)
-	if _, body, err := r.Store.KnowledgeDoc(project, board.GoalDoc); err == nil {
-		s.goal = body
+	if _, body, err := r.Store.KnowledgeDoc(project, board.AgendaDoc); err == nil {
+		s.agenda = body
 	}
 	s.df = map[string]int{}
 	for _, t := range s.threads {
@@ -601,18 +601,18 @@ func (s *demandScan) recurring() {
 	}
 }
 
-// goals: the project's current priorities (GOAL.md) that no recent thread
-// or trigger works on: the gap between goal and now. The owner agent works
-// out what to measure to see it.
+// goals: the entries of the project's agenda (AGENDA.md: Focus and
+// Direction) that no recent thread or trigger works on: the gap between
+// goal and now. The owner agent works out what to measure to see it.
 func (s *demandScan) goals() {
 	section := ""
-	for _, line := range strings.Split(s.goal, "\n") {
+	for _, line := range strings.Split(s.agenda, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "#") {
 			section = strings.ToLower(strings.TrimLeft(line, "# "))
 			continue
 		}
-		if !strings.HasPrefix(section, "current priorities") || !bullet.MatchString(line) {
+		if !goalSection(section) || !bullet.MatchString(line) {
 			continue
 		}
 		goal := bullet.ReplaceAllString(line, "")
@@ -628,8 +628,15 @@ func (s *demandScan) goals() {
 			}
 			continue
 		}
-		s.add(key, board.DemandGoal, oneLine(goal, 80), nil, board.DemandEvidence{Ref: "GOAL.md", Text: oneLine(goal, 220), At: s.now})
+		s.add(key, board.DemandGoal, oneLine(goal, 80), nil, board.DemandEvidence{Ref: board.AgendaDoc + ".md", Text: oneLine(goal, 220), At: s.now})
 	}
+}
+
+// goalSection: the agenda's sections whose entries are goals (FEN-470),
+// and GOAL.md's Current priorities, which a hand-written note may still
+// carry.
+func goalSection(name string) bool {
+	return name == "focus" || name == "direction" || strings.HasPrefix(name, "current priorities")
 }
 
 // goalWorkedOn: a thread of the last week or an active trigger shares

@@ -12,8 +12,9 @@ import (
 
 // Knowledge (FEN-449): the owner agent reads and keeps up the project's
 // knowledge bundle, above all its two fixed documents, TASTE.md (how the
-// person likes things done) and GOAL.md (what the project is for and what
-// matters now). Both are in every first prompt (knowledgeContext), so they
+// person likes things done) and AGENDA.md (FEN-470, in place of GOAL.md:
+// the project's direction, what is in focus, routines, loose ends, what is
+// not now; the owner agent works from it). Both are in every first prompt (knowledgeContext), so they
 // shape what it does; a kept conversation is given them again only when
 // they changed. Edits are targeted (board.EditKnowledge): nothing rewrites a
 // whole document, each edit is logged with its reason, and the text before
@@ -27,17 +28,17 @@ import (
 
 var knowledgeTool = map[string]any{
 	"name": "knowledge",
-	"description": "The project's knowledge: notes the person reads in Fennec, which you and the coding agents keep. Three are fixed, and you were given all three at the start: GLOBAL_TASTE (the person's taste shared by all their projects: authorisation, how work is done, wording habits; every project's owner agent reads it), TASTE (this project's own taste: its product's design, wording, how its work is done; it wins over GLOBAL_TASTE where they differ) and GOAL (what the project is for, current priorities, what is not wanted now). " +
+	"description": "The project's knowledge: notes the person reads in Fennec, which you and the coding agents keep. Three are fixed, and you were given all three at the start: GLOBAL_TASTE (the person's taste shared by all their projects: authorisation, how work is done, wording habits; every project's owner agent reads it), TASTE (this project's own taste: its product's design, wording, how its work is done; it wins over GLOBAL_TASTE where they differ) and AGENDA (your agenda for this project, which the person reads beside the channel: Direction, Focus, Routines, Dirty work, Not now). " +
 		"action=list lists the notes (id, title), optionally only those matching query. action=read gives one note's whole text and its recent changes. action=history lists recent edits (all, or one note's), each with its reason. " +
 		"Edits are targeted and need why (one line: what the person said, with its message #N or thread): " +
 		"action=append adds text (usually one \"- \" line) to a section of a note (section: its heading, e.g. Design; a missing section is added); action=replace swaps an exact passage (old) for text, or removes it with empty text; action=replace_section rewrites one section; " +
 		"action=set changes a note's title, description, status (deprecated retires it), tags or sources; action=create makes a new note (id, title, text, optional type, description, tags, sources). " +
-		"Every edit is logged and shown to the person; an entry that is already there is refused, so edit it with replace instead of adding it again. Notes can't be deleted; GLOBAL_TASTE, TASTE and GOAL can't be renamed.",
+		"Every edit is logged and shown to the person; an entry that is already there is refused, so edit it with replace instead of adding it again. Notes can't be deleted; GLOBAL_TASTE, TASTE and AGENDA can't be renamed.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action":      map[string]any{"type": "string", "enum": []string{"list", "read", "history", "append", "replace", "replace_section", "set", "create"}},
-			"id":          map[string]any{"type": "string", "description": "The note: GLOBAL_TASTE, TASTE, GOAL, or a note's id from list (lowercase words with dashes, optionally in a folder, e.g. decisions/no-toasts)."},
+			"id":          map[string]any{"type": "string", "description": "The note: GLOBAL_TASTE, TASTE, AGENDA, or a note's id from list (lowercase words with dashes, optionally in a folder, e.g. decisions/no-toasts)."},
 			"query":       map[string]any{"type": "string", "description": "list: only notes whose title, description or text contain all these words."},
 			"section":     map[string]any{"type": "string", "description": "append, replace_section: the heading of the section, without the #s."},
 			"text":        map[string]any{"type": "string", "description": "append: what to add, Markdown, concise (one line per entry, in the person's language or their own words). replace: the new passage. replace_section: the section's new content. create: the note's body."},
@@ -203,7 +204,7 @@ func writeChanges(b *strings.Builder, changes []board.KnowledgeChange, max int, 
 // rest with the knowledge tool.
 const maxDocPrompt = 6000
 
-// knowledgeContext is the global TASTE, TASTE.md and GOAL.md for the
+// knowledgeContext is the global TASTE, TASTE.md and AGENDA.md for the
 // prompt: their bodies without front matter or blank lines, each capped.
 // Reading them costs three small file reads per run.
 func (r Runner) knowledgeContext(project string) string {
@@ -230,6 +231,8 @@ func (r Runner) knowledgeContext(project string) string {
 			b.WriteString("## GLOBAL_TASTE (the person's taste in all their projects)\n")
 		case board.TasteDoc:
 			b.WriteString("## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n")
+		case board.AgendaDoc:
+			b.WriteString("## AGENDA.md (your agenda for this project)\n")
 		default:
 			fmt.Fprintf(&b, "## %s.md\n", id)
 		}
