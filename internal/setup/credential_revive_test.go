@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -168,5 +170,37 @@ func TestAccountsRemovedOnTheMacLeaveTheCloud(t *testing.T) {
 	json.Unmarshal(data, &plugins)
 	if len(plugins) != 2 || plugins["devin"] == nil || plugins["cursor"] == nil {
 		t.Fatalf("plugins %v", plugins)
+	}
+}
+
+// FEN-472: providers.json changed on both computers used to refuse the
+// whole sync, so the Mac's accounts never reached the cloud. Now the
+// cloud's providers.json stays and the accounts still merge.
+func TestProviderConflictDoesNotBlockAccounts(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".config/magpie")
+	now := time.Now().Unix()
+	send := func(providers string, logins string) (CredentialMigrationReport, error) {
+		payload, _ := json.Marshal(map[string]string{
+			"providers.json": base64.StdEncoding.EncodeToString([]byte(providers)),
+			"logins.json":    base64.StdEncoding.EncodeToString([]byte(logins)),
+		})
+		return ReceiveCredentials(home, bytes.NewReader(payload))
+	}
+	one := map[string]any{"agent": "codex", "id": "one", "user": "a", "auth": fakeLoginAuth("one", now)}
+	two := map[string]any{"agent": "codex", "id": "two", "user": "b", "auth": fakeLoginAuth("two", now)}
+	if _, err := send(`{"p":"mac-1"}`, loginsJSON(one)); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "providers.json"), []byte(`{"p":"cloud-edit"}`), 0600)
+	report, err := send(`{"p":"mac-2"}`, loginsJSON(one, two))
+	if err != nil || report.Preserved != 1 {
+		t.Fatalf("%+v %v", report, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "providers.json")); string(data) != `{"p":"cloud-edit"}` {
+		t.Fatalf("cloud providers replaced: %s", data)
+	}
+	if got := readLogins(t, home); len(got) != 2 {
+		t.Fatalf("accounts didn't merge: %v", got)
 	}
 }

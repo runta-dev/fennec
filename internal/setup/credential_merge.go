@@ -471,7 +471,11 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 						continue
 					}
 					if currentHash != old {
-						return report, fmt.Errorf("plugin credentials changed on both devices; remote preserved")
+						// Changed on both computers: keep the cloud's, and go on
+						// with the rest (FEN-472: one conflict used to refuse
+						// the whole sync, every time).
+						report.Preserved++
+						continue
 					}
 				}
 				remote[key] = value
@@ -594,7 +598,12 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 					continue
 				}
 				if current != getLegacy(name) {
-					return report, fmt.Errorf("provider credentials changed on both devices; remote preserved")
+					// Changed on both computers (the cloud's magpie edits its
+					// own providers.json): keep the cloud's and go on. Before
+					// FEN-472 this refused the whole sync, so no account and
+					// no removal reached the cloud while it lasted.
+					report.Preserved++
+					continue
 				}
 			}
 			setLegacy(name, digest)
