@@ -361,8 +361,9 @@ impl FennecWindow {
                         if !list.iter().any(|old| old.number == r.number) {
                             list.insert(0, r.clone());
                         }
+                        // FEN-316: the project, where its card shows in
+                        // Sessions; it has no session to open until it starts.
                         this.go(crate::app::Route::Project(project.clone()), window, cx);
-                        this.open_request(r.number, window, cx);
                     }
                     Err(e) => this.say(format!("{e:#}"), cx),
                 }

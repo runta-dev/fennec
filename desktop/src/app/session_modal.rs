@@ -29,6 +29,51 @@ const INNER_RADIUS: f32 = RADIUS - 1.0;
 const CORNER_INSET: f32 = 4.0;
 
 impl FennecWindow {
+    /// FEN-316: opening a thread, from anywhere (a Sessions card, a channel
+    /// event line, a `KEY-n` link, the queue in Settings), shows its agent's
+    /// screen in this modal over the project's channel. There is no thread
+    /// page any more. A thread with a live session opens at once; one whose
+    /// session ended is resumed by the board first; one that never started
+    /// has no screen yet, which a notice says.
+    pub(crate) fn open_thread(
+        &mut self,
+        project: String,
+        number: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project_id().as_deref() != Some(project.as_str())
+            || !matches!(self.route, Some(Route::Project(_)))
+        {
+            self.go(Route::Project(project.clone()), window, cx);
+        }
+        let request = self
+            .requests
+            .get(&project)
+            .and_then(|list| list.iter().find(|r| r.number == number));
+        match request {
+            Some(r) => {
+                if let Some(session) = r.active_session(&self.sessions) {
+                    let address = session.address.clone();
+                    self.open_session_modal(address, window, cx);
+                } else if r.runs.is_empty() {
+                    let key = self
+                        .projects
+                        .iter()
+                        .find(|p| p.id == project)
+                        .map(|p| format!("{}-{number}", p.key))
+                        .unwrap_or_else(|| format!("#{number}"));
+                    self.inform(tf("thread_not_started", &[("ref", &key)]), cx);
+                } else {
+                    self.open_request_session(project, number, window, cx);
+                }
+            }
+            // Not in the loaded list (another project's, still loading):
+            // the board knows whether it has a session.
+            None => self.open_request_session(project, number, window, cx),
+        }
+    }
+
     pub(super) fn open_session_modal(
         &mut self,
         address: String,
@@ -43,7 +88,6 @@ impl FennecWindow {
             return;
         }
         self.close_session_modal(window, cx);
-        self.menu = None;
         self.context_menu = None;
         self.cloud_attach_failed.remove(&address);
         // Read before the modal is drawn, so the copy is of the thread alone.
@@ -81,8 +125,9 @@ impl FennecWindow {
                 view.read(cx).detach();
             }
         }
-        if matches!(self.route, Some(Route::Project(_))) && self.open.is_some() {
-            self.reply.read(cx).focus_handle(cx).focus(window, cx);
+        // Back on a project, the cursor returns to its channel's box.
+        if let Some(Route::Project(_)) = self.route {
+            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         } else {
             self.focus.focus(window, cx);
         }

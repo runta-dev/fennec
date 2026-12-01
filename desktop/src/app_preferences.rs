@@ -124,10 +124,9 @@ impl FennecWindow {
         }
         self.search
             .update(cx, |s, cx| s.set_placeholder(t("search"), window, cx));
-        self.composer
-            .update(cx, |s, cx| s.set_placeholder(t("new_request"), window, cx));
-        self.reply
-            .update(cx, |s, cx| s.set_placeholder(t("reply"), window, cx));
+        self.main
+            .input
+            .update(cx, |s, cx| s.set_placeholder(t("main_placeholder"), window, cx));
         for term in self.terms.values() {
             term.read(cx).refresh_theme();
         }

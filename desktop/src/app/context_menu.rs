@@ -167,7 +167,6 @@ impl FennecWindow {
                 items
             }
         };
-        self.menu = None;
         self.pending_focus = None;
         self.context_menu = Some(ContextMenu {
             position,
@@ -267,9 +266,6 @@ impl FennecWindow {
                     this.requests.remove(&id);
                     if matches!(&this.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Knowledge(p)) if p == &id) {
                         this.route = this.home_route();
-                        this.open = None;
-                        this.opening = None;
-                        this.thread = None;
                         this.settings = Default::default();
                     }
                     this.refresh_now(window, cx);
@@ -316,14 +312,6 @@ impl FennecWindow {
                 Ok(_) => {
                     if let Some(list) = this.requests.get_mut(&project) {
                         list.retain(|r| r.number != number);
-                    }
-                    this.thread_cache.remove(&(project.clone(), number));
-                    if this.project_id().as_deref() == Some(project.as_str())
-                        && (this.open == Some(number) || this.opening == Some(number))
-                    {
-                        this.open = None;
-                        this.opening = None;
-                        this.thread = None;
                     }
                     this.refresh_now(window, cx);
                     cx.notify();

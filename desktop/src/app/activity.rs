@@ -64,17 +64,14 @@ impl FennecWindow {
 
     pub(super) fn queue_activity(&mut self, window: &Window) {
         let looking = if window.is_window_active() {
-            match &self.route {
-                Some(Route::Session(a)) => {
+            // FEN-316: a thread opens as its agent's screen in the session
+            // modal, which counts as looking at that agent, the same as its
+            // session's page: a finished agent goes done → idle.
+            match (&self.session_modal, &self.route) {
+                (Some(m), _) => m.address.trim_start_matches("local:").to_owned(),
+                (None, Some(Route::Session(a))) => {
                     self.shown_tab(a).trim_start_matches("local:").to_owned()
                 }
-                // An open queue thread shows its agent's reply (and peek), so
-                // opening the thread counts as looking at that agent, the same
-                // as opening its session: a finished agent goes done → idle.
-                Some(Route::Project(_)) => self
-                    .thread_looking_session()
-                    .map(|a| self.shown_tab(&a).trim_start_matches("local:").to_owned())
-                    .unwrap_or_default(),
                 _ => String::new(),
             }
         } else {

@@ -75,14 +75,6 @@ impl State {
     }
 }
 
-impl State {
-    /// Selects a knowledge entry, as a link to it in a thread does (THI-117).
-    pub(crate) fn show_concept(&mut self, id: String) {
-        self.filter = KnowledgeFilter::All;
-        self.concept = id;
-    }
-}
-
 impl FennecWindow {
     pub(crate) fn focus_project_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(input) = &self.settings.name {
@@ -968,9 +960,9 @@ impl FennecWindow {
                 .gap(px(10.0))
                 .rounded(px(7.0))
                 .hover(|s| s.bg(c("f_line").opacity(0.6)))
+                // FEN-316: opens the thread's session modal on its project.
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go(Route::Project(pid.clone()), window, cx);
-                    this.open_request(n, window, cx);
+                    this.open_thread(pid.clone(), n, window, cx);
                 }))
                 .child(
                     div()

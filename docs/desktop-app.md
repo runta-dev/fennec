@@ -51,19 +51,24 @@ starts a session on the cloud computer and shows it.
 Rows are flat: selected = card fill with a hairline; hover = a faint fill; 1 px
 between rows. Typography is medium weight (500) throughout.
 
-### Queue
+### Project
 
-- Header: project icon, name, description, settings (gear).
-- *New Request* composer (rich text; first line is the title).
-- Filters: a segmented **Open / Resolved** control with counts, and a **tag**
-  dropdown (*All tags*, then the project's tags). Resolved requests are never
-  pushed below an unbounded list of open ones.
-- Request cards: title, status (*Needs you*, *Working*, *Queued*,
-  *Resolved*), the latest message (text only, no author prefix), then
-  `KEY-n`, tag, assigned agent icon, reply count, +1 count, age.
-- Thread: `KEY-n`, title, tag, status, *Resolve*/*Reopen*; messages from
-  people and agents; agent switches shown as a divider; reply box at the
-  bottom. Comment preserves execution state; Continue explicitly enqueues another run.
+- Middle: the project's channel with its owner agent (FEN-291/298). The
+  person writes there; the owner agent files, steers and closes threads, and
+  every thread status change shows as a centred event line
+  (`FEN-n → review`, FEN-312) followed by the owner agent's reply.
+- Right: **Sessions**, the open threads grouped *Needs you*, *Failed*,
+  *In review*, *Working*, *Queued*. Cards: title, status, the latest message
+  (text only), then `KEY-n`, tags, agent icon, reply count, age. There is no
+  New Request box, no Open/Resolved switch and no tag filter (FEN-296).
+- **There is no thread page (FEN-316).** Opening a thread (a card, an event
+  line, a `KEY-n` in an owner-agent reply, a row in Settings › Execution)
+  shows its agent's terminal in the session modal over the channel; a thread
+  whose session ended is resumed first, one that never started says so.
+- *Mark done* (In review threads only): on the Sessions card in place of the
+  status badge, in the session modal's header, and on the thread's newest
+  `→ review` event line in the channel, which turns into *Done* once the
+  thread is done. It is held back 5 s behind an *Undo* toast (FEN-302).
 
 ### Request numbers
 
@@ -77,7 +82,8 @@ prefix changes.
 Tabs across the top: the agent's tab (attached to the cloud session), then any
 local shells. `+` opens a new tab running the user's login shell on the Mac in
 the home folder. Tabs close with `×`; the agent tab cannot be closed. If the
-session came from a request, a button on the right opens that request.
+session came from a request, a button on the right (its title) goes to that
+project's channel at what was said about it.
 
 ### Queue settings
 
@@ -94,14 +100,12 @@ session came from a request, a button on the right opens that request.
   *Deprecate*/*Restore*.
 - **Execution**: *Requests worked on at once* (1–10, default 3), and *Now*: the
   requests holding a slot (with their agent) then the waiting ones in order,
-  "*n* of *limit* in progress · *m* waiting". Rows open the request.
-- There is no Agents tab (FEN-145). The New Request box picks the agent,
-  model and reasoning effort: a pill in its bottom-left corner opens a popover
-  with the agents ready on the cloud computer (`GET /v1/agents`), the agent's
-  models and the model's efforts. The request carries them (`agent`, `model`,
-  `effort`); Claude Code gets `--model`/`--effort`, Codex `--model` and
-  `-c model_reasoning_effort=…`. A project's stored `workers` remain as the
-  fallback for requests posted without an agent.
+  "*n* of *limit* in progress · *m* waiting". Rows open the thread's session
+  modal.
+- There is no Agents tab (FEN-145), and since FEN-316 no agent picker on the
+  desktop: threads are filed by the owner agent. A request still carries
+  `agent`, `model` and `effort` when its creator sets them; a project's stored
+  `workers` remain the fallback for requests posted without an agent.
 
 Controls are drawn by the page (dropdowns, switches, steppers) and match the
 panel: 28 px icon buttons with radius 6, `--line` hover fill, `.choice-menu`

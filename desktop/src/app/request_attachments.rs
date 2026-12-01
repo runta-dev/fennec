@@ -237,25 +237,11 @@ impl FennecWindow {
         if crate::preview::active() {
             return false;
         }
-        let key = if self.main.input.read(cx).focus_handle(cx).is_focused(window) {
-            self.main.key.clone()
-        } else {
-            let reply = self.reply.read(cx).focus_handle(cx).is_focused(window);
-            if !reply && !self.composer.read(cx).focus_handle(cx).is_focused(window) {
-                return false;
-            }
-            let Some(project) = self.project_id() else {
-                return false;
-            };
-            if reply {
-                let Some(number) = self.open else {
-                    return false;
-                };
-                format!("reply:{project}:{number}")
-            } else {
-                project
-            }
-        };
+        // FEN-316: the channel's box is the only message box left.
+        if !self.main.input.read(cx).focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        let key = self.main.key.clone();
         let Some(clipboard) = cx.read_from_clipboard() else {
             return false;
         };
@@ -422,23 +408,11 @@ impl FennecWindow {
         if drafts.is_pending(&key) || !drafts.send_when_ready.remove(&key) {
             return;
         }
-        if key == self.main.key {
-            if self.main.project.is_some() && self.channel_project() == self.main.project.as_deref() {
-                self.send_main(window, cx);
-            }
-            return;
-        }
-        let here = self.project_id();
-        if key.starts_with("reply:") {
-            let open = match (here, self.open) {
-                (Some(project), Some(n)) => format!("reply:{project}:{n}"),
-                _ => return,
-            };
-            if open == key {
-                self.submit_reply(window, cx);
-            }
-        } else if here.as_deref() == Some(key.as_str()) {
-            self.post(window, cx);
+        if key == self.main.key
+            && self.main.project.is_some()
+            && self.channel_project() == self.main.project.as_deref()
+        {
+            self.send_main(window, cx);
         }
     }
 

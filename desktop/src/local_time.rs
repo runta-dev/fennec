@@ -17,16 +17,6 @@ where
     parse(at, tz).map_or_else(|| at.to_owned(), |t| t.format(fmt).to_string())
 }
 
-/// `HH:MM`, for a thread message.
-pub fn clock(at: &str) -> String {
-    format_in(at, &Local, "%H:%M")
-}
-
-/// `MM-DD HH:MM`, for a mention row.
-pub fn month_day_clock(at: &str) -> String {
-    format_in(at, &Local, "%m-%d %H:%M")
-}
-
 /// `YYYY-MM-DD HH:MM`, for a knowledge entry.
 pub fn stamp(at: &str) -> String {
     format_in(at, &Local, "%Y-%m-%d %H:%M")

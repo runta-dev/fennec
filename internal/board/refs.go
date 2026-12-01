@@ -8,7 +8,7 @@ import (
 )
 
 // How a message refers to several requests after one KEY-n (THI-117, THI-131).
-// desktop/src/app/thread_links.rs (`ref_chain`) reads the same grammar to turn
+// desktop/src/app/thread_refs.rs (`ref_chain`) reads the same grammar to turn
 // each number into a link; keep the two in step.
 //
 //   - "THI-73/103/107": a slash right after a number. Each number only has to

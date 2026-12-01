@@ -1,6 +1,6 @@
 //! FEN-106: a title bar (traffic lights, search) over a narrow rail
-//! (queues, settings; FEN-304 took the terminal out) that replaces the sidebar; the queue column
-//! and the thread beside it fill the rest.
+//! (queues, settings; FEN-304 took the terminal out) that replaces the sidebar; the
+//! project's channel and its Sessions column fill the rest (FEN-298/316).
 
 use super::{FennecWindow, Route, rail::RAIL_WIDTH};
 use crate::board::{Project, Request};
@@ -47,7 +47,7 @@ fn rail_holds_queues_and_settings(cx: &mut TestAppContext) {
     assert!(fennec.bottom() <= website.top());
     assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
     let column = cx.debug_bounds("queue-column").expect("queue column");
-    // FEN-289: the thread is in the middle and the queue column on the right.
+    // FEN-289: the channel is in the middle and the Sessions column on the right.
     assert_eq!(column.right(), px(1200.0));
     assert!(column.left() > px(RAIL_WIDTH));
     // FEN-296: on a project page search is centred over the middle, between
@@ -55,8 +55,9 @@ fn rail_holds_queues_and_settings(cx: &mut TestAppContext) {
     let middle_center = (px(RAIL_WIDTH + 12.0) + column.left()) / 2.0;
     assert!((search.center().x - middle_center).abs() < px(1.0), "search is centered");
     assert!(column.top() >= title.bottom());
-    // FEN-298/296: with no thread open the column beside the owner agent's
-    // channel is the Sessions list, without the New request box.
+    // FEN-298/296: the column beside the owner agent's channel is the
+    // Sessions list, without the New request box (FEN-316: always).
+    assert!(cx.debug_bounds("new-request").is_none());
     // FEN-308: the content is flush with the window's right and bottom
     // edges (FEN-125 inset it as a rounded panel).
     let panel = cx.debug_bounds("main-panel").expect("content panel");
@@ -75,22 +76,14 @@ fn clicking_a_rail_queue_switches_to_it(cx: &mut TestAppContext) {
     app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("website".into()))));
 }
 
+/// FEN-316: the owner agent files threads, so ⌘N lands in its channel's box.
 #[gpui::test]
-fn cmd_n_focuses_the_composer_and_keeps_the_thread_open(cx: &mut TestAppContext) {
+fn cmd_n_focuses_the_channel_box(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    cx.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.open = Some(1);
-            app.thread = Some(request(1));
-            cx.notify();
-        })
-    });
-    cx.run_until_parked();
     cx.update(|window, cx| app.update(cx, |app, cx| app.focus_new_request(window, cx)));
     cx.run_until_parked();
     cx.update(|window, cx| {
         let app = app.read(cx);
-        assert_eq!(app.open, Some(1), "the thread beside the list stays open");
-        assert!(app.composer.read(cx).focus_handle(cx).is_focused(window));
+        assert!(app.main.input.read(cx).focus_handle(cx).is_focused(window));
     });
 }

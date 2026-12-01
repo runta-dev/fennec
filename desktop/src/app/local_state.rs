@@ -1,7 +1,9 @@
 //! What the window keeps across restarts (THI-121): the last queue shown and
-//! the text not yet sent from the new-request composer and the thread reply
-//! boxes, isolated by cloud computer in desktop-board-state.json. The old
-//! unscoped desktop-state.json is preserved, never assigned to a new computer.
+//! the text not yet sent from each channel's box, isolated by cloud computer
+//! in desktop-board-state.json. The old unscoped desktop-state.json is
+//! preserved, never assigned to a new computer. FEN-316 removed the New
+//! Request box and the thread reply box, and with them their saved drafts
+//! and agent picks; older files still load (unknown keys are ignored).
 use super::{FennecWindow, Route};
 use gpui::*;
 use serde::{Deserialize, Serialize};
@@ -13,16 +15,7 @@ use std::time::Duration;
 pub(crate) struct Saved {
     /// The queue (project id) last shown.
     pub last_queue: Option<String>,
-    /// The new-request composer's text.
-    pub composer: String,
-    /// Reply drafts by `reply:<queue>:<number>`, empty ones left out.
-    pub replies: BTreeMap<String, String>,
     pub images: BTreeMap<String, Vec<crate::board::Attachment>>,
-    /// FEN-145: the agent, model and effort picked in the composer. Since
-    /// FEN-285 only the fallback for a queue missing from `choices`.
-    pub choice: crate::board::Choice,
-    /// FEN-285: the pick of each queue (project id).
-    pub choices: BTreeMap<String, crate::board::Choice>,
     /// FEN-294: the main channel box's unsent text, by channel key (see
     /// `MainState::key`); empty ones left out. Its images are in `images`
     /// under the same key.
@@ -69,36 +62,20 @@ fn store(saved: &BTreeMap<String, Saved>) -> anyhow::Result<()> {
 }
 
 impl FennecWindow {
-    /// The state as it stands now, including the reply box of the open thread.
+    /// The state as it stands now, including the shown channel's box.
     fn local_snapshot(&self, cx: &App) -> Saved {
-        let mut replies: BTreeMap<String, String> = self
-            .reply_drafts
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        if let (Some(project), Some(n)) = (self.project_id(), self.open) {
-            replies.insert(
-                format!("reply:{project}:{n}"),
-                self.reply.read(cx).value().to_string(),
-            );
-        }
-        replies.retain(|_, v| !v.trim().is_empty());
         let last_queue = match &self.route {
             Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) => Some(id.clone()),
             _ => self.local_state.last_queue.clone(),
         };
         Saved {
             last_queue,
-            composer: self.composer.read(cx).value().to_string(),
-            replies,
             images: self
                 .request_images
                 .by_queue
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-            choice: self.agent_choice.clone(),
-            choices: self.agent_choices.clone(),
             main: self.main.drafts_with_current(cx),
             side_tab: self.side_tab,
             main_read: self.main.read.clone(),
@@ -106,7 +83,7 @@ impl FennecWindow {
     }
 
     /// Restore the saved state into a window being built: open the last queue
-    /// with the cursor in its new-request box, and put the drafts back.
+    /// with the cursor in its channel's box, and put the drafts back.
     pub(super) fn restore_local_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.local_profiles = load();
         let _ = (window, cx);
@@ -137,53 +114,25 @@ impl FennecWindow {
         self.projects.clear();
         self.deleted_projects.clear();
         self.requests.clear();
-        self.thread_cache.clear();
         self.status_override.clear();
-        self.thread = None;
-        self.open = None;
-        self.opening = None;
         self.history.clear();
-        self.pending_replies.clear();
-        self.fresh_messages.clear();
-        self.question_picks.clear();
-        self.thread_peek.clear();
-        self.peek_reads = Default::default();
-        self.thread_jump = None;
-        self.thread_follow = false;
-        self.open_permission_commands.clear();
         self.new_project = None;
-        self.knowledge_refs = Default::default();
         self.settings = Default::default();
         self.request_images = Default::default();
         self.request_images.by_queue.extend(saved.images.clone());
         self.image_viewer = None;
         self.context_menu = None;
-        self.menu = None;
-        self.pending_requests.clear();
-        self.agent_choice = saved.choice.clone();
-        self.agent_choices = saved.choices.clone();
-        self.agent_pick = Default::default();
-        self.replying = false;
-        self.answering = false;
         self.opening_thread_session = false;
-        self.reply_drafts.clear();
-        self.tag = None;
-        self.resolved = false;
-        self.reply.update(cx, |s, cx| s.set_value("", window, cx));
         self.main.restore_drafts(saved.main.clone(), window, cx);
-        self.composer
-            .update(cx, |s, cx| s.set_value(saved.composer.clone(), window, cx));
         if matches!(self.route, Some(Route::Project(_) | Route::Settings(_, _) | Route::Knowledge(_))) {
             self.route = None;
         }
         self.restored_queue = None;
-        self.reply_drafts
-            .extend(saved.replies.iter().map(|(k, v)| (k.clone(), v.clone())));
         if let Some(queue) = &saved.last_queue {
             self.route = Some(Route::Project(queue.clone()));
             self.restored_queue = Some(queue.clone());
             // gpui keeps focus on a handle whose element is not drawn yet.
-            self.composer.read(cx).focus_handle(cx).focus(window, cx);
+            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         }
         self.local_state = saved;
     }

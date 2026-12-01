@@ -201,26 +201,19 @@ impl FennecWindow {
         }
     }
 
-    /// ⌘N: the New request box, from anywhere (FEN-106). An open thread
-    /// stays open beside it. FEN-298: with no thread open the project page
-    /// is its owner agent's channel, which files threads, so ⌘N goes to the
-    /// channel's box.
+    /// ⌘N: a new request, from anywhere (FEN-106). FEN-298: the project's
+    /// owner agent files threads, so ⌘N goes to its channel's box.
     pub(super) fn focus_new_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
         }
-        self.menu = None;
-        if self.channel_project().is_some() {
-            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
-        } else {
-            self.queue_scroll.set_offset(point(px(0.0), px(0.0)));
-            self.composer.read(cx).focus_handle(cx).focus(window, cx);
-        }
+        self.close_session_modal(window, cx);
+        self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
     /// What the menu bar app asks (commands.rs). New request: the panel's Add
-    /// my own agent row (JAR-13) lands in the New Request box, started with
+    /// my own agent row (JAR-13) lands in the channel's box, started with
     /// the catalog's starter text when the box holds no draft of its own.
     pub(super) fn run_command(
         &mut self,
@@ -231,7 +224,7 @@ impl FennecWindow {
         match command {
             crate::commands::Command::NewRequest { starter } => {
                 self.focus_new_request(window, cx);
-                let target = if self.channel_project().is_some() { self.main.input.clone() } else { self.composer.clone() };
+                let target = self.main.input.clone();
                 if !starter.is_empty() && target.read(cx).value().trim().is_empty() {
                     let text = crate::i18n::t(&starter);
                     target.update(cx, |s, cx| {
@@ -249,7 +242,6 @@ impl FennecWindow {
         if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
         }
-        self.menu = None;
         self.search.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
     }

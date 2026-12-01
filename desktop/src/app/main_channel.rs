@@ -9,6 +9,7 @@
 //! own channel and owner agent, shown in the middle of the project page
 //! whenever no thread is open there.
 use super::request_attachments::{main_draft, MAIN_DRAFT};
+use super::thread_refs;
 use super::*;
 
 pub(crate) struct MainState {
@@ -16,7 +17,7 @@ pub(crate) struct MainState {
     pub(super) project: Option<String>,
     pub(super) channel: board::MainChannel,
     pub(super) loaded: bool,
-    pub(super) input: Entity<TextareaState>,
+    pub(crate) input: Entity<TextareaState>,
     /// Messages on their way to the board, shown faded until it has them.
     pending: Vec<PendingMain>,
     /// The project a poll loop is reading (it ends when the project is
@@ -37,8 +38,8 @@ pub(crate) struct MainState {
     /// is past what was seen shows the unread dot in the sidebar; it
     /// replaced the "thread finished" toast.
     heads: std::collections::HashMap<String, u64>,
-    /// FEN-312: the message a Sessions card pointed at (highlighted for a
-    /// few seconds), and whether the list still has to scroll to it.
+    /// FEN-312: the message a session page's title pointed at (highlighted
+    /// for a few seconds), and whether the list still has to scroll to it.
     focus: Option<(u64, u64)>,
     focus_scroll: std::cell::Cell<bool>,
     pub(super) read: std::collections::BTreeMap<String, u64>,
@@ -143,12 +144,10 @@ impl FennecWindow {
         })
     }
 
-    /// The project whose channel the window shows: the project page's,
-    /// with no thread open there. A thread on its way keeps the channel
-    /// until it is in, so the middle never flashes empty.
-    /// FEN-312: a Sessions card was clicked: scroll the channel to the
-    /// newest message about its thread (the owner agent's, else the event
-    /// line) and highlight it. False when the channel says nothing about it.
+    /// FEN-312: scroll the channel to the newest message about a thread
+    /// (the owner agent's, else the event line) and highlight it; false when
+    /// the channel says nothing about it. FEN-316: a Sessions card opens the
+    /// thread's modal instead; this is where a session page's title leads.
     pub(super) fn focus_channel_thread(&mut self, number: u64, cx: &mut Context<Self>) -> bool {
         let Some(project) = self.channel_project().map(str::to_owned) else { return false };
         let key = self.projects.iter().find(|p| p.id == project).map(|p| p.key.clone()).unwrap_or_default();
@@ -225,19 +224,17 @@ impl FennecWindow {
         }));
     }
 
+    /// The project whose channel the window shows: the project page's
+    /// (FEN-316: always its channel; threads open in the session modal).
     pub(super) fn channel_project(&self) -> Option<&str> {
         match &self.route {
-            Some(Route::Project(id)) if self.open.is_none() => Some(id),
+            Some(Route::Project(id)) => Some(id),
             _ => None,
         }
     }
 
-    /// FEN-298: back from a thread to the project's channel.
+    /// FEN-298: the project's channel, with the cursor in its box.
     pub(super) fn show_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_reply_draft(cx);
-        self.open = None;
-        self.opening = None;
-        self.thread = None;
         if let Some(Route::Project(id)) = self.route.clone() {
             self.open_main(id, window, cx);
         }
@@ -394,8 +391,29 @@ impl FennecWindow {
         let mut rows: Vec<bubbles::Row> = Vec::new();
         let project = self.main.project.clone().unwrap_or_default();
         let key = self.projects.iter().find(|p| p.id == project).map(|p| p.key.clone()).unwrap_or_default();
+        // KEY-n in the owner agent's replies links the threads the board has.
+        let known: std::collections::HashSet<u64> =
+            self.requests.get(&project).map(|list| list.iter().map(|r| r.number).collect()).unwrap_or_default();
+        let on_link: bubbles::LinkClick = {
+            let this = cx.weak_entity();
+            let project = project.clone();
+            Arc::new(move |url, window, cx| match thread_refs::request_link(url) {
+                Some(n) => {
+                    let project = project.clone();
+                    let _ = this.update(cx, |this, cx| this.open_thread(project, n, window, cx));
+                }
+                None => cx.open_url(url),
+            })
+        };
+        // FEN-316: each thread's newest "→ review" line carries its Mark done.
+        let newest_review = newest_review_events(&self.main.channel.messages);
         for m in &self.main.channel.messages {
             if m.system {
+                let accept = m
+                    .event
+                    .as_ref()
+                    .filter(|e| newest_review.get(&e.number) == Some(&m.id))
+                    .and_then(|e| self.event_mark_done(&project, e.number, cx));
                 rows.push(bubbles::Row {
                     key: m.id.to_string(),
                     agent: false,
@@ -403,19 +421,23 @@ impl FennecWindow {
                     body: String::new(),
                     images: None,
                     pending: false,
-                    note: Some(self.event_line(&project, &key, m, cx)),
+                    note: Some(self.event_line(&project, &key, m, accept, cx)),
+                    on_link: None,
                 });
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.stored_images(&m.attachments, m.id, cx));
+            // FEN-316: the owner agent's KEY-n references open those threads.
+            let body = if m.agent { thread_refs::link_refs(&m.body, &key, &known) } else { m.body.clone() };
             rows.push(bubbles::Row {
                 key: m.id.to_string(),
                 agent: m.agent,
                 at: m.at.clone(),
-                body: m.body.clone(),
+                body,
                 images,
                 pending: false,
                 note: None,
+                on_link: m.agent.then(|| on_link.clone()),
             });
         }
         let now = chrono::Utc::now().to_rfc3339();
@@ -429,6 +451,7 @@ impl FennecWindow {
                 images,
                 pending: true,
                 note: None,
+                on_link: None,
             });
         }
         let focus = self
@@ -536,8 +559,18 @@ impl FennecWindow {
 
 mod bubbles;
 
-/// How long a message a Sessions card pointed at stays highlighted.
+/// How long a message pointed at stays highlighted.
 const FOCUS_MS: u64 = 2500;
+
+/// The id of each thread's newest "→ review" event line (FEN-316): only that
+/// one offers Mark done, so a thread reviewed twice shows one button.
+fn newest_review_events(messages: &[board::MainMessage]) -> std::collections::HashMap<u64, u64> {
+    messages
+        .iter()
+        .filter(|m| m.system)
+        .filter_map(|m| m.event.as_ref().filter(|e| e.status == "review").map(|e| (e.number, m.id)))
+        .collect()
+}
 
 /// The newest channel message about a thread: the owner agent's mentioning
 /// it (KEY-n as a whole word), else its event line.
@@ -562,8 +595,16 @@ fn channel_message_about(messages: &[board::MainMessage], key: &str, number: u64
 
 impl FennecWindow {
     /// FEN-312: a thread event as a centred line: status, reference and
-    /// title; a click opens the thread.
-    fn event_line(&self, project: &str, key: &str, m: &board::MainMessage, cx: &mut Context<Self>) -> AnyElement {
+    /// title; a click opens the thread (FEN-316: its session modal).
+    /// `accept` is the newest review line's Mark done (or Done), last.
+    fn event_line(
+        &self,
+        project: &str,
+        key: &str,
+        m: &board::MainMessage,
+        accept: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(e) = &m.event else {
             return div()
                 .text_size(px(12.0))
@@ -576,6 +617,10 @@ impl FennecWindow {
         let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
         h_flex()
             .id(SharedString::from(format!("main-event-{}", m.id)))
+            .debug_selector({
+                let id = m.id;
+                move || format!("main-event-{id}")
+            })
             .max_w(relative(0.9))
             .min_w_0()
             .gap(px(8.0))
@@ -586,7 +631,7 @@ impl FennecWindow {
             .hover(|s| s.bg(c("f_line")))
             .text_size(px(12.0))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.go_request(project.clone(), number, window, cx);
+                this.open_thread(project.clone(), number, window, cx);
             }))
             .child(ui::status_pill(&e.status).flex_none())
             .child(div().flex_none().text_color(c("f_muted")).child(reference))
@@ -599,6 +644,7 @@ impl FennecWindow {
                     .text_color(c("f_muted"))
                     .child(e.title.clone()),
             )
+            .children(accept)
             .into_any_element()
     }
 }

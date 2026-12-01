@@ -189,30 +189,6 @@ pub struct External {
     pub context: Option<FeedbackContext>,
 }
 
-impl External {
-    /// The channel as its tag reads: Discord, Widget, Slack, X.
-    pub fn channel_label(&self) -> String {
-        match self.channel.as_str() {
-            "discord" => "Discord".into(),
-            "widget" => "Widget".into(),
-            "slack" => "Slack".into(),
-            "x" => "X".into(),
-            other => other.to_owned(),
-        }
-    }
-
-    /// "iPhone 11 · iOS 18.2 · 1.4.1", or empty.
-    pub fn details(&self) -> String {
-        let Some(c) = &self.context else { return String::new() };
-        [&c.device, &c.os, &c.version]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct FeedbackContext {
@@ -333,11 +309,6 @@ pub struct Answer {
 }
 
 impl Question {
-    /// The scheduler can type an answer into the session (board.Question.Answerable).
-    pub fn answerable(&self) -> bool {
-        self.app == "claude-code" && matches!(self.kind.as_str(), "question" | "permission")
-    }
-
     pub fn permission(&self) -> bool {
         self.kind == "permission"
     }
@@ -418,12 +389,6 @@ impl Request {
             .flatten()
     }
 
-    /// The asking question the thread can answer, unless already answered.
-    pub fn answerable(&self) -> Option<&Question> {
-        self.asking()
-            .filter(|q| q.answerable() && self.answer.as_ref().is_none_or(|a| a.question != q.id))
-    }
-
     /// All of the request's tags, `tag` first (board.Request.TagList): just
     /// `tag` when `tags` is empty or a build without it changed `tag` since.
     pub fn tag_list(&self) -> Vec<String> {
@@ -432,20 +397,6 @@ impl Request {
         } else {
             vec![self.tag.clone()]
         }
-    }
-
-    pub fn has_tag(&self, id: &str) -> bool {
-        self.tag_list().iter().any(|t| t == id)
-    }
-
-    /// Stores `tags` (non-empty) the way the board does.
-    pub fn set_tags(&mut self, tags: &[String]) {
-        self.tag = tags[0].clone();
-        self.tags = if tags.len() > 1 {
-            tags.to_vec()
-        } else {
-            Vec::new()
-        };
     }
 
     pub fn active_session<'a>(
@@ -541,11 +492,8 @@ mod thread_tests {
             serde_json::from_value(serde_json::json!({"tag":"bug","tags":["bug","desktop"]}))
                 .unwrap();
         assert_eq!(r.tag_list(), ["bug", "desktop"]);
-        assert!(r.has_tag("desktop") && !r.has_tag("ios"));
         r.tag = "ios".into(); // changed by a build without tags
         assert_eq!(r.tag_list(), ["ios"]);
-        r.set_tags(&["feature".into()]);
-        assert!(r.tags.is_empty() && r.tag == "feature");
     }
 
     #[test]
@@ -643,14 +591,6 @@ pub fn requests(project: &str) -> Result<Vec<Request>> {
     )?)?)
 }
 
-pub fn request(project: &str, n: u64) -> Result<Request> {
-    Ok(serde_json::from_value(call(
-        "GET",
-        &format!("/v1/projects/{project}/requests/{n}"),
-        None,
-    )?)?)
-}
-
 /// A new request's placeholder title: its first line, or "Image request".
 pub fn title_for(text: &str) -> String {
     let first = text.trim().lines().next().unwrap_or_default().trim();
@@ -698,93 +638,8 @@ pub struct Choice {
     pub effort: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct ModelOption {
-    pub id: String,
-    pub name: String,
-    pub efforts: Vec<String>,
-}
 
-/// An agent the composer offers, as the cloud computer configured it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct AgentOption {
-    pub agent: String,
-    pub models: Vec<ModelOption>,
-}
 
-/// The agents ready on the cloud computer with their models and efforts.
-pub fn agents() -> Result<Vec<AgentOption>> {
-    #[derive(Deserialize)]
-    struct List {
-        agents: Vec<AgentOption>,
-    }
-    let list: List = serde_json::from_value(call("GET", "/v1/agents", None)?)?;
-    Ok(list.agents)
-}
-
-/// A skill the `$` list in the New Request box offers (FEN-260).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct SkillOption {
-    pub name: String,
-    pub description: String,
-    pub source: String,
-}
-
-/// The skills `agent` can load on the cloud computer, the project's own
-/// first. An older cloud computer without `GET /v1/skills` answers an error.
-pub fn skills(agent: &str, project: &str) -> Result<Vec<SkillOption>> {
-    #[derive(Deserialize)]
-    struct List {
-        skills: Vec<SkillOption>,
-    }
-    let safe = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !safe(agent) || !safe(project) {
-        bail!("invalid agent or project");
-    }
-    let list: List = serde_json::from_value(call(
-        "GET",
-        // No query string: the daemon forwards only plain paths (FEN-271).
-        &format!("/v1/projects/{project}/skills/{agent}"),
-        None,
-    )?)?;
-    Ok(list.skills)
-}
-
-pub fn continue_request(
-    project: &str,
-    n: u64,
-    text: &str,
-    author: &str,
-    images: &[Attachment],
-) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/continue"),
-        Some(json!({"body":text.trim(),"author":author,"attachments":images})),
-    )
-}
-
-/// THI-176: answers the question request `n`'s agent is asking in its
-/// session; `picks` holds the chosen option indexes per question, `allow`
-/// answers a permission prompt, `text` is typed. No new run starts.
-pub fn answer(
-    project: &str,
-    n: u64,
-    author: &str,
-    question: &str,
-    picks: &[Vec<usize>],
-    allow: Option<bool>,
-    text: &str,
-) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/answer"),
-        Some(json!({"author": author, "question": question, "picks": picks, "allow": allow, "text": text.trim()})),
-    )
-}
 
 pub fn move_request(project: &str, n: u64, before: u64) -> Result<Value> {
     call(
@@ -794,24 +649,9 @@ pub fn move_request(project: &str, n: u64, before: u64) -> Result<Value> {
     )
 }
 
-/// THI-133: replaces all of request `n`'s tags.
-pub fn set_tags(project: &str, n: u64, tags: &[String]) -> Result<Value> {
-    call(
-        "PATCH",
-        &format!("/v1/projects/{project}/requests/{n}"),
-        Some(json!({"tags": tags})),
-    )
-}
-
 /// FEN-5: deletes request `n` from its queue on every device.
 pub fn delete_request(project: &str, n: u64) -> Result<Value> {
     call("DELETE", &format!("/v1/projects/{project}/requests/{n}"), None)
-}
-
-/// FEN-11: puts a failed or unconfirmed request `n` back in the queue; the
-/// scheduler starts it in a new session (Store.Retry).
-pub fn retry_request(project: &str, n: u64) -> Result<Value> {
-    call("POST", &format!("/v1/projects/{project}/requests/{n}/retry"), Some(json!({})))
 }
 
 pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {
@@ -819,16 +659,6 @@ pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {
         "PATCH",
         &format!("/v1/projects/{project}/requests/{n}"),
         Some(json!({"status": status})),
-    )
-}
-
-/// THI-103: link request `n` to request `to` of the same queue as `kind`
-/// ("related" or "duplicate"), or remove that link (kind "").
-pub fn set_link(project: &str, n: u64, to: u64, kind: &str, author: &str) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/links"),
-        Some(json!({"number": to, "kind": kind, "author": author})),
     )
 }
 
@@ -902,10 +732,6 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The agents a session or worker can run (internal/board Agents).
-pub const AGENTS: &[&str] = &[
-    "claude", "codex", "kimi", "opencode", "cursor", "grok", "pi", "agy", "inkwell",
-];
 
 /// One line of a project's main channel (FEN-291; one channel and owner
 /// agent per project since FEN-298): the person's message, or the owner

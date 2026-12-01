@@ -1,9 +1,11 @@
 //! Window screenshots for development and checks, as herdr-app's `shot`:
 //! with FENNEC_DESKTOP_SHOT=<file.png>, writing `<file.png>.request` makes the
-//! window show what it names (`project:<id>`, `request:<n>`,
+//! window show what it names (`project:<id>`, `request:<n>` (FEN-316: that
+//! thread of the shown project in the session modal),
 //! `settings:<id>:<general|knowledge|queue|agents>`, `session:<address>`,
 //! `main[:<id>]` (a project's owner agent channel, FEN-298), `main-session:<n>`
-//! (the home project's channel with that card's session modal open),
+//! (the home project's channel with that card's session modal open, as a
+//! click on the card does),
 //! `side-tab:<sessions|ingestions>` (the column's tab beside a channel,
 //! drawn in the title bar), `column-width:<pt>` (preview only),
 //! `mark-done:<n>` (Mark done on the shown project's card, with its Undo toast),

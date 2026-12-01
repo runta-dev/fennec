@@ -308,6 +308,49 @@ fn link(s: &str) -> Option<(&str, usize)> {
     Some((&s[1..close], close + 1 + 1 + end + 1))
 }
 
+/// FEN-316 (moved from the thread page's question card): the card's
+/// preview line for an asking request.
+pub(super) fn question_preview(q: Option<&crate::board::Question>) -> String {
+    let Some(q) = q else {
+        return crate::i18n::t("asking");
+    };
+    if q.permission() {
+        return match q.call() {
+            Some((_, what)) if !what.is_empty() => {
+                crate::i18n::tf("asking_permission_preview", &[("command", &what)])
+            }
+            Some((tool, _)) if !tool.is_empty() => {
+                crate::i18n::tf("asking_permission_preview", &[("command", &tool)])
+            }
+            _ => crate::i18n::t("asking_unknown_tool"),
+        };
+    }
+    if let Some(first) = q.items.first() {
+        let options = first
+            .options
+            .iter()
+            .map(|o| o.label.as_str())
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let mut line = if options.is_empty() {
+            crate::i18n::tf("asking_question_preview", &[("question", &first.question)])
+        } else {
+            crate::i18n::tf(
+                "asking_question_options_preview",
+                &[("question", &first.question), ("options", &options)],
+            )
+        };
+        if q.items.len() > 1 {
+            line.push_str(&format!(" · +{}", q.items.len() - 1));
+        }
+        return line;
+    }
+    if !q.text.is_empty() {
+        return crate::i18n::tf("asking_question_preview", &[("question", &q.text)]);
+    }
+    crate::i18n::t("asking")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,10 +1,10 @@
 //! FEN-302: Mark done on an In review card in the Sessions list and in the
-//! session modal's header. The thread leaves In review at once, but the board
+//! session modal's header; FEN-316: also on the thread's "→ review" line in
+//! the project's channel. The thread leaves In review at once, but the board
 //! write waits `UNDO_WINDOW` behind an Undo toast: the board can't move a done
 //! thread back to In review (reopen means "needs you", and done has already
 //! ended its session), so holding the write back is what makes Undo exact.
-//! It is the same `PATCH status=resolved` as the thread header's Mark done
-//! and the owner agent's `status: done`.
+//! It is the same `PATCH status=resolved` as the owner agent's `status: done`.
 use super::*;
 
 const UNDO_WINDOW: Duration = Duration::from_secs(5);
@@ -19,8 +19,8 @@ pub(super) struct PendingDone {
 }
 
 impl FennecWindow {
-    /// Whether request `n` shows a Mark done button outside its thread:
-    /// only In review threads do.
+    /// Whether request `n` shows a Mark done button: only In review
+    /// threads do.
     pub(super) fn can_mark_done(status: &str) -> bool {
         status == "review"
     }
@@ -96,6 +96,48 @@ impl FennecWindow {
                 this.mark_done(project.clone(), number, window, cx);
             }))
             .into_any_element()
+    }
+
+    /// FEN-316: what a thread's newest "→ review" line in the channel ends
+    /// with: Mark done while the thread is still In review, a quiet "Done"
+    /// once it is (marked here, on its card, in its modal or by the owner
+    /// agent), nothing otherwise (reopened, or not loaded).
+    pub(super) fn event_mark_done(
+        &self,
+        project: &str,
+        number: u64,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let status = self
+            .requests
+            .get(project)?
+            .iter()
+            .find(|r| r.number == number)?
+            .status
+            .as_str();
+        if Self::can_mark_done(status) {
+            return Some(
+                div()
+                    .flex_none()
+                    .debug_selector(move || format!("event-mark-done-{number}"))
+                    .child(self.card_mark_done(project.to_owned(), number, cx))
+                    .into_any_element(),
+            );
+        }
+        (status == "resolved").then(|| {
+            h_flex()
+                .debug_selector(move || format!("marked-done-{number}"))
+                .flex_none()
+                .h(px(19.0))
+                .px(px(2.0))
+                .gap(px(3.0))
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c("ok"))
+                .child(ui::icon("check", 11.0, c("ok")))
+                .child(t("resolved"))
+                .into_any_element()
+        })
     }
 
     /// Writes the held-back Mark done to the board now.

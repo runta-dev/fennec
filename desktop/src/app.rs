@@ -1,43 +1,32 @@
 //! The window (docs/desktop-app.md): Projects and Sessions on the left; the
-//! open project (requests beside a thread) or session (herdr-app's terminal)
-//! on the right.
+//! open project (its owner agent's channel beside its Sessions) or session
+//! (herdr-app's terminal) on the right. A thread opens as its agent's
+//! terminal in the session modal (FEN-316).
 
 mod activity;
-mod agent_pick;
 mod card_preview;
 mod cloud;
 mod context_menu;
 mod glide;
-mod knowledge_links;
 mod local_state;
 use local_state::SideTab;
 mod main_channel;
 mod modal_enter;
-mod pending_reply;
-mod pending_request;
-mod ref_complete;
 mod row_motion;
-mod segment_slide;
-mod skill_complete;
 mod session_modal;
 mod mark_done;
 mod request_attachments;
 mod tab_close;
 mod tabs;
-mod thread_enter;
-mod thread_peek;
-mod thread_question;
-mod thread_links;
-mod thread_tags;
-mod thread_wait;
+mod thread_refs;
 mod rail;
 mod nav_history;
 mod queue_resize;
 mod rail_resize;
 #[cfg(test)]
-mod reply_tests;
-#[cfg(test)]
 mod copy_tests;
+#[cfg(test)]
+mod thread_open_tests;
 #[cfg(test)]
 mod board_scope_tests;
 #[cfg(test)]
@@ -73,13 +62,6 @@ pub(crate) enum Route {
     Knowledge(String),
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Menu {
-    RequestTag,
-    /// THI-133: check and uncheck the open thread's tags.
-    ThreadTags,
-}
-
 /// The New project dialog's fields.
 /// FEN-195: a new queue needs only its name. Description and repository are
 /// set in the queue's settings, and the agent is picked per request.
@@ -109,7 +91,7 @@ impl Render for QueuedRequestDrag {
 
 pub struct FennecWindow {
     /// The Main channel page (FEN-291).
-    main: main_channel::MainState,
+    pub(crate) main: main_channel::MainState,
     activity_send: Option<async_channel::Sender<(serde_json::Value, Option<Arc<Core>>)>>,
     activity_input: serde_json::Value,
     activity: serde_json::Value,
@@ -133,86 +115,17 @@ pub struct FennecWindow {
 	pub(crate) board_scope: Option<board::Scope>,
     deleted_projects: std::collections::HashSet<String>,
     pub(crate) requests: HashMap<String, Vec<Request>>,
-    /// Each queue's knowledge titles, for references in thread messages (THI-117).
-    knowledge_refs: knowledge_links::KnowledgeRefs,
-    thread: Option<Request>,
-    /// Threads already fetched, by (project, number): switching back to one
-    /// shows it at once while a refresh runs.
-    thread_cache: HashMap<(String, u64), Request>,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
     /// once while the board write runs. Board fetches still report the old
     /// status until the write lands, so it is applied over them until a
     /// fetch agrees or the write fails.
     status_override: HashMap<(String, u64), String>,
-    /// A clicked request whose thread is still loading. The card is selected,
-    /// but the pane keeps the current thread (and its actions) until the new
-    /// one arrives, so the pane never blanks between threads.
-    opening: Option<u64>,
-    /// The open thread's message list, kept at its newest message.
-    thread_scroll: ScrollHandle,
-    /// Scroll the thread to its newest message once a sent reply shows up.
-    thread_follow: bool,
-    /// A jump to the newest message is queued for the next layout, so the
-    /// scroll offsets read during render are stale until the user scrolls.
-    thread_jump_pending: bool,
-    /// THI-103: the message a mention row jumped to, as (request, message
-    /// id). The thread scrolls to it and highlights it until another thread
-    /// opens.
-    thread_jump: Option<(u64, u64)>,
-    /// Frames left to keep scrolling to `thread_jump` while layout settles.
-    thread_jump_frames: std::cell::Cell<u8>,
-    /// The highlighted `#` suggestion in the New Request box (THI-209).
-    ref_pick: usize,
-    /// The `#` whose suggestions Esc hid.
-    ref_closed: Option<usize>,
-    /// FEN-260: the `$` skill list in the New Request box.
-    skills: skill_complete::SkillLists,
-    /// THI-93: sent replies the board hasn't confirmed yet, drawn at once.
-    pending_replies: Vec<pending_reply::PendingReply>,
-    /// Numbers the next pending reply.
-    reply_token: u64,
-    /// Keys of the open thread's messages that arrived while it was shown;
-    /// they ease in. Cleared when another thread opens.
-    fresh_messages: std::collections::HashSet<String>,
-    /// Keys of permission answers whose command is shown in full (THI-197).
-    open_permission_commands: std::collections::HashSet<String>,
-    /// Counts thread switches; each one eases the new thread in (THI-135).
-    thread_switches: u64,
-    /// The latest lines the open thread's working agent printed.
-    /// Each agent's last peek, by session address: a thread switched back to
-    /// shows it at once instead of growing when the first read lands.
-    thread_peek: HashMap<String, thread_peek::Peek>,
-    /// Peek reads in flight and when each agent's screen was last read.
-    peek_reads: thread_peek::Reads,
     pub(crate) route: Option<Route>,
-    open: Option<u64>,
-    resolved: bool,
-    tag: Option<String>,
     pub(crate) terms: HashMap<String, Entity<TerminalView>>,
     pub(crate) search: Entity<InputState>,
-    pub(crate) composer: Entity<TextareaState>,
     request_images: request_attachments::Drafts,
     image_viewer: Option<request_attachments::Viewer>,
     session_modal: Option<session_modal::SessionModal>,
-    /// FEN-133: new requests sent but not yet answered by the board.
-    pending_requests: Vec<pending_request::PendingRequest>,
-    /// Numbers the next pending request.
-    request_token: u64,
-    /// FEN-145: the agent, model and effort the next request asks for, and
-    /// the composer popover that picks them.
-    /// The pick made before FEN-285, one for every queue; now only the
-    /// fallback for a queue with no pick of its own.
-    agent_choice: board::Choice,
-    /// FEN-285: the agent, model and effort picked in each queue (project id).
-    agent_choices: std::collections::BTreeMap<String, board::Choice>,
-    agent_pick: agent_pick::AgentPick,
-    replying: bool,
-    /// THI-176: options picked on an asking thread's question card, by
-    /// "project:number:question id", and whether an answer is on its way.
-    question_picks: HashMap<String, Vec<Vec<usize>>>,
-    answering: bool,
-    pub(crate) reply: Entity<TextareaState>,
-    pub(crate) reply_drafts: HashMap<String, String>,
     /// The last-saved queue and drafts, kept across restarts (THI-121).
     local_state: local_state::Saved,
     /// FEN-296: the tab shown in the column beside a channel (saved).
@@ -234,8 +147,6 @@ pub struct FennecWindow {
     history: nav_history::History,
     /// Queue cards easing to a new place after their status moved them.
     queue_glide: glide::Shared,
-    /// The Active / Done highlight sliding between the tabs.
-    status_slide: segment_slide::Slide,
     /// The queue's request list, scrolled back to its top by ⌘N (FEN-106).
     queue_scroll: ScrollHandle,
     pub(crate) queue_resize: queue_resize::State,
@@ -249,9 +160,7 @@ pub struct FennecWindow {
     close_others: Option<Vec<String>>,
     /// The signed-in person, as requests and replies are signed.
     pub(crate) me: String,
-    menu: Option<Menu>,
     context_menu: Option<context_menu::ContextMenu>,
-    menu_anchor: Point<Pixels>,
     new_project: Option<NewProject>,
     /// A session asked for and not yet listed: shown once it appears.
     starting: Option<String>,
@@ -294,18 +203,6 @@ impl FennecWindow {
                 .placeholder(t("search"))
                 .clean_on_escape()
         });
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(3, 12)
-                .submit_on_enter(true)
-                .placeholder(t("new_request"))
-        });
-        let reply = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(1, 8)
-                .submit_on_enter(true)
-                .placeholder(t("reply"))
-        });
         let main = main_channel::MainState::new(window, cx);
         let mut subs = vec![
             Self::main_subscription(&main.input, window, cx),
@@ -314,31 +211,6 @@ impl FennecWindow {
                     cx.notify();
                 }
             }),
-            cx.subscribe_in(
-                &composer,
-                window,
-                |this, _, ev: &InputEvent, window, cx| match ev {
-                    InputEvent::PressEnter { shift: false, .. } => this.post(window, cx),
-                    InputEvent::Change => {
-                        this.ref_pick = 0;
-                        this.skills_on_change(window, cx);
-                        cx.notify()
-                    }
-                    _ => {}
-                },
-            ),
-            cx.subscribe_in(
-                &reply,
-                window,
-                |this, _, ev: &InputEvent, window, cx| match ev {
-                    InputEvent::PressEnter { shift: false, .. } => this.send_reply(window, cx),
-                    InputEvent::Change => {
-                        this.skills_on_change(window, cx);
-                        cx.notify()
-                    }
-                    _ => {}
-                },
-            ),
         ];
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active()
@@ -347,7 +219,6 @@ impl FennecWindow {
                 && this.new_project.is_none()
                 && this.image_viewer.is_none()
                 && this.session_modal.is_none()
-                && this.menu.is_none()
                 && this.context_menu.is_none()
             {
                 if let Some(Route::Session(id)) = &this.route {
@@ -397,46 +268,13 @@ impl FennecWindow {
 			board_scope: if connect && !crate::preview::active() { None } else { Some(board::Scope::default()) },
             deleted_projects: Default::default(),
             requests: HashMap::new(),
-            knowledge_refs: Default::default(),
-            thread: None,
-            thread_peek: HashMap::new(),
-            peek_reads: Default::default(),
             route: None,
-            open: None,
-            resolved: false,
-            tag: None,
             terms: HashMap::new(),
             search,
-            composer,
             request_images: Default::default(),
             image_viewer: None,
             session_modal: None,
-            pending_requests: Vec::new(),
-            request_token: 0,
-            agent_choice: Default::default(),
-            agent_choices: Default::default(),
-            agent_pick: Default::default(),
-            replying: false,
-            question_picks: HashMap::new(),
-            answering: false,
-            thread_scroll: ScrollHandle::new(),
-            thread_follow: false,
-            thread_jump_pending: false,
-            thread_jump: None,
-            thread_jump_frames: Default::default(),
-            ref_pick: 0,
-            ref_closed: None,
-            skills: Default::default(),
-            pending_replies: Vec::new(),
-            reply_token: 0,
-            fresh_messages: Default::default(),
-            open_permission_commands: Default::default(),
-            thread_switches: 0,
-            thread_cache: HashMap::new(),
             status_override: HashMap::new(),
-            opening: None,
-            reply,
-            reply_drafts: HashMap::new(),
             local_state: Default::default(),
             side_tab: Default::default(),
             pending_done: None,
@@ -450,7 +288,6 @@ impl FennecWindow {
             rail_drag: Default::default(),
             history: Default::default(),
             queue_glide: Default::default(),
-            status_slide: Default::default(),
             queue_scroll: ScrollHandle::new(),
             queue_resize: Default::default(),
             queue_resize_from_auto: false,
@@ -462,9 +299,7 @@ impl FennecWindow {
             close_others: None,
             main,
             me: std::env::var("USER").unwrap_or_else(|_| "me".into()),
-            menu: None,
             context_menu: None,
-            menu_anchor: point(px(120.0), px(150.0)),
             new_project: None,
             starting: None,
             settings: Default::default(),
@@ -549,7 +384,7 @@ impl FennecWindow {
                 }
             }));
         }
-        if connect {this.follow_board(window, cx); this.follow_thread_peek(window, cx);}
+        if connect {this.follow_board(window, cx);}
         // What the menu bar app asks (commands.rs): Add my own agent (JAR-13).
         if let Some(commands) = connect.then(crate::commands::take).flatten() {
             this._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -584,12 +419,6 @@ impl FennecWindow {
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
-            (Some("menu"), Some(kind), _) if crate::preview::active() => {
-                if kind == "tags" {
-                    self.menu = Some(Menu::RequestTag);
-                    self.menu_anchor = point(px(498.0), px(158.0));
-                }
-            }
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
             // FEN-294: a project's channel (FEN-298: the project page with no
             // thread open). `main` alone is the home project's.
@@ -628,20 +457,14 @@ impl FennecWindow {
                 if let Some(route) = self.home_route() {
                     self.go(route, window, cx);
                 }
-                self.show_channel(window, cx);
-                if let Ok(n) = n.parse() {
-                    self.open_main_session(n, window, cx);
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {
+                    self.open_thread(project, n, window, cx);
                 }
             }
-            // FEN-312: a Sessions card's click: the channel's message about it.
-            (Some("main-focus"), Some(n), _) => {
-                if let Ok(n) = n.parse() {
-                    self.focus_channel_thread(n, cx);
-                }
-            }
+            // FEN-316: a thread opens in the session modal.
             (Some("request"), Some(n), _) => {
-                if let Ok(n) = n.parse() {
-                    self.open_request(n, window, cx);
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {
+                    self.open_thread(project, n, window, cx);
                 }
             }
             (Some("session"), Some(a), _) => self.go(Route::Session(a.into()), window, cx),
@@ -671,13 +494,21 @@ impl FennecWindow {
 
     pub(crate) fn say(&mut self, text: String, cx: &mut Context<Self>) {
         tracing::warn!("desktop action: {text}");
-        self.notice = Some(t("action_failed"));
+        self.inform(t("action_failed"), cx);
+    }
+
+    /// Shows `text` in the notice for 5 s (FEN-316: also for what isn't a
+    /// failure, such as a thread with no session to open yet).
+    pub(crate) fn inform(&mut self, text: String, cx: &mut Context<Self>) {
+        self.notice = Some(text.clone());
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let _ = this.update(cx, |this, cx| {
-                this.notice = None;
-                cx.notify();
+                if this.notice.as_ref() == Some(&text) {
+                    this.notice = None;
+                    cx.notify();
+                }
             });
         }));
     }
@@ -804,7 +635,6 @@ impl FennecWindow {
             let mut empty_looks = 50;
             loop {
                 let project = this.update(cx, |this, _| this.project_id()).ok().flatten();
-                let open = this.update(cx, |this, _| this.open).ok().flatten();
 				let selected_scope = this.update(cx, |this, _| this.board_scope.clone()).ok().flatten();
                 let fetched = cx
                     .background_spawn(async move {
@@ -816,11 +646,7 @@ impl FennecWindow {
                         let stamp = board::wait_change("", Duration::ZERO);
                         let projects = board::projects();
                         let requests = project.as_ref().map(|p| (p.clone(), board::requests(p)));
-                        let thread = project
-                            .as_ref()
-                            .zip(open)
-                            .map(|(p, n)| board::request(p, n));
-                        (stamp, (projects, requests, thread))
+                        (stamp, (projects, requests))
 						});
 						Ok::<_,anyhow::Error>((scope, fetched))
                     })
@@ -872,10 +698,9 @@ impl FennecWindow {
     #[allow(clippy::type_complexity)]
     fn board_loaded(
         &mut self,
-        (projects, requests, thread): (
+        (projects, requests): (
             anyhow::Result<Vec<Project>>,
             Option<(String, anyhow::Result<Vec<Request>>)>,
-            Option<anyhow::Result<Request>>,
         ),
         cx: &mut Context<Self>,
     ) {
@@ -890,43 +715,11 @@ impl FennecWindow {
             Err(e) if self.projects.is_empty() => tracing::debug!("board unavailable: {e:#}"),
             Err(_) => {}
         }
-        let fetched_project = requests.as_ref().map(|(id, _)| id.clone());
         if let Some((id, Ok(mut list))) = requests {
             for r in &mut list {
                 self.apply_status_override(&id, r);
             }
             self.requests.insert(id, list);
-            self.prefetch_peeks(cx);
-        }
-        let mut thread = thread.and_then(Result::ok);
-        if let (Some(project), Some(t)) = (&fetched_project, &mut thread) {
-            self.apply_status_override(project, t);
-        }
-        if let (Some(project), Some(t)) = (&fetched_project, &thread) {
-            self.thread_cache
-                .insert((project.clone(), t.number), t.clone());
-        }
-        if let Some(t) = thread
-            && Some(t.number) == self.open
-            && fetched_project == self.project_id()
-        {
-            // Follow new messages to the bottom when the thread was just opened,
-            // a reply was just sent, or the list was already at its newest
-            // message; leave it alone while reading older ones.
-            let grew = self.thread.as_ref().is_none_or(|old| {
-                old.number != t.number || t.messages.len() > old.messages.len()
-            });
-            if let Some(old) = &self.thread {
-                self.fresh_messages
-                    .extend(pending_reply::grown_keys(old, &t));
-            }
-            if grew {
-                if self.thread_follow || self.thread.is_none() || self.thread_at_bottom() {
-                    self.scroll_thread_to_bottom();
-                }
-                self.thread_follow = false;
-            }
-            self.thread = Some(t);
         }
         if self.route.is_none() {
             self.route = self
@@ -935,24 +728,6 @@ impl FennecWindow {
                 .map(|p| Route::Project(p.id.clone()));
         }
         cx.notify();
-    }
-
-    /// Jumps the thread's message list to its newest message on the next layout.
-    pub(crate) fn scroll_thread_to_bottom(&mut self) {
-        self.thread_jump_pending = true;
-        self.thread_scroll.scroll_to_bottom();
-    }
-
-    /// Whether to offer the jump-to-newest button (THI-199): the user has
-    /// scrolled up away from the newest message.
-    fn show_thread_jump(&self) -> bool {
-        !self.thread_jump_pending && !self.thread_at_bottom()
-    }
-
-    /// Whether the thread's message list shows its newest message.
-    fn thread_at_bottom(&self) -> bool {
-        let max = self.thread_scroll.max_offset().y;
-        -self.thread_scroll.offset().y >= max - px(24.0)
     }
 
     pub(crate) fn visible_projects(&self) -> Vec<&Project> {
@@ -985,33 +760,16 @@ impl FennecWindow {
 		let Some(scope) = self.board_scope.clone() else { return; };
 		let worker_scope = scope.clone();
         let project = self.project_id();
-        let open = self.open;
-        // An open thread names knowledge entries by file; their titles come
-        // with the refresh, at most every 30 s per queue (THI-117).
-        let knowledge = project
-            .clone()
-            .filter(|p| open.is_some() && self.knowledge_refs.stale(p));
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let (fetched, knowledge) = cx
+            let fetched = cx
                 .background_spawn(async move { worker_scope.run(|| {
                     let projects = board::projects();
                     let requests = project.as_ref().map(|p| (p.clone(), board::requests(p)));
-                    let thread = project
-                        .as_ref()
-                        .zip(open)
-                        .map(|(p, n)| board::request(p, n));
-                    let knowledge = knowledge.map(|p| {
-                        let concepts = board::knowledge(&p);
-                        (p, concepts)
-                    });
-                    ((projects, requests, thread), knowledge)
+                    (projects, requests)
                 }) })
                 .await;
             let _ = this.update(cx, |this, cx| {
 				if this.board_scope.as_ref() != Some(&scope) { return; }
-                if let Some((p, Ok(concepts))) = knowledge {
-                    this.knowledge_refs.store(p, &concepts);
-                }
                 this.board_loaded(fetched, cx)
             });
         }));
@@ -1036,9 +794,7 @@ impl FennecWindow {
             self.cloud_attach_failed.remove(address);
             self.pending_focus = Some(self.shown_tab(address));
         }
-        self.menu = None;
         if self.route.as_ref() != Some(&route) {
-            self.save_reply_draft(cx);
             // Only the session on screen streams: every attached terminal shares one
             // paced connection to the cloud computer, so a busy hidden agent would
             // delay the echo of what is typed here. Coming back attaches again
@@ -1051,12 +807,6 @@ impl FennecWindow {
             }
             if let Route::Settings(id, _) | Route::Knowledge(id) = &route {
                 self.open_settings(id.clone(), window, cx);
-            }
-            if let Route::Project(_) = route {
-                self.open = None;
-                self.opening = None;
-                self.thread = None;
-                self.tag = None;
             }
             if let Route::Session(address) = &route {
                 self.pending_focus = Some(self.shown_tab(address));
@@ -1071,89 +821,6 @@ impl FennecWindow {
                 self.open_main(project, window, cx);
             }
             self.refresh_now(window, cx);
-        }
-        cx.notify();
-    }
-
-    /// Open a request's thread. The pane swaps from the current thread to the
-    /// new one in a single frame: a thread fetched before shows at once (and
-    /// refreshes), otherwise the card is selected while the thread loads and
-    /// the pane changes when it arrives. Clearing the pane first would flash
-    /// the empty placeholder between the two threads.
-    pub(crate) fn open_request(&mut self, n: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.project_id() else {
-            return;
-        };
-        self.thread_jump = None;
-        // Opening a thread puts the cursor in its reply box (THI-99), except
-        // right after posting a new request, where the composer keeps focus.
-        // The box keeps its focus handle while the thread loads, so this holds
-        // for uncached threads too.
-        if !self.composer.read(cx).focus_handle(cx).is_focused(window) {
-            self.reply.read(cx).focus_handle(cx).focus(window, cx);
-        }
-        // Its agent's screen is read while the thread itself loads.
-        self.warm_peek(n, cx);
-        if let Some(t) = self.thread_cache.get(&(project.clone(), n)).cloned() {
-            self.opening = None;
-            self.show_thread(n, Some(t), window, cx);
-            self.refresh_now(window, cx);
-            return;
-        }
-        self.opening = Some(n);
-        cx.notify();
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let fetched = {
-                let project = project.clone();
-                cx.background_spawn(async move { worker_scope.run(|| { board::request(&project, n) }) })
-                    .await
-            };
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                if let Ok(t) = &fetched {
-                    this.thread_cache.insert((project.clone(), n), t.clone());
-                }
-                // A later click, or leaving the queue, supersedes this one.
-                if this.opening != Some(n) || this.project_id().as_ref() != Some(&project) {
-                    return;
-                }
-                this.opening = None;
-                // On failure open it empty; the board refresh fills it in.
-                this.show_thread(n, fetched.ok(), window, cx);
-                this.refresh_now(window, cx);
-            });
-        }));
-    }
-
-    /// Make `n` the open thread, with `thread` (if loaded) on screen at its
-    /// newest message and its own reply draft in the reply box.
-    fn show_thread(
-        &mut self,
-        n: u64,
-        thread: Option<Request>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.open != Some(n) {
-            self.save_reply_draft(cx);
-            self.open = Some(n);
-            self.fresh_messages.clear();
-            let draft = self
-                .project_id()
-                .and_then(|p| self.reply_drafts.get(&format!("reply:{p}:{n}")).cloned())
-                .unwrap_or_default();
-            self.reply
-                .update(cx, |s, cx| s.set_value(draft, window, cx));
-        }
-        if let Some(t) = thread {
-            if self.thread.as_ref().is_none_or(|old| old.number != n) {
-                self.scroll_thread_to_bottom();
-                self.thread_switches += 1;
-            }
-            self.thread = Some(t);
-        } else if self.thread.as_ref().is_some_and(|old| old.number != n) {
-            self.thread = None;
         }
         cx.notify();
     }
@@ -1179,159 +846,6 @@ impl FennecWindow {
                     .filter(|_| !s.queue.is_empty())
                     .map(|n| (s.queue.clone(), n, t("view_thread")))
             })
-    }
-
-    /// Show a request's thread on its project page.
-    pub(super) fn go_request(
-        &mut self,
-        project: String,
-        n: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.go(Route::Project(project), window, cx);
-        self.open_request(n, window, cx);
-    }
-
-    fn save_reply_draft(&mut self, cx: &Context<Self>) {
-        if let (Some(project), Some(n)) = (self.project_id(), self.open) {
-            self.reply_drafts.insert(
-                format!("reply:{project}:{n}"),
-                self.reply.read(cx).value().to_string(),
-            );
-        }
-    }
-
-    /// Shows the Active (false) or Done (true) requests; the tab highlight
-    /// slides over when that changes.
-    fn set_resolved(&mut self, resolved: bool) {
-        if self.resolved != resolved {
-            self.status_slide.switch(usize::from(self.resolved));
-            self.resolved = resolved;
-        }
-    }
-
-    fn post(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .composer
-            .update(cx, |s, cx| s.marked_text_range(window, cx).is_some())
-        {
-            return;
-        }
-        let text = self.composer.read(cx).value().to_string();
-        let Some(project) = self.project_id() else {
-            return;
-        };
-        let images=self.request_images.by_queue.get(&project).cloned().unwrap_or_default();
-        // FEN-191: images still importing; post as soon as they're in.
-        if self.request_images.is_pending(&project) {
-            self.request_images.send_when_ready.insert(project);
-            cx.notify();
-            return;
-        }
-        if text.trim().is_empty()&&images.is_empty() {
-            return;
-        }
-        let Some(scope) = self.board_scope.clone() else { return; };
-        // FEN-133: the card shows and the box clears now; the board answers
-        // in the background (see pending_request).
-        self.request_token += 1;
-        let token = self.request_token;
-        self.pending_requests.push(pending_request::PendingRequest::new(
-            project.clone(),
-            token,
-            self.me.clone(),
-            text.clone(),
-            images.clone(),
-        ));
-        self.request_images.errors.remove(&project);
-        self.request_images.by_queue.remove(&project);
-        self.composer.update(cx, |s, cx| s.set_value("", window, cx));
-        self.set_resolved(false);
-        cx.notify();
-        let me = self.me.clone();
-        let choice = self.agent_choice();
-        self.agent_pick.open = false;
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let posted = cx
-                .background_spawn(async move { worker_scope.run(|| { board::post(&project, &text, &me, &images, &choice) }) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                let Some(i) = this.pending_requests.iter().position(|p| p.token == token) else { return; };
-                let pending = this.pending_requests.remove(i);
-                let submitted_project = pending.project;
-                match posted {
-                    Ok(r) => {
-                        if !r.messages.is_empty() {
-                            this.thread_cache
-                                .insert((submitted_project.clone(), r.number), r.clone());
-                        }
-                        // FEN-106: the new request shows as a card right under
-                        // the composer, which keeps focus for the next one.
-                        let list = this.requests.entry(submitted_project.clone()).or_default();
-                        if !list.iter().any(|old| old.number == r.number) {
-                            list.insert(0, r.clone());
-                        }
-                        if this.project_id().as_deref() == Some(&submitted_project) {
-                            // FEN-131: and it becomes the selected thread, shown
-                            // beside the list, instead of the one open before.
-                            // `open_request` leaves the composer focused.
-                            this.open_request(r.number, window, cx);
-                        }
-                    }
-                    Err(e) => {
-                        // Refused: what was sent goes back to the box, unless
-                        // something new was written there meanwhile.
-                        if this.composer.read(cx).value().trim().is_empty() {
-                            this.composer
-                                .update(cx, |s, cx| s.set_value(pending.text.clone(), window, cx));
-                        }
-                        let images = this.request_images.by_queue.entry(submitted_project).or_default();
-                        if images.is_empty() {
-                            *images = pending.images;
-                        }
-                        this.say(format!("{e:#}"), cx);
-                    }
-                }
-                cx.notify();
-            });
-        }));
-    }
-
-    fn send_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.submit_reply(window, cx);
-    }
-
-    fn open_thread_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(project), Some(number)) = (self.project_id(), self.open) else {
-            return;
-        };
-        self.open_request_session(project, number, window, cx);
-    }
-
-    /// FEN-296: a card in the Main page's Sessions list opens its agent's
-    /// screen in the session modal and stays on Main. A request whose agent
-    /// never started has no screen yet, so its thread opens instead.
-    fn open_main_session(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.project_id() else {
-            return;
-        };
-        let request = self
-            .requests
-            .get(&project)
-            .and_then(|list| list.iter().find(|r| r.number == number));
-        let Some(request) = request else {
-            return;
-        };
-        if let Some(session) = request.active_session(&self.sessions) {
-            let address = session.address.clone();
-            self.open_session_modal(address, window, cx);
-        } else if !request.runs.is_empty() {
-            self.open_request_session(project, number, window, cx);
-        } else {
-            self.open_request(number, window, cx);
-        }
     }
 
     /// Ask the board for a request's session (resuming it when it ended) and
@@ -1373,10 +887,9 @@ impl FennecWindow {
                                 };
                             record["address"] = serde_json::json!(address);
                             this.adopt_local_terminal(record, false, cx);
-                            // FEN-298: asked from the Sessions list beside the
-                            // channel, or from the thread.
-                            let shown = this.channel_project().is_some() || this.open == Some(number);
-                            if this.project_id().as_deref() == Some(&origin) && shown {
+                            // FEN-316: unless another project (or a session's
+                            // page) was opened meanwhile.
+                            if this.channel_project() == Some(origin.as_str()) {
                                 this.open_session_modal(address, window, cx);
                             }
                             this.refresh_now(window, cx);
@@ -1387,183 +900,6 @@ impl FennecWindow {
                 cx.notify();
             });
         }));
-    }
-
-    fn submit_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.replying {
-            return;
-        }
-        let text = self.reply.read(cx).value().to_string();
-        let (Some(project), Some(n)) = (self.project_id(), self.open) else {
-            return;
-        };
-        let key = format!("reply:{project}:{n}");
-        let images = self
-            .request_images
-            .by_queue
-            .get(&key)
-            .cloned()
-            .unwrap_or_default();
-        // FEN-191: images still importing; send as soon as they're in.
-        if self.request_images.is_pending(&key) {
-            self.request_images.send_when_ready.insert(key);
-            cx.notify();
-            return;
-        }
-        if text.trim().is_empty() && images.is_empty() {
-            return;
-        }
-        // An agent waiting on a question gets the reply as its answer, in
-        // the same run (THI-176).
-        if images.is_empty() && self.reply_answers(&text, window, cx) {
-            return;
-        }
-        self.replying = true;
-        self.thread_follow = true;
-        self.scroll_thread_to_bottom();
-        let me = self.me.clone();
-        let submitted = text.clone();
-        let submitted_images: Vec<String> = images.iter().map(|image| image.id.clone()).collect();
-        let origin = project.clone();
-        // THI-93: show the reply now and clear the box, instead of after the
-        // board call and a full refresh (about a second).
-        self.reply_token += 1;
-        let token = self.reply_token;
-        let pending = pending_reply::PendingReply::new(
-            project.clone(),
-            self.thread.as_ref(),
-            &self.pending_replies,
-            n,
-            token,
-            me.clone(),
-            text.clone(),
-            images.clone(),
-        );
-        self.fresh_messages
-            .insert(pending_reply::message_key(n, pending.message.id));
-        self.pending_replies.push(pending);
-        if let Some(draft) = self.request_images.by_queue.get_mut(&key) {
-            draft.retain(|image| !submitted_images.contains(&image.id));
-        }
-        self.reply_drafts.remove(&key);
-        self.reply.update(cx, |s, cx| s.set_value("", window, cx));
-        cx.notify();
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let sent_images = images.clone();
-            let sent = cx
-                .background_spawn(async move { worker_scope.run(|| {
-                    board::continue_request(&project, n, &text, &me, &sent_images)
-                }) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                this.replying = false;
-                this.pending_replies.retain(|p| p.token != token);
-                let here = this.project_id().as_deref() == Some(&origin) && this.open == Some(n);
-                match sent {
-                    Ok(value) => {
-                        // The board answers with the updated request: show it
-                        // now; the refresh below catches up the list.
-                        if let Ok(mut updated) = serde_json::from_value::<Request>(value)
-                            && updated.number == n
-                            && !updated.messages.is_empty()
-                        {
-                            // The reply answer has no links (THI-103); keep the
-                            // thread's until the refresh brings them.
-                            if let Some(old) = this.thread_cache.get(&(origin.clone(), n)) {
-                                updated.related = old.related.clone();
-                            }
-                            if here {
-                                if let Some(old) = &this.thread {
-                                    this.fresh_messages
-                                        .extend(pending_reply::grown_keys(old, &updated));
-                                }
-                                this.scroll_thread_to_bottom();
-                                this.thread_follow = false;
-                                this.thread = Some(updated.clone());
-                            }
-                            this.thread_cache.insert((origin.clone(), n), updated);
-                        }
-                        if here {
-                            this.refresh_now(window, cx);
-                        }
-                    }
-                    Err(e) => {
-                        this.thread_follow = false;
-                        // Put the reply back where it was written, unless
-                        // something new was typed there meanwhile.
-                        if let Some(draft) = this.request_images.by_queue.get_mut(&key) {
-                            draft.retain(|image| !submitted_images.contains(&image.id));
-                            draft.splice(0..0, images);
-                        } else {
-                            this.request_images.by_queue.insert(key.clone(), images);
-                        }
-                        if here {
-                            if this.reply.read(cx).value().trim().is_empty() {
-                                this.reply
-                                    .update(cx, |s, cx| s.set_value(submitted.clone(), window, cx));
-                            }
-                        } else if this.reply_drafts.get(&key).is_none_or(|d| d.trim().is_empty()) {
-                            this.reply_drafts.insert(key.clone(), submitted.clone());
-                        }
-                        this.say(format!("{e:#}"), cx)
-                    }
-                }
-                cx.notify();
-            });
-        }));
-    }
-
-    /// FEN-11: the explicit retry of a failed or unconfirmed request.
-    fn retry_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(project), Some(n)) = (self.project_id(), self.open) else {
-            return;
-        };
-        let previous = self
-            .thread
-            .as_ref()
-            .filter(|t| t.number == n)
-            .map(|t| t.status.clone());
-        self.show_status(&project, n, "queued");
-        cx.notify();
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let changed = project.clone();
-            let done = cx
-                .background_spawn(async move { worker_scope.run(|| board::retry_request(&changed, n)) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.board_scope.as_ref() != Some(&scope) {
-                    return;
-                }
-                if let Err(e) = done {
-                    if let Some(previous) = previous {
-                        this.show_status(&project, n, &previous);
-                    }
-                    this.say(format!("{e:#}"), cx);
-                }
-                this.refresh_now(window, cx)
-            });
-        }));
-    }
-
-    fn set_status(&mut self, status: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(project), Some(n)) = (self.project_id(), self.open) else {
-            return;
-        };
-        // THI-101: show the new status right away; the board write and the
-        // refresh after it take a moment.
-        let previous = self
-            .thread
-            .as_ref()
-            .filter(|t| t.number == n)
-            .map(|t| t.status.clone());
-        self.status_override.insert((project.clone(), n), status.to_owned());
-        self.show_status(&project, n, status);
-        cx.notify();
-        self.write_status(project, n, status, previous, window, cx);
     }
 
     /// Writes a status already shown (`status_override`) to the board, and
@@ -1608,14 +944,6 @@ impl FennecWindow {
 
     /// Sets request `n`'s status everywhere the window shows it.
     fn show_status(&mut self, project: &str, n: u64, status: &str) {
-        if self.project_id().as_deref() == Some(project)
-            && let Some(t) = self.thread.as_mut().filter(|t| t.number == n)
-        {
-            t.status = status.to_owned();
-        }
-        if let Some(t) = self.thread_cache.get_mut(&(project.to_owned(), n)) {
-            t.status = status.to_owned();
-        }
         if let Some(r) = self
             .requests
             .get_mut(project)
@@ -2153,62 +1481,6 @@ impl FennecWindow {
 
     // ---------- organization, new project, new session ----------
 
-    fn menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.menu?;
-        if self.menu == Some(Menu::ThreadTags) {
-            return self.tag_menu(cx);
-        }
-        if self.menu == Some(Menu::RequestTag) {
-            let p = self
-                .project_id()
-                .and_then(|id| self.projects.iter().find(|p| p.id == id))?;
-            let options = std::iter::once((None, t("all_tags"))).chain(
-                p.tags
-                    .iter()
-                    .map(|tag| (Some(tag.id.clone()), tag.label.clone())),
-            );
-            return Some(
-                div()
-                    .absolute()
-                    .top(self.menu_anchor.y)
-                    .left(self.menu_anchor.x)
-                    .w(px(170.0))
-                    .p(px(5.0))
-                    .rounded(px(9.0))
-                    .bg(c("f_card"))
-                    .border_1()
-                    .border_color(c("f_field"))
-                    .shadow_lg()
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.menu = None;
-                        cx.notify();
-                    }))
-                    .occlude()
-                    .children(options.enumerate().map(|(i, (id, label))| {
-                        let selected = self.tag == id;
-                        h_flex()
-                            .id(SharedString::from(format!("tag-option-{i}")))
-                            .h(px(29.0))
-                            .px(px(9.0))
-                            .gap(px(8.0))
-                            .rounded(px(5.0))
-                            .hover(|s| s.bg(c("f_expanded")))
-                            .text_size(px(12.5))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.tag = id.clone();
-                                this.menu = None;
-                                cx.notify();
-                            }))
-                            .child(div().flex_1().child(label))
-                            .when(selected, |d| d.child(ui::icon("check", 13.0, c("orange"))))
-                    }))
-                    .into_any_element(),
-            );
-        }
-
-        None
-    }
-
     fn start_session(&mut self, agent: String, window: &mut Window, cx: &mut Context<Self>) {
         self.start_session_selection(agent, true, window, cx);
     }
@@ -2220,11 +1492,9 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) {
         if crate::preview::active() {
-            self.menu = None;
             cx.notify();
             return;
         }
-        self.menu = None;
         if !crate::core_bin::cloud() || agent.is_empty() {
             if self.creating_local {
                 return;
@@ -2292,7 +1562,6 @@ impl FennecWindow {
             opened: modal_enter::next_key(),
             _enter: enter,
         });
-        self.menu = None;
         cx.notify();
     }
 
@@ -2401,21 +1670,14 @@ impl FennecWindow {
         // FEN-296: beside the channel this column is a plain "Sessions" list
         // of the open threads. Threads are filed by the owner agent, so there
         // is no New Request box, no Active/Done switch and no tag filter.
-        // FEN-298: the channel is the project page whenever no thread is
-        // open; with one open, the full request list is back beside it.
-        let on_main = self.channel_project().is_some();
-        let show_resolved = self.resolved && !on_main;
-        let ingestions = on_main && self.side_tab == SideTab::Ingestions;
+        // FEN-316: there is no thread page any more, so the project page is
+        // always the channel and this list; a card opens its session modal.
+        let ingestions = self.side_tab == SideTab::Ingestions;
         let q = self.query(cx);
-        let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
-        // FEN-133: requests on their way to the board, newest first, on top.
-        for pending in self.pending_requests.iter().filter(|x| x.project == p.id) {
-            all.insert(0, pending.request.clone());
-        }
+        let all = self.requests.get(&p.id).cloned().unwrap_or_default();
         let mut shown: Vec<&Request> = all
             .iter()
-            .filter(|r| r.resolved() == show_resolved)
-            .filter(|r| on_main || self.tag.as_ref().is_none_or(|t| r.has_tag(t)))
+            .filter(|r| !r.resolved())
             .filter(|r| q.is_empty() || r.title.to_lowercase().contains(&q))
             .collect();
         let group = |status: &str| match status {
@@ -2428,8 +1690,6 @@ impl FennecWindow {
             _ => 6,
         };
         shown.sort_by_key(|r| group(&r.status));
-        let open_count = all.iter().filter(|r| !r.resolved()).count();
-        let resolved_count = all.len() - open_count;
         let tag_label = |id: &str| {
             p.tags
                 .iter()
@@ -2438,54 +1698,11 @@ impl FennecWindow {
                 .unwrap_or_else(|| id.to_owned())
         };
         let now = sessions::now_ms();
-        let image_status = self.request_image_status(&p.id);
-        let composer_box = self.composer_box(cx);
-        let ref_list = self.ref_list(window, cx);
-        let skill_list = self.skill_list(skill_complete::SkillBox::Composer, window, cx);
-        let agent_pill = self.agent_pill(cx);
-        let agent_popover = self.agent_popover(cx);
-        let composer_has = !self.composer.read(cx).value().trim().is_empty()
-            || self.request_images.has_images(&p.id);
-        // The chosen tab's background is the sliding highlight once the tabs
-        // were laid out; before that the tab draws it itself.
-        let slide_ready = self.status_slide.ready();
-        let segment = |label: String, count: usize, on: bool, resolved: bool| {
-            div()
-                .id(SharedString::from(format!("seg-{resolved}")))
-                .h(px(24.0))
-                .px(px(10.0))
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if on { c("f_text") } else { c("f_muted") })
-                .border_1()
-                .border_color(transparent_black())
-                .when(on && !slide_ready, |d| {
-                    d.bg(c("f_card")).border_color(c("f_field"))
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_resolved(resolved);
-                    cx.notify();
-                }))
-                .gap(px(6.0))
-                .child(label)
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(c("f_muted"))
-                        .child(count.to_string()),
-                )
-        };
-        let glide_scope = format!("{}|{}|{:?}|{q}|{on_main}", p.id, self.resolved, self.tag);
+        let glide_scope = format!("{}|{q}", p.id);
         let frame_at = std::time::Instant::now();
         let appear = |key: &str| self.queue_glide.borrow_mut().appear(&glide_scope, key, frame_at);
         let cards = shown.iter().enumerate().map(|(index, r)| {
-            let selected = self.opening.or(self.open) == Some(r.number);
             let n = r.number;
-            let standin = pending_request::is_standin(n);
             let latest = r
                 .latest
                 .as_ref()
@@ -2498,18 +1715,20 @@ impl FennecWindow {
                 "" => latest,
                 board::STALLED_FAILURE => card_preview::Preview::plain(t("stalled")),
                 board::ASKING_FAILURE => {
-                    card_preview::Preview::plain(thread_question::question_preview(r.asking()))
+                    card_preview::Preview::plain(card_preview::question_preview(r.asking()))
                 }
                 failure => card_preview::Preview::plain(failure.to_owned()),
             };
             let project = p.id.clone();
+            let open_project = project.clone();
             let drop_project = project.clone();
             let next_project = project.clone();
             let menu_project = project.clone();
             let card_key = format!("req-{n}");
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
-                .opacity(appear(&card_key) * if standin { 0.6 } else { 1.0 })
+                .debug_selector(move || format!("session-card-{n}"))
+                .opacity(appear(&card_key))
                 .w_full()
                 .px(px(13.0))
                 .py(px(11.0))
@@ -2517,33 +1736,14 @@ impl FennecWindow {
                 .gap(px(4.0))
                 .rounded(px(10.0))
                 .border_1()
-                .border_color(if selected {
-                    c("f_field")
-                } else {
-                    transparent_black()
-                })
-                .when(selected, |d| d.bg(c("f_card")))
-                .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))))
-                .when(!standin, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
-                        if on_main {
-                            // FEN-312: the channel is the way in; the card
-                            // points at what the owner agent said about it.
-                            if !this.focus_channel_thread(n, cx) {
-                                this.open_main_session(n, window, cx)
-                            }
-                        } else {
-                            this.open_request(n, window, cx)
-                        }
-                    }))
-                })
-                // A pointer on its way to a card starts reading its agent.
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    if *hovered {
-                        this.warm_peek(n, cx);
-                    }
+                .border_color(transparent_black())
+                .hover(|s| s.bg(c("f_line").opacity(0.5)))
+                .cursor_pointer()
+                // FEN-316: a card opens its thread's session in the modal.
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_thread(open_project.clone(), n, window, cx)
                 }))
-                .when(r.status == "queued" && !standin, |d| {
+                .when(r.status == "queued", |d| {
                     d.on_drag(
                         QueuedRequestDrag {
                             project,
@@ -2585,7 +1785,7 @@ impl FennecWindow {
                         // FEN-302: beside the channel, an In review card's badge
                         // (the group header already says In review) becomes a
                         // compact Mark done, so the card keeps its height.
-                        .child(if on_main && !standin && Self::can_mark_done(&r.status) {
+                        .child(if Self::can_mark_done(&r.status) {
                             let project = p.id.clone();
                             self.card_mark_done(project, n, cx)
                         } else {
@@ -2612,11 +1812,7 @@ impl FennecWindow {
                         .gap_y(px(5.0))
                         .text_size(px(11.0))
                         .text_color(c("f_muted"))
-                        .child(if standin {
-                            format!("{}-…", p.key)
-                        } else {
-                            format!("{}-{}", p.key, r.number)
-                        })
+                        .child(format!("{}-{}", p.key, r.number))
                         .child(
                             h_flex().min_w_0().flex_wrap().gap(px(4.0)).children(
                                 r.tag_list().iter().map(|id| ui::tag_chip(id, &tag_label(id))),
@@ -2628,29 +1824,7 @@ impl FennecWindow {
                                 .ml_auto()
                                 .flex_none()
                                 .gap(px(10.0))
-                                .when(!r.agent.is_empty() && !(on_main && !standin), |d| {
-                                    d.child(ui::agent_icon(&r.agent, 14.0))
-                                })
-                                // FEN-312: beside the channel the agent icon is
-                                // the secondary way to the raw session, for
-                                // looking into details.
-                                .when(!r.agent.is_empty() && on_main && !standin, |d| {
-                                    d.child(
-                                        div()
-                                            .id(SharedString::from(format!("session-details-{n}")))
-                                            .p(px(2.0))
-                                            .m(px(-2.0))
-                                            .rounded(px(4.0))
-                                            .cursor_pointer()
-                                            .hover(|s| s.bg(c("f_line")))
-                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                cx.stop_propagation();
-                                                this.open_main_session(n, window, cx);
-                                            }))
-                                            .child(ui::agent_icon(&r.agent, 14.0)),
-                                    )
-                                })
+                                .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
                                 .child(
                                     h_flex()
                                         .gap(px(3.0))
@@ -2661,24 +1835,7 @@ impl FennecWindow {
                                 .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
                         ),
                 )
-                // THI-176: a question the thread can answer. Beside the
-                // channel the owner agent asks it there instead (FEN-312).
-                .when(r.answerable().is_some() && !on_main, |d| {
-                    d.child(
-                        h_flex().child(
-                            secondary_button(
-                                SharedString::from(format!("answer-{n}")),
-                                t("answer_question"),
-                                false,
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.open_request(n, window, cx);
-                            })),
-                        ),
-                    )
-                })
-                .when(r.status == "queued" && !standin, |d| {
+                .when(r.status == "queued", |d| {
                     d.child(
                         h_flex().child(
                             secondary_button(
@@ -2696,16 +1853,9 @@ impl FennecWindow {
                     )
                 });
             // FEN-5: right-click (or Control-click) a card to delete its request.
-            let card = if standin {
-                card.into_any_element()
-            } else {
-                self.context_row(
-                    card,
-                    context_menu::Target::Request { project: menu_project, number: n },
-                    cx,
-                )
-                .into_any_element()
-            };
+            let card = self
+                .context_row(card, context_menu::Target::Request { project: menu_project, number: n }, cx)
+                .into_any_element();
             v_flex()
                 .when(index == 0 || shown[index - 1].status != r.status, |d| {
                     let header_key = format!("group-{}", r.status);
@@ -2758,144 +1908,6 @@ impl FennecWindow {
                         .child(offline_badge(&p.synced_at, now)),
                 )
             })
-            // FEN-155: the New Request box and the Active/Done row stay put;
-            // only the request list below them scrolls.
-            .when(!on_main, |d| d.child(
-                v_flex()
-                    .flex_none()
-                    .px(px(14.0))
-                    .pt(px(14.0))
-                    .child(
-                        // New Request: one plain box; the first line is the title.
-                        v_flex()
-                            .flex_none()
-                            .w_full()
-                            .relative()
-                            .debug_selector(|| "new-request".into())
-                            // FEN-294: image files dropped on a message box join its draft.
-                            .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
-                            .on_drop({
-                                let key = p.id.clone();
-                                cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                                    this.drop_draft_images(key.clone(), paths, window, cx)
-                                })
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, window, cx| {
-                                    this.composer.read(cx).focus_handle(cx).focus(window, cx)
-                                }),
-                            )
-                            .rounded(px(10.0))
-                            .bg(c("f_card"))
-                            .border_1()
-                            .border_color(
-                                if self.composer.read(cx).focus_handle(cx).is_focused(window) {
-                                    c("f_text").opacity(0.22)
-                                } else {
-                                    c("f_field")
-                                },
-                            )
-                            .px(px(13.0))
-                            .py(px(9.0))
-                            .pb(px(34.0))
-                            .min_h(px(84.0))
-                            .text_size(px(13.5))
-                            .line_height(relative(1.6))
-                            .child(composer_box)
-                            .children(ref_list)
-                            .children(skill_list)
-                            .children(agent_popover)
-                            .when_some(self.draft_images(&p.id,cx),|d,images|d.child(images))
-                            .when(image_status.is_none(), |d| d.child(agent_pill))
-                            .when_some(image_status, |d, key| d.child(div().absolute().left(px(13.0)).right(px(80.0)).bottom(px(8.0)).h(px(16.0)).truncate().text_size(px(11.0)).text_color(c("f_muted")).child(t(key))))
-                            .when(!composer_has && image_status.is_none(), |d| {
-                                d.child(send_newline_hints())
-                            })
-                            .when(composer_has, |d| {
-                                d.child(div().absolute().right(px(8.0)).bottom(px(8.0)).child(
-                                    primary_button("post", t("post")).on_click(
-                                        cx.listener(|this, _, window, cx| this.post(window, cx)),
-                                    ),
-                                ))
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .mt(px(12.0))
-                            .mb(px(10.0))
-                            .gap(px(8.0))
-                            .child(
-                                h_flex()
-                                    .relative()
-                                    .p(px(2.0))
-                                    .rounded(px(8.0))
-                                    .bg(c("f_line"))
-                                    .children(self.status_slide.highlight(
-                                        usize::from(self.resolved),
-                                        2.0,
-                                        |d| {
-                                            d.rounded(px(6.0))
-                                                .bg(c("f_card"))
-                                                .border_1()
-                                                .border_color(c("f_field"))
-                                        },
-                                    ))
-                                    .child(
-                                        self.status_slide.track(
-                                            h_flex()
-                                                .child(segment(
-                                                    t("active"),
-                                                    open_count,
-                                                    !self.resolved,
-                                                    false,
-                                                ))
-                                                .child(segment(
-                                                    t("resolved"),
-                                                    resolved_count,
-                                                    self.resolved,
-                                                    true,
-                                                )),
-                                        ),
-                                    ),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                h_flex()
-                                    .id("request-tag")
-                                    .h(px(28.0))
-                                    .px(px(9.0))
-                                    .gap(px(7.0))
-                                    .rounded(px(7.0))
-                                    .border_1()
-                                    .border_color(c("f_field"))
-                                    .bg(c("f_card"))
-                                    .text_size(px(12.0))
-                                    .text_color(c("f_text"))
-                                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                                        // FEN-289: the button sits at the window's
-                                        // right edge now; open the 170 pt menu leftwards.
-                                        this.menu_anchor = point(
-                                            event.position().x - px(150.0),
-                                            event.position().y + px(18.0),
-                                        );
-                                        this.menu = if this.menu == Some(Menu::RequestTag) {
-                                            None
-                                        } else {
-                                            Some(Menu::RequestTag)
-                                        };
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        self.tag
-                                            .as_ref()
-                                            .map(|id| tag_label(id))
-                                            .unwrap_or_else(|| t("all_tags")),
-                                    )
-                                    .child(ui::icon("chevron", 13.0, c("f_muted"))),
-                            ),
-                    ),
-            ))
             .child(
                 v_flex()
                     .id("requests")
@@ -2905,7 +1917,7 @@ impl FennecWindow {
                     .track_scroll(&self.queue_scroll)
                     .px(px(14.0))
                     .pb(px(14.0))
-                    .when(on_main, |d| d.pt(px(6.0)))
+                    .pt(px(6.0))
                     // FEN-296: Ingestions has no content yet (the user will
                     // say what it lists); only an empty state.
                     .when(ingestions, |d| {
@@ -2927,13 +1939,7 @@ impl FennecWindow {
                                 .justify_center()
                                 .text_size(px(12.5))
                                 .text_color(c("f_muted"))
-                                .child(if on_main {
-                                    t("no_sessions")
-                                } else if self.resolved {
-                                    t("nothing_resolved")
-                                } else {
-                                    t("no_open_requests")
-                                }),
+                                .child(t("no_sessions")),
                         )
                     })
                     .when(!ingestions, |d| {
@@ -2942,516 +1948,6 @@ impl FennecWindow {
                     }),
             )
             .child(self.queue_resize_handle(cx))
-    }
-
-    fn thread(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(r) = self.thread.as_ref().filter(|t| Some(t.number) == self.open) else {
-            // With no thread open, the strip where the thread header would be
-            // still moves the window and zooms it on double-click (THI-151).
-            return v_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .relative()
-                .bg(c("background"))
-                .items_center()
-                .justify_center()
-                .child(empty_thread())
-                .child(
-                    div()
-                        .id("thread-head-empty")
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(58.0))
-                        .on_mouse_down(MouseButton::Left, ui::drag_titlebar),
-                )
-                .into_any_element();
-        };
-        let tag_label = |id: &str| {
-            p.tags
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| t.label.clone())
-                .unwrap_or_else(|| id.to_owned())
-        };
-        // KEY-n in a message opens that request (THI-103).
-        let known: std::collections::HashSet<u64> = self
-            .requests
-            .get(&p.id)
-            .map(|list| list.iter().map(|r| r.number).collect())
-            .unwrap_or_default();
-        let knowledge = self.knowledge_refs.get(&p.id);
-        let window_handle = cx.weak_entity();
-        let mut jump_item = None;
-        let mut items = Vec::new();
-        // THI-93: replies on their way to the board follow the thread's own.
-        let pending = self
-            .pending_replies
-            .iter()
-            .filter(|reply| Some(&reply.project) == self.project_id().as_ref() && !reply.confirmed_in(r))
-            .map(|reply| &reply.message);
-        let all: Vec<&board::Message> = r.messages.iter().chain(pending).collect();
-        // THI-205: allowed permission prompts in a row show as one line.
-        let allowed = |m: &board::Message| m.permission.as_ref().is_some_and(|p| p.allow);
-        // FEN-222: in a thread with Feedback, the project's own people carry an
-        // Owner badge so they stand apart from the external authors.
-        let has_feedback = r.messages.iter().any(|m| m.external.is_some());
-        let mut skip = 0;
-        for (i, m) in all.iter().copied().enumerate() {
-            if skip > 0 {
-                skip -= 1;
-                if self.thread_jump == Some((r.number, m.id)) {
-                    jump_item = Some(items.len().saturating_sub(1));
-                }
-                continue;
-            }
-            let run = all[i..].iter().take_while(|m| allowed(m)).count();
-            if run > 1 {
-                skip = run - 1;
-                let group: Vec<_> = all[i..i + run]
-                    .iter()
-                    .filter_map(|m| {
-                        Some((m.permission.as_ref()?, crate::local_time::clock(&m.at)))
-                    })
-                    .collect();
-                let key = format!("group:{}", pending_reply::message_key(r.number, m.id));
-                if self.thread_jump == Some((r.number, m.id)) {
-                    jump_item = Some(items.len());
-                }
-                items.push(self.permission_group(&key, &group, cx).into_any_element());
-                continue;
-            }
-            let agent = !m.agent.is_empty();
-            let external = m.external.as_ref().filter(|_| !agent);
-            let owner = has_feedback && !agent && external.is_none();
-            let name = if agent {
-                sessions::agent_name(&m.agent).to_owned()
-            } else if let Some(e) = external {
-                e.name.clone()
-            } else {
-                m.author.clone()
-            };
-            let time = crate::local_time::clock(&m.at);
-            let key = pending_reply::message_key(r.number, m.id);
-            // THI-103: the message a mention row jumped to.
-            let jumped = self.thread_jump == Some((r.number, m.id)) && i < r.messages.len();
-            if jumped {
-                jump_item = Some(items.len());
-            }
-            let fresh = self.fresh_messages.contains(&key);
-            let item = if let Some(answer) = m.permission.as_ref() {
-                self.permission_answer(&key, &time, answer, cx)
-                    .when(jumped, |d| {
-                        d.bg(c("tint")).rounded(px(8.0)).mx(px(-8.0)).px(px(8.0))
-                    })
-            } else {
-                h_flex()
-                    .when(jumped, |d| {
-                        d.bg(c("tint")).rounded(px(8.0)).mx(px(-8.0)).px(px(8.0))
-                    })
-                    .items_start()
-                    .gap(px(12.0))
-                    .py(px(10.0))
-                    .when(i == 0, |d| {
-                        d.pb(px(16.0))
-                            .mb(px(6.0))
-                            .sep_b()
-                    })
-                    .child(if agent {
-                        div()
-                            .size(px(32.0))
-                            .flex_none()
-                            .rounded(px(9.0))
-                            .bg(c("f_expanded"))
-                            .border_1()
-                            .border_color(c("f_line"))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(ui::agent_icon(&m.agent, 19.0))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .size(px(32.0))
-                            .flex_none()
-                            .rounded(px(9.0))
-                            .map(|d| match external {
-                                // Outsiders get a neutral avatar; orange is the project's own.
-                                Some(_) => d
-                                    .bg(c("f_expanded"))
-                                    .border_1()
-                                    .border_color(c("f_line"))
-                                    .text_color(c("f_text")),
-                                None => d.bg(c("orange")).text_color(white()),
-                            })
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                name.chars()
-                                    .next()
-                                    .map(|ch| ch.to_uppercase().to_string())
-                                    .unwrap_or_default(),
-                            )
-                            .into_any_element()
-                    })
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(3.0))
-                            .child(
-                                h_flex()
-                                    .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(c("f_text"))
-                                            .child(name),
-                                    )
-                                    .when_some(external, |d, e| {
-                                        d.child(ui::tag_chip(&e.channel, &e.channel_label()))
-                                    })
-                                    .when(owner, |d| d.child(owner_badge()))
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(c("f_muted"))
-                                            .child(time),
-                                    ),
-                            )
-                            .child(div().debug_selector({
-                                let id = m.id;
-                                move || format!("thread-message-{id}")
-                            }).child(
-                                gpui_base::text::TextView::markdown(
-                                    SharedString::from(key.clone()),
-                                    knowledge_links::link_knowledge(
-                                        &thread_links::link_refs(&m.body, &p.key, &known),
-                                        knowledge,
-                                    ),
-                                )
-                                .on_link_click({
-                                    let window_handle = window_handle.clone();
-                                    let project = p.id.clone();
-                                    move |url, _, window, cx| {
-                                        if let Some(n) = thread_links::request_link(url) {
-                                            let _ = window_handle.update(cx, |this, cx| {
-                                                this.open_request(n, window, cx)
-                                            });
-                                        } else if let Some(id) = knowledge_links::knowledge_link(url) {
-                                            let (project, id) = (project.clone(), id.to_owned());
-                                            let _ = window_handle.update(cx, |this, cx| {
-                                                this.open_concept(project, id, window, cx)
-                                            });
-                                        } else {
-                                            cx.open_url(url);
-                                        }
-                                    }
-                                })
-                                .plugin(crate::mermaid::MermaidPlugin)
-                                .style(ui::markdown_style())
-                                .text_size(px(13.5))
-                                .text_color(c("f_text")),
-                            ))
-                            .when(!m.attachments.is_empty(), |d| {
-                                d.child(self.stored_images(&m.attachments, m.id, cx))
-                            })
-                            // The setup the Feedback came from: "iPhone 11 · iOS 18.2 · 1.4.1".
-                            .when_some(
-                                external.map(|e| e.details()).filter(|d| !d.is_empty()),
-                                |d, details| {
-                                    d.child(
-                                        div()
-                                            .text_size(px(11.5))
-                                            .text_color(c("f_muted"))
-                                            .child(details),
-                                    )
-                                },
-                            ),
-                    )
-            };
-            items.push(if fresh {
-                pending_reply::ease_in(&key, item)
-            } else {
-                item.into_any_element()
-            });
-            // Linked requests sit under the opening message, as on GitHub (THI-103).
-            if i == 0 {
-                items.extend(self.thread_links(p, r, cx));
-            }
-        }
-        // FEN-220: an agent that closed the request says so, and why, last.
-        if let Some(closure) = r.closed.as_ref().filter(|_| r.resolved()) {
-            items.push(thread_closure(closure).into_any_element());
-        }
-        // Keep scrolling to a jumped-to message for a few frames: the open
-        // scrolls to the bottom first, and item bounds come from the last layout.
-        if let Some(ix) = jump_item
-            && self.thread_jump_frames.get() > 0
-        {
-            self.thread_jump_frames.set(self.thread_jump_frames.get() - 1);
-            self.thread_scroll.scroll_to_top_of_item(ix);
-            window.request_animation_frame();
-        }
-        let reply_key = format!("reply:{}:{}", p.id, r.number);
-        let reply_has = !self.replying
-            && !self.request_images.send_when_ready.contains(&reply_key)
-            && (!self.reply.read(cx).value().trim().is_empty()
-                || self.request_images.has_images(&reply_key));
-        let reply_idle = !self.replying
-            && self.reply.read(cx).value().is_empty()
-            && self.request_image_status(&reply_key).is_none()
-            && !self.request_images.has_images(&reply_key);
-        let resolved = r.resolved();
-        let session_route = r
-            .active_session(&self.sessions)
-            .map(|s| s.address.clone());
-        // THI-205: a permission prompt is answered at the bottom of the
-        // agent's live view, so it isn't also a card of its own.
-        let permission = r.asking().filter(|q| q.permission()).cloned();
-        let peek_session = self.peek_target();
-        let in_peek = peek_session.is_some() && permission.is_some();
-        let peek = peek_session
-            .map(|s| {
-                let bar = permission
-                    .as_ref()
-                    .map(|q| self.permission_bar(r, q, cx).into_any_element());
-                self.thread_peek_card(s, &r.status, bar, cx)
-            })
-            .or_else(|| self.thread_wait_card(p, r));
-        let can_resolve = resolved || matches!(r.status.as_str(), "you" | "review" | "failed" | "unknown");
-        // FEN-11: a failed or unconfirmed request is only started again on request.
-        let can_retry = matches!(r.status.as_str(), "failed" | "unknown");
-        let question = if in_peek { None } else { self.thread_question_card(r, cx) };
-        let answers = r.answerable().is_some();
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .bg(c("background"))
-            .child(
-                h_flex()
-                    .id("thread-head")
-                    .h(px(58.0))
-                    .flex_none()
-                    .px(px(18.0))
-                    .gap(px(8.0))
-                    .sep_b()
-                    .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.0))
-                            .text_color(c("f_muted"))
-                            .child(format!("{}-{}", p.key, r.number)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(c("f_text"))
-                            .truncate()
-                            .child(r.title.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            .id("thread-tags")
-                            .flex_none()
-                            .gap(px(4.0))
-                            .p(px(2.0))
-                            .rounded(px(7.0))
-                            .hover(|s| s.bg(c("f_expanded")))
-                            .children(
-                                r.tag_list().iter().map(|id| ui::tag_chip(id, &tag_label(id))),
-                            )
-                            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                                this.toggle_tag_menu(event, cx)
-                            })),
-                    )
-                    .child(ui::status_pill(&r.status))
-                    .child(div().flex_1())
-                    .when(session_route.is_none() && !r.runs.is_empty(), |d| {
-                        d.child(
-                            secondary_button("resume-thread-session", t("view_session"), false)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_thread_session(window, cx)
-                                })),
-                        )
-                    })
-                    .when_some(session_route, |d, address| {
-                        d.child(
-                            secondary_button("request-session", t("view_session"), false).on_click(
-                                cx.listener(move |this, _, window, cx| {
-                                    this.open_session_modal(address.clone(), window, cx)
-                                }),
-                            ),
-                        )
-                    })
-                    .when(can_retry, |d| {
-                        d.child(
-                            secondary_button("retry-request", t("retry_request"), false).on_click(
-                                cx.listener(|this, _, window, cx| this.retry_request(window, cx)),
-                            ),
-                        )
-                    })
-                    // FEN-220: a done request's Reopen sits in the reply box.
-                    .when(can_resolve && !resolved, |d| {
-                        d.child(
-                            secondary_button("resolve", t("resolve"), true).on_click(cx.listener(
-                                |this, _, window, cx| this.set_status("resolved", window, cx),
-                            )),
-                        )
-                    }),
-            )
-            .child(
-                v_flex()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(thread_enter::ease_in(
-                        self.thread_switches,
-                        v_flex()
-                            .id("thread")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.thread_scroll)
-                            .on_scroll_wheel(cx.listener(|this, _, _, _| {
-                                this.thread_jump_pending = false;
-                            }))
-                            .px(px(22.0))
-                            .py(px(14.0))
-                            .children(items)
-                            .when_some(question, |d, card| d.child(card))
-                            .when_some(peek, |d, card| d.child(card)),
-                    ))
-                    .when(self.show_thread_jump(), |d| d.child(self.thread_jump_button(cx))),
-            )
-            .child(
-                div().flex_none().px(px(18.0)).pb(px(16.0)).child(
-                    v_flex()
-                        .relative()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                this.reply.read(cx).focus_handle(cx).focus(window, cx)
-                            }),
-                        )
-                        .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
-                        .on_drop({
-                            let key = reply_key.clone();
-                            cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                                this.drop_draft_images(key.clone(), paths, window, cx)
-                            })
-                        })
-                        .rounded(px(10.0))
-                        .bg(c("f_card"))
-                        .border_1()
-                        .border_color(if self.reply.read(cx).focus_handle(cx).is_focused(window) {
-                            c("f_text").opacity(0.22)
-                        } else {
-                            c("f_field")
-                        })
-                        .px(px(13.0))
-                        .py(px(9.0))
-                        .min_h(px(42.0))
-                        .text_size(px(13.5))
-                        .line_height(relative(1.6))
-                        .pb(px(38.0))
-                        // No min height here: the textarea's root is h_full and clips, so a
-                        // definite min height on this wrapper would cap it at one line.
-                        .child(self.reply_box(cx).debug_selector(|| "thread-reply-text".into()))
-                        .children(self.skill_list(skill_complete::SkillBox::Reply, window, cx))
-                        .when_some(self.draft_images(&reply_key, cx), |d, images| {
-                            d.child(images)
-                        })
-                        .when_some(self.request_image_status(&reply_key), |d, status| {
-                            d.child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(c("f_muted"))
-                                    .child(t(status)),
-                            )
-                        })
-                        // FEN-77: the same Send / New line hint as the New Request box.
-                        .when(reply_idle && !resolved, |d| d.child(send_newline_hints()))
-                        .child(
-                            h_flex()
-                                .absolute()
-                                .right(px(8.0))
-                                .bottom(px(8.0))
-                                .gap(px(8.0))
-                                .when(resolved && !reply_has, |d| {
-                                    d.child(secondary_button("reopen", t("reopen"), false).on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.set_status("you", window, cx)
-                                        }),
-                                    ))
-                                })
-                                .when(reply_has, |d| {
-                                    let label = if answers { t("answer_question") } else { t("send") };
-                                    d.child(primary_button("send", label).on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.send_reply(window, cx)
-                                        }),
-                                    ))
-                                }),
-                        ),
-                ),
-            )
-            .into_any_element()
-    }
-
-    /// THI-199: a round button over the bottom of the message list that jumps
-    /// back to the newest message, shown while the user reads older ones.
-    fn thread_jump_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .absolute()
-            .bottom(px(10.0))
-            .left_0()
-            .right_0()
-            .justify_center()
-            .child(
-                div()
-                    .id("thread-jump-bottom")
-                    .group("thread-jump")
-                    .size(px(32.0))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(c("f_card"))
-                    .border_1()
-                    .border_color(c("f_line"))
-                    .shadow(vec![BoxShadow {
-                        color: gpui::black().opacity(0.18),
-                        offset: point(px(0.0), px(2.0)),
-                        blur_radius: px(8.0),
-                        spread_radius: px(0.0),
-                        inset: false,
-                    }])
-                    .cursor_pointer()
-                    .hover(|s| s.bg(c("f_expanded")))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.scroll_thread_to_bottom();
-                        cx.notify();
-                    }))
-                    .child(
-                        svg()
-                            .path("icons/arrow-down.svg")
-                            .size(px(15.0))
-                            .text_color(c("f_muted"))
-                            .group_hover("thread-jump", |s| s.text_color(c("f_text"))),
-                    ),
-            )
     }
 
     // ---------- session ----------
@@ -3506,10 +2002,13 @@ impl FennecWindow {
                                 .debug_selector(|| "session-request-status".into()),
                         )
                     })
+                    // FEN-316: the thread's title leads to its project's
+                    // channel, at what was said there about it.
                     .when_some(request, |d, (pid, n, title)| {
                         d.child(secondary_button("goto-request", title, false).on_click(
                             cx.listener(move |this, _, window, cx| {
-                                this.go_request(pid.clone(), n, window, cx)
+                                this.go(Route::Project(pid.clone()), window, cx);
+                                this.focus_channel_thread(n, cx);
                             }),
                         ))
                     }),
@@ -3599,10 +2098,6 @@ impl FennecWindow {
         };
         self.search
             .update(cx, |s, _| s.set_editor_style(style.clone()));
-        self.composer
-            .update(cx, |s, _| s.set_editor_style(style.clone()));
-        self.reply
-            .update(cx, |s, _| s.set_editor_style(style.clone()));
         // FEN-294: the main channel's box too, or its caret stays black.
         self.main
             .input
@@ -3633,19 +2128,15 @@ impl Render for FennecWindow {
         }
         let main = match &route {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
-            // FEN-289: the thread in the middle, the queue column on the
-            // right. FEN-298: with no thread open, the middle is the
-            // project's owner agent channel and the column its Sessions.
+            // FEN-298: the project's owner agent channel in the middle, its
+            // Sessions on the right. FEN-316: a thread opens in the session
+            // modal over them; there is no thread page.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                 Some(p) => h_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(if self.channel_project().is_some() {
-                        self.main_page(window, cx)
-                    } else {
-                        self.thread(&p, window, cx).into_any_element()
-                    })
+                    .child(self.main_page(window, cx))
                     .child(self.project(&p, window, cx))
                     .into_any_element(),
                 None => self.no_queue(window, cx),
@@ -3670,7 +2161,6 @@ impl Render for FennecWindow {
             }
             None => self.no_queue(window, cx),
         };
-        let menu = self.menu(cx);
         let context_menu = self.context_menu_view(window, cx);
         let dialog = self.new_project_dialog(cx);
         let image_viewer = self.image_viewer_view(cx);
@@ -3759,11 +2249,6 @@ impl Render for FennecWindow {
                     cx.notify();
                     return;
                 }
-                if this.menu.is_some() && k.key == "escape" {
-                    this.menu = None;
-                    cx.notify();
-                    return;
-                }
                 if k.key == "k"
                     && (k.modifiers.platform
                         || (cfg!(not(target_os = "macos")) && k.modifiers.control))
@@ -3815,7 +2300,6 @@ impl Render for FennecWindow {
                         )
                     }),
             )))
-            .when_some(menu, |d, m| d.child(m))
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
@@ -3851,53 +2335,6 @@ fn empty() -> AnyElement {
         .into_any_element()
 }
 
-/// The thread pane with no request open (FEN-189): only a quiet, aligned table
-/// of the window's shortcuts, labels on the left and keycaps on the right, the
-/// way Zed and VS Code fill an empty editor. Keys come from the active keymap,
-/// so a rebinding in desktop-keys.json shows here; an unbound action is left out.
-fn empty_thread() -> impl IntoElement {
-    let search = if cfg!(target_os = "macos") { "⌘K" } else { "⌃K" };
-    let rows: Vec<(String, String)> = [
-        (t("new_request"), crate::keys::shortcut("request.new")),
-        (t("search"), search.to_owned()),
-        (t("knowledge"), crate::keys::shortcut("app.knowledge")),
-        (t("empty_new_tab"), crate::keys::shortcut("tab.new")),
-        (t("settings"), crate::keys::shortcut("app.settings")),
-    ]
-    .into_iter()
-    .filter_map(|(label, keys)| {
-        // Several bindings for one action read "⌘N / ⌃N"; show the first.
-        let first = keys.split(" / ").next().unwrap_or_default().to_owned();
-        (!first.is_empty()).then_some((label, first))
-    })
-    .collect();
-    let row = || h_flex().h(px(30.0)).items_center();
-    h_flex()
-        .gap(px(14.0))
-        .text_size(px(12.5))
-        .text_color(c("f_muted"))
-        .child(v_flex().items_end().children(rows.iter().map(|(label, _)| row().child(label.clone()))))
-        .child(v_flex().children(rows.iter().map(|(_, keys)| row().child(ui::keycaps(keys)))))
-}
-
-/// Marks the project's own people next to Feedback authors (FEN-222): the
-/// tag chip's shape, in the orange of their avatar.
-fn owner_badge() -> Div {
-    let color = c("orange");
-    div()
-        .flex_none()
-        .h(px(19.0))
-        .px(px(7.0))
-        .rounded(px(5.0))
-        .text_size(px(11.0))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .bg(color.opacity(0.12))
-        .flex()
-        .items_center()
-        .child(t("owner_badge"))
-}
-
 /// The Mac shows its replica of the board. While the cloud is unreachable that
 /// replica is frozen, so "Running" may be hours out of date (THI-55). A quiet
 /// "Offline · 13m ago" in the header says so; FEN-75 replaced a full-width
@@ -3927,75 +2364,6 @@ fn copy_selected_text(window: &mut Window, cx: &mut App) {
         cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
         cx.stop_propagation();
     }
-}
-
-/// "⏎ Send  ⇧⏎ New line" keycap hints shown in the bottom-right corner of an
-/// empty composer (New Request box and thread Reply box, FEN-77).
-/// FEN-220: "✓ claude closed this request · 10:42" over the agent's reason,
-/// at the end of a thread the agent closed itself.
-fn thread_closure(closure: &board::Closure) -> Div {
-    v_flex()
-        .mt(px(2.0))
-        .pt(px(14.0))
-        .sep_t()
-        .gap(px(8.0))
-        .child(
-            // FEN-245: same 32 px tile and 12 px gap as the message avatars above,
-            // so the check sits in the avatar column and the text in the text column.
-            h_flex()
-                .gap(px(12.0))
-                .text_size(px(13.0))
-                .text_color(c("f_muted"))
-                .child(
-                    div()
-                        .size(px(32.0))
-                        .flex_none()
-                        .rounded(px(9.0))
-                        .bg(c("f_expanded"))
-                        .border_1()
-                        .border_color(c("f_line"))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(ui::icon("check", 16.0, c("ok"))),
-                )
-                .child(
-                    h_flex()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(c("f_text"))
-                                .child(sessions::agent_name(&closure.by).to_owned()),
-                        )
-                        .child(t("closed_this_request"))
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(c("f_muted"))
-                                .child(crate::local_time::month_day_clock(&closure.at)),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .ml(px(44.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(px(8.0))
-                .bg(c("f_card"))
-                .border_1()
-                .border_color(c("f_line"))
-                .text_size(px(13.0))
-                .line_height(relative(1.6))
-                .text_color(c("f_text"))
-                .child(
-                    h_flex()
-                        .items_start()
-                        .child(div().flex_none().text_color(c("f_muted")).child(t("close_reason")))
-                        .child(div().flex_1().min_w_0().child(closure.reason.clone())),
-                ),
-        )
 }
 
 fn send_newline_hints() -> Div {

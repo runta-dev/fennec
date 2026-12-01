@@ -1,5 +1,6 @@
 //! FEN-203: back and forward through the places visited, as in Slack. A
-//! place is the route on screen and the thread open in it. Every render
+//! place is the route on screen (FEN-316: threads open in the session
+//! modal, so they are no place of their own). Every render
 //! notes the place, so any way of getting there (rail, cards, search,
 //! links, shortcuts) adds to the history without each caller recording it.
 use super::*;
@@ -10,7 +11,6 @@ const LIMIT: usize = 100;
 #[derive(Clone, PartialEq)]
 pub(crate) struct Place {
     route: Route,
-    thread: Option<u64>,
 }
 
 #[derive(Default)]
@@ -66,12 +66,7 @@ impl History {
 
 impl FennecWindow {
     pub(super) fn current_place(&self) -> Option<Place> {
-        let route = self.route.clone()?;
-        let thread = match route {
-            Route::Project(_) => self.opening.or(self.open),
-            _ => None,
-        };
-        Some(Place { route, thread })
+        Some(Place { route: self.route.clone()? })
     }
 
     /// Called from render: records where the window is now.
@@ -89,23 +84,7 @@ impl FennecWindow {
         let Some(place) = self.history.step(back) else {
             return;
         };
-        self.go(place.route.clone(), window, cx);
-        if self.route.as_ref() != Some(&place.route) {
-            return;
-        }
-        if let Route::Project(_) = place.route {
-            match place.thread {
-                Some(n) if self.opening.or(self.open) != Some(n) => self.open_request(n, window, cx),
-                Some(_) => {}
-                None => {
-                    self.save_reply_draft(cx);
-                    self.open = None;
-                    self.opening = None;
-                    self.thread = None;
-                    self.tag = None;
-                }
-            }
-        }
+        self.go(place.route, window, cx);
         cx.notify();
     }
 
@@ -144,37 +123,37 @@ impl FennecWindow {
 mod tests {
     use super::{History, Place, Route, LIMIT};
 
-    fn at(id: &str, thread: Option<u64>) -> Place {
-        Place { route: Route::Project(id.into()), thread }
+    fn at(id: &str) -> Place {
+        Place { route: Route::Project(id.into()) }
     }
 
     #[test]
     fn back_and_forward_walk_the_places_visited() {
         let mut h = History::default();
-        h.note(at("a", None));
+        h.note(at("a"));
         assert!(!h.can_go_back());
-        h.note(at("a", Some(1)));
-        h.note(at("a", Some(1)));
-        h.note(at("b", None));
-        assert!(h.step(true) == Some(at("a", Some(1))));
-        assert!(h.step(true) == Some(at("a", None)));
+        h.note(at("b"));
+        h.note(at("b"));
+        h.note(at("c"));
+        assert!(h.step(true) == Some(at("b")));
+        assert!(h.step(true) == Some(at("a")));
         assert!(h.step(true).is_none());
         assert!(h.can_go_forward());
-        assert!(h.step(false) == Some(at("a", Some(1))));
+        assert!(h.step(false) == Some(at("b")));
         // Noting the place stepped to keeps what is ahead.
-        h.note(at("a", Some(1)));
+        h.note(at("b"));
         assert!(h.can_go_forward());
         // A new place drops it.
-        h.note(at("c", None));
+        h.note(at("d"));
         assert!(!h.can_go_forward());
-        assert!(h.step(true) == Some(at("a", Some(1))));
+        assert!(h.step(true) == Some(at("b")));
     }
 
     #[test]
     fn history_keeps_a_bounded_number_of_places() {
         let mut h = History::default();
-        for n in 0..(LIMIT as u64 + 20) {
-            h.note(at("a", Some(n)));
+        for n in 0..(LIMIT + 20) {
+            h.note(at(&n.to_string()));
         }
         assert_eq!(h.back.len(), LIMIT);
     }

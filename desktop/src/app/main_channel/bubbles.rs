@@ -6,6 +6,10 @@
 //! the person's bubble is the lighter one, in light mode the deeper gray.
 use super::*;
 
+/// What a click on a link in a bubble does (FEN-316: a `KEY-n` opens that
+/// thread's session modal; anything else opens in the browser).
+pub(super) type LinkClick = Arc<dyn Fn(&SharedString, &mut Window, &mut App) + Send + Sync>;
+
 /// One message of the list, sent or on its way.
 pub(super) struct Row {
     pub key: String,
@@ -17,6 +21,7 @@ pub(super) struct Row {
     pub pending: bool,
     /// FEN-312: a thread event, drawn centred as it is instead of a bubble.
     pub note: Option<AnyElement>,
+    pub on_link: Option<LinkClick>,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
@@ -104,12 +109,16 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .rounded(px(16.0))
                 .bg(c("f_text").opacity(fill))
                 .when(has_body, |d| {
-                    d.child(
-                        gpui_base::text::TextView::markdown(SharedString::from(format!("main:{}", row.key)), row.body)
-                            .style(ui::markdown_style())
-                            .text_size(px(13.5))
-                            .text_color(c("f_text")),
-                    )
+                    let key = row.key.clone();
+                    let text = gpui_base::text::TextView::markdown(SharedString::from(format!("main:{}", row.key)), row.body)
+                        .style(ui::markdown_style())
+                        .text_size(px(13.5))
+                        .text_color(c("f_text"));
+                    let text = match row.on_link {
+                        Some(on_link) => text.on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
+                        None => text,
+                    };
+                    d.child(div().debug_selector(move || format!("main-message-{key}")).child(text))
                 })
                 .children(row.images),
         )
