@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,8 +126,10 @@ func TestScriptTriggerLongRunningFiresWhileAlive(t *testing.T) {
 	os.WriteFile(logFile, nil, 0600)
 	w := script(t, s, p.ID, board.Watcher{Name: "errors", Title: "Errors",
 		Watch: board.WatchSource{Run: `tail -n0 -F ` + logFile + ` | while read -r l; do case "$l" in *ERROR*) echo "FIRE $l";; esac; done`}})
-	now := time.Now()
-	sup := &ingestion.Supervisor{Now: func() time.Time { return now }}
+	// The clock is read by the supervisor's probe goroutines too.
+	var now atomic.Int64
+	now.Store(time.Now().UnixNano())
+	sup := &ingestion.Supervisor{Now: func() time.Time { return time.Unix(0, now.Load()) }}
 	sup.Register(w)
 	sup.Check(context.Background())
 	defer sup.Unregister(w.Spec().Key())
@@ -142,7 +145,7 @@ func TestScriptTriggerLongRunningFiresWhileAlive(t *testing.T) {
 	if len(wakes) != 1 || !strings.Contains(wakes[0].Body, "It reported: ERROR db down") {
 		t.Fatalf("wakes %+v", wakes)
 	}
-	now = now.Add(6 * time.Hour)
+	now.Add(int64(6 * time.Hour))
 	sup.Check(context.Background())
 	if st := sup.Status(p.ID); len(st) != 1 || st[0].Health != ingestion.OK || st[0].Running.IsZero() {
 		t.Fatalf("a live process is healthy: %+v", st)
