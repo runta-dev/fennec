@@ -130,7 +130,25 @@ func (s Store) ChangeStamp() string {
 // after at most wait (or ctx ending) with the stamp unchanged. It sleeps
 // until a write (this process's, or one the kernel reports) wakes it.
 func (s Store) WaitChange(ctx context.Context, since string, wait time.Duration) string {
-	stamp := s.ChangeStamp()
+	return s.waitFor(ctx, since, wait, s.ChangeStamp, nil)
+}
+
+// MaxViewWait caps how long WaitView may hold (the desktop's board.wait).
+const MaxViewWait = 25 * time.Second
+
+// ViewStamp names what a board view shows: the board's change stamp and its
+// sync status, which can change without a board write (FEN-468).
+func (s Store) ViewStamp() string { return s.ChangeStamp() + "|" + s.SyncStatus() }
+
+// WaitView is WaitChange for ViewStamp: it also wakes when a sync report is
+// written and when the sync status would turn offline by age, so a view can
+// wait long without showing a stale status.
+func (s Store) WaitView(ctx context.Context, since string, wait time.Duration) string {
+	return s.waitFor(ctx, since, wait, s.ViewStamp, s.syncFlipIn)
+}
+
+func (s Store) waitFor(ctx context.Context, since string, wait time.Duration, current func() string, flipIn func() time.Duration) string {
+	stamp := current()
 	if stamp != since || wait <= 0 {
 		return stamp
 	}
@@ -141,15 +159,33 @@ func (s Store) WaitChange(ctx context.Context, since string, wait time.Duration)
 	for {
 		// Taken before the check, so a write landing in between still wakes us.
 		signal := changedSignal()
-		if stamp = s.ChangeStamp(); stamp != since {
+		if stamp = current(); stamp != since {
 			return stamp
 		}
+		var flip *time.Timer
+		var flipped <-chan time.Time
+		if flipIn != nil {
+			if d := flipIn(); d > 0 {
+				flip = time.NewTimer(d)
+				flipped = flip.C
+			}
+		}
+		expired := false
 		select {
 		case <-ctx.Done():
-			return stamp
 		case <-deadline.C:
-			return stamp
+			expired = true
 		case <-signal:
+		case <-flipped:
+		}
+		if flip != nil {
+			flip.Stop()
+		}
+		if ctx.Err() != nil {
+			return stamp
+		}
+		if expired {
+			return current()
 		}
 	}
 }

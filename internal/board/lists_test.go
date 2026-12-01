@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -261,5 +262,39 @@ func TestSeedFindsFilesAfterTheWalkIsCached(t *testing.T) {
 	object := filepath.ToSlash(filepath.Join("projects", p.ID, "requests", "7.json"))
 	if !has(object) {
 		t.Fatal("a file outside the journal wasn't seeded")
+	}
+}
+
+// FEN-468: a board view waits long, yet hears a sync status change at once:
+// turning offline by age (no write), and a sync status written meanwhile.
+func TestWaitViewWakesOnSyncStatus(t *testing.T) {
+	var offset time.Duration
+	s := Store{Home: t.TempDir(), Now: func() time.Time { return time.Now().Add(offset) }}
+	if _, err := s.CreateProject(Project{Name: "Work"}); err != nil {
+		t.Fatal(err)
+	}
+	offset = -(SyncStale - 300*time.Millisecond)
+	if err := s.RecordImageSync(nil, false); err != nil {
+		t.Fatal(err)
+	}
+	offset = 0
+	since := s.ViewStamp()
+	if strings.HasSuffix(since, "|offline") {
+		t.Fatalf("too early: %s", since)
+	}
+	start := time.Now()
+	got := s.WaitView(context.Background(), since, 10*time.Second)
+	if !strings.HasSuffix(got, "|offline") || time.Since(start) > 2*time.Second {
+		t.Fatalf("after %v: %s", time.Since(start), got)
+	}
+	since = got
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		s.SetSyncBlocked(SyncBlockedOtherComputer)
+	}()
+	start = time.Now()
+	got = s.WaitView(context.Background(), since, 10*time.Second)
+	if got == since || time.Since(start) > 2*time.Second {
+		t.Fatalf("a blocked sync wasn't seen: %v %s", time.Since(start), got)
 	}
 }

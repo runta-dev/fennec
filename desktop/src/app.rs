@@ -968,16 +968,21 @@ impl FennecWindow {
     }
 
     /// Projects and the open project's requests, fetched again the moment the
-    /// board on this Mac changes (`board::wait_change`), and every 2 s anyway
-    /// for state that lives outside it (the projects' sync status). Agents
-    /// answer on the cloud computer; the daemon's sync brings their writes
-    /// here as they happen (FEN-193).
+    /// board on this Mac changes (`board::wait_change`). Agents answer on the
+    /// cloud computer; the daemon's sync brings their writes here as they
+    /// happen (FEN-193). FEN-468: the wait's stamp covers the projects' sync
+    /// status too (it can turn offline with nothing written), so the loop
+    /// waits up to `BOARD_WAIT` instead of re-reading every 2 s.
     ///
     /// FEN-464: the requests are read only when the board's stamp moved
     /// since they were last read: the list is made of nothing but board
     /// files, and reading and decoding it (~0.5 MB for 460 requests) every
     /// 2 s was most of the idle window's background CPU.
     fn follow_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        /// How long one `board.wait` may hold. An older daemon caps it at 5 s
+        /// and doesn't cover the sync status in its stamp; the window then
+        /// sees an offline badge up to 5 s late.
+        const BOARD_WAIT: Duration = Duration::from_secs(25);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let mut quick_refetches = 2;
             // 100 ms looks while the board has no projects yet, for 5 s at most
@@ -1050,7 +1055,7 @@ impl FennecWindow {
                 let waited = match wait_from {
                     Some((scope, stamp)) => cx
                         .background_spawn(async move {
-                            scope.run(|| board::wait_change(&stamp, Duration::from_secs(2)))
+                            scope.run(|| board::wait_change(&stamp, BOARD_WAIT))
                         })
                         .await
                         .is_some(),
