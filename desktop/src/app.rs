@@ -2203,70 +2203,106 @@ impl FennecWindow {
             return self.done_card(&p.key, r);
         }
         let age = sessions::age(sessions::rfc3339_ms(&r.updated), now);
-        let (trailing, age) = if live {
-            let badge = if Self::can_mark_done(&r.status) {
-                self.card_mark_done(p.id.clone(), n, cx)
-            } else if ui::is_running(&r.status) {
-                // FEN-352 (user): Running is the old orange-yellow
-                // spinner, not the green pill; same row height.
-                h_flex()
-                    .flex_none()
-                    .h(px(19.0))
-                    .pr(px(2.0))
+        let state = ui::CardState::of(&r.status, &r.failure);
+        // FEN-444 (user: the right-hand column of spinner / blank / age read
+        // as sparse filler): the state is a mark in a fixed slot left of
+        // the title, aligned with its first line, Linear/Things style.
+        let (mark, age, action) = if live {
+            let steady = if state == ui::CardState::Running {
+                // FEN-352: the orange-yellow spinner, drawn by the motion
+                // layer (natively on macOS: no idle frames, still while the
+                // window is inactive and with Reduce motion).
+                div()
                     .debug_selector(move || format!("session-card-running-{n}"))
                     .child(motion_layer::spinner(SharedString::from(format!("card-spinner-{n}"))))
                     .into_any_element()
             } else {
-                ui::status_pill(&r.status).into_any_element()
+                Self::card_status_face(n, state.key())
             };
+            let action = Self::can_mark_done(&r.status).then(|| self.card_mark_done(p.id.clone(), n, cx));
             (
                 // FEN-434: a status change (Running → In review) fades the
-                // old badge out and the new one in.
-                swap::swap(format!("card-status-{n}"), r.status.clone(), badge, move |status| {
-                    Self::card_status_face(n, status)
+                // old mark out and the new one in.
+                swap::swap(format!("card-status-{n}"), state.key(), steady, move |key| {
+                    Self::card_status_face(n, key)
                 })
                 .enter_ghost()
-                .end()
                 .flex_none()
                 .into_any_element(),
                 // FEN-434: "5m" → "6m" swaps like a status (only when the
                 // words change, never per tick).
-                swap::swap_text(format!("card-age-{n}"), age, |d| d).end().flex_none().into_any_element(),
-            )
-        } else if ui::is_running(&r.status) {
-            // The copy fading out: an empty spinner slot (a native spinner
-            // wouldn't fade, a gpui one would ask for frames).
-            (
-                h_flex().flex_none().h(px(19.0)).pr(px(2.0)).child(div().size(px(ui::SPINNER_SIZE))).into_any_element(),
-                div().child(age).into_any_element(),
+                swap::swap_text(format!("card-age-{n}"), age, |d| d).flex_none().into_any_element(),
+                // In review's Mark done (FEN-302) ends the meta line; it
+                // fades in and out with the status like the mark.
+                swap::swap(
+                    format!("card-action-{n}"),
+                    if action.is_some() { "mark-done" } else { "" },
+                    action.unwrap_or_else(|| div().into_any_element()),
+                    |key| match key {
+                        "mark-done" => Self::mark_done_face().into_any_element(),
+                        _ => div().into_any_element(),
+                    },
+                )
+                .end()
+                .flex_none()
+                .into_any_element(),
             )
         } else {
-            (Self::card_status_face(n, &r.status), div().child(age).into_any_element())
+            // The copy fading out (FEN-430): the still mark; a running
+            // card's slot stays empty (a native spinner wouldn't fade, a
+            // gpui one would ask for frames).
+            (
+                if state == ui::CardState::Running {
+                    div().size(px(ui::SPINNER_SIZE)).into_any_element()
+                } else {
+                    Self::card_status_face(n, state.key())
+                },
+                div().child(age).into_any_element(),
+                if Self::can_mark_done(&r.status) {
+                    Self::mark_done_face().into_any_element()
+                } else {
+                    div().into_any_element()
+                },
+            )
         };
-        let body = v_flex()
+        let dot = || div().flex_none().text_color(c("f_muted").opacity(0.55)).child("·");
+        let body = h_flex()
             .relative()
             .debug_selector(move || format!("session-card-{n}"))
             .opacity(opacity)
             .w_full()
+            .items_start()
             .px(px(11.0))
-            .py(px(8.0))
-            .gap(px(3.0))
+            .py(px(7.0))
+            .gap(px(8.0))
             .rounded(px(9.0))
             .border_1()
             .border_color(transparent_black())
             // FEN-430: the pane's own color, so a card sliding to another
             // group covers what it passes (looks the same at rest, FEN-394).
             .bg(c("background"))
-            // FEN-318 (user): the title leads, on one line; at its right
-            // the status badge, or In review's Mark done (FEN-302). No
-            // summary line: hovering shows the whole one beside the column.
+            // The status slot: as tall as the title's line, the mark centered.
             .child(
                 h_flex()
-                    .h(px(22.0))
-                    .gap(px(8.0))
+                    .debug_selector(move || format!("session-card-mark-{n}"))
+                    .flex_none()
+                    .w(px(CARD_SLOT))
+                    .h(px(CARD_TITLE_LINE))
+                    .justify_center()
+                    .child(mark),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.0))
+                    // FEN-318: the title leads, on one line, out to the
+                    // card's right edge (FEN-444: nothing at its right).
                     .child(
                         div()
-                            .flex_1()
+                            .debug_selector(move || format!("session-card-title-{n}"))
+                            .h(px(CARD_TITLE_LINE))
+                            .line_height(px(CARD_TITLE_LINE))
                             .min_w_0()
                             .truncate()
                             .text_size(px(13.5))
@@ -2274,34 +2310,38 @@ impl FennecWindow {
                             .text_color(c("f_text"))
                             .child(r.title.clone()),
                     )
-                    .child(trailing),
-            )
-            // FEN-330: one line of what was asked, in the person's own
-            // words, so the card says what the thread is about.
-            .when(!r.snippet.is_empty(), |d| {
-                d.child(
-                    div()
-                        .debug_selector(move || format!("session-card-snippet-{n}"))
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.0))
-                        .text_color(c("f_muted"))
-                        .child(r.snippet.clone()),
-                )
-            })
-            // One quiet line: the key, then the agent's icon and the age
-            // at the right. No tags (FEN-326 removes them) and no reply
-            // count (the user doesn't care about it).
-            .child(
-                h_flex()
-                    .gap(px(8.0))
-                    .text_size(px(11.5))
-                    .text_color(c("f_muted"))
-                    .child(format!("{}-{}", p.key, r.number))
-                    .child(div().flex_1())
-                    .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
-                    .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
-                    .child(age),
+                    // FEN-330: one line of what was asked, in the person's
+                    // own words, so the card says what the thread is about.
+                    // Same right edge as the title.
+                    .when(!r.snippet.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .debug_selector(move || format!("session-card-snippet-{n}"))
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.0))
+                                .text_color(c("f_muted"))
+                                .child(r.snippet.clone()),
+                        )
+                    })
+                    // FEN-444: all the meta on one quiet line, from the
+                    // left: "FEN-443 · <agent> · 3m". No tags (FEN-326) and
+                    // no reply count (the user doesn't care about it).
+                    .child(
+                        h_flex()
+                            .debug_selector(move || format!("session-card-meta-{n}"))
+                            .h(px(CARD_META_LINE))
+                            .gap(px(5.0))
+                            .text_size(px(11.5))
+                            .text_color(c("f_muted"))
+                            .child(div().flex_none().child(format!("{}-{}", p.key, r.number)))
+                            .when(!r.agent.is_empty(), |d| d.child(dot()).child(ui::agent_icon(&r.agent, 13.0)))
+                            .child(dot())
+                            .child(age)
+                            .when(r.votes > 0, |d| d.child(dot()).child(format!("+{}", r.votes)))
+                            .child(div().flex_1())
+                            .child(action),
+                    ),
             );
         if !live {
             return body.into_any_element();
@@ -2382,21 +2422,13 @@ impl FennecWindow {
             .child(number)
     }
 
-    /// FEN-434: a card's status badge with nothing live in it (the spinner
-    /// turning in place, not in the motion layer; Mark done unclickable),
-    /// for the copy that fades out or in when the status changes.
-    fn card_status_face(n: u64, status: &str) -> AnyElement {
-        if Self::can_mark_done(status) {
-            Self::mark_done_face().into_any_element()
-        } else if ui::is_running(status) {
-            h_flex()
-                .flex_none()
-                .h(px(19.0))
-                .pr(px(2.0))
-                .child(ui::activity_spinner(SharedString::from(format!("card-spinner-swap-{n}"))))
-                .into_any_element()
-        } else {
-            ui::status_pill(status).into_any_element()
+    /// FEN-434: a card's status mark with nothing live in it (the spinner
+    /// turning in place, not in the motion layer), for the copy that fades
+    /// out or in when the status changes. `key` is a `ui::CardState` key.
+    fn card_status_face(n: u64, key: &str) -> AnyElement {
+        match ui::CardState::from_key(key) {
+            ui::CardState::Running => ui::activity_spinner(SharedString::from(format!("card-spinner-swap-{n}"))),
+            state => ui::card_state_mark(state).into_any_element(),
         }
     }
 
@@ -2880,6 +2912,13 @@ impl Render for FennecWindow {
 /// under them (Sessions' first group label, Ingestions' first card), so
 /// switching tabs doesn't move the content.
 const SIDE_LIST_TOP: f32 = 18.0;
+
+/// FEN-444: a Sessions card's status slot (left of the title), the title's
+/// line, which the slot's mark is centered on, and the meta line's height
+/// (In review's 19 px Mark done fits it with no taller card).
+const CARD_SLOT: f32 = 16.0;
+const CARD_TITLE_LINE: f32 = 20.0;
+const CARD_META_LINE: f32 = 19.0;
 /// The Sessions group's inset around its cards (keeps their hover fill in place).
 const CARD_INSET: f32 = 4.0;
 

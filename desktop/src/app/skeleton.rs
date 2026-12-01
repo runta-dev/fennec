@@ -154,27 +154,31 @@ const WIDTHS: [f32; 7] = [0.74, 0.58, 0.82, 0.5, 0.66, 0.78, 0.6];
 /// groups under their labels, each row a card's title (with its status at
 /// the right), its one-line ask, and its key / agent icon / age line.
 pub(crate) fn sessions() -> Div {
+    // FEN-444: the card's shape: a status mark left of the title, the
+    // snippet, and one meta line ("FEN-n · agent · age") from the left.
     let card = |i: usize| {
-        v_flex()
+        h_flex()
             .w_full()
+            .items_start()
             .px(px(11.0))
-            .py(px(8.0))
-            .gap(px(3.0))
+            .py(px(7.0))
+            .gap(px(8.0))
+            .child(h_flex().flex_none().w(px(16.0)).h(px(20.0)).justify_center().child(dot(12.0)))
             .child(
-                h_flex()
-                    .h(px(22.0))
-                    .gap(px(8.0))
-                    .child(div().flex_1().min_w_0().child(line(13.5, relative(WIDTHS[i % WIDTHS.len()]))))
-                    .child(bar(px(44.0), 14.0)),
-            )
-            .child(line(12.0, relative(0.88)))
-            .child(
-                h_flex()
-                    .gap(px(8.0))
-                    .child(line(11.5, px(46.0)))
-                    .child(div().flex_1())
-                    .child(dot(14.0))
-                    .child(line(11.5, px(22.0))),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.0))
+                    .child(h_flex().h(px(20.0)).child(line(13.5, relative(WIDTHS[i % WIDTHS.len()]))))
+                    .child(line(12.0, relative(0.88)))
+                    .child(
+                        h_flex()
+                            .h(px(19.0))
+                            .gap(px(8.0))
+                            .child(line(11.5, px(46.0)))
+                            .child(dot(13.0))
+                            .child(line(11.5, px(22.0))),
+                    ),
             )
     };
     let group = |first: usize, count: usize| {

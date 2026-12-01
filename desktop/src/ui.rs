@@ -252,6 +252,17 @@ const FILES: &[(&str, &[u8])] = &[
     ("icons/arrow-up.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>"##),
     ("icons/arrow-down.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>"##),
     ("icons/chevron.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg>"##),
+    // FEN-444: Sessions cards' status slot (Linear-style marks, 16-unit box,
+    // drawn at 12 px like the activity spinner). One mark per state, no
+    // ornament: In review a ring with a check, Needs you a ring with a dot,
+    // Failed a ring with a cross, Done a disc with the check cut out,
+    // Unknown a dashed ring, Stalled the spinner's arc standing still.
+    ("icons/status-review.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.6"/><path d="m5.3 8.2 1.8 1.8 3.6-3.7"/></svg>"##),
+    ("icons/status-you.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="#000" stroke-width="1.7"/><circle cx="8" cy="8" r="2.9" fill="#000"/></svg>"##),
+    ("icons/status-failed.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="6.6"/><path d="m5.9 5.9 4.2 4.2m0-4.2-4.2 4.2"/></svg>"##),
+    ("icons/status-done.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><defs><mask id="m"><rect width="16" height="16" fill="#fff"/><path d="m5.2 8.2 1.9 1.9 3.7-3.8" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></mask></defs><circle cx="8" cy="8" r="7.4" fill="#000" mask="url(#m)"/></svg>"##),
+    ("icons/status-unknown.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.7" stroke-dasharray="2.6 2.6"><circle cx="8" cy="8" r="6.6"/></svg>"##),
+    ("icons/status-stalled.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.4" stroke-opacity="0.24"/><path d="M12 2.6a9.4 9.4 0 0 1 9.4 9.4"/><path d="M9.6 9v6M14.4 9v6" stroke-width="2.6"/></svg>"##),
 ];
 
 impl AssetSource for Assets {
@@ -369,6 +380,80 @@ pub(crate) fn spinner_phase() -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let elapsed = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
     (elapsed % 900) as f32 / 900.0
+}
+
+/// FEN-444: what a Sessions card's status slot shows. A running thread
+/// whose agent stopped without reporting back sits in Needs you with
+/// `STALLED_FAILURE`; it gets its own still mark, not Needs you's dot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CardState {
+    Running,
+    Stalled,
+    NeedsYou,
+    Review,
+    Failed,
+    Done,
+    Unknown,
+}
+
+impl CardState {
+    pub fn of(status: &str, failure: &str) -> Self {
+        match status {
+            "review" => Self::Review,
+            "failed" => Self::Failed,
+            "resolved" => Self::Done,
+            "unknown" | "input_unknown" => Self::Unknown,
+            "stalled" => Self::Stalled,
+            "needs_you" | "you" if failure == crate::board::STALLED_FAILURE => Self::Stalled,
+            "needs_you" | "you" => Self::NeedsYou,
+            _ => Self::Running,
+        }
+    }
+
+    /// A stable name, for `Swap` to see the slot change.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Stalled => "stalled",
+            Self::NeedsYou => "you",
+            Self::Review => "review",
+            Self::Failed => "failed",
+            Self::Done => "done",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "stalled" => Self::Stalled,
+            "you" => Self::NeedsYou,
+            "review" => Self::Review,
+            "failed" => Self::Failed,
+            "done" => Self::Done,
+            "unknown" => Self::Unknown,
+            _ => Self::Running,
+        }
+    }
+}
+
+/// FEN-444: the still mark for a card state (Running is the spinner, drawn
+/// by the caller; here it is the spinner's glyph standing still, for a copy
+/// fading in or out). Same 12 px as the spinner.
+pub fn card_state_mark(state: CardState) -> Svg {
+    let (name, color) = match state {
+        CardState::Running => return svg()
+            .path("programs/activity-spinner.svg")
+            .size(px(SPINNER_SIZE))
+            .flex_none()
+            .text_color(c("working")),
+        CardState::Stalled => ("status-stalled", c("orange")),
+        CardState::NeedsYou => ("status-you", c("orange")),
+        CardState::Review => ("status-review", c("ok")),
+        CardState::Failed => ("status-failed", c("bug")),
+        CardState::Done => ("status-done", c("f_muted")),
+        CardState::Unknown => ("status-unknown", c("f_muted")),
+    };
+    icon(name, SPINNER_SIZE, color)
 }
 
 /// Request status pill: Needs you (tint), Running, Failed (red), Resolved.
@@ -658,5 +743,32 @@ mod over_tests {
         let same = Rgba::from(over(fill, hsla(0.0, 0.0, 1.0, 0.0)));
         assert!((same.a - 0.047).abs() < 1e-4);
         assert!((Rgba::from(over(fill, hsla(0.0, 0.0, 0.0, 1.0))).a - 1.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod card_state_tests {
+    use super::CardState;
+
+    #[test]
+    fn a_stalled_thread_is_told_apart_from_one_asking_and_from_running() {
+        let stalled = crate::board::STALLED_FAILURE;
+        assert_eq!(CardState::of("working", ""), CardState::Running);
+        assert_eq!(CardState::of("queued", ""), CardState::Running, "status_pill's fallback");
+        assert_eq!(CardState::of("you", stalled), CardState::Stalled);
+        assert_eq!(CardState::of("you", crate::board::ASKING_FAILURE), CardState::NeedsYou);
+        assert_eq!(CardState::of("you", ""), CardState::NeedsYou);
+        assert_eq!(CardState::of("review", ""), CardState::Review);
+        assert_eq!(CardState::of("failed", "boom"), CardState::Failed);
+        assert_eq!(CardState::of("resolved", stalled), CardState::Done);
+        assert_eq!(CardState::of("input_unknown", ""), CardState::Unknown);
+    }
+
+    #[test]
+    fn keys_round_trip() {
+        use CardState::*;
+        for s in [Running, Stalled, NeedsYou, Review, Failed, Done, Unknown] {
+            assert_eq!(CardState::from_key(s.key()), s);
+        }
     }
 }
