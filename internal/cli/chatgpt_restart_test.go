@@ -300,6 +300,23 @@ func daemonBridge(t *testing.T, ctx context.Context, home string, services *daem
 	}
 }
 
+// waitStoppedListening waits until a stopped bridge has closed its listener.
+// Its context only asks it to stop; a new bridge that binds the saved port
+// before then falls back to another port, which ChatGPT never dials.
+func waitStoppedListening(t *testing.T, bridge *chatgptBridge) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, listening := bridge.location(); !listening {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stopped bridge still listening")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // savedBridgeHome is a home whose ChatGPT preference has served ChatGPT
 // before, on a free loopback port; startup reads are not remembered yet.
 func savedBridgeHome(t *testing.T) (string, string) {
@@ -373,6 +390,7 @@ func TestChatGPTSurvivesADaemonRestart(t *testing.T) {
 		t.Fatalf("drain took %v", elapsed)
 	}
 	stopOld() // the cloud link and everything else stop only now
+	waitStoppedListening(t, old)
 	if result := chatgpt.await(read); result == nil || result["from"] != "cloud" {
 		t.Fatalf("the request in flight was not answered: %v", result)
 	}
@@ -418,7 +436,7 @@ func TestChatGPTOrphansRequestsOnAnAbruptRestart(t *testing.T) {
 	defer close(gate)
 	oldServices := &daemonServices{}
 	connectCloud(t, oldCtx, oldServices, &delayedAppServer{slow: map[string]chan struct{}{"thread/read": gate}})
-	daemonBridge(t, oldCtx, home, oldServices)
+	old := daemonBridge(t, oldCtx, home, oldServices)
 	chatgpt := newFakeChatGPT(address, timeout)
 	go chatgpt.run(clientCtx)
 	chatgpt.waitInitialized(t, 1, connectWait)
@@ -426,6 +444,9 @@ func TestChatGPTOrphansRequestsOnAnAbruptRestart(t *testing.T) {
 	read := chatgpt.request("thread/read", `{"threadId":"t"}`)
 	time.Sleep(50 * time.Millisecond)
 	stopOld()
+	// launchd starts the new daemon only after the old process exited, so its
+	// port is free; here both run in one process (FEN-514).
+	waitStoppedListening(t, old)
 	newCtx, stopNew := context.WithCancel(context.Background())
 	defer stopNew()
 	newServices := &daemonServices{}
