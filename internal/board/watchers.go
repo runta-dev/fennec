@@ -51,7 +51,23 @@ const (
 	// WatchTimer looks at nothing: each check is due, e.g. "look at FEN-12
 	// again in 24 h".
 	WatchTimer = "timer"
+	// WatchScript (FEN-458) is any process that monitors something: a bash
+	// one-liner, a node or python script, a go or rust binary; checked once
+	// and exiting, or running for good (tailing a log, a websocket). The
+	// condition lives in the script: it fires by printing a line (see
+	// TriggerProtocol). thread, timer and command stay for older
+	// declarations.
+	WatchScript = "script"
 )
+
+// TriggerProtocol is how a script trigger talks to Fennec, for the owner
+// agent's tool and the docs. Each stdout line is read as it comes.
+const TriggerProtocol = `A script trigger talks to Fennec through its standard output, one line at a time; every other line (and stderr) is only its log.
+- FIRE <summary>: wakes you now with that one line.
+- Or a JSON object on one line: {"fire": "<summary>", "detail": "<more text>", "link": "<url>", "ref": "<thread, e.g. FEN-12>", "key": "<id of what fired>", "failures": ["<one failure per item>"], "data": {…}}. Only fire is required. key: the same key never fires twice in a row of recent fires (print the failing run's id and polling again stays quiet). failures: for a standing fix, each item is one failure to fix (a link after a tab is kept beside it); without it the summary is the one failure. data is handed to you as it is (keep it small).
+- NEXT <span> (or {"next": "2h"}): after the script exits, start it again in that long (e.g. 30m, 6h); otherwise its every, or 10m.
+- RETIRE <why> (or {"retire": "<why>"}): the trigger is done (a one-shot recheck that fired); it stops for good.
+A script that exits 0 has finished one check and runs again later; one that keeps running is watched for good; one that exits non-zero has crashed and is restarted after a short backoff (15 s, doubling to 10 min). It runs on the cloud computer in its own folder (its files are there), with FENNEC_TRIGGER (its name), FENNEC_PROJECT, FENNEC_TRIGGER_STATE (a folder kept between runs), FENNEC_TRIGGER_SINCE and FENNEC_TRIGGER_LAST_FIRE (unix seconds, empty before the first fire) set, and fennec-terminal, gh, python3, node and go on its PATH. At most 10 fires an hour are delivered.`
 
 // Wake conditions.
 const (
@@ -65,6 +81,8 @@ const (
 	WakeItems = "items"
 	// WakeStatus wakes it when a thread enters one of Wake.Statuses.
 	WakeStatus = "status"
+	// WakeFire: a script trigger wakes it when the script fires.
+	WakeFire = "fire"
 )
 
 // Watcher states.
@@ -106,6 +124,9 @@ const (
 var (
 	// WatcherMinEvery is the shortest cadence a watcher may check at.
 	WatcherMinEvery = 5 * time.Minute
+	// ScriptMinEvery is the shortest "again after each exit" of a script
+	// trigger; one that needs to react faster keeps running instead.
+	ScriptMinEvery = time.Minute
 )
 
 // MaxWatchers caps a project's active and proposed watchers.
@@ -194,6 +215,10 @@ type WatchSource struct {
 	// Probe optionally checks the command's dependencies.
 	Probe string `json:"probe,omitempty"`
 	Dir   string `json:"dir,omitempty"`
+	// Files (script) are the script's source files by name, written to its
+	// folder on the cloud computer before it starts; Run starts them (sh -c
+	// in that folder), or, empty, the only file is run itself (#! line).
+	Files map[string]string `json:"files,omitempty"`
 }
 
 // WakeRule is when a watcher wakes the owner agent.
@@ -234,6 +259,12 @@ type WatcherStats struct {
 	Seen string `json:"seen,omitempty"`
 	// Fixes are the threads a fix watcher filed, per failure (#546).
 	Fixes []FixRecord `json:"fixes,omitempty"`
+	// Keys are the latest fires' keys of a script trigger (FEN-458), so a
+	// polled script reporting the same thing again doesn't fire again.
+	Keys []string `json:"keys,omitempty"`
+	// Next is when a script that asked for it (NEXT) runs again, kept so a
+	// restart of the queue service doesn't run it early.
+	Next *time.Time `json:"next,omitempty"`
 	// Ext keeps numbers a later version adds.
 	Ext map[string]json.RawMessage `json:"ext,omitempty"`
 }
@@ -272,7 +303,11 @@ type Watcher struct {
 	State     string     `json:"state"`
 	Created   time.Time  `json:"created"`
 	Activated *time.Time `json:"activated,omitempty"`
-	Retired   *time.Time `json:"retired,omitempty"`
+	// Changed is when what it does last changed (created, or a change the
+	// person approved): it checks at once then, whatever its schedule
+	// said (FEN-458).
+	Changed *time.Time `json:"changed,omitempty"`
+	Retired *time.Time `json:"retired,omitempty"`
 	// RetiredWhy says why it retired: a rule ("after 1 wake"), or the
 	// person approving its retirement.
 	RetiredWhy string `json:"retired_why,omitempty"`
@@ -341,6 +376,18 @@ func (f *WatcherFile) Find(name string) *Watcher {
 // NextCheck is when the watcher checks next: Every after its last check,
 // or First (default Every) after it became active; zero when it never was.
 func (w Watcher) NextCheck() time.Time {
+	// FEN-458: a change the person approved takes effect at once, whatever
+	// the old schedule said (an approved "every 10 min" waited for the old
+	// "first in 6 h"). A new script trigger runs at once too; a new older
+	// kind keeps its first delay below.
+	if w.Changed != nil && (w.Stats.LastCheck == nil || w.Changed.After(*w.Stats.LastCheck)) &&
+		(w.Watch.Kind == WatchScript || w.Activated == nil || w.Changed.After(*w.Activated)) {
+		return *w.Changed
+	}
+	// A script that said NEXT.
+	if w.Stats.Next != nil {
+		return *w.Stats.Next
+	}
 	if w.Stats.LastCheck != nil {
 		return w.Stats.LastCheck.Add(w.Every.D())
 	}
@@ -411,19 +458,39 @@ func (w *Watcher) Normalize() error {
 		w.Watch.Ref = ""
 	case WatchTimer:
 		w.Watch = WatchSource{Kind: WatchTimer}
+	case WatchScript:
+		if err := w.Watch.normalizeScript(); err != nil {
+			return err
+		}
 	default:
-		return errors.New("watch.kind is thread, command or timer")
+		return errors.New("watch.kind is script (or, for older triggers, thread, command or timer)")
 	}
-	if w.Every.D() < WatcherMinEvery {
+	if w.Watch.Files == nil || w.Watch.Kind != WatchScript {
+		w.Watch.Files = nil
+	}
+	switch {
+	case w.Watch.Kind == WatchScript:
+		// Only a hint: the script may say NEXT, or never exit.
+		if w.Every != 0 && w.Every.D() < ScriptMinEvery {
+			return fmt.Errorf("every: at least %s", Span(ScriptMinEvery))
+		}
+	case w.Every.D() < WatcherMinEvery:
 		return fmt.Errorf("every: at least %s", Span(WatcherMinEvery))
 	}
 	if w.First < 0 {
 		w.First = 0
 	}
 	if w.Wake.On == "" {
-		w.Wake.On = map[string]string{WatchThread: WakeChange, WatchCommand: WakeItems, WatchTimer: WakeEvery}[w.Watch.Kind]
+		w.Wake.On = map[string]string{WatchThread: WakeChange, WatchCommand: WakeItems, WatchTimer: WakeEvery, WatchScript: WakeFire}[w.Watch.Kind]
+	}
+	if w.Watch.Kind == WatchScript && w.Wake.On != WakeFire {
+		return errors.New("a script trigger wakes you when it fires (FIRE); its condition is in the script")
 	}
 	switch w.Wake.On {
+	case WakeFire:
+		if w.Watch.Kind != WatchScript {
+			return errors.New("wake.on=fire is for script triggers")
+		}
 	case WakeEvery, WakeChange:
 	case WakeItems:
 		if w.Watch.Kind != WatchCommand {
@@ -460,8 +527,8 @@ func (w *Watcher) Normalize() error {
 		if err := w.Fix.normalize(); err != nil {
 			return err
 		}
-		if w.Watch.Kind != WatchCommand || w.Wake.On != WakeItems {
-			return errors.New("fix is for command watchers that wake on items: each output line before the count is one failure")
+		if w.Watch.Kind != WatchScript && (w.Watch.Kind != WatchCommand || w.Wake.On != WakeItems) {
+			return errors.New("fix is for script triggers (each fire's failures are filed) or command watchers that wake on items")
 		}
 	}
 	return nil
@@ -499,6 +566,18 @@ func (w Watcher) WatchLine() string {
 		return "thread " + w.Watch.Ref
 	case WatchCommand:
 		return "command `" + oneLine(w.Watch.Run, 200) + "`"
+	case WatchScript:
+		line := "script"
+		if names := w.Watch.FileNames(); len(names) > 0 {
+			line += " " + strings.Join(names, ", ")
+		}
+		if w.Watch.Run != "" {
+			line += " run as `" + oneLine(w.Watch.Run, 160) + "`"
+		}
+		if w.Every > 0 {
+			line += ", again " + w.Every.String() + " after each exit"
+		}
+		return line
 	}
 	return "timer"
 }
@@ -630,6 +709,8 @@ func (w Watcher) signature() string {
 		return "thread:" + strings.ToUpper(w.Watch.Ref)
 	case WatchCommand:
 		return "command:" + strings.Join(strings.Fields(w.Watch.Run), " ")
+	case WatchScript:
+		return "script:" + w.Watch.ScriptHash()
 	}
 	return "timer:" + w.Name
 }
@@ -714,7 +795,7 @@ func (s Store) ProposeWatcher(project, action string, w Watcher, body string, se
 		}
 		switch {
 		case action == ProposeCreate:
-			w.State, w.Activated, w.Proposal, w.Rev = WatcherActive, &now, m.ID, 1
+			w.State, w.Activated, w.Changed, w.Proposal, w.Rev = WatcherActive, &now, &now, m.ID, 1
 			upsertWatcher(f, w)
 		default:
 			// Update and retire leave the active watcher as it is until
@@ -953,8 +1034,11 @@ func applyProposal(f *WatcherFile, p WatcherProposal, id int, now time.Time) err
 		stats, activated, rev, ext := cur.Stats, cur.Activated, cur.Rev, cur.Ext
 		*cur = w
 		cur.State, cur.Stats, cur.Activated, cur.Rev, cur.Proposal, cur.Ext = WatcherActive, stats, activated, rev+1, id, ext
-		// A changed target starts its comparison over.
-		cur.Stats.Seen = ""
+		// A changed target starts its comparison over, and the change
+		// takes effect now: the next check is at once, not at the old
+		// schedule's (FEN-458: an approved "every 10 min" still waited for
+		// its "first in 6 h").
+		cur.Stats.Seen, cur.Stats.Next, cur.Changed, cur.First = "", nil, &now, 0
 	case ProposeRetire:
 		if cur == nil || cur.State != WatcherActive {
 			return fmt.Errorf("%w: watcher %q is no longer active", ErrDecided, w.Name)

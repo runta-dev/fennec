@@ -73,6 +73,9 @@ type Spec struct {
 	// Cadence is how often it runs.
 	Cadence time.Duration
 	// MaxRun is the longest a single run may take before it counts as hung.
+	// Zero means a run may last forever: a long-running process (FEN-458,
+	// a trigger that tails a log or holds a websocket) is alive while it
+	// runs, and its run ending is what needs a restart.
 	MaxRun time.Duration
 	// ProbeTimeout bounds the probe; zero means 10 s.
 	ProbeTimeout time.Duration
@@ -116,6 +119,10 @@ type Result struct {
 	// Counts break the run down for people (e.g. the patrol's threads,
 	// running and abnormal), so clients can describe it in their language.
 	Counts map[string]int
+	// Next, when set, is how long after this run ends the next one starts,
+	// instead of the cadence from its start (FEN-458: a script that asks to
+	// run again in 2 h, or a crashed process restarted after a backoff).
+	Next time.Duration
 }
 
 // Ingestion is one source. Run must return when ctx ends; one that doesn't is

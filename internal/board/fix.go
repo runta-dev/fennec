@@ -192,6 +192,13 @@ func ParseFixOutput(out string) []FixFailure {
 // in out that no open thread of the watcher works on, records them, and
 // says so in the channel. With nothing new it does nothing.
 func (s Store) FileFix(project, name, out string) (FixResult, error) {
+	return s.FileFixDetail(project, name, out, "")
+}
+
+// FileFixDetail is FileFix with what the trigger reported beyond the
+// failures (FEN-458: a script's fire detail, e.g. the failed run's jobs and
+// log lines), handed to the fixing agent as it is.
+func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, error) {
 	res := FixResult{Covered: map[string]int{}, Again: map[string]int{}}
 	f, err := s.Watchers(project)
 	if err != nil {
@@ -267,7 +274,7 @@ func (s Store) FileFix(project, name, out string) (FixResult, error) {
 	if len(res.New) == 1 {
 		title = oneLine(title+": "+res.New[0].Line, maxTitle)
 	}
-	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now()))
+	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now(), detail))
 	if err != nil {
 		return res, fmt.Errorf("file the fix: %w", err)
 	}
@@ -308,7 +315,7 @@ func (s Store) FileFix(project, name, out string) (FixResult, error) {
 
 // fixBody is the fixing agent's brief: what the person wants, each
 // failure with its link, and where it was learned.
-func fixBody(w Watcher, res FixResult, key string, now time.Time) string {
+func fixBody(w Watcher, res FixResult, key string, now time.Time, detail string) string {
 	var b strings.Builder
 	if w.Fix.Brief != "" {
 		b.WriteString(w.Fix.Brief)
@@ -326,6 +333,14 @@ func fixBody(w Watcher, res FixResult, key string, now time.Time) string {
 		if x.Known {
 			b.WriteString(" (reported earlier)")
 		}
+		b.WriteString("\n")
+	}
+	if detail = strings.TrimSpace(detail); detail != "" {
+		if r := []rune(detail); len(r) > 6000 {
+			detail = string(r[:6000]) + "…"
+		}
+		b.WriteString("\nWhat it reported:\n")
+		b.WriteString(detail)
 		b.WriteString("\n")
 	}
 	if len(res.Covered) > 0 {

@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
-	"time"
 
 	"fennec/internal/board"
 )
@@ -21,60 +22,41 @@ import (
 
 var watcherTool = map[string]any{
 	"name": "watcher",
-	"description": "Your own watchers: cheap checks that run on a schedule without you and wake you when something you care about happens, so you can follow up on your own (the person sees them as triggers, 触发器 in Chinese: call them that when you talk to them). " +
-		"action=list shows this project's watchers (with how often each woke you), proposals waiting, and the watchers and proposals the person stopped or rejected, with their reasons: read it before creating one. " +
-		"action=create starts a new watcher at once, no approval needed: a short notice in the channel tells the person what it watches and your why; the notice has no buttons, and the person stops a trigger from the Triggers tab, in its detail page (a stop counts against your watchers; see action=list). " +
-		"action=update changes an active watcher: changing what it watches, how often, or when it wakes or retires posts a proposal card too; changing only title, what, icon, why, expect or wake.note applies at once. " +
-		"action=retire proposes retiring an active watcher (needs name, why). " +
-		"action=update with logic proposes a new version of how a built-in watcher judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
-		"action=reason saves the person's reason for rejecting a card or stopping a watcher (needs proposal: the card's or notice's message id, and text: their reason in their words), when they tell you why afterwards, e.g. in a reply quoting it; it goes to the project's knowledge so the idea isn't tried again. " +
+	"description": "Your own triggers (watchers): small programs you write that run on the cloud computer without you, watch anything, and wake you when something you care about happens, so you can follow up on your own (the person sees them as triggers, 触发器 in Chinese: call them that when you talk to them). " +
+		"A trigger is any process: a bash one-liner, a python or node script, a go or rust program; a check that runs and exits (run again later), or one that keeps running (tail -F a log, hold a websocket, watch files). The condition is yours, in the script: Fennec has no fixed parameters for it. " +
+		board.TriggerProtocol + " " +
+		"action=list shows this project's triggers (with how often each fired), proposals waiting, and the ones the person stopped or rejected, with their reasons: read it before creating one. action=show name=… gives one trigger's script, state and the last lines of its log, to debug or change it. " +
+		"action=create starts a new trigger at once, no approval needed: it runs right away, and a short notice in the channel tells the person what it watches and your why; the notice has no buttons, and the person stops a trigger from the Triggers tab, in its detail page (a stop by the person counts against your triggers; see action=list). " +
+		"action=update changes an active trigger: a new script (run, files) or every posts a proposal card the person approves, and takes effect the moment they do; changing only title, what, icon, why, expect or note applies at once. " +
+		"action=retire proposes retiring an active trigger (needs name, why); a one-shot trigger retires itself with RETIRE. " +
+		"action=update with logic proposes a new version of how a built-in trigger judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
+		"action=reason saves the person's reason for rejecting a card or stopping a trigger (needs proposal: the card's or notice's message id, and text: their reason in their words), when they tell you why afterwards, e.g. in a reply quoting it; it goes to the project's knowledge so the idea isn't tried again. " +
 		"The notice or card is the message: don't also describe it in a post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"action":   map[string]any{"type": "string", "enum": []string{"list", "create", "update", "retire", "reason"}},
+			"action":   map[string]any{"type": "string", "enum": []string{"list", "show", "create", "update", "retire", "reason"}},
 			"proposal": map[string]any{"type": "integer", "description": "reason: the rejected card's message id (#N)."},
 			"text":     map[string]any{"type": "string", "description": "reason: the person's reason, in their words."},
-			"name":     map[string]any{"type": "string", "description": "create, update, retire: the watcher's id, lowercase with dashes, e.g. fen-12-recheck."},
+			"name":     map[string]any{"type": "string", "description": "show, create, update, retire: the trigger's id, lowercase with dashes, e.g. ci-main or fen-12-recheck."},
 			"title":    map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
-			"what":     map[string]any{"type": "string", "description": "create: what it watches, one plain sentence in the person's language. The Triggers list shows it under the title."},
-			"icon":     map[string]any{"type": "string", "description": "create (update to redraw): the watcher's icon, an SVG you draw for it, shown beside its title. " + iconRules},
-			"watch": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "create: what it looks at. kind=thread (ref: a thread of this project) reads its status; kind=timer looks at nothing (each check is due, e.g. a later recheck); kind=command runs a shell command on the cloud computer whose last output line is a count of items (run; optional probe, dir).",
-				"properties": map[string]any{
-					"kind":  map[string]any{"type": "string", "enum": []string{"thread", "timer", "command"}},
-					"ref":   map[string]any{"type": "string"},
-					"run":   map[string]any{"type": "string"},
-					"probe": map[string]any{"type": "string"},
-					"dir":   map[string]any{"type": "string"},
-				}},
-			"every": map[string]any{"type": "string", "description": "create: how often it checks, e.g. 30m, 6h, 1d (at least 5m). Prefer the slowest that does the job."},
-			"first": map[string]any{"type": "string", "description": "create: optional delay before its first check, e.g. 24h (default: every)."},
-			"wake": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "create: when it wakes you. on=every (each check; timers), change (what it sees differs from the last check), items (a command counted > 0), status (a thread enters one of statuses). note: what you want to do when woken; it is given back to you then.",
-				"properties": map[string]any{
-					"on":       map[string]any{"type": "string", "enum": []string{"every", "change", "items", "status"}},
-					"statuses": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "on=status: review, done, needs-you, failed, working."},
-					"note":     map[string]any{"type": "string"},
-				}},
-			"retire": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "create: when it retires itself; the first rule that holds retires it. Always give one unless the person asked for a permanent watcher.",
-				"properties": map[string]any{
-					"after":       map[string]any{"type": "string", "description": "this long after it starts, e.g. 7d."},
-					"until":       map[string]any{"type": "string", "description": "at this time, RFC 3339 or YYYY-MM-DD."},
-					"wakes":       map[string]any{"type": "integer", "description": "after it woke you this many times (1 = one-shot)."},
-					"thread_done": map[string]any{"type": "boolean", "description": "kind=thread: once its thread is done."},
-				}},
-			"why":  map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the card shows it."},
-			"from": map[string]any{"type": "string", "description": "create: the thread this watcher was learned from, when it makes a one-off request standing (e.g. FEN-257 for \"fix CI\"); the notice names it."},
+			"what":     map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Triggers list shows it under the title."},
+			"icon":     map[string]any{"type": "string", "description": "create (update to redraw): the trigger's icon, an SVG you draw for it, shown beside its title. " + iconRules},
+			"run":      map[string]any{"type": "string", "description": "create, update: the command that starts it, run with sh -c in its folder (where files are), e.g. a bash one-liner, `python3 check.py`, `node watch.js`, or `test -x ./w || go build -o w main.go; exec ./w`. May be left out when files has one file with a #! line."},
+			"files": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"},
+				"description": "create, update: the script's source files, by name (e.g. {\"check.py\": \"#!/usr/bin/env python3\\n…\"}); at most 8 files, 32 KB in all. On update, the files given replace all of them."},
+			"every": map[string]any{"type": "string", "description": "create, update: optional, for a check that exits: start it again this long after it exits (e.g. 10m, 6h, at least 1m; default 10m; the script's own NEXT wins). Its runs are also cut off after half of it (1–5 min). Leave it out for a process that keeps running."},
+			"note":  map[string]any{"type": "string", "description": "create, update: what you want to do when it fires; it is given back to you with every fire."},
+			"why":   map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the notice or card shows it."},
+			"from":  map[string]any{"type": "string", "description": "create: the thread this trigger was learned from, when it makes a one-off request standing (e.g. FEN-257 for \"fix CI\"); the notice names it."},
 			"fix": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title"},
-				"description": "create (command watchers waking on items): make it a standing fix. When it fires, a thread to fix what it saw is filed at once (you are not woken), unless one of its threads already works on the same failure; a failure that comes back after its thread was done is filed again. Its command prints one failure per line (optionally a tab and a link), then the count. For CI use run=\"fennec-terminal sense ci --repo owner/name --branch main\".",
+				"description": "create: make it a standing fix. When it fires, a thread to fix what it reported is filed at once (you are not woken), unless one of its threads already works on the same failure; a failure that comes back after its thread was done is filed again. Each fire's failures (or its summary) are the failures; its link and detail go into the thread, so put what the fixing agent needs there (the failing run's link, the failed jobs and log lines).",
 				"properties": map[string]any{
 					"title": map[string]any{"type": "string", "description": "the filed threads' title, in the person's language, e.g. \"Fix CI on main\"."},
 					"brief": map[string]any{"type": "string", "description": "what the fixing agent should do beyond the listed failures (how to verify, where to push)."},
 					"known": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "failures already known (e.g. agents reported them failing on main), one line each with where (FEN-450); its first thread includes them."},
 				}},
-			"expect": map[string]any{"type": "string", "description": "create, update: roughly how often you expect it to wake you, in the person's language, e.g. \"about once, tomorrow\"."},
+			"expect": map[string]any{"type": "string", "description": "create, update: roughly how often you expect it to fire, in the person's language, e.g. \"about once, tomorrow\"."},
 			"logic": map[string]any{"type": "object",
 				"description": "update, name=board-patrol: its whole stuck logic, e.g. {\"stuck\": {\"after\": \"20m\", \"command_running\": \"longer\", \"command_after\": \"90m\", \"slow\": [{\"words\": [\"profil\", \"CPU\"], \"after\": \"1h\", \"why\": \"profiling runs are silent for long\"}]}}. after: no output this long means stuck; command_running: what a command still running changes (same, longer = stuck only after command_after, skip = never stuck while it runs); slow: kinds of threads, by words in their title, that may be silent longer."},
 		},
@@ -84,17 +66,12 @@ var watcherTool = map[string]any{
 }
 
 type watcherInput struct {
-	Action, Name, Title, What, Icon, Every, First, Why, Expect, Text, From string
-	Fix                                                                    *board.FixRule
-	Proposal                                                               int
-	Logic                                                                  json.RawMessage
-	Watch                                                                  *board.WatchSource
-	Wake                                                                   *board.WakeRule
-	Retire                                                                 *struct {
-		After, Until string
-		Wakes        *int
-		ThreadDone   *bool `json:"thread_done"`
-	}
+	Action, Name, Title, What, Icon, Every, Why, Expect, Text, From, Note string
+	Run                                                                   *string
+	Files                                                                 map[string]string
+	Fix                                                                   *board.FixRule
+	Proposal                                                              int
+	Logic                                                                 json.RawMessage
 }
 
 func (t Tools) watcher(raw json.RawMessage) (string, error) {
@@ -114,6 +91,12 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 	switch in.Action {
 	case "list":
 		return listWatchers(f), nil
+	case "show":
+		cur := f.Find(name)
+		if cur == nil {
+			return "", fmt.Errorf("no trigger %q (action=list)", name)
+		}
+		return t.showWatcher(*cur), nil
 	case "create":
 		w := board.Watcher{Name: name}
 		if err := in.apply(&w); err != nil {
@@ -140,7 +123,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Watcher %s started; its first check is in %s. Notice #%d tells the person; they can stop it from the Triggers tab. Don't repeat it in a post.", w.Name, firstIn(w), m.ID) + drew, nil
+		return fmt.Sprintf("Trigger %s started; it runs within a minute (watcher action=show name=%s shows its log). Notice #%d tells the person; they can stop it from the Triggers tab. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
 	case "update":
 		if len(in.Logic) > 0 && string(in.Logic) != "null" {
 			// FEN-442: a new version of a built-in watcher's logic.
@@ -172,7 +155,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			if _, err := t.Store.UpdateWatcher(t.Project, name, func(w *board.Watcher) { *w = next }); err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("Updated %s (its words or icon only; no approval needed).", name) + drew, nil
+			return fmt.Sprintf("Updated %s (its words, note or icon only; no approval needed).", name) + drew, nil
 		}
 		if strings.TrimSpace(in.Why) == "" {
 			return "", errors.New("update changes what it does: give why, for the card")
@@ -181,7 +164,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Proposal card #%d posted; %s keeps running as it is until the person approves the change.", m.ID, name) + drew, nil
+		return fmt.Sprintf("Proposal card #%d posted; %s keeps running as it is until the person approves the change, which then takes effect at once.", m.ID, name) + drew, nil
 	case "retire":
 		cur := f.Find(name)
 		if cur == nil || cur.State != board.WatcherActive {
@@ -217,7 +200,9 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 	return "", errors.New("action is list, create, update, retire or reason")
 }
 
-// apply sets the fields given on w.
+// apply sets the fields given on w. A script (run, files) makes it a
+// script trigger (FEN-458); an older thread / timer / command watcher given
+// one becomes one, its fixed rules dropped.
 func (in watcherInput) apply(w *board.Watcher) error {
 	set := func(dst *string, v string) {
 		if v = strings.TrimSpace(v); v != "" {
@@ -229,58 +214,37 @@ func (in watcherInput) apply(w *board.Watcher) error {
 	set(&w.Why, in.Why)
 	set(&w.Expect, in.Expect)
 	set(&w.From, in.From)
+	set(&w.Wake.Note, in.Note)
 	if in.Fix != nil {
 		fix := *in.Fix
 		w.Fix = &fix
-		if w.Wake.On == "" && in.Wake == nil {
-			w.Wake.On = board.WakeItems
+	}
+	if in.Run != nil || in.Files != nil {
+		src := board.WatchSource{Kind: board.WatchScript}
+		if w.Watch.Kind == board.WatchScript {
+			src = w.Watch
 		}
-	}
-	if in.Watch != nil {
-		w.Watch = *in.Watch
-	}
-	if in.Wake != nil {
-		w.Wake = *in.Wake
-	}
-	for _, p := range []struct {
-		dst *board.Span
-		v   string
-		key string
-	}{{&w.Every, in.Every, "every"}, {&w.First, in.First, "first"}} {
-		if strings.TrimSpace(p.v) == "" {
-			continue
+		if in.Run != nil {
+			src.Run = strings.TrimSpace(*in.Run)
 		}
-		d, err := board.ParseSpan(p.v)
+		if in.Files != nil {
+			src.Files = in.Files
+		}
+		if w.Watch.Kind != board.WatchScript {
+			w.Every, w.First, w.Retire = 0, 0, board.RetireRule{}
+			w.Wake = board.WakeRule{On: board.WakeFire, Note: w.Wake.Note}
+		}
+		w.Watch = src
+	}
+	if strings.TrimSpace(in.Every) != "" {
+		d, err := board.ParseSpan(in.Every)
 		if err != nil {
-			return fmt.Errorf("%s: %v", p.key, err)
+			return fmt.Errorf("every: %v", err)
 		}
-		*p.dst = d
+		w.Every = d
 	}
-	if r := in.Retire; r != nil {
-		if strings.TrimSpace(r.After) != "" {
-			d, err := board.ParseSpan(r.After)
-			if err != nil {
-				return fmt.Errorf("retire.after: %v", err)
-			}
-			w.Retire.After = d
-		}
-		if u := strings.TrimSpace(r.Until); u != "" {
-			at, err := time.Parse(time.RFC3339, u)
-			if err != nil {
-				day, derr := time.Parse("2006-01-02", u)
-				if derr != nil {
-					return errors.New("retire.until: RFC 3339 or YYYY-MM-DD")
-				}
-				at = day
-			}
-			w.Retire.Until = &at
-		}
-		if r.Wakes != nil {
-			w.Retire.Wakes = *r.Wakes
-		}
-		if r.ThreadDone != nil {
-			w.Retire.ThreadDone = *r.ThreadDone
-		}
+	if w.Watch.Kind == "" {
+		return errors.New("create needs the script: run (a command) and/or files")
 	}
 	return nil
 }
@@ -327,13 +291,6 @@ func reasonOr(r string) string {
 	return r
 }
 
-func firstIn(w board.Watcher) board.Span {
-	if w.First > 0 {
-		return w.First
-	}
-	return w.Every
-}
-
 // listWatchers is action=list's answer.
 func listWatchers(f board.WatcherFile) string {
 	var b strings.Builder
@@ -353,7 +310,11 @@ func listWatchers(f board.WatcherFile) string {
 		if w.State == board.WatcherProposed {
 			fmt.Fprintf(&b, "Waiting for the person (card #%d).\n", w.Proposal)
 		}
-		fmt.Fprintf(&b, "Watches %s every %s; wakes on %s; retires %s.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine())
+		if w.Watch.Kind == board.WatchScript {
+			fmt.Fprintf(&b, "Runs %s (action=show for its script and log).\n", w.WatchLine())
+		} else {
+			fmt.Fprintf(&b, "Older fixed watcher: watches %s every %s; wakes on %s; retires %s. Give it a script (run/files) to make it a script trigger.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine())
+		}
 		if w.Wake.Note != "" {
 			fmt.Fprintf(&b, "When woken: %s\n", w.Wake.Note)
 		}
@@ -417,4 +378,57 @@ func fixThreads(w board.Watcher) int {
 		seen[r.Number] = true
 	}
 	return len(seen)
+}
+
+// showWatcher is action=show's answer: one trigger as it is, its script and
+// the end of its log (FEN-458), so the owner agent can debug or change it.
+func (t Tools) showWatcher(w board.Watcher) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## %s (%s): %s\n", w.Title, w.Name, w.State)
+	if w.What != "" {
+		fmt.Fprintf(&b, "What: %s\n", w.What)
+	}
+	if w.Why != "" {
+		fmt.Fprintf(&b, "Why: %s\n", w.Why)
+	}
+	if w.Wake.Note != "" {
+		fmt.Fprintf(&b, "Note for when it fires: %s\n", w.Wake.Note)
+	}
+	if w.Fix != nil {
+		fmt.Fprintf(&b, "Standing fix: files \"%s\" threads (%d filed so far).\n", w.Fix.Title, fixThreads(w))
+	}
+	fmt.Fprintf(&b, "Checks/runs %d, fires %d, failed runs %d", w.Stats.Checks, w.Stats.Wakes, w.Stats.Failures)
+	if w.Stats.LastCheck != nil {
+		fmt.Fprintf(&b, ", last run ended %s", w.Stats.LastCheck.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	if w.Stats.LastWake != nil {
+		fmt.Fprintf(&b, ", last fire %s", w.Stats.LastWake.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	if w.Stats.Next != nil {
+		fmt.Fprintf(&b, ", next run %s", w.Stats.Next.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	b.WriteString(".\n")
+	if w.Watch.Kind != board.WatchScript {
+		fmt.Fprintf(&b, "Older fixed watcher: %s every %s, wakes on %s, retires %s.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine())
+		return b.String()
+	}
+	dir := t.Store.TriggerDir(t.Project, w.Name)
+	fmt.Fprintf(&b, "Folder on the cloud computer: %s (src/ its files, state/ kept between runs)\n", dir)
+	if w.Watch.Run != "" {
+		fmt.Fprintf(&b, "run: %s\n", w.Watch.Run)
+	}
+	if w.Every > 0 {
+		fmt.Fprintf(&b, "every: %s\n", w.Every)
+	}
+	for _, n := range w.Watch.FileNames() {
+		fmt.Fprintf(&b, "\n### %s\n```\n%s\n```\n", n, strings.TrimRight(w.Watch.Files[n], "\n"))
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "output.log")); err == nil {
+		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+		lines = lines[max(0, len(lines)-40):]
+		fmt.Fprintf(&b, "\n### Last lines of its log (output.log; \"! \" is stderr)\n```\n%s\n```\n", strings.Join(lines, "\n"))
+	} else {
+		b.WriteString("\nNo log yet: it hasn't run.\n")
+	}
+	return b.String()
 }

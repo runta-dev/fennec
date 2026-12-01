@@ -93,6 +93,8 @@ type IngestionBoard interface {
 // ledger the watcher review keeps (FEN-442).
 type WatcherBoard interface {
 	Watchers(project string) (board.WatcherFile, error)
+	// TriggerDir is a script trigger's folder on the cloud computer (FEN-458).
+	TriggerDir(project, name string) string
 	ProposeWatcher(project, action string, w board.Watcher, body string, seen int) (board.MainMessage, error)
 	UpdateWatcher(project, name string, change func(*board.Watcher)) (board.Watcher, error)
 	DecideWatcher(project string, id int, decision, by, reason string) (board.MainMessage, error)

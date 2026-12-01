@@ -9,8 +9,11 @@ import (
 	"fennec/internal/board"
 )
 
+// A one-shot recheck as a script (FEN-458): it fires once a day has passed
+// and retires itself.
 const recheckArgs = `{"action":"create","name":"nr-1-recheck","title":"Recheck NR-1 tomorrow","what":"Looks at NR-1 once more a day later",
-	"watch":{"kind":"thread","ref":"NR-1"},"every":"1d","wake":{"on":"every","note":"check the nightly build"},"retire":{"wakes":1},
+	"run":"[ $(( $(date +%s) - FENNEC_TRIGGER_SINCE )) -ge 86400 ] && { echo 'FIRE time to recheck NR-1'; echo 'RETIRE rechecked'; }; exit 0",
+	"every":"1h","note":"check the nightly build",
 	"why":"The fix can only be judged after tonight's build.","expect":"once, tomorrow"}`
 
 func TestWatcherToolStartsAtOnceAndRespectsStops(t *testing.T) {
@@ -21,13 +24,13 @@ func TestWatcherToolStartsAtOnceAndRespectsStops(t *testing.T) {
 	seen := 0
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Seen: &seen}
 	out, err := tools.Call("watcher", json.RawMessage(recheckArgs))
-	if err != nil || !strings.Contains(out, "started") || !strings.Contains(out, "can stop it") {
+	if err != nil || !strings.Contains(out, "started") || !strings.Contains(out, "runs within a minute") {
 		t.Fatalf("create = %q, %v", out, err)
 	}
 	c, _ := s.Main(p.ID)
 	m := c.Messages[len(c.Messages)-1]
 	if !m.Agent || m.Proposal == nil || m.Proposal.State != board.ProposalStarted || m.Body != "The fix can only be judged after tonight's build." ||
-		m.Proposal.Watcher.Every.String() != "1d" || m.Proposal.Watcher.Wake.Note != "check the nightly build" {
+		m.Proposal.Watcher.Every.String() != "1h" || m.Proposal.Watcher.Watch.Kind != board.WatchScript || m.Proposal.Watcher.Wake.Note != "check the nightly build" {
 		t.Fatalf("notice %+v %+v", m, m.Proposal)
 	}
 	f, _ := s.Watchers(p.ID)
@@ -60,8 +63,11 @@ func TestWatcherToolRefusesOtherProjectsAndBadDeclarations(t *testing.T) {
 	s, p := setup(t)
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
 	for _, args := range []string{
-		strings.Replace(recheckArgs, `"ref":"NR-1"`, `"ref":"FEN-1"`, 1), // not this project's
-		strings.Replace(recheckArgs, `"every":"1d"`, `"every":"1m"`, 1),
+		strings.Replace(recheckArgs, `"every":"1h"`, `"every":"30s"`, 1),
+		strings.Replace(recheckArgs, `"run":`, `"files":{"../x.sh":"#!/bin/sh"},"run":`, 1),
+		strings.Replace(recheckArgs, `"run":`, `"files":{"a.py":"print(1)","b.py":"print(2)"},"bogus":`, 1),
+		`{"action":"create","name":"x","title":"X","files":{"a.py":"print(1)"},"why":"y"}`, // one file, no #! and no run
+		`{"action":"create","name":"x","title":"X","why":"y"}`,                             // no script at all
 		strings.Replace(recheckArgs, `"why":"The fix can only be judged after tonight's build.",`, ``, 1),
 	} {
 		if out, err := tools.Call("watcher", json.RawMessage(args)); err == nil {
@@ -86,8 +92,12 @@ func TestWatcherToolChangesStillNeedACard(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Proposal card") {
 		t.Fatalf("update cadence = %q, %v", out, err)
 	}
+	out, err = tools.Call("watcher", json.RawMessage(`{"action":"update","name":"nr-1-recheck","run":"echo FIRE now","why":"Sooner."}`))
+	if err != nil || !strings.Contains(out, "Proposal card") {
+		t.Fatalf("update cadence = %q, %v", out, err)
+	}
 	f, _ := s.Watchers(p.ID)
-	if w := f.Find("nr-1-recheck"); w.Title != "Recheck NR-1 after the build" || w.Every.String() != "1d" {
+	if w := f.Find("nr-1-recheck"); w.Title != "Recheck NR-1 after the build" || w.Every.String() != "1h" || strings.Contains(w.Watch.Run, "FIRE now") {
 		t.Fatalf("%+v", w)
 	}
 	out, err = tools.Call("watcher", json.RawMessage(`{"action":"retire","name":"nr-1-recheck","why":"Not needed."}`))
@@ -102,7 +112,7 @@ func TestWatcherToolChangesStillNeedACard(t *testing.T) {
 func TestSystemPromptExplainsWatchers(t *testing.T) {
 	s, p := setup(t)
 	prompt := Runner{Store: s}.systemPrompt(p.ID)
-	for _, want := range []string{"- watcher:", "Your watchers:", "needs no approval", "Triggers tab", "proposal card", "retire rule", "action=list"} {
+	for _, want := range []string{"- watcher:", "Your watchers:", "needs no approval", "Triggers tab", "proposal card", "RETIRE", "action=list", "FIRE", "python", "takes effect at once"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("system prompt lacks %q", want)
 		}

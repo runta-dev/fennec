@@ -317,6 +317,9 @@ func (s *Supervisor) finish(e *entry, gen int, res Result, err error) {
 	e.cancel()
 	e.running, e.cancel = time.Time{}, nil
 	e.addBeat(b)
+	if res.Next > 0 {
+		e.nextRun = now.Add(res.Next)
+	}
 	if res.Output != "" {
 		e.output = res.Output
 	}
@@ -509,7 +512,13 @@ func judge(e *entry, now time.Time) (Health, string) {
 	if n := len(e.beats); n > 0 && e.beats[n-1].Error != "" && e.beats[n-1].Duration > e.spec.MaxRun && e.spec.MaxRun > 0 {
 		worse(Down, "hung: "+e.beats[n-1].Error)
 	}
-	if e.spec.Cadence > 0 {
+	// A run with no max (a long-running process) is its own heartbeat
+	// while it lasts.
+	live := !e.running.IsZero() && e.spec.MaxRun == 0
+	if live && len(e.beats) == 0 {
+		health = OK
+	}
+	if e.spec.Cadence > 0 && !live {
 		// A run scheduled later than registration counts from then.
 		last := e.added
 		if e.spec.Start.After(last) {
@@ -612,4 +621,14 @@ func round(d time.Duration) string {
 		return d.Round(time.Second).String()
 	}
 	return d.Round(100 * time.Millisecond).String()
+}
+
+// Logf adds a line to an ingestion's log (shown in its details), for what
+// happens inside a run: a script trigger's fires and crashes (FEN-458).
+func (s *Supervisor) Logf(key, format string, args ...any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.items[key]; ok {
+		e.logf(s.now(), format, args...)
+	}
 }

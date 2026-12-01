@@ -31,6 +31,11 @@ type Watcher struct {
 	Project string
 	Decl    board.Watcher
 	Now     func() time.Time
+	// script is a script trigger's state across its runs (crash backoff,
+	// fire rate); set when it is registered.
+	script *scriptState
+	// Logf writes to its log in the supervisor (shown in its details).
+	Logf func(format string, args ...any)
 }
 
 func (w Watcher) now() time.Time {
@@ -46,6 +51,9 @@ func (w Watcher) now() time.Time {
 // idle/volume checks: a watcher that sees nothing is doing its job.
 func (w Watcher) Spec() ingestion.Spec {
 	d := w.Decl
+	if d.Watch.Kind == board.WatchScript {
+		return w.scriptSpec()
+	}
 	maxRun := 30 * time.Second
 	if d.Watch.Kind == board.WatchCommand {
 		maxRun = min(max(d.Every.D()/2, time.Minute), 5*time.Minute)
@@ -134,6 +142,10 @@ func (w Watcher) Run(ctx context.Context) (ingestion.Result, error) {
 	if why := expired(d, now); why != "" {
 		w.retire(why)
 		return ingestion.Result{Output: "retired: " + why}, nil
+	}
+
+	if d.Watch.Kind == board.WatchScript {
+		return w.runScript(ctx, d)
 	}
 
 	var res ingestion.Result
@@ -319,7 +331,9 @@ func (ws *watcherSync) sync(sup *ingestion.Supervisor, store board.Store, projec
 			}
 		}
 		for _, d := range f.Active() {
-			wt := Watcher{Store: store, Project: p, Decl: d}
+			wt := Watcher{Store: store, Project: p, Decl: d, script: &scriptState{}}
+			key0 := p + "/" + d.Name
+			wt.Logf = func(format string, args ...any) { sup.Logf(key0, format, args...) }
 			key := wt.Spec().Key()
 			want[key] = true
 			rev, had := old[key]
