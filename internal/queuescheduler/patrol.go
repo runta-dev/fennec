@@ -23,6 +23,8 @@ import (
 //   - stuck: the agent says it is working but nothing was written for long;
 //   - gone: the thread is running but its session's process is not;
 //   - permission: the agent waits on a prompt the scheduler did not hand on;
+//   - ended: its turn is over (an API error, an interrupt) but it never
+//     reported; the patrol nudges it itself (patrol_ended.go, FEN-446);
 //   - looping: the same error keeps coming back in its session;
 //   - conflict: another running thread works in the same directory.
 //
@@ -103,7 +105,7 @@ func (p Patrol) Probe(ctx context.Context) error {
 type Finding struct {
 	Ref    string
 	Number int
-	Kind   string // stuck, gone, permission, looping, conflict
+	Kind   string // stuck, gone, permission, ended, looping, conflict
 	// Short is the Ingestions feed's form, e.g. "stuck 12 min".
 	Short string
 	// Detail is the full sentence for the owner agent.
@@ -123,6 +125,8 @@ type Finding struct {
 	Running string
 	// Version of the patrol's logic that found it.
 	Version int
+	// Why an ended turn ended (EndedAPIError, …).
+	Why string
 }
 
 func (f Finding) key(status string) string {
@@ -181,6 +185,14 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 	var told []string
 	for _, ref := range fresh {
 		f := byRef[ref]
+		if f.Kind == "ended" {
+			did, err := p.handleEnded(proj, f)
+			if err != nil {
+				return res, err
+			}
+			told = append(told, ref+" "+f.Short+" ("+did+")")
+			continue
+		}
 		if err := p.report(proj, f); err != nil {
 			return res, err
 		}
@@ -239,6 +251,11 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 		}
 		f := Finding{Ref: ref, Number: r.Number, Activity: activity, Version: version}
 		tool, since := PendingTool(tail)
+		var ended TurnEnd
+		isEnded := false
+		if listed {
+			ended, isEnded = turnEnded(s, tail)
+		}
 		switch {
 		case (!listed || s.State != "live") && now.Sub(run.Started) >= PatrolGoneAfter:
 			f.Kind, f.Short, f.Minutes = "gone", "process gone", mins(now.Sub(run.Started))
@@ -254,6 +271,8 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 				f.Detail += ": " + s.Msg
 			}
 			f.Detail += "."
+		case isEnded && now.Sub(ended.At) >= PatrolEndedAfter:
+			endedFinding(&f, ended, now)
 		default:
 			if e, n, at := RepeatedError(tail); n >= PatrolRepeats && now.Sub(at) <= patrolLoopWindow {
 				f.Kind, f.Short, f.Error, f.Count = "looping", fmt.Sprintf("same error %d×", n), e, n
@@ -346,7 +365,14 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 	}
 	b.WriteString("\n")
 	if f.Error != "" {
-		fmt.Fprintf(&b, "\nThe repeated error:\n```\n%s\n```\n", f.Error)
+		label := "The repeated error"
+		if f.Kind == "ended" {
+			label = "What its last turn ended with"
+		}
+		fmt.Fprintf(&b, "\n%s:\n```\n%s\n```\n", label, f.Error)
+	}
+	if f.Kind == "ended" {
+		b.WriteString("\nThe board patrol already sent it follow-ups to carry on; they did not help. Decide yourself: retry the thread (thread action=status status=retry) when the session looks broken, or tell the person when the error is something only they can fix (credits, a login, a rate limit) or the thread keeps failing.\n")
 	}
 	if bg, images := board.Background(r); bg != "" {
 		fmt.Fprintf(&b, "\nWhat was asked (the thread's original request):\n%s\n", clip(bg, 3000))

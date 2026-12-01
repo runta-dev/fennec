@@ -1290,7 +1290,7 @@ fn acted(old: &crate::board::IngestionFeed, new: &crate::board::IngestionFeed) -
 fn catch_text(c: &IngestionCatch, now: u64) -> String {
     let f = &c.finding;
     let what = match f.code.as_str() {
-        "stuck" | "gone" | "permission" | "looping" => t(&format!("ingestion_c_{}", f.code)),
+        "stuck" | "gone" | "permission" | "looping" | "ended" => t(&format!("ingestion_c_{}", f.code)),
         "conflict" => tf("ingestion_c_conflict", &[("other", &f.other)]),
         _ => t("ingestion_c_other"),
     };
@@ -1475,6 +1475,7 @@ fn finding_what(e: &IngestionEvent) -> Option<String> {
         "permission" => "ingestion_w_permission",
         "looping" => "ingestion_w_looping",
         "conflict" => "ingestion_w_conflict",
+        "ended" => "ingestion_w_ended",
         _ => return None,
     };
     Some(tf(key, &[("n", &e.minutes.to_string()), ("count", &e.count.to_string()), ("other", &e.other)]))
