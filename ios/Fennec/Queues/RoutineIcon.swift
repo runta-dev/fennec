@@ -27,21 +27,17 @@ private final class RoutineIconRenderer: NSObject, WKNavigationDelegate {
     static func render(_ source: String) async -> UIImage? {
         guard !source.isEmpty else { return nil }
         if let cached = cache[source] { return cached }
-        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-            .flatMap(\.windows).first(where: \.isKeyWindow) else { return nil }
         let renderer = RoutineIconRenderer()
         let configuration = WKWebViewConfiguration()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.websiteDataStore = .nonPersistent()
-        let web = WKWebView(frame: CGRect(x: -48, y: 0, width: 24, height: 24), configuration: configuration)
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 24, height: 24), configuration: configuration)
         web.navigationDelegate = renderer
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.scrollView.isScrollEnabled = false
         web.isUserInteractionEnabled = false
-        window.addSubview(web)
-        defer { web.stopLoading(); web.removeFromSuperview() }
+        defer { web.stopLoading() }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             var resumed = false
             let finish = {
@@ -50,13 +46,26 @@ private final class RoutineIconRenderer: NSObject, WKNavigationDelegate {
                 continuation.resume()
             }
             renderer.finished = finish
-            web.loadHTMLString("<meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>body{margin:0;color:black}svg{width:24px;height:24px}</style>" + source, baseURL: nil)
+            web.loadHTMLString("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data:\"><body></body>", baseURL: nil)
             Task { try? await Task.sleep(for: .seconds(5)); finish() }
         }
         guard !Task.isCancelled else { return nil }
-        let snapshot = WKSnapshotConfiguration()
-        snapshot.rect = CGRect(x: 0, y: 0, width: 24, height: 24)
-        let image = try? await web.takeSnapshot(configuration: snapshot)
+        let value = try? await web.callAsyncJavaScript("""
+            return await new Promise(resolve => {
+                const image = new Image();
+                const timeout = setTimeout(() => resolve(null), 3000);
+                image.onerror = () => { clearTimeout(timeout); resolve(null); };
+                image.onload = () => {
+                    clearTimeout(timeout);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = canvas.height = 72;
+                    canvas.getContext('2d').drawImage(image, 0, 0, 72, 72);
+                    resolve(canvas.toDataURL('image/png').split(',')[1]);
+                };
+                image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source);
+            });
+            """, arguments: ["source": source], contentWorld: .defaultClient)
+        let image = (value as? String).flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) }
         if let image {
             if cache.count >= 128 { cache.removeAll() }
             cache[source] = image
