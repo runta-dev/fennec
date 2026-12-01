@@ -129,6 +129,12 @@ fn main() {
             };
             let handle = cx
                 .open_window(options, |window, cx| {
+                    // FEN-362: draw text plain antialiased, as Grok Bot and Fennec's
+                    // own panel do (`-webkit-font-smoothing: antialiased`). CoreGraphics
+                    // smoothing thickened the near-white dark-theme text so much that
+                    // semibold (600) Markdown bold read as full bold. The terminal keeps
+                    // smoothing (`paint_grid`).
+                    window.set_font_smoothing(false);
                     cx.new(|cx| app::FennecWindow::new(requests, window, cx))
                 })
                 .expect("cannot open the Fennec window");
