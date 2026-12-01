@@ -1,41 +1,238 @@
-.workflow-architecture { --diagram-bg:#fafafa; --diagram-text:#242424; --diagram-muted:#666; --diagram-line:#d8d8d8; --diagram-accent:#b65312; margin:0; color:var(--diagram-text); min-width:0; }
-.workflow-architecture figcaption { font-size:17px; font-weight:500; line-height:1.4; margin-bottom:24px; }
-.architecture-layout { display:grid; grid-template-columns:minmax(0,1fr) 126px minmax(0,1fr); align-items:stretch; }
-.architecture-side { border:1px solid var(--diagram-line); border-radius:10px; padding:18px 14px; background:var(--diagram-bg); display:flex; flex-direction:column; min-width:0; }
-.architecture-side h4 { display:flex; align-items:center; gap:9px; font-size:16px; font-weight:500; margin:0 0 24px; }
-.workflow-architecture svg { width:20px; height:20px; flex-shrink:0; stroke-width:1.25; }
-.architecture-node { display:flex; align-items:center; gap:9px; min-height:54px; }
-.architecture-node > div { min-width:0; }
-.architecture-node strong { display:block; font-size:12px; line-height:1.5; font-weight:500; }
-.architecture-node small { display:block; margin-top:3px; font-size:11px; line-height:1.5; color:var(--diagram-muted); }
-.architecture-link { min-height:44px; display:flex; align-items:center; justify-content:center; gap:8px; color:var(--diagram-muted); font-size:10px; }
-.architecture-fennec { padding:12px 9px; border:1px solid var(--diagram-accent); border-radius:6px; color:var(--diagram-accent); }
-.architecture-fennec strong { font-size:16px; }
-.architecture-fennec img { flex-shrink:0; }
-.architecture-hosts { flex:1; padding-bottom:16px; }
-.architecture-hosts .architecture-node + .architecture-node { margin-top:10px; }
-.architecture-sessions { border-top:1px solid var(--diagram-line); padding-top:12px; }
-.architecture-handoff { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; padding:0 8px; text-align:center; }
-.architecture-handoff strong, .architecture-handoff span { font-size:10px; line-height:1.5; font-weight:400; }
-.architecture-handoff span { color:var(--diagram-muted); }
-.architecture-handoff svg { width:100%; height:16px; fill:none; stroke:var(--diagram-accent); }
-.benefit-row:has(.workflow-architecture) { grid-template-columns:minmax(0,.7fr) minmax(0,1.7fr); gap:40px; }
-@media(prefers-color-scheme:dark) {
-  .workflow-architecture { --diagram-bg:#1b1b1b; --diagram-text:#ededed; --diagram-muted:#aaa; --diagram-line:#444; --diagram-accent:#f5a15c; padding:20px; background:var(--diagram-bg); border-radius:10px; }
+.workflow-architecture {
+  --diagram-surface: #fafafa;
+  --diagram-card: #ffffff;
+  --diagram-text: var(--text, #202020);
+  --diagram-muted: var(--muted, #6b6b6b);
+  --diagram-line: var(--border, #e5e5e5);
+  --diagram-accent: var(--primary, #f07818);
+  margin: 0;
+  color: var(--diagram-text);
+  min-width: 0;
 }
-@media(max-width:1100px) {
-  .benefit-row:has(.workflow-architecture) { grid-template-columns:1fr; gap:28px; }
-  .architecture-layout { grid-template-columns:minmax(0,1fr) 160px minmax(0,1fr); }
+
+.workflow-architecture figcaption {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.3px;
+  margin-bottom: 18px;
 }
-@media(max-width:600px) {
-  .architecture-layout { grid-template-columns:minmax(0,1fr); }
-  .architecture-side { padding:20px; }
-  .architecture-side h4 { margin-bottom:16px; }
-  .architecture-node strong { font-size:13px; }
-  .architecture-node small { font-size:12px; }
-  .architecture-handoff { display:grid; grid-template-columns:1fr 20px 1fr; gap:12px; padding:18px 0; }
-  .architecture-handoff svg { width:52px; height:16px; transform:rotate(90deg); justify-self:center; }
-  .architecture-handoff strong, .architecture-handoff span { font-size:11px; }
-  .architecture-handoff strong { text-align:right; }
-  .architecture-handoff span { text-align:left; }
+
+.architecture-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.architecture-side {
+  border: 1px solid var(--diagram-line);
+  border-radius: 14px;
+  padding: 20px 16px;
+  background: var(--diagram-surface);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.architecture-side h4 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.2px;
+  margin: 0 0 18px;
+}
+
+.architecture-side h4 svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.6;
+  color: var(--diagram-text);
+}
+
+.architecture-box {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 13px;
+  border: 1px solid var(--diagram-line);
+  border-radius: 10px;
+  background: var(--diagram-card);
+  min-width: 0;
+}
+
+.architecture-box svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.6;
+  color: var(--diagram-text);
+  flex-shrink: 0;
+}
+
+.architecture-box > div,
+.architecture-host > div {
+  min-width: 0;
+}
+
+.architecture-box strong,
+.architecture-host strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--diagram-text);
+}
+
+.architecture-box small,
+.architecture-host small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--diagram-muted);
+}
+
+.architecture-fennec {
+  border-color: var(--diagram-accent);
+  background: color-mix(in srgb, var(--diagram-accent) 4%, var(--diagram-card));
+}
+
+.architecture-fennec strong {
+  font-size: 14px;
+  color: var(--diagram-text);
+}
+
+.architecture-fennec img {
+  flex-shrink: 0;
+  display: block;
+}
+
+.architecture-link {
+  position: relative;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8f8f96;
+}
+
+.architecture-v-arrow {
+  width: 14px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.architecture-link span {
+  position: absolute;
+  left: calc(50% + 14px);
+  font-size: 11px;
+  color: var(--diagram-muted);
+  white-space: nowrap;
+}
+
+.architecture-hosts {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 2px 6px 18px;
+}
+
+.architecture-host {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.architecture-host svg {
+  width: 19px;
+  height: 19px;
+  margin-top: 2px;
+  stroke-width: 1.6;
+  color: var(--diagram-text);
+  flex-shrink: 0;
+}
+
+.architecture-highlight {
+  color: var(--diagram-accent) !important;
+  font-weight: 500;
+}
+
+.architecture-handoff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 6px;
+  text-align: center;
+}
+
+.architecture-handoff strong {
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--diagram-text);
+}
+
+.architecture-handoff span {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--diagram-muted);
+}
+
+.architecture-handoff svg {
+  width: 100%;
+  height: 16px;
+  fill: none;
+  stroke: var(--diagram-accent);
+  stroke-width: 1.5;
+}
+
+.benefit-row:has(.workflow-architecture) {
+  grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.75fr);
+  gap: 40px;
+}
+
+@media (max-width: 1100px) {
+  .benefit-row:has(.workflow-architecture) {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .architecture-layout {
+    grid-template-columns: minmax(0, 1fr) 156px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .architecture-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .architecture-side {
+    padding: 18px;
+  }
+  .architecture-side h4 {
+    margin-bottom: 14px;
+  }
+  .architecture-handoff {
+    display: grid;
+    grid-template-columns: 1fr 24px 1fr;
+    gap: 12px;
+    padding: 16px 0;
+  }
+  .architecture-handoff svg {
+    width: 44px;
+    height: 16px;
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .architecture-handoff strong {
+    text-align: right;
+  }
+  .architecture-handoff span {
+    text-align: left;
+  }
 }

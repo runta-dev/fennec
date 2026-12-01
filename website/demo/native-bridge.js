@@ -30,7 +30,7 @@
       if (action === 'audit-clear') { entries = []; audit(); }
       if (action === 'settings') { prefs = { ...prefs, ...value }; window.renderPreferences(prefs); }
       if (action === 'toggle-takeover') { selected = selected.includes(raw) ? selected.filter(x => x !== raw) : [...selected, raw]; takeover(); }
-      if (action === 'get-agent-account') window.renderNativeAccount({ agent: value.agent, location: value.location, status: 'signed_in', accounts: [{ provider: value.agent === 'claude' ? 'anthropic' : 'openai', email: 'alex@relay.dev', subscription: 'Pro', auth_type: 'oauth' }] });
+      if (action === 'get-agent-account') window.renderNativeAccount({ agent: value.agent, location: value.location, status: 'signed_in', accounts: [{ provider: value.agent === 'claude' ? 'anthropic' : 'openai', email: 'alex@fennec.dev', subscription: 'Pro', auth_type: 'oauth' }] });
       if (action === 'get-model') window.renderNativeModels({ agent: value.agent, model: '', models: [{ id: '', name: 'Default' }] });
       if (action === 'copy-attach') { emit('copy', value.session_id); }
       if (action === 'stop-session') emit('stop', value.session_id);
@@ -40,7 +40,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     window.renderPreferences(prefs);
     window.renderAuthorized();
-    window.renderProfile('alex@relay.dev');
+    window.renderProfile('alex@fennec.dev');
     window.renderAgents(agents);
     takeover();
     window.renderBilling(billing);

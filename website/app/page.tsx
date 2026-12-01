@@ -1,5 +1,6 @@
 import { ArrowRight, ArrowUpRight, Download, Github, Terminal, Check, ShieldCheck, Smartphone } from 'lucide-react';
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
+import MagpieArchitecture from '../components/MagpieArchitecture';
 import Demo from '../components/Demo';
 import MobileShowcase from '../components/MobileShowcase';
 import { agents } from '../components/agents';
@@ -17,7 +18,7 @@ export default function Home() {
     <main className="fennec-landing">
       <section className="hero">
         <h1>Cloud agents. <span>Local tools.</span></h1>
-        <p>Your coding agents, running in the cloud. Connected to your Mac. <br/>Close your laptop. Come back to the same work.</p>
+        <p>Keep using Codex, tmux, cmux, and Herdr. <br/>Fennec runs your agents in the cloud, seamlessly in the background. <br/>Step away. Come back to the same session.</p>
         <div className="hero-actions"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
         <span className="platform-note">For macOS · Apple Silicon · Developer preview</span>
         <a className="text-link hero-self-hosted" href="/self-hosted/">Self-hosted: run your agents on a Linux machine you control <ArrowUpRight size={15}/></a>
@@ -33,7 +34,7 @@ export default function Home() {
       <section className="landing-benefits" id="how-it-works" aria-labelledby="benefits-title">
         <div className="landing-section-heading"><div className="eyebrow">HOW IT WORKS</div><h2 id="benefits-title">Run in the cloud.<br/><span>Keep your way of working.</span></h2></div>
         <article className="benefit-row">
-          <div className="benefit-copy"><span className="benefit-number">01 / KEEP GOING</span><h3>Your work keeps running.</h3><p>Give the task a cloud checkout with the files and dependencies it needs. Your agent keeps working there when you close your terminal or your Mac.</p><p className="benefit-detail">A cloud session continues while its computer is running. Any step that needs your Mac waits for it to reconnect.</p></div>
+          <div className="benefit-copy"><span className="benefit-number">01 / KEEP GOING</span><h3>Your work keeps running.</h3><p>Give the task a cloud checkout with the files and dependencies it needs. Your agent keeps working there when you close your terminal or your Mac.</p><p>Scale your cloud computer up or down as your workload changes.</p><p className="benefit-detail">A cloud session continues while its computer is running. Any step that needs your Mac waits for it to reconnect.</p></div>
           <WorkflowArchitecture/>
         </article>
         <article className="benefit-row">
@@ -66,7 +67,7 @@ export default function Home() {
         <div className="setup-grid">
           <ol className="setup-steps">
             <li><span>1</span><div><h3>Download and sign in.</h3><p>Install Fennec on an Apple Silicon Mac, open it from the menu bar, and sign in with your Runta account.</p></div></li>
-            <li><span>2</span><div><h3>Choose your agent.</h3><p>Select Cloud computer. Use supported credentials from your existing model account; Magpie is optional for model routing.</p></div></li>
+            <li><span>2</span><div><h3>Choose your agent.</h3><p>Select Cloud computer and use your existing model account.</p></div></li>
             <li><span>3</span><div><h3>Start from your terminal.</h3><p>Run your usual agent command, such as <code>codex</code>. Have the agent prepare the project in the cloud before you step away.</p></div></li>
           </ol>
           <div className="setup-costs"><h3>What you need. What you pay for.</h3><p>Fennec is in developer preview. Supported model access is required. Choose a Runta cloud computer with a Runta account, or a <a href="/self-hosted/">self-hosted deployment</a> without one.</p><dl><div><dt>Cloud compute</dt><dd>Billed through your Runta account, or by your hosting provider for a self-hosted deployment.</dd></div><div><dt>Model usage</dt><dd>Covered by your model provider’s plan or usage billing, separately from cloud compute.</dd></div></dl><p className="costs-note">Downloading the macOS companion does not include cloud compute or model usage.</p><a className="text-link" href={repo + '#get-started'}>Read the setup guide <ArrowUpRight size={15}/></a></div>
@@ -75,6 +76,12 @@ export default function Home() {
       </section>
 
       <aside className="computer-use-aside"><div><strong>Prefer a self-hosted deployment?</strong><p>Pair Fennec with a Linux server you control, in one command. No Runta account needed.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
+
+      <section className="landing-routing" id="model-routing" aria-labelledby="routing-title">
+        <div className="landing-section-heading"><div className="eyebrow">OPTIONAL · MODEL ROUTING</div><h2 id="routing-title">Any agent. Any provider.<br/><span>Route models with Magpie.</span></h2></div>
+        <p className="routing-lead">Use your existing model accounts out of the box. Enable Magpie in Settings whenever you want cross-provider routing, failover, or local models across every agent.</p>
+        <MagpieArchitecture/>
+      </section>
 
 
       <section className="faq-section" id="faq"><h2>A few things to know.</h2><div>{[

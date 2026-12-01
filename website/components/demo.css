@@ -11,7 +11,7 @@
 }
 .workflow-desktop {
   display: grid;
-  grid-template-columns: 380px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 360px;
   gap: 16px;
   align-items: start;
 }
@@ -120,7 +120,7 @@
   font-weight: 500;
 }
 .herdr-project > span {
-  background: #299f94;
+  background: #f07818;
   color: white;
   border-radius: 5px;
   width: 19px;
@@ -128,6 +128,7 @@
   display: grid;
   place-items: center;
   font-size: 11px;
+  flex-shrink: 0;
 }
 .herdr-agents-heading {
   margin-top: 26px;
@@ -262,6 +263,25 @@
   white-space: nowrap;
   font-size: 11px;
 }
+.herdr-terminal-heading > .herdr-cloud-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #2e3036;
+  background: #1d1e23;
+  color: #9b9da5;
+  font-size: 10px;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+.herdr-terminal-heading > .herdr-cloud-badge.live {
+  border-color: rgba(240, 120, 24, 0.35);
+  background: rgba(240, 120, 24, 0.1);
+  color: #f5a15c;
+}
 
 .recorded-terminal { min-width:0; min-height:0; flex:1; overflow:hidden; background:#17181b; padding:16px 10px; }
 .recorded-viewport { width:100%; position:relative; overflow:hidden; }
@@ -270,10 +290,10 @@
 .recorded-screen .xterm-viewport { overflow:hidden!important; }
 .recording-error { color:#92929c; padding:16px; font-size:12px; }
 @keyframes tour-spin { to { transform:rotate(360deg); } }
-@media(min-width:1400px) { .workflow-desktop { grid-template-columns:410px minmax(0,1fr); } .herdr-window { grid-template-columns:170px minmax(0,1fr); } }
-@media(max-width:1150px) { .workflow-desktop { grid-template-columns:350px minmax(0,1fr); } .herdr-window { grid-template-columns:1fr; } .herdr-sidebar { display:none; } }
+@media(min-width:1400px) { .workflow-desktop { grid-template-columns:minmax(0,1fr) 390px; } .herdr-window { grid-template-columns:170px minmax(0,1fr); } }
+@media(max-width:1150px) { .workflow-desktop { grid-template-columns:minmax(0,1fr) 330px; } .herdr-window { grid-template-columns:1fr; } .herdr-sidebar { display:none; } }
 @media(max-width:800px) { .demo-wrap:has(.workflow-demo) { padding:0 16px; } .workflow-desktop { grid-template-columns:1fr; gap:16px; } .fennec-window { margin:0; height:350px; max-width:440px; width:100%; justify-self:center; } .herdr-window { height:450px; grid-template-columns:150px minmax(0,1fr); } .herdr-sidebar { display:block; } }
-@media(max-width:560px) { .herdr-window { grid-template-columns:1fr; height:340px; } .herdr-sidebar { display:none; } .herdr-terminal-heading { padding:0 13px; } .herdr-tabs { gap:2px; padding:0 6px; } .herdr-tabs>button { min-width:40px; padding:0 6px; gap:5px; } .recorded-terminal { padding:12px 4px; } }
+@media(max-width:560px) { .herdr-window { grid-template-columns:1fr; height:340px; } .herdr-sidebar { display:none; } .herdr-terminal-heading { padding:0 13px; } .herdr-terminal-heading > .herdr-cloud-badge { display:none; } .herdr-tabs { gap:2px; padding:0 6px; } .herdr-tabs>button { min-width:40px; padding:0 6px; gap:5px; } .recorded-terminal { padding:12px 4px; } }
 @media(prefers-reduced-motion:reduce) { .workflow-demo * { animation:none!important; scroll-behavior:auto!important; } }
 .workflow-demo[data-playing="false"] .herdr-state { animation-play-state:paused; }
 .herdr-window img[src$="/pi.svg"] { filter:invert(1) brightness(.9); }
