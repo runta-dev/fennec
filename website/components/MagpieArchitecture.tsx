@@ -16,7 +16,7 @@ const rightPaths = [
 
 export default function MagpieArchitecture() {
   return (
-    <figure className="magpie-architecture" aria-label="Optional model routing with Magpie connecting your agents to your providers">
+    <figure className="magpie-architecture" aria-label="Optional model routing with Magpie, a component of Fennec, connecting your agents to your providers">
       <div className="magpie-grid">
         <div className="magpie-col magpie-col-agents">
           <div className="magpie-col-label">YOUR AGENTS</div>
@@ -54,40 +54,44 @@ export default function MagpieArchitecture() {
         </div>
 
         <div className="magpie-hub-col">
-          <div className="magpie-hub">
-            <div className="magpie-hub-head">
-              <div className="magpie-hub-brand"><img className="magpie-bird" src="/icons/magpie.svg" width="22" height="22" alt=""/><strong>magpie</strong></div>
-              <code className="magpie-addr"><i className="magpie-live-dot" aria-hidden="true"/>127.0.0.1:3425</code>
-            </div>
-            <ol className="magpie-hub-layers">
-              <span className="magpie-spine-pulse" aria-hidden="true"/>
-              <li>
-                <span className="magpie-node-ring" aria-hidden="true"/>
-                <div>
-                  <strong>Gateway</strong>
-                  <div className="magpie-chips">
-                    <span>Chat</span>
-                    <span>Responses</span>
-                    <span>Messages</span>
-                    <span>Gemini</span>
+          {/* Magpie ships inside Fennec: the dashed boundary is Fennec, the hub its routing component. */}
+          <div className="magpie-fennec">
+            <span className="magpie-fennec-legend"><img src="/fennec.svg" width="16" height="16" alt=""/>Fennec</span>
+            <div className="magpie-hub">
+              <div className="magpie-hub-head">
+                <div className="magpie-hub-brand"><img className="magpie-bird" src="/icons/magpie.svg" width="22" height="22" alt=""/><strong>magpie</strong></div>
+                <code className="magpie-addr"><i className="magpie-live-dot" aria-hidden="true"/>127.0.0.1:3425</code>
+              </div>
+              <ol className="magpie-hub-layers">
+                <span className="magpie-spine-pulse" aria-hidden="true"/>
+                <li>
+                  <span className="magpie-node-ring" aria-hidden="true"/>
+                  <div>
+                    <strong>Gateway</strong>
+                    <div className="magpie-chips">
+                      <span>Chat</span>
+                      <span>Responses</span>
+                      <span>Messages</span>
+                      <span>Gemini</span>
+                    </div>
                   </div>
-                </div>
-              </li>
-              <li>
-                <span className="magpie-node-ring" aria-hidden="true"/>
-                <div>
-                  <strong>Routing groups</strong>
-                  <p>fail-over · smart · pace</p>
-                </div>
-              </li>
-              <li>
-                <span className="magpie-node-ring" aria-hidden="true"/>
-                <div>
-                  <strong>Plugins &amp; middleware</strong>
-                  <p>OpenCode plugins · request hooks</p>
-                </div>
-              </li>
-            </ol>
+                </li>
+                <li>
+                  <span className="magpie-node-ring" aria-hidden="true"/>
+                  <div>
+                    <strong>Routing groups</strong>
+                    <p>fail-over · smart · pace</p>
+                  </div>
+                </li>
+                <li>
+                  <span className="magpie-node-ring" aria-hidden="true"/>
+                  <div>
+                    <strong>Plugins &amp; middleware</strong>
+                    <p>OpenCode plugins · request hooks</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
           </div>
         </div>
 

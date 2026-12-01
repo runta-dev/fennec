@@ -189,6 +189,8 @@ body {
   --magpie-chip-active-fg: #ffffff;
   --magpie-hub-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
   --magpie-hub-shadow-hover: 0 20px 44px rgba(0, 0, 0, 0.6);
+  --magpie-panel-bg: #15171c;
+  --magpie-fennec-line: #3a3e4a;
   background: #15171c;
   border-color: #262932;
   color: var(--text);
