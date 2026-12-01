@@ -1023,15 +1023,17 @@ impl FennecWindow {
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
-            // FEN-441: a watcher proposal is a card, with its why inside.
+            // FEN-441: a proposal (trigger, thread, agenda). FEN-477 (#727): a
+            // plain agent message with its buttons in it, not a card.
             if let Some(p) = m.proposal.as_ref().filter(|_| m.agent) {
-                let row_key = row_key.clone();
                 rows.push(bubbles::Row {
                     key: row_key,
                     agent: true,
                     at: m.at.clone(),
+                    body: SharedString::from(self.proposal_text(&key, m, p)),
                     images,
-                    card: Some(self.proposal_card(&project, &key, m, p, on_link.clone(), window, cx)),
+                    on_link: Some(on_link.clone()),
+                    actions: self.proposal_actions(&project, &key, m.id, p, window, cx),
                     tray: Some(self.message_tray(m.id, m.agent, &m.body, cx)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
@@ -1075,7 +1077,6 @@ impl FennecWindow {
                 quote,
                 tray,
                 on_menu,
-                card: None,
                 caption: None,
                 spacer: None,
                 divider_spacer,

@@ -41,9 +41,6 @@ pub(in crate::app) struct Row {
     /// FEN-366: the hover tray beside the bubble, and the right-click menu.
     pub tray: Option<AnyElement>,
     pub on_menu: Option<MenuOpen>,
-    /// FEN-441: a card drawn in place of the text bubble (a watcher
-    /// proposal), on the sender's side.
-    pub card: Option<AnyElement>,
     /// FEN-440: a line above the bubble, on its side (the thread modal's
     /// author and time).
     pub caption: Option<AnyElement>,
@@ -160,11 +157,6 @@ fn time_divider(at: &str) -> AnyElement {
         .pb(px(6.0))
         .child(div().text_size(px(11.5)).text_color(c("f_muted")).child(crate::local_time::chat_divider(at)))
         .into_any_element()
-}
-
-/// FEN-441: the owner agent's bubble fill, for cards drawn on its side.
-pub(super) fn agent_fill() -> f32 {
-    fill(true)
 }
 
 /// A bubble's fill: `f_text` at this opacity.
@@ -381,7 +373,6 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .children(row.images)
                 .children(loose_actions)
                 .children(text_bubble)
-                .children(row.card)
                 .children(row.tray)
                 .when_some(row.on_menu, |d, open| d.on_mouse_down(MouseButton::Right, open)),
             row.rise,
