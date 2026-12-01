@@ -41,8 +41,11 @@ pub fn cause(name: &'static str) {
 
 fn take_causes() -> String {
     let mut causes = CAUSES.lock().unwrap();
-    let s: String = causes.iter().map(|(n, c)| format!(r#","n_{n}":{c}"#)).collect();
+    let mut s: String = causes.iter().map(|(n, c)| format!(r#","n_{n}":{c}"#)).collect();
     causes.iter_mut().for_each(|(_, c)| *c = 0);
+    // Which source lines asked for animation frames (gpui's counter).
+    let raf: Vec<String> = gpui::frame_requests::take().into_iter().take(6).map(|(at, n)| format!(r#""{at}":{n}"#)).collect();
+    s.push_str(&format!(r#","raf":{{{}}}"#, raf.join(",")));
     s
 }
 

@@ -2680,7 +2680,10 @@ impl Window {
     /// which automatically respects [`App::reduce_motion`]. When using this
     /// method directly for decorative motion, check [`App::reduce_motion`]
     /// and skip the frame request when it is set.
+    #[track_caller]
     pub fn request_animation_frame(&self) {
+        // HERDR (FEN-392): who asks for frames, for the app's bench line.
+        frame_requests::note(std::panic::Location::caller());
         let entity = self.current_view();
         self.on_next_frame(move |_, cx| cx.notify(entity));
     }
@@ -9749,5 +9752,35 @@ mod inspector_tests {
             }
         })
         .expect("closed inspector has no bookkeeping and no style overrides");
+    }
+}
+
+/// HERDR (FEN-392): counts `Window::request_animation_frame` calls by the
+/// source line that made them, so an app can tell what keeps asking for
+/// frames while nothing seems to move.
+pub mod frame_requests {
+    use std::collections::HashMap;
+    use std::panic::Location;
+    use std::sync::Mutex;
+
+    static COUNTS: Mutex<Option<HashMap<&'static Location<'static>, u64>>> = Mutex::new(None);
+
+    pub(crate) fn note(at: &'static Location<'static>) {
+        if let Ok(mut counts) = COUNTS.lock() {
+            *counts.get_or_insert_with(HashMap::new).entry(at).or_default() += 1;
+        }
+    }
+
+    /// The counts since the last call, as `file:line` and calls, most first.
+    pub fn take() -> Vec<(String, u64)> {
+        let Ok(mut counts) = COUNTS.lock() else { return Vec::new() };
+        let mut list: Vec<_> = counts
+            .take()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(at, n)| (format!("{}:{}", at.file().rsplit('/').next().unwrap_or(""), at.line()), n))
+            .collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1));
+        list
     }
 }
