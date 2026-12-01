@@ -271,7 +271,7 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 				f.Detail += ": " + s.Msg
 			}
 			f.Detail += "."
-		case isEnded && now.Sub(ended.At) >= PatrolEndedAfter:
+		case isEnded && now.Sub(ended.At) >= ended.wait():
 			endedFinding(&f, ended, now)
 		default:
 			if e, n, at := RepeatedError(tail); n >= PatrolRepeats && now.Sub(at) <= patrolLoopWindow {

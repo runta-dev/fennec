@@ -20,8 +20,11 @@ import (
 //
 // The patrol sees it from either side:
 //   - herdr-core says "error" (its message is the error), for any agent;
-//   - Claude Code's log ends with an API error, an interrupted turn, or a
-//     finished turn while herdr-core still says working.
+//   - Claude Code's log ends with an API error or an interrupted turn.
+//
+// A turn that simply finished is not one: an agent waiting on background
+// work ends its turn on purpose (FEN-445 was nudged that way on the first
+// day), and a done / idle agent is the scheduler's stall.
 //
 // Its action is the patrol's own: it types a follow-up into the session
 // (Store.FollowUp, the same as a person's reply while the agent works) and
@@ -35,6 +38,9 @@ var (
 	// retries a dropped connection by itself before it gives up, and a
 	// person who is about to type should not be raced.
 	PatrolEndedAfter = time.Minute
+	// PatrolInterruptedAfter: a person who pressed Esc is usually about to
+	// type; give them time first.
+	PatrolInterruptedAfter = 10 * time.Minute
 	// PatrolNudges: turns in a row that end that way with no work in them
 	// before the owner agent is told instead (the first ended turn plus
 	// this many failed nudges).
@@ -48,7 +54,6 @@ var (
 const (
 	EndedAPIError    = "api_error"   // Claude Code's synthetic "API Error: …" reply
 	EndedInterrupted = "interrupted" // "[Request interrupted by user]"
-	EndedTurn        = "turn_end"    // a finished turn, but herdr-core still says working
 	EndedAgentError  = "agent_error" // herdr-core status "error" (any agent)
 )
 
@@ -132,8 +137,6 @@ func endOf(e logEntry) string {
 		return EndedAPIError
 	case interrupted(e):
 		return EndedInterrupted
-	case e.typ == "assistant" && !e.tool && e.stop == "end_turn":
-		return EndedTurn
 	}
 	return ""
 }
@@ -196,11 +199,7 @@ func turnEnded(s Session, tail []byte) (TurnEnd, bool) {
 	if stopped(s.Status) {
 		return TurnEnd{}, false
 	}
-	e, ok := LogTurnEnded(tail)
-	if !ok || e.Why == EndedTurn && s.Status != "working" {
-		return TurnEnd{}, false
-	}
-	return e, true
+	return LogTurnEnded(tail)
 }
 
 func (e TurnEnd) short() string {
@@ -210,7 +209,7 @@ func (e TurnEnd) short() string {
 	case EndedInterrupted:
 		return "turn interrupted"
 	}
-	return "turn ended without a report"
+	return "stopped"
 }
 
 func (e TurnEnd) sentence() string {
@@ -223,7 +222,15 @@ func (e TurnEnd) sentence() string {
 	case EndedInterrupted:
 		return "Your last turn was interrupted"
 	}
-	return "Your last turn ended without reporting back"
+	return "Your last turn stopped"
+}
+
+// wait is how long the turn must have been over before the patrol acts.
+func (e TurnEnd) wait() time.Duration {
+	if e.Why == EndedInterrupted {
+		return PatrolInterruptedAfter
+	}
+	return PatrolEndedAfter
 }
 
 // endedFinding fills an "ended" finding.
@@ -231,7 +238,7 @@ func endedFinding(f *Finding, e TurnEnd, now time.Time) {
 	f.Kind, f.Short, f.Activity, f.Count, f.Minutes = "ended", e.short(), e.At, e.Streak, mins(now.Sub(e.At))
 	f.Error, f.Why = e.Text, e.Why
 	what := map[string]string{EndedAPIError: "stopped on an error", EndedAgentError: "stopped on an error",
-		EndedInterrupted: "had its turn interrupted", EndedTurn: "ended its turn"}[e.Why]
+		EndedInterrupted: "had its turn interrupted"}[e.Why]
 	f.Detail = fmt.Sprintf("%s's agent %s %s ago without reporting and is sitting at its prompt, but the thread still shows running", f.Ref, what, minutes(now.Sub(e.At)))
 	if e.Text != "" && (e.Why == EndedAPIError || e.Why == EndedAgentError) {
 		f.Detail += fmt.Sprintf(" (%q)", e.Text)

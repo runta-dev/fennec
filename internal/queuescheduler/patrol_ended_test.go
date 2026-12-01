@@ -121,8 +121,11 @@ func TestPatrolEndedLeavesOtherSessionsAlone(t *testing.T) {
 		s    Session
 		tail string
 	}{
-		"a tool is running":       {Session{Status: "working"}, toolRunning},
-		"background shell open":   {Session{Status: "working", Background: true}, endTurn},
+		"a tool is running":     {Session{Status: "working"}, toolRunning},
+		"background shell open": {Session{Status: "working", Background: true}, endTurn},
+		// FEN-445: its agent ended its turn to wait on a jarvis build, and
+		// herdr-core said working without a background record.
+		"a finished turn":         {Session{Status: "working"}, endTurn},
 		"done is the scheduler's": {Session{Status: "done"}, string(fen384Tail(t))},
 		"asking":                  {Session{Status: "blocked"}, string(fen384Tail(t))},
 	} {
@@ -245,5 +248,22 @@ func TestHerdrErrorStatusIsAnEndedTurn(t *testing.T) {
 	// With Claude Code's log beside it, the log's streak and kind win.
 	if e, _ := turnEnded(s, errorTurns(2, fen384At)); e.Why != EndedAPIError || e.Streak != 2 {
 		t.Fatalf("%+v", e)
+	}
+}
+
+func TestPatrolGivesAnInterruptedTurnTime(t *testing.T) {
+	tail := []byte(claudeLine("user", fen384At, `[{"type":"text","text":"[Request interrupted by user]"}]`, ""))
+	pt, r := endedPatrol(t, Session{}, tail)
+	pt.Sessions = staticSessions(Session{ID: r.Session, State: "live", Status: "working", Address: "t1", StatusAt: r.Runs[0].Started})
+	at := fen384At.Add(5 * time.Minute)
+	pt.Now = func() time.Time { return at }
+	patrolRun(t, pt)
+	if m := lastMessage(t, pt, r.Number); m.FollowUp {
+		t.Fatalf("nudged 5 min after an interrupt: %+v", m)
+	}
+	at = fen384At.Add(PatrolInterruptedAfter + time.Minute)
+	patrolRun(t, pt)
+	if m := lastMessage(t, pt, r.Number); !m.FollowUp || !strings.Contains(m.Body, "interrupted") {
+		t.Fatalf("not nudged: %+v", m)
 	}
 }
