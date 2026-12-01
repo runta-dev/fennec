@@ -12,7 +12,8 @@ import (
 
 // Watchers (FEN-441): the owner agent declares its own watchers. Creating
 // one needs no approval (#494): it starts at once and a restrained notice in
-// the channel tells the person, who can stop it. Changing what one does,
+// the channel tells the person, who can stop it from the Triggers tab (the
+// notice has no Stop button since FEN-456). Changing what one does,
 // its logic, or retiring it still posts a proposal card the person approves
 // or rejects with one click. Rejections and stops come back from
 // action=list and refuse a watcher like one the person turned down; the
@@ -22,7 +23,7 @@ var watcherTool = map[string]any{
 	"name": "watcher",
 	"description": "Your own watchers: cheap checks that run on a schedule without you and wake you when something you care about happens, so you can follow up on your own (the person sees them as triggers, 触发器 in Chinese: call them that when you talk to them). " +
 		"action=list shows this project's watchers (with how often each woke you), proposals waiting, and the watchers and proposals the person stopped or rejected, with their reasons: read it before creating one. " +
-		"action=create starts a new watcher at once, no approval needed: a short notice in the channel tells the person what it watches and your why, and they can stop it with one click (a stop counts against your watchers; see action=list). " +
+		"action=create starts a new watcher at once, no approval needed: a short notice in the channel tells the person what it watches and your why; the notice has no buttons, and the person stops a trigger from the Triggers tab, in its detail page (a stop counts against your watchers; see action=list). " +
 		"action=update changes an active watcher: changing what it watches, how often, or when it wakes or retires posts a proposal card too; changing only title, what, icon, why, expect or wake.note applies at once. " +
 		"action=retire proposes retiring an active watcher (needs name, why). " +
 		"action=update with logic proposes a new version of how a built-in watcher judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
@@ -139,7 +140,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Watcher %s started; its first check is in %s. Notice #%d tells the person, who can stop it. Don't repeat it in a post.", w.Name, firstIn(w), m.ID) + drew, nil
+		return fmt.Sprintf("Watcher %s started; its first check is in %s. Notice #%d tells the person; they can stop it from the Triggers tab. Don't repeat it in a post.", w.Name, firstIn(w), m.ID) + drew, nil
 	case "update":
 		if len(in.Logic) > 0 && string(in.Logic) != "null" {
 			// FEN-442: a new version of a built-in watcher's logic.

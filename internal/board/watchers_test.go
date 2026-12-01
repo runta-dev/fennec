@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"fennec/internal/ingestion"
 )
 
 func recheck(name string) Watcher {
@@ -227,7 +229,7 @@ func TestProposalCardsInHistoryAndOverHTTP(t *testing.T) {
 	var b strings.Builder
 	c, _ := s.Main(p.ID)
 	FormatMainMessage(&b, c.Messages[len(c.Messages)-1], "owner agent")
-	if !strings.Contains(b.String(), `[watcher proposal: create "a" (thread FEN-1), every 1d, retires after 1 wake(s) — started at once (no approval needed); the person can stop it]`) {
+	if !strings.Contains(b.String(), `[watcher proposal: create "a" (thread FEN-1), every 1d, retires after 1 wake(s) — started at once (no approval needed); the person can stop it from the Triggers tab]`) {
 		t.Fatal(b.String())
 	}
 	h := s.Handler()
@@ -257,5 +259,60 @@ func TestProposalCardsInHistoryAndOverHTTP(t *testing.T) {
 	}
 	if w := post("/v1/projects/"+p.ID+"/main/watchers/settings", `{"auto_low_risk":true}`); w.Code == http.StatusOK {
 		t.Fatal("the auto_low_risk setting is gone")
+	}
+}
+
+// FEN-456: the notice has no Stop any more; the trigger's detail page stops
+// it by name. With its notice in the channel the notice reads "stopped";
+// without one it is retired and kept the same way.
+func TestStopWatcherFromItsDetailPage(t *testing.T) {
+	s, p := watcherProject(t)
+	m, _ := s.ProposeWatcher(p.ID, ProposeCreate, recheck("a"), "why", 0)
+	h := s.Handler()
+	post := func(path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+		r.Host = "board.fennec"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := post("/v1/projects/"+p.ID+"/ingestions/nope/stop", `{}`); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown trigger: %d", w.Code)
+	}
+	if w := post("/v1/projects/"+p.ID+"/ingestions/a/stop", `{"author":"shiqi"}`); w.Code != http.StatusOK {
+		t.Fatalf("stop: %d %s", w.Code, w.Body)
+	}
+	c, _ := s.Main(p.ID)
+	for _, msg := range c.Messages {
+		if msg.ID == m.ID && (msg.Proposal == nil || msg.Proposal.State != ProposalStopped || msg.Proposal.By != "shiqi") {
+			t.Fatalf("notice after stop: %+v", msg.Proposal)
+		}
+	}
+	f, _ := s.Watchers(p.ID)
+	if len(f.Active()) != 0 || len(f.Rejected) != 1 || !f.Rejected[0].Stopped {
+		t.Fatalf("after stop: %+v", f)
+	}
+	if w := post("/v1/projects/"+p.ID+"/ingestions/a/stop", `{}`); w.Code != http.StatusConflict {
+		t.Fatalf("stopping twice: %d", w.Code)
+	}
+
+	// No notice (approved through a card, or the notice is gone).
+	b := recheck("b")
+	b.Watch.Ref = "FEN-2"
+	s.ProposeWatcher(p.ID, ProposeCreate, b, "why", 0)
+	s.changeWatchers(p.ID, func(f *WatcherFile) error { f.Find("b").Proposal = 0; return nil })
+	if err := s.StopWatcher(p.ID, "b", "shiqi"); err != nil {
+		t.Fatal(err)
+	}
+	f, _ = s.Watchers(p.ID)
+	if w := f.Find("b"); w == nil || w.State != WatcherRetired || w.RetiredWhy != "stopped by the person" || len(f.Rejected) != 2 || !f.Rejected[1].Stopped {
+		t.Fatalf("after stop without a notice: %+v", f)
+	}
+	if book, _ := s.WatcherBook(p.ID); book.Ledger["b"] == nil || book.Ledger["b"].Negative == 0 {
+		t.Fatalf("the stop counts against it: %+v", book)
+	}
+	l := IngestionList{Ingestions: []ingestion.Status{{Name: "b"}}}.WithFaces(f)
+	if l.Faces["b"].State != WatcherRetired || l.Faces["b"].Script != "" {
+		t.Fatalf("face state: %+v", l.Faces)
 	}
 }

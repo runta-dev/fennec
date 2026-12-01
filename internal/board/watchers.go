@@ -26,7 +26,9 @@ import (
 // checks, when it wakes the owner agent, and when it retires. Since #494
 // (FEN-441 follow-up) the owner agent creates one at once: a restrained
 // notice in the channel (MainMessage.Proposal, state "started") says what
-// it watches and why, with a Stop for the person. Stopping it, like
+// it watches and why. The person stops it from the Triggers tab, in its
+// detail page (StopWatcher; FEN-456 took the one-tap Stop off the notice,
+// people tapped it by accident). Stopping it, like
 // rejecting a card, is kept with the person's reason, written to the
 // project's knowledge so the same watcher isn't started again, and
 // recorded as negative feedback in the watcher ledger (LedgerFeedback),
@@ -78,10 +80,10 @@ const (
 	ProposalPending  = "pending"
 	ProposalApproved = "approved"
 	ProposalRejected = "rejected"
-	// ProposalStarted: a new watcher, started at once; the notice offers
-	// Stop (#494).
+	// ProposalStarted: a new watcher, started at once (#494); it is stopped
+	// from the Triggers tab (FEN-456).
 	ProposalStarted = "started"
-	// ProposalStopped: the person stopped a started watcher from its notice.
+	// ProposalStopped: the person stopped a started watcher.
 	ProposalStopped = "stopped"
 	// ProposalAuto: before #494, a low-risk watcher created directly; old
 	// cards still carry it.
@@ -649,8 +651,8 @@ func (f WatcherFile) RejectedLike(action string, w Watcher) *WatcherRejection {
 // message: body is why, in the person's language. For create, w is the full
 // declaration; for update, w is the whole new declaration (the caller
 // merged it); for retire, only its Name counts. A create needs no approval
-// (#494): the watcher starts at once and the message is its notice, with a
-// Stop for the person (DecideWatcher with DecideStop). seen is passed on
+// (#494): the watcher starts at once and the message is its notice; the
+// person stops it from the Triggers tab (StopWatcher). seen is passed on
 // like a reply's (MainReply.Seen).
 func (s Store) ProposeWatcher(project, action string, w Watcher, body string, seen int) (MainMessage, error) {
 	body = strings.TrimSpace(body)
@@ -763,13 +765,14 @@ func (s Store) supersede(project string, id int) {
 const (
 	DecideApprove = "approve"
 	DecideReject  = "reject"
-	// DecideStop stops a watcher started without approval, from its notice
-	// (#494).
+	// DecideStop stops a watcher started without approval (#494). Since
+	// FEN-456 the desktop asks it through StopWatcher, from the trigger's
+	// detail page; old clients may still send it for a notice.
 	DecideStop = "stop"
 )
 
 // FeedbackStopped is the ledger's feedback kind for a watcher the person
-// stopped from its notice (#494); it counts −1 in its weight (FEN-442).
+// stopped (#494); it counts −1 in its weight (FEN-442).
 const FeedbackStopped = "stopped"
 
 // ErrDecided: the proposal was already decided (or replaced).
@@ -959,6 +962,59 @@ func applyProposal(f *WatcherFile, p WatcherProposal, id int, now time.Time) err
 		cur.State, cur.Retired, cur.RetiredWhy, cur.Rev = WatcherRetired, &now, "retired by the person's approval", cur.Rev+1
 	}
 	return nil
+}
+
+// StopWatcher stops an active watcher the owner agent declared, by name:
+// the person's Stop in the trigger's detail page (FEN-456). When its
+// "started" notice is still in the channel it is stopped exactly like the
+// notice's old Stop (DecideWatcher), so the notice reads "stopped" and offers
+// "Say why"; otherwise it is retired and kept like one. Either way the same
+// watcher isn't started again and the stop counts against it in the ledger.
+func (s Store) StopWatcher(project, name, by string) error {
+	f, err := s.Watchers(project)
+	if err != nil {
+		return err
+	}
+	w := f.Find(name)
+	if w == nil {
+		return ErrNotFound
+	}
+	if w.State != WatcherActive {
+		return fmt.Errorf("%w: trigger %q is not running", ErrDecided, name)
+	}
+	if w.Proposal > 0 {
+		if c, err := s.Main(project); err == nil {
+			for _, m := range c.Messages {
+				if m.ID == w.Proposal && m.Proposal != nil && m.Proposal.State == ProposalStarted && m.Proposal.Watcher.Name == name {
+					_, err := s.DecideWatcher(project, m.ID, DecideStop, by, "")
+					return err
+				}
+			}
+		}
+	}
+	now := s.now()
+	stopped := false
+	f, err = s.changeWatchers(project, func(f *WatcherFile) error {
+		cur := f.Find(name)
+		if cur == nil || cur.State != WatcherActive {
+			return fmt.Errorf("%w: trigger %q is not running", ErrDecided, name)
+		}
+		cur.State, cur.Retired, cur.RetiredWhy, cur.Rev = WatcherRetired, &now, "stopped by the person", cur.Rev+1
+		f.Rejected = append(f.Rejected, WatcherRejection{Proposal: cur.Proposal, Action: ProposeCreate, Name: cur.Name, Title: cur.Title,
+			What: cur.What, Watch: cur.signature(), By: by, At: now, Stopped: true})
+		if n := len(f.Rejected); n > 100 {
+			f.Rejected = f.Rejected[n-100:]
+		}
+		stopped = true
+		return nil
+	})
+	if err != nil || !stopped {
+		return err
+	}
+	if _, err := s.LedgerFeedback(project, name, FeedbackStopped, -1, ""); err != nil {
+		log.Printf("watcher ledger %s: %v", project, err)
+	}
+	return s.writeRejectionKnowledge(project, f.Rejected)
 }
 
 // RetireWatcher retires an active watcher by its own rule (or the owner

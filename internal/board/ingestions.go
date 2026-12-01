@@ -380,13 +380,20 @@ type IngestionList struct {
 type WatcherFace struct {
 	What string `json:"what,omitempty"`
 	Icon string `json:"icon,omitempty"`
+	// State is the declaration's (active, retired, …): the detail page
+	// offers Stop only while it is active (FEN-456).
+	State string `json:"state,omitempty"`
+	// Script is what the trigger runs, shown read-only under the detail
+	// page's "View implementation" (FEN-456): today a command trigger's
+	// command; FEN-458's script triggers put their source here.
+	Script string `json:"script,omitempty"`
 }
 
 // WithFaces adds the declared watchers' descriptions and icons.
 func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 	for _, st := range l.Ingestions {
 		w := f.Find(st.Name)
-		if w == nil || (w.What == "" && w.Icon == "") {
+		if w == nil {
 			continue
 		}
 		if l.Faces == nil {
@@ -398,7 +405,11 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		if err != nil {
 			icon = ""
 		}
-		l.Faces[st.Name] = WatcherFace{What: w.What, Icon: icon}
+		face := WatcherFace{What: w.What, Icon: icon, State: w.State}
+		if w.Watch.Kind == WatchCommand {
+			face.Script = w.Watch.Run
+		}
+		l.Faces[st.Name] = face
 	}
 	return l
 }

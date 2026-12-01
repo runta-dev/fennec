@@ -221,6 +221,13 @@ impl FennecWindow {
     /// FEN-316: "✓ Done [FEN-n]" where a Mark done was (FEN-342: in the
     /// text color, white in dark like Grok bot's, not green; no Undo).
     pub(super) fn done_badge(&self, reference: Option<String>, size: f32) -> AnyElement {
+        self.state_badge(true, t("resolved"), reference, size)
+    }
+
+    /// The Done label for any settled state (FEN-456, #598: a decided
+    /// proposal card's "✓ Approved", and "Rejected" without the check, in
+    /// the muted colour).
+    pub(super) fn state_badge(&self, mark: bool, label: String, reference: Option<String>, size: f32) -> AnyElement {
         h_flex()
             .flex_none()
             .h(px(size * 2.0 + 2.0))
@@ -228,9 +235,9 @@ impl FennecWindow {
             .gap(px(5.0))
             .text_size(px(size))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(c("f_text"))
-            .child(ui::icon("check", size, c("f_text")))
-            .child(t("resolved"))
+            .text_color(if mark { c("f_text") } else { c("f_muted") })
+            .when(mark, |d| d.child(ui::icon("check", size, c("f_text"))))
+            .child(label)
             .children(reference.map(|r| div().text_color(c("f_muted")).child(r)))
             .into_any_element()
     }

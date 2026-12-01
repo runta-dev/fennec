@@ -481,7 +481,7 @@ func (s Store) Handler() http.Handler {
 		}
 	})
 	// FEN-441: the person approves or rejects a watcher proposal card, or
-	// stops a watcher from its "started" notice ({msg} is its message id;
+	// (older clients) stops a watcher from its "started" notice ({msg} is its message id;
 	// decision approve, reject or stop). A rejected card may get its reason later:
 	// reject it again with the reason.
 	mux.HandleFunc("POST /v1/projects/{id}/main/proposals/{msg}", func(w http.ResponseWriter, r *http.Request) {
@@ -563,6 +563,15 @@ func (s Store) Handler() http.Handler {
 		project := r.PathValue("id")
 		if _, err := s.Project(project); err != nil {
 			reply(w, nil, err)
+			return
+		}
+		// FEN-456: Stop, from a trigger's detail page, retires it at once.
+		if r.PathValue("action") == "stop" {
+			var body struct{ Author string }
+			if decode(w, r, &body) {
+				err := s.StopWatcher(project, r.PathValue("name"), body.Author)
+				reply(w, map[string]bool{"stopped": err == nil}, err)
+			}
 			return
 		}
 		err := s.RequestIngestion(project, r.PathValue("name"), r.PathValue("action"))

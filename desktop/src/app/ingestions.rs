@@ -48,10 +48,8 @@ const COL_GAP: f32 = 12.0;
 /// An owner agent action at most this long after a finding about the same
 /// thread is shown on the finding's row.
 const MERGE_MS: u64 = 30 * 60_000;
-/// Log lines shown under Advanced.
+/// Log lines shown under View implementation.
 const LOG_LINES: usize = 15;
-/// The Overview's status circle, and its headline's line height.
-const HERO_MARK: f32 = 26.0;
 /// Recent catches the Overview lists.
 const RECENT: usize = 5;
 /// FEN-445: a watcher row's icon slot (Sessions' card slot, FEN-444) and
@@ -83,6 +81,17 @@ pub(crate) struct IngestionModal {
     pub advanced: bool,
     /// FEN-388: Activity shows routine rows too.
     pub show_all: bool,
+    /// FEN-456: Stop asked to be confirmed, then sent.
+    pub stop: StopStep,
+}
+
+/// FEN-456: the detail page's Stop: one click asks, the second stops.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StopStep {
+    #[default]
+    Idle,
+    Confirm,
+    Stopping,
 }
 
 impl FennecWindow {
@@ -461,6 +470,7 @@ impl FennecWindow {
             expanded: None,
             advanced: false,
             show_all: false,
+            stop: StopStep::Idle,
         });
         self.fetch_ingestion_detail(cx);
         if let Some(frame) = frame {
@@ -541,6 +551,78 @@ impl FennecWindow {
             // The queue service looks for requests every 3 s.
             cx.background_executor().timer(Duration::from_secs(4)).await;
             let _ = this.update(cx, |this, cx| this.fetch_ingestion_detail(cx));
+        }));
+    }
+
+    /// FEN-456: Stop for a trigger the owner agent added (the built-in ones
+    /// have none). It is the only place one is stopped: the channel notice
+    /// has no button, people tapped it by accident. One click asks, the
+    /// second stops it; then it reads "Stopped".
+    fn stop_row(&self, st: &IngestionStatus, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let m = self.ingestion_modal.as_ref()?;
+        let face = self.ingestion_feeds.get(&m.project)?.faces.get(&st.name)?;
+        let row = h_flex().debug_selector(|| "ingestion-stop-row".into()).gap(px(8.0)).items_center();
+        let quiet = |text: String| div().text_size(px(12.5)).text_color(c("f_muted")).child(text);
+        let row = match (face.state.as_str(), m.stop) {
+            ("active", StopStep::Idle) => row.child(
+                secondary_button("ingestion-stop", t("ingestion_stop"), false)
+                    .debug_selector(|| "ingestion-stop".into())
+                    .on_click(cx.listener(|this, _, _, cx| this.step_stop(StopStep::Confirm, cx))),
+            ),
+            ("active", StopStep::Confirm) => row
+                .child(quiet(t("ingestion_stop_confirm")))
+                .child(
+                    secondary_button("ingestion-stop-cancel", t("cancel"), false)
+                        .on_click(cx.listener(|this, _, _, cx| this.step_stop(StopStep::Idle, cx))),
+                )
+                .child(
+                    secondary_button("ingestion-stop-yes", t("ingestion_stop_yes"), false)
+                        .debug_selector(|| "ingestion-stop-yes".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.stop_trigger(cx))),
+                ),
+            ("active", StopStep::Stopping) | ("retired", _) => row.child(quiet(t("ingestion_stopped"))),
+            _ => return None,
+        };
+        Some(row.into_any_element())
+    }
+
+    fn step_stop(&mut self, step: StopStep, cx: &mut Context<Self>) {
+        if let Some(m) = self.ingestion_modal.as_mut() {
+            m.stop = step;
+            cx.notify();
+        }
+    }
+
+    /// FEN-456: stops the open trigger. It reads "Stopped" at once, and its
+    /// channel notice too; a failure puts the Stop back.
+    fn stop_trigger(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(scope)) = (self.ingestion_modal.as_mut(), self.board_scope.clone()) else {
+            return;
+        };
+        m.stop = StopStep::Stopping;
+        let (project, name, me) = (m.project.clone(), m.name.clone(), self.me.clone());
+        cx.notify();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let (p, n) = (project.clone(), name.clone());
+            let answer = cx.background_spawn(async move { scope.run(|| board::stop_watcher(&p, &n, &me)) }).await;
+            let _ = this.update(cx, |this, cx| {
+                match answer {
+                    Ok(()) => {
+                        if let Some(face) = this.ingestion_feeds.get_mut(&project).and_then(|f| f.faces.get_mut(&name)) {
+                            face.state = "retired".into();
+                        }
+                        this.mark_notice_stopped(&project, &name);
+                        this.fetch_ingestion_list(project.clone(), cx);
+                    }
+                    Err(e) => {
+                        tracing::warn!("trigger {name}: stop failed: {e:#}");
+                        if let Some(m) = this.ingestion_modal.as_mut().filter(|m| m.name == name) {
+                            m.stop = StopStep::Idle;
+                        }
+                    }
+                }
+                cx.notify();
+            });
         }));
     }
 
@@ -674,9 +756,12 @@ impl FennecWindow {
         )
     }
 
-    /// FEN-388: how it is doing (a sentence, with what it last saw), what
-    /// it does in plain words, what it recently handled, and the technical
-    /// part behind Advanced.
+    /// FEN-456 (#606–#608): by default only what it watches (one
+    /// sentence) and what it recently fired on, with what each led to; a
+    /// line only when it is in trouble or held back; its Stop. How it works
+    /// is behind "View implementation" at the bottom: the script (or the
+    /// command) read-only, and its recent logs. Nothing is edited here:
+    /// changes go through the owner agent in the channel.
     fn ingestion_overview(
         &self,
         d: &IngestionDetail,
@@ -686,40 +771,22 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let st = &d.status;
+        let face = self.ingestion_modal.as_ref().and_then(|m| self.ingestion_feeds.get(&m.project)).and_then(|f| f.faces.get(&st.name));
         let (fine, headline, sub) = hero_status(st, now);
-        let hero = h_flex()
-            .items_start()
-            .gap(px(12.0))
-            .px(px(16.0))
-            .py(px(14.0))
-            .rounded(px(12.0))
-            .bg(c("f_card"))
-            .child(
-                div()
-                    .size(px(HERO_MARK))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    // FEN-410 (the user): the check is the text colour, not
-                    // green; trouble keeps its orange.
-                    .bg(if fine { c("f_field") } else { c("orange").opacity(0.16) })
-                    .child(status_mark(fine, 14.0)),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(3.0))
-                    // The headline's line is as tall as the mark, so the two
-                    // share a centre.
-                    .child(div().text_size(px(15.0)).line_height(px(HERO_MARK)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(headline))
-                    // FEN-434: "2 min ago · …" changes like a status.
-                    .child(super::swap::swap_text("sense-hero-sub", sub, |d| {
-                        d.text_size(px(12.5)).line_height(relative(1.5)).text_color(c("f_muted"))
-                    })),
-            );
+        // Only trouble earns a line; "all good" is the quiet default.
+        let trouble = (!fine).then(|| {
+            h_flex()
+                .debug_selector(|| "ingestion-trouble".into())
+                .items_start()
+                .gap(px(8.0))
+                .child(on_line(13.0, status_mark(false, 12.0)))
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(headline))
+                        .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(sub)),
+                )
+        });
         let rows = event_rows(st, &d.events);
         let caught: Vec<&EventRow> = rows.iter().filter(|r| r.thread.is_some() && !r.routine).take(RECENT).collect();
         let recent = if caught.is_empty() {
@@ -747,7 +814,22 @@ impl FennecWindow {
                 )
                 .into_any_element()
         };
-        let advanced_head = h_flex()
+        // FEN-442: a held-back trigger says so, and can be turned back on.
+        let held = d.ledger.as_ref().is_some_and(|l| !l.level.is_empty());
+        let ledger = held
+            .then(|| {
+                watcher_ledger::ledger_section(
+                    d,
+                    now,
+                    Some(
+                        secondary_button("ingestion-resume", t("ingestion_resume"), false)
+                            .on_click(cx.listener(|this, _, _, cx| this.ask_ingestion("resume", cx)))
+                            .into_any_element(),
+                    ),
+                )
+            })
+            .flatten();
+        let implementation_head = h_flex()
             .id("ingestion-advanced")
             .debug_selector(|| "ingestion-advanced".into())
             .gap(px(6.0))
@@ -759,28 +841,22 @@ impl FennecWindow {
                 let chevron = ui::icon("chevron", 13.0, c("f_muted"));
                 if advanced { chevron } else { chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2))) }
             })
-            .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(t("ingestion_advanced")));
+            .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(t("ingestion_implementation")));
+        let builtin = st.name == watcher_ledger::REVIEW || st.name == watcher_ledger::DEMAND;
         v_flex()
             .gap(px(22.0))
-            .child(hero)
-            .child(section(t("ingestion_what_it_does"), para(about_of(st))))
-            .children(watcher_ledger::ledger_section(d, now, {
-                // FEN-442: a down-weighted watcher can be turned back on.
-                let held = d.ledger.as_ref().is_some_and(|l| !l.level.is_empty());
-                held.then(|| {
-                    secondary_button("ingestion-resume", t("ingestion_resume"), false)
-                        .on_click(cx.listener(|this, _, _, cx| this.ask_ingestion("resume", cx)))
-                        .into_any_element()
-                })
-            }))
-            .when(st.name != watcher_ledger::REVIEW && st.name != watcher_ledger::DEMAND, |v| v.child(section(t("ingestion_recent_catches"), recent)))
+            .children(trouble)
+            .child(section(t("ingestion_watches"), para(what_of(st, face))))
+            .children(ledger)
+            .when(!builtin, |v| v.child(section(t("ingestion_recent_catches"), recent)))
             .children(watcher_ledger::reviews_section(d, now))
+            .children(self.stop_row(st, cx))
             .child(
                 v_flex()
                     .gap(px(14.0))
                     .pt(px(4.0))
-                    .child(advanced_head)
-                    .when(advanced, |d| d.child(self.ingestion_advanced(st, now, asked, cx))),
+                    .child(implementation_head)
+                    .when(advanced, |d| d.child(self.ingestion_implementation(st, face, asked, cx))),
             )
             .into_any_element()
     }
@@ -968,21 +1044,43 @@ impl FennecWindow {
         out.into_any_element()
     }
 
-    /// FEN-388: what was the Health tab, under the Overview's Advanced:
-    /// schedule, the supervisor's checks, Check now / Test connection, logs.
-    fn ingestion_advanced(&self, st: &IngestionStatus, now: u64, asked: Option<&'static str>, cx: &mut Context<Self>) -> AnyElement {
-        let checks = health_checks(st, now);
-        let mut facts = vec![
-            (t("ingestion_health_label"), health_word(&st.health)),
-            (
-                t("ingestion_schedule"),
-                tf("ingestion_schedule_value", &[("every", &span(st.cadence_ms())), ("max", &span(st.max_run_ms()))]),
-            ),
-        ];
-        if !st.reason.trim().is_empty() {
-            facts.push((t("ingestion_x_reason"), st.reason.clone()));
-        }
+    /// FEN-456: "View implementation": what it runs, read-only (a script
+    /// or command as plain monospace; for a built-in, how it judges in
+    /// words), its recent logs, and Check now / Test connection.
+    fn ingestion_implementation(&self, st: &IngestionStatus, face: Option<&board::WatcherFace>, asked: Option<&'static str>, cx: &mut Context<Self>) -> AnyElement {
+        let code = |text: String, selector: &'static str| {
+            div()
+                .debug_selector(move || selector.into())
+                .p(px(10.0))
+                .rounded(px(8.0))
+                .bg(c("f_card"))
+                .font_family(crate::settings::DEFAULT_FONT)
+                .text_size(px(11.5))
+                .line_height(relative(1.5))
+                .text_color(c("f_text"))
+                .child(text)
+                .into_any_element()
+        };
+        let script = face.map(|f| f.script.trim()).filter(|s| !s.is_empty()).map(str::to_owned);
+        let runs = match script {
+            Some(source) => code(source, "ingestion-script"),
+            None => para(about_of(st)),
+        };
         let logs: Vec<String> = st.logs.iter().rev().take(LOG_LINES).rev().cloned().collect();
+        let logs = if logs.is_empty() {
+            para(t("ingestion_no_logs"))
+        } else {
+            v_flex()
+                .debug_selector(|| "ingestion-logs".into())
+                .p(px(10.0))
+                .rounded(px(8.0))
+                .bg(c("f_card"))
+                .font_family(crate::settings::DEFAULT_FONT)
+                .text_size(px(11.5))
+                .text_color(c("f_muted"))
+                .children(logs.into_iter().map(|l| div().child(l)))
+                .into_any_element()
+        };
         let buttons = h_flex()
             .gap(px(8.0))
             .child(
@@ -998,52 +1096,9 @@ impl FennecWindow {
             });
         v_flex()
             .gap(px(18.0))
-            .child(
-                v_flex()
-                    .gap(px(10.0))
-                    .child(para(t("ingestion_health_explained")))
-                    .child(v_flex().gap(px(6.0)).children(facts.into_iter().map(|(k, v)| {
-                        h_flex()
-                            .items_start()
-                            .gap(px(12.0))
-                            .child(div().w(px(110.0)).flex_none().text_size(px(12.5)).text_color(c("f_muted")).child(k))
-                            .child(div().flex_1().min_w_0().text_size(px(13.0)).text_color(c("f_text")).child(v))
-                    })))
-                    .child(buttons),
-            )
-            .child(section(
-                t("ingestion_checks"),
-                v_flex().gap(px(2.0)).children(checks.into_iter().map(|(ok, name, detail)| {
-                    h_flex()
-                        .items_start()
-                        .gap(px(10.0))
-                        .py(px(6.0))
-                        .child(on_line(13.0, div().size(px(7.0)).flex_none().rounded_full().bg(if ok { c("ok") } else { c("orange") })))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().text_size(px(13.0)).line_height(relative(1.45)).text_color(c("f_text")).child(name))
-                                .child(div().text_size(px(12.0)).text_color(c("f_muted")).child(detail)),
-                        )
-                })),
-            ))
-            .child(section(
-                t("ingestion_logs"),
-                if logs.is_empty() {
-                    para(t("ingestion_no_logs"))
-                } else {
-                    v_flex()
-                        .p(px(10.0))
-                        .rounded(px(8.0))
-                        .bg(c("f_card"))
-                        .font_family(crate::settings::DEFAULT_FONT)
-                        .text_size(px(11.5))
-                        .text_color(c("f_muted"))
-                        .children(logs.into_iter().map(|l| div().child(l)))
-                        .into_any_element()
-                },
-            ))
+            .child(runs)
+            .child(section(t("ingestion_logs"), logs))
+            .child(buttons)
             .into_any_element()
     }
 }
@@ -1554,58 +1609,11 @@ fn health_tone(health: &str) -> &'static str {
 }
 
 /// The supervisor's checks: (passes, name, what it found).
-fn health_checks(st: &IngestionStatus, now: u64) -> Vec<(bool, String, String)> {
-    let mut out = Vec::new();
-    let every = span(st.cadence_ms());
-    // Heartbeat: a run finished within twice the cadence.
-    let beat_ok = st.last.as_ref().is_some_and(|b| now.saturating_sub(sessions::rfc3339_ms(&b.at)) <= 2 * st.cadence_ms());
-    out.push((
-        beat_ok || st.last.is_none() && st.health == "starting",
-        t("ingestion_check_heartbeat"),
-        match &st.last {
-            Some(b) => tf("ingestion_check_heartbeat_detail", &[("ago", &ago(&b.at, now)), ("every", &every)]),
-            None => t("ingestion_never_ran"),
-        },
-    ));
-    // Hung: the run in progress is within its maximum.
-    let running = is_set(&st.running).then(|| now.saturating_sub(sessions::rfc3339_ms(&st.running)));
-    let hung = running.is_some_and(|r| r > st.max_run_ms());
-    let mut detail = match running {
-        Some(r) => tf("ingestion_check_running", &[("for", &span(r)), ("max", &span(st.max_run_ms()))]),
-        None => tf("ingestion_check_not_running", &[("max", &span(st.max_run_ms()))]),
-    };
-    if st.kills > 0 {
-        detail = format!("{detail} {}", tf("ingestion_check_kills", &[("n", &st.kills.to_string())]));
-    }
-    out.push((!hung, t("ingestion_check_hung"), detail));
-    // Dependencies: the last probe.
-    out.push(match &st.probe {
-        Some(p) if p.ok => (true, t("ingestion_check_probe"), tf("ingestion_check_probe_ok", &[("ago", &ago(&p.at, now))])),
-        Some(p) => (
-            false,
-            t("ingestion_check_probe"),
-            tf("ingestion_check_probe_failed", &[("ago", &ago(&p.at, now)), ("error", &p.error)]),
-        ),
-        None => (true, t("ingestion_check_probe"), t("ingestion_check_probe_pending")),
-    });
-    // Idle / spinning: runs succeed but fetch nothing, or far less than usual.
-    let idle_detail = if st.usual > 0.0 {
-        tf(
-            "ingestion_check_idle_usual",
-            &[("usual", &format!("{:.0}", st.usual)), ("last", &st.last.as_ref().map(|b| b.items).unwrap_or(0).to_string())],
-        )
-    } else {
-        t("ingestion_check_idle_learning")
-    };
-    out.push((st.health != "suspicious", t("ingestion_check_idle"), idle_detail));
-    out
-}
-
 #[cfg(test)]
 mod tests {
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
     // (FEN-304).
-    use super::{acted, event_rows, event_text, health_checks, hero_status, run_text};
+    use super::{acted, event_rows, event_text, hero_status, run_text};
     use crate::board::{IngestionDetail, IngestionFeed};
 
     /// FEN-334: the Events tab with the board's real data: events stored
@@ -1644,11 +1652,8 @@ mod tests {
         for b in &d.status.runs {
             assert!(!run_text(&d.status, b).trim().is_empty());
         }
-        let now = crate::sessions::now_ms();
-        assert_eq!(health_checks(&d.status, now).len(), 4);
-        // A status with nothing in it either.
-        let empty: IngestionDetail = serde_json::from_str("{}").unwrap();
-        assert_eq!(health_checks(&empty.status, now).len(), 4);
+        // A status with nothing in it parses too.
+        let _: IngestionDetail = serde_json::from_str("{}").unwrap();
     }
 
     /// FEN-374: the Events table from the board's real events of

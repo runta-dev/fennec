@@ -377,7 +377,7 @@ func proposalOutcome(p *WatcherProposal) string {
 		}
 		return "rejected by " + p.By
 	case ProposalStarted:
-		return "started at once (no approval needed); the person can stop it"
+		return "started at once (no approval needed); the person can stop it from the Triggers tab"
 	case ProposalStopped:
 		if p.Reason != "" {
 			return "stopped by " + p.By + ": " + p.Reason

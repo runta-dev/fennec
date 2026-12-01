@@ -85,7 +85,7 @@ impl LineWrapper {
                             }
                         } else {
                             // CJK may not be space separated, e.g.: `Hello world你好世界`
-                            if c != ' ' && first_non_whitespace_ix.is_some() {
+                            if c != ' ' && first_non_whitespace_ix.is_some() && Self::may_break_between(prev_c, c) {
                                 last_candidate_ix = ix;
                                 last_candidate_width = width;
                             }
@@ -433,7 +433,7 @@ impl LineWrapper {
                     last_candidate_ix = ix;
                     last_candidate_width = width;
                 }
-            } else if c != ' ' && first_non_whitespace_ix.is_some() {
+            } else if c != ' ' && first_non_whitespace_ix.is_some() && Self::may_break_between(prev_c, c) {
                 last_candidate_ix = ix;
                 last_candidate_width = width;
             }
@@ -498,6 +498,19 @@ impl LineWrapper {
 
     /// Any character in this list should be treated as a word character,
     /// meaning it can be part of a word that should not be wrapped.
+    /// Fennec (FEN-456): Chinese and Japanese line breaking rules (kinsoku,
+    /// UAX #14 CL/OP): closing punctuation never starts a line (a full-width
+    /// `。` alone at a line's start) and opening punctuation never ends one.
+    /// The break moves back to the character before them.
+    pub(crate) fn may_break_between(prev: char, c: char) -> bool {
+        let closes = matches!(
+            c,
+            '。' | '，' | '、' | '；' | '：' | '？' | '！' | '）' | '】' | '」' | '』' | '》' | '〉' | '〕' | '］' | '｝' | '”' | '’' | '．' | '％' | '〟'
+        );
+        let opens = matches!(prev, '（' | '【' | '「' | '『' | '《' | '〈' | '〔' | '［' | '｛' | '“' | '‘' | '〝' | '(' | '[' | '{');
+        !closes && !opens
+    }
+
     pub(crate) fn is_word_char(c: char) -> bool {
         // ASCII alphanumeric characters, for English, numbers: `Hello123`, etc.
         c.is_ascii_alphanumeric() ||
@@ -1192,6 +1205,24 @@ mod tests {
         // Runs res: Run0 { string: abcd, len: 4, ... }, Run1 { string: efgh, len:
         // 4, ... }, Run2 { string: …, len: 3, ... }
         perform_test("abcdefgh…", &[4, 4, 4], &[4, 4, 3]);
+    }
+
+    /// FEN-456: "…这次又一次）" then "。以后…" left the full-width period
+    /// alone at the next line's start.
+    #[test]
+    fn test_wrap_line_keeps_cjk_punctuation_off_line_starts() {
+        let mut wrapper = build_wrapper();
+        let text = "一二三四五）。六七";
+        let fits: Pixels = text.chars().take(6).map(|c| wrapper.width_for_char(c)).sum();
+        let width = fits + wrapper.width_for_char('。') / 2.0;
+        let boundaries = wrapper
+            .wrap_line(&[LineFragment::text(text)], width, IndentAdjustment::NoIndent)
+            .collect::<Vec<_>>();
+        // Before 五: neither ） nor 。 may start the line.
+        assert_eq!(boundaries.first().map(|b| b.ix), Some("一二三四".len()));
+        assert!(!LineWrapper::may_break_between('次', '。'));
+        assert!(!LineWrapper::may_break_between('（', 'F'));
+        assert!(LineWrapper::may_break_between('。', '以'));
     }
 
     #[test]

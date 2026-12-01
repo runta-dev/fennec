@@ -1198,6 +1198,12 @@ pub struct IngestionFeed {
 pub struct WatcherFace {
     pub what: String,
     pub icon: String,
+    /// FEN-456: the declaration's state (active, retired, …); the detail
+    /// page offers Stop only while it is active.
+    pub state: String,
+    /// FEN-456: what it runs (a command trigger's command; FEN-458's script
+    /// source), shown read-only under "View implementation".
+    pub script: String,
 }
 
 /// FEN-442: a watcher's counts: how often it woke Fennec, how often that
@@ -1306,9 +1312,6 @@ impl IngestionStatus {
     pub fn cadence_ms(&self) -> u64 {
         self.cadence / NS_PER_MS
     }
-    pub fn max_run_ms(&self) -> u64 {
-        self.max_run / NS_PER_MS
-    }
 }
 
 /// Go's zero time ("0001-01-01T00:00:00Z") means "never".
@@ -1367,6 +1370,13 @@ pub fn ingestion_detail(project: &str, name: &str, before: u64) -> Result<Ingest
 
 /// Asks the cloud's supervisor to restart an ingestion or probe its
 /// dependencies now (`action`: restart or probe).
+/// FEN-456: the person stops a trigger from its detail page (the channel
+/// notice has no Stop any more): it is retired at once.
+pub fn stop_watcher(project: &str, name: &str, author: &str) -> Result<()> {
+    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/stop"), Some(serde_json::json!({"author": author})))?;
+    Ok(())
+}
+
 pub fn ingestion_request(project: &str, name: &str, action: &str) -> Result<()> {
     call("POST", &format!("/v1/projects/{project}/ingestions/{name}/{action}"), Some(serde_json::json!({})))?;
     Ok(())
