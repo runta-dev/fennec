@@ -78,3 +78,24 @@ func TestSessionListingFallsBackWithoutListWait(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// FEN-468: sessions.wait holds until the listing changes.
+func TestWaitListingHoldsUntilTheListingChanges(t *testing.T) {
+	service := &fenSessionService{refresh: make(chan struct{}, 1), listing: json.RawMessage(`{"terminals":[]}`)}
+	stamp := service.waitListing(context.Background(), "", 0)
+	start := time.Now()
+	if got := service.waitListing(context.Background(), stamp, 300*time.Millisecond); got != stamp || time.Since(start) < 250*time.Millisecond {
+		t.Fatalf("unchanged listing didn't hold: %v", time.Since(start))
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		service.mu.Lock()
+		service.listing = json.RawMessage(`{"terminals":[{"address":"t1"}]}`)
+		service.markChangedLocked()
+		service.mu.Unlock()
+	}()
+	start = time.Now()
+	if got := service.waitListing(context.Background(), stamp, 5*time.Second); got == stamp || time.Since(start) > 2*time.Second {
+		t.Fatalf("a change wasn't returned at once: %v", time.Since(start))
+	}
+}

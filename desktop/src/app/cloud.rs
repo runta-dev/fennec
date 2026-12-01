@@ -30,18 +30,38 @@ impl FennecWindow {
             return;
         }
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            // FEN-468: `sessions.wait` holds until the sessions change (the
+            // daemon keeps the listing current), so the loop asks again at
+            // once instead of every 2 s. A daemon without it: `sessions.list`.
+            const SESSIONS_WAIT_MS: u64 = 20_000;
+            let mut since: Option<String> = None;
             loop {
                 let generation = match this.update(cx, |this, _| this.cloud_generation) {
                     Ok(v) => v,
                     Err(_) => break,
                 };
-                let result = cx
-                    .background_spawn(async { crate::control::call("sessions.list", json!({})) })
+                let asked = std::time::Instant::now();
+                let previous = since.clone();
+                let (result, held) = cx
+                    .background_spawn(async move {
+                        let waited = crate::control::call(
+                            "sessions.wait",
+                            json!({"since": previous.unwrap_or_default(), "wait_ms": SESSIONS_WAIT_MS}),
+                        );
+                        match waited {
+                            Ok(listing) => (Ok(listing), true),
+                            Err(_) => (crate::control::call("sessions.list", json!({})), false),
+                        }
+                    })
                     .await;
+                let mut next = None;
                 match result {
                     Ok(mut listing) if listing["loaded"] == true => {
                         if let Some(object) = listing.as_object_mut() {
                             object.remove("refreshing");
+                            if held {
+                                next = object.remove("stamp").and_then(|v| v.as_str().map(str::to_owned));
+                            }
                         }
                         if this
                             .update_in(cx, |this, window, cx| {
@@ -76,7 +96,15 @@ impl FennecWindow {
                         }
                     }
                 }
-                cx.background_executor().timer(Duration::from_secs(2)).await;
+                // A held answer came because something changed (or the wait
+                // ran out): ask again at once. Anything else waits 2 s, as
+                // does an answer that came back at once with nothing new.
+                let quick_and_same = next.is_some() && next == since && asked.elapsed() < Duration::from_millis(500);
+                let again = next.is_some() && !quick_and_same;
+                since = next;
+                if !again {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                }
             }
         }));
     }

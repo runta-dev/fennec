@@ -224,6 +224,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installPreviewServer(ctx, services)
 	installPlanResize(ctx, services)
 	installBoard(ctx, services, controller)
+	installSessionsWait(services, controller)
 	installChannels(services, controller)
 	installDesktopWindowSettings(home, controller)
 	installLogExport(home, executable, controller)
