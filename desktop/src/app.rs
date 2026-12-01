@@ -515,6 +515,14 @@ impl FennecWindow {
                     cx.notify();
                 }
             }
+            // FEN-452: `secs` of trackpad-like scrolling over the channel, to
+            // measure scroll frames with the bench on (`main_channel::sweep`).
+            // Preview only.
+            (Some("scroll-sweep"), Some(secs), _) if crate::preview::active() => {
+                if let Ok(secs) = secs.parse::<f32>() {
+                    self._tasks.push(main_channel::sweep::run(self.main.scroll.clone(), secs, window, cx));
+                }
+            }
             // FEN-428: the channel's draft set to `text` (`\n` starts a new
             // line; empty clears it), to shoot the composer growing and
             // shrinking. Preview only.

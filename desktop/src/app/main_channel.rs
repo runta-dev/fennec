@@ -1390,6 +1390,7 @@ mod waiting_tests;
 mod quote_tests;
 pub(super) mod scrollbar;
 mod seek;
+pub(super) mod sweep;
 pub(crate) use seek::set_preview_clock as set_seek_clock;
 #[cfg(test)]
 mod seek_tests;
