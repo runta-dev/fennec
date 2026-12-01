@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // FEN-275: the Mac daemon spent most of its CPU re-parsing the whole board.
@@ -239,6 +240,79 @@ func (s Store) sharedRequests(project string) ([]Summary, error) {
 	}
 	sortRequests(list)
 	return list, nil
+}
+
+// FEN-465: the desktop polls GET /v1/projects every 2 s, and each call
+// listed every project's requests (a copy of every summary) only to count
+// them. The counts are kept per project while its requests directory is
+// unchanged: every write renames a file into it (writeFile), which moves the
+// directory's modification time, as ProjectStamp relies on.
+
+type cachedCounts struct {
+	key            fileKey
+	open, needsYou int
+}
+
+var counts sync.Map // requests dir -> cachedCounts
+
+// requestCounts returns how many of a project's requests are open (not
+// resolved) and how many need the person (needs you or review).
+func (s Store) requestCounts(project string) (open, needsYou int, err error) {
+	dir := filepath.Join(s.projectDir(project), "requests")
+	key, err := statKey(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	if countsOff() {
+		return requestCountsUncached(s, project)
+	}
+	if v, ok := counts.Load(dir); ok && v.(cachedCounts).key == key {
+		c := v.(cachedCounts)
+		return c.open, c.needsYou, nil
+	}
+	entries, err := s.requestEntries(project)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, c := range entries {
+		if c.sum.Status != Resolved {
+			open++
+		}
+		if c.sum.Status == NeedsYou || c.sum.Status == Review {
+			needsYou++
+		}
+	}
+	// A write within the file system's time granularity of the read could
+	// leave the directory's time unchanged (Linux keeps coarse times), so a
+	// directory changed in the last second isn't trusted yet.
+	if time.Since(time.Unix(0, key.mtime)) > time.Second {
+		counts.Store(dir, cachedCounts{key: key, open: open, needsYou: needsYou})
+	}
+	return open, needsYou, nil
+}
+
+// countsOff: while /tmp/fen-daemon-fen465-off exists, the counts are made
+// the old way (every summary copied on every call), so the daemon's idle CPU
+// can be compared in the same running build (FEN-465).
+func countsOff() bool {
+	_, err := os.Stat("/tmp/fen-daemon-fen465-off")
+	return err == nil
+}
+
+func requestCountsUncached(s Store, project string) (open, needsYou int, err error) {
+	list, err := s.Requests(project)
+	for _, sum := range list {
+		if sum.Status != Resolved {
+			open++
+		}
+		if sum.Status == NeedsYou || sum.Status == Review {
+			needsYou++
+		}
+	}
+	return open, needsYou, err
 }
 
 type cachedAttachment struct {

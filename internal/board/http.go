@@ -81,19 +81,11 @@ func (s Store) Handler() http.Handler {
 		rows := []row{}
 		status, synced := s.SyncStatus(), s.SyncedAt()
 		for _, p := range projects {
-			list, _ := s.Requests(p.ID)
 			item := row{Project: p, SyncStatus: status}
 			if !synced.IsZero() {
 				item.SyncedAt = &synced
 			}
-			for _, sum := range list {
-				if sum.Status != Resolved {
-					item.Open++
-				}
-				if sum.Status == NeedsYou || sum.Status == Review {
-					item.NeedsYou++
-				}
-			}
+			item.Open, item.NeedsYou, _ = s.requestCounts(p.ID)
 			rows = append(rows, item)
 		}
 		reply(w, rows, err)
