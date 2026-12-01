@@ -8,24 +8,15 @@ import (
 	"testing"
 )
 
-// A project icon in the house style: a soft vertical gradient behind one flat
-// geometric mark.
+// A project icon in the house style (FEN-380): one solid background colour
+// behind one flat white mark.
 const styled = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f3f8ff"/>
-      <stop offset="1" stop-color="#d9e8ff"/>
-    </linearGradient>
-  </defs>
-  <rect width="256" height="256" fill="url(#bg)"/>
-  <g transform="translate(58 58)">
-    <path d="M70 0 L140 40 L70 80 L0 40 Z" fill="#5b8def"/>
-    <path d="M0 40 L70 80 L70 140 L0 100 Z" fill="#3f6fd1"/>
-    <path d="M140 40 L70 80 L70 140 L140 100 Z" fill="#2a54ad"/>
-  </g>
+  <rect width="256" height="256" fill="#4f7be0"/>
+  <path d="M128 70 L186 104 L186 160 L128 194 L70 160 L70 104 Z" fill="#ffffff"/>
+  <path d="M128 112 L150 128 L128 144 L106 128 Z" fill="#2f55b0"/>
 </svg>`
 
-func TestFromSVGRendersTheGradientAndTheMark(t *testing.T) {
+func TestFromSVGRendersTheBackgroundAndTheMark(t *testing.T) {
 	url, err := FromSVG([]byte(styled))
 	if err != nil {
 		t.Fatal(err)
@@ -39,16 +30,19 @@ func TestFromSVGRendersTheGradientAndTheMark(t *testing.T) {
 	if err != nil || img.Bounds().Dx() != Size || img.Bounds().Dy() != Size {
 		t.Fatalf("%v %v", err, img.Bounds())
 	}
-	// Top and bottom of the background differ (the gradient), and the centre
-	// is the mark's blue.
-	tr, tg, tb, ta := img.At(4, 4).RGBA()
-	br, bg, bb, _ := img.At(4, Size-5).RGBA()
-	if ta>>8 != 255 || [3]uint32{tr, tg, tb} == [3]uint32{br, bg, bb} || tr>>8 < 0xe0 {
-		t.Fatalf("background %x,%x,%x → %x,%x,%x", tr>>8, tg>>8, tb>>8, br>>8, bg>>8, bb>>8)
+	// The corners are the flat blue background, the mark is white, and its
+	// centre is the deeper blue detail.
+	for _, at := range [][2]int{{4, 4}, {4, Size - 5}, {Size - 5, 4}} {
+		r, g, b, a := img.At(at[0], at[1]).RGBA()
+		if a>>8 != 255 || r>>8 != 0x4f || g>>8 != 0x7b || b>>8 != 0xe0 {
+			t.Fatalf("background at %v: %x,%x,%x", at, r>>8, g>>8, b>>8)
+		}
 	}
-	cr, _, cb, _ := img.At(Size/2, Size/2+20).RGBA()
-	if cb>>8 < 0x90 || cr>>8 > 0x70 {
-		t.Fatalf("centre %x %x", cr>>8, cb>>8)
+	if r, g, b, _ := img.At(Size/2, 90).RGBA(); r>>8 < 0xf0 || g>>8 < 0xf0 || b>>8 < 0xf0 {
+		t.Fatalf("mark %x,%x,%x", r>>8, g>>8, b>>8)
+	}
+	if r, _, b, _ := img.At(Size/2, Size/2).RGBA(); b>>8 < 0x90 || r>>8 > 0x60 {
+		t.Fatalf("centre %x %x", r>>8, b>>8)
 	}
 	if len(url) > 256<<10 {
 		t.Fatalf("icon is %d bytes", len(url))
@@ -63,6 +57,8 @@ func TestFromSVGRefusesWhatWouldNotDraw(t *testing.T) {
 		"no viewBox": `<svg xmlns="http://www.w3.org/2000/svg"><rect width="20" height="20"/></svg>`,
 		"blank":      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="none"/></svg>`,
 		"not svg":    `hello`,
+		"gradient":   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>`,
+		"radial":     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><radialGradient id="g"/><rect width="10" height="10" fill="#f00"/></svg>`,
 	} {
 		if _, err := FromSVG([]byte(svg)); err == nil {
 			t.Errorf("%s: rendered", name)

@@ -20,7 +20,7 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	r, _ = s.Request(p.ID, r.Number)
 
 	prompt := RunPrompt(p, r, "fennec-terminal queue")
-	for _, want := range []string{"no description and no icon yet", "fennec-terminal queue describe " + p.ID + " 1 claude calm-fox", "fennec-terminal queue icon " + p.ID + " 1 claude calm-fox <file.svg>", "linearGradient", p.Color} {
+	for _, want := range []string{"no description and no icon yet", "fennec-terminal queue describe " + p.ID + " 1 claude calm-fox", "fennec-terminal queue icon " + p.ID + " 1 claude calm-fox <file.svg>", "flat", "circle", p.Color} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, prompt)
 		}

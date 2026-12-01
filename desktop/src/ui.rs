@@ -223,8 +223,8 @@ const FILES: &[(&str, &[u8])] = &[
     ("icons/sort.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.5 10.5 5 13l2.5-2.5M11 13V3M8.5 5.5 11 3l2.5 2.5"/></svg>"##),
     ("icons/term.svg", include_bytes!("../assets/icons/terminal.svg")),
     ("fennec.svg", include_bytes!("../assets/fennec.svg")),
-    ("fennec-ios-light.png", include_bytes!("../../ios/Fennec/Assets.xcassets/AppIcon.appiconset/icon-light.png")),
-    ("fennec-ios-dark.png", include_bytes!("../../ios/Fennec/Assets.xcassets/AppIcon.appiconset/icon-dark.png")),
+    // The starter project's flat fox (FEN-380), rendered from fennec-project.svg.
+    ("fennec-project.png", include_bytes!("../assets/fennec-project.png")),
     ("agents/antigravity.png", include_bytes!("../assets/agents/antigravity.png")),
     ("agents/claudecode.png", include_bytes!("../assets/agents/claudecode.png")),
     ("agents/codex.png", include_bytes!("../assets/agents/codex.png")),
@@ -305,56 +305,22 @@ pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
     }
 }
 
-/// A project's mark when it has no artwork (FEN-247): a small app-icon tile
-/// in the project's color, like the Fennec fox tile next to it. A vertical
-/// gradient from a lighter to a deeper shade, a bright top edge, a soft drop
-/// shadow and the uppercase initial in bold white.
+/// A project's mark when it has no artwork (FEN-247): a flat circle in the
+/// project's color with its uppercase initial in bold white, the same shape
+/// and style as drawn project icons (FEN-380: flat, round like Grok Bot's
+/// avatars; no gradient, edge or shadow).
 pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
     let tint = crate::settings::parse_hex(color).unwrap_or(c("orange"));
-    let shade = |dl: f32, ds: f32| Hsla {
-        l: (tint.l + dl).clamp(0.0, 1.0),
-        s: (tint.s + ds).clamp(0.0, 1.0),
-        ..tint
-    };
     let initial: String = name
         .chars()
         .find(|ch| ch.is_alphanumeric())
         .map(|ch| ch.to_uppercase().collect())
         .unwrap_or_default();
-    let radius = if size >= 40.0 {
-        10.0
-    } else if size > 24.0 {
-        8.0
-    } else {
-        5.0
-    };
     div()
         .size(px(size))
         .flex_none()
-        .rounded(px(radius))
-        .bg(linear_gradient(
-            180.0,
-            linear_color_stop(shade(0.10, 0.04), 0.0),
-            linear_color_stop(shade(-0.08, 0.02), 1.0),
-        ))
-        .border_1()
-        .border_color(hsla(0.0, 0.0, 1.0, 0.16))
-        .shadow(vec![
-            BoxShadow {
-                color: shade(-0.25, 0.0).opacity(0.35),
-                offset: point(px(0.0), px(size * 0.06)),
-                blur_radius: px(size * 0.16),
-                spread_radius: px(0.0),
-                inset: false,
-            },
-            BoxShadow {
-                color: hsla(0.0, 0.0, 1.0, 0.22),
-                offset: point(px(0.0), px(1.0)),
-                blur_radius: px(0.0),
-                spread_radius: px(0.0),
-                inset: true,
-            },
-        ])
+        .rounded_full()
+        .bg(tint)
         .text_color(hsla(0.0, 0.0, 1.0, 0.97))
         .text_size(px((size * 0.46).round()))
         .font_weight(FontWeight::BOLD)
@@ -463,45 +429,25 @@ pub fn status_pill(status: &str) -> Div {
         .child(label)
 }
 
-/// Project artwork uses the image renderer's rounded clip, including uploaded photos.
+/// A project's icon, always a circle (FEN-380, like Grok Bot's avatars):
+/// the starter's fox, the uploaded or agent-drawn PNG, or `project_mark`.
 pub fn project_icon(project: &crate::board::Project, size: f32) -> AnyElement {
     use base64::Engine;
-    if let Some(asset) = project.default_icon(crate::settings::get().dark) {
-        return div().size(px(size)).flex_none()
-            .rounded(px(if size >= 40.0 { 10.0 } else if size > 24.0 { 8.0 } else { 5.0 }))
+    let round = |image: Img| {
+        div()
+            .size(px(size))
+            .flex_none()
+            .rounded_full()
             .overflow_hidden()
-            .child(img(asset).size(px(size)).object_fit(ObjectFit::Cover))
-            .into_any_element();
+            .child(image.size(px(size)).rounded_full().object_fit(ObjectFit::Cover))
+            .into_any_element()
+    };
+    if let Some(asset) = project.default_icon() {
+        return round(img(asset));
     }
     if let Some(encoded) = project.icon.strip_prefix("data:image/png;base64,") {
         if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) {
-            return div()
-                .size(px(size))
-                .flex_none()
-                .rounded(px(if size >= 40.0 {
-                    10.0
-                } else if size > 24.0 {
-                    8.0
-                } else {
-                    5.0
-                }))
-                .overflow_hidden()
-                .child(
-                    img(std::sync::Arc::new(Image::from_bytes(
-                        ImageFormat::Png,
-                        bytes,
-                    )))
-                    .size(px(size))
-                    .rounded(px(if size >= 40.0 {
-                        10.0
-                    } else if size > 24.0 {
-                        8.0
-                    } else {
-                        5.0
-                    }))
-                    .object_fit(ObjectFit::Cover),
-                )
-                .into_any_element();
+            return round(img(std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, bytes))));
         }
     }
     project_mark(&project.display_name(), &project.color, size).into_any_element()

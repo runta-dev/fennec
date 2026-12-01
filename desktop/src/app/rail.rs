@@ -57,7 +57,7 @@ impl Render for ProjectDrag {
         // in the dragged element), lifted by a shadow.
         rail_row(
             ROW_HEIGHT,
-            div().size(px(RAIL_ICON)).rounded(px(9.0)).shadow_lg().child(ui::project_icon(&self.project, RAIL_ICON)),
+            div().size(px(RAIL_ICON)).rounded_full().shadow_lg().child(ui::project_icon(&self.project, RAIL_ICON)),
             self.project.display_name().into(),
             Some(self.detail.clone()),
             true,
@@ -579,7 +579,6 @@ impl FennecWindow {
                 let unread = self.main_unread(&p.id);
                 let icon = move |scale: f32, _hovered: bool| {
                     let size = RAIL_ICON * scale;
-                    let radius = px(9.0);
                     div()
                         .relative()
                         .size(px(RAIL_ITEM))
@@ -591,7 +590,7 @@ impl FennecWindow {
                             div()
                                 .relative()
                                 .size_full()
-                                .rounded(radius)
+                                .rounded_full()
                                 // FEN-125: the other queues are dimmed, the
                                 // shown one stays in full color, lifted by a
                                 // soft shadow and a faint edge. No ring.
@@ -602,20 +601,21 @@ impl FennecWindow {
                                         div()
                                             .absolute()
                                             .inset_0()
-                                            .rounded(radius)
+                                            .rounded_full()
                                             .border_1()
                                             .border_color(c("f_field")),
                                     )
                                 }),
                             )
                             // Needs you: a dot at the top right, as in Slack,
-                            // outside the dimmed icon so it stays bright.
+                            // outside the dimmed icon so it stays bright. On
+                            // the round icon (FEN-380) it sits on the rim.
                             .when(needs_you > 0, |d| {
                                     d.child(
                                         div()
                                             .absolute()
-                                            .top(px(-3.0))
-                                            .right(px(-3.0))
+                                            .top(px(-1.0))
+                                            .right(px(-1.0))
                                             .size(px(10.0))
                                             .rounded_full()
                                             .bg(c("orange"))
@@ -629,8 +629,8 @@ impl FennecWindow {
                                     d.child(
                                         div()
                                             .absolute()
-                                            .top(px(-3.0))
-                                            .right(px(-3.0))
+                                            .top(px(-1.0))
+                                            .right(px(-1.0))
                                             .size(px(10.0))
                                             .rounded_full()
                                             .bg(c("ok"))

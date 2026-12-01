@@ -112,12 +112,9 @@ impl Project {
         }
     }
 
-    pub fn default_icon(&self, dark: bool) -> Option<&'static str> {
-        (self.is_starter() && self.icon.is_empty()).then_some(if dark {
-            "fennec-ios-dark.png"
-        } else {
-            "fennec-ios-light.png"
-        })
+    /// The flat fox (FEN-380) for a starter project without its own icon.
+    pub fn default_icon(&self) -> Option<&'static str> {
+        (self.is_starter() && self.icon.is_empty()).then_some("fennec-project.png")
     }
 }
 
@@ -461,19 +458,18 @@ mod thread_tests {
     }
 
     #[test]
-    fn starter_icon_uses_ios_artwork_unless_customized() {
+    fn starter_icon_is_the_flat_fox_unless_customized() {
         let mut project = super::Project { id: "starter".into(), ..Default::default() };
-        assert_eq!(project.default_icon(false), Some("fennec-ios-light.png"));
-        assert_eq!(project.default_icon(true), Some("fennec-ios-dark.png"));
+        assert_eq!(project.default_icon(), Some("fennec-project.png"));
         project.icon = "data:image/png;base64,custom".into();
-        assert!(project.default_icon(false).is_none());
+        assert!(project.default_icon().is_none());
         project.icon.clear();
         project.id = "starter-2".into();
-        assert_eq!(project.default_icon(false), Some("fennec-ios-light.png"));
+        assert_eq!(project.default_icon(), Some("fennec-project.png"));
         project.id = "starter-abc123".into();
-        assert!(project.default_icon(false).is_none());
+        assert!(project.default_icon().is_none());
         project.id = "custom-queue".into();
-        assert!(project.default_icon(false).is_none());
+        assert!(project.default_icon().is_none());
     }
 
     #[test]

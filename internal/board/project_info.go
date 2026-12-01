@@ -23,9 +23,10 @@ var RenderIcon func(path string) (string, error)
 // maxDescription is the longest project description, in characters.
 const maxDescription = 300
 
-// IconStyle describes how a project icon should look: like Fennec's own (the
-// fox on a soft vertical gradient) and the projects that already have one.
-const IconStyle = `Icon style (match Fennec's existing icons): a square SVG with viewBox="0 0 256 256". Fill the whole square with a background <rect width="256" height="256"> (no rounded corners: the apps round them) painted with a soft top-to-bottom linearGradient (x1="0" y1="0" x2="0" y2="1") between two close, light tints of one hue. Fennec's own goes from #fffaf3 to #ffe9cc (cream to light peach); pick a hue that suits the project, for example near its color %s. On it, centre one simple, flat, geometric mark about 55%% of the width that stands for what the project is, built from a few solid shapes in two or three saturated tones (lighter and darker faces of one hue give it depth, like the fox's folded-paper faces), with small dark details only where needed. No letters or text, no outline-only line art, no shadows. Use only <path>, basic shapes, <g>, transforms and linear/radial gradients: <text>, <image>, <filter>, <mask> and <clipPath> don't render, and the command rejects them. It must still read at 20 px.`
+// IconStyle describes how a project icon should look (FEN-380): flat, one
+// solid colour behind one simple white mark. Every app draws project icons
+// as circles, like Grok Bot's avatars, so the mark stays inside the centre.
+const IconStyle = `Icon style (flat, like Fennec's other project icons): a square SVG with viewBox="0 0 256 256". Fill the whole square with one solid background colour, a <rect width="256" height="256"> with no rounded corners: the apps crop every project icon to a circle, so the corners never show. Pick a clear, medium-saturated colour that suits the project, for example near its color %s. On it, centre one simple flat mark that stands for what the project is, drawn in white with at most one more tone (a deeper shade of the background's hue) for small details. Keep the whole mark inside the central circle about 150 wide (x and y roughly 53 to 203) so the round crop never cuts it. Flat means solid fills only: no gradients, no shadows, no highlights, no 3D or folded-paper shading, no outline-only line art, no letters or text. Use only <path>, basic shapes, <g> and transforms: the command rejects <linearGradient>, <radialGradient>, <text>, <image>, <filter>, <mask> and <clipPath>. It must still read at 20 px.`
 
 // ProjectInfo is what `queue project` prints: the project as people see it in
 // the project list, and whether it still lacks a description or an icon.
