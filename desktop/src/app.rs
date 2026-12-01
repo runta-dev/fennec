@@ -1993,11 +1993,19 @@ impl FennecWindow {
             let first = index == 0 || shown[index - 1].status != r.status;
             let header = first.then(|| {
                 let header_key = format!("group-{}", r.status);
+                // FEN-422: the group's size after its label ("Running 9"),
+                // one step quieter than the label. Counted from `shown` in
+                // this render, so it follows threads starting and stopping
+                // with no state or redraw of its own.
+                let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
+                let (head_sel, count_sel) = (format!("side-{header_key}"), format!("side-{header_key}-count"));
                 glide::glided(
                     &self.queue_glide,
                     header_key.clone(),
-                    div()
+                    h_flex()
+                        .debug_selector(move || head_sel)
                         .opacity(appear(&header_key))
+                        .gap(px(6.0))
                         .px(px(14.0))
                         .pt(px(SIDE_LIST_TOP))
                         .pb(px(7.0))
@@ -2010,7 +2018,13 @@ impl FennecWindow {
                             "failed" => "failed",
                             "unknown" => "unknown",
                             _ => "resolved",
-                        })),
+                        }))
+                        .child(
+                            div()
+                                .debug_selector(move || count_sel)
+                                .text_color(c("f_muted").opacity(0.6))
+                                .child(count.to_string()),
+                        ),
                 )
                 .into_any_element()
             });
