@@ -102,6 +102,25 @@ fn agenda_event_opens_its_changed_child_and_clears_highlight(cx: &mut TestAppCon
     assert!(cx.debug_bounds("agenda-change-2").is_none(), "highlight expires");
 }
 
+#[gpui::test]
+fn agenda_event_scrolls_to_changed_content_and_legacy_does_not_guess(cx: &mut TestAppContext) {
+    let project = "fen494-scroll";
+    let prefix: String = (0..40).map(|index| format!("- [ ] Unchanged item {index}\n")).collect();
+    let before = format!("{prefix}- [ ] Parent\n  - [ ] Before");
+    let after = format!("{prefix}- [ ] Parent\n  - [ ] After");
+    test_board::set(&format!("/v1/projects/{project}/agenda/updates/2"), json!({"available": true, "before": before, "after": after}));
+    test_board::set(&format!("/v1/projects/{project}/agenda/updates/1"), json!({"available": false}));
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": after}));
+    cx.update(|window, cx| app.update(cx, |app, cx| app.open_agenda_update(project.into(), 2, window, cx)));
+    cx.run_until_parked();
+    let changed = cx.debug_bounds("agenda-change-41").expect("changed child rendered");
+    let viewport = cx.debug_bounds("side-scroll").expect("agenda viewport");
+    assert!(changed.origin.y >= viewport.origin.y && changed.bottom() <= viewport.bottom(), "changed child must be visible: {changed:?}, {viewport:?}");
+    cx.update(|window, cx| app.update(cx, |app, cx| app.open_agenda_update(project.into(), 1, window, cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-change-41").is_none(), "legacy event must not reuse last highlight");
+}
+
 // Each test reads its own project's agenda: the test board's answers are
 // shared by tests running at once.
 
