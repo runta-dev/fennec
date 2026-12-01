@@ -31,6 +31,7 @@ impl FennecWindow {
         m: &board::MainMessage,
         p: &board::WatcherProposal,
         on_link: bubbles::LinkClick,
+        window: &mut Window,
         cx: &Context<Self>,
     ) -> AnyElement {
         let w = &p.watcher;
@@ -38,7 +39,7 @@ impl FennecWindow {
             let lang = written_in(&[&d.title, &m.body]);
             return self.card(m, tl("demand_proposal", lang), None, d.title.clone(), on_link)
                 .child(self.demand_evidence(d, key))
-                .child(self.proposal_footer(project, key, m.id, p, lang, cx))
+                .child(self.proposal_footer(project, key, m.id, p, lang, window, cx))
                 .into_any_element();
         }
         // FEN-471: an agenda card: the week's plan, or one aligning the
@@ -48,7 +49,7 @@ impl FennecWindow {
             let lang = written_in(&[&w.title, &m.body]);
             let head = if a.kind == "align" { "agenda_align" } else { "agenda_week" };
             return self.card(m, tl(head, lang), None, w.title.clone(), on_link)
-                .child(self.proposal_footer(project, key, m.id, p, lang, cx))
+                .child(self.proposal_footer(project, key, m.id, p, lang, window, cx))
                 .into_any_element();
         }
         let lang = written_in(&[&w.title, &m.body]);
@@ -63,7 +64,7 @@ impl FennecWindow {
         if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
             return self.started_notice(card, m.id, p, lang);
         }
-        card.child(self.proposal_footer(project, key, m.id, p, lang, cx)).into_any_element()
+        card.child(self.proposal_footer(project, key, m.id, p, lang, window, cx)).into_any_element()
     }
 
     /// What every card shares: the muted line naming it, the icon (a
@@ -168,44 +169,34 @@ impl FennecWindow {
         }
     }
 
-    fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, lang: &str, cx: &Context<Self>) -> AnyElement {
+    fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, lang: &str, window: &mut Window, cx: &Context<Self>) -> AnyElement {
         let retire = p.action == "retire";
         let footer = h_flex().w_full().mt(px(12.0)).gap(px(6.0)).items_center().justify_end();
         if p.state == "pending" {
             let (yes, no) = if retire { ("watcher_retire", "watcher_keep") } else { ("watcher_approve", "watcher_reject") };
+            // FEN-477 (#689): Mark done's button (`message_button`), not a
+            // filled one: every button in a message looks the same.
             let reject = {
                 let project = project.to_owned();
-                crate::app::secondary_button(SharedString::from(format!("proposal-reject-{id}")), tl(no, lang), false)
+                let forget = SharedString::from(format!("proposal-reject-{id}"));
+                crate::app::mark_done::message_button(forget.clone(), None, tl(no, lang), window)
                     .debug_selector(move || format!("proposal-reject-{id}"))
-                    .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
+                        crate::app::hover_fade::forget(&forget);
                         this.decide_proposal(project.clone(), id, "reject", window, cx);
                     }))
             };
             let approve = {
                 let project = project.to_owned();
-                h_flex()
-                    .id(SharedString::from(format!("proposal-approve-{id}")))
+                let forget = SharedString::from(format!("proposal-approve-{id}"));
+                crate::app::mark_done::message_button(forget.clone(), Some("check"), tl(yes, lang), window)
                     .debug_selector(move || format!("proposal-approve-{id}"))
-                    .h(px(25.0))
-                    .px(px(10.0))
-                    .gap(px(5.0))
-                    .rounded(px(7.0))
-                    .bg(c("f_text"))
-                    .text_color(c("f_card"))
-                    .text_size(px(12.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(c("f_text").opacity(0.9)))
-                    .active(|s| s.bg(c("f_text").opacity(0.8)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
+                        crate::app::hover_fade::forget(&forget);
                         this.decide_proposal(project.clone(), id, "approve", window, cx);
                     }))
-                    .child(ui::icon("check", 12.0, c("f_card")))
-                    .child(tl(yes, lang))
             };
             if p.action == "agenda" {
                 return footer.child(approve).into_any_element();

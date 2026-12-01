@@ -883,25 +883,11 @@ impl FennecWindow {
         cx.notify();
     }
 
-    fn unsent_actions(&self, token: u64, cx: &Context<Self>) -> Vec<AnyElement> {
-        let button = |id: String, label: SharedString| {
-            h_flex()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id.clone())
-                .flex_none()
-                .h(px(24.0))
-                .px(px(9.0))
-                .rounded(px(7.0))
-                .border_1()
-                .border_color(c("f_field"))
-                .bg(c("f_card"))
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(c("f_text"))
-                .cursor_pointer()
-                .hover(|s| s.bg(c("f_text").opacity(0.12)).border_color(c("f_text").opacity(0.45)))
-                .active(|s| s.bg(c("f_text").opacity(0.2)).border_color(c("f_text").opacity(0.45)))
-                .child(label)
+    fn unsent_actions(&self, token: u64, window: &mut Window, cx: &Context<Self>) -> Vec<AnyElement> {
+        // FEN-477: Mark done's button, like every button in a message.
+        let mut button = |id: String, label: SharedString| {
+            let selector = id.clone();
+            super::mark_done::message_button(SharedString::from(id), None, label, window).debug_selector(move || selector.clone())
         };
         let project = self.main.project.clone().unwrap_or_default();
         vec![
@@ -1033,7 +1019,7 @@ impl FennecWindow {
                     agent: true,
                     at: m.at.clone(),
                     images,
-                    card: Some(self.proposal_card(&project, &key, m, p, on_link.clone(), cx)),
+                    card: Some(self.proposal_card(&project, &key, m, p, on_link.clone(), window, cx)),
                     tray: Some(self.message_tray(m.id, m.agent, &m.body, cx)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
@@ -1102,7 +1088,7 @@ impl FennecWindow {
                 note: None,
                 on_link: None,
                 actions: match &p.failed {
-                    Some(_) => self.unsent_actions(p.token, cx),
+                    Some(_) => self.unsent_actions(p.token, window, cx),
                     None => Vec::new(),
                 },
                 quote,

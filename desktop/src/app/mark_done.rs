@@ -121,31 +121,15 @@ impl FennecWindow {
         if Self::can_mark_done(status) {
             let project = project.to_owned();
             let id = SharedString::from(format!("reply-mark-done-{message}-{number}"));
-            let button = h_flex()
-                .id(id.clone())
-                .debug_selector(move || format!("reply-mark-done-{message}-{number}"))
-                .flex_none()
-                .h(px(26.0))
-                .px(px(10.0))
-                .gap(px(5.0))
-                .rounded(px(7.0))
-                .border_1()
-                .border_color(c("f_field"))
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(c("f_text"))
-                .cursor_pointer();
+            let forget = id.clone();
             return Some(
-                hover_fade::fill(button, id.clone(), window, ui::secondary_fill)
-                    .active(|s| s.bg(ui::secondary_press()))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                message_button(id, Some("check"), t("resolve"), window)
+                    .debug_selector(move || format!("reply-mark-done-{message}-{number}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        hover_fade::forget(&id);
+                        hover_fade::forget(&forget);
                         this.mark_done(project.clone(), number, window, cx);
                     }))
-                    .child(ui::icon("check", 12.0, c("f_text")))
-                    .child(t("resolve"))
                     .child(div().text_color(c("f_muted")).child(reference))
                     .into_any_element(),
             );
@@ -241,6 +225,40 @@ impl FennecWindow {
             .children(reference.map(|r| div().text_color(c("f_muted")).child(r)))
             .into_any_element()
     }
+}
+
+/// FEN-477 (#689): the one button of the channel's messages: Mark done, a
+/// card's Approve / Reject (agenda, thread and trigger cards), an unsent
+/// message's Retry / Edit. Mark done's look: 26 px, 7 px corners, the quiet
+/// `f_field` edge, 12 px medium text; its fill fades in on hover like Grok
+/// Bot's (`hover_fade`, no scaling) and darkens on press. The press and
+/// click stay on the button (the bubble around it has none). A decided card
+/// or a done thread ends in `state_badge` instead. New cards reuse this;
+/// don't draw a filled or differently sized button beside it.
+pub(super) fn message_button(
+    id: SharedString,
+    icon: Option<&'static str>,
+    label: impl Into<SharedString>,
+    window: &mut Window,
+) -> Stateful<Div> {
+    let button = h_flex()
+        .id(id.clone())
+        .flex_none()
+        .h(px(26.0))
+        .px(px(10.0))
+        .gap(px(5.0))
+        .rounded(px(7.0))
+        .border_1()
+        .border_color(c("f_field"))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(c("f_text"))
+        .cursor_pointer();
+    hover_fade::fill(button, id, window, ui::secondary_fill)
+        .active(|s| s.bg(ui::secondary_press()))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(icon.map(|name| ui::icon(name, 12.0, c("f_text"))))
+        .child(label.into())
 }
 
 #[cfg(test)]
