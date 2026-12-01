@@ -1,0 +1,30 @@
+#!/bin/sh
+# Wait on the Mac for a dev-install-mac.sh log to finish and print its result.
+#
+#   scripts/dev-install-wait.sh <log> [timeout-seconds, default 1500]
+#
+# Prints the log's last line and exits 0 once it is INSTALL_OK, SKIP, FAILED or
+# BUILD_ONLY_OK; exits 3 with the last line on timeout. The check runs here, on
+# the Mac, so a cloud agent waits with one ssh call instead of polling `tail`
+# every 20-30 s: each ssh command goes through the Fennec daemon's relay, and
+# agents' polling was most of the idle daemon's CPU (FEN-468). The app restart
+# at install drops the relay and this ssh call with it; call again, and it
+# answers at once from the finished log:
+#
+#   until r=$(timeout 1800 ssh <mac> 'cd ~/repos/runta-dev/fennec && scripts/dev-install-wait.sh /tmp/fennec-dev-install-FEN-<n>.log') &&
+#     printf '%s\n' "$r" | grep -qE '^(INSTALL_OK|SKIP|FAILED|BUILD_ONLY_OK)'; do sleep 20; done; echo "$r"
+set -eu
+log=${1:?usage: dev-install-wait.sh <log> [timeout-seconds]}
+deadline=$(( $(date +%s) + ${2:-1500} ))
+last() { tail -n 1 "$log" 2>/dev/null || true; }
+while :; do
+  line=$(last)
+  case "$line" in
+    INSTALL_OK*|SKIP*|FAILED*|BUILD_ONLY_OK*) printf '%s\n' "$line"; exit 0 ;;
+  esac
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    printf '%s\n' "$line"
+    exit 3
+  fi
+  sleep 2
+done
