@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func attachmentFixture(t *testing.T) []byte {
@@ -206,5 +207,60 @@ func TestPartialRequestMetadataCannotStartBeforeImageReferences(t *testing.T) {
 	}
 	if n, err := b.StartLeftovers(); err != nil || n != 0 {
 		t.Fatal("metadata alone started an image request", n, err)
+	}
+}
+
+// FEN-468: "nothing missing" is kept while the attachments and every request
+// list are unchanged; an attachment that goes away, or a new request that
+// needs one, is seen on the next exchange.
+func TestNoMissingAttachmentsIsKeptUntilSomethingChanges(t *testing.T) {
+	a, b := testStore(t), testStore(t)
+	image, err := a.SaveAttachment(attachmentFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := a.CreateProject(Project{Name: "Images"})
+	if _, err = a.CreateRequestWithAttachments(p.ID, "me", "Look", "", []Attachment{image}); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	age := func(s Store) {
+		t.Helper()
+		for _, dir := range []string{s.attachmentDir(), filepath.Join(s.projectDir(p.ID), "requests")} {
+			if err := os.Chtimes(dir, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	age(a)
+	if len(a.MissingAttachments()) != 0 || len(a.MissingAttachments()) != 0 {
+		t.Fatal("a saved image counts as missing")
+	}
+	// Kept: the data file removed with the directory's time put back.
+	if err = os.Rename(a.AttachmentPath(image), a.AttachmentPath(image)+".away"); err != nil {
+		t.Fatal(err)
+	}
+	age(a)
+	if len(a.MissingAttachments()) != 0 {
+		t.Fatal("an unchanged state was checked again")
+	}
+	// A real change moves the directory's time.
+	if err = os.Rename(a.AttachmentPath(image)+".away", filepath.Join(t.TempDir(), "x")); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.MissingAttachments(); len(got) != 1 || got[0].Attachment.ID != image.ID {
+		t.Fatalf("a removed image wasn't missed: %+v", got)
+	}
+
+	// The other replica: nothing missing, then a request needing an image.
+	if _, err = b.CreateProject(Project{Name: "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.MissingAttachments()) != 0 {
+		t.Fatal("empty replica misses something")
+	}
+	exchange(t, a, b)
+	if got := b.MissingAttachments(); len(got) != 1 || got[0].Attachment.ID != image.ID {
+		t.Fatalf("a replicated request's image wasn't requested: %+v", got)
 	}
 }

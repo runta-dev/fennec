@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fennec/internal/pasteimage"
+	"fmt"
 	"image"
 	pixelcolor "image/color"
 	"image/jpeg"
@@ -16,7 +17,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 )
 
 // Match herdr-core terminal.put, the existing terminal image-paste transport.
@@ -431,6 +434,20 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	out := []MissingAttachment{}
 	seen := map[string]bool{}
 	projects, _ := s.Projects()
+	// FEN-468: every sync exchange asked, and the answer is almost always
+	// "none". Nothing can go missing while the attachments directory and
+	// every request list are unchanged (files are renamed in or removed), so
+	// an empty answer is kept for that state. A non-empty one isn't: a
+	// download's .part grows in place.
+	settled, state := s.attachmentState(projects)
+	if v, ok := noMissingAttachments.Load(s.attachmentDir()); ok && settled && v.(string) == state {
+		return out
+	}
+	defer func() {
+		if settled && len(out) == 0 {
+			noMissingAttachments.Store(s.attachmentDir(), state)
+		}
+	}()
 	for _, p := range projects {
 		// Cached per request file; present attachments are remembered
 		// (FEN-275: this ran on every sync exchange over every request).
@@ -454,6 +471,33 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	}
 	return out
 }
+
+var noMissingAttachments sync.Map // attachments dir -> attachmentState with none missing
+
+// attachmentState names the attachments directory's and every listed
+// project's requests directory's versions; settled is false while any of
+// them changed within the last second (coarse file times).
+func (s Store) attachmentState(projects []Project) (settled bool, state string) {
+	var b strings.Builder
+	settled = true
+	add := func(dir string) {
+		key, err := statKey(dir)
+		if err != nil {
+			fmt.Fprintf(&b, "%s:-;", dir)
+			return
+		}
+		if time.Since(time.Unix(0, key.mtime)) <= time.Second {
+			settled = false
+		}
+		fmt.Fprintf(&b, "%s:%d:%d:%d;", dir, key.size, key.mtime, key.inode)
+	}
+	add(s.attachmentDir())
+	for _, p := range projects {
+		add(filepath.Join(s.projectDir(p.ID), "requests"))
+	}
+	return settled, b.String()
+}
+
 func (s Store) ReadAttachmentChunk(id string, offset int64) (AttachmentChunk, error) {
 	return s.ReadAttachmentChunkSize(id, offset, AttachmentChunkBytes)
 }
