@@ -145,6 +145,14 @@ impl FennecWindow {
                         .child(h)
                         .into_any_element(),
                     Block::Item { depth, check, text: md } => {
+                        let (md, thread) = thread_link(&md);
+                        let md = strip_refs(&md);
+                        let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
+                        // #776: a thread's item is ticked once the thread is done.
+                        let check = match (check, request) {
+                            (Some(_), Some(r)) if r.resolved() => Some(true),
+                            _ => check,
+                        };
                         let color = if check == Some(true) { c("f_muted") } else { c("f_text") };
                         h_flex()
                             .id(SharedString::from(format!("agenda-item-{i}")))
@@ -162,9 +170,20 @@ impl FennecWindow {
                                     .min_w_0()
                                     .child(text(i, &md, color)),
                             )
+                            // #776: the whole row opens its thread; no number shown.
+                            .when_some(thread, |row, n| {
+                                let project = p.id.clone();
+                                row.mx(px(-6.0))
+                                    .px(px(6.0))
+                                    .rounded(px(6.0))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(c("f_line").opacity(0.5)))
+                                    .active(|s| s.bg(c("f_line")))
+                                    .on_click(cx.listener(move |this, _, window, cx| this.open_thread(project.clone(), n, window, cx)))
+                            })
                             .into_any_element()
                     }
-                    Block::Text(md) => text(i, &md, c("f_text")).into_any_element(),
+                    Block::Text(md) => text(i, &strip_refs(&thread_link(&md).0), c("f_text")).into_any_element(),
                 });
             }
             page.child(doc_el)
@@ -379,7 +398,15 @@ fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
             .flex()
             .items_center()
             .justify_center()
-            .when(done, |d| d.bg(c("f_muted").opacity(0.55)).child(ui::icon("check", 10.0, c("f_bg"))))
+            .when(done, |d| {
+                d.bg(c("f_muted").opacity(0.55)).child(
+                    div()
+                        .id(SharedString::from(format!("agenda-ticked-{i}")))
+                        .debug_selector(move || format!("agenda-ticked-{i}"))
+                        .flex()
+                        .child(ui::icon("check", 10.0, c("f_bg"))),
+                )
+            })
             .into_any_element(),
         None => div().size(px(4.0)).rounded_full().bg(c("f_muted").opacity(0.8)).into_any_element(),
     };
@@ -393,6 +420,66 @@ fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
         .items_center()
         .justify_center()
         .child(mark)
+}
+
+/// #776: the thread an item stands for, written `[what](thread:FEN-482)`
+/// (or `thread:482`): the text with every such link left as its words, and
+/// the first one's number.
+pub(crate) fn thread_link(md: &str) -> (String, Option<u64>) {
+    let mut out = String::with_capacity(md.len());
+    let mut number = None;
+    let mut rest = md;
+    while let Some(at) = rest.find("](thread:") {
+        let Some(open) = rest[..at].rfind('[') else { break };
+        let url_start = at + "](thread:".len();
+        let Some(close) = rest[url_start..].find(')') else { break };
+        let target = &rest[url_start..url_start + close];
+        let n = target.rsplit('-').next().and_then(|d| d.trim().parse::<u64>().ok());
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..at]);
+        number = number.or(n);
+        rest = &rest[url_start + close + 1..];
+    }
+    out.push_str(rest);
+    (out, number)
+}
+
+/// #775: the agenda shows no thread or message numbers: a group in
+/// parentheses that holds only references ("(FEN-298, #53)", full-width
+/// too) is left out, with the space before it.
+pub(crate) fn strip_refs(text: &str) -> String {
+    fn is_ref(part: &str) -> bool {
+        let part = part.trim();
+        let digits = |d: &str| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit());
+        if let Some(n) = part.strip_prefix('#') {
+            return digits(n);
+        }
+        match part.rsplit_once('-') {
+            Some((key, n)) => {
+                digits(n)
+                    && key.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    && key.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            }
+            None => false,
+        }
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((at, open)) = rest.char_indices().find(|&(_, c)| c == '(' || c == '（') {
+        let after = at + open.len_utf8();
+        let close = rest[after..].char_indices().find(|&(_, c)| c == ')' || c == '）');
+        let Some((len, close_char)) = close else { break };
+        let inner = &rest[after..after + len];
+        let end = after + len + close_char.len_utf8();
+        if !inner.trim().is_empty() && inner.split([',', '，', '、', ';']).all(is_ref) {
+            out.push_str(rest[..at].trim_end());
+        } else {
+            out.push_str(&rest[..end]);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out.trim_end().to_owned()
 }
 
 /// Who made an edit, in the person's words: the agent that runs the
@@ -480,6 +567,20 @@ mod tests {
                 item(0, None, "[link](https://x)"),
             ]
         );
+    }
+
+    /// #775/#776: numbers are left out and a thread link keeps its words.
+    #[test]
+    fn references_are_hidden_and_thread_links_read() {
+        use super::{strip_refs, thread_link};
+        assert_eq!(strip_refs("Hand work to agents (FEN-298, FEN-312, #53)"), "Hand work to agents");
+        assert_eq!(strip_refs("Agenda\u{ff08}#648\u{3001}#650\u{ff09} view"), "Agenda view");
+        assert_eq!(strip_refs("Idle CPU (about 5%) (#287)"), "Idle CPU (about 5%)");
+        assert_eq!(strip_refs("Grow (FEN-263, #421, agent-native-os)"), "Grow (FEN-263, #421, agent-native-os)");
+        assert_eq!(strip_refs("No refs (here"), "No refs (here");
+        assert_eq!(thread_link("[Agenda shows content](thread:FEN-482)"), ("Agenda shows content".into(), Some(482)));
+        assert_eq!(thread_link("Fix [it](thread:7) and [that](thread:FEN-8)"), ("Fix it and that".into(), Some(7)));
+        assert_eq!(thread_link("[site](https://x) stays"), ("[site](https://x) stays".into(), None));
     }
 
     /// Four-space and uneven indents still nest one level at a time, and

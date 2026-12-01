@@ -6,7 +6,7 @@
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route, SideTab};
 use crate::board::{test_board, MainChannel, MainMessage, Project, Request};
-use gpui::{px, size, Entity, TestAppContext, VisualTestContext};
+use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 const PROJECT: &str = "fen470-agenda";
@@ -117,4 +117,26 @@ fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
     assert!(f32::from(t6.size.height) >= 40.0, "the long item wraps: {t6:?}");
     assert!(t6.origin.x >= m6.origin.x + m6.size.width, "its lines start right of the checkbox, all of them");
     assert!(cx.debug_bounds("agenda-mark-5").is_none(), "a heading has no mark");
+}
+
+/// FEN-482 (#775, #776): no numbers in the text; an item linked to a thread
+/// opens it from anywhere on its row and is ticked once the thread is done
+/// (request 6 is resolved in `window_with`); a plain list (the goals) keeps
+/// its dots and gets no checkbox.
+#[gpui::test]
+fn thread_items_open_their_thread_and_tick_when_done(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## Goal\n\n- Hand work to agents (FEN-298, #53)\n\n## Now\n\n- [ ] Milestone: the side pane shows the agenda\n  - [ ] [Show the agenda as a tree](thread:FEN-6)\n  - [ ] [Load knowledge as needed](thread:FEN-9)\n";
+    let (app, cx) = window_with(cx, "fen482-links", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body, "changes": []}));
+    // Blocks: 0 Goal, 1 the goal, 2 Now, 3 milestone, 4 thread 6 (done), 5 thread 9.
+    assert!(cx.debug_bounds("agenda-mark-1").is_some() && cx.debug_bounds("agenda-ticked-1").is_none());
+    assert!(cx.debug_bounds("agenda-ticked-4").is_some(), "thread 6 is done: its item is ticked");
+    assert!(cx.debug_bounds("agenda-ticked-5").is_none(), "thread 9 is not");
+    assert!(cx.debug_bounds("agenda-ticked-3").is_none());
+    let row = cx.debug_bounds("agenda-item-4").expect("thread 6's row");
+    let far_right = gpui::point(row.origin.x + row.size.width - px(4.0), row.center().y);
+    cx.simulate_click(far_right, Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fen482-links".to_owned(), 6)));
+    });
 }
