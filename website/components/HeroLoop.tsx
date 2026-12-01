@@ -160,7 +160,7 @@ function Scene({ layout }: { layout: Layout }) {
 
         <text className="hl-caption hl-caption-live" x="482" y="152">Attached to your terminal</text>
         <text className="hl-caption hl-caption-away" x="482" y="152">Mac asleep · agents keep working</text>
-        <text className="hl-label" x="597" y="196" textAnchor="middle">Cloud or self-hosted · always on</text>
+        <text className="hl-label" x="597" y="196" textAnchor="middle">Cloud or self-hosted</text>
       </g>
 
       {/* Session capsules: outer group moves along x, inner along y, so together
