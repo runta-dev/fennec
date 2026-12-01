@@ -451,6 +451,25 @@ impl FennecWindow {
                     self.app_preferences.value.rail_width = w;
                 }
             }
+            // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
+            // shot shows hover states. Preview only.
+            (Some("hover"), Some(xy), _) if crate::preview::active() => {
+                if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                    self._tasks.push(cx.spawn_in(window, async move |_, cx| {
+                        let _ = cx.update(|window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::MouseMove(MouseMoveEvent {
+                                    position: point(px(x), px(y)),
+                                    pressed_button: None,
+                                    modifiers: Modifiers::default(),
+                                }),
+                                cx,
+                            );
+                            window.refresh();
+                        });
+                    }));
+                }
+            }
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = if which == "ingestions" { SideTab::Ingestions } else { SideTab::Sessions };
