@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -254,6 +255,9 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		command = append(command, "--force", "--trust", "--sandbox", "disabled")
 	case "grok":
 		command = append(command, "--always-approve")
+		if !slices.Contains(agentArguments, "--trust") {
+			command = append(command, "--trust")
+		}
 	case "agy":
 		command = append(command, "--dangerously-skip-permissions")
 	case "codex":

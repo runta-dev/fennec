@@ -59,7 +59,14 @@ func NativeAgent(home, agent string) bool {
 		return false
 	}
 	mode, ok := readAgentMode(home)
-	return !ok || mode.Native || slices.Contains(mode.NativeAgents, agent)
+	if !ok || mode.Native || slices.Contains(mode.NativeAgents, agent) {
+		return true
+	}
+	if _, configured := readConfiguredMagpieModel(home, agent); configured {
+		return false
+	}
+	account, err := NativeCloudAccount(home, agent)
+	return err == nil && account.Status == "signed_in"
 }
 
 func readAgentMode(home string) (agentMode, bool) {
