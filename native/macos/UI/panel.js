@@ -451,7 +451,9 @@ window.renderAgents = agents => {
     list.append(article);
   }
   // JAR-13: the last row asks for an agent Fennec does not list yet. It opens
-  // the Fennec window's New Request box, where the person describes the agent.
+  // the Fennec window's New Request box, where the person describes the agent,
+  // so it is there only while Fennec Desktop is on (FEN-320).
+  if (!fennecDesktopOn()) return;
   const add = document.createElement('article');
   add.className = 'agent agent-add';
   const addHead = document.createElement('button');
@@ -768,6 +770,7 @@ window.renderMagpieAgents = agents => {
  magpieOffAgents=next;
 };
 window.renderPreferences = value => {
+ window.renderFennecDesktopPreference(value.fennec_desktop === true);
 
  window.renderMagpiePreference(value.magpie === true);
  window.renderMagpieAgents(value.magpie_off_agents);
@@ -789,6 +792,29 @@ window.renderPreferences = value => {
  }
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyAppearance);
+
+// Settings › Fennec Desktop (FEN-320): whether the desktop window runs. The row
+// shows only in builds that carry the window; off by default. A change waits
+// for the saved setting to come back before the switch moves.
+let fennecDesktopAvailable = false;
+let fennecDesktopEnabled = false;
+const fennecDesktopSwitch = document.querySelector('#fennec-desktop');
+const fennecDesktopOn = () => fennecDesktopAvailable && fennecDesktopEnabled;
+window.renderFennecDesktopAvailable = available => {
+  fennecDesktopAvailable = available === true;
+  const row = document.querySelector('#fennec-desktop-row');
+  if (row) row.hidden = !fennecDesktopAvailable;
+};
+window.renderFennecDesktopPreference = enabled => {
+  fennecDesktopEnabled = enabled === true;
+  if (!fennecDesktopSwitch) return;
+  fennecDesktopSwitch.setAttribute('aria-checked', String(fennecDesktopEnabled));
+  fennecDesktopSwitch.disabled = false;
+};
+if (fennecDesktopSwitch) fennecDesktopSwitch.onclick = () => {
+  fennecDesktopSwitch.disabled = true;
+  send('settings:' + JSON.stringify({fennec_desktop: fennecDesktopSwitch.getAttribute('aria-checked') !== 'true'}));
+};
 
 const loginItemSwitch = document.querySelector('#launch-at-login');
 let magpieEnabled = false;

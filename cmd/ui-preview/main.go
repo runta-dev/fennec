@@ -196,6 +196,8 @@ window.addEventListener('DOMContentLoaded',()=>{
  if(params.get('theme'))previewPrefs.theme=params.get('theme');
  if(params.get('env'))previewPrefs.environment=params.get('env');
  if(params.get('magpie'))previewPrefs.magpie=true;
+ if(params.get('desktop'))previewPrefs.fennec_desktop=params.get('desktop')==='on';
+ window.renderFennecDesktopAvailable?.(true);
  const previewSelfHosted=params.get('principal')==='byoc';
  if(params.get('principal')==='signed-out'){window.renderPreferences(previewPrefs);window.renderSignedOut();}else{
  window.renderPreferences(previewPrefs);window.renderAuthorized(previewSelfHosted);}

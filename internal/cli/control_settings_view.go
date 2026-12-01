@@ -21,6 +21,7 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"sandbox_roots": roots, "effective_sandbox_roots": policy.WritableRoots, "audit_summary": summary,
 		"theme": prefs.Theme, "language": prefs.Language, "initialized": prefs.Initialized,
 		"get_started_done": prefs.GetStartedDone, "get_started_hidden": prefs.GetStartedHidden,
+		"fennec_desktop": prefs.FennecDesktop,
 	}
 }
 

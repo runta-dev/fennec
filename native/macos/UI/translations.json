@@ -166,6 +166,7 @@
     "desktop.usage_and_billing": {"en-US": "Usage and billing", "zh-CN": "用量与账单"},
     "desktop.now_heading": {"en-US": "Now", "zh-CN": "当前"},
     "ui.open_fennec_window": {"en-US": "Open Fennec window", "zh-CN": "打开 Fennec 窗口"},
+    "ui.fennec_desktop": {"en-US": "Fennec Desktop", "ja": "Fennec Desktop", "ko": "Fennec Desktop", "zh-CN": "Fennec Desktop", "zh-TW": "Fennec Desktop"},
     "desktop.add_tag": {"en-US": "Add tag, press Return", "zh-CN": "添加标签，按回车"},
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
     "desktop.add_own_agent_draft": {"en-US": "Add my own agent to Fennec: ", "zh-CN": "在 Fennec 里添加我自己的 agent："},

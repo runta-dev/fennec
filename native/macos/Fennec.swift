@@ -76,12 +76,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         window.refreshSessions = { [weak self] in self?.loadRuntimes() }
         return window
     }()
-    // Fennec Terminal (the desktop window) is always on when the bundle carries
-    // it (FENNEC_BUILD_DESKTOP=1, every release); there is no setting (FEN-171).
-    private var fennecTerminalLaunchPending = true
-    private var fennecTerminalOn: Bool {
+    // Fennec Desktop (the desktop window) opens only when the bundle carries it
+    // (FENNEC_BUILD_DESKTOP=1, every release) and Settings › Fennec Desktop is on.
+    // It is off by default (FEN-320); off, nothing starts it and no menu offers it.
+    private var fennecDesktopLaunchPending = true
+    private var fennecDesktopEnabled = false
+    private var fennecDesktopAvailable: Bool {
         FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/fennec-desktop").path)
     }
+    private var fennecDesktopOn: Bool { fennecDesktopAvailable && fennecDesktopEnabled }
     private var desktopAccountName = ""
     private var lastDesktopSettings: [String:Any]?
     private var authorized = false
@@ -151,7 +154,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        self.installationPending=false
 	        self.connectControl()
 	        self.stateTimer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true){[weak self] _ in guard let self else{return};if self.controlReady{if self.popup.isVisible || Date().timeIntervalSince(self.lastTimerStatePoll) >= 2.0 {self.lastTimerStatePoll = Date();self.pollState()}}else{self.connectControl()}}
-	        // With Fennec Terminal in the bundle, Fennec opens to its window once
+	        // With Fennec Desktop on (and in the bundle), Fennec opens to its window once
 	        // the saved settings are read (see the preferences in pollState).
 	    }
 	}
@@ -206,8 +209,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
 	    if installationPending{return false}
         // Opening Fennec again (Dock, Finder, Spotlight) shows its window when
-        // Fennec Terminal is on, otherwise the menu bar panel.
-        if fennecTerminalOn { openDesktop() } else { showPopupInForeground() }
+        // Fennec Desktop is on, otherwise the menu bar panel.
+        if fennecDesktopOn { openDesktop() } else { showPopupInForeground() }
         return false
     }
 
@@ -265,7 +268,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 menu.addItem(updateItem)
             }
             menu.addItem(.separator())
-            if fennecTerminalOn {
+            if fennecDesktopOn {
                 let open = NSMenuItem(title: L10n.text("ui.open_fennec_window", language: nativeLanguage), action: #selector(openDesktop), keyEquivalent: "")
                 open.target = self
                 menu.addItem(open)
@@ -944,10 +947,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        }
 	    }
 	    if let preferences=state["settings"] as? [String:Any],preferences["initialized"] as? Bool == true {
-	        if fennecTerminalLaunchPending {
-	            fennecTerminalLaunchPending = false
-	            if fennecTerminalOn { openDesktop() }
+	        // The switch's saved value decides whether the window runs: turning it
+	        // off closes a running window, turning it on opens one.
+	        let desktopWanted = preferences["fennec_desktop"] as? Bool == true
+	        if desktopWanted != fennecDesktopEnabled {
+	            fennecDesktopEnabled = desktopWanted
+	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { openDesktop() }
 	        }
+	        if fennecDesktopLaunchPending {
+	            fennecDesktopLaunchPending = false
+	            if fennecDesktopOn { openDesktop() }
+	        }
+	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
 	        let shared=["theme":preferences["theme"] ?? "system","language":preferences["language"] ?? nativeLanguage,"permission_mode":preferences["permission_mode"] ?? "ask"]
 	        if lastDesktopSettings.map({NSDictionary(dictionary:$0) != NSDictionary(dictionary:shared)}) ?? true {lastDesktopSettings=shared;desktop.update(["settings":shared])}
@@ -1515,7 +1526,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         // JAR-13: Add my own agent opens the Fennec window's New Request box.
         case "add-own-agent":
-            if fennecTerminalOn {
+            if fennecDesktopOn {
                 popupPresentationID = nil
                 popup.orderOut(nil)
                 pushDesktopState()
