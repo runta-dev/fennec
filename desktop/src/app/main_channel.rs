@@ -286,7 +286,7 @@ impl FennecWindow {
         }));
     }
 
-    pub(super) fn main_page(&self, p: &Project, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn main_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // FEN-300: chat bubbles, with a time between messages far apart.
         let mut rows: Vec<bubbles::Row> = Vec::new();
         for m in &self.main.channel.messages {
@@ -324,25 +324,8 @@ impl FennecWindow {
             .min_w_0()
             .h_full()
             .bg(c("background"))
-            .child(
-                h_flex()
-                    .id("main-head")
-                    .h(px(58.0))
-                    .flex_none()
-                    .px(px(18.0))
-                    .gap(px(8.0))
-                    .sep_b()
-                    .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(c("f_text"))
-                            .child(p.display_name()),
-                    )
-                    .child(div().text_size(px(12.0)).text_color(c("f_muted")).truncate().child(t("main_subtitle"))),
-            )
+            // FEN-298: no header bar; the messages start at the top of the
+            // column, under the window's title bar.
             .child(
                 v_flex()
                     .id("main-messages")

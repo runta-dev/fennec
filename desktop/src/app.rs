@@ -3609,7 +3609,7 @@ impl Render for FennecWindow {
                     .min_w_0()
                     .h_full()
                     .child(if self.channel_project().is_some() {
-                        self.main_page(&p, window, cx)
+                        self.main_page(window, cx)
                     } else {
                         self.thread(&p, window, cx).into_any_element()
                     })
