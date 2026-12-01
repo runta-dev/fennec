@@ -1,21 +1,25 @@
 //! FEN-472: what is left of the subscriptions the agents run on (Claude,
 //! Codex, ...): the right pane's Usages tab (#699: its own tab beside
-//! Agenda, Sessions and Triggers). One row per account: its name, a bar of
-//! what is left (it empties as the allowance is used, like a battery), the
-//! share left and when its headline window renews, in local time.
+//! Agenda, Sessions and Triggers). Styled after the PRISM+ TV launcher's AI
+//! usage card (#743; prismplus-tv `AiUsageWidget.java`): per account its
+//! logo, name and plan (dimmer), then at most two windows, each its name
+//! and "N% left" on one line, a thin bar of what is left, and when it
+//! renews (local time) under it. Type follows the side lists (Triggers),
+//! never larger.
 //!
 //! The board reads the cloud computer's Magpie (`GET /v1/usage`, at most
 //! every 2 minutes on its side). This reads the board when the tab opens and
 //! while it is open when the channel moves, like the Agenda: no timer, no
-//! frames. Until the first read the rows are skeleton bars; accounts that
-//! can't be read (signed out) have no row.
+//! frames. Until the first read the rows are skeleton bars; an account that
+//! can't be read (signed out) shows "Can't read" in its own row.
 use super::*;
 use crate::ui::{self, c};
 use chrono::{DateTime, Datelike, Local, TimeZone};
 use serde::Deserialize;
 
-/// Below this share left a bar turns orange, and red when it is empty.
-const LOW: f64 = 20.0;
+/// Below this share left a window's share and bar turn red (the TV card's
+/// threshold).
+const LOW: f64 = 15.0;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -47,53 +51,81 @@ pub(crate) struct UsageWindow {
     pub span_secs: u64,
 }
 
-/// One row: an account's name and the window that runs out first, or
-/// (`left: None`) an account that can't be read now.
+/// One account as the tab shows it; `windows` empty and `readable` false
+/// for one that can't be read now.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Row {
+pub(crate) struct Account {
+    pub provider: String,
     pub name: String,
-    pub left: Option<f64>,
+    pub plan: String,
+    pub readable: bool,
+    pub windows: Vec<Win>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Win {
+    pub name: String,
+    pub left: f64,
     pub resets_at: String,
 }
 
-/// The rows to show: readable accounts, each by its headline window, then
-/// the ones that can't be read (#719: signed out, revoked), each its own
-/// row so one account never fails the tab. When a provider has two
-/// accounts, each says which by its plan; same-named unreadable rows show
-/// once.
-pub(crate) fn rows(u: &Usage) -> Vec<Row> {
-    let listed: Vec<&ProviderUsage> = u.providers.iter().filter(|p| !p.error.is_empty() || !p.windows.is_empty()).collect();
-    let mut out: Vec<Row> = Vec::new();
-    for p in &listed {
-        let twin = listed.iter().filter(|q| q.provider == p.provider).count() > 1;
-        let name = match (twin, p.plan.is_empty()) {
-            (true, false) => format!("{} {}", p.name, plan_label(&p.plan)),
-            _ => p.name.clone(),
-        };
-        let row = match headline(&p.windows) {
-            Some(w) if p.error.is_empty() => Row { name, left: Some(w.left.clamp(0.0, 100.0)), resets_at: w.resets_at.clone() },
-            _ => Row { name, left: None, resets_at: String::new() },
-        };
-        if row.left.is_none() && out.iter().any(|r| r.left.is_none() && r.name == row.name) {
+/// The accounts to show: readable ones first, each with the windows worth
+/// a glance, then the ones that can't be read (#719), each once.
+pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
+    let mut out: Vec<Account> = Vec::new();
+    for p in &u.providers {
+        let readable = p.error.is_empty() && !p.windows.is_empty();
+        if !readable && p.error.is_empty() {
             continue;
         }
-        out.push(row);
+        let a = Account {
+            provider: p.provider.clone(),
+            name: p.name.clone(),
+            plan: plan_label(&p.plan),
+            readable,
+            windows: if readable { glance(&p.windows) } else { Vec::new() },
+        };
+        if !readable && out.iter().any(|b| !b.readable && b.name == a.name && b.plan == a.plan) {
+            continue;
+        }
+        out.push(a);
     }
     out
 }
 
-/// The window a row shows: the tightest of the timed ones (5 hours, 7 days:
-/// what runs out first). An account with none (Cursor: per-model shares of
-/// one month) shows its Total, so one model group at 0% doesn't read as the
-/// whole account being empty; failing that, its tightest.
-fn headline(windows: &[UsageWindow]) -> Option<&UsageWindow> {
-    let least = |a: &&UsageWindow, b: &&UsageWindow| a.left.total_cmp(&b.left);
-    windows
-        .iter()
-        .filter(|w| w.span_secs > 0)
-        .min_by(least)
-        .or_else(|| windows.iter().find(|w| w.name == "Total"))
-        .or_else(|| windows.iter().min_by(least))
+/// At most two windows, as the TV card: the timed ones shortest first
+/// (5 hours, then 7 days; a per-model week like "7 days · Fable" comes
+/// after the week itself), else the first two (Cursor's model groups).
+fn glance(windows: &[UsageWindow]) -> Vec<Win> {
+    let mut timed: Vec<&UsageWindow> = windows.iter().filter(|w| w.span_secs > 0).collect();
+    timed.sort_by_key(|w| w.span_secs); // stable: Magpie's order within a length
+    let picked: Vec<&UsageWindow> = if timed.is_empty() { windows.iter().take(2).collect() } else { timed.into_iter().take(2).collect() };
+    picked.into_iter().map(|w| Win { name: w.name.clone(), left: w.left.clamp(0.0, 100.0), resets_at: w.resets_at.clone() }).collect()
+}
+
+/// A window's name in the person's language: "5 hours", "7 days · Fable",
+/// "Cursor Models" are Magpie's English names.
+pub(crate) fn window_label(name: &str) -> String {
+    window_label_in(name, crate::i18n::language())
+}
+
+fn window_label_in(name: &str, language: &str) -> String {
+    let text = |key: &str| crate::i18n::text_in(key, language);
+    let (head, tail) = match name.split_once(" · ") {
+        Some((h, t)) => (h, format!(" · {t}")),
+        None => (name, String::new()),
+    };
+    let head = match head.split_once(' ') {
+        Some((n, "hours")) if n.parse::<u32>().is_ok() => text("usage_hours").replace("{n}", n),
+        Some((n, "days")) if n.parse::<u32>().is_ok() => text("usage_days").replace("{n}", n),
+        _ => match head {
+            "Total" => text("usage_total"),
+            "Cursor Models" => text("usage_cursor_models"),
+            "Other Models" => text("usage_other_models"),
+            _ => head.to_owned(),
+        },
+    };
+    head + &tail
 }
 
 /// A plan as the vendor names it ("pro", "self_serve_business_prolite") in
@@ -120,7 +152,11 @@ pub(crate) fn percent(left: f64) -> String {
 /// When a window renews, in local time: the clock today, the weekday and
 /// clock within the week, else the date.
 pub(crate) fn reset_label(at: &str) -> String {
-    reset_label_in(at, &Local::now(), crate::i18n::language())
+    let when = reset_label_in(at, &Local::now(), crate::i18n::language());
+    if when.is_empty() {
+        return when;
+    }
+    t("usage_resets").replace("{when}", &when)
 }
 
 fn reset_label_in<Tz: TimeZone>(at: &str, now: &DateTime<Tz>, language: &str) -> String
@@ -215,7 +251,7 @@ impl FennecWindow {
     /// The Usages tab.
     pub(super) fn usage_view(&self) -> impl IntoElement {
         let content = self.usage.as_ref().map(|u| {
-            let rows = rows(u);
+            let rows = accounts(u);
             if rows.is_empty() {
                 // FEN-414: one light line, nothing else.
                 return div()
@@ -229,7 +265,7 @@ impl FennecWindow {
                     .child(t("no_usage"))
                     .into_any_element();
             }
-            usage_list(rows.iter().enumerate().map(|(i, r)| usage_row(i, r)).collect()).into_any_element()
+            usage_list(rows.iter().enumerate().map(|(i, a)| account_view(i, a)).collect()).into_any_element()
         });
         v_flex().id("usage").debug_selector(|| "usage".into()).w_full().child(
             skeleton::reveal(
@@ -253,140 +289,191 @@ fn usage_list(rows: Vec<AnyElement>) -> Div {
     }))
 }
 
-/// Column widths, so the bars line up from row to row.
-const NAME_W: f32 = 96.0;
-const LEFT_W: f32 = 38.0;
-const RESET_W: f32 = 96.0;
-const ROW_H: f32 = 38.0;
-const BAR_H: f32 = 4.0;
+/// Type, after the TV card scaled to the side lists: name and share as
+/// Triggers' descriptions (medium), window and plan as its times, the
+/// renewal a step smaller.
+const NAME_SIZE: f32 = 12.5;
+const SHARE_SIZE: f32 = 12.0;
+const WINDOW_SIZE: f32 = 11.5;
+const RESET_SIZE: f32 = 11.0;
+const ICON: f32 = 14.0;
+const BAR_H: f32 = 2.5;
 /// Row inset, as the Sessions cards'.
 const PAD: f32 = 11.0;
 
-fn usage_row(i: usize, r: &Row) -> AnyElement {
-    let base = h_flex()
-        .debug_selector(move || format!("usage-row-{i}"))
-        .w_full()
-        .h(px(ROW_H))
-        .px(px(PAD))
-        .gap(px(10.0))
-        .text_size(px(13.0));
-    let Some(left) = r.left else {
-        // Can't be read now: the name and one muted word, no bar.
-        return base
-            .child(div().w(px(NAME_W)).flex_none().truncate().text_color(c("f_muted")).child(r.name.clone()))
-            .child(div().flex_1())
-            .child(div().flex_none().text_color(c("f_muted")).child(t("usage_unreadable")))
-            .into_any_element();
-    };
-    let fill = if left <= 0.0 {
-        c("bug")
-    } else if left < LOW {
-        c("orange")
+/// The account's logo (the agents' icons), or an empty slot.
+fn logo(provider: &str) -> AnyElement {
+    if crate::sessions::agent_icon(provider).is_some() {
+        div().size(px(ICON)).flex_none().child(ui::agent_icon(provider, ICON)).into_any_element()
     } else {
-        c("f_muted")
-    };
-    base.child(div().w(px(NAME_W)).flex_none().truncate().text_color(c("f_text")).child(r.name.clone()))
+        div().size(px(ICON)).flex_none().into_any_element()
+    }
+}
+
+fn account_view(i: usize, a: &Account) -> AnyElement {
+    let muted = !a.readable;
+    let head = h_flex()
+        .w_full()
+        .gap(px(6.0))
+        .child(div().when(muted, |d| d.opacity(0.5)).child(logo(&a.provider)))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .h(px(BAR_H))
-                .rounded(px(BAR_H / 2.0))
-                .bg(c("f_line"))
-                .child(div().h_full().w(relative((left / 100.0) as f32)).rounded(px(BAR_H / 2.0)).bg(fill)),
-        )
-        .child(
-            h_flex()
-                .w(px(LEFT_W))
                 .flex_none()
-                .justify_end()
-                .text_color(if left < LOW { fill } else { c("f_text") })
-                .child(percent(left)),
+                .text_size(px(NAME_SIZE))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if muted { c("f_muted") } else { c("f_text") })
+                .child(a.name.clone()),
         )
-        .child(
-            h_flex()
-                .w(px(RESET_W))
-                .flex_none()
-                .justify_end()
-                .text_color(c("f_muted"))
-                .child(div().truncate().child(reset_label(&r.resets_at))),
-        )
+        .when(!a.plan.is_empty(), |d| {
+            d.child(div().min_w_0().truncate().text_size(px(WINDOW_SIZE)).text_color(c("f_muted")).child(a.plan.clone()))
+        })
+        .child(div().flex_1())
+        .when(muted, |d| d.child(div().flex_none().text_size(px(WINDOW_SIZE)).text_color(c("f_muted")).child(t("usage_unreadable"))));
+    v_flex()
+        .debug_selector(move || format!("usage-row-{i}"))
+        .w_full()
+        .px(px(PAD))
+        .py(px(10.0))
+        .gap(px(7.0))
+        .child(head)
+        .children(a.windows.iter().map(window_view))
         .into_any_element()
 }
 
-/// The rows' shape as gray bars, until the first read.
+/// A window: its name and "N% left", the bar under them, the renewal under
+/// the bar.
+fn window_view(w: &Win) -> AnyElement {
+    let low = w.left < LOW;
+    let fill = if low { c("bug") } else { c("f_text").opacity(0.55) };
+    let reset = reset_label(&w.resets_at);
+    v_flex()
+        .w_full()
+        .child(
+            h_flex()
+                .w_full()
+                .items_baseline()
+                .child(div().min_w_0().flex_1().truncate().text_size(px(WINDOW_SIZE)).text_color(c("f_muted")).child(window_label(&w.name)))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(SHARE_SIZE))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if low { c("bug") } else { c("f_text") })
+                        .child(t("usage_left").replace("{percent}", &percent(w.left))),
+                ),
+        )
+        .child(
+            div()
+                .mt(px(4.0))
+                .w_full()
+                .h(px(BAR_H))
+                .rounded(px(BAR_H / 2.0))
+                .bg(c("f_line"))
+                .child(div().h_full().w(relative((w.left / 100.0) as f32)).min_w(px(if w.left > 0.0 { BAR_H } else { 0.0 })).rounded(px(BAR_H / 2.0)).bg(fill)),
+        )
+        .when(!reset.is_empty(), |d| d.child(div().mt(px(3.0)).text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(reset)))
+        .into_any_element()
+}
+
+/// The accounts' shape as gray bars, until the first read.
 fn skeleton_rows() -> Div {
-    usage_list((0..3).map(|i| {
-        h_flex()
-            .w_full()
-            .h(px(ROW_H))
-            .px(px(PAD))
-            .gap(px(10.0))
-            .child(div().w(px(NAME_W)).flex_none().child(skeleton::line(13.0, px([78.0, 48.0, 56.0][i]))))
-            .child(div().flex_1().child(skeleton::bar(relative(1.0), BAR_H)))
-            .child(h_flex().w(px(LEFT_W)).flex_none().justify_end().child(skeleton::line(13.0, px(28.0))))
-            .child(h_flex().w(px(RESET_W)).flex_none().justify_end().child(skeleton::line(13.0, px(56.0))))
-            .into_any_element()
-    }).collect())
+    usage_list(
+        (0..3)
+            .map(|i| {
+                let win = || {
+                    v_flex()
+                        .w_full()
+                        .child(h_flex().w_full().child(skeleton::line(WINDOW_SIZE, px(44.0))).child(div().flex_1()).child(skeleton::line(SHARE_SIZE, px(54.0))))
+                        .child(div().mt(px(4.0)).child(skeleton::bar(relative(1.0), BAR_H)))
+                        .child(div().mt(px(3.0)).child(skeleton::line(RESET_SIZE, px(92.0))))
+                };
+                v_flex()
+                    .w_full()
+                    .px(px(PAD))
+                    .py(px(10.0))
+                    .gap(px(7.0))
+                    .child(h_flex().gap(px(6.0)).child(skeleton::dot(ICON)).child(skeleton::line(NAME_SIZE, px([78.0, 48.0, 56.0][i]))))
+                    .child(win())
+                    .child(win())
+                    .into_any_element()
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{headline, percent, reset_label_in, retry_after, rows, ProviderUsage, Row, Usage, UsageWindow};
+    use super::{accounts, percent, reset_label_in, retry_after, window_label_in, Account, ProviderUsage, Usage, UsageWindow, Win};
     use chrono::{FixedOffset, TimeZone};
 
     fn window(name: &str, left: f64, at: &str) -> UsageWindow {
-        let span_secs = if name.ends_with("hours") { 18_000 } else if name.starts_with("7 days") { 604_800 } else { 0 };
+        let span_secs = if name.starts_with("5 hours") { 18_000 } else if name.starts_with("7 days") { 604_800 } else { 0 };
         UsageWindow { name: name.into(), used: 100.0 - left, left, resets_at: at.into(), span_secs }
     }
 
+    fn win(name: &str, left: f64, at: &str) -> Win {
+        Win { name: name.into(), left, resets_at: at.into() }
+    }
+
     #[test]
-    fn a_row_per_account_and_unreadable_ones_on_their_own() {
+    fn each_account_with_the_windows_worth_a_glance() {
         let u = Usage {
             providers: vec![
                 ProviderUsage {
                     provider: "claude".into(),
                     name: "Claude Code".into(),
                     plan: "team".into(),
-                    windows: vec![window("5 hours", 97.0, "2026-12-01T19:40:00Z"), window("7 days", 17.0, "2026-12-03T10:00:00Z")],
+                    windows: vec![window("7 days", 17.0, "b"), window("7 days · Fable", 100.0, "b"), window("5 hours", 97.0, "a")],
                     ..Default::default()
                 },
-                ProviderUsage { provider: "codex".into(), name: "Codex".into(), plan: "pro".into(), windows: vec![window("7 days", 100.0, "2026-12-08T03:05:53Z")], ..Default::default() },
+                ProviderUsage {
+                    provider: "cursor".into(),
+                    name: "Cursor".into(),
+                    windows: vec![window("Cursor Models", 92.0, "c"), window("Other Models", 0.0, "c"), window("Total", 78.0, "c")],
+                    ..Default::default()
+                },
                 ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
                 ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
                 ProviderUsage { provider: "codex".into(), name: "Codex".into(), plan: "self_serve_business_prolite".into(), error: "revoked".into(), ..Default::default() },
             ],
             ..Default::default()
         };
+        let account = |provider: &str, name: &str, plan: &str, windows: Vec<Win>| Account {
+            provider: provider.into(),
+            name: name.into(),
+            plan: plan.into(),
+            readable: !windows.is_empty(),
+            windows,
+        };
         assert_eq!(
-            rows(&u),
+            accounts(&u),
             vec![
-                Row { name: "Claude Code".into(), left: Some(17.0), resets_at: "2026-12-03T10:00:00Z".into() },
-                Row { name: "Codex Pro".into(), left: Some(100.0), resets_at: "2026-12-08T03:05:53Z".into() },
-                Row { name: "Grok".into(), left: None, resets_at: String::new() },
-                Row { name: "Codex Prolite".into(), left: None, resets_at: String::new() },
+                // 5 hours before 7 days; the per-model week is left out.
+                account("claude", "Claude Code", "Team", vec![win("5 hours", 97.0, "a"), win("7 days", 17.0, "b")]),
+                // No timed windows: the first two, as Magpie lists them.
+                account("cursor", "Cursor", "", vec![win("Cursor Models", 92.0, "c"), win("Other Models", 0.0, "c")]),
+                account("grok", "Grok", "", vec![]),
+                account("codex", "Codex", "Prolite", vec![]),
             ]
         );
-        assert!(rows(&Usage::default()).is_empty());
+        assert!(accounts(&Usage::default()).is_empty());
+    }
+
+    #[test]
+    fn window_names_in_the_persons_language() {
+        assert_eq!(window_label_in("5 hours", "en-US"), "5 hours");
+        assert_eq!(window_label_in("7 days · Fable", "en-US"), "7 days · Fable");
+        let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
+        assert_eq!(window_label_in("5 hours", "zh-CN"), zh("usage_hours").replace("{n}", "5"));
+        assert_eq!(window_label_in("7 days · Fable", "zh-CN"), zh("usage_days").replace("{n}", "7") + " · Fable");
+        assert_eq!(window_label_in("Other Models", "zh-CN"), zh("usage_other_models"));
+        assert_eq!(window_label_in("MCP · Month", "zh-CN"), "MCP · Month");
     }
 
     #[test]
     fn failed_reads_are_tried_again_sooner_first() {
         let secs: Vec<u64> = (0..7).map(|i| retry_after(i).as_secs()).collect();
         assert_eq!(secs, vec![2, 4, 8, 16, 30, 30, 30]);
-    }
-
-    #[test]
-    fn a_row_shows_what_runs_out_first_or_the_accounts_total() {
-        // Timed windows: the tightest of them, even under a fuller untimed one.
-        let claude = [window("5 hours", 97.0, ""), window("7 days", 17.0, ""), window("MCP · Month", 5.0, "")];
-        assert_eq!(headline(&claude).unwrap().name, "7 days");
-        // Cursor: no timed windows; its Total, not "Other Models" at 0%.
-        let cursor = [window("Cursor Models", 92.0, ""), window("Other Models", 0.0, ""), window("Total", 78.0, "")];
-        assert_eq!(headline(&cursor).unwrap().name, "Total");
-        let bare = [window("A", 60.0, ""), window("B", 40.0, "")];
-        assert_eq!(headline(&bare).unwrap().name, "B");
-        assert!(headline(&[]).is_none());
     }
 
     #[test]
@@ -402,7 +489,6 @@ mod tests {
     fn resets_read_in_local_time() {
         let sgt = FixedOffset::east_opt(8 * 3600).unwrap();
         let now = sgt.with_ymd_and_hms(2026, 12, 1, 22, 50, 0).unwrap();
-        // 19:40Z is 03:40 the next morning in Singapore.
         let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
         assert_eq!(reset_label_in("2026-12-01T19:40:00Z", &now, "zh-CN"), format!("{} 03:40", zh("weekday_short_3")));
         assert_eq!(reset_label_in("2026-12-01T19:40:00Z", &now, "en-US"), "Wed 3:40 AM");
