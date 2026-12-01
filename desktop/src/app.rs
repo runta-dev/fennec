@@ -490,6 +490,9 @@ impl FennecWindow {
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = if which == "ingestions" { SideTab::Ingestions } else { SideTab::Sessions };
+                if self.side_tab == SideTab::Ingestions {
+                    self.ingestions_tab_opened(cx);
+                }
             }
             // FEN-318: the project details panel open or closed.
             (Some("side-panel"), Some(which), _) => {

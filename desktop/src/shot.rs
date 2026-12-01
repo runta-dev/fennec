@@ -11,6 +11,8 @@
 //! `mark-done:<n>` (Mark done on the shown project's card, with its Undo toast),
 //! `rail-width:<pt>` (the sidebar, 0 for the default width; preview only),
 //! `hover:<x>,<y>` (a mouse move to that point, for hover states; preview only),
+//! `ingestion:<name>[:events|health]` (FEN-334: that ingestion's modal on a
+//! tab, Overview by default),
 //! or nothing) and save its next frame to the PNG, then delete the request.
 
 use std::io::Write as _;
