@@ -1,9 +1,10 @@
-//! FEN-318 (user: "这个hover直接在左边显示完整的summary"): hovering a
+//! FEN-318 (user: "on hover, show the full summary on the left"): hovering a
 //! Sessions card shows the thread's whole latest message (the agent's
 //! summary, as Markdown) in a panel to the left of the right column, over
 //! the channel, with an arrow at the card. Nothing is cut: a long summary
-//! scrolls inside the panel. FEN-400 (user: "这个离开卡片后不要延迟隐藏tooltip
-//! 直接隐藏就行"): the panel shows only while the pointer is on the card and
+//! scrolls inside the panel. FEN-400 (user: "once the pointer leaves the
+//! card, hide the tooltip right away, no delay"): the panel shows only
+//! while the pointer is on the card and
 //! goes in the same frame it leaves, with no close delay and no keeping it
 //! open while the pointer is on the panel. It replaced a small popover under
 //! the card that showed one line and covered the next card.

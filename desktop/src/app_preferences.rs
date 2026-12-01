@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The sidebar's default width (`rail::RAIL_WIDTH`). FEN-378: Grok Bot's
-/// 280, then 320 at the user's request ("默认宽度可以再加40").
+/// 280, then 320 at the user's request ("make the default 40 wider").
 pub(crate) const RAIL_DEFAULT: u16 = 320;
 
 #[derive(Clone, Deserialize, Serialize)]

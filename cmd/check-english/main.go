@@ -54,6 +54,15 @@ var fixtures = map[string]string{
 	"internal/board/watcher_ledger_test.go":           "multilingual thread titles (FEN-442)",
 	"internal/queuescheduler/patrol_outcomes_test.go": "multilingual agent replies (FEN-442)",
 	"internal/agents/owner/demand_test.go":            "multilingual agent reports and proposals (FEN-451)",
+	"internal/agents/owner/runner.go":                 "Chinese words the person uses, quoted in the owner agent's prompt",
+	"internal/agents/owner/watchers.go":               "Chinese trigger name quoted in the watcher tool description",
+	"internal/board/knowledge_edit.go":                "Chinese sentence punctuation trimmed from knowledge entries",
+	"internal/agents/owner/events_test.go":            "multilingual channel messages",
+	"internal/agents/owner/ingestions_test.go":        "Chinese words a review list must not show",
+	"internal/agents/owner/knowledge_test.go":         "multilingual knowledge edit reasons",
+	"internal/board/knowledge_edit_test.go":           "multilingual knowledge entries",
+	"internal/board/main_reviews_test.go":             "multilingual review replies",
+	"desktop/src/mermaid.rs":                          "Chinese diagram labels in rendering tests (FEN-396)",
 }
 
 // Only the explicit documentation selector may use a native language label in

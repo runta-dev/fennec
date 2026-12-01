@@ -723,7 +723,7 @@ pub fn compact_icon_button(id: impl Into<ElementId>, name: &str) -> Stateful<Div
 }
 
 /// FEN-424: the one shell every icon-only button uses: a `size`-square
-/// circle ("所有的 hover 都统一成正圆") that hovers `f_line` and presses
+/// circle ("make every hover the same full circle") that hovers `f_line` and presses
 /// `press_bg()`. Text and segmented controls stay pills; only buttons whose
 /// whole face is a glyph go through here, so their hover can't drift back to
 /// a rounded square.

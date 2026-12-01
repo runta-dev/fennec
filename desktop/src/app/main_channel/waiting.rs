@@ -2,7 +2,7 @@
 //! "Connecting to the cloud computer…" while the cloud computer isn't
 //! ready). It replaces FEN-364's bare spinner with the Fennec fox, moving
 //! exactly as the fox by the panel's title and in the menu bar does (#538:
-//! "和这个动画保持一致"): the same frames, length, easing, ear travel and
+//! "match this animation"): the same frames, length, easing, ear travel and
 //! tilt origin, read from the one definition they use,
 //! `native/macos/UI/fox-motion.json` (a 900 ms twitch: left ear flicks and
 //! settles, then the right, a blink, a small body sway). The panel plays it

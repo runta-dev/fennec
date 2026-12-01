@@ -11,7 +11,7 @@
 //! two tabs' bounds in paint (the whole tree is prepainted before anything
 //! paints, so it always reads this frame's bounds). So its width follows
 //! each label's width in any language, and a renamed tab ("Automations" →
-//! "Senses"/"感知", FEN-410) needs nothing here.
+//! "Senses" and its Chinese label, FEN-410) needs nothing here.
 //!
 //! Frames: only while a slide runs (the pane's render asks for the next
 //! frame then; inside the cached project pane that redraws that pane only).

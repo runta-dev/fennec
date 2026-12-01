@@ -44,7 +44,7 @@ pub(crate) struct SessionModal {
     drawn: std::cell::Cell<usize>,
     /// FEN-440: the request the owner agent wrote for the working agent,
     /// shown under the person's own words: always folded until clicked
-    /// (the user, on FEN-440: "这个默认折叠").
+    /// (the user, on FEN-440: "collapse this by default").
     brief_open: bool,
     pub backdrop: Option<Arc<RenderImage>>,
     focused: bool,

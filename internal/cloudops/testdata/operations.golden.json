@@ -26,7 +26,7 @@
       "labels": {
         "fennec.agent": "codex",
         "fennec.queue": "$PROJECT",
-        "fennec.request": "2",
+        "fennec.request": "1",
         "fennec.session": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "where": "cloud"
       },
@@ -48,7 +48,7 @@
         "args": {
           "labels": {
             "fennec.queue": "$PROJECT",
-            "fennec.request": "2"
+            "fennec.request": "1"
           },
           "terminal": "t1"
         }

@@ -98,6 +98,7 @@ func NewSession(ctx context.Context, client *ssh.Client) (*Session, error) {
 	})
 	return s, nil
 }
+
 // Resident reports whether the command rides the resident stream (paced)
 // rather than its own SSH session.
 func (s *Session) Resident() bool { return s.legacy == nil }
