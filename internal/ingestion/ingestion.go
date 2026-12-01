@@ -169,6 +169,9 @@ type Status struct {
 	// Runs are the latest heartbeats, oldest first (at most keepRuns).
 	Runs      []Heartbeat   `json:"runs,omitempty"`
 	IdleAfter time.Duration `json:"idle_after,omitempty"`
+	// Next is when its next run is due (FEN-457), so a watcher whose first
+	// check is hours away can say so instead of "starting".
+	Next time.Time `json:"next,omitempty"`
 }
 
 // Sink receives what the supervisor finds.

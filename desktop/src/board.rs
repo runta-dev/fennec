@@ -413,6 +413,26 @@ impl Request {
     }
 }
 
+/// What a window test's board answers (FEN-457), by path, so a test can
+/// drive the real reads; tests use their own project ids, so they don't
+/// see each other's answers.
+#[cfg(test)]
+pub(crate) mod test_board {
+    use serde_json::Value;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    static ANSWERS: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
+
+    pub(crate) fn set(path: &str, value: Value) {
+        ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(path.to_owned(), value);
+    }
+
+    pub(super) fn get(path: &str) -> Option<Value> {
+        ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(path).cloned()
+    }
+}
+
 #[cfg(test)]
 mod thread_tests {
     #[test]
@@ -523,6 +543,10 @@ fn command() -> Option<String> {
 pub fn call(method: &str, path: &str, body: Option<Value>) -> Result<Value> {
     if let Some(result) = crate::preview::call(method, path) {
         return result;
+    }
+    #[cfg(test)]
+    if let Some(value) = test_board::get(path) {
+        return Ok(value);
     }
     if crate::control::available() {
         return control_call(
@@ -1273,6 +1297,9 @@ pub struct IngestionStatus {
     pub last_items: String,
     /// The latest runs, oldest first.
     pub runs: Vec<IngestionBeat>,
+    /// FEN-457: when its next check is due (a new trigger's first check
+    /// may be hours away); empty from an older cloud.
+    pub next: String,
 }
 
 impl IngestionStatus {

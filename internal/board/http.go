@@ -519,11 +519,15 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		f, err := s.Ingestions(project)
+		wf, werr := s.Watchers(project)
+		if werr == nil {
+			f = f.Declared(project, wf)
+		}
 		list := f.List()
 		if b, e := s.WatcherBook(project); e == nil {
 			list = list.WithLedger(b)
 		}
-		if wf, e := s.Watchers(project); e == nil {
+		if werr == nil {
 			list = list.WithFaces(wf)
 		}
 		reply(w, list, err)
@@ -542,6 +546,9 @@ func (s Store) Handler() http.Handler {
 		if err != nil {
 			reply(w, nil, err)
 			return
+		}
+		if wf, e := s.Watchers(project); e == nil {
+			f = f.Declared(project, wf)
 		}
 		d, err := f.Detail(r.PathValue("name"), before, limit)
 		if b, e := s.WatcherBook(project); e == nil && err == nil {

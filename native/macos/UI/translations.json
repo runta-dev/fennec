@@ -188,6 +188,8 @@
     "desktop.watcher_every": {"en-GB": "Every {span}", "en-US": "Every {span}", "zh-CN": "每 {span}"},
     "desktop.watcher_every_day": {"en-GB": "Every day", "en-US": "Every day", "zh-CN": "每天"},
     "desktop.watcher_every_hour": {"en-GB": "Every hour", "en-US": "Every hour", "zh-CN": "每小时"},
+    "desktop.ingestion_not_checked": {"en-GB": "Not checked yet", "en-US": "Not checked yet", "zh-CN": "还没检查过"},
+    "desktop.ingestion_first_check": {"en-GB": "First check in {d}", "en-US": "First check in {d}", "zh-CN": "{d}后第一次检查"},
     "desktop.watcher_first": {"en-GB": ", first in {span}", "en-US": ", first in {span}", "zh-CN": "，首次在 {span}后"},
     "desktop.watcher_keep": {"en-GB": "Keep", "en-US": "Keep", "zh-CN": "保留"},
     "desktop.watcher_kept": {"en-GB": "Kept", "en-US": "Kept", "zh-CN": "已保留"},

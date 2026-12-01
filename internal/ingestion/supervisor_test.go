@@ -388,3 +388,29 @@ func TestEveryRunIsReportedWithItsCounts(t *testing.T) {
 		t.Fatalf("runs %+v", st.Runs)
 	}
 }
+
+// FEN-457: a new ingestion whose first run is hours away is still handed
+// to the sink at its first check, with when that run is due.
+func TestNewIngestionIsReportedBeforeItsFirstRun(t *testing.T) {
+	c := &clock{t: time.Date(2026, 12, 1, 11, 58, 0, 0, time.UTC)}
+	k := &sink{}
+	s := &Supervisor{Sink: k, Now: c.now}
+	start := c.now().Add(6 * time.Hour)
+	s.Register(&fake{spec: Spec{Name: "ci", Project: "p", Cadence: time.Hour, Start: start}})
+	s.Check(context.Background())
+	k.mu.Lock()
+	got := append([]Status(nil), k.changes...)
+	k.mu.Unlock()
+	if len(got) != 1 || got[0].Health != Starting || got[0].Last != nil || !got[0].Next.Equal(start) {
+		t.Fatalf("changes %+v", got)
+	}
+	// Nothing new on the next round: not reported again.
+	c.add(15 * time.Second)
+	s.Check(context.Background())
+	k.mu.Lock()
+	n := len(k.changes)
+	k.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("reported %d times", n)
+	}
+}

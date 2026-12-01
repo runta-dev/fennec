@@ -89,6 +89,11 @@ type entry struct {
 	// reported is the time of the last heartbeat the sink was given, so
 	// every finished run is stored, not only health changes.
 	reported time.Time
+	// announced: the sink has been given this entry at least once. A new
+	// one is reported at its first Check even while it waits for a first
+	// run hours away (FEN-457: otherwise it stayed "starting" and unstored,
+	// and so missing from the Triggers tab, until that run).
+	announced bool
 }
 
 func (s *Supervisor) now() time.Time {
@@ -230,8 +235,8 @@ func (s *Supervisor) Check(ctx context.Context) {
 		if n := len(e.beats); n > 0 {
 			beat = e.beats[n-1].At
 		}
-		if e.health != prev || e.reason != prevReason || alert || !beat.Equal(e.reported) {
-			e.reported = beat
+		if e.health != prev || e.reason != prevReason || alert || !beat.Equal(e.reported) || !e.announced {
+			e.reported, e.announced = beat, true
 			changes = append(changes, change{st: e.status(), prev: prev, alert: alert})
 		}
 	}
@@ -462,6 +467,7 @@ func (e *entry) status() Status {
 	}
 	st.Usual, _ = usual(e.beats)
 	st.IdleAfter = e.spec.IdleAfter
+	st.Next = e.nextRun
 	st.Runs = append([]Heartbeat(nil), e.beats[max(0, len(e.beats)-keepRuns):]...)
 	st.Logs = append([]string(nil), e.logs...)
 	return st

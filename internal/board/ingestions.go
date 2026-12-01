@@ -403,6 +403,63 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 	return l
 }
 
+// Declared makes the feed follow the project's declared watchers
+// (FEN-457). The supervisor learns of a new watcher at its minute sync and
+// used to store it only after a first check, which may be hours away
+// (`first`), so the Triggers tab missed a trigger the channel had just
+// announced. Now an active watcher with no stored status yet is listed at
+// once as starting, with its first check time; and a stopped or retired
+// one leaves at once instead of keeping its last stored status forever.
+// Built-in ingestions (board patrol, reviews) are not declared and stay.
+func (f IngestionFeed) Declared(project string, w WatcherFile) IngestionFeed {
+	active := map[string]Watcher{}
+	gone := map[string]bool{}
+	for _, r := range w.Rejected {
+		gone[r.Name] = true
+	}
+	for _, d := range w.Watchers {
+		if d.State == WatcherActive {
+			active[d.Name] = d
+		} else {
+			gone[d.Name] = true
+		}
+	}
+	out := make([]ingestion.Status, 0, len(f.Ingestions)+len(active))
+	for _, st := range f.Ingestions {
+		d, ok := active[st.Name]
+		if !ok {
+			if !gone[st.Name] {
+				out = append(out, st)
+			}
+			continue
+		}
+		// A status from before this watcher was activated belongs to an
+		// earlier one under the same name.
+		if d.Activated != nil && st.Since.Before(*d.Activated) {
+			continue
+		}
+		if st.Next.IsZero() {
+			st.Next = d.NextCheck()
+		}
+		out = append(out, st)
+		delete(active, st.Name)
+	}
+	for _, d := range active {
+		st := ingestion.Status{Name: d.Name, Project: project, Title: d.Title, Cadence: d.Every.D(),
+			Health: ingestion.Starting, Next: d.NextCheck()}
+		if st.Title == "" {
+			st.Title = d.Name
+		}
+		if d.Activated != nil {
+			st.Since = *d.Activated
+		}
+		out = append(out, st)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	f.Ingestions = out
+	return f
+}
+
 // IngestionCatch is a finding and the owner agent's action on the same
 // thread and finding right after it, if any.
 type IngestionCatch struct {

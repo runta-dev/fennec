@@ -51,22 +51,7 @@ func (w Watcher) Spec() ingestion.Spec {
 		maxRun = min(max(d.Every.D()/2, time.Minute), 5*time.Minute)
 	}
 	return ingestion.Spec{Name: d.Name, Project: w.Project, Title: d.Title, Cadence: d.Every.D(), MaxRun: maxRun,
-		ProbeTimeout: 10 * time.Second, LowRatio: -1, Start: nextCheck(d)}
-}
-
-// nextCheck is when a declared watcher should check next.
-func nextCheck(d board.Watcher) time.Time {
-	if d.Stats.LastCheck != nil {
-		return d.Stats.LastCheck.Add(d.Every.D())
-	}
-	if d.Activated != nil {
-		first := d.First.D()
-		if first == 0 {
-			first = d.Every.D()
-		}
-		return d.Activated.Add(first)
-	}
-	return time.Time{}
+		ProbeTimeout: 10 * time.Second, LowRatio: -1, Start: d.NextCheck()}
 }
 
 func (w Watcher) command(run string) ingestion.Command {

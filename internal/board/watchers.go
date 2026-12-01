@@ -336,6 +336,22 @@ func (f *WatcherFile) Find(name string) *Watcher {
 	return nil
 }
 
+// NextCheck is when the watcher checks next: Every after its last check,
+// or First (default Every) after it became active; zero when it never was.
+func (w Watcher) NextCheck() time.Time {
+	if w.Stats.LastCheck != nil {
+		return w.Stats.LastCheck.Add(w.Every.D())
+	}
+	if w.Activated != nil {
+		first := w.First.D()
+		if first == 0 {
+			first = w.Every.D()
+		}
+		return w.Activated.Add(first)
+	}
+	return time.Time{}
+}
+
 // Active lists the active watchers.
 func (f WatcherFile) Active() []Watcher {
 	var out []Watcher

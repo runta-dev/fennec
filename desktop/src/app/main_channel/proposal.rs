@@ -338,7 +338,7 @@ impl FennecWindow {
 
     /// Approves or rejects a card: it shows the decision at once; the
     /// board's answer replaces the card, and a failure puts it back.
-    pub(super) fn decide_proposal(&mut self, project: String, id: u64, decision: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::app) fn decide_proposal(&mut self, project: String, id: u64, decision: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         let state = match decision {
             "approve" => "approved",
@@ -354,6 +354,11 @@ impl FennecWindow {
                 .background_spawn(async move { scope.run(|| board::decide_proposal(&posting, id, decision, &me, "")) })
                 .await;
             let _ = this.update_in(cx, |this, _, cx| {
+                // FEN-457: a stopped or approved trigger leaves or joins the
+                // Triggers list now.
+                if answer.is_ok() {
+                    this.triggers_changed(project.clone(), cx);
+                }
                 let card = this.main_message_mut(&project, id);
                 match (answer, card) {
                     (Ok(m), Some(card)) => card.proposal = m.proposal,

@@ -51,6 +51,8 @@ mod channel_cache_tests;
 #[cfg(test)]
 mod typing_bubble_tests;
 #[cfg(test)]
+mod triggers_live_tests;
+#[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
 mod queue_motion_tests;

@@ -131,6 +131,14 @@ impl FennecWindow {
         self.fetch_ingestion_list(project, cx);
     }
 
+    /// FEN-457: a trigger was added, stopped or changed (a trigger card
+    /// came or changed in the channel, or the person decided one): the
+    /// list is read again now, as the thread list follows its channel,
+    /// instead of at the next background read.
+    pub(super) fn triggers_changed(&mut self, project: String, cx: &mut Context<Self>) {
+        self.fetch_ingestion_list(project, cx);
+    }
+
     fn fetch_ingestion_list(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -1308,12 +1316,26 @@ fn acted(old: &crate::board::IngestionFeed, new: &crate::board::IngestionFeed) -
 fn hero_status(st: &IngestionStatus, now: u64) -> (bool, String, String) {
     match st.health.as_str() {
         h if trouble(h) => (false, t(&format!("ingestion_s_{h}")), t("ingestion_s_fixing_sub")),
-        "starting" if st.last.is_none() => (true, t("ingestion_card_starting"), t("ingestion_s_starting_sub")),
+        // FEN-457: a trigger whose first check is a while off says so,
+        // quietly, rather than "starting" for hours.
+        "starting" if st.last.is_none() => match first_check_in(st, now) {
+            Some(wait) => (true, t("ingestion_not_checked"), tf("ingestion_first_check", &[("d", &span(wait))])),
+            None => (true, t("ingestion_card_starting"), t("ingestion_s_starting_sub")),
+        },
         _ => match &st.last {
             Some(b) => (true, t("ingestion_all_good"), format!("{} · {}", ago(&b.at, now), run_text(st, b))),
             None => (true, t("ingestion_all_good"), String::new()),
         },
     }
+}
+
+/// How long until a trigger's first check, when it is a minute or more off.
+fn first_check_in(st: &IngestionStatus, now: u64) -> Option<u64> {
+    if !is_set(&st.next) {
+        return None;
+    }
+    let wait = sessions::rfc3339_ms(&st.next).saturating_sub(now);
+    (wait >= 60_000).then_some(wait)
 }
 
 /// One line of the Events table (FEN-374).
