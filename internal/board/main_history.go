@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"syscall"
 )
@@ -15,7 +17,7 @@ import (
 // as plain text, one file per UTC day (FEN-310), so the owner agent can
 // look up anything older with grep and cat:
 //
-//	~/.fen/board/main/projects/<project>/channel/2026-12-01.txt
+//	~/.fen/board/main/projects/<project>/channel/2026-12-01
 //
 // Each message is written once, in the prompt's format, whole, to the file
 // of the day it was posted, under the channel's lock. The files are only
@@ -28,7 +30,11 @@ func (s Store) MainHistoryDir(project string) string {
 }
 
 // MainHistoryFile names the history file of a UTC day ("2026-12-01").
-func MainHistoryFile(day string) string { return day + ".txt" }
+// The files have no extension (the person asked); the first ones, written
+// before that, were YYYY-MM-DD.txt and are renamed by migrateHistoryNames.
+func MainHistoryFile(day string) string { return day }
+
+var historyDay = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 // historyState is channel/.state: Logged is the last message written.
 // While a batch is being written, Pending names its last message and the
@@ -77,6 +83,11 @@ func (s Store) syncHistory(project string, messages []MainMessage) error {
 			}
 		}
 		st.Pending = nil
+	}
+	// After the recovery above: a batch an older build left pending names
+	// the .txt files.
+	if err := migrateHistoryNames(dir); err != nil {
+		return err
 	}
 	// Group the new messages by day, keeping their order.
 	days := map[string]*strings.Builder{}
@@ -167,4 +178,135 @@ func logHistory(project string, err error) {
 	if err != nil {
 		log.Printf("main channel %s: history files: %v", project, err)
 	}
+}
+
+// migrateHistoryNames renames the YYYY-MM-DD.txt files of before into
+// YYYY-MM-DD. When a day has both (an older build wrote to the .txt after
+// a newer one wrote the other), their messages are merged in time order.
+// The caller holds the channel's lock.
+//
+// A merge is crash safe: the merged text is written to .merge-<day>.tmp,
+// renamed to .merge-<day> once complete, and only then is the .txt removed
+// and .merge-<day> renamed to the day. A leftover .merge-<day> is finished,
+// a leftover .tmp (the originals still intact) is dropped.
+func migrateHistoryNames(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		path := filepath.Join(dir, name)
+		switch {
+		case strings.HasPrefix(name, ".merge-") && strings.HasSuffix(name, ".tmp"):
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		case strings.HasPrefix(name, ".merge-") && historyDay.MatchString(strings.TrimPrefix(name, ".merge-")):
+			if err := finishMerge(dir, strings.TrimPrefix(name, ".merge-")); err != nil {
+				return err
+			}
+		}
+	}
+	for _, e := range entries {
+		day, ok := strings.CutSuffix(e.Name(), ".txt")
+		if !ok || !historyDay.MatchString(day) || !e.Type().IsRegular() {
+			continue
+		}
+		old, current := filepath.Join(dir, e.Name()), filepath.Join(dir, day)
+		if _, err := os.Lstat(old); errors.Is(err, os.ErrNotExist) {
+			continue // a finished merge removed it
+		}
+		have, err := os.ReadFile(current)
+		if errors.Is(err, os.ErrNotExist) {
+			if err := os.Rename(old, current); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		earlier, err := os.ReadFile(old)
+		if err != nil {
+			return err
+		}
+		merged := MergeHistory(string(earlier), string(have))
+		tmp := filepath.Join(dir, ".merge-"+day+".tmp")
+		if err := os.WriteFile(tmp, []byte(merged), 0600); err != nil {
+			return err
+		}
+		if err := syncFile(tmp); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, filepath.Join(dir, ".merge-"+day)); err != nil {
+			return err
+		}
+		if err := finishMerge(dir, day); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// finishMerge puts a complete .merge-<day> in place of the day's files.
+func finishMerge(dir, day string) error {
+	if err := os.Remove(filepath.Join(dir, day+".txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(filepath.Join(dir, ".merge-"+day), filepath.Join(dir, day))
+}
+
+func syncFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
+var historyHeader = regexp.MustCompile(`^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\] .*:$`)
+
+// MergeHistory merges two days' worth of history text by message time;
+// messages of the same minute keep a's before b's. A message starts at a
+// header line at the top or after a blank line. The files never hold the
+// same message twice (channel/.state is shared), so nothing is dropped.
+func MergeHistory(a, b string) string {
+	type block struct {
+		at   string
+		text string
+	}
+	split := func(text string) []block {
+		var out []block
+		lines := strings.SplitAfter(text, "\n")
+		for i, line := range lines {
+			if line == "" {
+				continue
+			}
+			m := historyHeader.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
+			if m != nil && (i == 0 || lines[i-1] == "\n") {
+				out = append(out, block{at: m[1], text: line})
+				continue
+			}
+			if len(out) == 0 {
+				out = append(out, block{})
+			}
+			out[len(out)-1].text += line
+		}
+		return out
+	}
+	all := append(split(a), split(b)...)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].at < all[j].at })
+	var out strings.Builder
+	for _, b := range all {
+		out.WriteString(b.text)
+		if !strings.HasSuffix(b.text, "\n") {
+			out.WriteString("\n")
+		}
+	}
+	return out.String()
 }

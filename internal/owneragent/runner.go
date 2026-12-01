@@ -610,8 +610,8 @@ Your tools:
 - Bash (only ls, cat, grep, rg, head, tail, wc), Read, Grep and Glob: read the channel's history files. Nothing else can be run, and nothing can be written.
 
 The channel's history:
-- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD.txt (e.g. %s). Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
-- When the person refers to something said earlier that is not in your prompt ("what I said last week", "that idea about X"), look it up before answering: ls to see the days, grep -n -i (or rg) for words across *.txt, then cat or Read the day or the lines around a match. Don't guess at earlier conversations.
+- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. %s). Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
+- When the person refers to something said earlier that is not in your prompt ("what I said last week", "that idea about X"), look it up before answering: ls to see the days, grep -n -i (or rg) for words across all of them (grep -n -i word *), then cat or Read the day or the lines around a match. Don't guess at earlier conversations.
 
 How to work:
 - Answer in the person's language. Be brief and concrete; name threads as KEY-N (e.g. FEN-12).
