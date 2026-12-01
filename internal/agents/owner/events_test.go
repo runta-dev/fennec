@@ -43,7 +43,7 @@ func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s.NoteMainEvents(p.ID) // the runner's first look happens before any thread
-	go r.Run(ctx)
+	runOwner(t, ctx, r)
 	a := finish(t, s, p, "Remove the toast", "calm-fox", "Removed in abc123, installed 0.5.30-dev.", board.Resolved)
 	b := finish(t, s, p, "Pick a colour", "bold-owl", "Blue or green?", board.NeedsYou)
 	waitFor(t, 15*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Working })
@@ -92,7 +92,7 @@ func TestEventRunMayEndWithoutReply(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s.NoteMainEvents(p.ID)
-	go r.Run(ctx)
+	runOwner(t, ctx, r)
 	finish(t, s, p, "Typo", "calm-fox", "Fixed.", board.Resolved)
 	waitFor(t, 15*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Handled > 0 && !c.Working })
 	c, _ := s.Main(p.ID)

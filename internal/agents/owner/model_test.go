@@ -94,7 +94,7 @@ func TestRunsOnCodexAndFallsBackToClaude(t *testing.T) {
 	m.models = OwnerModels
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}}).Run(ctx)
+	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
 	lastAgent := func() (string, string) {
 		c, _ := s.Main(p.ID)
 		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working {

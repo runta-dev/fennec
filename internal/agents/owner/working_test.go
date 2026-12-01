@@ -36,7 +36,7 @@ func TestWorkingEndsWithTheReply(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}}).Run(ctx)
+	runOwner(t, ctx, Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}})
 	working := func() bool { c, _ := s.Main(p.ID); return c.Working }
 
 	s.PostMain(p.ID, "shiqimei", "Check the build.", false)
