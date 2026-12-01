@@ -1,4 +1,4 @@
-import { Bot, Brain, Cloud, Folder, Laptop, Server, Terminal } from 'lucide-react';
+import { Bot, Brain, Cloud, Folder, Laptop, Server } from 'lucide-react';
 import './workflow-architecture.css';
 
 function VerticalConnector({ label, delay = '0s' }: { label?: string; delay?: string }) {
@@ -19,12 +19,17 @@ export default function WorkflowArchitecture() {
       <div className="architecture-layout">
         <section className="architecture-side" aria-labelledby="architecture-mac">
           <h4 id="architecture-mac"><Laptop/>Your Mac</h4>
-          <div className="architecture-box">
-            <Terminal/>
-            <div>
-              <strong>Codex · tmux · cmux · Herdr</strong>
-              <small>Your workflow stays the same</small>
+          <div className="architecture-box architecture-tools-box">
+            <div className="architecture-tools">
+              <span><img src="/icons/codex-color.svg" width="14" height="14" alt=""/>Codex</span>
+              <i className="architecture-sep" aria-hidden="true">·</i>
+              <span><img src="/icons/tmux.svg" width="13" height="13" alt=""/>tmux</span>
+              <i className="architecture-sep" aria-hidden="true">·</i>
+              <span><img src="/icons/cmux.png" width="14" height="14" alt=""/>cmux</span>
+              <i className="architecture-sep" aria-hidden="true">·</i>
+              <span><img src="/icons/herdr.png" width="14" height="14" alt=""/>Herdr</span>
             </div>
+            <small>Your workflow stays the same</small>
           </div>
           <VerticalConnector delay="0s"/>
           <div className="architecture-box architecture-fennec">
