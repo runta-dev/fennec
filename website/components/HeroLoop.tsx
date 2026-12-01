@@ -125,8 +125,8 @@ function Scene({ layout }: { layout: Layout }) {
             </g>
           ))}
           <g className="hl-phone-toast">
-            <rect x="337" y="151" width="48" height="15" rx="7.5"/>
-            <text x="361" y="161" textAnchor="middle">✓ tests pass</text>
+            <rect x="336" y="151" width="50" height="15" rx="7.5"/>
+            <text x="361" y="160.7" textAnchor="middle">✓ tests pass</text>
           </g>
         </g>
         <rect className="hl-phone-island" x="352" y="83" width="18" height="5" rx="2.5"/>
