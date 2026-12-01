@@ -10,6 +10,9 @@ use super::*;
 
 const UNDO_WINDOW: Duration = Duration::from_secs(5);
 
+/// How long a card just marked done flashes green (FEN-338).
+const DONE_FLASH: Duration = Duration::from_millis(600);
+
 pub(super) struct PendingDone {
     project: String,
     number: u64,
@@ -141,6 +144,43 @@ impl FennecWindow {
                 .child(self.done_badge(project, number, Some(reference), 12.0, cx))
                 .into_any_element()
         })
+    }
+
+    /// FEN-338: a Sessions card the moment it is marked done (from the
+    /// card, the channel or the modal): one line, its title and the green
+    /// "✓ Done FEN-n · Undo", over a green flash that fades. Being shorter
+    /// than the card, the cards below glide up into place right away.
+    pub(super) fn done_card(&self, project: &str, key: &str, r: &board::Request, cx: &Context<Self>) -> AnyElement {
+        let n = r.number;
+        let reference = if key.is_empty() { format!("#{n}") } else { format!("{key}-{n}") };
+        let row = h_flex()
+            .id(SharedString::from(format!("req-{n}")))
+            .debug_selector(move || format!("session-card-done-{n}"))
+            .w_full()
+            .h(px(34.0))
+            .px(px(11.0))
+            .gap(px(8.0))
+            .rounded(px(9.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .text_color(c("f_muted"))
+                    .child(r.title.clone()),
+            )
+            .child(self.done_badge(project, n, Some(reference), 11.5, cx));
+        if ui::reduce_motion() {
+            return row.bg(c("ok").opacity(0.08)).into_any_element();
+        }
+        let generation = self.done_generation;
+        row.with_animation(
+            SharedString::from(format!("card-done-{n}-{generation}")),
+            Animation::new(DONE_FLASH).with_easing(gpui::ease_out_quint()),
+            |d, t| d.bg(c("ok").opacity(0.24 - 0.16 * t)),
+        )
+        .into_any_element()
     }
 
     /// Whether thread `n`'s Mark done is still held back (its Undo window).

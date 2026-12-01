@@ -1726,6 +1726,7 @@ impl FennecWindow {
             let open_project = p.id.clone();
             let menu_project = p.id.clone();
             let card_key = format!("req-{n}");
+            let pending_done = self.is_pending_done(&p.id, n);
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -1803,9 +1804,15 @@ impl FennecWindow {
                 )
                 .when(!latest.text.is_empty() && self.hovered_card == Some(n), |d| d.child(summary_popover(latest)));
             // FEN-5: right-click (or Control-click) a card to delete its request.
-            let card = self
-                .context_row(card, context_menu::Target::Request { project: menu_project, number: n }, cx)
-                .into_any_element();
+            // FEN-338: marked done → at once a one-line green "Done" row in
+            // its place (the cards under it glide up), until the Undo window
+            // ends and it leaves; Undo brings the card back.
+            let card = if pending_done {
+                self.done_card(&p.id, &p.key, r, cx)
+            } else {
+                self.context_row(card, context_menu::Target::Request { project: menu_project, number: n }, cx)
+                    .into_any_element()
+            };
             let first = index == 0 || shown[index - 1].status != r.status;
             let header = first.then(|| {
                 let header_key = format!("group-{}", r.status);

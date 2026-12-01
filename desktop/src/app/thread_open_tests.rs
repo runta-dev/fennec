@@ -220,13 +220,17 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
         cx.debug_bounds("reply-marked-done-2").is_some(),
         "the reply now says Done"
     );
-    // No toast (FEN-316): the Done badge carries the Undo, and the card stays
-    // in its place for the Undo window.
+    // No toast (FEN-316): the Done badge carries the Undo. FEN-338: the
+    // card turns into its one-line Done row on the click, in its place for
+    // the Undo window, shorter than the card was.
     assert!(cx.debug_bounds("mark-done-toast").is_none());
-    assert!(
-        cx.debug_bounds("session-card-2").is_some(),
-        "the card waits out its Undo"
-    );
+    let card_height = cx.debug_bounds("session-card-1").expect("card 1").size.height;
+    let done = cx
+        .debug_bounds("session-card-done-2")
+        .expect("the card is its Done row at once");
+    assert!(done.size.height < card_height, "{done:?}");
+    assert!(cx.debug_bounds("session-card-2").is_none());
+    assert!(cx.debug_bounds("mark-done-2").is_none());
     let undo = cx.debug_bounds("undo-done-2").expect("Undo beside Done");
     cx.simulate_click(undo.center(), Modifiers::default());
     cx.run_until_parked();
@@ -246,6 +250,8 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
         "Mark done is back"
     );
     assert!(cx.debug_bounds("undo-done-2").is_none());
+    assert!(cx.debug_bounds("session-card-2").is_some(), "Undo brings the card back");
+    assert!(cx.debug_bounds("session-card-done-2").is_none());
 }
 
 #[gpui::test]
