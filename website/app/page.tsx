@@ -21,9 +21,9 @@ export default function Home() {
     <SiteHeader cta={{ label: 'Download', href: download }}/>
     <main className="fennec-landing">
       <section className="hero">
-        <HeroLoop/>
-        <h1 className="hero-enter">Cloud agents. <span>Local tools.</span></h1>
+        <h1 className="hero-enter">Seamless <span>long-horizon agents</span></h1>
         <p className="hero-enter hero-delay-1">Keep using Codex, Claude Code, and Antigravity. Fennec runs your agents in the cloud, <br/>seamlessly in the background. Step away. Come back to the same session.</p>
+        <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
         <span className="platform-note hero-enter hero-delay-3">macOS · Apple Silicon</span>
         <a className="text-link hero-self-hosted hero-enter hero-delay-4" href="/self-hosted/">Self-hosted: run your agents on a Linux machine you control <ArrowUpRight size={15}/></a>
