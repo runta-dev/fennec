@@ -126,8 +126,11 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .when(!row.actions.is_empty(), |d| {
                     let key = row.key.clone();
                     d.child(
+                        // Bottom-right of the bubble, one or several (FEN-316).
                         h_flex()
                             .debug_selector(move || format!("main-actions-{key}"))
+                            .w_full()
+                            .justify_end()
                             .flex_wrap()
                             .gap(px(6.0))
                             .mt(px(10.0))

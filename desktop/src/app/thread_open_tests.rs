@@ -164,6 +164,11 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
         .debug_bounds("main-actions-5")
         .expect("action row of reply 5");
     assert!(actions.contains(&button.center()));
+    // Right-aligned: the last button ends where the bubble's row does.
+    assert!(
+        (actions.right() - button.right()).abs() < px(1.0),
+        "{actions:?} {button:?}"
+    );
     assert!(
         cx.debug_bounds("main-actions-2").is_none(),
         "the older reply has none"
