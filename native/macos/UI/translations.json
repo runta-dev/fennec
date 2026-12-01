@@ -354,6 +354,7 @@
     "desktop.ingestion_check_idle_usual": {"en-US": "Usually reads {usual} items a run; last run read {last}", "zh-CN": "平时每次读到 {usual} 条，上次读到 {last} 条"},
     "desktop.ingestion_check_idle_learning": {"en-US": "Still learning its usual volume (needs a few more runs)", "zh-CN": "还在积累平时的数据量（需要再跑几次）"},
     "desktop.ingestion_older": {"en-US": "Older", "zh-CN": "更早的"},
+    "desktop.ingestion_event_unknown": {"en-US": "Unknown event", "zh-CN": "未知事件"},
     "desktop.ingestion_logs": {"en-US": "Recent logs", "zh-CN": "最近日志"},
     "desktop.ingestion_no_logs": {"en-US": "No logs yet.", "zh-CN": "还没有日志。"},
     "desktop.nothing_here": {"en-US": "Nothing here", "zh-CN": "这里没有内容"},

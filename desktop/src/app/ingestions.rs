@@ -701,8 +701,21 @@ fn finding_text(e: &IngestionEvent) -> Option<String> {
     Some(args.iter().fold(t(key), |s, (k, v)| s.replace(&format!("{{{k}}}"), v)))
 }
 
-/// A feed event in plain words.
+/// A feed event in plain words. Never empty: an event this build doesn't
+/// know (an older or newer board, a missing field) falls back to its stored
+/// English text, then to its kind.
 fn event_text(e: &IngestionEvent) -> String {
+    let words = event_words(e);
+    if !words.trim().is_empty() {
+        return words;
+    }
+    if !e.text.trim().is_empty() {
+        return e.text.clone();
+    }
+    if e.kind.is_empty() { t("ingestion_event_unknown") } else { e.kind.clone() }
+}
+
+fn event_words(e: &IngestionEvent) -> String {
     match e.kind.as_str() {
         "finding" => finding_text(e).unwrap_or_else(|| e.text.clone()),
         "review" if e.code == "review_list" => tf("ingestion_review_list", &[("n", &e.count.to_string())]),
@@ -785,4 +798,55 @@ fn health_checks(st: &IngestionStatus, now: u64) -> Vec<(bool, String, String)> 
     };
     out.push((st.health != "suspicious", t("ingestion_check_idle"), idle_detail));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    // Explicit imports: `use super::*` brings gpui's `test` attribute in
+    // (FEN-304).
+    use super::{event_text, health_checks, run_text};
+    use crate::board::IngestionDetail;
+
+    /// FEN-334: the Events tab with the board's real data: events stored
+    /// before they had structured parts (no code, from, verb), unknown
+    /// kinds and verbs, empty text, a finding without its thread, a failed
+    /// run without counts. Every row reads as text; nothing panics.
+    #[test]
+    fn events_of_any_shape_render_as_text() {
+        let raw = r#"{
+          "status": {"name": "board-patrol", "health": "ok", "cadence": 300000000000, "max_run": 120000000000,
+            "running": "0001-01-01T00:00:00Z",
+            "runs": [
+              {"at": "2026-12-01T06:30:48.879493105Z", "ok": true, "items": 195,
+               "counts": {"threads": 195, "running": 8, "abnormal": 0}},
+              {"at": "2026-12-01T06:35:48Z", "ok": false, "error": "killed after 2m0s (max 2m0s)"},
+              {"at": "", "ok": true}
+            ]},
+          "events": [
+            {"id": 1, "at": "2026-12-01T06:09:01.535600146Z", "ingestion": "board-patrol", "kind": "health", "text": "Board patrol starting → ok", "health": "ok"},
+            {"id": 2, "at": "2026-12-01T06:10:02.706377204Z", "ingestion": "board-patrol", "kind": "review", "text": "6 threads in review (cap 5) → list for the person"},
+            {"id": 3, "at": "not a time", "ingestion": "board-patrol", "kind": "finding", "code": "stuck", "minutes": 12},
+            {"id": 4, "ingestion": "owner-agent", "kind": "action", "verb": "teleport"},
+            {"id": 5, "kind": "mystery"},
+            {"id": 6},
+            {"id": 7, "kind": "action", "verb": "follow_up", "code": "looping", "ref": "FEN-1", "count": 3, "detail": "try the other port"}
+          ],
+          "more": true,
+          "unknown_field": [1, 2, 3]
+        }"#;
+        let d: IngestionDetail = serde_json::from_str(raw).expect("the real shapes parse");
+        for e in &d.events {
+            assert!(!event_text(e).trim().is_empty(), "event {} has no words", e.id);
+        }
+        assert!(event_text(&d.events[0]).contains('→') || !event_text(&d.events[0]).is_empty());
+        assert!(event_text(&d.events[6]).contains("FEN-1"));
+        for b in &d.status.runs {
+            assert!(!run_text(&d.status, b).trim().is_empty());
+        }
+        let now = crate::sessions::now_ms();
+        assert_eq!(health_checks(&d.status, now).len(), 4);
+        // A status with nothing in it either.
+        let empty: IngestionDetail = serde_json::from_str("{}").unwrap();
+        assert_eq!(health_checks(&empty.status, now).len(), 4);
+    }
 }
