@@ -2,7 +2,7 @@
    percentages below are positions within that loop:
    4–16 type · 18–46 hand off · 49–56 lid closes · 56–80 Mac asleep, cloud
    keeps streaming · 80–88 lid opens · 86–96 reattached. */
-.hero-loop { display:block; width:100%; max-width:760px; height:auto; margin:0 auto 30px; overflow:visible; }
+.hero-loop { display:block; width:100%; max-width:760px; height:auto; margin:-4px auto 32px; overflow:visible; }
 .hero-loop text { font-family:var(--font-sans); }
 .hero-loop .hl-mono { font-family:var(--font-mono); font-size:12px; fill:var(--text); }
 .hero-loop .hl-line { font-size:10.5px; opacity:0; }
@@ -113,7 +113,7 @@
 @keyframes hl-caption-live { 0%, 49% { opacity:1; } 52%, 86% { opacity:0; } 90%, 100% { opacity:1; } }
 @keyframes hl-caption-away { 0%, 52% { opacity:0; } 55%, 83% { opacity:1; } 86%, 100% { opacity:0; } }
 
-@media (max-width:760px) { .hero-loop { margin-bottom:20px; } }
+@media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
 @media (prefers-reduced-motion: reduce) {
   .hero-loop *, .hero-loop { animation:none !important; }
   .hero-loop :is(.hl-type-cover,.hl-cursor-move) { display:none; }
