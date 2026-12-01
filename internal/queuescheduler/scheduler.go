@@ -182,11 +182,29 @@ func (s Scheduler) Run(ctx context.Context) {
 	}()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	var stamp string
+	var stepped time.Time
+	quiet := false
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		s.report(s.Step(ctx))
+		// FEN-468: on a Mac with nothing running here, a step reads the
+		// queue and lists this Mac's terminals every 2 s to find nothing
+		// changed. Skip it until the board changes (WaitChange below wakes
+		// at once) or QuietStep has passed.
+		current := s.Store.ChangeStamp()
+		if !quiet || current == "" || current != stamp || time.Since(stepped) >= QuietStep {
+			var err error
+			quiet, err = s.step(ctx)
+			quiet = quiet && err == nil && s.Store.Role == "local"
+			s.report(err)
+			stamp, stepped = current, time.Now()
+		}
+		if quiet {
+			s.Store.WaitChange(ctx, stamp, max(time.Second, QuietStep-time.Since(stepped)))
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -194,28 +212,41 @@ func (s Scheduler) Run(ctx context.Context) {
 		}
 	}
 }
+
+// QuietStep is how often a quiet Mac's scheduler steps without a board
+// change, as a safety net.
+var QuietStep = time.Minute
+
 func (s Scheduler) Step(ctx context.Context) error {
+	_, err := s.step(ctx)
+	return err
+}
+
+// step is Step reporting whether it found nothing for this computer to look
+// after: no request running or stalled here and no live session terminal
+// here. Until the board changes, another step would then do nothing.
+func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 	if err := s.Store.Recover(); err != nil {
-		return err
+		return false, err
 	}
 	// Requests from older builds that still need a run get it now. Only
 	// the cloud computer gives out runs; a Mac's replica would race it.
 	if s.Store.Role != "local" {
 		if n, err := s.Store.StartLeftovers(); err != nil {
-			return err
+			return false, err
 		} else if n > 0 {
 			log.Printf("queue execution: started %d requests left waiting by an older build", n)
 		}
 	}
 	queues, err := s.Store.Queue()
 	if err != nil {
-		return err
+		return false, err
 	}
 	var states map[string]string
 	// A failed listing is never treated as an empty authoritative snapshot.
 	listed, err := s.Executor.List(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	now := time.Now()
 	if s.Now != nil {
@@ -225,7 +256,7 @@ func (s Scheduler) Step(ctx context.Context) error {
 	// the request back to running) before this pass looks at the queue.
 	if s.mirrorTyped(listed, now) {
 		if queues, err = s.Store.Queue(); err != nil {
-			return err
+			return false, err
 		}
 	}
 	states, titles, agents := map[string]string{}, map[string]string{}, map[string]string{}
@@ -245,6 +276,14 @@ func (s Scheduler) Step(ctx context.Context) error {
 		apps[v.ID] = v.App
 		sessions[v.ID] = v
 	}
+	// A live session terminal here can be typed into or ended (mirrorTyped,
+	// reclaim), so its computer isn't quiet.
+	local := false
+	for _, v := range listed {
+		if v.State == "live" && v.ID != "" {
+			local = true
+		}
+	}
 	s.reclaim(ctx, listed)
 	control := s.Store.LocalControl()
 	for _, q := range queues {
@@ -256,6 +295,7 @@ func (s Scheduler) Step(ctx context.Context) error {
 			if r.RunLocation != s.Store.Role {
 				continue
 			}
+			local = true
 			// An asking run whose terminal ended (or is gone from a listing
 			// that includes finished terminals) has no question left (THI-176).
 			if state := states[r.ExecutionSession()]; state != "live" {
@@ -286,6 +326,7 @@ func (s Scheduler) Step(ctx context.Context) error {
 				}
 				continue
 			}
+			local = true
 			state := states[r.ExecutionSession()]
 			if state == "live" {
 				// The thread takes the name the agent gives its session.
@@ -315,7 +356,7 @@ func (s Scheduler) Step(ctx context.Context) error {
 			if r.Status == board.Working && state == "live" && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running" && r.HasPendingFollowUp() {
 				p, e := s.Store.Project(q.Project)
 				if e != nil {
-					return e
+					return false, e
 				}
 				s.report(s.steer(ctx, p, r, sessions[r.ExecutionSession()].Address))
 				continue
@@ -360,5 +401,5 @@ func (s Scheduler) Step(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	return !local, nil
 }
