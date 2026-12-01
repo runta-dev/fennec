@@ -536,6 +536,14 @@ func (s Store) Handler() http.Handler {
 		thumbnails, err := s.MainThumbnails(r.PathValue("id"), ids)
 		reply(w, map[string]any{"thumbnails": thumbnails}, err)
 	})
+	// FEN-468: every project's channel head at once, held until one
+	// changes (since: the stamp the caller has; wait_ms: at most
+	// MaxHeadsWait). The desktop read each project's head every 10 s.
+	mux.HandleFunc("GET /v1/main/heads", func(w http.ResponseWriter, r *http.Request) {
+		wait, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
+		heads, err := s.WaitMainHeads(r.Context(), r.URL.Query().Get("since"), min(time.Duration(max(wait, 0))*time.Millisecond, MaxHeadsWait))
+		reply(w, heads, err)
+	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/head", func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
 		if _, err := s.Project(project); err != nil {

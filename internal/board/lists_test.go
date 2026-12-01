@@ -298,3 +298,28 @@ func TestWaitViewWakesOnSyncStatus(t *testing.T) {
 		t.Fatalf("a blocked sync wasn't seen: %v %s", time.Since(start), got)
 	}
 }
+
+// FEN-468: every channel head in one call, held until one changes.
+func TestWaitMainHeadsHoldsUntilAChannelChanges(t *testing.T) {
+	s := testStore(t)
+	a, _ := s.CreateProject(Project{Name: "A"})
+	b, _ := s.CreateProject(Project{Name: "B"})
+	first, err := s.WaitMainHeads(context.Background(), "", time.Second)
+	if err != nil || first.Stamp == "" || len(first.Heads) != 2 {
+		t.Fatalf("first read: %+v %v", first, err)
+	}
+	start := time.Now()
+	same, _ := s.WaitMainHeads(context.Background(), first.Stamp, 700*time.Millisecond)
+	if same.Stamp != first.Stamp || time.Since(start) < 600*time.Millisecond {
+		t.Fatalf("unchanged heads didn't hold: %v %+v", time.Since(start), same)
+	}
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		s.PostMain(b.ID, "owner", "Done.", true)
+	}()
+	start = time.Now()
+	got, _ := s.WaitMainHeads(context.Background(), first.Stamp, 5*time.Second)
+	if got.Stamp == first.Stamp || got.Heads[b.ID].Agent == 0 || got.Heads[a.ID].Agent != 0 || time.Since(start) > 2*time.Second {
+		t.Fatalf("a new message wasn't returned at once: %v %+v", time.Since(start), got)
+	}
+}

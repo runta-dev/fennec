@@ -2,7 +2,11 @@ package board
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -641,3 +645,57 @@ func (s Store) MigrateMain() (string, error) {
 	notifyChanged()
 	return best.ID, nil
 }
+
+// MaxHeadsWait caps how long WaitMainHeads holds its answer.
+const MaxHeadsWait = 20 * time.Second
+
+// MainHeads is every project's channel head, and a stamp naming them.
+type MainHeads struct {
+	Stamp string              `json:"stamp"`
+	Heads map[string]MainHead `json:"heads"`
+}
+
+// WaitMainHeads returns every project's channel head as soon as they differ
+// from since (a stamp it returned), or after wait. It looks at the channel
+// files' identities every headsPoll and reads them only when one changed.
+func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Duration) (MainHeads, error) {
+	deadline := time.Now().Add(wait)
+	files := ""
+	var heads MainHeads
+	for {
+		projects, err := s.Projects()
+		if err != nil {
+			return MainHeads{}, err
+		}
+		var b strings.Builder
+		for _, p := range projects {
+			key, _ := statKey(s.mainPath(p.ID))
+			fmt.Fprintf(&b, "%s:%d:%d:%d;", p.ID, key.size, key.mtime, key.inode)
+		}
+		if b.String() != files || heads.Heads == nil {
+			files = b.String()
+			heads = MainHeads{Heads: map[string]MainHead{}}
+			for _, p := range projects {
+				if c, err := s.Main(p.ID); err == nil {
+					heads.Heads[p.ID] = c.Head()
+				}
+			}
+			data, _ := json.Marshal(heads.Heads)
+			sum := sha256.Sum256(data)
+			heads.Stamp = hex.EncodeToString(sum[:12])
+		}
+		if heads.Stamp != since || !time.Now().Before(deadline) {
+			return heads, nil
+		}
+		select {
+		case <-ctx.Done():
+			return heads, nil
+		case <-changedSignal():
+		case <-time.After(min(headsPoll, time.Until(deadline))):
+		}
+	}
+}
+
+// headsPoll is how often a held WaitMainHeads looks for another process's
+// channel write.
+const headsPoll = 500 * time.Millisecond

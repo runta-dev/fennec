@@ -1108,6 +1108,26 @@ pub fn main_head(project: &str) -> Result<MainHead> {
     Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/main/head"), None)?)?)
 }
 
+/// Every project's channel head and a stamp naming them (FEN-468).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainHeads {
+    pub stamp: String,
+    pub heads: std::collections::HashMap<String, MainHead>,
+}
+
+/// Every project's channel head as soon as they differ from `since` (a
+/// stamp this returned; "" answers at once), or after `wait`. Blocking. An
+/// error from a cloud computer without it: read `main_head` per project.
+pub fn main_heads(since: &str, wait: std::time::Duration) -> Result<MainHeads> {
+    let path = format!("/v1/main/heads?since={since}&wait_ms={}", wait.as_millis());
+    let heads: MainHeads = serde_json::from_value(call("GET", &path, None)?)?;
+    if heads.stamp.is_empty() {
+        bail!("no channel heads");
+    }
+    Ok(heads)
+}
+
 /// The main channel as the cloud board keeps it; `working` while an owner
 /// agent handles it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

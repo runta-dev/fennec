@@ -429,9 +429,14 @@ impl FennecWindow {
         true
     }
 
-    /// FEN-312: polls every project's channel head, for the unread dots.
+    /// FEN-312: follows every project's channel head, for the unread dots.
+    /// FEN-468: one held call (`board::main_heads`) answered when a head
+    /// changes, instead of each project's head every 10 s; a cloud computer
+    /// without it is read the old way.
     pub(super) fn follow_main_heads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        const HEADS_WAIT: Duration = Duration::from_secs(20);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let mut since: Option<(board::Scope, String)> = None;
             loop {
                 let Ok(Some((scope, projects))) = this.update(cx, |this, _| {
                     this.board_scope.clone().map(|s| (s, this.projects.iter().map(|p| p.id.clone()).collect::<Vec<_>>()))
@@ -443,13 +448,19 @@ impl FennecWindow {
                     continue;
                 };
                 let read_scope = scope.clone();
-                let heads = cx
+                let stamp = since.as_ref().filter(|(s, _)| *s == scope).map(|(_, stamp)| stamp.clone()).unwrap_or_default();
+                let (heads, next) = cx
                     .background_spawn(async move {
                         scope.run(|| {
-                            projects
+                            if let Ok(all) = board::main_heads(&stamp, HEADS_WAIT) {
+                                let heads = all.heads.into_iter().filter(|(p, _)| projects.contains(p)).collect::<Vec<_>>();
+                                return (heads, Some(all.stamp));
+                            }
+                            let heads = projects
                                 .into_iter()
                                 .filter_map(|p| board::main_head(&p).ok().map(|h| (p, h)))
-                                .collect::<Vec<_>>()
+                                .collect::<Vec<_>>();
+                            (heads, None)
                         })
                     })
                     .await;
@@ -478,7 +489,15 @@ impl FennecWindow {
                 if alive.is_err() {
                     return;
                 }
-                cx.background_executor().timer(Duration::from_secs(10)).await;
+                match next {
+                    // The held call returns when something changed or its
+                    // wait ran out: ask again at once.
+                    Some(stamp) => since = Some((read_scope, stamp)),
+                    None => {
+                        since = None;
+                        cx.background_executor().timer(Duration::from_secs(10)).await;
+                    }
+                }
             }
         }));
     }
