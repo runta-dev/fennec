@@ -83,6 +83,11 @@ impl FennecWindow {
                 .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.side_tab = which;
+                    // FEN-334: the list shows from what was prefetched, and
+                    // is read again at once.
+                    if which == SideTab::Ingestions {
+                        this.ingestions_tab_opened(cx);
+                    }
                     cx.notify();
                 }))
                 .child(label)

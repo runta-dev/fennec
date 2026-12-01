@@ -13,6 +13,9 @@ import (
 // judge its usual volume.
 const keepBeats = 48
 
+// keepRuns is how many heartbeats a Status carries.
+const keepRuns = 20
+
 // keepLogs is how many log lines it keeps per ingestion.
 const keepLogs = 40
 
@@ -83,6 +86,9 @@ type entry struct {
 	kills     int
 	nextRun   time.Time
 	alerted   Health // the alarming health the owner was last woken for
+	// reported is the time of the last heartbeat the sink was given, so
+	// every finished run is stored, not only health changes.
+	reported time.Time
 }
 
 func (s *Supervisor) now() time.Time {
@@ -216,7 +222,12 @@ func (s *Supervisor) Check(ctx context.Context) {
 		if !e.health.Alarming() {
 			e.alerted = ""
 		}
-		if e.health != prev || e.reason != prevReason || alert {
+		beat := time.Time{}
+		if n := len(e.beats); n > 0 {
+			beat = e.beats[n-1].At
+		}
+		if e.health != prev || e.reason != prevReason || alert || !beat.Equal(e.reported) {
+			e.reported = beat
 			changes = append(changes, change{st: e.status(), prev: prev, alert: alert})
 		}
 	}
@@ -288,7 +299,7 @@ func (s *Supervisor) finish(e *entry, gen int, res Result, err error) {
 		s.mu.Unlock()
 		return
 	}
-	b := Heartbeat{Started: e.running, At: now, OK: err == nil && !e.killed, Items: res.Items, Duration: now.Sub(e.running)}
+	b := Heartbeat{Started: e.running, At: now, OK: err == nil && !e.killed, Items: res.Items, Duration: now.Sub(e.running), Counts: res.Counts}
 	if e.killed {
 		b.Error = fmt.Sprintf("killed after %s (max %s)", round(b.Duration), e.spec.MaxRun)
 	} else if err != nil {
@@ -446,6 +457,8 @@ func (e *entry) status() Status {
 		st.Probe = &p
 	}
 	st.Usual, _ = usual(e.beats)
+	st.IdleAfter = e.spec.IdleAfter
+	st.Runs = append([]Heartbeat(nil), e.beats[max(0, len(e.beats)-keepRuns):]...)
 	st.Logs = append([]string(nil), e.logs...)
 	return st
 }

@@ -1,97 +1,587 @@
-//! FEN-334: the Ingestions tab beside a channel. On top, each ingestion of
-//! the project with its health (as the cloud's supervisor judges it, never
-//! self-reported); below, the feed, newest first: patrol findings ("FEN-318
-//! stuck 12 min"), what the owner agent did ("→ nudged"), health changes.
-//! The channel only gets what the person needs to see; this is the rest.
+//! FEN-334: the Ingestions tab beside a channel lists the project's
+//! ingestions, one card each (name, what it does in a line, its health).
+//! A card opens a modal shaped like the session modal (same size, header,
+//! tab bar, backdrop, close) with three tabs:
+//!   - Overview: what the ingestion is and does, its schedule, its last run
+//!     and what it last woke the owner agent for;
+//!   - Events: its runs and findings, and what the owner agent did, newest
+//!     first, in plain words;
+//!   - Health: the supervisor's checks (heartbeat, hung run, dependency
+//!     probe, idle), the current health and why, recent logs, and Restart /
+//!     Probe now.
+//!
+//! The board stores events with structured parts (code, minutes, verb...)
+//! so they are worded here in the person's language; `text` is the English
+//! fallback for anything this build doesn't know.
 use super::*;
+use crate::board::{IngestionBeat, IngestionDetail, IngestionEvent, IngestionStatus, is_set};
 use crate::ui::c;
+use gpui::{ImageSource, ObjectFit, RenderImage};
 
-/// Events shown at most.
-const SHOWN: usize = 100;
+/// Rows shown in the Events tab at most.
+const SHOWN: usize = 120;
+/// Log lines shown in the Health tab.
+const LOG_LINES: usize = 15;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IngestionTab {
+    Overview,
+    Events,
+    Health,
+}
+
+pub(crate) struct IngestionModal {
+    pub project: String,
+    pub name: String,
+    pub tab: IngestionTab,
+    pub backdrop: Option<Arc<RenderImage>>,
+    /// A restart or probe the person asked for, until the next read.
+    pub asked: Option<&'static str>,
+    /// Read when the modal opens (and every 3 s while it is open); the tab
+    /// list never carries it.
+    pub detail: Option<IngestionDetail>,
+    pub loading_older: bool,
+}
 
 impl FennecWindow {
-    /// Polls the shown project's feed every 10 s while its tab is open.
+    /// Keeps the shown project's ingestion list fresh in the background
+    /// (every 9 s, whichever tab is showing), so the Ingestions tab opens on
+    /// it at once; and the open modal's ingestion every 3 s. The list is a
+    /// few hundred bytes; the cost of a read is the trip to the cloud board
+    /// (about 0.3 s from the Mac), so nothing waits on it on screen.
     pub(super) fn follow_ingestions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| loop {
-            let Ok(want) = this.update(cx, |this, _| {
-                let project = this.channel_project().map(str::to_owned);
-                match (this.board_scope.clone(), project) {
-                    (Some(s), Some(p)) if this.side_tab == SideTab::Ingestions => Some((s, p)),
-                    _ => None,
-                }
-            }) else {
-                return;
-            };
-            if let Some((scope, project)) = want {
-                let p = project.clone();
-                let feed = cx.background_spawn(async move { scope.run(|| board::ingestions(&p)) }).await;
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let mut round = 0u64;
+            loop {
+                let Ok((list, open)) = this.update(cx, |this, _| {
+                    (this.channel_project().map(str::to_owned), this.ingestion_modal.is_some())
+                }) else {
+                    return;
+                };
                 let alive = this.update(cx, |this, cx| {
-                    if let Ok(feed) = feed {
-                        if this.ingestion_feeds.get(&project) != Some(&feed) {
-                            this.ingestion_feeds.insert(project, feed);
-                            cx.notify();
-                        }
+                    if let Some(project) = list.filter(|_| round % 3 == 0) {
+                        this.fetch_ingestion_list(project, cx);
+                    }
+                    if open {
+                        this.fetch_ingestion_detail(cx);
                     }
                 });
                 if alive.is_err() {
                     return;
                 }
+                round += 1;
+                cx.background_executor().timer(Duration::from_secs(3)).await;
             }
-            cx.background_executor().timer(Duration::from_secs(10)).await;
         }));
     }
 
-    pub(super) fn ingestions_view(&self, project: &str, now: u64) -> AnyElement {
+    /// The person picked the Ingestions tab: it shows the prefetched list
+    /// at once, and the list is read again.
+    pub(super) fn ingestions_tab_opened(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.channel_project().map(str::to_owned) else {
+            return;
+        };
+        let cached = self.ingestion_feeds.contains_key(&project);
+        if cached {
+            eprintln!("ingestions: tab opened, list on screen from the prefetched copy (0 ms)");
+        }
+        self.ingestions_opened = Some((std::time::Instant::now(), cached));
+        self.fetch_ingestion_list(project, cx);
+    }
+
+    fn fetch_ingestion_list(&mut self, project: String, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let started = std::time::Instant::now();
+            let p = project.clone();
+            let feed = cx.background_spawn(async move { scope.run(|| board::ingestions(&p)) }).await;
+            let took = started.elapsed();
+            let _ = this.update(cx, |this, cx| {
+                if let Some((clicked, cached)) = this.ingestions_opened.take() {
+                    eprintln!(
+                        "ingestions: list read in {} ms; on screen {} ms after the click",
+                        took.as_millis(),
+                        if cached { 0 } else { clicked.elapsed().as_millis() }
+                    );
+                }
+                let Ok(feed) = feed else { return };
+                if this.ingestion_feeds.get(&project) != Some(&feed) {
+                    this.ingestion_feeds.insert(project, feed);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Reads the open modal's ingestion: status, logs, runs and its newest
+    /// events. Older events already loaded stay.
+    fn fetch_ingestion_detail(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(scope)) = (self.ingestion_modal.as_ref(), self.board_scope.clone()) else {
+            return;
+        };
+        let (project, name) = (m.project.clone(), m.name.clone());
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let started = std::time::Instant::now();
+            let (p, n) = (project.clone(), name.clone());
+            let got = cx.background_spawn(async move { scope.run(|| board::ingestion_detail(&p, &n, 0)) }).await;
+            let took = started.elapsed();
+            let _ = this.update(cx, |this, cx| {
+                let Some(m) = this.ingestion_modal.as_mut().filter(|m| m.project == project && m.name == name) else {
+                    return;
+                };
+                let Ok(mut d) = got else { return };
+                if m.detail.is_none() {
+                    eprintln!("ingestions: {name} details read in {} ms", took.as_millis());
+                }
+                if let (Some(old), Some(first)) = (&m.detail, d.events.first().map(|e| e.id)) {
+                    // Keep the older pages the person loaded.
+                    let mut older: Vec<IngestionEvent> = old.events.iter().filter(|e| e.id < first).cloned().collect();
+                    if !older.is_empty() {
+                        d.more = old.more;
+                        older.append(&mut d.events);
+                        d.events = older;
+                    }
+                }
+                if m.detail.as_ref() != Some(&d) {
+                    m.detail = Some(d);
+                    m.asked = None;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The Events tab's "Older": the page before the oldest shown.
+    fn load_older_ingestion_events(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(scope)) = (self.ingestion_modal.as_mut(), self.board_scope.clone()) else {
+            return;
+        };
+        let Some(before) = m.detail.as_ref().and_then(|d| d.events.first()).map(|e| e.id) else {
+            return;
+        };
+        m.loading_older = true;
+        let (project, name) = (m.project.clone(), m.name.clone());
+        cx.notify();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let (p, n) = (project.clone(), name.clone());
+            let got = cx.background_spawn(async move { scope.run(|| board::ingestion_detail(&p, &n, before)) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(m) = this.ingestion_modal.as_mut().filter(|m| m.project == project && m.name == name) else {
+                    return;
+                };
+                m.loading_older = false;
+                if let (Ok(older), Some(d)) = (got, m.detail.as_mut()) {
+                    let mut events = older.events;
+                    events.append(&mut d.events);
+                    d.events = events;
+                    d.more = older.more;
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// The tab's content: one card per ingestion.
+    pub(super) fn ingestions_view(&self, project: &str, now: u64, cx: &mut Context<Self>) -> AnyElement {
         let Some(feed) = self.ingestion_feeds.get(project) else {
             return muted_note(t("ingestions_loading"));
         };
-        if feed.ingestions.is_empty() && feed.events.is_empty() {
-            return muted_note(t("nothing_here"));
+        if feed.ingestions.is_empty() {
+            return muted_note(t("ingestions_none"));
         }
-        let health = feed.ingestions.iter().map(|st| {
+        let cards = feed.ingestions.iter().map(|st| {
             let color = health_color(&st.health);
-            let mut detail = st.reason.clone();
-            if detail.is_empty() {
-                if let Some(b) = &st.last {
-                    detail = if b.ok {
-                        crate::i18n::tf("ingestion_last_ok", &[("n", &b.items.to_string()), ("ago", &sessions::age(sessions::rfc3339_ms(&b.at), now))])
-                    } else {
-                        b.error.clone()
-                    };
-                }
+            let project = project.to_owned();
+            let name = st.name.clone();
+            let mut line = summary_line(st);
+            if let Some(b) = &st.last {
+                line = format!("{line} · {}", tf("ingestion_last_run", &[("ago", &ago(&b.at, now))]));
             }
             v_flex()
-                .gap(px(2.0))
-                .px(px(10.0))
-                .py(px(8.0))
+                .id(SharedString::from(format!("ingestion-{}", st.name)))
+                .debug_selector({
+                    let n = st.name.clone();
+                    move || format!("ingestion-card-{n}")
+                })
+                .gap(px(3.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .rounded(px(10.0))
+                .bg(c("f_card"))
+                .cursor_pointer()
+                .hover(|s| s.bg(c("f_field")))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_ingestion(project.clone(), name.clone(), window, cx)
+                }))
                 .child(
                     h_flex()
                         .gap(px(8.0))
-                        .child(div().size(px(7.0)).rounded_full().bg(color))
-                        .child(div().flex_1().text_size(px(13.0)).text_color(c("f_text")).child(st.title.clone()))
-                        .child(div().text_size(px(12.0)).text_color(color).child(health_word(&st.health))),
+                        .child(div().size(px(7.0)).flex_none().rounded_full().bg(color))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title_of(st)))
+                        .child(div().flex_none().text_size(px(12.0)).text_color(color).child(health_word(&st.health))),
                 )
-                .when(!detail.is_empty(), |d| {
-                    d.child(div().pl(px(15.0)).text_size(px(12.0)).text_color(c("f_muted")).child(detail))
-                })
+                .child(div().pl(px(15.0)).text_size(px(12.0)).text_color(c("f_muted")).child(line))
         });
-        let events = feed.events.iter().rev().take(SHOWN).map(|e| {
-            let dot = if e.kind == "health" { health_color(&e.health) } else if e.kind == "action" { c("ok") } else { c("orange") };
-            h_flex()
-                .items_start()
-                .gap(px(8.0))
+        v_flex().gap(px(8.0)).children(cards).into_any_element()
+    }
+
+    pub(crate) fn open_ingestion(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_session_modal(window, cx);
+        self.context_menu = None;
+        let frame = window.render_to_image().ok();
+        self.ingestion_modal = Some(IngestionModal {
+            project: project.clone(),
+            name: name.clone(),
+            tab: IngestionTab::Overview,
+            backdrop: None,
+            asked: None,
+            detail: None,
+            loading_older: false,
+        });
+        self.fetch_ingestion_detail(cx);
+        if let Some(frame) = frame {
+            self._tasks.push(cx.spawn(async move |this, cx| {
+                let image = cx.background_spawn(async move { session_modal::blurred(frame) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(m) = this.ingestion_modal.as_mut().filter(|m| m.name == name && m.project == project) {
+                        m.backdrop = image;
+                        cx.notify();
+                    }
+                });
+            }));
+        }
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_ingestion_modal(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.ingestion_modal.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
+    fn pick_ingestion_tab(&mut self, tab: IngestionTab, cx: &mut Context<Self>) {
+        if let Some(m) = self.ingestion_modal.as_mut() {
+            m.tab = tab;
+            cx.notify();
+        }
+    }
+
+    /// The person's Restart / Probe now: queued on the board for the cloud's
+    /// supervisor, then the feed is read again.
+    fn ask_ingestion(&mut self, action: &'static str, cx: &mut Context<Self>) {
+        let (Some(m), Some(scope)) = (self.ingestion_modal.as_mut(), self.board_scope.clone()) else {
+            return;
+        };
+        m.asked = Some(action);
+        let (project, name) = (m.project.clone(), m.name.clone());
+        cx.notify();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let _ = cx.background_spawn(async move { scope.run(|| board::ingestion_request(&project, &name, action)) }).await;
+            // The queue service looks for requests every 3 s.
+            cx.background_executor().timer(Duration::from_secs(4)).await;
+            let _ = this.update(cx, |this, cx| this.fetch_ingestion_detail(cx));
+        }));
+    }
+
+    fn ingestion_tabs(&self, tab: IngestionTab, cx: &mut Context<Self>) -> impl IntoElement {
+        let item = |id: &'static str, label: String, which: IngestionTab| {
+            let on = tab == which;
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex_none()
+                .h(px(24.0))
                 .px(px(10.0))
-                .py(px(5.0))
-                .child(div().mt(px(6.0)).size(px(6.0)).flex_none().rounded_full().bg(dot))
-                .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(c("f_text")).child(e.text.clone()))
-                .child(div().flex_none().text_size(px(11.5)).text_color(c("f_muted")).child(sessions::age(sessions::rfc3339_ms(&e.at), now)))
-        });
+                .flex()
+                .items_center()
+                .rounded(px(12.0))
+                .when(on, |d| d.bg(c("f_field")))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if on { c("f_text") } else { c("f_muted") })
+                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))))
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_ingestion_tab(which, cx)))
+                .child(label)
+        };
+        h_flex()
+            .flex_none()
+            .gap(px(2.0))
+            .child(item("ingestion-tab-overview", t("ingestion_tab_overview"), IngestionTab::Overview))
+            .child(item("ingestion-tab-events", t("ingestion_tab_events"), IngestionTab::Events))
+            .child(item("ingestion-tab-health", t("ingestion_tab_health"), IngestionTab::Health))
+    }
+
+    pub(super) fn ingestion_modal_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let m = self.ingestion_modal.as_ref()?;
+        let (tab, backdrop, asked, older) = (m.tab, m.backdrop.clone(), m.asked, m.loading_older);
+        let detail = m.detail.clone();
+        // The header shows at once from the tab's list; the body waits for
+        // the details (logs, runs, events).
+        let listed = self
+            .ingestion_feeds
+            .get(&m.project)
+            .and_then(|f| f.ingestions.iter().find(|s| s.name == m.name).cloned());
+        let st = detail.as_ref().map(|d| d.status.clone()).or(listed);
+        let now = sessions::now_ms();
+        let body = match (&detail, tab) {
+            (None, _) => muted_note(t("ingestions_loading")),
+            (Some(d), IngestionTab::Overview) => self.ingestion_overview(&d.status, &d.events, now),
+            (Some(d), IngestionTab::Events) => self.ingestion_events(d, older, now, cx),
+            (Some(d), IngestionTab::Health) => self.ingestion_health(&d.status, now, asked, cx),
+        };
+        let (title, health) = st
+            .as_ref()
+            .map(|s| (title_of(s), s.health.clone()))
+            .unwrap_or_else(|| (m.name.clone(), String::new()));
+        let header = h_flex()
+            .h(px(44.0))
+            .flex_none()
+            .pl(px(14.0))
+            .pr(px(8.0))
+            .gap(px(8.0))
+            .rounded_t(px(session_modal::INNER_RADIUS))
+            .bg(c("f_bg"))
+            .sep_b()
+            .child(div().size(px(8.0)).flex_none().rounded_full().bg(health_color(&health)))
+            .child(div().flex_none().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title))
+            .child(div().text_color(c("f_muted")).child("·"))
+            .child(div().min_w_0().flex_1().truncate().text_size(px(12.0)).text_color(health_color(&health)).child(health_word(&health)))
+            .child(self.ingestion_tabs(tab, cx))
+            .child(
+                ui::icon_button("ingestion-modal-close", "close")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.close_ingestion_modal(cx);
+                    })),
+            );
+        let panel = v_flex()
+            .id("ingestion-modal")
+            .debug_selector(|| "ingestion-modal".into())
+            .w(relative(0.88))
+            .max_w(px(1360.0))
+            .h(relative(0.86))
+            .rounded(px(session_modal::RADIUS))
+            .overflow_hidden()
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("background"))
+            .shadow(vec![BoxShadow {
+                color: hsla(0.0, 0.0, 0.0, 0.45),
+                offset: point(px(0.0), px(18.0)),
+                blur_radius: px(48.0),
+                spread_radius: px(0.0),
+                inset: false,
+            }])
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(
+                div()
+                    .id("ingestion-modal-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(div().max_w(px(820.0)).mx_auto().px(px(24.0)).py(px(20.0)).child(body)),
+            );
+        Some(
+            div()
+                .id("ingestion-modal-backdrop")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when_some(backdrop, |d, image| {
+                    d.child(img(ImageSource::Render(image)).absolute().inset_0().size_full().object_fit(ObjectFit::Fill))
+                })
+                .child(div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.38)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.close_ingestion_modal(cx);
+                }))
+                .child(panel)
+                .into_any_element(),
+        )
+    }
+
+    fn ingestion_overview(&self, st: &IngestionStatus, events: &[IngestionEvent], now: u64) -> AnyElement {
+        let about = about_of(st);
+        let mut facts: Vec<(String, String)> = vec![(
+            t("ingestion_schedule"),
+            tf(
+                "ingestion_schedule_value",
+                &[("every", &span(st.cadence_ms())), ("max", &span(st.max_run_ms()))],
+            ),
+        )];
+        facts.push((
+            t("ingestion_last_run_label"),
+            match &st.last {
+                Some(b) => format!("{} · {}", ago(&b.at, now), run_text(st, b)),
+                None => t("ingestion_never_ran"),
+            },
+        ));
+        let woke: Vec<&IngestionEvent> = events
+            .iter()
+            .rev()
+            .filter(|e| e.kind == "finding" || (e.kind == "health" && matches!(e.health.as_str(), "down" | "suspicious")))
+            .take(5)
+            .collect();
         v_flex()
-            .gap(px(10.0))
-            .child(v_flex().rounded(px(10.0)).bg(c("f_card")).py(px(2.0)).children(health))
-            .when(!feed.events.is_empty(), |d| d.child(v_flex().rounded(px(10.0)).bg(c("f_card")).py(px(4.0)).children(events)))
+            .gap(px(18.0))
+            .child(section(t("ingestion_what_it_does"), para(about)))
+            .child(section(
+                t("ingestion_facts"),
+                v_flex().gap(px(6.0)).children(facts.into_iter().map(|(k, v)| {
+                    h_flex()
+                        .items_start()
+                        .gap(px(12.0))
+                        .child(div().w(px(110.0)).flex_none().text_size(px(12.5)).text_color(c("f_muted")).child(k))
+                        .child(div().flex_1().min_w_0().text_size(px(13.0)).text_color(c("f_text")).child(v))
+                })),
+            ))
+            .child(section(
+                t("ingestion_woke_owner"),
+                if woke.is_empty() {
+                    para(t("ingestion_woke_none"))
+                } else {
+                    v_flex().gap(px(2.0)).children(woke.into_iter().map(|e| row(event_dot(e), event_text(e), ago(&e.at, now)))).into_any_element()
+                },
+            ))
             .into_any_element()
     }
+
+    /// Events tab: runs and events, newest first; "Older" reads the page
+    /// before the oldest event shown.
+    fn ingestion_events(&self, d: &IngestionDetail, loading: bool, now: u64, cx: &mut Context<Self>) -> AnyElement {
+        let st = &d.status;
+        let mut rows: Vec<(u64, AnyElement)> = Vec::new();
+        for b in &st.runs {
+            let dot = if b.ok { c("f_muted") } else { c("orange") };
+            rows.push((sessions::rfc3339_ms(&b.at), row(dot, run_text(st, b), ago(&b.at, now))));
+        }
+        for e in &d.events {
+            rows.push((sessions::rfc3339_ms(&e.at), row(event_dot(e), event_text(e), ago(&e.at, now))));
+        }
+        if rows.is_empty() {
+            return para(t("ingestion_no_events"));
+        }
+        rows.sort_by(|a, b| b.0.cmp(&a.0));
+        v_flex()
+            .gap(px(10.0))
+            .child(para(t("ingestion_events_explained")))
+            .child(
+                v_flex()
+                    .rounded(px(10.0))
+                    .bg(c("f_card"))
+                    .py(px(4.0))
+                    .children(rows.into_iter().take(SHOWN).map(|(_, r)| r)),
+            )
+            .when(d.more, |el| {
+                el.child(
+                    h_flex().justify_center().child(
+                        secondary_button("ingestion-older", t(if loading { "ingestions_loading" } else { "ingestion_older" }), false)
+                            .on_click(cx.listener(|this, _, _, cx| this.load_older_ingestion_events(cx))),
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn ingestion_health(&self, st: &IngestionStatus, now: u64, asked: Option<&'static str>, cx: &mut Context<Self>) -> AnyElement {
+        let checks = health_checks(st, now);
+        let current = if st.reason.is_empty() {
+            tf("ingestion_health_now", &[("health", &health_word(&st.health))])
+        } else {
+            format!("{} — {}", tf("ingestion_health_now", &[("health", &health_word(&st.health))]), st.reason)
+        };
+        let logs: Vec<String> = st.logs.iter().rev().take(LOG_LINES).rev().cloned().collect();
+        let buttons = h_flex()
+            .gap(px(8.0))
+            .child(
+                secondary_button("ingestion-restart", t("ingestion_restart"), false)
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_ingestion("restart", cx))),
+            )
+            .child(
+                secondary_button("ingestion-probe", t("ingestion_probe_now"), false)
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_ingestion("probe", cx))),
+            )
+            .when_some(asked, |d, a| {
+                d.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t(if a == "restart" { "ingestion_restarting" } else { "ingestion_probing" })))
+            });
+        v_flex()
+            .gap(px(18.0))
+            .child(
+                v_flex()
+                    .gap(px(10.0))
+                    .child(
+                        h_flex()
+                            .gap(px(8.0))
+                            .child(div().size(px(9.0)).rounded_full().bg(health_color(&st.health)))
+                            .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(current)),
+                    )
+                    .child(para(t("ingestion_health_explained")))
+                    .child(buttons),
+            )
+            .child(section(
+                t("ingestion_checks"),
+                v_flex().gap(px(2.0)).children(checks.into_iter().map(|(ok, name, detail)| {
+                    h_flex()
+                        .items_start()
+                        .gap(px(10.0))
+                        .py(px(6.0))
+                        .child(div().mt(px(6.0)).size(px(7.0)).flex_none().rounded_full().bg(if ok { c("ok") } else { c("orange") }))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().text_size(px(13.0)).text_color(c("f_text")).child(name))
+                                .child(div().text_size(px(12.0)).text_color(c("f_muted")).child(detail)),
+                        )
+                })),
+            ))
+            .child(section(
+                t("ingestion_logs"),
+                if logs.is_empty() {
+                    para(t("ingestion_no_logs"))
+                } else {
+                    v_flex()
+                        .p(px(10.0))
+                        .rounded(px(8.0))
+                        .bg(c("f_card"))
+                        .font_family(crate::settings::DEFAULT_FONT)
+                        .text_size(px(11.5))
+                        .text_color(c("f_muted"))
+                        .children(logs.into_iter().map(|l| div().child(l)))
+                        .into_any_element()
+                },
+            ))
+            .into_any_element()
+    }
+}
+
+fn section(label: String, body: impl IntoElement) -> Div {
+    v_flex()
+        .gap(px(8.0))
+        .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(label))
+        .child(body)
+}
+
+fn para(text: String) -> AnyElement {
+    div().text_size(px(13.0)).line_height(relative(1.55)).text_color(c("f_text")).child(text).into_any_element()
+}
+
+fn row(dot: Hsla, text: String, when: String) -> AnyElement {
+    h_flex()
+        .items_start()
+        .gap(px(10.0))
+        .px(px(12.0))
+        .py(px(6.0))
+        .child(div().mt(px(6.0)).size(px(6.0)).flex_none().rounded_full().bg(dot))
+        .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(c("f_text")).child(text))
+        .child(div().flex_none().text_size(px(11.5)).text_color(c("f_muted")).child(when))
+        .into_any_element()
 }
 
 fn muted_note(text: String) -> AnyElement {
@@ -112,4 +602,187 @@ fn health_word(health: &str) -> String {
         "ok" | "down" | "degraded" | "suspicious" | "starting" => t(&format!("ingestion_{health}")),
         other => other.to_owned(),
     }
+}
+
+fn title_of(st: &IngestionStatus) -> String {
+    match st.name.as_str() {
+        "board-patrol" => t("ingestion_title_board_patrol"),
+        _ if !st.title.is_empty() => st.title.clone(),
+        _ => st.name.clone(),
+    }
+}
+
+fn summary_line(st: &IngestionStatus) -> String {
+    match st.name.as_str() {
+        "board-patrol" => tf("ingestion_summary_board_patrol", &[("every", &span(st.cadence_ms()))]),
+        _ => tf("ingestion_summary", &[("every", &span(st.cadence_ms()))]),
+    }
+}
+
+fn about_of(st: &IngestionStatus) -> String {
+    match st.name.as_str() {
+        "board-patrol" => tf(
+            "ingestion_about_board_patrol",
+            &[("every", &span(st.cadence_ms()))],
+        ),
+        _ => tf("ingestion_about", &[("every", &span(st.cadence_ms()))]),
+    }
+}
+
+/// A duration in minutes or hours, e.g. "5 min".
+fn span(ms: u64) -> String {
+    let m = ms / 60_000;
+    if m >= 120 {
+        tf("ingestion_hours", &[("n", &(m / 60).to_string())])
+    } else if m >= 1 {
+        tf("ingestion_minutes", &[("n", &m.to_string())])
+    } else {
+        tf("ingestion_seconds", &[("n", &(ms / 1000).to_string())])
+    }
+}
+
+/// "2 min ago", "just now".
+fn ago(at: &str, now: u64) -> String {
+    if !is_set(at) {
+        return String::new();
+    }
+    let ms = sessions::rfc3339_ms(at);
+    if now.saturating_sub(ms) < 60_000 {
+        return t("ingestion_just_now");
+    }
+    tf("ingestion_ago", &[("d", &span(now.saturating_sub(ms)))])
+}
+
+/// One run in plain words.
+fn run_text(st: &IngestionStatus, b: &IngestionBeat) -> String {
+    if !b.ok {
+        return tf("ingestion_run_failed", &[("error", &b.error)]);
+    }
+    let n = |k: &str| b.counts.get(k).copied().unwrap_or(0).to_string();
+    match st.name.as_str() {
+        "board-patrol" if b.counts.get("running").copied().unwrap_or(0) == 0 => {
+            tf("ingestion_run_patrol_idle", &[("threads", &n("threads"))])
+        }
+        "board-patrol" if b.counts.get("abnormal").copied().unwrap_or(0) == 0 => {
+            tf("ingestion_run_patrol_ok", &[("threads", &n("threads")), ("running", &n("running"))])
+        }
+        "board-patrol" => tf(
+            "ingestion_run_patrol_found",
+            &[("threads", &n("threads")), ("running", &n("running")), ("abnormal", &n("abnormal"))],
+        ),
+        _ => tf("ingestion_run_ok", &[("n", &b.items.to_string())]),
+    }
+}
+
+fn event_dot(e: &IngestionEvent) -> Hsla {
+    match e.kind.as_str() {
+        "health" => health_color(&e.health),
+        "action" => c("ok"),
+        _ => c("orange"),
+    }
+}
+
+/// A finding about a thread, e.g. "FEN-318 had no output for 25 min".
+fn finding_text(e: &IngestionEvent) -> Option<String> {
+    let args = [
+        ("ref", e.reference.as_str()),
+        ("n", &e.minutes.to_string()),
+        ("count", &e.count.to_string()),
+        ("other", e.other.as_str()),
+    ];
+    let key = match e.code.as_str() {
+        "stuck" => "ingestion_f_stuck",
+        "gone" => "ingestion_f_gone",
+        "permission" => "ingestion_f_permission",
+        "looping" => "ingestion_f_looping",
+        "conflict" => "ingestion_f_conflict",
+        _ => return None,
+    };
+    Some(args.iter().fold(t(key), |s, (k, v)| s.replace(&format!("{{{k}}}"), v)))
+}
+
+/// A feed event in plain words.
+fn event_text(e: &IngestionEvent) -> String {
+    match e.kind.as_str() {
+        "finding" => finding_text(e).unwrap_or_else(|| e.text.clone()),
+        "review" if e.code == "review_list" => tf("ingestion_review_list", &[("n", &e.count.to_string())]),
+        "health" => {
+            let mut s = tf(
+                "ingestion_health_change",
+                &[("from", &health_word(&e.from)), ("to", &health_word(&e.health))],
+            );
+            if !e.detail.is_empty() {
+                s = format!("{s} — {}", e.detail);
+            }
+            s
+        }
+        "action" => {
+            let detail = e.detail.as_str();
+            let did = match e.verb.as_str() {
+                "follow_up" => tf("ingestion_v_follow_up", &[("text", detail)]),
+                "retry" => t("ingestion_v_retry"),
+                "done" => t("ingestion_v_done"),
+                "reopen" => t("ingestion_v_reopen"),
+                "answer" => t("ingestion_v_answer"),
+                "note" => tf("ingestion_v_note", &[("text", detail)]),
+                // The person's own Restart / Probe now.
+                "restart" => return t("ingestion_v_restart"),
+                "probe" => return tf("ingestion_v_probe", &[("result", detail)]),
+                _ => return e.text.clone(),
+            };
+            match finding_text(e) {
+                Some(f) => format!("{f} → {did}"),
+                None => did,
+            }
+        }
+        _ => e.text.clone(),
+    }
+}
+
+/// The supervisor's checks: (passes, name, what it found).
+fn health_checks(st: &IngestionStatus, now: u64) -> Vec<(bool, String, String)> {
+    let mut out = Vec::new();
+    let every = span(st.cadence_ms());
+    // Heartbeat: a run finished within twice the cadence.
+    let beat_ok = st.last.as_ref().is_some_and(|b| now.saturating_sub(sessions::rfc3339_ms(&b.at)) <= 2 * st.cadence_ms());
+    out.push((
+        beat_ok || st.last.is_none() && st.health == "starting",
+        t("ingestion_check_heartbeat"),
+        match &st.last {
+            Some(b) => tf("ingestion_check_heartbeat_detail", &[("ago", &ago(&b.at, now)), ("every", &every)]),
+            None => t("ingestion_never_ran"),
+        },
+    ));
+    // Hung: the run in progress is within its maximum.
+    let running = is_set(&st.running).then(|| now.saturating_sub(sessions::rfc3339_ms(&st.running)));
+    let hung = running.is_some_and(|r| r > st.max_run_ms());
+    let mut detail = match running {
+        Some(r) => tf("ingestion_check_running", &[("for", &span(r)), ("max", &span(st.max_run_ms()))]),
+        None => tf("ingestion_check_not_running", &[("max", &span(st.max_run_ms()))]),
+    };
+    if st.kills > 0 {
+        detail = format!("{detail} {}", tf("ingestion_check_kills", &[("n", &st.kills.to_string())]));
+    }
+    out.push((!hung, t("ingestion_check_hung"), detail));
+    // Dependencies: the last probe.
+    out.push(match &st.probe {
+        Some(p) if p.ok => (true, t("ingestion_check_probe"), tf("ingestion_check_probe_ok", &[("ago", &ago(&p.at, now))])),
+        Some(p) => (
+            false,
+            t("ingestion_check_probe"),
+            tf("ingestion_check_probe_failed", &[("ago", &ago(&p.at, now)), ("error", &p.error)]),
+        ),
+        None => (true, t("ingestion_check_probe"), t("ingestion_check_probe_pending")),
+    });
+    // Idle / spinning: runs succeed but fetch nothing, or far less than usual.
+    let idle_detail = if st.usual > 0.0 {
+        tf(
+            "ingestion_check_idle_usual",
+            &[("usual", &format!("{:.0}", st.usual)), ("last", &st.last.as_ref().map(|b| b.items).unwrap_or(0).to_string())],
+        )
+    } else {
+        t("ingestion_check_idle_learning")
+    };
+    out.push((st.health != "suspicious", t("ingestion_check_idle"), idle_detail));
+    out
 }

@@ -426,7 +426,34 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		f, err := s.Ingestions(project)
-		reply(w, f.ForClients(), err)
+		reply(w, f.List(), err)
+	})
+	// One ingestion, for its modal: its status with logs and runs, and its
+	// events, newest page first (?before=<id>&limit=<n> for older ones).
+	mux.HandleFunc("GET /v1/projects/{id}/ingestions/{name}", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		before, _ := strconv.Atoi(r.URL.Query().Get("before"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		f, err := s.Ingestions(project)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		d, err := f.Detail(r.PathValue("name"), before, limit)
+		reply(w, d, err)
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/ingestions/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		err := s.RequestIngestion(project, r.PathValue("name"), r.PathValue("action"))
+		reply(w, map[string]bool{"queued": err == nil}, err)
 	})
 	mux.HandleFunc("GET /v1/queue", func(w http.ResponseWriter, r *http.Request) {
 		queue, err := s.Queue()

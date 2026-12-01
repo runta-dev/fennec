@@ -23,7 +23,8 @@ import (
 // ReviewCap is how many threads may wait in review before the owner agent
 // lists them all for the person (and again each time one more arrives while
 // at or above it). Creating threads is never blocked by it.
-var ReviewCap = 5
+// 3 since 2026-12-01 (was 5): a list of 5 needs scrolling to read.
+var ReviewCap = 3
 
 // IngestionControl is the supervisor, as the owner agent's tool uses it.
 type IngestionControl interface {
@@ -54,11 +55,11 @@ var ingestionTool = map[string]any{
 }
 
 // findingsOf maps the threads the quiet wakes are about to their finding.
-func findingsOf(messages []board.MainMessage) map[int]string {
-	out := map[int]string{}
+func findingsOf(messages []board.MainMessage) map[int]board.OwnerWake {
+	out := map[int]board.OwnerWake{}
 	for _, m := range messages {
 		if m.Quiet && m.Wake != nil && m.Wake.Number > 0 {
-			out[m.Wake.Number] = m.Wake.Ref + " " + m.Wake.Finding
+			out[m.Wake.Number] = *m.Wake
 		}
 	}
 	return out
@@ -66,13 +67,14 @@ func findingsOf(messages []board.MainMessage) map[int]string {
 
 // noteAction records in the Ingestions feed what the agent did about a
 // thread it was woken for, e.g. "FEN-318 stuck 12 min → nudged".
-func (t Tools) noteAction(n int, ref, verb string) {
-	finding := t.Findings[n]
-	if finding == "" {
+func (t Tools) noteAction(n int, ref, verb, code, detail string) {
+	w, ok := t.Findings[n]
+	if !ok {
 		return
 	}
 	if _, err := t.Store.AddIngestionEvent(t.Project, board.IngestionEvent{Ingestion: "owner-agent", Kind: board.IngestionAction,
-		Ref: ref, Number: n, Text: finding + " → " + verb}); err != nil {
+		Ref: ref, Number: n, Text: w.Ref + " " + w.Finding + " → " + verb, Code: w.Kind, Minutes: w.Minutes, Count: w.Count, Other: w.Other,
+		Verb: code, Detail: detail}); err != nil {
 		log.Printf("main channel %s: ingestion event: %v", t.Project, err)
 	}
 }
@@ -128,7 +130,7 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 		if text == "" {
 			return "", errors.New("note needs text")
 		}
-		e := board.IngestionEvent{Ingestion: "owner-agent", Kind: board.IngestionAction, Text: text}
+		e := board.IngestionEvent{Ingestion: "owner-agent", Kind: board.IngestionAction, Text: text, Verb: "note", Detail: text}
 		if ref := strings.TrimSpace(in.Ref); ref != "" {
 			_, n, err := t.find(ref)
 			if err != nil {
@@ -265,7 +267,7 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 		b.WriteString("\n")
 	}
 	if _, err := r.Store.AddIngestionEvent(project, board.IngestionEvent{Ingestion: "board-patrol", Kind: board.IngestionReview,
-		Text: fmt.Sprintf("%d threads in review (cap %d) → list for the person", len(review), ReviewCap)}); err != nil {
+		Text: fmt.Sprintf("%d threads waiting for review → one list sent to the person to check them", len(review)), Code: "review_list", Count: len(review)}); err != nil {
 		log.Printf("main channel %s: ingestion event: %v", project, err)
 	}
 }

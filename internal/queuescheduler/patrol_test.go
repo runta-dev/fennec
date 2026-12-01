@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"fennec/internal/board"
+	"fennec/internal/ingestion"
 )
 
 type tailFixture struct {
@@ -169,5 +170,39 @@ func TestPatrolConflictInOneCheckout(t *testing.T) {
 	patrolRun(t, pt)
 	if len(wakes(t, pt)) != 2 {
 		t.Fatal("conflict reported again")
+	}
+}
+
+type controlFixture struct{ restarted, probed []string }
+
+func (c *controlFixture) Restart(ctx context.Context, key string) error {
+	c.restarted = append(c.restarted, key)
+	return nil
+}
+func (c *controlFixture) ProbeNow(ctx context.Context, key string) (ingestion.Probe, error) {
+	c.probed = append(c.probed, key)
+	return ingestion.Probe{OK: false, Error: "ssh: connect refused"}, nil
+}
+
+func TestPersonRequestsRestartAndProbe(t *testing.T) {
+	s, _, p, _ := runningOnCloud(t)
+	if err := s.Store.RequestIngestion(p.ID, PatrolName, "restart"); err == nil {
+		t.Fatal("a request for an ingestion that never reported was taken")
+	}
+	s.Store.SetIngestionStatus(p.ID, ingestion.Status{Name: PatrolName, Project: p.ID, Health: ingestion.OK})
+	for _, a := range []string{"restart", "probe"} {
+		if err := s.Store.RequestIngestion(p.ID, PatrolName, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &controlFixture{}
+	HandleRequests(context.Background(), c, s.Store)
+	HandleRequests(context.Background(), c, s.Store) // taken once
+	if len(c.restarted) != 1 || len(c.probed) != 1 || c.restarted[0] != p.ID+"/"+PatrolName {
+		t.Fatalf("%+v", c)
+	}
+	f, _ := s.Store.Ingestions(p.ID)
+	if len(f.Events) != 2 || f.Events[1].Verb != "probe" || f.Events[1].Detail != "ssh: connect refused" || len(f.Requests) != 0 {
+		t.Fatalf("%+v", f)
 	}
 }

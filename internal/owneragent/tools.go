@@ -37,7 +37,7 @@ type Tools struct {
 	// Findings are the ingestion findings this run was woken for, by thread
 	// number (FEN-334): what it does about those threads is recorded in the
 	// Ingestions feed.
-	Findings map[int]string
+	Findings map[int]board.OwnerWake
 	// Ingestions is the supervisor, for the ingestion tool; nil outside the
 	// queue service.
 	Ingestions IngestionControl
@@ -387,7 +387,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
-		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), map[string]string{"done": "marked done", "reopen": "reopened", "retry": "retried"}[status])
+		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), map[string]string{"done": "marked done", "reopen": "reopened", "retry": "retried"}[status], status, "")
 		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
 	case "follow_up":
 		p, n, err := t.find(ref)
@@ -401,7 +401,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
-		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "follow-up sent: "+oneLine(text, 120))
+		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
 		return fmt.Sprintf("Sent to %s-%d (%s).", p.Key, n, r.Status), nil
 	}
 	return "", errors.New("action is create, status, follow_up or answer")
@@ -458,7 +458,7 @@ func (t Tools) answer(ref string, answers []string, allow *bool, text string) (s
 		}
 		return "", err
 	}
-	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "answered its prompt")
+	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "answered its prompt", "answer", "")
 	return fmt.Sprintf("Answered %s-%d; it goes into the agent's session.", p.Key, n), nil
 }
 

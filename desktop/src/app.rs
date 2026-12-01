@@ -123,6 +123,11 @@ pub struct FennecWindow {
     side_tab: local_state::SideTab,
     /// FEN-334: each project's Ingestions feed, as last polled.
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
+    /// FEN-334: an ingestion's modal (Overview / Events / Health).
+    ingestion_modal: Option<ingestions::IngestionModal>,
+    /// FEN-334: when the Ingestions tab was picked (and whether its list was
+    /// already there), until the list is read: for the timing log.
+    ingestions_opened: Option<(std::time::Instant, bool)>,
     /// FEN-318: the project details panel is closed (its × button).
     side_hidden: bool,
     /// FEN-318: the sidebar shows its search field (focused or holding a
@@ -279,6 +284,8 @@ impl FennecWindow {
             local_state: Default::default(),
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
+            ingestion_modal: None,
+            ingestions_opened: None,
             side_hidden: false,
             search_shown: Default::default(),
             summary: Default::default(),
@@ -465,6 +472,19 @@ impl FennecWindow {
                             window.refresh();
                         });
                     }));
+                }
+            }
+            // FEN-334: an ingestion's modal on a tab: ingestion:<name>[:events|health].
+            (Some("ingestion"), Some(name), tab) => {
+                if let Some(project) = self.project_id() {
+                    self.open_ingestion(project, name.into(), window, cx);
+                    if let Some(m) = self.ingestion_modal.as_mut() {
+                        m.tab = match tab {
+                            Some("events") => ingestions::IngestionTab::Events,
+                            Some("health") => ingestions::IngestionTab::Health,
+                            _ => ingestions::IngestionTab::Overview,
+                        };
+                    }
                 }
             }
             // FEN-296: a tab of the column beside the channel.
@@ -805,6 +825,7 @@ impl FennecWindow {
 
     pub(crate) fn go(&mut self, mut route: Route, window: &mut Window, cx: &mut Context<Self>) {
         self.close_session_modal(window, cx);
+        self.ingestion_modal = None;
         self.close_others = None;
         self.prefix = false;
         self.layout.intent += 1;
@@ -1886,7 +1907,7 @@ impl FennecWindow {
                     // Ingestions segment scroll with the list.
                     .child(self.side_head(p, now, cx))
                     // FEN-334: ingestions' health and their feed.
-                    .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now)))
+                    .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
                     .when(!ingestions && shown.is_empty(), |d| {
                         d.child(
                             div()
@@ -2137,6 +2158,7 @@ impl Render for FennecWindow {
         let dialog = self.new_project_dialog(cx);
         let image_viewer = self.image_viewer_view(cx);
         let session_modal = self.session_modal_view(window, cx);
+        let ingestion_modal = self.ingestion_modal_view(cx);
         let archive = self.archive_dialog(cx);
         h_flex()
             .relative()
@@ -2215,6 +2237,10 @@ impl Render for FennecWindow {
                     cx.notify();
                     return;
                 }
+                if k.key == "escape" && this.close_ingestion_modal(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.new_project.is_some() && k.key == "escape" {
                     this.new_project = None;
                     cx.notify();
@@ -2269,6 +2295,7 @@ impl Render for FennecWindow {
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
+            .when_some(ingestion_modal, |d, m| d.child(m))
             .when_some(archive, |d, m| d.child(m))
             .when_some(image_viewer, |d, m| d.child(m))
             .when(self.prefix, |d| {

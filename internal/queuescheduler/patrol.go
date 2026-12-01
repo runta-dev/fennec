@@ -115,6 +115,9 @@ type Finding struct {
 	Error string
 	// Other is the other thread of a conflict.
 	Other string
+	// Minutes (stuck, waiting, running) and Count (repeats), for people.
+	Minutes int
+	Count   int
 }
 
 func (f Finding) key(status string) string {
@@ -144,6 +147,7 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 	res := ingestion.Result{Items: len(list)}
 	if len(running) == 0 {
 		res.Output = fmt.Sprintf("%d threads, none running", len(list))
+		res.Counts = map[string]int{"threads": len(list)}
 		// Forget earlier findings: those threads are no longer running.
 		_, err := p.Store.DedupFindings(p.Project, map[string]string{})
 		return res, err
@@ -176,6 +180,7 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 		told = append(told, ref+" "+f.Short)
 	}
 	res.Output = fmt.Sprintf("%d threads, %d running, %d abnormal", len(list), len(running), len(findings))
+	res.Counts = map[string]int{"threads": len(list), "running": len(running), "abnormal": len(findings), "reported": len(fresh)}
 	if len(told) > 0 {
 		res.Output += "; reported: " + strings.Join(told, ", ")
 	}
@@ -227,14 +232,14 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 		f := Finding{Ref: ref, Number: r.Number, Activity: activity}
 		switch {
 		case (!listed || s.State != "live") && now.Sub(run.Started) >= PatrolGoneAfter:
-			f.Kind, f.Short = "gone", "process gone"
+			f.Kind, f.Short, f.Minutes = "gone", "process gone", mins(now.Sub(run.Started))
 			what := "is not in the session listing"
 			if listed {
 				what = "has " + s.State
 			}
 			f.Detail = fmt.Sprintf("%s shows running, but its session %s %s %s after the run started; nothing will move it on.", ref, r.ExecutionSession(), what, minutes(now.Sub(run.Started)))
 		case listed && asking(s.Status) && now.Sub(s.StatusAt) >= PatrolAskingAfter:
-			f.Kind, f.Short = "permission", "waiting on "+orWord(s.Kind, "a prompt")+" "+minutes(now.Sub(s.StatusAt))
+			f.Kind, f.Short, f.Minutes = "permission", "waiting on "+orWord(s.Kind, "a prompt")+" "+minutes(now.Sub(s.StatusAt)), mins(now.Sub(s.StatusAt))
 			f.Detail = fmt.Sprintf("%s's agent has been waiting on %s in its session for %s, but the thread still shows running", ref, orWord(s.Kind, "a prompt"), minutes(now.Sub(s.StatusAt)))
 			if s.Msg != "" {
 				f.Detail += ": " + s.Msg
@@ -242,10 +247,10 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 			f.Detail += "."
 		default:
 			if e, n, at := RepeatedError(tail); n >= PatrolRepeats && now.Sub(at) <= patrolLoopWindow {
-				f.Kind, f.Short, f.Error = "looping", fmt.Sprintf("same error %d×", n), e
+				f.Kind, f.Short, f.Error, f.Count = "looping", fmt.Sprintf("same error %d×", n), e, n
 				f.Detail = fmt.Sprintf("%s's agent hit the same error %d times in its last %d tool results (latest %s ago).", ref, n, patrolRecentResults, minutes(now.Sub(at)))
 			} else if listed && s.Status == "working" && now.Sub(activity) >= PatrolStuckAfter {
-				f.Kind, f.Short = "stuck", "stuck "+minutes(now.Sub(activity))
+				f.Kind, f.Short, f.Minutes = "stuck", "stuck "+minutes(now.Sub(activity)), mins(now.Sub(activity))
 				f.Detail = fmt.Sprintf("%s's agent reports working but has written nothing for %s (last activity %s).", ref, minutes(now.Sub(activity)), activity.UTC().Format("15:04 UTC"))
 			}
 		}
@@ -293,6 +298,8 @@ func orWord(s, fallback string) string {
 	return "a " + s + " prompt"
 }
 
+func mins(d time.Duration) int { return int(d.Round(time.Minute) / time.Minute) }
+
 func minutes(d time.Duration) string {
 	m := int(d.Round(time.Minute) / time.Minute)
 	if m >= 120 {
@@ -306,7 +313,7 @@ func minutes(d time.Duration) string {
 // its agent's last message.
 func (p Patrol) report(proj board.Project, f Finding) error {
 	if _, err := p.Store.AddIngestionEvent(p.Project, board.IngestionEvent{Ingestion: PatrolName, Kind: board.IngestionFinding,
-		Ref: f.Ref, Number: f.Number, Text: f.Ref + " " + f.Short}); err != nil {
+		Ref: f.Ref, Number: f.Number, Text: f.Ref + " " + f.Short, Code: f.Kind, Minutes: f.Minutes, Count: f.Count, Other: f.Other}); err != nil {
 		return err
 	}
 	r, err := p.Store.Request(p.Project, f.Number)
@@ -338,7 +345,8 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 	} else {
 		b.WriteString("\nIts agent has not written to the thread yet.\n")
 	}
-	_, err = p.Store.WakeOwner(p.Project, board.OwnerWake{Ingestion: PatrolName, Kind: f.Kind, Ref: f.Ref, Number: f.Number, Finding: f.Short}, b.String())
+	_, err = p.Store.WakeOwner(p.Project, board.OwnerWake{Ingestion: PatrolName, Kind: f.Kind, Ref: f.Ref, Number: f.Number, Finding: f.Short,
+		Minutes: f.Minutes, Count: f.Count, Other: f.Other}, b.String())
 	return err
 }
 

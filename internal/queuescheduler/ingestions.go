@@ -23,7 +23,8 @@ func (k BoardSink) Changed(st ingestion.Status, prev ingestion.Health) {
 	if err := k.Store.SetIngestionStatus(st.Project, st); err != nil {
 		log.Printf("ingestion %s/%s: %v", st.Project, st.Name, err)
 	}
-	if st.Health == prev {
+	// A fresh start that turns out fine is no news.
+	if st.Health == prev || (prev == ingestion.Starting && st.Health == ingestion.OK) {
 		return
 	}
 	text := fmt.Sprintf("%s %s → %s", st.Title, prev, st.Health)
@@ -31,7 +32,7 @@ func (k BoardSink) Changed(st ingestion.Status, prev ingestion.Health) {
 		text += " (" + st.Reason + ")"
 	}
 	if _, err := k.Store.AddIngestionEvent(st.Project, board.IngestionEvent{Ingestion: st.Name, Kind: board.IngestionHealth,
-		Text: text, Health: string(st.Health)}); err != nil {
+		Text: text, Health: string(st.Health), From: string(prev), Detail: st.Reason}); err != nil {
 		log.Printf("ingestion %s/%s: %v", st.Project, st.Name, err)
 	}
 }
@@ -72,12 +73,69 @@ func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Stor
 	go sup.Run(ctx)
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
+	asked := time.NewTicker(requestPoll)
+	defer asked.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			sync()
+		case <-asked.C:
+			HandleRequests(ctx, sup, store)
+		}
+	}
+}
+
+// requestPoll is how often the person's restart / probe requests (from a
+// client, through the board API) are looked for.
+const requestPoll = 3 * time.Second
+
+// IngestionControl is what HandleRequests needs of the supervisor.
+type IngestionControl interface {
+	Restart(ctx context.Context, key string) error
+	ProbeNow(ctx context.Context, key string) (ingestion.Probe, error)
+}
+
+// HandleRequests carries out the restarts and probes people asked for, and
+// records each in the project's Ingestions feed.
+func HandleRequests(ctx context.Context, sup IngestionControl, store board.Store) {
+	projects, err := store.Projects()
+	if err != nil {
+		return
+	}
+	for _, p := range projects {
+		reqs, err := store.TakeIngestionRequests(p.ID)
+		if err != nil {
+			log.Printf("ingestions %s: requests: %v", p.ID, err)
+			continue
+		}
+		for _, r := range reqs {
+			key := p.ID + "/" + r.Name
+			e := board.IngestionEvent{Ingestion: r.Name, Kind: board.IngestionAction, Verb: r.Action}
+			switch r.Action {
+			case "restart":
+				if err := sup.Restart(ctx, key); err != nil {
+					e.Detail = err.Error()
+				}
+				e.Text = r.Name + " restarted by the person"
+			case "probe":
+				pr, err := sup.ProbeNow(ctx, key)
+				switch {
+				case err != nil:
+					e.Detail = err.Error()
+				case pr.OK:
+					e.Detail = "ok"
+				default:
+					e.Detail = pr.Error
+				}
+				e.Text = r.Name + " probed by the person: " + e.Detail
+			default:
+				continue
+			}
+			if _, err := store.AddIngestionEvent(p.ID, e); err != nil {
+				log.Printf("ingestions %s: %v", p.ID, err)
+			}
 		}
 	}
 }

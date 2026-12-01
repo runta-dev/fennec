@@ -891,15 +891,28 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment])
     )?)?)
 }
 
-/// FEN-334: a project's ingestions (their health as the cloud's supervisor
-/// judges it) and the Ingestions feed: patrol findings, what the owner agent
-/// did about them, health changes.
+/// FEN-334: a project's ingestions, as the Ingestions tab lists them: each
+/// one's health and last run as the cloud's supervisor stored them (no
+/// logs, runs or events; those come with `IngestionDetail`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionFeed {
     pub ingestions: Vec<IngestionStatus>,
-    pub events: Vec<IngestionEvent>,
 }
+
+/// One ingestion for its modal: its status with logs and runs, and its
+/// events (patrol findings, what the owner agent did, health changes),
+/// oldest first; `more`: older events can be read with `before`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionDetail {
+    pub status: IngestionStatus,
+    pub events: Vec<IngestionEvent>,
+    pub more: bool,
+}
+
+/// Go durations arrive as nanoseconds.
+const NS_PER_MS: u64 = 1_000_000;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -908,15 +921,54 @@ pub struct IngestionStatus {
     pub title: String,
     pub health: String,
     pub reason: String,
+    pub since: String,
+    /// When the run in progress started (a zero time when idle).
+    pub running: String,
+    pub cadence: u64,
+    pub max_run: u64,
+    pub idle_after: u64,
     pub last: Option<IngestionBeat>,
+    pub probe: Option<IngestionProbe>,
+    pub usual: f64,
+    pub logs: Vec<String>,
+    pub output: String,
+    pub kills: u64,
+    pub last_items: String,
+    /// The latest runs, oldest first.
+    pub runs: Vec<IngestionBeat>,
+}
+
+impl IngestionStatus {
+    pub fn cadence_ms(&self) -> u64 {
+        self.cadence / NS_PER_MS
+    }
+    pub fn max_run_ms(&self) -> u64 {
+        self.max_run / NS_PER_MS
+    }
+}
+
+/// Go's zero time ("0001-01-01T00:00:00Z") means "never".
+pub fn is_set(at: &str) -> bool {
+    !at.is_empty() && !at.starts_with("0001-")
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionBeat {
+    pub started: String,
     pub at: String,
     pub ok: bool,
     pub items: u64,
+    pub error: String,
+    pub duration: u64,
+    pub counts: std::collections::BTreeMap<String, u64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionProbe {
+    pub at: String,
+    pub ok: bool,
     pub error: String,
 }
 
@@ -927,10 +979,31 @@ pub struct IngestionEvent {
     pub at: String,
     pub ingestion: String,
     pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
     pub text: String,
     pub health: String,
+    pub from: String,
+    pub code: String,
+    pub minutes: u64,
+    pub count: u64,
+    pub other: String,
+    pub verb: String,
+    pub detail: String,
 }
 
 pub fn ingestions(project: &str) -> Result<IngestionFeed> {
     Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions"), None)?)?)
+}
+
+pub fn ingestion_detail(project: &str, name: &str, before: u64) -> Result<IngestionDetail> {
+    let query = if before > 0 { format!("?before={before}") } else { String::new() };
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions/{name}{query}"), None)?)?)
+}
+
+/// Asks the cloud's supervisor to restart an ingestion or probe its
+/// dependencies now (`action`: restart or probe).
+pub fn ingestion_request(project: &str, name: &str, action: &str) -> Result<()> {
+    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/{action}"), Some(serde_json::json!({})))?;
+    Ok(())
 }

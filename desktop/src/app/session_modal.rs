@@ -47,8 +47,8 @@ const BLUR_PASSES: usize = 3;
 /// not to rounded corners, so square children would poke out of the corners
 /// (FEN-51): the header is rounded on top, and the terminal is inset from the
 /// bottom corners by more than `radius × (1 − 1/√2)`.
-const RADIUS: f32 = 12.0;
-const INNER_RADIUS: f32 = RADIUS - 1.0;
+pub(super) const RADIUS: f32 = 12.0;
+pub(super) const INNER_RADIUS: f32 = RADIUS - 1.0;
 const CORNER_INSET: f32 = 4.0;
 
 impl FennecWindow {
@@ -672,7 +672,7 @@ impl FennecWindow {
 }
 
 /// A small, blurred BGRA copy of an RGBA frame.
-fn blurred(frame: image::RgbaImage) -> Option<Arc<RenderImage>> {
+pub(super) fn blurred(frame: image::RgbaImage) -> Option<Arc<RenderImage>> {
     let (w, h) = (frame.width() / SHRINK, frame.height() / SHRINK);
     if w == 0 || h == 0 {
         return None;

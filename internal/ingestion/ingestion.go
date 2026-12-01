@@ -109,6 +109,9 @@ type Result struct {
 	Items int
 	// Output is a short account of the run, kept as the last output.
 	Output string
+	// Counts break the run down for people (e.g. the patrol's threads,
+	// running and abnormal), so clients can describe it in their language.
+	Counts map[string]int
 }
 
 // Ingestion is one source. Run must return when ctx ends; one that doesn't is
@@ -123,12 +126,13 @@ type Ingestion interface {
 
 // Heartbeat is the record of one finished run.
 type Heartbeat struct {
-	Started  time.Time     `json:"started"`
-	At       time.Time     `json:"at"`
-	OK       bool          `json:"ok"`
-	Items    int           `json:"items"`
-	Error    string        `json:"error,omitempty"`
-	Duration time.Duration `json:"duration"`
+	Started  time.Time      `json:"started"`
+	At       time.Time      `json:"at"`
+	OK       bool           `json:"ok"`
+	Items    int            `json:"items"`
+	Error    string         `json:"error,omitempty"`
+	Duration time.Duration  `json:"duration"`
+	Counts   map[string]int `json:"counts,omitempty"`
 }
 
 // Probe is the last probe's result.
@@ -158,6 +162,9 @@ type Status struct {
 	Output    string     `json:"output,omitempty"`
 	Kills     int        `json:"kills,omitempty"`
 	LastItems time.Time  `json:"last_items,omitempty"` // last run that fetched something
+	// Runs are the latest heartbeats, oldest first (at most keepRuns).
+	Runs      []Heartbeat   `json:"runs,omitempty"`
+	IdleAfter time.Duration `json:"idle_after,omitempty"`
 }
 
 // Sink receives what the supervisor finds.

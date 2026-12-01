@@ -369,3 +369,22 @@ func TestRestartKillsAndRunsAgain(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 }
+
+func TestEveryRunIsReportedWithItsCounts(t *testing.T) {
+	f := &fake{spec: spec(), items: []int{3}}
+	s, c, k := setup(t, f)
+	for range 3 {
+		s.Check(context.Background())
+		settle(t, s)
+		c.add(5 * time.Minute)
+	}
+	k.mu.Lock()
+	n := len(k.changes)
+	k.mu.Unlock()
+	if n < 3 {
+		t.Fatalf("only %d status updates for 3 runs", n)
+	}
+	if st := only(s); len(st.Runs) != 3 || st.Runs[2].Items != 3 {
+		t.Fatalf("runs %+v", st.Runs)
+	}
+}

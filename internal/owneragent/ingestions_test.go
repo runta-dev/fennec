@@ -34,6 +34,9 @@ func enterReview(t *testing.T, s board.Store, p board.Project, n int) []board.Ma
 }
 
 func TestReviewListOnlyAtTheCap(t *testing.T) {
+	if ReviewCap != 3 {
+		t.Fatalf("the review list starts at %d threads in review; the user asked for 3", ReviewCap)
+	}
 	s, p := setup(t)
 	r := Runner{Store: s}
 	events := enterReview(t, s, p, ReviewCap-1)
@@ -81,13 +84,13 @@ func TestActionOnAFindingIsRecorded(t *testing.T) {
 	s, p := setup(t)
 	ref := finish(t, s, p, "Stuck one", "calm-fox", "working on it", board.Resolved)
 	n, _ := refNumber(ref, p.Key)
-	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Findings: map[int]string{n: ref + " stuck 25 min"}}
+	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Findings: map[int]board.OwnerWake{n: {Ref: ref, Kind: "stuck", Finding: "stuck 25 min", Minutes: 25}}}
 	raw, _ := json.Marshal(map[string]any{"action": "follow_up", "ref": ref, "text": "Where are you? Carry on or report."})
 	if _, err := tools.Call("thread", raw); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := s.Ingestions(p.ID)
-	if len(f.Events) != 1 || !strings.Contains(f.Events[0].Text, ref+" stuck 25 min → follow-up sent") {
+	if len(f.Events) != 1 || !strings.Contains(f.Events[0].Text, ref+" stuck 25 min → follow-up sent") || f.Events[0].Verb != "follow_up" || f.Events[0].Minutes != 25 {
 		t.Fatalf("feed %+v", f.Events)
 	}
 }
@@ -105,7 +108,7 @@ func TestQuietWakesAreHiddenButPrompted(t *testing.T) {
 	if !strings.Contains(text, "Ingestion findings") || strings.Contains(text, "Threads that just finished") {
 		t.Fatalf("prompt:\n%s", text)
 	}
-	if f := findingsOf(c.MainPending()); f[1] != p.Key+"-1 stuck 12 min" {
+	if f := findingsOf(c.MainPending()); f[1].Finding != "stuck 12 min" {
 		t.Fatalf("findings %v", f)
 	}
 }

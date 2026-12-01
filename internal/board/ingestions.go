@@ -35,8 +35,31 @@ type IngestionEvent struct {
 	Ref    string `json:"ref,omitempty"`
 	Number int    `json:"number,omitempty"`
 	Text   string `json:"text"`
-	// Health is the new health, for a health event.
+	// Health is the new health, for a health event; From the one before.
 	Health string `json:"health,omitempty"`
+	From   string `json:"from,omitempty"`
+	// Structured parts, so clients can word the event in the person's
+	// language (Text is the English fallback): Code is the finding (stuck,
+	// gone, permission, looping, conflict) or review_list; Minutes and Count
+	// its numbers; Other the other thread of a conflict; Verb what the owner
+	// agent (or the person) did: follow_up, retry, done, reopen, answer,
+	// note, restart, probe; Detail its words.
+	Code    string `json:"code,omitempty"`
+	Minutes int    `json:"minutes,omitempty"`
+	Count   int    `json:"count,omitempty"`
+	Other   string `json:"other,omitempty"`
+	Verb    string `json:"verb,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+// IngestionRequest is the person asking for a restart or a probe from a
+// client (FEN-334). The board API runs in another process than the
+// supervisor, so the request waits in the feed until the queue service
+// takes it (TakeIngestionRequests).
+type IngestionRequest struct {
+	Name   string    `json:"name"`
+	Action string    `json:"action"` // restart or probe
+	At     time.Time `json:"at"`
 }
 
 // IngestionKinds of events.
@@ -56,6 +79,8 @@ type IngestionFeed struct {
 	// finding (thread, status, last activity), so an unchanged finding is
 	// not reported again. Not for clients.
 	Notified map[string]string `json:"notified,omitempty"`
+	// Requests wait for the queue service. Not for clients.
+	Requests []IngestionRequest `json:"requests,omitempty"`
 }
 
 // ingestionKeep is how many events a project's feed keeps.
@@ -106,6 +131,7 @@ func (s Store) Ingestions(project string) (IngestionFeed, error) {
 // ForClients drops what only the patrol uses.
 func (f IngestionFeed) ForClients() IngestionFeed {
 	f.Notified = nil
+	f.Requests = nil
 	return f
 }
 
@@ -208,6 +234,10 @@ type OwnerWake struct {
 	// Finding is the short form shown in the Ingestions feed, e.g.
 	// "stuck 12 min"; the owner agent's action is appended to it.
 	Finding string `json:"finding"`
+	// The finding's numbers, for the Ingestions feed (IngestionEvent).
+	Minutes int    `json:"minutes,omitempty"`
+	Count   int    `json:"count,omitempty"`
+	Other   string `json:"other,omitempty"`
 }
 
 // WakeOwner hands a project's owner agent an ingestion finding: a quiet
@@ -266,4 +296,98 @@ func (s Store) AttachMain(project string, id int, images []Attachment) error {
 		return ErrNotFound
 	})
 	return err
+}
+
+// RequestIngestion queues a restart or probe of one of a project's
+// ingestions for the queue service.
+func (s Store) RequestIngestion(project, name, action string) error {
+	if action != "restart" && action != "probe" {
+		return ErrInvalid
+	}
+	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {
+		for _, st := range f.Ingestions {
+			if st.Name == name {
+				f.Requests = append(f.Requests, IngestionRequest{Name: name, Action: action, At: s.now()})
+				return nil
+			}
+		}
+		return ErrNotFound
+	})
+	return err
+}
+
+// TakeIngestionRequests hands the waiting requests to the queue service.
+func (s Store) TakeIngestionRequests(project string) ([]IngestionRequest, error) {
+	f, err := s.Ingestions(project)
+	if err != nil || len(f.Requests) == 0 {
+		return nil, err
+	}
+	var taken []IngestionRequest
+	_, err = s.changeIngestions(project, func(f *IngestionFeed) error {
+		taken, f.Requests = f.Requests, nil
+		return nil
+	})
+	return taken, err
+}
+
+// IngestionList is what the Ingestions tab lists (FEN-334): each
+// ingestion's health and last run only, as the supervisor last stored it.
+// Nothing is probed or checked to answer it; logs, runs and events come
+// with IngestionDetail when one is opened.
+type IngestionList struct {
+	Ingestions []ingestion.Status `json:"ingestions"`
+}
+
+// List is the feed cut down to IngestionList.
+func (f IngestionFeed) List() IngestionList {
+	out := IngestionList{Ingestions: make([]ingestion.Status, 0, len(f.Ingestions))}
+	for _, st := range f.Ingestions {
+		st.Logs, st.Runs, st.Output = nil, nil, ""
+		out.Ingestions = append(out.Ingestions, st)
+	}
+	return out
+}
+
+// IngestionDetail is one ingestion with its events, newest page first
+// (the events before an id, at most a limit; More says older ones exist).
+type IngestionDetail struct {
+	Status ingestion.Status `json:"status"`
+	Events []IngestionEvent `json:"events"`
+	More   bool             `json:"more"`
+}
+
+// ingestionPage is how many events a page of IngestionDetail holds.
+const ingestionPage = 100
+
+// Detail is one ingestion of the feed with its events: its own and, for the
+// board patrol, the owner agent's actions and review lists, oldest first;
+// before > 0 keeps only those with a smaller id.
+func (f IngestionFeed) Detail(name string, before, limit int) (IngestionDetail, error) {
+	var d IngestionDetail
+	found := false
+	for _, st := range f.Ingestions {
+		if st.Name == name {
+			d.Status, found = st, true
+		}
+	}
+	if !found {
+		return d, ErrNotFound
+	}
+	if limit <= 0 || limit > ingestionPage {
+		limit = ingestionPage
+	}
+	var mine []IngestionEvent
+	for _, e := range f.Events {
+		if (e.Ingestion == name || (name == "board-patrol" && e.Ingestion == "owner-agent")) && (before <= 0 || e.ID < before) {
+			mine = append(mine, e)
+		}
+	}
+	if len(mine) > limit {
+		mine, d.More = mine[len(mine)-limit:], true
+	}
+	d.Events = mine
+	if d.Events == nil {
+		d.Events = []IngestionEvent{}
+	}
+	return d, nil
 }
