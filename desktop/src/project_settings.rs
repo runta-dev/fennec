@@ -713,6 +713,8 @@ impl FennecWindow {
                     this.settings.concept = id.clone();
                     cx.notify();
                 }))
+                // FEN-463: two lines ending in "…" when too long; `line_clamp`
+                // alone clipped the second line mid-glyph with no ellipsis.
                 .child(
                     div()
                         .text_size(px(13.0))
@@ -720,7 +722,8 @@ impl FennecWindow {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if gone { c("f_muted") } else { c("f_text") })
                         .line_clamp(2)
-                        .child(k.title.clone()),
+                        .text_ellipsis()
+                        .child(k.title.split_whitespace().collect::<Vec<_>>().join(" ")),
                 )
                 .when(!meta.is_empty(), |d| {
                     d.child(
