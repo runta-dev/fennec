@@ -13,11 +13,7 @@ import (
 
 func declare(t *testing.T, s board.Store, p string, w board.Watcher) board.Watcher {
 	t.Helper()
-	m, err := s.ProposeWatcher(p, board.ProposeCreate, w, "why", false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DecideWatcher(p, m.ID, board.DecideApprove, "shiqi", ""); err != nil {
+	if _, err := s.ProposeWatcher(p, board.ProposeCreate, w, "why", 0); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := s.Watchers(p)
@@ -182,12 +178,8 @@ func TestWatchersRegisterWithTheSupervisor(t *testing.T) {
 		t.Fatal(sup.Keys())
 	}
 	w := board.Watcher{Name: "a", Title: "A", Watch: board.WatchSource{Kind: board.WatchTimer}, Every: board.Span(time.Hour), Retire: board.RetireRule{Wakes: 1}}
-	m, _ := s.ProposeWatcher(p.ID, board.ProposeCreate, w, "why", false, 0)
-	run()
-	if len(sup.Keys()) != 0 {
-		t.Fatal("registered before approval")
-	}
-	s.DecideWatcher(p.ID, m.ID, board.DecideApprove, "shiqi", "")
+	// #494: a new watcher starts at once, no approval.
+	s.ProposeWatcher(p.ID, board.ProposeCreate, w, "why", 0)
 	run()
 	if keys := sup.Keys(); len(keys) != 1 || keys[0] != p.ID+"/a" {
 		t.Fatal(keys)

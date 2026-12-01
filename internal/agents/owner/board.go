@@ -91,7 +91,7 @@ type IngestionBoard interface {
 // ledger the watcher review keeps (FEN-442).
 type WatcherBoard interface {
 	Watchers(project string) (board.WatcherFile, error)
-	ProposeWatcher(project, action string, w board.Watcher, body string, auto bool, seen int) (board.MainMessage, error)
+	ProposeWatcher(project, action string, w board.Watcher, body string, seen int) (board.MainMessage, error)
 	UpdateWatcher(project, name string, change func(*board.Watcher)) (board.Watcher, error)
 	DecideWatcher(project string, id int, decision, by, reason string) (board.MainMessage, error)
 

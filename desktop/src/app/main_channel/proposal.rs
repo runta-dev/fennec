@@ -6,6 +6,12 @@
 //! card offers "Say why", which quote-replies it: the owner agent saves the
 //! reason in the project's knowledge so it doesn't propose the same again.
 //!
+//! #494: creating a watcher needs no approval. Its message is then a
+//! restrained notice (`started_notice`): "Started a watcher" and its title,
+//! why, one muted line of what it watches and how often, and a small Stop.
+//! A stop is kept like a rejection and counts against the watcher in the
+//! ledger (FEN-442); "Say why" works as on a rejected card.
+//!
 //! The card is drawn once per change like any message (no animation, so no
 //! idle cost), on the agent's side, in the bubble's fill with a hairline
 //! edge, in both themes. A decision changes the card at once (the board's
@@ -24,6 +30,9 @@ impl FennecWindow {
     ) -> AnyElement {
         let id = m.id;
         let w = &p.watcher;
+        if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
+            return self.started_notice(project, key, m, p, on_link, cx);
+        }
         let head = match (p.action.as_str(), p.state.as_str()) {
             (_, "auto") => t("watcher_started"),
             ("retire", _) => t("watcher_proposal_retire"),
@@ -106,6 +115,83 @@ impl FennecWindow {
             .child(why)
             .child(details)
             .child(self.proposal_footer(project, id, p, cx))
+            .into_any_element()
+    }
+
+    /// #494: the notice of a watcher started without asking: no rows, no
+    /// approval, one small Stop.
+    fn started_notice(
+        &self,
+        project: &str,
+        key: &str,
+        m: &board::MainMessage,
+        p: &board::WatcherProposal,
+        on_link: bubbles::LinkClick,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let id = m.id;
+        let w = &p.watcher;
+        let why = gpui_base::text::TextView::markdown(SharedString::from(format!("proposal:{id}")), SharedString::from(m.body.clone()))
+            .style(ui::markdown_style())
+            .text_size(px(13.5))
+            .text_color(c("f_text"))
+            .on_link_click(move |url, _, window, cx| on_link(url, window, cx));
+        let stopped = p.state == "stopped";
+        let footer = h_flex().w_full().mt(px(8.0)).gap(px(8.0)).items_center().text_size(px(12.0)).text_color(c("f_muted"));
+        let footer = if stopped {
+            let say_why = p.reason.trim().is_empty().then(|| {
+                div()
+                    .id(SharedString::from(format!("proposal-why-{id}")))
+                    .debug_selector(move || format!("proposal-why-{id}"))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(c("f_text")))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.start_reply(id, window, cx);
+                    }))
+                    .child(format!("· {}", t("watcher_say_why")))
+            });
+            footer.debug_selector(move || format!("proposal-state-{id}")).child(t("watcher_stopped")).children(say_why)
+        } else {
+            let project = project.to_owned();
+            footer
+                .child(div().flex_1().min_w_0().child(fill(&t("watcher_started_line"), &[("what", watches_line(w, key)), ("every", lower_first(&checks_line(w)))])))
+                .child(
+                    crate::app::secondary_button(SharedString::from(format!("proposal-stop-{id}")), t("watcher_stop"), false)
+                        .debug_selector(move || format!("proposal-stop-{id}"))
+                        .h(px(22.0))
+                        .flex_none()
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.decide_proposal(project.clone(), id, "stop", window, cx);
+                        })),
+                )
+        };
+        let reason = (stopped && !p.reason.trim().is_empty()).then(|| {
+            div().w_full().pt(px(2.0)).text_size(px(12.0)).text_color(c("f_muted")).child(fill(&t("watcher_reason"), &[("reason", p.reason.trim().to_owned())]))
+        });
+        v_flex()
+            .id(SharedString::from(format!("proposal-{id}")))
+            .debug_selector(move || format!("proposal-{id}"))
+            .w(px(420.0))
+            .max_w_full()
+            .px(px(14.0))
+            .pt(px(10.0))
+            .pb(px(10.0))
+            .map(|d| ui::bubble_surface(d, c("f_text").opacity(bubbles::agent_fill()), true))
+            .child(
+                h_flex()
+                    .gap(px(6.0))
+                    .pb(px(4.0))
+                    .items_baseline()
+                    .child(div().flex_none().text_size(px(11.5)).text_color(c("f_muted")).child(t("watcher_started")))
+                    .child(div().min_w_0().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(c("f_text")).child(w.title.clone())),
+            )
+            .child(div().when(stopped, |d| d.opacity(0.6)).child(why))
+            .child(footer)
+            .children(reason)
             .into_any_element()
     }
 
@@ -197,7 +283,12 @@ impl FennecWindow {
     /// board's answer replaces the card, and a failure puts it back.
     pub(super) fn decide_proposal(&mut self, project: String, id: u64, decision: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
-        let Some(before) = self.set_proposal_state(&project, id, if decision == "approve" { "approved" } else { "rejected" }) else { return };
+        let state = match decision {
+            "approve" => "approved",
+            "stop" => "stopped",
+            _ => "rejected",
+        };
+        let Some(before) = self.set_proposal_state(&project, id, state) else { return };
         cx.notify();
         let me = self.me.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -223,7 +314,7 @@ impl FennecWindow {
     /// Sets a card's state where the channel is kept; the card as it was.
     fn set_proposal_state(&mut self, project: &str, id: u64, state: &str) -> Option<board::WatcherProposal> {
         let p = self.main_message_mut(project, id)?.proposal.as_mut()?;
-        if p.state != "pending" {
+        if p.state != "pending" && p.state != "started" {
             return None;
         }
         let before = p.clone();
@@ -239,6 +330,13 @@ impl FennecWindow {
         };
         channel.messages.iter_mut().find(|m| m.id == id)
     }
+}
+
+/// `s` with its first letter in lower case ("Every day" → "every day"),
+/// to sit inside a sentence; Chinese is left as it is.
+fn lower_first(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map(|f| f.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// `template` with each `{name}` replaced.
@@ -371,7 +469,7 @@ pub(super) fn stops_line(w: &board::Watcher, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{checks_line, logic_lines, span_minutes, stops_line, watches_line};
+    use super::{checks_line, logic_lines, span_minutes, stops_line, watches_line, lower_first};
     use crate::board;
 
     fn recheck() -> board::Watcher {
@@ -382,6 +480,13 @@ mod tests {
             retire: board::WatcherRetire { wakes: 1, ..Default::default() },
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn started_notice_line_reads_inside_a_sentence() {
+        assert_eq!(lower_first("Every day"), "every day");
+        assert_eq!(lower_first("每 6 小时"), "每 6 小时");
+        assert_eq!(lower_first(""), "");
     }
 
     #[test]

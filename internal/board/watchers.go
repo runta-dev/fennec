@@ -23,14 +23,16 @@ import (
 // as watchers, beside the board patrol.
 //
 // Each watcher is one declaration (Watcher): what it watches, how often it
-// checks, when it wakes the owner agent, and when it retires. The owner
-// agent never creates or retires one by itself: it posts a proposal card in
-// the channel (MainMessage.Proposal) that the person approves or rejects
-// with one click. Rejections, with the person's reason, are kept and
-// written to the project's knowledge so similar proposals aren't made
-// again. Low-risk watchers (no command, short-lived, at most hourly) may be
-// created directly and reported afterwards when the project's setting
-// AutoLowRisk is on (off by default).
+// checks, when it wakes the owner agent, and when it retires. Since #494
+// (FEN-441 follow-up) the owner agent creates one at once: a restrained
+// notice in the channel (MainMessage.Proposal, state "started") says what
+// it watches and why, with a Stop for the person. Stopping it, like
+// rejecting a card, is kept with the person's reason, written to the
+// project's knowledge so the same watcher isn't started again, and
+// recorded as negative feedback in the watcher ledger (LedgerFeedback),
+// where FEN-442 weighs watchers by the person's feedback. Changing what a
+// watcher does, its logic, or retiring it still go through a proposal card
+// the person approves or rejects with one click.
 //
 // Declarations live in main/projects/<id>/watchers.json on the cloud, next
 // to the channel. The format is meant to grow: Stats holds per-watcher
@@ -76,8 +78,13 @@ const (
 	ProposalPending  = "pending"
 	ProposalApproved = "approved"
 	ProposalRejected = "rejected"
-	// ProposalAuto: a low-risk watcher created directly; the card only
-	// reports it.
+	// ProposalStarted: a new watcher, started at once; the notice offers
+	// Stop (#494).
+	ProposalStarted = "started"
+	// ProposalStopped: the person stopped a started watcher from its notice.
+	ProposalStopped = "stopped"
+	// ProposalAuto: before #494, a low-risk watcher created directly; old
+	// cards still carry it.
 	ProposalAuto = "auto"
 	// ProposalSuperseded: a newer proposal for the same watcher replaced it.
 	ProposalSuperseded = "superseded"
@@ -97,11 +104,6 @@ const (
 var (
 	// WatcherMinEvery is the shortest cadence a watcher may check at.
 	WatcherMinEvery = 5 * time.Minute
-	// LowRiskMinEvery and LowRiskMaxLife bound a watcher that may be
-	// created without the person's approval.
-	LowRiskMinEvery = time.Hour
-	LowRiskMaxLife  = 7 * 24 * time.Hour
-	LowRiskMaxWakes = 3
 )
 
 // MaxWatchers caps a project's active and proposed watchers.
@@ -285,18 +287,13 @@ type WatcherRejection struct {
 	Reason   string    `json:"reason,omitempty"`
 	By       string    `json:"by,omitempty"`
 	At       time.Time `json:"at"`
-}
-
-// WatcherSettings are a project's watcher settings.
-type WatcherSettings struct {
-	// AutoLowRisk lets the owner agent create low-risk watchers without a
-	// proposal, reporting them afterwards. Off by default.
-	AutoLowRisk bool `json:"auto_low_risk,omitempty"`
+	// Stopped: the person stopped it after it started (#494), rather than
+	// rejecting a proposal.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // WatcherFile is a project's watchers.json.
 type WatcherFile struct {
-	Settings WatcherSettings    `json:"settings"`
 	Watchers []Watcher          `json:"watchers"`
 	Rejected []WatcherRejection `json:"rejected,omitempty"`
 }
@@ -308,8 +305,6 @@ type WatcherProposal struct {
 	// Watcher is the declaration as proposed (for retire, as it stands).
 	Watcher Watcher `json:"watcher"`
 	State   string  `json:"state"`
-	// LowRisk: it would qualify to be created without approval.
-	LowRisk bool `json:"low_risk,omitempty"`
 	// Decided: who and when, and the reason given for a rejection.
 	By     string     `json:"by,omitempty"`
 	At     *time.Time `json:"at,omitempty"`
@@ -453,20 +448,6 @@ func (w Watcher) Life(now time.Time) time.Duration {
 	return life
 }
 
-// LowRisk reports whether the watcher may be created without the person's
-// approval (when the project allows it): it runs no command, checks at
-// most hourly, wakes at most a few times and retires within a week.
-func (w Watcher) LowRisk(now time.Time) bool {
-	if w.Watch.Kind == WatchCommand || w.Every.D() < LowRiskMinEvery {
-		return false
-	}
-	if w.Retire.Wakes < 1 || w.Retire.Wakes > LowRiskMaxWakes {
-		return false
-	}
-	life := w.Life(now)
-	return life > 0 && life <= LowRiskMaxLife
-}
-
 // WatchLine says in a few words what a declaration watches, for logs,
 // knowledge and the owner agent.
 func (w Watcher) WatchLine() string {
@@ -598,15 +579,6 @@ func writeAtomic(path string, data []byte) error {
 	return err
 }
 
-// SetWatcherSettings changes a project's watcher settings.
-func (s Store) SetWatcherSettings(project string, set WatcherSettings) error {
-	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
-		f.Settings = set
-		return nil
-	})
-	return err
-}
-
 // WatcherSignature is what makes two watchers "the same thing" for
 // rejections: its kind and target.
 func (w Watcher) signature() string {
@@ -635,10 +607,11 @@ func (f WatcherFile) RejectedLike(action string, w Watcher) *WatcherRejection {
 // ProposeWatcher posts a proposal card for the person, as the owner agent's
 // message: body is why, in the person's language. For create, w is the full
 // declaration; for update, w is the whole new declaration (the caller
-// merged it); for retire, only its Name counts. With auto, a low-risk create
-// is applied at once and the card only reports it. seen is passed on like a
-// reply's (MainReply.Seen).
-func (s Store) ProposeWatcher(project, action string, w Watcher, body string, auto bool, seen int) (MainMessage, error) {
+// merged it); for retire, only its Name counts. A create needs no approval
+// (#494): the watcher starts at once and the message is its notice, with a
+// Stop for the person (DecideWatcher with DecideStop). seen is passed on
+// like a reply's (MainReply.Seen).
+func (s Store) ProposeWatcher(project, action string, w Watcher, body string, seen int) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > MainMaxBody || !utf8.ValidString(body) {
 		return MainMessage{}, fmt.Errorf("%w: the card needs why, in the person's language", ErrInvalid)
@@ -683,9 +656,9 @@ func (s Store) ProposeWatcher(project, action string, w Watcher, body string, au
 		if cur != nil && action != ProposeCreate {
 			w.Created, w.Stats, w.Activated, w.Rev, w.Auto, w.Ext = cur.Created, cur.Stats, cur.Activated, cur.Rev, cur.Auto, cur.Ext
 		}
-		p := &WatcherProposal{Action: action, Watcher: w, State: ProposalPending, LowRisk: action == ProposeCreate && w.LowRisk(now)}
-		if auto && p.LowRisk {
-			p.State, p.At = ProposalAuto, &now
+		p := &WatcherProposal{Action: action, Watcher: w, State: ProposalPending}
+		if action == ProposeCreate {
+			p.State, p.At = ProposalStarted, &now
 		}
 		var err error
 		m, err = s.postProposal(project, body, p, seen)
@@ -697,11 +670,8 @@ func (s Store) ProposeWatcher(project, action string, w Watcher, body string, au
 			s.supersede(project, cur.Proposal)
 		}
 		switch {
-		case p.State == ProposalAuto:
-			w.State, w.Auto, w.Activated, w.Proposal, w.Rev = WatcherActive, true, &now, m.ID, 1
-			upsertWatcher(f, w)
 		case action == ProposeCreate:
-			w.Proposal = m.ID
+			w.State, w.Activated, w.Proposal, w.Rev = WatcherActive, &now, m.ID, 1
 			upsertWatcher(f, w)
 		default:
 			// Update and retire leave the active watcher as it is until
@@ -752,7 +722,14 @@ func (s Store) supersede(project string, id int) {
 const (
 	DecideApprove = "approve"
 	DecideReject  = "reject"
+	// DecideStop stops a watcher started without approval, from its notice
+	// (#494).
+	DecideStop = "stop"
 )
+
+// FeedbackStopped is the ledger's feedback kind for a watcher the person
+// stopped from its notice (#494); it counts −1 in its weight (FEN-442).
+const FeedbackStopped = "stopped"
 
 // ErrDecided: the proposal was already decided (or replaced).
 var ErrDecided = fmt.Errorf("%w: this proposal was already decided", ErrConflict)
@@ -766,13 +743,13 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 	if utf8.RuneCountInString(reason) > 1000 {
 		return MainMessage{}, fmt.Errorf("%w: reason is too long", ErrInvalid)
 	}
-	if decision != DecideApprove && decision != DecideReject {
-		return MainMessage{}, fmt.Errorf("%w: decision is approve or reject", ErrInvalid)
+	if decision != DecideApprove && decision != DecideReject && decision != DecideStop {
+		return MainMessage{}, fmt.Errorf("%w: decision is approve, reject or stop", ErrInvalid)
 	}
 	now := s.now()
 	var out MainMessage
 	var rejections []WatcherRejection
-	deciding := false
+	deciding, stopping := false, false
 	f, err := s.changeWatchers(project, func(f *WatcherFile) error {
 		c, err := s.Main(project)
 		if err != nil {
@@ -789,16 +766,35 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 		}
 		p := *card.Proposal
 		deciding = p.State == ProposalPending
+		stopping = p.State == ProposalStarted && decision == DecideStop
 		switch {
-		case p.State == ProposalRejected && decision == DecideReject:
-			// The reason, given after the click.
+		case (p.State == ProposalRejected || p.State == ProposalStopped) && decision != DecideApprove:
+			// The reason, given after the click; a repeated click without
+			// one keeps it.
+			if reason == "" {
+				reason = p.Reason
+			}
 			p.Reason = reason
 			for i := range f.Rejected {
 				if f.Rejected[i].Proposal == id {
 					f.Rejected[i].Reason = reason
 				}
 			}
-		case p.State != ProposalPending:
+		case stopping:
+			// #494: the person stops a watcher that started without asking.
+			// Like a rejection it is kept, so the same one isn't started
+			// again, and it counts against the watcher in the ledger.
+			w := p.Watcher
+			if cur := f.Find(w.Name); cur != nil && cur.State == WatcherActive && cur.Proposal == id {
+				cur.State, cur.Retired, cur.RetiredWhy, cur.Rev = WatcherRetired, &now, "stopped by the person", cur.Rev+1
+			}
+			p.State, p.Reason = ProposalStopped, reason
+			f.Rejected = append(f.Rejected, WatcherRejection{Proposal: id, Action: ProposeCreate, Name: w.Name, Title: w.Title,
+				What: w.What, Watch: w.signature(), Reason: reason, By: by, At: now, Stopped: true})
+			if n := len(f.Rejected); n > 100 {
+				f.Rejected = f.Rejected[n-100:]
+			}
+		case p.State != ProposalPending || decision == DecideStop:
 			return ErrDecided
 		case decision == DecideApprove && p.Action == ProposeLogic:
 			// FEN-442: a new version of the watcher's logic, history kept.
@@ -853,7 +849,14 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 			log.Printf("watcher ledger %s: %v", project, err)
 		}
 	}
-	if decision == DecideReject {
+	if stopping && out.Proposal != nil {
+		// FEN-442's weight: a stop is the person's clearest "no" to a
+		// watcher (it is retired already, so a pause doesn't matter here).
+		if _, err := s.LedgerFeedback(project, out.Proposal.Watcher.Name, FeedbackStopped, -1, reason); err != nil {
+			log.Printf("watcher ledger %s: %v", project, err)
+		}
+	}
+	if decision != DecideApprove {
 		if err := s.writeRejectionKnowledge(project, rejections); err != nil {
 			return out, fmt.Errorf("rejection kept, but its knowledge entry failed: %w", err)
 		}
@@ -986,10 +989,10 @@ func (s Store) writeRejectionKnowledge(project string, list []WatcherRejection) 
 	}
 	var b strings.Builder
 	b.WriteString("---\ntype: Decision\ntitle: Watcher proposals the person rejected\n")
-	b.WriteString("description: Watchers the owner agent proposed and the person turned down, with their reasons, so similar proposals are not made again. Written by Fennec (FEN-441) on each rejection.\n")
+	b.WriteString("description: Watchers the owner agent proposed or started and the person turned down or stopped, with their reasons, so similar proposals are not made again. Written by Fennec (FEN-441) on each rejection.\n")
 	b.WriteString("tags: [owner-agent, watchers]\nsources: [FEN-441]\ngenerated_by: fennec\n---\n\n")
 	b.WriteString("# Watcher proposals the person rejected\n\n")
-	b.WriteString("Don't propose these again, or anything like them, unless the person asks. Newest first.\n\n")
+	b.WriteString("Don't propose or start these again, or anything like them, unless the person asks. \"stopped\" ones were started and the person stopped them. Newest first.\n\n")
 	for i := len(list) - 1; i >= 0; i-- {
 		r := list[i]
 		reason := r.Reason
@@ -1000,7 +1003,11 @@ func (s Store) writeRejectionKnowledge(project string, list []WatcherRejection) 
 		if r.What != "" {
 			what += " — " + r.What
 		}
-		fmt.Fprintf(&b, "- %s · %s %s (%s, %s): %s\n", r.At.UTC().Format("2006-01-02"), r.Action, oneLine(what, 200), r.Name, oneLine(r.Watch, 120), oneLine(reason, 400))
+		action := r.Action
+		if r.Stopped {
+			action = "stopped"
+		}
+		fmt.Fprintf(&b, "- %s · %s %s (%s, %s): %s\n", r.At.UTC().Format("2006-01-02"), action, oneLine(what, 200), r.Name, oneLine(r.Watch, 120), oneLine(reason, 400))
 	}
 	return writeAtomic(filepath.Join(dir, rejectionConcept+".md"), []byte(b.String()))
 }

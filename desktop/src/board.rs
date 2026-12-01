@@ -774,10 +774,9 @@ pub struct WatcherProposal {
     /// create, update or retire.
     pub action: String,
     pub watcher: Watcher,
-    /// pending, approved, rejected, auto (created directly, low risk) or
-    /// superseded.
+    /// pending, approved, rejected or superseded for a card; started or
+    /// stopped for a new watcher's notice (#494); auto on old cards.
     pub state: String,
-    pub low_risk: bool,
     pub by: String,
     pub reason: String,
     /// FEN-442: a logic proposal's change (action "logic").

@@ -4,31 +4,30 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
 	"fennec/internal/board"
 )
 
-// Watchers (FEN-441): the owner agent declares its own watchers. It never
-// creates, changes what one watches or retires one by itself: the tool posts
-// a proposal card in the channel that the person approves or rejects with
-// one click. Only a low-risk watcher may be created directly, and only when
-// the project's setting (or FENNEC_WATCHERS_AUTO=1) allows it; its card then
-// reports it. Rejections come back from action=list and refuse a proposal
-// like a rejected one.
+// Watchers (FEN-441): the owner agent declares its own watchers. Creating
+// one needs no approval (#494): it starts at once and a restrained notice in
+// the channel tells the person, who can stop it. Changing what one does,
+// its logic, or retiring it still posts a proposal card the person approves
+// or rejects with one click. Rejections and stops come back from
+// action=list and refuse a watcher like one the person turned down; the
+// person's feedback weighs watchers in the ledger (FEN-442).
 
 var watcherTool = map[string]any{
 	"name": "watcher",
 	"description": "Your own watchers: cheap checks that run on a schedule without you and wake you when something you care about happens, so you can follow up on your own (the person sees them as watchers). " +
-		"action=list shows this project's watchers (with how often each woke you), proposals waiting, and the proposals the person rejected with their reasons: read it before proposing. " +
-		"action=create proposes a new watcher: it posts a proposal card in the channel with your why and expect, and the person approves or rejects it with one click; it starts only once approved. " +
+		"action=list shows this project's watchers (with how often each woke you), proposals waiting, and the watchers and proposals the person stopped or rejected, with their reasons: read it before creating one. " +
+		"action=create starts a new watcher at once, no approval needed: a short notice in the channel tells the person what it watches and your why, and they can stop it with one click (a stop counts against your watchers; see action=list). " +
 		"action=update changes an active watcher: changing what it watches, how often, or when it wakes or retires posts a proposal card too; changing only title, what, icon, why, expect or wake.note applies at once. " +
 		"action=retire proposes retiring an active watcher (needs name, why). " +
 		"action=update with logic proposes a new version of how a built-in watcher judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
-		"action=reason saves the person's reason for rejecting a card (needs proposal: the card's message id, and text: their reason in their words), when they tell you why after rejecting it, e.g. in a reply quoting the card; it goes to the project's knowledge so the idea isn't proposed again. " +
-		"The card is the message: don't also describe it in a reply.",
+		"action=reason saves the person's reason for rejecting a card or stopping a watcher (needs proposal: the card's or notice's message id, and text: their reason in their words), when they tell you why afterwards, e.g. in a reply quoting it; it goes to the project's knowledge so the idea isn't tried again. " +
+		"The notice or card is the message: don't also describe it in a reply.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -118,17 +117,20 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		if r := f.RejectedLike(board.ProposeCreate, w); r != nil {
-			return "", fmt.Errorf("the person rejected a watcher like this on %s (%s): %s. Don't propose it again unless they ask for it", r.At.UTC().Format("2006-01-02"), r.Title, reasonOr(r.Reason))
+			verb := "rejected"
+			if r.Stopped {
+				verb = "stopped"
+			}
+			return "", fmt.Errorf("the person %s a watcher like this on %s (%s): %s. Don't start it again unless they ask for it", verb, r.At.UTC().Format("2006-01-02"), r.Title, reasonOr(r.Reason))
 		}
-		auto := f.Settings.AutoLowRisk || os.Getenv("FENNEC_WATCHERS_AUTO") == "1"
-		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeCreate, w, in.Why, auto, seen)
+		if strings.TrimSpace(in.Why) == "" {
+			return "", errors.New("create needs why: the notice tells the person why you started it")
+		}
+		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeCreate, w, in.Why, seen)
 		if err != nil {
 			return "", err
 		}
-		if m.Proposal.State == board.ProposalAuto {
-			return fmt.Sprintf("Created watcher %s directly (low risk); its card (#%d) reports it to the person. It first checks in %s.", w.Name, m.ID, firstIn(w)) + drew, nil
-		}
-		return fmt.Sprintf("Proposal card #%d posted. Watcher %s starts only if the person approves it; you are not told the decision, see action=list later. Don't repeat the proposal in a reply.", m.ID, w.Name) + drew, nil
+		return fmt.Sprintf("Watcher %s started; its first check is in %s. Notice #%d tells the person, who can stop it. Don't repeat it in a reply.", w.Name, firstIn(w), m.ID) + drew, nil
 	case "update":
 		if len(in.Logic) > 0 && string(in.Logic) != "null" {
 			// FEN-442: a new version of a built-in watcher's logic.
@@ -165,7 +167,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if strings.TrimSpace(in.Why) == "" {
 			return "", errors.New("update changes what it does: give why, for the card")
 		}
-		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeUpdate, next, in.Why, false, seen)
+		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeUpdate, next, in.Why, seen)
 		if err != nil {
 			return "", err
 		}
@@ -178,7 +180,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if r := f.RejectedLike(board.ProposeRetire, *cur); r != nil && cur.Activated != nil && r.At.After(*cur.Activated) {
 			return "", fmt.Errorf("the person kept %s when you proposed retiring it on %s: %s", name, r.At.UTC().Format("2006-01-02"), reasonOr(r.Reason))
 		}
-		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeRetire, board.Watcher{Name: name}, in.Why, false, seen)
+		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeRetire, board.Watcher{Name: name}, in.Why, seen)
 		if err != nil {
 			return "", err
 		}
@@ -193,8 +195,8 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		for _, m := range c.Messages {
-			if m.ID == in.Proposal && m.Proposal != nil && m.Proposal.State != board.ProposalRejected {
-				return "", fmt.Errorf("card #%d is %s, not rejected", m.ID, m.Proposal.State)
+			if m.ID == in.Proposal && m.Proposal != nil && m.Proposal.State != board.ProposalRejected && m.Proposal.State != board.ProposalStopped {
+				return "", fmt.Errorf("#%d is %s, not rejected or stopped", m.ID, m.Proposal.State)
 			}
 		}
 		if _, err := t.Store.DecideWatcher(t.Project, in.Proposal, board.DecideReject, t.Author, text); err != nil {
@@ -364,14 +366,15 @@ func listWatchers(f board.WatcherFile) string {
 		b.WriteString("\n")
 	}
 	if len(f.Rejected) > 0 {
-		b.WriteString("# Proposals the person rejected (don't propose these or anything like them again unless asked)\n")
+		b.WriteString("# Watchers the person stopped and proposals they rejected (don't start or propose these or anything like them again unless asked)\n")
 		for i := len(f.Rejected) - 1; i >= 0 && i >= len(f.Rejected)-20; i-- {
 			r := f.Rejected[i]
-			fmt.Fprintf(&b, "- %s %s %s (%s, %s): %s\n", r.At.UTC().Format("2006-01-02"), r.Action, r.Title, r.Name, r.Watch, reasonOr(r.Reason))
+			action := "rejected " + r.Action
+			if r.Stopped {
+				action = "stopped"
+			}
+			fmt.Fprintf(&b, "- %s %s %s (%s, %s): %s\n", r.At.UTC().Format("2006-01-02"), action, r.Title, r.Name, r.Watch, reasonOr(r.Reason))
 		}
-	}
-	if f.Settings.AutoLowRisk || os.Getenv("FENNEC_WATCHERS_AUTO") == "1" {
-		b.WriteString("\nLow-risk watchers (no command, at most hourly, at most 3 wakes, retired within 7 days) are created directly here and reported on their card.\n")
 	}
 	return b.String()
 }
