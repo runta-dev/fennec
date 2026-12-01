@@ -37,7 +37,7 @@ func report(t *testing.T, extra ...string) wrapped.Report {
 var network = regexp.MustCompile(`(?i)(src|href)\s*=\s*"(https?:|//)|url\(\s*['"]?(https?:|//)|@import|fonts\.googleapis`)
 
 func TestDeckIsLocalStory(t *testing.T) {
-	page, err := Deck(report(t), Options{PNG: true, Music: true})
+	page, err := Deck(report(t), Options{PNG: true, Music: true, SharePNG: []byte("\x89PNG")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +53,15 @@ func TestDeckIsLocalStory(t *testing.T) {
 		t.Fatal("share intent must be behind the click handler only")
 	}
 	for _, want := range []string{`class="bars"`, `class="seg"`, "ArrowRight", "ArrowLeft", "touchstart", "touchend", "prefers-reduced-motion",
-		`<audio id="music" loop preload="none" src="music.mp3">`, "fenWrappedMuted", `id="go"`, `href="card-5.png" download`, "Share to X", "attach the image you saved"} {
+		`<audio id="music" loop preload="none" src="music.mp3">`, "fenWrappedMuted", `id="go"`, `<button type="button" class="btn" id="save">Save image</button>`, "Share to X", "attach the image you saved"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+	// Saving uses the in-page PNG as a blob URL; a file:// page may not download a sibling file.
+	if regexp.MustCompile(`card-[0-9]+\.png`).MatchString(html) || !strings.Contains(html, "var blob=pngBlob();if(blob){download(blob);") ||
+		!strings.Contains(html, "URL.createObjectURL(blob)") || !strings.Contains(html, "URL.revokeObjectURL(u)") {
+		t.Fatal("save must use the in-page PNG, never a card file link")
 	}
 	if strings.Contains(html, "autoplay") || strings.Contains(html, "alpha") || regexp.MustCompile(`\bAI\b`).MatchString(html) {
 		t.Fatal("autoplay, content or AI in page")
@@ -118,7 +123,7 @@ func TestCardCopyAndArt(t *testing.T) {
 	if pos(r, "persona") != Cards(r)-1 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), "Share to X") {
 		t.Fatal("persona card is not second to last, or the PNG card has the share action")
 	}
-	deck, _ := Deck(r, Options{PNG: true})
+	deck, _ := Deck(r, Options{PNG: true, SharePNG: []byte("\x89PNG")})
 	reveal := regexp.MustCompile(`(?s)<section class="card c5".*?</section>`).FindString(string(deck))
 	if !strings.Contains(reveal, `id="share"`) || !strings.Contains(reveal, `id="save"`) || strings.Contains(string(deck), "That&#39;s your year.") || strings.Contains(string(deck), `class="card cf"`) {
 		t.Fatal("share action is not on the persona card")
@@ -226,7 +231,7 @@ func TestTokensCard(t *testing.T) {
 	}
 	html := string(page)
 	for _, want := range []string{`id="card-2"><div class="wrap">`, `<b>02</b> / Your tokens`, `<b>03</b> / Your words`, `<b>06</b> / Your models`, `<b>07</b> / Your persona`, `<b>08</b> / Your playbook`,
-		`href="card-7.png"`, ">903 million<", `902,500,000 tokens</span> <span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.", "Printed out, that&#39;s a stack about 36 giraffes tall.", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
+		">903 million<", `902,500,000 tokens</span> <span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.", "Printed out, that&#39;s a stack about 36 giraffes tall.", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
 		if !strings.Contains(html, want) {
 			t.Errorf("deck lacks %q", want)
 		}

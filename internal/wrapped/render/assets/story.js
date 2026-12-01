@@ -69,10 +69,12 @@
       return new Blob([a],{type:'image/png'});}catch(x){return null;}
   }
   function intent(text){window.open('https://x.com/intent/post?text='+encodeURIComponent(text),'_blank','noopener');}
+  // Saving never links to card-N.png: a file:// page may not download a
+  // sibling file, so the PNG comes from the page itself as a blob URL.
   function download(blob){
     var u=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=u;a.download='agents-wrapped.png';a.style.display='none';document.body.appendChild(a);a.click();
-    setTimeout(function(){URL.revokeObjectURL(u);a.remove();},60000);
+    setTimeout(function(){URL.revokeObjectURL(u);a.remove();},4000);
   }
   function copyAndPost(blob,text){
     var copied=Promise.resolve(false);
@@ -96,7 +98,8 @@
   if(edit)edit.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     document.getElementById('start').style.display='';if(nm)nm.focus();});
   var save=document.getElementById('save');
-  if(save)save.addEventListener('click',function(e){e.stopPropagation();});
+  if(save)save.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
+    var blob=pngBlob();if(blob){download(blob);toast('Image saved: attach it to your post');}});
   if(pb)pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});
   var stage=document.getElementById('stage');
   stage.addEventListener('pointerdown',function(e){

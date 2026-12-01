@@ -11,7 +11,7 @@
  <div class="subs">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
  {{if .Note}}<div class="src">&#x1F5C2;&#xFE0F; {{.Note}}</div>{{end}}</div>
  <div class="foot"><span>Agents Wrapped</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "actions"}}{{if .Story}}<div class="actions"><button type="button" id="share" data-share="{{.ShareText}}" data-crew="{{.Persona.Crew}}"{{if .SharePNG}} data-png="{{.SharePNG}}"{{end}}>Share to X</button><div class="as" id="as">Sharing as <b id="asn">You</b> &middot; <a href="#" id="edit">edit</a></div>{{if .HasPNG}}<a class="btn" id="save" href="card-{{index .Pos "persona"}}.png" download="agents-wrapped.png">Save image</a>{{end}}<div class="hint">{{if .HasPNG}}Save the image, then attach the image you saved to your post.{{else}}Run fen wrapped with a local Chrome to get a shareable image.{{end}}</div></div>{{end}}{{end}}
+{{define "actions"}}{{if .Story}}<div class="actions"><button type="button" id="share" data-share="{{.ShareText}}" data-crew="{{.Persona.Crew}}"{{if .SharePNG}} data-png="{{.SharePNG}}"{{end}}>Share to X</button><div class="as" id="as">Sharing as <b id="asn">You</b> &middot; <a href="#" id="edit">edit</a></div>{{if .SharePNG}}<button type="button" class="btn" id="save">Save image</button>{{end}}<div class="hint">{{if .HasPNG}}Save the image, then attach the image you saved to your post.{{else}}Run fen wrapped with a local Chrome to get a shareable image.{{end}}</div></div>{{end}}{{end}}
 {{define "words"}}<section class="card c2" id="card-{{index .Pos "words"}}"><div class="wrap">{{template "brand" .Brand}}
  <div class="label"><b>{{printf "%02d" (index .Pos "words")}}</b> / Your words</div>
  {{template "speaker" .Words.Speaker}}
