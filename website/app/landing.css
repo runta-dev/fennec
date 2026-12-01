@@ -294,3 +294,7 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
     transition: none !important;
   }
 }
+/* HIPAA trust link beside the platform note; opens Runta's Trust Center. */
+.platform-note .hipaa-link { display:inline-flex; align-items:center; gap:4px; color:inherit; text-decoration:underline; text-decoration-color:transparent; text-underline-offset:3px; transition:color .15s, text-decoration-color .15s; }
+.platform-note .hipaa-link svg { flex-shrink:0; color:var(--green); }
+.platform-note .hipaa-link:hover { color:var(--text); text-decoration-color:currentColor; }
