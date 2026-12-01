@@ -63,7 +63,7 @@ function Scene({ layout }: { layout: Layout }) {
         </linearGradient>
       </defs>
 
-      {/* Your Mac */}
+      {/* Your laptop */}
       <g className="hl-mac">
         <g className="hl-lid">
           <rect className="hl-bezel" x="30" y="24" width="180" height="124" rx="9"/>
@@ -88,7 +88,7 @@ function Scene({ layout }: { layout: Layout }) {
         <rect className="hl-notch" x="104" y="150" width="32" height="3" rx="1.5"/>
         <text className="hl-zz hl-z1" x="132" y="134">z</text>
         <text className="hl-zz hl-z2" x="143" y="122">Z</text>
-        <text className="hl-label" x="120" y="196" textAnchor="middle">Your Mac</text>
+        <text className="hl-label" x="120" y="196" textAnchor="middle">Your Laptop</text>
       </g>
 
       {/* Your iPhone: wakes while the Mac sleeps and follows the same cloud sessions. */}

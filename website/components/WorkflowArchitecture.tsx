@@ -18,7 +18,7 @@ export default function WorkflowArchitecture() {
     <figure className="workflow-architecture" aria-label="Same local workflow, cloud-powered agents">
       <div className="architecture-layout">
         <section className="architecture-side" aria-labelledby="architecture-mac">
-          <h4 id="architecture-mac"><Laptop/>Your Mac</h4>
+          <h4 id="architecture-mac"><Laptop/>Your Laptop</h4>
           <div className="architecture-box architecture-tools-box">
             <div className="architecture-tools">
               <span><img src="/icons/codex-color.svg" width="14" height="14" alt=""/>Codex</span>
