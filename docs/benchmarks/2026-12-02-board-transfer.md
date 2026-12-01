@@ -179,3 +179,155 @@ two-second full-snapshot target on this path and could increase backlog.
 FEN-498 connection-state changes and FEN-468 CPU work were retained. This
 change adds no polling to the Mac's local board reads. The remaining limitation
 is recorded in the queue knowledge and agenda rather than declared fixed.
+
+## Continuation: fresh desktop first-screen loading
+
+The owner kept FEN-501 open and requested summary pages, incremental refresh,
+gateway telemetry and actual MacBook paint measurements. The new desktop path
+does not wait for the legacy full-list response:
+
+- `GET /requests/index` returns at most 20 lightweight summaries, ordered like
+  the visible list. Thread bodies, images, original messages and full run
+  metadata stay in the existing detail endpoint. Compact session references
+  remain in summaries so existing session navigation still works.
+- `/requests/index/{offset}/{revision}` loads subsequent pages in the
+  background. The revision rejects mixed snapshots when rows change or move
+  during pagination. The client restarts a changed snapshot with a bounded
+  retry, preserves the first page on later-page failure and exposes Retry.
+- `/requests/changes/{at}` returns changed summaries and the current IDs so
+  deleted rows disappear. A large delta resets to a bounded first page. The
+  checkpoint is committed only after all pages arrive; file modification
+  times, with one second of overlap, cover updates during a read.
+- These routes go to the cloud even through `board.local.call`. Opening the
+  Sessions tab confirms current summaries immediately, without waiting for
+  an older background pagination task. Cached rows remain available during
+  refresh. Existing local board changes drive subsequent refreshes; no new
+  periodic polling was introduced. Board-scope and generation checks discard
+  stale results; switching projects stops further hidden-page reads.
+
+At 2026-12-01T20:20:50Z, a 308-request project returned 25,596 bytes for its
+first 20 summaries, 11,110 bytes with best-speed gzip, including compact
+session references. The following unchanged delta returned 1,279 bytes for
+zero changed rows and the current IDs. The cloud-local `board-call` process
+took 57.4/58.3 ms respectively, including
+process startup. These sizes replace approximately 290 KB of compressed full
+list data on the first-screen critical path; they do not imply that the SSH
+carrier's physical throughput improved.
+
+### Measurement method
+
+The probe runs the real installed native desktop, daemon, cloud API and paint
+path in a separate background window on the owner's MacBook. It never
+activates the user's window. The screenshot hook invokes the same Sessions
+opening handler as the tab. Its timer starts when the app handles that action
+and stops at the end of the native paint containing the expected leading rows.
+This excludes screenshot-command polling, process startup, GPU presentation
+and physical display scanout. It is not an HTTP-only or preview-fixture test.
+
+Before each sample, a cloud read records the leading three visible rows'
+number, title, status and update time. A paint cannot finish the measurement
+until those match. In `fresh` and `cold` modes it must also follow a successful
+cloud request **started after the opening action**. Thus an already matching
+local cache cannot satisfy the cloud-confirmed measurement. Cold mode clears
+only that test window's list and summary checkpoint; the app and daemon are
+already running, matching a first visit to the request list rather than cold
+machine startup. First-page responses provide all 20 current summaries, not
+just the three independently checked rows.
+
+The client location, ISP and access network remain independently unverified;
+the server is the same Runta Linux guest with unknown underlying region and
+zone. Other development work was active. These measurements use a background
+window and include its frame scheduling; they are not unloaded foreground
+display guarantees. Screenshot `baseline-ui.png` confirms the real request
+cards, project, channel and Sessions tab were displayed.
+
+### Preliminary paint results
+
+| Scenario | Five action-to-paint samples (seconds) | Boundary |
+| --- | --- | --- |
+| Before summary paging, already matching local rows | 0.220, 0.225, 0.223, 0.222, 0.221 | Expected rows painted; no post-open cloud confirmation |
+| After summary paging, already matching cached rows | 0.227, 0.228, 0.211, 0.222, 0.205 | Same cached-row paint boundary |
+| After summary paging, empty window list | 1.437, 0.945, 0.805, 0.754, 0.822 | Post-open cloud first page and expected rows painted |
+| After summary paging, incremental refresh | 0.413, 0.826, 0.612, 0.424, 0.428 | Post-open cloud delta and expected rows painted |
+
+All ten cloud-confirmed samples were below two seconds. The old desktop did
+not guarantee a cloud check on opening, so the first row is not a valid
+before/after comparison for freshness confirmation. Its existing local paint
+was already fast. The previous 8–28 s numbers describe the legacy remote
+full-response boundary, not native list opening; no 19 s-to-0.8 s rendering
+speedup is claimed.
+
+Raw sample windows on 2026-12-01 (UTC) are 19:35:48–19:36:05 for the baseline,
+20:00:21–20:00:35 for cold pages, 20:01:23–20:01:38 for incremental confirmation
+and 20:03:36–20:03:51 for cached paint. Add eight hours for the owner's local
+time on December 2. Files are `baseline-ui.jsonl`, `after-ui-cold.jsonl`,
+`after-ui-fresh.jsonl` and `after-ui-warm.jsonl` in the original artifact
+directory. `expect/main.go` and `measure-ui/main.go` contain the Go harness;
+`page-stats/main.go` records payload sizes.
+
+The baseline installation was reported as `bd7d6dff` before the run and
+contained instrumentation `dab70e40`; an independent executable hash at each
+baseline action was not captured. The post-change measured installation was
+verified as `970fbadb7ee9668145452dc29e9f8ea0f99b6411`, version
+`0.3.12020356-dev`, containing the summary implementation and post-open
+confirmation guard. It includes concurrent FEN-468 changes, so these results
+do not isolate the contribution of a single patch.
+
+### Final visible-frame acceptance
+
+The final observer additionally requires the project and tab transition,
+leading cards and skeleton-to-content reveal to reach at least 99% opacity.
+It then stops at the end of that paint. This prevents a transparent first
+paint from satisfying the visible-screen criterion. The earlier table is
+retained as preliminary paint data, not substituted for this stricter check.
+
+The installed source was
+`f6c898bae8223a9714dd31e35e3b6edbadc79c87`, version `0.3.12020418-dev`, a
+descendant of our tested worker build `94010cd7` and visibility instrumentation
+`a98a75f7`. The regular installer verified ancestry and kept the newer build
+installed by FEN-468. The shared installation lock was held during these
+samples and released afterward; source checks before and after match exactly.
+
+| Scenario | Five post-open cloud-confirmed, visible-paint samples (seconds) | Median | Maximum |
+| --- | --- | --- | --- |
+| Empty window list | 1.038, 1.005, 0.978, 1.072, 1.125 | 1.038 | 1.125 |
+| Incremental refresh | 0.509, 0.792, 1.058, 0.430, 0.431 | 0.509 | 1.058 |
+
+**All ten final samples were below two seconds.** UTC measurement windows on
+2026-12-01 are 20:19:48–20:20:03 and 20:21:09–20:21:25, respectively; locally
+these are December 2, 04:19:48–04:20:03 and 04:21:09–04:21:25 (UTC+8).
+Artifacts are `visible-ui-cold.jsonl`, `visible-ui-fresh.jsonl`,
+`visible-source.txt`, `visible-ui.png` and `final-page-stats.jsonl`.
+These verify first-screen freshness and visibility on the tested MacBook and
+link, not a bound for every future outage or network condition.
+
+### Validation and remaining telemetry access
+
+The full board package passed race detection. New request-index tests passed
+three repeated race runs, covering bounded payloads with large message/image
+fixtures, complete pagination, changed/deleted rows, revision conflicts,
+large-delta reset, old detail behavior and HTTP validation. CLI routing tests
+passed. The signed Jarvis build at `efc7efb7` passed eight desktop tests:
+request-list merge/failure/retry, board scope and queue motion. English-source
+and localization checks also passed during implementation. The later signed
+build at `94010cd7` passed the same eight desktop tests; the final compact
+session-reference payload also passed targeted board race tests.
+
+Historical gateway log queries were attempted for
+2026-12-01T19:11:33Z–19:13:17Z, filtering the runtime UUID and observed port.
+Jarvis's existing `gcloud` identity returned `Reauthentication failed`; its
+application-default credentials are absent. The Mac's existing gcloud login
+returned the same reauthentication error. No gateway log or trace rows were
+retrieved, and no credentials were copied between machines. An official
+browser login was started on Jarvis and awaits the owner's one-time code.
+
+The Runta integration source inspected at
+`a19191d83c4c6ec6872bcf355dd5e8fd54005767` exposes gateway active-connection,
+connection-outcome and route-attempt counters plus connection/authorization
+spans. It does not expose per-connection TCP retransmission or send-queue
+history in `crates/runta-ssh-gateway/src/telemetry.rs`. That is source evidence,
+not confirmation of the deployed build or available platform-level telemetry.
+After authentication, query historical gateway/worker logs and traces first;
+if per-flow counters were not collected, a synchronized live gateway/worker
+and guest capture is needed to attribute the remaining carrier retransmissions.
+The UI payload fix is verified, but that attribution is still open on FEN-501.
