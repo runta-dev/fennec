@@ -66,6 +66,14 @@ pub(crate) struct MainState {
     /// FEN-404: the scroll-to-bottom button, shared with the canvas that
     /// decides after layout whether it shows (`jump`).
     jump: std::rc::Rc<std::cell::Cell<jump::Jump>>,
+    /// FEN-428: the composer's height easing to what its content needs,
+    /// shared with the canvas that measures it after layout (`grow`).
+    pub(super) grow: std::rc::Rc<std::cell::Cell<grow::Grow>>,
+    /// FEN-428: the composer's height as drawn this frame (`None`: its
+    /// natural height), and as it was when the list last laid out. When
+    /// they differ the list's bottom edge moved.
+    pub(super) composer_drawn: std::cell::Cell<Option<f32>>,
+    list_saw_composer: std::cell::Cell<Option<f32>>,
     /// FEN-416: where in the scrollbar's thumb a drag holds it, while one
     /// runs (`scrollbar`).
     scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
@@ -196,6 +204,9 @@ impl MainState {
             entering: Default::default(),
             follow: std::cell::Cell::new(None),
             jump: Default::default(),
+            grow: Default::default(),
+            composer_drawn: std::cell::Cell::new(None),
+            list_saw_composer: std::cell::Cell::new(None),
             scrollbar_grab: Default::default(),
             live: false,
             loading_older: false,
@@ -236,6 +247,8 @@ impl MainState {
         self.follow.set(None);
         // FEN-404: the next layout decides whether the button shows here.
         self.jump.set(jump::Jump::default());
+        // FEN-428: another draft: the composer takes its height at once.
+        self.grow.set(grow::Grow::default());
         // FEN-358: a page on its way for the old channel is dropped.
         self.loading_older = false;
         self.older_anchor.set(None);
@@ -864,7 +877,7 @@ impl FennecWindow {
             // FEN-298: no header bar. FEN-318: no title bar over it either,
             // and nothing floating over the messages.
             .child(list)
-            .child(self.main_composer(has_text, focused, &key, cx))
+            .child(self.main_composer(has_text, focused, &key, window, cx))
             .into_any_element()
     }
 
@@ -991,6 +1004,17 @@ impl FennecWindow {
         let last_rise = rows.last().map_or(0.0, |r| r.rise);
         if self.main.entering.borrow_mut().prune(frame) {
             window.request_animation_frame();
+        }
+        // FEN-428: the composer grew or shrank (it eases a frame at a time):
+        // a list at the bottom stays there, its last message moving with
+        // the composer's top edge. Applied at this layout, which has the
+        // list's new height. Scrolled up, it stays where it was.
+        let composer = self.main.composer_drawn.get();
+        if self.main.list_saw_composer.replace(composer) != composer
+            && self.main.follow.get().is_none()
+            && self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0)
+        {
+            self.main.scroll.scroll_to_bottom();
         }
         // FEN-382: the list gliding down to a new message, a frame at a time.
         if let Some(f) = self.main.follow.get() {
@@ -1261,6 +1285,9 @@ mod derived;
 mod empty;
 mod enter;
 mod follow;
+pub(super) mod grow;
+#[cfg(test)]
+mod grow_tests;
 mod jump;
 #[cfg(test)]
 mod jump_tests;

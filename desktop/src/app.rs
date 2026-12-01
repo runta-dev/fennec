@@ -498,6 +498,12 @@ impl FennecWindow {
                 let text = text.unwrap_or("").replace("\\n", "\n");
                 self.main.input.update(cx, |s, cx| s.set_value(text, window, cx));
             }
+            // FEN-428: the composer's last height ease held at `t` (0..1) of
+            // its way, `off` lets go. Preview only.
+            (Some("grow-at"), Some(at), _) if crate::preview::active() => {
+                main_channel::grow::PIN.with(|p| p.set(at.parse::<f32>().ok()));
+                cx.notify();
+            }
             // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
             // shot shows hover states. Preview only.
             (Some("hover"), Some(xy), _) if crate::preview::active() => {

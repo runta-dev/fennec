@@ -74,6 +74,12 @@ fn reply_quotes_the_message_above_the_box_and_esc_drops_it(cx: &mut TestAppConte
     assert!(cx.debug_bounds("main-reply-quote").is_none());
     // The × does too.
     click(cx, "main-reply-38");
+    // FEN-428: the box eases taller; the quote's × shows once it is there.
+    std::thread::sleep(super::grow::DURATION + std::time::Duration::from_millis(50));
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
     click(cx, "main-reply-cancel");
     assert!(app.read_with(cx, |app, _| app.main.replying.is_none()), "× cancels the reply");
 }

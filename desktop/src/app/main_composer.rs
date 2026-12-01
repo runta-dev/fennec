@@ -3,6 +3,11 @@
 //! Enter sends and Shift-Enter starts a new line, as before (FEN-294);
 //! pasting or dropping images still adds them to the draft, shown inside the
 //! capsule above the text.
+//!
+//! FEN-428: its height eases when the content grows or shrinks
+//! (`main_channel::grow`): the capsule's inner box is drawn at the eased
+//! height and the content, laid out at full height, sits at its bottom and
+//! is clipped while it grows. Only the frames of the ease are drawn.
 use super::*;
 use crate::ui::{self, c};
 
@@ -15,6 +20,7 @@ impl FennecWindow {
         has_text: bool,
         focused: bool,
         key: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let pick_key = key.to_owned();
@@ -46,6 +52,28 @@ impl FennecWindow {
             })
             .when(!has_text, |d| d.bg(c("f_line")))
             .child(ui::icon("arrow-up", 16.0, if has_text { c("f_card") } else { c("f_muted") }));
+        // FEN-428: the height the inner box has this frame; the list reads
+        // it to stay at the bottom while it changes.
+        let (height, easing) = self.main.grow.get().height(std::time::Instant::now());
+        if easing {
+            window.request_animation_frame();
+        }
+        self.main.composer_drawn.set(height);
+        let grow = self.main.grow.clone();
+        let measure = canvas(
+            move |bounds, window, _| {
+                let mut g = grow.get();
+                if g.measured(bounds.size.height.into(), bounds.size.width.into(), std::time::Instant::now(), ui::reduce_motion()) {
+                    window.request_animation_frame();
+                }
+                grow.set(g);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         div().flex_none().px(px(18.0)).pb(px(16.0)).child(
             v_flex()
                 .relative()
@@ -57,8 +85,6 @@ impl FennecWindow {
                 .bg(c("f_card"))
                 .border_1()
                 .border_color(if focused { c("f_text").opacity(0.22) } else { c("f_field") })
-                .p(px(6.0))
-                .gap(px(4.0))
                 // FEN-294: image files dropped here join the draft, like a paste.
                 .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
@@ -70,28 +96,53 @@ impl FennecWindow {
                         cx.stop_propagation();
                     }
                 }))
-                // FEN-366: the message being replied to, above everything in the box.
-                .when_some(self.composer_quote(cx), |d, quote| d.child(div().px(px(2.0)).pt(px(2.0)).pb(px(2.0)).child(quote)))
-                .when_some(self.draft_images(key, cx), |d, images| d.child(div().px(px(6.0)).pt(px(2.0)).child(images)))
-                .when_some(self.request_image_status(key), |d, status| {
-                    d.child(div().px(px(8.0)).text_size(px(11.0)).text_color(c("f_muted")).child(t(status)))
-                })
+                // FEN-428: the box is as tall as the ease says; the content
+                // keeps its full height at the box's bottom (the text line
+                // being typed stays put) and the canvas reports that height.
                 .child(
-                    h_flex()
-                        .items_end()
-                        .gap(px(6.0))
-                        .child(attach)
+                    v_flex()
+                        .debug_selector(|| "main-composer-box".into())
+                        .w_full()
+                        .overflow_hidden()
+                        .justify_end()
+                        .when_some(height, |d, h| d.h(px(h)))
                         .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .py(px(4.0))
-                                .text_size(px(13.5))
-                                .line_height(relative(1.6))
-                                .debug_selector(|| "main-input".into())
-                                .child(Textarea::new(&self.main.input)),
-                        )
-                        .child(send),
+                            v_flex()
+                                .debug_selector(|| "main-composer-content".into())
+                                .relative()
+                                .flex_none()
+                                .w_full()
+                                .p(px(6.0))
+                                .gap(px(4.0))
+                                // FEN-366: the message being replied to, above everything in the box.
+                                .when_some(self.composer_quote(cx), |d, quote| {
+                                    d.child(div().px(px(2.0)).pt(px(2.0)).pb(px(2.0)).child(quote))
+                                })
+                                .when_some(self.draft_images(key, cx), |d, images| {
+                                    d.child(div().px(px(6.0)).pt(px(2.0)).child(images))
+                                })
+                                .when_some(self.request_image_status(key), |d, status| {
+                                    d.child(div().px(px(8.0)).text_size(px(11.0)).text_color(c("f_muted")).child(t(status)))
+                                })
+                                .child(
+                                    h_flex()
+                                        .items_end()
+                                        .gap(px(6.0))
+                                        .child(attach)
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .py(px(4.0))
+                                                .text_size(px(13.5))
+                                                .line_height(relative(1.6))
+                                                .debug_selector(|| "main-input".into())
+                                                .child(Textarea::new(&self.main.input)),
+                                        )
+                                        .child(send),
+                                )
+                                .child(measure),
+                        ),
                 ),
         )
     }
