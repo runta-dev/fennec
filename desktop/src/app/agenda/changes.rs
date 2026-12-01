@@ -8,6 +8,7 @@ pub(super) struct Focus {
     first: Option<usize>,
     anchor: ScrollAnchor,
     generation: u64,
+    ready: bool,
     pub(super) notice: Option<&'static str>,
 }
 
@@ -121,20 +122,35 @@ impl FennecWindow {
                 let anchor = ScrollAnchor::for_handle(this.queue_scroll.clone());
                 let unavailable = updates.iter().any(|update| !update.available);
                 let notice = if unavailable { Some("agenda_update_unavailable") } else if rows.is_empty() { Some("agenda_update_missing") } else { None };
-                state.focus = Some(Focus { rows, first, anchor: anchor.clone(), generation, notice });
-                if first.is_some() {
-                    anchor.scroll_to(window, cx);
-                }
-                cx.notify();
-            });
-            cx.background_executor().timer(DURATION).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(state) = this.agenda.get_mut(&project) {
-                    if state.focus_generation == generation {
-                        state.focus = None;
-                        cx.notify();
+                state.focus = Some(Focus { rows, first, anchor: anchor.clone(), generation, ready: false, notice });
+                let entity = cx.weak_entity();
+                let project = project.clone();
+                window.on_next_frame(move |window, cx| {
+                    if first.is_some() {
+                        anchor.scroll_to(window, cx);
                     }
-                }
+                    window.on_next_frame(move |_, cx| {
+                        let _ = entity.update(cx, |this, cx| {
+                            if let Some(focus) = this.agenda.get_mut(&project).and_then(|state| state.focus.as_mut()).filter(|focus| focus.generation == generation) {
+                                focus.ready = true;
+                                cx.notify();
+                            }
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor().timer(DURATION).await;
+                                let _ = this.update(cx, |this, cx| {
+                                    if let Some(state) = this.agenda.get_mut(&project) {
+                                        if state.focus_generation == generation {
+                                            state.focus = None;
+                                            cx.notify();
+                                        }
+                                    }
+                                });
+                            }).detach();
+                        });
+                    });
+                    window.refresh();
+                });
+                cx.notify();
             });
         }));
     }
@@ -147,6 +163,9 @@ pub(super) fn decorate(row: AnyElement, index: usize, focus: Option<&Focus>) -> 
         .w_full().rounded(px(4.0))
         .anchor_scroll((focus.first == Some(index)).then(|| focus.anchor.clone()))
         .child(row);
+    if !focus.ready {
+        return row.into_any_element();
+    }
     if ui::reduce_motion() {
         return row.bg(c("f_text").opacity(0.10)).into_any_element();
     }

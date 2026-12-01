@@ -59,17 +59,18 @@ func TestQueueBackupKeepsSavedCloudLocation(t *testing.T) {
 func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
 	local := boardClient{local: true}
 	for path, wantLocal := range map[string]bool{
-		"/v1/projects/this/knowledge":   false,
-		"/v1/projects/this/knowledge/x": false,
-		"/v1/projects/this/agenda":      false, // FEN-482
-		"/v1/projects/this/agendas":     true,
-		"/v1/projects/this":             true,
-		"/v1/projects/this/requests":    true,
-		"/v1/projects/knowledge":        true,
-		"/v1/agents":                    false,
-		"/v1/agents/x":                  true,
-		"/v1/usage":                     false,
-		"/v1/usage/wait/0123abcd":       false,
+		"/v1/projects/this/knowledge":          false,
+		"/v1/projects/this/knowledge/x":        false,
+		"/v1/projects/this/agenda":             false, // FEN-482
+		"/v1/projects/this/agenda/updates/924": false,
+		"/v1/projects/this/agendas":            true,
+		"/v1/projects/this":                    true,
+		"/v1/projects/this/requests":           true,
+		"/v1/projects/knowledge":               true,
+		"/v1/agents":                           false,
+		"/v1/agents/x":                         true,
+		"/v1/usage":                            false,
+		"/v1/usage/wait/0123abcd":              false,
 	} {
 		if got := local.forCall("GET", path).local; got != wantLocal {
 			t.Errorf("%s: local = %v, want %v", path, got, wantLocal)
