@@ -76,8 +76,8 @@ impl FennecWindow {
             .font_weight(FontWeight::MEDIUM)
             .text_color(c("f_text"))
             .cursor_pointer()
-            .hover(|s| s.bg(c("f_expanded")))
-            .active(|s| s.bg(c("f_field")))
+            .hover(|s| s.bg(ui::secondary_fill(1.0)))
+            .active(|s| s.bg(ui::secondary_press()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(ui::icon("check", 11.0, c("f_text")))
             .child(t("resolve"))
@@ -93,39 +93,45 @@ impl FennecWindow {
     /// "✓ Done FEN-316" once the thread is done (marked anywhere); nothing
     /// if it was reopened or isn't loaded. The button has its own hover and
     /// keeps its press and click to itself: the bubble around it has none.
+    ///
+    /// FEN-402: its hover is the secondary buttons' (`ui::secondary_fill`):
+    /// only the fill tints, faded in over 150 ms like Grok Bot's; the edge
+    /// stays the quiet `f_field`. (206e9dad's brighter edge read as a heavy
+    /// grey box on the dark bubble.)
     pub(super) fn reply_mark_done(
         &self,
         project: &str,
         key: &str,
         number: u64,
+        window: &mut Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let status = self.requests.get(project)?.iter().find(|r| r.number == number)?.status.as_str();
         let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
         if Self::can_mark_done(status) {
             let project = project.to_owned();
+            let id = SharedString::from(format!("reply-mark-done-{number}"));
+            let button = h_flex()
+                .id(id.clone())
+                .debug_selector(move || format!("reply-mark-done-{number}"))
+                .flex_none()
+                .h(px(26.0))
+                .px(px(10.0))
+                .gap(px(5.0))
+                .rounded(px(7.0))
+                .border_1()
+                .border_color(c("f_field"))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c("f_text"))
+                .cursor_pointer();
             return Some(
-                h_flex()
-                    .id(SharedString::from(format!("reply-mark-done-{number}")))
-                    .debug_selector(move || format!("reply-mark-done-{number}"))
-                    .flex_none()
-                    .h(px(26.0))
-                    .px(px(10.0))
-                    .gap(px(5.0))
-                    .rounded(px(7.0))
-                    .border_1()
-                    .border_color(c("f_field"))
-                    .bg(c("f_card"))
-                    .text_size(px(12.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_text"))
-                    .cursor_pointer()
-                    // One clear hover, its own: a fill and a brighter edge.
-                    .hover(|s| s.bg(c("f_text").opacity(0.12)).border_color(c("f_text").opacity(0.45)))
-                    .active(|s| s.bg(c("f_text").opacity(0.2)).border_color(c("f_text").opacity(0.45)))
+                hover_fade::fill(button, id.clone(), window, ui::secondary_fill)
+                    .active(|s| s.bg(ui::secondary_press()))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
+                        hover_fade::forget(&id);
                         this.mark_done(project.clone(), number, window, cx);
                     }))
                     .child(ui::icon("check", 12.0, c("f_text")))

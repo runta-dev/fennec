@@ -492,6 +492,22 @@ pub fn press_bg() -> Hsla {
     c("f_text").opacity(0.12)
 }
 
+/// FEN-402: the fill of a secondary button (an `f_card` pill with an
+/// `f_field` edge: `secondary_button`, Mark done), `hover` 0 at rest to 1
+/// hovered. Only the fill changes; the edge stays put. The steps are Grok
+/// Bot 1.4.0's secondary button (`--cursor-bg-secondary` 8% → `-hover` 14%
+/// → `-active` 20% of its text color, and light `--sand-bg-hover` 6% of
+/// `#1c1c1c`): hover lays 6% of the text color over the rest fill.
+pub fn secondary_fill(hover: f32) -> Hsla {
+    c("f_card").blend(c("f_text").opacity(0.06 * hover))
+}
+
+/// FEN-402: a secondary button pressed, one Grok step past hover (12% of the
+/// text color over the rest fill).
+pub fn secondary_press() -> Hsla {
+    c("f_card").blend(c("f_text").opacity(0.12))
+}
+
 /// The menu bar's .ios-app-close/#settings metrics, reused for chrome actions.
 pub fn icon_button(id: impl Into<ElementId>, name: &str) -> Stateful<Div> {
     icon_button_sized(id, name, 17.0)

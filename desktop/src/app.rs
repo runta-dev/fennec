@@ -20,6 +20,7 @@ mod row_motion;
 mod session_modal;
 pub(crate) mod skeleton;
 mod mark_done;
+mod hover_fade;
 mod request_attachments;
 mod tab_close;
 mod tabs;
@@ -2215,8 +2216,8 @@ pub(crate) fn secondary_button(
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(c("f_text"))
-        .hover(|s| s.bg(c("f_expanded")))
-        .active(|s| s.bg(c("f_field")))
+        .hover(|s| s.bg(ui::secondary_fill(1.0)))
+        .active(|s| s.bg(ui::secondary_press()))
         .when(check, |d| d.child(ui::icon("check", 13.0, c("f_text"))))
         .child(label.into())
 }

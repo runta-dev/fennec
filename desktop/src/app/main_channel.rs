@@ -902,7 +902,7 @@ impl FennecWindow {
             let sections = d
                 .sections
                 .iter()
-                .map(|(text, n)| (text.clone(), self.reply_mark_done(&project, &key, *n, cx).into_iter().collect()))
+                .map(|(text, n)| (text.clone(), self.reply_mark_done(&project, &key, *n, window, cx).into_iter().collect()))
                 .collect();
             let body = d.body.clone();
             // FEN-366: the quote it replies to, and its hover tray and menu.
@@ -922,7 +922,7 @@ impl FennecWindow {
                 actions: mine
                     .iter()
                     .filter(|n| !anchored.contains(n))
-                    .filter_map(|&n| self.reply_mark_done(&project, &key, n, cx))
+                    .filter_map(|&n| self.reply_mark_done(&project, &key, n, window, cx))
                     .collect(),
                 sections,
                 rise: 0.0,
