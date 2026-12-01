@@ -26,16 +26,17 @@ type desktopWindowPreferences struct {
 	// the default width.
 	RailWidth int `json:"rail_width"`
 	// RailDefault is the default sidebar width RailWidth was dragged from.
-	// When the default changes (FEN-378: 232 → Grok Bot's 280), a width
+	// When the default changes (FEN-378: 232 → Grok Bot's 280 → 320), a width
 	// saved against an older one is dropped once, so the new default shows.
 	RailDefault int `json:"rail_default"`
 }
 
 // desktopRailDefault is the desktop's default sidebar width (rail.rs
 // RAIL_WIDTH); desktopRailMin and desktopRailMax bound a dragged one
-// (rail_resize.rs). FEN-378: Grok Bot's sidebar, 280 in 240–400.
+// (rail_resize.rs). FEN-378: Grok Bot's 240–400; the default was Grok's
+// 280, then 320 at the user's request.
 const (
-	desktopRailDefault = 280
+	desktopRailDefault = 320
 	desktopRailMin     = 240
 	desktopRailMax     = 400
 )

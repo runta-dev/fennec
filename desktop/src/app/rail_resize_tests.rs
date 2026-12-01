@@ -52,8 +52,8 @@ fn resize_rail(cx: &mut VisualTestContext, delta: f32) {
 fn rail_edge_drag_resizes_clamps_and_queues_one_save(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert_eq!(width(cx), RAIL_WIDTH);
-    resize_rail(cx, 100.0);
-    assert_eq!(width(cx), RAIL_WIDTH + 100.0);
+    resize_rail(cx, 60.0);
+    assert_eq!(width(cx), RAIL_WIDTH + 60.0);
     app.read_with(cx, |app, _| {
         assert_eq!(app.app_preferences.value.rail_width, 380);
         assert_eq!(app.rail_resize_busy(), true);

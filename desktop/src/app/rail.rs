@@ -16,7 +16,7 @@ use super::*;
 /// and a second line beside it, like a chat app's conversation list); it was
 /// a 72 pt rail of icons lined up under the traffic lights. FEN-304: its right
 /// edge drags it wider or narrower (`rail_width`, rail_resize.rs). FEN-378:
-/// Grok Bot's sidebar, `expandedWidth` 280 (was 232).
+/// Grok Bot's `expandedWidth` 280 (was 232), then 320 (user asked for 40 more).
 pub(crate) const RAIL_WIDTH: f32 = crate::app_preferences::RAIL_DEFAULT as f32;
 /// The title bar's height; the traffic lights (y 17–29) sit in its middle.
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;

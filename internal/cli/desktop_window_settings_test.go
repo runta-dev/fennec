@@ -153,6 +153,8 @@ func TestRailWidthSavedAgainstOldDefaultIsDropped(t *testing.T) {
 	for _, old := range []string{
 		`{"theme":"light","queue_width":330,"rail_width":345}`,
 		`{"theme":"light","queue_width":330,"rail_width":200}`,
+		`{"theme":"light","queue_width":330,"rail_width":0,"rail_default":280}`,
+		`{"theme":"light","queue_width":330,"rail_width":300,"rail_default":280}`,
 	} {
 		if err := os.WriteFile(s.path, []byte(old), 0600); err != nil {
 			t.Fatal(err)

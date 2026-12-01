@@ -8,8 +8,9 @@ use gpui_base::{h_flex, v_flex};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// The sidebar's default width (`rail::RAIL_WIDTH`), Grok Bot's 280 (FEN-378).
-pub(crate) const RAIL_DEFAULT: u16 = 280;
+/// The sidebar's default width (`rail::RAIL_WIDTH`). FEN-378: Grok Bot's
+/// 280, then 320 at the user's request ("默认宽度可以再加40").
+pub(crate) const RAIL_DEFAULT: u16 = 320;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
@@ -27,7 +28,7 @@ pub struct Preferences {
     pub rail_width: u16,
     /// The default width `rail_width` was dragged from. FEN-378: a width
     /// saved against an older default is dropped once (the daemon does the
-    /// same), so Grok Bot's 280 shows.
+    /// same), so the current default shows.
     pub rail_default: u16,
 }
 impl Default for Preferences {
