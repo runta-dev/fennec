@@ -37,7 +37,7 @@ On the server (any Linux host with Docker, amd64 or arm64):
 docker run -d --name fennec-cloud --restart unless-stopped \
   -p 2222:22 -v fennec-home:/home/fennec \
   -e FENNEC_AUTHORIZED_KEY='<output of fen cloud byoc key>' \
-  ghcr.io/runta-dev/fennec-cloud:1
+  ghcr.io/runta-dev/fennec-cloud
 ```
 
 `docker logs fennec-cloud` prints the machine ID and the host key fingerprint.

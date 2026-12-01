@@ -12,7 +12,7 @@ export const metadata = {
 // download and FAQ conventions as the homepage.
 const download = '/download/fennec/latest';
 const guide = repo + '/blob/main/deploy/byoc/README.md';
-const image = 'ghcr.io/runta-dev/fennec-cloud:1';
+const image = 'ghcr.io/runta-dev/fennec-cloud';
 
 export default function SelfHosted() {
   return <>

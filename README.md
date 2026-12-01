@@ -102,7 +102,7 @@ You need a Linux server (amd64 or arm64) with Docker, that you can already reach
 fen cloud byoc deploy you@your-server
 ```
 
-This uses your own SSH setup to start the Fennec cloud image (`ghcr.io/runta-dev/fennec-cloud:1`) on the server, reads the server's key back over that same connection, and pairs this Mac with it. Fennec then prepares the server, and your agents launch there exactly as they would on a Runta cloud computer. Use `--port` (default 2222) to pick the port, or `--address <host>[:<port>]` when your Mac reaches the server at a different address than SSH does.
+This uses your own SSH setup to start the Fennec cloud image (`ghcr.io/runta-dev/fennec-cloud`) on the server, reads the server's key back over that same connection, and pairs this Mac with it. Fennec then prepares the server, and your agents launch there exactly as they would on a Runta cloud computer. Use `--port` (default 2222) to pick the port, or `--address <host>[:<port>]` when your Mac reaches the server at a different address than SSH does.
 
 ```sh
 fen cloud byoc status                  # Show the paired server
@@ -123,7 +123,7 @@ fen cloud byoc key        # On your Mac: this Mac's key
 docker run -d --name fennec-cloud --restart unless-stopped \
   -p 2222:22 -v fennec-home:/home/fennec \
   -e FENNEC_AUTHORIZED_KEY='<output of fen cloud byoc key>' \
-  ghcr.io/runta-dev/fennec-cloud:1
+  ghcr.io/runta-dev/fennec-cloud
 docker logs fennec-cloud  # Shows the host key fingerprint
 ```
 

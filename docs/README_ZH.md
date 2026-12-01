@@ -130,7 +130,7 @@ fen --help                  # 查看可用命令
 fen cloud byoc deploy you@your-server
 ```
 
-这条命令会用你自己的 SSH 配置，在服务器上启动 Fennec 云端镜像（`ghcr.io/runta-dev/fennec-cloud:1`），通过同一条 SSH 连接读回服务器的密钥，并把这台 Mac 和它配对。之后 Fennec 会自动准备服务器，你的代理会像在 Runta 云电脑上一样在那里启动。用 `--port` 指定端口（默认 2222）；如果 Mac 访问服务器的地址和 SSH 用的地址不同，用 `--address <host>[:<port>]` 指定。
+这条命令会用你自己的 SSH 配置，在服务器上启动 Fennec 云端镜像（`ghcr.io/runta-dev/fennec-cloud`），通过同一条 SSH 连接读回服务器的密钥，并把这台 Mac 和它配对。之后 Fennec 会自动准备服务器，你的代理会像在 Runta 云电脑上一样在那里启动。用 `--port` 指定端口（默认 2222）；如果 Mac 访问服务器的地址和 SSH 用的地址不同，用 `--address <host>[:<port>]` 指定。
 
 ```sh
 fen cloud byoc status                  # 查看已配对的服务器
@@ -151,7 +151,7 @@ fen cloud byoc key        # 在 Mac 上：查看这台 Mac 的密钥
 docker run -d --name fennec-cloud --restart unless-stopped \
   -p 2222:22 -v fennec-home:/home/fennec \
   -e FENNEC_AUTHORIZED_KEY='<fen cloud byoc key 的输出>' \
-  ghcr.io/runta-dev/fennec-cloud:1
+  ghcr.io/runta-dev/fennec-cloud
 docker logs fennec-cloud  # 显示主机密钥指纹
 ```
 
