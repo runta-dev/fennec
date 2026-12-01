@@ -11,10 +11,58 @@ import (
 // threads the reply asks the person to accept, as stored on the message
 // (MainMessage.Reviews), never because the text names a thread.
 
-// PostMainReply posts an owner agent's reply that answers the thread events
-// replyTo and asks the person to accept the threads reviews.
-func (s Store) PostMainReply(project, body string, reviews, replyTo []int) (MainMessage, error) {
-	body = strings.TrimSpace(body)
+// MainReply is an owner agent's reply: Text, then Items (a list of
+// threads for the person to accept, each with its own Mark done right after
+// it), then After. Reviews are more threads whose Mark done goes under the
+// message; ReplyTo the thread events it answers.
+type MainReply struct {
+	Text    string
+	Items   []MainReplyItem
+	After   string
+	Reviews []int
+	ReplyTo []int
+}
+
+// MainReplyItem is one item of a reply's review list; Number 0 is an item
+// without a button (its thread could not be accepted).
+type MainReplyItem struct {
+	Number int
+	Text   string
+}
+
+// Compose builds the message body, blocks separated by a blank line, and
+// where each item ends in it.
+func (r MainReply) Compose() (string, []ReviewItem, []int) {
+	var b strings.Builder
+	var anchors []ReviewItem
+	reviews := slices.Clone(r.Reviews)
+	add := func(text string) bool {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return false
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(text)
+		return true
+	}
+	add(r.Text)
+	for _, it := range r.Items {
+		if add(it.Text) && it.Number > 0 && !slices.ContainsFunc(anchors, func(a ReviewItem) bool { return a.Number == it.Number }) {
+			anchors = append(anchors, ReviewItem{Number: it.Number, End: b.Len()})
+			if !slices.Contains(reviews, it.Number) {
+				reviews = append(reviews, it.Number)
+			}
+		}
+	}
+	add(r.After)
+	return b.String(), anchors, reviews
+}
+
+// PostMainReply posts an owner agent's reply.
+func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
+	body, anchors, reviews := r.Compose()
 	if err := checkMainProject(project); err != nil {
 		return MainMessage{}, err
 	}
@@ -24,7 +72,7 @@ func (s Store) PostMainReply(project, body string, reviews, replyTo []int) (Main
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Body: body, At: s.now(),
-			Reviews: slices.Clone(reviews), ReplyTo: slices.Clone(replyTo)}
+			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors}
 		c.Next++
 		c.Messages = append(c.Messages, m)
 		return nil

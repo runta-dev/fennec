@@ -24,6 +24,9 @@ pub(super) struct Row {
     pub on_link: Option<LinkClick>,
     /// FEN-316: buttons under the message (an owner-agent reply's Mark done).
     pub actions: Vec<AnyElement>,
+    /// FEN-338: the message's first parts, each followed by its buttons
+    /// (a review list's items); `body` is what comes after the last one.
+    pub sections: Vec<(String, Vec<AnyElement>)>,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
@@ -136,7 +139,7 @@ pub(super) fn typing() -> AnyElement {
 
 fn bubble(row: Row, follows: bool) -> AnyElement {
     let fill = fill(row.agent);
-    let has_body = !row.body.trim().is_empty();
+    let has_body = !row.body.trim().is_empty() || !row.sections.is_empty();
     let only_images = !has_body && row.images.is_some();
     h_flex()
         .w_full()
@@ -158,15 +161,40 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .bg(c("f_text").opacity(fill))
                 .when(has_body, |d| {
                     let key = row.key.clone();
-                    let text = gpui_base::text::TextView::markdown(SharedString::from(format!("main:{}", row.key)), row.body)
-                        .style(ui::markdown_style())
-                        .text_size(px(13.5))
-                        .text_color(c("f_text"));
-                    let text = match row.on_link {
-                        Some(on_link) => text.on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
-                        None => text,
+                    let markdown = |id: String, body: String| {
+                        let text = gpui_base::text::TextView::markdown(SharedString::from(id), body)
+                            .style(ui::markdown_style())
+                            .text_size(px(13.5))
+                            .text_color(c("f_text"));
+                        match row.on_link.clone() {
+                            Some(on_link) => text.on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
+                            None => text,
+                        }
                     };
-                    d.child(div().debug_selector(move || format!("main-message-{key}")).child(text))
+                    let mut parts: Vec<AnyElement> = Vec::new();
+                    let count = row.sections.len();
+                    for (i, (text, actions)) in row.sections.into_iter().enumerate() {
+                        parts.push(markdown(format!("main:{key}:{i}"), text).into_any_element());
+                        // FEN-338: an item's Mark done right after the item.
+                        let key = key.clone();
+                        parts.push(
+                            h_flex()
+                                .debug_selector(move || format!("main-item-actions-{key}-{i}"))
+                                .w_full()
+                                .justify_end()
+                                .flex_wrap()
+                                .gap(px(6.0))
+                                .mt(px(4.0))
+                                .mb(px(6.0))
+                                .children(actions)
+                                .into_any_element(),
+                        );
+                    }
+                    if !row.body.trim().is_empty() {
+                        parts.push(markdown(format!("main:{key}:{count}"), row.body).into_any_element());
+                    }
+                    let selector = key.clone();
+                    d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
                 })
                 .children(row.images)
                 .when(!row.actions.is_empty(), |d| {

@@ -116,6 +116,36 @@ func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
 	return
 }
 
+// claimItem accepts a review-list item's thread: any thread of this
+// project in review now (a list asks the person to accept each item, events
+// or not). It returns the number (0 if refused) and the thread's review
+// event handed to this run, if one was.
+func (t Tools) claimItem(ref string) (number, event int, ok bool) {
+	key := ""
+	if p, err := t.Store.Project(t.Project); err == nil {
+		key = p.Key
+	}
+	n, ok := refNumber(ref, key)
+	if !ok {
+		return 0, 0, false
+	}
+	if q, err := t.Store.Request(t.Project, n); err != nil || q.Status != board.Review {
+		return 0, 0, false
+	}
+	if r := t.Reviews; r != nil {
+		if r.claimed == nil {
+			r.claimed = map[int]bool{}
+		}
+		r.claimed[n] = true
+		for _, e := range r.Events {
+			if e.Event.Number == n {
+				event = e.ID
+			}
+		}
+	}
+	return n, event, true
+}
+
 // refNumber reads "FEN-12" (or "#12", "12") as 12.
 func refNumber(ref, key string) (int, bool) {
 	ref = strings.TrimSpace(ref)
@@ -147,9 +177,17 @@ var toolList = []map[string]any{
 			"properties": map[string]any{
 				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message. Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only, all review events no earlier reply covered; [] for none."},
+					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message. Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier reply covered; [] for none."},
+				"items": map[string]any{"type": "array",
+					"description": "A list of threads in review for the person to accept, one item per thread, shown after text, each with its own Mark done button right after the item. Use it whenever one message asks the person to accept more than one thread (e.g. a list of everything awaiting review). Any thread of this project that is in review now.",
+					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
+						"properties": map[string]any{
+							"ref":  map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
+							"text": map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it."},
+						}}},
+				"after": map[string]any{"type": "string", "description": "Text after the items, if any."},
 			},
-			"required":             []string{"text"},
+			"required":             []string{},
 			"additionalProperties": false,
 		},
 	},
@@ -186,25 +224,44 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	switch name {
 	case "reply":
 		var in struct {
-			Text   string
-			Review []string
+			Text, After string
+			Review      []string
+			Items       []struct{ Ref, Text string }
 		}
-		if json.Unmarshal(raw, &in) != nil || strings.TrimSpace(in.Text) == "" {
+		if json.Unmarshal(raw, &in) != nil {
+			return "", errors.New("invalid arguments")
+		}
+		hasItems := false
+		for _, it := range in.Items {
+			hasItems = hasItems || strings.TrimSpace(it.Text) != ""
+		}
+		if strings.TrimSpace(in.Text) == "" && !hasItems {
 			return "", errors.New("reply needs text")
 		}
-		// An explicit [] means none; a missing review is nil.
+		// An explicit [] means none; a missing review is nil. A list of
+		// items names its threads itself: nothing else by default.
 		var probe struct{ Review *[]string }
 		json.Unmarshal(raw, &probe)
 		refs := in.Review
-		if probe.Review != nil && refs == nil {
+		if (probe.Review != nil || len(in.Items) > 0) && refs == nil {
 			refs = []string{}
 		}
 		numbers, events, refused := t.claim(refs)
-		if _, err := t.Store.PostMainReply(t.Project, in.Text, numbers, events); err != nil {
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
+		for _, it := range in.Items {
+			n, event, ok := t.claimItem(it.Ref)
+			if !ok {
+				refused = append(refused, it.Ref)
+			} else if event > 0 && !slices.Contains(reply.ReplyTo, event) {
+				reply.ReplyTo = append(reply.ReplyTo, event)
+			}
+			reply.Items = append(reply.Items, board.MainReplyItem{Number: n, Text: it.Text})
+		}
+		if _, err := t.Store.PostMainReply(t.Project, reply); err != nil {
 			return "", err
 		}
 		if len(refused) > 0 {
-			return fmt.Sprintf("Posted to the channel. No Mark done for %s: not a thread in review whose review event you were given.", strings.Join(refused, ", ")), nil
+			return fmt.Sprintf("Posted to the channel. No Mark done for %s: not a thread of this project in review (review also needs its review event to have been given to you).", strings.Join(refused, ", ")), nil
 		}
 		return "Posted to the channel.", nil
 	case "thread":

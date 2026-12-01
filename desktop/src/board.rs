@@ -764,6 +764,18 @@ pub struct MainMessage {
     /// accept (it reports their review event). Mark done shows for these
     /// only, never for a thread the text merely names.
     pub reviews: Vec<u64>,
+    /// FEN-338: some of `reviews` anchored inside `body`: each item of a
+    /// review list gets its Mark done right after it.
+    pub review_items: Vec<ReviewItem>,
+}
+
+/// A review-list item: its thread and the byte offset in the body where
+/// the item ends (FEN-338).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ReviewItem {
+    pub number: u64,
+    pub end: usize,
 }
 
 /// The thread a system line is about (FEN-312).

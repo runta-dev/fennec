@@ -125,3 +125,43 @@ func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
 		t.Fatalf("review [] carries %v", m.Reviews)
 	}
 }
+
+// FEN-338: a review list gets one Mark done per item, anchored right after
+// that item's text; a thread not in review keeps its text but no button.
+func TestReviewListAnchorsEachItem(t *testing.T) {
+	s, p := setup(t)
+	events := reviewEvents(t, s, p, "One", "Two")
+	a, b := events[0].Event.Number, events[1].Event.Number
+	queued, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body")
+	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
+	// A patrol run (FEN-334) was given no events: items still count.
+	tools := Tools{Store: s, Project: p.ID, Reviews: &Reviews{}}
+	m, out := reply(t, tools, map[string]any{
+		"text": "Awaiting your review:",
+		"items": []map[string]any{
+			{"ref": ref(a), "text": "**" + ref(a) + "** · One\nDone in abc123."},
+			{"ref": ref(queued.Number), "text": "**" + ref(queued.Number) + "** · Three"},
+			{"ref": ref(b), "text": "**" + ref(b) + "** · Two"},
+		},
+		"after": "Reply here if one is wrong.",
+	})
+	if !slices.Equal(m.Reviews, []int{a, b}) || len(m.ReviewItems) != 2 {
+		t.Fatalf("reviews %v items %+v", m.Reviews, m.ReviewItems)
+	}
+	if !strings.Contains(out, ref(queued.Number)) {
+		t.Fatalf("tool said %q", out)
+	}
+	for _, it := range m.ReviewItems {
+		if !strings.HasSuffix(m.Body[:it.End], fmt.Sprintf("**%s** · %s", ref(it.Number), map[int]string{a: "One\nDone in abc123.", b: "Two"}[it.Number])) {
+			t.Fatalf("item %d ends at %d: %q", it.Number, it.End, m.Body[:it.End])
+		}
+	}
+	if !strings.HasPrefix(m.Body, "Awaiting your review:\n\n") || !strings.HasSuffix(m.Body, "\n\nReply here if one is wrong.") {
+		t.Fatalf("body %q", m.Body)
+	}
+	// The channel keeps them (clients read channel.json).
+	c, _ := s.Main(p.ID)
+	if got := c.Messages[len(c.Messages)-1].ReviewItems; len(got) != 2 {
+		t.Fatalf("stored %+v", got)
+	}
+}

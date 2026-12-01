@@ -643,12 +643,22 @@ impl FennecWindow {
                     note: Some(self.event_line(&project, &key, m, cx)),
                     on_link: None,
                     actions: Vec::new(),
+                    sections: Vec::new(),
                 });
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.stored_images(&m.attachments, m.id, cx));
             // FEN-316: the owner agent's KEY-n references open those threads.
-            let body = if m.agent { thread_refs::link_refs(&m.body, &key, &known) } else { m.body.clone() };
+            let link = |text: &str| if m.agent { thread_refs::link_refs(text, &key, &known) } else { text.to_owned() };
+            let mine = accepts.get(&m.id).cloned().unwrap_or_default();
+            // FEN-338: a review list's items, each with its Mark done after it.
+            let (parts, rest) = split_items(m, &mine);
+            let anchored: Vec<u64> = parts.iter().map(|(_, n)| *n).collect();
+            let sections = parts
+                .into_iter()
+                .map(|(text, n)| (link(text), self.reply_mark_done(&project, &key, n, cx).into_iter().collect()))
+                .collect();
+            let body = link(rest);
             rows.push(bubbles::Row {
                 key: m.id.to_string(),
                 agent: m.agent,
@@ -658,12 +668,12 @@ impl FennecWindow {
                 pending: false,
                 note: None,
                 on_link: m.agent.then(|| on_link.clone()),
-                actions: accepts
-                    .get(&m.id)
-                    .map(|numbers| {
-                        numbers.iter().filter_map(|&n| self.reply_mark_done(&project, &key, n, cx)).collect()
-                    })
-                    .unwrap_or_default(),
+                actions: mine
+                    .iter()
+                    .filter(|n| !anchored.contains(n))
+                    .filter_map(|&n| self.reply_mark_done(&project, &key, n, cx))
+                    .collect(),
+                sections,
             });
         }
         let now = chrono::Utc::now().to_rfc3339();
@@ -688,6 +698,7 @@ impl FennecWindow {
                     Some(_) => self.unsent_actions(p.token, cx),
                     None => Vec::new(),
                 },
+                sections: Vec::new(),
             });
         }
         let focus = self
@@ -796,6 +807,28 @@ pub(super) fn review_replies(messages: &[board::MainMessage]) -> std::collection
         }
     }
     out
+}
+
+/// FEN-338: a reply's review-list items as (text up to the item's end,
+/// thread), for the threads in `numbers` (those whose button this reply
+/// carries), and the text after the last one. Anchors that don't fit the
+/// body (out of order, past its end, inside a character) are ignored:
+/// those threads' buttons go under the message.
+pub(super) fn split_items<'a>(m: &'a board::MainMessage, numbers: &[u64]) -> (Vec<(&'a str, u64)>, &'a str) {
+    let mut parts = Vec::new();
+    let mut from = 0;
+    for item in &m.review_items {
+        if !numbers.contains(&item.number)
+            || item.end <= from
+            || item.end > m.body.len()
+            || !m.body.is_char_boundary(item.end)
+        {
+            continue;
+        }
+        parts.push((m.body[from..item.end].trim(), item.number));
+        from = item.end;
+    }
+    (parts, m.body[from..].trim())
 }
 
 /// The newest channel message about a thread: the owner agent's mentioning

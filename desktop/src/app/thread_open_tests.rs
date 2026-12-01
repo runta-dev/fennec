@@ -309,3 +309,61 @@ fn a_passing_mention_gets_no_mark_done() {
     let messages = vec![event(1, 5, "review"), reply(2, "FEN-5 may explain it.")];
     assert!(review_replies(&messages).is_empty());
 }
+
+/// FEN-338: a review list (FEN-334's reminder) splits at its items' ends,
+/// so each item's Mark done follows that item.
+#[test]
+fn a_review_list_splits_after_each_item() {
+    use super::main_channel::split_items;
+    use crate::board::ReviewItem;
+    let a = "Awaiting your review:\n\n**FEN-7** · Toast removed";
+    let b = "**FEN-8** · Tags removed";
+    let body = format!("{a}\n\n{b}\n\nReply here if one is wrong.");
+    let mut m = review_reply(9, &body, &[7, 8]);
+    m.review_items = vec![
+        ReviewItem { number: 7, end: a.len() },
+        ReviewItem { number: 8, end: a.len() + 2 + b.len() },
+    ];
+    let (parts, rest) = split_items(&m, &[7, 8]);
+    assert_eq!(parts, vec![(a, 7), (b, 8)]);
+    assert_eq!(rest, "Reply here if one is wrong.");
+    // A thread whose button a newer reply carries isn't split out here.
+    let (parts, _) = split_items(&m, &[8]);
+    assert_eq!(parts.iter().map(|p| p.1).collect::<Vec<_>>(), vec![8]);
+    // A bad anchor is ignored (its button goes under the message).
+    m.review_items[0].end = body.len() + 5;
+    let (parts, rest) = split_items(&m, &[7, 8]);
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].1, 8);
+    assert_eq!(parts[0].0, format!("{a}\n\n{b}"));
+    assert_eq!(rest, "Reply here if one is wrong.");
+}
+
+#[gpui::test]
+fn each_review_item_gets_its_mark_done_right_after_it(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let a = "Awaiting your review:\n\n**FEN-2** · request two";
+    let b = "**FEN-4** · request four";
+    let body = format!("{a}\n\n{b}\n\nAnything else, just say.");
+    app.update(cx, |app, cx| {
+        app.requests.get_mut("fennec").unwrap().push(request(4, "review", ""));
+        let mut m = review_reply(6, &body, &[2, 4]);
+        m.review_items = vec![
+            crate::board::ReviewItem { number: 2, end: a.len() },
+            crate::board::ReviewItem { number: 4, end: a.len() + 2 + b.len() },
+        ];
+        app.main.channel.messages.push(m);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let first = cx.debug_bounds("main-item-actions-6-0").expect("row after item 1");
+    let second = cx.debug_bounds("main-item-actions-6-1").expect("row after item 2");
+    let two = cx.debug_bounds("reply-mark-done-2").expect("FEN-2's button");
+    let four = cx.debug_bounds("reply-mark-done-4").expect("FEN-4's button");
+    assert!(first.contains(&two.center()) && second.contains(&four.center()));
+    assert!(first.bottom() <= second.top(), "{first:?} {second:?}");
+    let message = cx.debug_bounds("main-message-6").expect("message 6");
+    assert!(second.bottom() < message.bottom(), "the closing text follows the items");
+    assert!(cx.debug_bounds("main-actions-6").is_none(), "no row under the message");
+    assert!(cx.debug_bounds("main-actions-5").is_none(), "the newer list carries FEN-2");
+}

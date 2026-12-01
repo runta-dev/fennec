@@ -49,6 +49,19 @@ type MainMessage struct {
 	// ReplyTo are the ids of the thread events an owner agent's reply
 	// answers (FEN-338).
 	ReplyTo []int `json:"reply_to,omitempty"`
+	// ReviewItems anchor some of Reviews inside Body (FEN-338): a list of
+	// threads to accept, one item each, gets each item's Mark done right
+	// after that item instead of under the message.
+	ReviewItems []ReviewItem `json:"review_items,omitempty"`
+}
+
+// ReviewItem is one item of a review list in an owner agent's reply: its
+// thread, and the byte offset in Body where the item's text ends (the
+// button goes there). Items are in Body order; a client that doesn't know
+// them shows the whole Body and Reviews under it.
+type ReviewItem struct {
+	Number int `json:"number"`
+	End    int `json:"end"`
 }
 
 // MainChannel is the channel as clients read it.
