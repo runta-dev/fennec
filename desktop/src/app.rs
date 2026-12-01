@@ -494,6 +494,32 @@ impl FennecWindow {
                     }));
                 }
             }
+            // FEN-402: the left button held down at (x, y) and not let go, so a
+            // shot shows press states (nothing is clicked). Preview only.
+            (Some("press"), Some(xy), _) if crate::preview::active() => {
+                if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                    self._tasks.push(cx.spawn_in(window, async move |_, cx| {
+                        let _ = cx.update(|window, cx| {
+                            let position = point(px(x), px(y));
+                            window.dispatch_event(
+                                PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
+                                cx,
+                            );
+                            window.dispatch_event(
+                                PlatformInput::MouseDown(MouseDownEvent {
+                                    button: MouseButton::Left,
+                                    position,
+                                    modifiers: Modifiers::default(),
+                                    click_count: 1,
+                                    first_mouse: false,
+                                }),
+                                cx,
+                            );
+                            window.refresh();
+                        });
+                    }));
+                }
+            }
             // FEN-334: an ingestion's modal on a tab:
             // ingestion:<name>[:events|events-all|health]. FEN-388: health is
             // the Overview with Advanced open; events-all shows routine rows.

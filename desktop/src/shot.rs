@@ -11,6 +11,8 @@
 //! `mark-done:<n>` (Mark done on the shown project's card, with its Undo toast),
 //! `rail-width:<pt>` (the sidebar, 0 for the default width; preview only),
 //! `hover:<x>,<y>` (a mouse move to that point, for hover states; preview only),
+//! `press:<x>,<y>` (FEN-402: the left button held down there, for press states;
+//! nothing is clicked; preview only),
 //! `ingestion:<name>[:events|health]` (FEN-334: that ingestion's modal on a
 //! tab, Overview by default),
 //! `main-reply:<id>` (FEN-366: Reply on that channel message, its quote above
