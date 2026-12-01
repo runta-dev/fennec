@@ -58,3 +58,54 @@ fn computer_switch_isolates_queue_views_and_restores_drafts(cx: &mut TestAppCont
         });
     });
 }
+
+/// FEN-294: the main channel box's unsent text and images survive a restart
+/// (the saved profiles as written to desktop-board-state.json, read by a new
+/// window), and each channel keeps its own text.
+#[gpui::test]
+fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
+    cx.update(gpui_base::init);
+    let build = |cx: &mut TestAppContext| {
+        cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            FennecWindow::build(receive, window, cx, false)
+        })
+    };
+    let (app, vcx) = build(cx);
+    let saved = vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.switch_board_scope(Scope("a".repeat(64)), window, cx);
+            app.main
+                .input
+                .update(cx, |input, cx| input.set_value("Main draft", window, cx));
+            app.request_images.by_queue.insert(
+                app.main.key.clone(),
+                vec![Attachment { id: "m-image".into(), ..Default::default() }],
+            );
+            // Another channel's text is kept apart and comes back with it.
+            app.main.switch_channel("main:other".into(), window, cx);
+            assert!(app.main.input.read(cx).value().is_empty());
+            app.main
+                .input
+                .update(cx, |input, cx| input.set_value("Other draft", window, cx));
+            app.main.switch_channel(super::request_attachments::MAIN_DRAFT.into(), window, cx);
+            assert_eq!(app.main.input.read(cx).value().as_ref(), "Main draft");
+            // Leaving the scope stores its snapshot, as the save loop does.
+            app.switch_board_scope(Scope("b".repeat(64)), window, cx);
+            assert!(app.main.input.read(cx).value().is_empty());
+            serde_json::to_string(&app.local_profiles).unwrap()
+        })
+    });
+    // A new window: what the restarted app reads from disk.
+    let (fresh, vcx) = build(cx);
+    vcx.update(|window, cx| {
+        fresh.update(cx, |app, cx| {
+            app.local_profiles = serde_json::from_str(&saved).unwrap();
+            app.switch_board_scope(Scope("a".repeat(64)), window, cx);
+            assert_eq!(app.main.input.read(cx).value().as_ref(), "Main draft");
+            assert_eq!(app.request_images.by_queue[&app.main.key][0].id, "m-image");
+            app.main.switch_channel("main:other".into(), window, cx);
+            assert_eq!(app.main.input.read(cx).value().as_ref(), "Other draft");
+        });
+    });
+}
