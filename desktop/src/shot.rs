@@ -64,10 +64,10 @@ pub fn measure_list(project: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn measure_list_confirmed(project: &str) {
+pub fn measure_list_confirmed(project: &str, requested_at: std::time::Instant) {
     if !LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed) { return; }
     if let Some(measurement) = LIST_MEASUREMENT.lock().unwrap().as_mut()
-        && measurement.expected.project == project {
+        && measurement.expected.project == project && requested_at >= measurement.started {
         measurement.confirmed = true;
     }
 }

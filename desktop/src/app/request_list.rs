@@ -66,6 +66,7 @@ impl FennecWindow {
             loop {
                 let worker_scope = scope.clone();
                 let read_path = path.clone();
+                let requested_at = std::time::Instant::now();
                 let fetched = cx.background_spawn(async move {
                     worker_scope.run(|| -> anyhow::Result<Page> {
                         Ok(serde_json::from_value(board::call("GET", &read_path, None)?)?)
@@ -115,7 +116,7 @@ impl FennecWindow {
                     let mut shown = shown;
                     for request in &mut shown { this.apply_status_override(&project, request); }
                     this.requests.insert(project.clone(), shown);
-                    crate::shot::measure_list_confirmed(&project);
+                    crate::shot::measure_list_confirmed(&project, requested_at);
                     this.load_failed.remove(&format!("requests:{project}"));
                     let Some(state) = this.request_lists.get_mut(&project) else { return false; };
                     if next == 0 {
