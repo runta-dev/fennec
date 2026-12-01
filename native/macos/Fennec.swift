@@ -132,8 +132,20 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var foxAnimationTimer: Timer?
     private var foxMotionStarted: Double = 0
     // Magpie's decaying wing/bird rhythm; shared with SVG, no whole-body scaling.
-    // time, left ear, right ear, eye openness, body rotation in degrees.
-    private let foxMotionFrames: [[Double]] = [[0,0,0,1,0],[0.12,1,0,1,-2],[0.18,-0.3,0,1,-2],[0.26,0.25,0,1,-0.8],[0.32,0,0,1,0],[0.4,0,1,1,2],[0.46,0,-0.3,1,2],[0.56,0,0.25,1,0.6],[0.62,0,0,1,-0.5],[0.72,0,0,1,-0.2],[0.78,0,0,0.12,-0.1],[0.86,0,0,1,0],[1,0,0,1,0]]
+    // The fox's twitch (time, left ear, right ear, eye openness, body rotation
+    // in degrees) and its length: UI/fox-motion.json, the one definition the
+    // panel's title fox (sent to panel.js) and Fennec Terminal's channel
+    // waiting fox use too. Unreadable, the fox simply rests.
+    private lazy var foxMotion: (frames: [[Double]], duration: Double) = {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("UI/fox-motion.json"),
+              let data = try? Data(contentsOf: url),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let frames = json["frames"] as? [[Double]], frames.count >= 2,
+              let duration = json["duration_ms"] as? Double, duration > 0
+        else { return ([[0,0,0,1,0],[1,0,0,1,0]], 900) }
+        return (frames, duration)
+    }()
+    private var foxMotionFrames: [[Double]] { foxMotion.frames }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -303,18 +315,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             NSColor.black.setFill()
             let path = NSBezierPath()
             path.move(to: NSPoint(x: 1.5, y: 10.8))
-            path.line(to: NSPoint(x: 1.5 + 1.4 * left, y: 2.2 - 1.0 * left))
-            path.curve(to: NSPoint(x: 2.5 + 1.4 * left, y: 1.7 - 1.0 * left), controlPoint1: NSPoint(x: 1.5 + 1.4 * left, y: 1.3 - 1.0 * left), controlPoint2: NSPoint(x: 2 + 1.4 * left, y: 1.3 - 1.0 * left))
+            path.line(to: NSPoint(x: 1.5 + 1.2 * left, y: 2.2 + 1.4 * left))
+            path.curve(to: NSPoint(x: 2.5 + 1.2 * left, y: 1.7 + 1.4 * left), controlPoint1: NSPoint(x: 1.5 + 1.2 * left, y: 1.3 + 1.4 * left), controlPoint2: NSPoint(x: 2 + 1.2 * left, y: 1.3 + 1.4 * left))
             path.line(to: NSPoint(x: 9, y: 5.8))
-            path.line(to: NSPoint(x: 15.5 - 1.4 * right, y: 1.7 - 1.0 * right))
-            path.curve(to: NSPoint(x: 16.5 - 1.4 * right, y: 2.2 - 1.0 * right), controlPoint1: NSPoint(x: 16 - 1.4 * right, y: 1.3 - 1.0 * right), controlPoint2: NSPoint(x: 16.5 - 1.4 * right, y: 1.3 - 1.0 * right))
+            path.line(to: NSPoint(x: 15.5 - 1.2 * right, y: 1.7 + 1.4 * right))
+            path.curve(to: NSPoint(x: 16.5 - 1.2 * right, y: 2.2 + 1.4 * right), controlPoint1: NSPoint(x: 16 - 1.2 * right, y: 1.3 + 1.4 * right), controlPoint2: NSPoint(x: 16.5 - 1.2 * right, y: 1.3 + 1.4 * right))
             path.line(to: NSPoint(x: 16.5, y: 10.8))
             path.line(to: NSPoint(x: 9.6, y: 16.1))
             path.curve(to: NSPoint(x: 8.4, y: 16.1), controlPoint1: NSPoint(x: 9.2, y: 16.5), controlPoint2: NSPoint(x: 8.8, y: 16.5))
             path.close()
             for points in [
-                [NSPoint(x: 2.25 + 1.4 * left, y: 3.1 - 1.0 * left), NSPoint(x: 4.65, y: 8), NSPoint(x: 2.25, y: 9.7)],
-                [NSPoint(x: 15.75 - 1.4 * right, y: 3.1 - 1.0 * right), NSPoint(x: 13.35, y: 8), NSPoint(x: 15.75, y: 9.7)]
+                [NSPoint(x: 2.25 + 1.2 * left, y: 3.1 + 1.4 * left), NSPoint(x: 4.65, y: 8), NSPoint(x: 2.25, y: 9.7)],
+                [NSPoint(x: 15.75 - 1.2 * right, y: 3.1 + 1.4 * right), NSPoint(x: 13.35, y: 8), NSPoint(x: 15.75, y: 9.7)]
             ] {
                 let cutout = NSBezierPath()
                 cutout.move(to: points[0])
@@ -345,7 +357,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let started = foxMotionStarted
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            let progress = max(0, (Date().timeIntervalSince1970 * 1000 - started) / 900)
+            let progress = max(0, (Date().timeIntervalSince1970 * 1000 - started) / self.foxMotion.duration)
             if progress >= 1 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 timer.invalidate(); self.item.button?.image = icon; self.foxAnimationTimer = nil; return
             }
@@ -1495,7 +1507,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "fox-motion-ready":
             guard popup.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
             animateFoxIcon()
-            if let data = try? JSONSerialization.data(withJSONObject: ["started":foxMotionStarted,"duration":900,"frames":foxMotionFrames]) {
+            if let data = try? JSONSerialization.data(withJSONObject: ["started":foxMotionStarted,"duration":foxMotion.duration,"frames":foxMotionFrames]) {
                 web.evaluateJavaScript("window.animateFox?.(\(String(decoding:data,as:UTF8.self)))", completionHandler:nil)
             }
         case "ready","refresh": lastState = nil; pollState(); refreshAgents(); renderLoginItem()

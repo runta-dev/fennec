@@ -143,8 +143,7 @@
   function applyFoxPose(svg, left, right, eye, tilt) {
     if (!svg?.querySelector) return;
     if (svg.style) svg.style.transform = tilt ? `rotate(${tilt.toFixed(2)}deg)` : '';
-    // An ear's twitch leans it forward: tip up and in (a ~13° turn about its root).
-    const lx = left * 5, ly = left * -3.5, rx = right * 5, ry = right * -3.5;
+    const lx = left * 4.27, ly = left * 4.98, rx = right * 4.27, ry = right * 4.98;
     svg.querySelector('.ob-fox-base')?.setAttribute(
       'd',
       `M5 39L${(5 + lx).toFixed(2)} ${(9 + ly).toFixed(2)}C${(5 + lx).toFixed(2)} ${(6 + ly).toFixed(2)} ${(7 + lx).toFixed(2)} ${(5 + ly).toFixed(2)} ${(9 + lx).toFixed(2)} ${(7 + ly).toFixed(2)}L32 22L${(55 - rx).toFixed(2)} ${(7 + ry).toFixed(2)}C${(57 - rx).toFixed(2)} ${(5 + ry).toFixed(2)} ${(59 - rx).toFixed(2)} ${(6 + ry).toFixed(2)} ${(59 - rx).toFixed(2)} ${(9 + ry).toFixed(2)}L59 39L34 57c-1.2.9-2.8.9-4 0Z`

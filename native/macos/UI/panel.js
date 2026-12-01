@@ -1800,8 +1800,7 @@ window.animateFox = motion => {
  cancelAnimationFrame(foxMotionFrame);
  const draw=(left,right,eye,body)=>{
   fox.style.transform=body?`rotate(${body}deg)`:'';
-  // Ears lean forward: tip up and in (a ~13° turn about the root).
-  const lx=left*5,ly=left*-3.5,rx=right*5,ry=right*-3.5;
+  const lx=left*4.27,ly=left*4.98,rx=right*4.27,ry=right*4.98;
   fox.querySelector('path:first-of-type')?.setAttribute('d',`M5 39L${5+lx} ${9+ly}C${5+lx} ${6+ly} ${7+lx} ${5+ly} ${9+lx} ${7+ly}L32 22L${55-rx} ${7+ry}C${57-rx} ${5+ry} ${59-rx} ${6+ry} ${59-rx} ${9+ry}L59 39L34 57c-1.2.9-2.8.9-4 0Z`);
   fox.querySelector('.fox-ear-left')?.setAttribute('d',`M${8+lx} ${6+ly} 32 22 20 31Z`);
   fox.querySelector('.fox-ear-right')?.setAttribute('d',`M${56-rx} ${6+ry} 32 22 44 31Z`);

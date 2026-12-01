@@ -1,10 +1,13 @@
 //! FEN-384: the channel before its first read ("Loading messages…", or
 //! "Connecting to the cloud computer…" while the cloud computer isn't
-//! ready). It replaces FEN-364's bare spinner with the onboarding's mascot:
-//! the same Fennec fox, its ears twitching left then right, a blink and a
-//! small head tilt on a 3.1 s smoothstep cycle, bobbing 3.4 s ease-in-out as
-//! it does peeking over the cloud pod (`native/macos/UI/onboarding.js`,
-//! `panel.css` `fox-peek-cycle`), with one quiet line of text under it.
+//! ready). It replaces FEN-364's bare spinner with the Fennec fox, moving
+//! exactly as the fox by the panel's title and in the menu bar does (#538:
+//! "和这个动画保持一致"): the same frames, length, easing, ear travel and
+//! tilt origin, read from the one definition they use,
+//! `native/macos/UI/fox-motion.json` (a 900 ms twitch: left ear flicks and
+//! settles, then the right, a blink, a small body sway). The panel plays it
+//! once when it opens; here it plays again after `REST`, with one quiet line
+//! of text under it.
 //!
 //! The fox moves forever, so it is painted by the motion layer
 //! (`motion_layer::mascot`, on its 30 fps frames, FEN-392): the cached
@@ -164,48 +167,46 @@ fn fox() -> AnyElement {
     })
 }
 
-/// The onboarding's fox keyframes: (at, left ear, right ear, eye open,
-/// tilt in degrees), eased with smoothstep between them.
-const KEYS: [[f32; 5]; 9] = [
-    [0.00, 0.0, 0.0, 1.0, 0.0],
-    [0.12, 1.0, 0.0, 1.0, -2.2],
-    [0.24, 0.0, 0.0, 1.0, 0.0],
-    [0.40, 0.0, 1.0, 1.0, 2.2],
-    [0.54, 0.0, 0.0, 1.0, 0.0],
-    [0.74, 0.0, 0.0, 1.0, 0.0],
-    [0.80, 0.0, 0.0, 0.12, 0.0],
-    [0.87, 0.0, 0.0, 1.0, 0.0],
-    [1.00, 0.0, 0.0, 1.0, 0.0],
-];
-const CYCLE: f32 = 3.1;
-/// Where a twitching ear's tip goes, in the 64-unit SVG space (left ear;
-/// the right one mirrors x): up and in, the ear leaning forward.
-pub(super) const EAR_X: f32 = 5.0;
-pub(super) const EAR_Y: f32 = -3.5;
-/// The peeking fox's bob: 3.5 px on 58 px, 3.4 s ease-in-out.
-const BOB_CYCLE: f32 = 3.4;
-const BOB: f32 = 3.5 / 58.0;
-
-/// The fox's pose at `p` (0..1) of its cycle: (left, right, eye, tilt).
-pub(super) fn pose(p: f32) -> (f32, f32, f32, f32) {
-    let p = p.rem_euclid(1.0);
-    let mut i = 1;
-    while i < KEYS.len() - 1 && KEYS[i][0] < p {
-        i += 1;
-    }
-    let (a, b) = (KEYS[i - 1], KEYS[i]);
-    let t = ((p - a[0]) / (b[0] - a[0]).max(1e-4)).clamp(0.0, 1.0);
-    let e = t * t * (3.0 - 2.0 * t);
-    let mix = |k: usize| a[k] + (b[k] - a[k]) * e;
-    (mix(1), mix(2), mix(3), mix(4))
+/// The fox's twitch, the same definition the macOS menu bar icon and the
+/// panel's title fox play (`native/macos/UI/fox-motion.json`): frames of
+/// (at, left ear, right ear, eye open, tilt in degrees) over `duration_ms`,
+/// eased on cubic-bezier(`ease`) between frames.
+#[derive(serde::Deserialize)]
+pub(super) struct FoxMotion {
+    pub(super) duration_ms: f32,
+    pub(super) ease: [f32; 4],
+    pub(super) ear_tip: [f32; 2],
+    pub(super) tilt_origin: [f32; 2],
+    pub(super) frames: Vec<[f32; 5]>,
 }
 
-/// The bob's offset at `p` (0..1) of its cycle, as a share of the fox's
-/// size: 0 → `BOB` at half way → 0, ease-in-out.
-pub(super) fn bob(p: f32) -> f32 {
-    let p = p.rem_euclid(1.0);
-    let half = if p < 0.5 { p * 2.0 } else { 2.0 - p * 2.0 };
-    BOB * motion::EASE_IN_OUT.at(half)
+pub(super) static MOTION: std::sync::LazyLock<FoxMotion> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../native/macos/UI/fox-motion.json")).expect("fox-motion.json")
+});
+
+/// The panel plays the twitch once when it opens; while the channel waits
+/// it plays again after this long at rest.
+const REST: f32 = 1.6;
+
+/// The fox's pose `secs` into its loop (the twitch, then `REST` still):
+/// (left, right, eye, tilt).
+pub(super) fn pose(secs: f32) -> (f32, f32, f32, f32) {
+    let m = &*MOTION;
+    let length = m.duration_ms / 1000.0;
+    let p = secs.rem_euclid(length + REST) / length;
+    if p >= 1.0 {
+        let last = m.frames[m.frames.len() - 1];
+        return (last[1], last[2], last[3], last[4]);
+    }
+    // As Fennec.swift's animateFoxIcon: the first frame at or past p, and
+    // the one before it.
+    let upper = m.frames.iter().position(|f| f[0] >= p).unwrap_or(m.frames.len() - 1).max(1);
+    let (a, b) = (m.frames[upper - 1], m.frames[upper]);
+    let t = ((p - a[0]) / (b[0] - a[0])).clamp(0.0, 1.0);
+    let [x1, y1, x2, y2] = m.ease;
+    let e = motion::Bezier(x1, y1, x2, y2).at(t);
+    let mix = |k: usize| a[k] + (b[k] - a[k]) * e;
+    (mix(1), mix(2), mix(3), mix(4))
 }
 
 fn clock() -> f32 {
@@ -226,16 +227,16 @@ fn paint_fox(bounds: Bounds<Pixels>, window: &mut Window) -> bool {
     }
     let still = ui::reduce_motion();
     let now = clock();
-    let (left, right, eye, tilt) = if still { (0.0, 0.0, 1.0, 0.0) } else { pose(now / CYCLE) };
+    let (left, right, eye, tilt) = if still { (0.0, 0.0, 1.0, 0.0) } else { pose(now) };
     let s = f32::from(bounds.size.width) / 64.0;
-    let lift = if still { 0.0 } else { bob(now / BOB_CYCLE) * 64.0 };
     let (sin, cos) = tilt.to_radians().sin_cos();
     let (ox, oy) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
-    // SVG units (64×64) to the window: tilted about (32, 38) as the
-    // onboarding's `transform-origin: 32px 38px`, then bobbed down.
+    // SVG units (64×64) to the window: tilted about `tilt_origin` (32, 48), the
+    // panel's `transform-origin: 50% 75%` / the icon's (9, 13.5) of 18.
+    let [px0, py0] = MOTION.tilt_origin;
     let at = move |x: f32, y: f32| {
-        let (dx, dy) = (x - 32.0, y - 38.0);
-        let (x, y) = (32.0 + dx * cos - dy * sin, 38.0 + dx * sin + dy * cos + lift);
+        let (dx, dy) = (x - px0, y - py0);
+        let (x, y) = (px0 + dx * cos - dy * sin, py0 + dx * sin + dy * cos);
         point(px(ox + x * s), px(oy + y * s))
     };
     let fill = |window: &mut Window, color: u32, build: &dyn Fn(&mut PathBuilder)| {
@@ -245,10 +246,8 @@ fn paint_fox(bounds: Bounds<Pixels>, window: &mut Window) -> bool {
             window.paint_path(path, rgb(color).opacity(alpha));
         }
     };
-    // An ear's twitch leans it forward: its tip swings up and in toward the
-    // face, as a ~13° turn about the ear's root (FEN-384 follow-up; it used
-    // to slide down its own axis, which read as folding back).
-    let (lx, ly, rx, ry) = (left * EAR_X, left * EAR_Y, right * EAR_X, right * EAR_Y);
+    let [ex, ey] = MOTION.ear_tip;
+    let (lx, ly, rx, ry) = (left * ex, left * ey, right * ex, right * ey);
     // Head with both ears, the ears' tips moved by the twitch.
     fill(window, 0xFFD8A1, &|p| {
         p.move_to(at(5.0, 39.0));
