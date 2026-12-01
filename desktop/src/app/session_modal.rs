@@ -254,8 +254,7 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// FEN-330: the Overview / TUI segment in the modal's header (FEN-356
-    /// renamed the Session tab to TUI; `ModalTab::Session` is still the terminal).
+    /// FEN-330: the Overview / Session segment in the modal's header.
     fn modal_tabs(&self, tab: ModalTab, cx: &mut Context<Self>) -> impl IntoElement {
         let item = |id: &'static str, label: String, which: ModalTab| {
             let on = tab == which;

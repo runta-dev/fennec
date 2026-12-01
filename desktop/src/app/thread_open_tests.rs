@@ -163,7 +163,7 @@ fn a_thread_that_never_started_opens_its_overview(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("session-modal-overview").is_some());
-    let tab = cx.debug_bounds("modal-tab-session").expect("TUI tab");
+    let tab = cx.debug_bounds("modal-tab-session").expect("Session tab");
     cx.simulate_click(tab.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(
