@@ -620,6 +620,24 @@ pub fn offline() -> Arc<Core> {
     })
 }
 
+/// A core that keeps every frame it is sent: (channel, kind, payload).
+#[cfg(test)]
+pub fn recording() -> (Arc<Core>, mpsc::Receiver<(u32, u8, Vec<u8>)>) {
+    let (writer, frames) = mpsc::channel::<Vec<u8>>();
+    let (sent_tx, sent) = mpsc::channel();
+    std::thread::spawn(move || {
+        for f in frames {
+            let channel = u32::from_le_bytes(f[0..4].try_into().unwrap());
+            let _ = sent_tx.send((channel, f[4], f[HEADER..].to_vec()));
+        }
+    });
+    let (lost_tx, lost) = async_channel::bounded(1);
+    std::mem::forget(lost_tx);
+    let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let core = Arc::new(Core { hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())), next_id: AtomicU64::new(1), child: Mutex::new(child), lost });
+    (core, sent)
+}
+
 /// A core that answers every call at once: `terminal.run` with a new address,
 /// whose argv it passes on to `runs`; anything else with `{}`.
 #[cfg(test)]
