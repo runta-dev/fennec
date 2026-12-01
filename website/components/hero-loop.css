@@ -1,10 +1,13 @@
 /* Hero loop (components/HeroLoop.tsx). Every animation runs on one 5 s clock;
    percentages below are positions within that loop:
-   4–16 type · 18–46 hand off · 49–56 lid closes · 56–80 Mac asleep, cloud
-   keeps streaming · 80–88 lid opens · 86–96 reattached. */
+   2–6.5 type codex, hand off 7–23 · 10–15 type claude, hand off 16–32 ·
+   20–24 type agy, hand off 25–41 · 42–48 status · 50–57 lid closes ·
+   57–80 Mac asleep, every lane keeps streaming · 80–88 lid opens ·
+   85–97 reattached. Claude Code and Antigravity reuse Codex's handoff
+   keyframes, shifted by animation-delay (.hl-fly-2, .hl-fly-3). */
 .hero-loop { display:block; width:100%; max-width:760px; height:auto; margin:-4px auto 32px; overflow:visible; }
 .hero-loop text { font-family:var(--font-sans); }
-.hero-loop .hl-mono { font-family:var(--font-mono); font-size:12px; fill:var(--text); }
+.hero-loop .hl-mono { font-family:var(--font-mono); font-size:11px; fill:var(--text); }
 .hero-loop .hl-line { font-size:10.5px; opacity:0; }
 .hero-loop .hl-line-handoff { fill:var(--primary); }
 .hero-loop .hl-line-close { fill:var(--muted); }
@@ -13,7 +16,6 @@
 .hero-loop .hl-title { font-size:13px; font-weight:500; fill:var(--text); }
 .hero-loop .hl-meta { font-size:11px; fill:var(--muted); }
 .hero-loop .hl-row { font-size:12px; fill:var(--text); }
-.hero-loop .hl-running { font-size:11px; fill:var(--green); }
 .hero-loop .hl-caption { font-size:11px; fill:var(--muted); }
 .hero-loop .hl-zz { font-size:12px; font-weight:500; fill:var(--faint); opacity:0; }
 
@@ -33,20 +35,26 @@
 .hero-loop .hl-live-ring { transform-box:fill-box; transform-origin:center; }
 .hero-loop .hl-card { fill:#fff; stroke:var(--border); }
 .hero-loop .hl-horizon-stop { stop-color:var(--hl-card-bg, #fff); }
+.hero-loop .hl-row-flash { fill:var(--primary); opacity:0; }
 .hero-loop .hl-running-dot { fill:var(--green); }
 .hero-loop .hl-block { fill:#ebebeb; }
 .hero-loop .hl-block-accent { fill:var(--primary); }
-.hero-loop .hl-tick { fill:#dcdcdc; }
-.hero-loop .hl-now { fill:var(--primary); opacity:.7; }
+.hero-loop .hl-now { fill:var(--primary); opacity:.6; }
 .hero-loop .hl-caption-away { opacity:0; }
 .hero-loop .hl-capsule { opacity:0; transform-box:fill-box; transform-origin:center; filter:drop-shadow(0 4px 10px rgb(240 120 24 / .22)); }
 .hero-loop .hl-capsule rect { fill:var(--surface); stroke:var(--primary); stroke-width:1.5; }
 .hero-loop .hl-lid { transform-box:view-box; transform-origin:120px 149px; }
+.hero-loop :is(.hl-cmd-2,.hl-cmd-3) { opacity:0; }
 
 .hero-loop .hl-lid { animation:hl-lid 5s infinite; }
-.hero-loop :is(.hl-type-cover,.hl-cursor-move) { animation:hl-type 5s infinite; }
+.hero-loop .hl-cmd-1 { animation:hl-cmd-1 5s infinite; }
+.hero-loop .hl-cmd-2 { animation:hl-cmd-2 5s infinite; }
+.hero-loop .hl-cmd-3 { animation:hl-cmd-3 5s infinite; }
+.hero-loop .hl-cmd-1 .hl-type-cover { animation:hl-type-1 5s infinite; }
+.hero-loop .hl-cmd-2 .hl-type-cover { animation:hl-type-2 5s infinite; }
+.hero-loop .hl-cmd-3 .hl-type-cover { animation:hl-type-3 5s infinite; }
+.hero-loop .hl-cursor-move { animation:hl-cursor-move 5s infinite; }
 .hero-loop .hl-cursor { animation:hl-blink 1s step-end infinite; }
-.hero-loop .hl-prompt { animation:hl-prompt 5s infinite; }
 .hero-loop .hl-line-handoff { animation:hl-handoff 5s infinite; }
 .hero-loop .hl-line-close { animation:hl-close 5s infinite; }
 .hero-loop .hl-line-return { animation:hl-return 5s infinite; }
@@ -56,27 +64,59 @@
 .hero-loop .hl-fly-x { animation:hl-fly-x 5s infinite; }
 .hero-loop .hl-fly-y { animation:hl-fly-y 5s infinite; }
 .hero-loop .hl-capsule { animation:hl-capsule 5s infinite; }
-.hero-loop .hl-card { animation:hl-card 5s infinite; }
+.hero-loop .hl-row-flash { animation:hl-row-flash 5s infinite; }
+.hero-loop .hl-fly-2 { animation-delay:.45s; }
+.hero-loop .hl-fly-3 { animation-delay:.9s; }
 .hero-loop .hl-stream { animation:hl-stream 5s linear infinite; }
 .hero-loop .hl-live-ring { animation:hl-ping 1.25s ease-out infinite; }
 .hero-loop .hl-caption-live { animation:hl-caption-live 5s infinite; }
 .hero-loop .hl-caption-away { animation:hl-caption-away 5s infinite; }
 
-@keyframes hl-type {
+/* Typing: one character is 6.6px at 11px monospace. */
+@keyframes hl-type-1 {
   0% { transform:translateX(0); }
-  4% { transform:translateX(0); animation-timing-function:steps(9, end); }
-  16% { transform:translateX(65px); }
-  58% { transform:translateX(65px); animation-timing-function:step-end; }
+  2% { transform:translateX(0); animation-timing-function:steps(5, end); }
+  6.5% { transform:translateX(33px); }
+  58% { transform:translateX(33px); animation-timing-function:step-end; }
   60%, 100% { transform:translateX(0); }
 }
+@keyframes hl-type-2 {
+  0% { transform:translateX(0); }
+  10% { transform:translateX(0); animation-timing-function:steps(6, end); }
+  15% { transform:translateX(39.6px); }
+  58% { transform:translateX(39.6px); animation-timing-function:step-end; }
+  60%, 100% { transform:translateX(0); }
+}
+@keyframes hl-type-3 {
+  0% { transform:translateX(0); }
+  20% { transform:translateX(0); animation-timing-function:steps(3, end); }
+  24% { transform:translateX(19.8px); }
+  58% { transform:translateX(19.8px); animation-timing-function:step-end; }
+  60%, 100% { transform:translateX(0); }
+}
+@keyframes hl-cursor-move {
+  0% { transform:translate(0, 0); }
+  2% { transform:translate(0, 0); animation-timing-function:steps(5, end); }
+  6.5% { transform:translate(33px, 0); animation-timing-function:step-end; }
+  9.5% { transform:translate(0, 16px); }
+  10% { transform:translate(0, 16px); animation-timing-function:steps(6, end); }
+  15% { transform:translate(39.6px, 16px); animation-timing-function:step-end; }
+  19.5% { transform:translate(0, 32px); }
+  20% { transform:translate(0, 32px); animation-timing-function:steps(3, end); }
+  24% { transform:translate(19.8px, 32px); }
+  58% { transform:translate(19.8px, 32px); animation-timing-function:step-end; }
+  60%, 100% { transform:translate(0, 0); }
+}
 @keyframes hl-blink { 50% { opacity:0; } }
-@keyframes hl-prompt { 0%, 58% { opacity:1; } 60%, 96% { opacity:0; } 99%, 100% { opacity:1; } }
-@keyframes hl-handoff { 0%, 38% { opacity:0; } 41%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
-@keyframes hl-close { 0%, 43% { opacity:0; } 46%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
+@keyframes hl-cmd-1 { 0%, 58% { opacity:1; } 60%, 96% { opacity:0; } 99%, 100% { opacity:1; } }
+@keyframes hl-cmd-2 { 0%, 9.4% { opacity:0; } 9.5%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
+@keyframes hl-cmd-3 { 0%, 19.4% { opacity:0; } 19.5%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
+@keyframes hl-handoff { 0%, 41% { opacity:0; } 44%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
+@keyframes hl-close { 0%, 45% { opacity:0; } 48%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
 @keyframes hl-return { 0%, 85% { opacity:0; } 88%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
 @keyframes hl-lid {
-  0%, 49% { transform:scaleY(1); animation-timing-function:cubic-bezier(.55,0,.8,.4); }
-  56%, 80% { transform:scaleY(.035); animation-timing-function:cubic-bezier(.2,.7,.3,1); }
+  0%, 50% { transform:scaleY(1); animation-timing-function:cubic-bezier(.55,0,.8,.4); }
+  57%, 80% { transform:scaleY(.035); animation-timing-function:cubic-bezier(.2,.7,.3,1); }
   88%, 100% { transform:scaleY(1); }
 }
 @keyframes hl-z {
@@ -86,39 +126,40 @@
   80%, 100% { opacity:0; transform:translateY(-8px); }
 }
 @keyframes hl-trail {
-  0%, 21% { opacity:0; stroke-dashoffset:1; }
-  22% { opacity:1; stroke-dashoffset:1; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
-  42%, 47% { opacity:1; stroke-dashoffset:0; }
-  60% { opacity:0; stroke-dashoffset:0; }
-  61%, 100% { opacity:0; stroke-dashoffset:1; }
+  0%, 6.5% { opacity:0; stroke-dashoffset:1; }
+  7% { opacity:1; stroke-dashoffset:1; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  41%, 44% { opacity:1; stroke-dashoffset:0; }
+  56% { opacity:0; stroke-dashoffset:0; }
+  57%, 100% { opacity:0; stroke-dashoffset:1; }
 }
+/* Codex's handoff: launch at 7%, land on its row at 23%. */
 @keyframes hl-fly-x {
-  0%, 22% { transform:translateX(0); animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
-  42%, 47% { transform:translateX(274px); }
-  48%, 100% { transform:translateX(0); }
+  0%, 7% { transform:translateX(0); animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  23%, 26% { transform:translateX(275px); }
+  27%, 100% { transform:translateX(0); }
 }
 @keyframes hl-fly-y {
-  0%, 22% { transform:translateY(0); animation-timing-function:cubic-bezier(.3,.8,.6,1); }
-  31% { transform:translateY(-42px); animation-timing-function:cubic-bezier(.4,0,.7,.2); }
-  42%, 47% { transform:translateY(20px); }
-  48%, 100% { transform:translateY(0); }
+  0%, 7% { transform:translateY(0); animation-timing-function:cubic-bezier(.3,.8,.6,1); }
+  15% { transform:translateY(-42px); animation-timing-function:cubic-bezier(.4,0,.7,.2); }
+  23%, 26% { transform:translateY(var(--hl-dy, 0px)); }
+  27%, 100% { transform:translateY(0); }
 }
 @keyframes hl-capsule {
-  0%, 17% { opacity:0; transform:scale(.5); }
-  22%, 41% { opacity:1; transform:scale(1); }
-  46%, 100% { opacity:0; transform:scale(.35); }
+  0%, 6.5% { opacity:0; transform:scale(.5); }
+  9%, 22% { opacity:1; transform:scale(1); }
+  26%, 100% { opacity:0; transform:scale(.35); }
 }
-@keyframes hl-card { 0%, 42% { stroke:var(--border); } 46% { stroke:var(--primary); } 62%, 100% { stroke:var(--border); } }
-@keyframes hl-stream { from { transform:translateX(-230px); } to { transform:translateX(0); } }
+@keyframes hl-row-flash { 0%, 22% { opacity:0; } 24% { opacity:.14; } 34%, 100% { opacity:0; } }
+@keyframes hl-stream { from { transform:translateX(-120px); } to { transform:translateX(0); } }
 @keyframes hl-ping { 0% { opacity:.45; transform:scale(1); } 100% { opacity:0; transform:scale(2.6); } }
-@keyframes hl-caption-live { 0%, 49% { opacity:1; } 52%, 86% { opacity:0; } 90%, 100% { opacity:1; } }
-@keyframes hl-caption-away { 0%, 52% { opacity:0; } 55%, 83% { opacity:1; } 86%, 100% { opacity:0; } }
+@keyframes hl-caption-live { 0%, 50% { opacity:1; } 53%, 86% { opacity:0; } 90%, 100% { opacity:1; } }
+@keyframes hl-caption-away { 0%, 53% { opacity:0; } 56%, 83% { opacity:1; } 86%, 100% { opacity:0; } }
 
 @media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
 @media (prefers-reduced-motion: reduce) {
   .hero-loop *, .hero-loop { animation:none !important; }
   .hero-loop :is(.hl-type-cover,.hl-cursor-move) { display:none; }
-  .hero-loop :is(.hl-line-handoff,.hl-line-close) { opacity:1; }
+  .hero-loop :is(.hl-cmd-2,.hl-cmd-3,.hl-line-handoff,.hl-line-close) { opacity:1; }
   .hero-loop .hl-arc-trail { opacity:1; stroke-dashoffset:0; }
   .hero-loop .hl-live-ring { opacity:0; }
 }
