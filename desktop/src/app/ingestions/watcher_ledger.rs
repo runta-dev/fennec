@@ -126,7 +126,8 @@ fn review_words(r: &WatcherReview) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::ledger_line;
+    use crate::board::WatcherLedger;
 
     #[test]
     fn ledger_line_only_when_there_is_one() {
