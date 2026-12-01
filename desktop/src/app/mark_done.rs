@@ -1,22 +1,21 @@
 //! FEN-302: Mark done on an In review card in the Sessions list and in the
 //! session modal's header; FEN-316: also under the owner agent's reply on a
-//! thread in review, in the project's channel. The thread leaves In review at once, but the board
-//! write waits `UNDO_WINDOW`, while the green "Done" in place of the button
-//! offers Undo (FEN-316: no toast any more): the board can't move a done
-//! thread back to In review (reopen means "needs you", and done has already
-//! ended its session), so holding the write back is what makes Undo exact.
-//! It is the same `PATCH status=resolved` as the owner agent's `status: done`.
+//! thread in review, in the project's channel. FEN-342: there is no Undo
+//! (the user had it removed): the board write goes out at once and "✓ Done"
+//! stands where the button was. It is the same `PATCH status=resolved` as
+//! the owner agent's `status: done`; reopening stays a status action.
 use super::*;
 
-const UNDO_WINDOW: Duration = Duration::from_secs(5);
+/// How long a card just marked done stays as its one-line "✓ Done" row
+/// before it leaves the list (FEN-338's row; no Undo window behind it).
+const DONE_LINGER: Duration = Duration::from_millis(1500);
 
 /// How long a card just marked done flashes green (FEN-338).
 const DONE_FLASH: Duration = Duration::from_millis(600);
 
-pub(super) struct PendingDone {
+pub(super) struct JustDone {
     project: String,
     number: u64,
-    scope: Option<board::Scope>,
     generation: u64,
 }
 
@@ -34,25 +33,20 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // One undo at a time: a second Mark done commits the first now.
-        self.commit_pending_done(window, cx);
         self.status_override
             .insert((project.clone(), number), "resolved".to_owned());
         self.show_status(&project, number, "resolved");
+        self.write_status(project.clone(), number, "resolved", Some("review".to_owned()), window, cx);
         self.done_generation += 1;
         let generation = self.done_generation;
-        self.pending_done = Some(PendingDone {
-            project,
-            number,
-            scope: self.board_scope.clone(),
-            generation,
-        });
+        self.just_done = Some(JustDone { project, number, generation });
         cx.notify();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(UNDO_WINDOW).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.pending_done.as_ref().is_some_and(|p| p.generation == generation) {
-                    this.commit_pending_done(window, cx);
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DONE_LINGER).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.just_done.as_ref().is_some_and(|d| d.generation == generation) {
+                    this.just_done = None;
+                    cx.notify();
                 }
             });
         }));
@@ -94,7 +88,7 @@ impl FennecWindow {
     }
 
     /// FEN-316: the Mark done under the owner agent's reply on a thread in
-    /// review, labeled with the thread ("✓ Mark done FEN-316"); a green
+    /// review, labeled with the thread ("✓ Mark done FEN-316"); a white
     /// "✓ Done FEN-316" once the thread is done (marked anywhere); nothing
     /// if it was reopened or isn't loaded. The button has its own hover and
     /// keeps its press and click to itself: the bubble around it has none.
@@ -141,16 +135,16 @@ impl FennecWindow {
         (status == "resolved").then(|| {
             div()
                 .debug_selector(move || format!("reply-marked-done-{number}"))
-                .child(self.done_badge(project, number, Some(reference), 12.0, cx))
+                .child(self.done_badge(Some(reference), 12.0))
                 .into_any_element()
         })
     }
 
     /// FEN-338: a Sessions card the moment it is marked done (from the
-    /// card, the channel or the modal): one line, its title and the green
-    /// "✓ Done FEN-n · Undo", over a green flash that fades. Being shorter
+    /// card, the channel or the modal): one line, its title and "✓ Done
+    /// FEN-n", over a flash that fades (FEN-342: white, no Undo). Being shorter
     /// than the card, the cards below glide up into place right away.
-    pub(super) fn done_card(&self, project: &str, key: &str, r: &board::Request, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn done_card(&self, key: &str, r: &board::Request) -> AnyElement {
         let n = r.number;
         let reference = if key.is_empty() { format!("#{n}") } else { format!("{key}-{n}") };
         let row = h_flex()
@@ -170,7 +164,7 @@ impl FennecWindow {
                     .text_color(c("f_muted"))
                     .child(r.title.clone()),
             )
-            .child(self.done_badge(project, n, Some(reference), 11.5, cx));
+            .child(self.done_badge(Some(reference), 11.5));
         if ui::reduce_motion() {
             return row.bg(c("f_text").opacity(0.08)).into_any_element();
         }
@@ -183,25 +177,22 @@ impl FennecWindow {
         .into_any_element()
     }
 
-    /// Whether thread `n`'s Mark done is still held back (its Undo window).
-    pub(super) fn is_pending_done(&self, project: &str, number: u64) -> bool {
-        self.pending_done.as_ref().is_some_and(|p| p.project == project && p.number == number)
+    /// Whether thread `n` was marked done here a moment ago (its card is
+    /// still the one-line Done row).
+    pub(super) fn is_just_done(&self, project: &str, number: u64) -> bool {
+        self.just_done.as_ref().is_some_and(|d| d.project == project && d.number == number)
+    }
+
+    /// The thread's Mark done failed to reach the board: its card comes back.
+    pub(super) fn forget_just_done(&mut self, project: &str, number: u64) {
+        if self.is_just_done(project, number) {
+            self.just_done = None;
+        }
     }
 
     /// FEN-316: "✓ Done [FEN-n]" where a Mark done was (FEN-342: in the
-    /// text color, white in dark like Grok bot's, not green), with an Undo
-    /// link while the write is held back. It is the only feedback (no
-    /// toast). Undo keeps its press and click to itself, so the card or
-    /// bubble under it never sees them.
-    pub(super) fn done_badge(
-        &self,
-        project: &str,
-        number: u64,
-        reference: Option<String>,
-        size: f32,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let pending = self.is_pending_done(project, number);
+    /// text color, white in dark like Grok bot's, not green; no Undo).
+    pub(super) fn done_badge(&self, reference: Option<String>, size: f32) -> AnyElement {
         h_flex()
             .flex_none()
             .h(px(size * 2.0 + 2.0))
@@ -213,55 +204,7 @@ impl FennecWindow {
             .child(ui::icon("check", size, c("f_text")))
             .child(t("resolved"))
             .children(reference.map(|r| div().text_color(c("f_muted")).child(r)))
-            .when(pending, |d| {
-                d.child(div().text_color(c("f_muted")).child("·")).child(
-                    div()
-                        .id(SharedString::from(format!("undo-done-{number}")))
-                        .debug_selector(move || format!("undo-done-{number}"))
-                        .px(px(4.0))
-                        .rounded(px(4.0))
-                        .text_color(c("f_text"))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(c("f_text").opacity(0.12)))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.undo_mark_done(cx);
-                        }))
-                        .child(t("undo")),
-                )
-            })
             .into_any_element()
-    }
-
-    /// Writes the held-back Mark done to the board now.
-    fn commit_pending_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.pending_done.take() else {
-            return;
-        };
-        cx.notify();
-        // Signed into another account meanwhile: that board has no such thread.
-        if p.scope != self.board_scope {
-            self.status_override.remove(&(p.project, p.number));
-            return;
-        }
-        self.write_status(
-            p.project,
-            p.number,
-            "resolved",
-            Some("review".to_owned()),
-            window,
-            cx,
-        );
-    }
-
-    fn undo_mark_done(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = self.pending_done.take() else {
-            return;
-        };
-        self.status_override.remove(&(p.project.clone(), p.number));
-        self.show_status(&p.project, p.number, "review");
-        cx.notify();
     }
 }
 

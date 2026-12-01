@@ -202,6 +202,10 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
         "a thread not in review has none"
     );
 
+    // FEN-342: Mark done writes at once now. No board scope, so the write
+    // stays in the window: with Fennec running, `board::call` would reach
+    // the machine's real board.
+    app.update(cx, |app, _| app.board_scope = None);
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
@@ -220,9 +224,9 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
         cx.debug_bounds("reply-marked-done-2").is_some(),
         "the reply now says Done"
     );
-    // No toast (FEN-316): the Done badge carries the Undo. FEN-338: the
-    // card turns into its one-line Done row on the click, in its place for
-    // the Undo window, shorter than the card was.
+    // No toast (FEN-316). FEN-338: the card turns into its one-line Done
+    // row on the click, in its place, shorter than the card was. FEN-342:
+    // no Undo anywhere; the row leaves on its own a moment later.
     assert!(cx.debug_bounds("mark-done-toast").is_none());
     let card_height = cx.debug_bounds("session-card-1").expect("card 1").size.height;
     let done = cx
@@ -231,27 +235,17 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
     assert!(done.size.height < card_height, "{done:?}");
     assert!(cx.debug_bounds("session-card-2").is_none());
     assert!(cx.debug_bounds("mark-done-2").is_none());
-    let undo = cx.debug_bounds("undo-done-2").expect("Undo beside Done");
-    cx.simulate_click(undo.center(), Modifiers::default());
+    assert!(cx.debug_bounds("undo-done-2").is_none(), "no Undo");
+    cx.executor().advance_clock(std::time::Duration::from_secs(2));
     cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        let status = &app.requests["fennec"]
-            .iter()
-            .find(|r| r.number == 2)
-            .unwrap()
-            .status;
-        assert_eq!(status, "review", "Undo puts it back");
-        assert!(app.session_modal.is_none(), "Undo's click stays on it");
-    });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-done-2").is_none(), "the Done row leaves");
+    assert!(cx.debug_bounds("session-card-2").is_none(), "a done thread is off the list");
     assert!(
-        cx.debug_bounds("reply-mark-done-2").is_some(),
-        "Mark done is back"
+        cx.debug_bounds("reply-marked-done-2").is_some(),
+        "the reply still says Done"
     );
-    assert!(cx.debug_bounds("undo-done-2").is_none());
-    assert!(cx.debug_bounds("session-card-2").is_some(), "Undo brings the card back");
-    assert!(cx.debug_bounds("session-card-done-2").is_none());
 }
 
 #[gpui::test]

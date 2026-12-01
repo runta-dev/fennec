@@ -461,11 +461,11 @@ impl FennecWindow {
             .is_none_or(|r| !r.runs.is_empty());
         let connecting = on_session && view.is_none() && !cloud_failed && (address.is_some() || resuming);
         // FEN-302: Mark done, only while the session's thread is In review.
-        // FEN-316: while its write is held back, "Done · Undo" stands there.
+        // FEN-316: just marked done, "✓ Done" stands there (FEN-342: no Undo).
         let done_pending = request
             .as_ref()
-            .filter(|(project, n, _)| self.is_pending_done(project, *n))
-            .map(|(project, n, _)| self.done_badge(project, *n, None, 12.0, cx));
+            .filter(|(project, n, _)| self.is_just_done(project, *n))
+            .map(|_| self.done_badge(None, 12.0));
         let done_target = request.as_ref().and_then(|(project, n, _)| {
             self.requests
                 .get(project)

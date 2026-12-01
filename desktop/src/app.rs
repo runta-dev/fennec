@@ -138,7 +138,7 @@ pub struct FennecWindow {
     summary: summary_panel::SummaryHover,
     /// FEN-302: a Mark done from the Sessions list or the session modal,
     /// held back a few seconds so Undo can take it back.
-    pending_done: Option<mark_done::PendingDone>,
+    just_done: Option<mark_done::JustDone>,
     done_generation: u64,
 	local_profiles: std::collections::BTreeMap<String, local_state::Saved>,
 	local_profiles_dirty: bool,
@@ -289,7 +289,7 @@ impl FennecWindow {
             side_hidden: false,
             search_shown: Default::default(),
             summary: Default::default(),
-            pending_done: None,
+            just_done: None,
             done_generation: 0,
 			local_profiles: Default::default(),
 			local_profiles_dirty: false,
@@ -983,6 +983,7 @@ impl FennecWindow {
                     this.refresh_now(window, cx)
                 }
                 Err(e) => {
+                    this.forget_just_done(&project, n);
                     if this.status_override.get(&key).map(String::as_str) == Some(status) {
                         this.status_override.remove(&key);
                         if let Some(previous) = previous {
@@ -1708,9 +1709,9 @@ impl FennecWindow {
         let ingestions = self.side_tab == SideTab::Ingestions;
         let q = self.query(cx);
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
-        // FEN-316: a card just marked done stays where it was, as In review,
-        // for its Undo window (it shows "Done · Undo"), then leaves.
-        for r in all.iter_mut().filter(|r| self.is_pending_done(&p.id, r.number)) {
+        // FEN-338: a card just marked done stays where it was, as In review,
+        // for a moment (its "✓ Done" row), then leaves. FEN-342: no Undo.
+        for r in all.iter_mut().filter(|r| self.is_just_done(&p.id, r.number)) {
             r.status = "review".to_owned();
         }
         let mut shown: Vec<&Request> = all
@@ -1740,7 +1741,7 @@ impl FennecWindow {
             let open_project = p.id.clone();
             let menu_project = p.id.clone();
             let card_key = format!("req-{n}");
-            let pending_done = self.is_pending_done(&p.id, n);
+            let just_done = self.is_just_done(&p.id, n);
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
                 .on_hover(cx.listener(move |this, hovered: &bool, window, cx| this.card_hover(n, *hovered, window, cx)))
@@ -1812,11 +1813,10 @@ impl FennecWindow {
                         .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
                 );
             // FEN-5: right-click (or Control-click) a card to delete its request.
-            // FEN-338: marked done → at once a one-line green "Done" row in
-            // its place (the cards under it glide up), until the Undo window
-            // ends and it leaves; Undo brings the card back.
-            let card = if pending_done {
-                self.done_card(&p.id, &p.key, r, cx)
+            // FEN-338: marked done → at once a one-line "✓ Done" row in its
+            // place (the cards under it glide up), then it leaves.
+            let card = if just_done {
+                self.done_card(&p.key, r)
             } else {
                 self.context_row(card, context_menu::Target::Request { project: menu_project, number: n }, cx)
                     .into_any_element()

@@ -405,7 +405,6 @@
       "en-US": "Mark done",
       "zh-CN": "标记完成"
     },
-    "desktop.undo": {"en-US": "Undo", "zh-CN": "撤销"},
     "desktop.thread_overview": {"en-US": "Overview", "zh-CN": "概览"},
     "desktop.thread_session": {"en-US": "Session", "zh-CN": "会话"},
     "desktop.thread_request": {"en-US": "Request", "zh-CN": "需求"},
