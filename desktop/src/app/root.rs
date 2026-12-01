@@ -38,7 +38,8 @@ impl Render for Root {
         // bench::frame_end stops it.
         crate::bench::frame_start();
         crate::bench::count(&crate::bench::WINDOW);
-        let cached = panes::cached();
+        // FEN-392 off (bench.rs): the window's view renders on every frame.
+        let cached = panes::cached() && !crate::bench::old_idle();
         let (overlay, motion) = self.app.update(cx, |w, cx| (w.overlay_open(), w.motion_entity(cx)));
         let at_root = cached && !overlay;
         if at_root != motion_layer::at_root() {

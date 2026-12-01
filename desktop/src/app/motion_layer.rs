@@ -214,7 +214,9 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
             });
         }
     });
-    if moving && active {
+    if moving && crate::bench::old_idle() {
+        window.request_animation_frame();
+    } else if moving && active {
         next_frame(layer, cx);
     } else if veiled && active {
         // FEN-398: a skeleton breathes at ~30 fps, not the display's rate.

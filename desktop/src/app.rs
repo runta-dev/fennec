@@ -664,7 +664,7 @@ impl FennecWindow {
                         // Preserve intermediate status transitions even within one transport frame.
                         for line in bytes.split_inclusive(|b| *b == b'\n') {
                             let pushed = this.events.as_mut().map(|events| events.push(line)).unwrap_or_default();
-                            if pushed.shown {
+                            if pushed.shown || (pushed.terminals && crate::bench::old_idle()) {
                                 crate::bench::cause("terminal_event");
                                 this.terminals_event(window, cx);
                             } else if pushed.terminals {
@@ -779,7 +779,7 @@ impl FennecWindow {
             self.route = Some(Route::Session(s.address.clone()));
         }
         let shown = self.terminals_shown();
-        if always || shown != self.terminals_shown || self.route != route_before {
+        if always || crate::bench::old_idle() || shown != self.terminals_shown || self.route != route_before {
             self.terminals_shown = shown;
             cx.notify();
         }
@@ -913,7 +913,7 @@ impl FennecWindow {
                 .first()
                 .map(|p| Route::Project(p.id.clone()));
         }
-        if changed || self.route != route {
+        if changed || self.route != route || crate::bench::old_idle() {
             crate::bench::cause("board");
             cx.notify();
         }

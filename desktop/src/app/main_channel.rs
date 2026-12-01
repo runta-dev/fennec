@@ -630,7 +630,7 @@ impl FennecWindow {
         self.main.loaded = true;
         self.main.load_failed = false;
         self.main.live = true;
-        if !same || self.main.pending.len() != pending {
+        if !same || self.main.pending.len() != pending || crate::bench::old_idle() {
             crate::bench::cause("channel_read");
             cx.notify();
         }
