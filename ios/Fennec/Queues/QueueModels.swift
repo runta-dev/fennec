@@ -33,13 +33,16 @@ struct BoardProject: Codable, Hashable, Identifiable {
     /// picks by what is left of each plan.
     var dispatch: String?
     var agent: String?
+    /// #896: the agents "multiple" picks among; nil (projects from before)
+    /// picks among the turned-on workers.
+    var agents: [String]?
     var open: Int?
     var needs_you: Int?
     var sync_status: String?
     var synced_at: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, org, key, name, description, repository, color, workers, dispatch, agent, open, needs_you, sync_status, synced_at
+        case id, org, key, name, description, repository, color, workers, dispatch, agent, agents, open, needs_you, sync_status, synced_at
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -53,6 +56,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
         workers = try c.decodeIfPresent([BoardWorker].self, forKey: .workers) ?? []
         dispatch = try c.decodeIfPresent(String.self, forKey: .dispatch)
         agent = try c.decodeIfPresent(String.self, forKey: .agent)
+        agents = try c.decodeIfPresent([String].self, forKey: .agents)
         open = try c.decodeIfPresent(Int.self, forKey: .open)
         needs_you = try c.decodeIfPresent(Int.self, forKey: .needs_you)
         sync_status = try c.decodeIfPresent(String.self, forKey: .sync_status)
@@ -70,6 +74,12 @@ struct BoardProject: Codable, Hashable, Identifiable {
         var out: [AgentKind] = []
         for kind in workers.filter(\.on).compactMap(\.kind) where !out.contains(kind) { out.append(kind) }
         return out
+    }
+
+    /// What "multiple" picks among: the chosen agents, else the turned-on ones.
+    var pool: [AgentKind] {
+        let chosen = (agents ?? []).compactMap { AgentKind(launcherID: $0) }
+        return chosen.isEmpty ? agentsOn : chosen
     }
 
     /// The one agent every thread goes to (FEN-491), nil when it picks by usage.

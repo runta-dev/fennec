@@ -150,7 +150,7 @@ func TestMagpieUnavailableFailsVisiblyAndRetries(t *testing.T) {
 	s, p := setup(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}}).Run(ctx)
+	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
 	posted, _ := s.PostMain(p.ID, "shiqimei", "what's open?", false)
 	agentPosts := func() []string {
 		c, _ := s.Main(p.ID)
@@ -245,7 +245,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}}).Run(ctx)
+	runOwner(t, ctx, Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}})
 	lastAgent := func() string {
 		c, _ := s.Main(p.ID)
 		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working {

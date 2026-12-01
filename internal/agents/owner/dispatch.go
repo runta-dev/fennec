@@ -1,6 +1,7 @@
 package owner
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -11,8 +12,9 @@ import (
 // The project's setting (board.Project.Dispatch) decides:
 //   - single: every thread goes to the project's one agent, whatever the
 //     owner agent asked for;
-//   - multiple (the default): the agent the owner agent asked for, unless
-//     its subscription is tight; else the project's turned-on agent with
+//   - multiple (the default): among the agents the person chose (the
+//     turned-on workers for projects from before #896), the one the owner
+//     agent asked for unless its subscription is tight; else the one with
 //     the most room, ties going by board.ProviderOrder (Codex, Claude, then
 //     the rest; #800, shared with the Usages tab and the owner agent's own
 //     model, FEN-485).
@@ -53,39 +55,46 @@ func agentLevel(u *Usage, agent string, now time.Time) (level string, ok bool) {
 }
 
 // pickAgent is the agent for a thread the owner agent files in p, given
-// the one it asked for ("" for none). "" leaves it to the board (the
-// project's first turned-on worker).
+// the one it asked for ("" for none). With the person's chosen agents
+// (Project.Agents, #896) it never leaves them, also when nothing can be
+// read or every plan is tight; projects from before keep honouring an
+// asked agent outside their turned-on workers. "" leaves it to the board.
 func pickAgent(p board.Project, asked string, u *Usage, now time.Time) string {
 	if fixed := p.FixedAgent(); fixed != "" {
 		return fixed
 	}
-	if u == nil {
+	pool := p.Pool()
+	if len(pool) == 0 {
 		return asked
 	}
-	if asked != "" {
+	allowed := asked != "" && (slices.Contains(pool, asked) || len(p.Agents) == 0)
+	fallback := pool[0]
+	if allowed {
+		fallback = asked
+	}
+	if u == nil {
+		return fallback
+	}
+	if allowed {
 		if l, ok := agentLevel(u, asked, now); ok && l != QuotaTight {
 			return asked
 		}
 	}
 	best, bestLevel := "", ""
-	seen := map[string]bool{}
-	for _, w := range p.Workers {
-		if !w.On || !board.Agents[w.Agent] || seen[w.Agent] {
-			continue
-		}
-		seen[w.Agent] = true
-		l, ok := agentLevel(u, w.Agent, now)
+	for _, agent := range pool {
+		l, ok := agentLevel(u, agent, now)
 		if !ok {
 			continue
 		}
 		if best == "" || levelRank[l] > levelRank[bestLevel] ||
-			levelRank[l] == levelRank[bestLevel] && agentRank(w.Agent) < agentRank(best) {
-			best, bestLevel = w.Agent, l
+			levelRank[l] == levelRank[bestLevel] && agentRank(agent) < agentRank(best) {
+			best, bestLevel = agent, l
 		}
 	}
-	if best == "" || (asked != "" && bestLevel == QuotaTight) {
-		// Nothing readable, or everything tight: leave the choice as it was.
-		return asked
+	if best == "" || (allowed && bestLevel == QuotaTight) {
+		// Nothing readable, or everything tight: the asked agent if it may
+		// go there, else the first chosen one.
+		return fallback
 	}
 	return best
 }

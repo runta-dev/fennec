@@ -278,6 +278,13 @@ final class SessionStore {
         return enabled.filter { cloudAgents.agents[$0.launcherID]?.ready == true }
     }
 
+    /// FEN-491: every agent a project can schedule, the ones that can start
+    /// on the cloud computer; all of them until the cloud computer says.
+    var readyAgents: [AgentKind] {
+        guard core != nil, let cloudAgents, cloudAgents.connected, cloudAgents.known else { return AgentKind.allCases }
+        return AgentKind.allCases.filter { cloudAgents.agents[$0.launcherID]?.ready == true }
+    }
+
     func loadCloudAgents() async {
         guard let core else { return }
         cloudAgentsReadAt = .now

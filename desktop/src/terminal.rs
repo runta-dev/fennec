@@ -2854,6 +2854,39 @@ impl Focusable for TerminalView {
 
 #[cfg(test)]
 mod tests {
+    /// A cloud session's view sends each new theme through to the cloud at
+    /// once (FEN-33), only when the colors change; a local shell never does.
+    #[gpui::test]
+    fn a_cloud_view_sends_theme_switches_through_at_once(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        let light = { let mut t = super::vt::theme(); t.fg = super::Rgb(0x25, 0x27, 0x2c); t.bg = super::Rgb(0xff, 0xff, 0xff); t };
+        let dark = { let mut t = super::vt::theme(); t.fg = super::Rgb(0xcd, 0xd6, 0xe4); t.bg = super::Rgb(0x11, 0x11, 0x11); t };
+        for cloud in [true, false] {
+            let (core, sent) = crate::hc::recording();
+            let view = cx.new(|cx| super::TerminalView::attach(core, "t1".into(), (40, 8), cx));
+            view.update(cx, |view, _| {
+                if cloud {
+                    view.relay_colors();
+                }
+                view.grid.borrow_mut().channel = Some(7);
+            });
+            let mut replies = Vec::new();
+            for theme in [&light, &light, &dark, &light] {
+                view.update(cx, |view, _| view.grid.borrow_mut().refresh_theme(theme, (16, 34)));
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                let colors: Vec<Vec<u8>> = sent.try_iter().filter(|(ch, kind, _)| *ch == 7 && (*kind == crate::hc::DATA || *kind == crate::hc::AUTOMATIC_INPUT)).map(|f| f.2).collect();
+                replies.push(colors);
+            }
+            if cloud {
+                let reply = |t: &super::vt::Theme| vec![super::color_replies((t.fg, t.bg, t.cursor))];
+                assert_eq!(replies, vec![reply(&light), vec![], reply(&dark), reply(&light)], "each change goes out at once, once");
+            } else {
+                assert!(replies.iter().all(Vec::is_empty), "a local shell gets no color replies typed in");
+            }
+        }
+    }
+
     #[test]
     fn color_replies_read_like_a_terminals_answers() {
         let replies = super::color_replies((super::Rgb(0x25, 0x27, 0x2c), super::Rgb(0xff, 0xff, 0xff), super::Rgb(0, 0x80, 0xff)));
