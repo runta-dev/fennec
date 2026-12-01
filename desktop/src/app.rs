@@ -31,6 +31,7 @@ mod thread_refs;
 mod rail;
 mod project_panel;
 mod segment_slide;
+pub(crate) mod screen_motion;
 mod summary_panel;
 mod ingestions;
 mod main_composer;
@@ -580,7 +581,20 @@ impl FennecWindow {
             }
             // FEN-318: the project details panel open or closed.
             (Some("side-panel"), Some(which), _) => {
-                self.side_hidden = which == "closed";
+                let hidden = which == "closed";
+                if hidden != self.side_hidden {
+                    screen_motion::side_toggled(!hidden);
+                }
+                self.side_hidden = hidden;
+            }
+            // FEN-436 (preview only): transitions started from now on hold at
+            // progress <t> (0..=1); `motion-pin:off` lets them go.
+            (Some("motion-pin"), Some(t), _) if crate::preview::active() => {
+                screen_motion::pin(t.parse().ok());
+            }
+            // FEN-436 (preview only): the dark/light switch, as Settings makes it.
+            (Some("theme"), Some(which), _) if crate::preview::active() => {
+                crate::settings::set_dark(which == "dark");
             }
             // FEN-302: Mark done on a card of the shown project (the Undo toast).
             (Some("mark-done"), Some(n), _) => {
@@ -1889,6 +1903,8 @@ impl FennecWindow {
         if sliding {
             window.request_animation_frame();
         }
+        // FEN-436: frames come from the window's render (`screen_motion::running`).
+        let project_in = screen_motion::project_opacity(std::time::Instant::now());
         let q = self.query(cx);
         // FEN-398: before the project's first read, a skeleton of the list.
         let unread = !self.requests.contains_key(&p.id);
@@ -2140,8 +2156,14 @@ impl FennecWindow {
                     .child(
                         v_flex()
                             .w_full()
-                            .when(sliding, |d| {
-                                d.opacity(segment_slide::CONTENT_FROM + (1.0 - segment_slide::CONTENT_FROM) * slide_in)
+                            // FEN-436: another project's list fades in too.
+                            .when(sliding || project_in < 1.0, |d| {
+                                let tab = if sliding {
+                                    segment_slide::CONTENT_FROM + (1.0 - segment_slide::CONTENT_FROM) * slide_in
+                                } else {
+                                    1.0
+                                };
+                                d.opacity(tab * project_in)
                             })
                     // FEN-334: ingestions' health and their feed.
                     .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
@@ -2390,6 +2412,14 @@ impl Render for FennecWindow {
         motion_layer::present(motion_layer::PaneId::Window);
         motion_layer::building(panes::cached().then_some(motion_layer::PaneId::Window));
         self.follow_cache_switch(window, cx);
+        // FEN-436: the pane's slide, a project's fade-in and the theme's
+        // blend redraw the window only while they run. The theme applied
+        // at launch (before this first draw) doesn't blend.
+        crate::settings::arm_theme_fade();
+        let screen_now = std::time::Instant::now();
+        if screen_motion::running(screen_now) {
+            window.request_animation_frame();
+        }
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);
@@ -2414,7 +2444,14 @@ impl Render for FennecWindow {
             // channel's top right. The user had the project's label floating
             // over the channel removed: nothing covers the messages.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
-                Some(_) => h_flex()
+                Some(_) => {
+                // FEN-436: while the pane slides, the channel already has its
+                // final width (an opening pane's place is kept by a spacer in
+                // the channel's color) and the pane moves over it.
+                let slide = screen_motion::side(screen_now);
+                let queue_width = self.queue_width(window);
+                h_flex()
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -2430,15 +2467,32 @@ impl Render for FennecWindow {
                                 d.child(div().absolute().top(px(9.0)).right(px(12.0)).child(self.side_open_button(cx)))
                             }),
                     )
-                    .when(!self.side_hidden, |d| {
+                    .when(!self.side_hidden && slide.is_none(), |d| {
                         let style = StyleRefinement::default()
-                            .w(px(self.queue_width(window)))
+                            .w(px(queue_width))
                             .min_w_0()
                             .h_full()
                             .flex_none();
                         d.child(self.pane(motion_layer::PaneId::Queue, style, cx))
                     })
-                    .into_any_element(),
+                    .when_some(slide, |d, slide| {
+                        let out = slide.out(screen_now).unwrap_or(0.0);
+                        let style = StyleRefinement::default().size_full();
+                        d.when(slide.opening(), |d| {
+                            d.child(div().w(px(queue_width)).h_full().flex_none().bg(c("background")))
+                        })
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .w(px(queue_width))
+                                .right(px(-queue_width * out))
+                                .child(self.pane(motion_layer::PaneId::Queue, style, cx)),
+                        )
+                    })
+                    .into_any_element()
+                }
                 None => self.no_queue(window, cx),
             },
             Some(Route::Session(a)) => {

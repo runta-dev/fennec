@@ -20,6 +20,9 @@
 //! `compose:<text>` (FEN-428: the channel's draft, `\n` for new lines; preview
 //! only), `grow-at:<t>` (FEN-428: the composer's last height change held at
 //! `t` of its ease, 0..1, `off` lets go; preview only),
+//! `motion-pin:<t>` (FEN-436: transitions started next hold at progress t,
+//! `off` lets go; preview only), `theme:<dark|light>` (the theme switch, as
+//! Settings makes it; preview only),
 //! or nothing) and save its next frame to the PNG, then delete the request.
 
 use std::io::Write as _;

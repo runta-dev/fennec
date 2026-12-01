@@ -225,6 +225,10 @@ impl MainState {
     /// its scroll position; the other comes back as it was left, else
     /// starts empty until its first read. Its draft too (`switch_channel`).
     pub(super) fn switch_project(&mut self, project: &str, window: &mut Window, cx: &mut App) {
+        // FEN-436: from one project to another, the new one fades in.
+        if self.project.is_some() {
+            super::screen_motion::project_switched();
+        }
         self.switch_channel(main_draft(project), window, cx);
         if let Some(old) = self.project.take().filter(|_| self.loaded) {
             let offset = self.scroll.offset().y;
@@ -875,8 +879,16 @@ impl FennecWindow {
             .h_full()
             .bg(c("background"))
             // FEN-298: no header bar. FEN-318: no title bar over it either,
-            // and nothing floating over the messages.
-            .child(list)
+            // and nothing floating over the messages. FEN-436: another
+            // project's messages fade in (frames from the window's render).
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .opacity(super::screen_motion::project_opacity(std::time::Instant::now()))
+                    .child(list),
+            )
             .child(self.main_composer(has_text, focused, &key, window, cx))
             .into_any_element()
     }

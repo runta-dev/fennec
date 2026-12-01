@@ -42,6 +42,7 @@ impl FennecWindow {
                     .debug_selector(|| "side-close".into())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.side_hidden = true;
+                        super::screen_motion::side_toggled(false);
                         cx.notify();
                     })),
             )
@@ -145,6 +146,7 @@ impl FennecWindow {
             .bg(c("f_card"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.side_hidden = false;
+                super::screen_motion::side_toggled(true);
                 cx.notify();
             }))
     }

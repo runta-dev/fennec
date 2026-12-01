@@ -9,8 +9,9 @@
 use crate::vt::Rgb;
 use gpui::{Hsla, Rgba};
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -313,11 +314,73 @@ pub fn theme() -> Rc<Theme> {
 }
 
 /// A theme color as GPUI paint (magenta if missing, so mistakes show).
+/// FEN-436: while the theme switches, a blend of the old and new color.
 pub fn color(name: &str) -> Hsla {
-    theme()
-        .get(name)
-        .and_then(|v| parse_hex(v))
-        .unwrap_or(gpui::hsla(0.83, 1.0, 0.5, 1.0))
+    let to = theme().get(name).and_then(|v| parse_hex(v));
+    if let (Some(to), Some((from, k))) = (to, fade()) {
+        if let Some(from) = from.get(name).and_then(|v| parse_hex(v)) {
+            return blend(from, to, k);
+        }
+    }
+    to.unwrap_or(gpui::hsla(0.83, 1.0, 0.5, 1.0))
+}
+
+/// FEN-436: how long the dark/light switch blends the colors.
+pub const THEME_FADE: Duration = Duration::from_millis(200);
+
+thread_local! {
+    /// The colors being left, and when the switch happened.
+    static FADE: RefCell<Option<(Rc<Theme>, Instant)>> = const { RefCell::new(None) };
+    /// Off until the window has drawn: the theme applied at launch shows at once.
+    static FADE_ARMED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The window has drawn: later theme switches blend.
+pub fn arm_theme_fade() {
+    FADE_ARMED.with(|a| a.set(true));
+}
+
+/// The colors being left and the switch's eased progress, while it runs.
+fn fade() -> Option<(Rc<Theme>, f32)> {
+    FADE.with(|f| {
+        let mut f = f.borrow_mut();
+        let (from, since) = f.as_ref()?;
+        match crate::app::screen_motion::progress(*since, THEME_FADE, Instant::now()) {
+            Some(k) => Some((from.clone(), k)),
+            None => {
+                *f = None;
+                None
+            }
+        }
+    })
+}
+
+/// Whether the theme switch still needs frames.
+pub fn theme_fading() -> bool {
+    fade().is_some()
+}
+
+/// `a` → `b` at `k`, in sRGB (as CSS transitions blend colors).
+fn blend(a: Hsla, b: Hsla, k: f32) -> Hsla {
+    let (a, b) = (a.to_rgb(), b.to_rgb());
+    let l = |x: f32, y: f32| x + (y - x) * k;
+    Rgba { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: l(a.a, b.a) }.into()
+}
+
+/// The colors on screen now, as a theme (a blend while switching).
+fn shown_theme() -> Rc<Theme> {
+    let Some((from, _)) = fade() else { return theme() };
+    let to = theme();
+    let hex = |h: Hsla| {
+        let c = h.to_rgb();
+        let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u32;
+        format!("#{:02x}{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b), b(c.a))
+    };
+    Rc::new(
+        to.keys()
+            .filter_map(|name| from.contains_key(name).then(|| (name.clone(), hex(color(name)))))
+            .collect(),
+    )
 }
 
 /// Installs new settings; returns whether anything changed.
@@ -330,6 +393,12 @@ pub fn set(s: Settings) -> bool {
         OptionAsAlt::Left => Some(gpui_macos::OptionAsAlt::Left),
         OptionAsAlt::Right => Some(gpui_macos::OptionAsAlt::Right),
     });
+    // FEN-436: a dark/light switch after launch blends from what is shown.
+    let switching = get().dark != s.dark
+        && FADE_ARMED.with(Cell::get)
+        && !crate::ui::reduce_motion()
+        && !cfg!(test);
+    let from = switching.then(shown_theme);
     CURRENT.with(|c| {
         let theme = theme_for(s.dark);
         if *c.borrow().0 == s && *c.borrow().1 == theme {
@@ -338,6 +407,12 @@ pub fn set(s: Settings) -> bool {
         *c.borrow_mut() = (Rc::new(s), Rc::new(theme));
         true
     })
+    .then(|| {
+        if let Some(from) = from {
+            FADE.with(|f| *f.borrow_mut() = Some((from, Instant::now())));
+        }
+    })
+    .is_some()
 }
 
 /// Follows the system's light or dark appearance; true when it changed.
