@@ -151,8 +151,10 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	ctx, cancel := context.WithTimeout(parent, MaxRun)
 	defer cancel()
 	given := personIDs(pending)
+	reviews := &Reviews{}
+	reviews.Add(pending)
 	a := &run{magpie: r.Magpie, dir: dir, history: history,
-		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given}}
+		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Reviews: reviews}}
 	person := board.HasPersonMessage(pending)
 	a.messages = []chatMessage{{Role: "system", Content: r.systemPrompt(project)}}
 	a.add(r.content(r.firstPromptIn(project, c, pending), pending))
@@ -260,6 +262,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		person = person || board.HasPersonMessage(taken)
 		// No turn is running here, so the tools see this at their next call.
 		given = append(given, personIDs(taken)...)
+		reviews.Add(taken)
 		if _, err := r.Store.ProvisionMainHistory(project, dir); err != nil {
 			log.Printf("main channel %s: history files: %v", project, err)
 		}

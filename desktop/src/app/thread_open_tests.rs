@@ -35,6 +35,14 @@ fn reply(id: u64, body: &str) -> MainMessage {
     }
 }
 
+/// An owner agent's reply that reports `reviews` going to review (FEN-338).
+fn review_reply(id: u64, body: &str, reviews: &[u64]) -> MainMessage {
+    MainMessage {
+        reviews: reviews.to_vec(),
+        ..reply(id, body)
+    }
+}
+
 fn event(id: u64, number: u64, status: &str) -> MainMessage {
     MainMessage {
         id,
@@ -93,10 +101,10 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
         app.main.channel = MainChannel {
             messages: vec![
                 event(1, 2, "review"),
-                reply(2, "FEN-2 is ready for review."),
+                review_reply(2, "FEN-2 is ready for review.", &[2]),
                 event(3, 1, "you"),
                 event(4, 2, "review"),
-                reply(5, "FEN-2 again: fixed. FEN-1 asks which port."),
+                review_reply(5, "FEN-2 again: fixed. FEN-1 asks which port.", &[2]),
             ],
             ..Default::default()
         };
@@ -260,17 +268,44 @@ fn one_reply_covering_several_threads_gets_a_button_for_each() {
     let messages = vec![
         event(1, 7, "review"),
         event(2, 8, "review"),
-        reply(3, "FEN-7 and FEN-8 are both done."),
-        event(4, 9, "review"),
-        // Doesn't name FEN-9: the first reply after its event covers it.
-        reply(5, "Ready."),
-        reply(6, "Later remark."),
+        event(3, 9, "review"),
+        // Names FEN-7, FEN-8 and FEN-9, but reports only 7 and 8 in review.
+        review_reply(4, "FEN-7 and FEN-8 are done; FEN-9 is related.", &[7, 8]),
         event(10, 11, "review"),
     ];
-    let map = review_replies(&messages, "FEN");
-    assert_eq!(map.get(&3), Some(&vec![7, 8]));
-    assert_eq!(map.get(&5), Some(&vec![9]));
-    assert!(map.get(&6).is_none());
-    // FEN-11 has no reply yet: no button in the channel.
-    assert_eq!(map.values().flatten().count(), 3);
+    let map = review_replies(&messages);
+    assert_eq!(map.get(&4), Some(&vec![7, 8]));
+    // FEN-9 is only mentioned and FEN-11 has no reply yet: no buttons.
+    assert_eq!(map.values().flatten().count(), 2);
+}
+
+/// FEN-338: the reply to a thread's review event gets its Mark done.
+#[test]
+fn a_review_event_reply_gets_mark_done() {
+    use super::main_channel::review_replies;
+    let messages = vec![
+        event(1, 324, "review"),
+        review_reply(2, "**FEN-324 → in review**: fixed in abb733e.", &[324]),
+    ];
+    assert_eq!(review_replies(&messages).get(&2), Some(&vec![324]));
+}
+
+/// FEN-338: the user's report. A reply that only mentions a thread in
+/// review (a possible cause), after the reply that reported it, gets
+/// nothing, and doesn't take the button from the real one.
+#[test]
+fn a_passing_mention_gets_no_mark_done() {
+    use super::main_channel::review_replies;
+    let messages = vec![
+        event(130, 324, "review"),
+        review_reply(131, "**FEN-324 → in review**", &[324]),
+        reply(137, "loading dots missing"),
+        reply(139, "Opened FEN-336 for the loading dots; FEN-324's send change may be the cause. FEN-334 goes ahead as agreed."),
+    ];
+    let map = review_replies(&messages);
+    assert!(map.get(&139).is_none(), "{map:?}");
+    assert_eq!(map.get(&131), Some(&vec![324]));
+    // A mention with no review reply at all: nothing anywhere.
+    let messages = vec![event(1, 5, "review"), reply(2, "FEN-5 may explain it.")];
+    assert!(review_replies(&messages).is_empty());
 }

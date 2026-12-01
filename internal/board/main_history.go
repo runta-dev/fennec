@@ -100,11 +100,21 @@ func (s Store) archiveMessages(project string, messages []MainMessage) error {
 			newest = max(newest, m.ID)
 		}
 	}
-	byDay := map[string][]MainMessage{}
+	var add []MainMessage
 	for _, m := range messages {
 		if m.ID > newest {
-			byDay[dayOf(m)] = append(byDay[dayOf(m)], m)
+			add = append(add, m)
 		}
+	}
+	return s.upsertArchive(project, add)
+}
+
+// upsertArchive writes messages into their days' records, replacing the
+// ones with the same id.
+func (s Store) upsertArchive(project string, messages []MainMessage) error {
+	byDay := map[string][]MainMessage{}
+	for _, m := range messages {
+		byDay[dayOf(m)] = append(byDay[dayOf(m)], m)
 	}
 	for day, add := range byDay {
 		d, err := s.readDay(project, day)

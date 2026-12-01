@@ -781,6 +781,10 @@ pub struct MainMessage {
     /// person's nor the owner agent's.
     pub system: bool,
     pub event: Option<MainEvent>,
+    /// FEN-338: the threads an owner agent's reply asks the person to
+    /// accept (it reports their review event). Mark done shows for these
+    /// only, never for a thread the text merely names.
+    pub reviews: Vec<u64>,
 }
 
 /// The thread a system line is about (FEN-312).

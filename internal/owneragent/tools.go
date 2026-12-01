@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"fennec/internal/board"
@@ -29,6 +31,100 @@ type Tools struct {
 	// so far: a thread it files keeps them as its origin, the person's own
 	// words (FEN-330), unless it names others in request_messages.
 	Given *[]int
+	// Reviews are the review events handed to this run (FEN-338): a
+	// reply's Mark done can only be for these threads.
+	Reviews *Reviews
+}
+
+// Reviews tracks the "→ review" events handed to one run and which of
+// them a reply already reports.
+type Reviews struct {
+	Events []board.MainMessage
+	// Person: the run was also given a message from the person, so a reply
+	// covers review events only when it names them.
+	Person  bool
+	claimed map[int]bool
+}
+
+// Add records messages handed to the run.
+func (r *Reviews) Add(messages []board.MainMessage) {
+	for _, m := range messages {
+		if board.IsReviewEvent(m) {
+			r.Events = append(r.Events, m)
+		} else if !m.Agent && !m.System {
+			r.Person = true
+		}
+	}
+}
+
+// claim picks the review events a reply reports: those of refs (thread
+// references, e.g. FEN-12), or with refs nil, all not yet reported when
+// the run was started for events only. A thread no longer in review gets
+// no button. It returns the thread numbers, the event ids and what it
+// refused, for the tool's answer.
+func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
+	r := t.Reviews
+	if r == nil {
+		return nil, nil, refs
+	}
+	if r.claimed == nil {
+		r.claimed = map[int]bool{}
+	}
+	key := ""
+	if p, err := t.Store.Project(t.Project); err == nil {
+		key = p.Key
+	}
+	inReview := func(n int) bool {
+		q, err := t.Store.Request(t.Project, n)
+		return err == nil && q.Status == board.Review
+	}
+	// The newest event of each thread.
+	newest := map[int]board.MainMessage{}
+	var order []int
+	for _, e := range r.Events {
+		if _, ok := newest[e.Event.Number]; !ok {
+			order = append(order, e.Event.Number)
+		}
+		newest[e.Event.Number] = e
+	}
+	take := func(n int) bool {
+		e, ok := newest[n]
+		if !ok || !inReview(n) || slices.Contains(numbers, n) {
+			return false
+		}
+		r.claimed[n] = true
+		numbers = append(numbers, n)
+		events = append(events, e.ID)
+		return true
+	}
+	if refs == nil {
+		if !r.Person {
+			for _, n := range order {
+				if !r.claimed[n] {
+					take(n)
+				}
+			}
+		}
+		return
+	}
+	for _, ref := range refs {
+		n, ok := refNumber(ref, key)
+		if !ok || !take(n) {
+			refused = append(refused, ref)
+		}
+	}
+	return
+}
+
+// refNumber reads "FEN-12" (or "#12", "12") as 12.
+func refNumber(ref, key string) (int, bool) {
+	ref = strings.TrimSpace(ref)
+	if key != "" && len(ref) > len(key)+1 && strings.EqualFold(ref[:len(key)+1], key+"-") {
+		ref = ref[len(key)+1:]
+	}
+	ref = strings.TrimPrefix(ref, "#")
+	n, err := strconv.Atoi(ref)
+	return n, err == nil && n > 0
 }
 
 // personIDs lists the IDs of the person's messages among messages.
@@ -47,8 +143,12 @@ var toolList = []map[string]any{
 		"name":        "reply",
 		"description": "Post a message to the person in the project's channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
 		"inputSchema": map[string]any{
-			"type":                 "object",
-			"properties":           map[string]any{"text": map[string]any{"type": "string", "description": "The message, in the person's language."}},
+			"type": "object",
+			"properties": map[string]any{
+				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message. Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only, all review events no earlier reply covered; [] for none."},
+			},
 			"required":             []string{"text"},
 			"additionalProperties": false,
 		},
@@ -85,12 +185,26 @@ var toolList = []map[string]any{
 func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	switch name {
 	case "reply":
-		var in struct{ Text string }
+		var in struct {
+			Text   string
+			Review []string
+		}
 		if json.Unmarshal(raw, &in) != nil || strings.TrimSpace(in.Text) == "" {
 			return "", errors.New("reply needs text")
 		}
-		if _, err := t.Store.PostMain(t.Project, "owner", in.Text, true); err != nil {
+		// An explicit [] means none; a missing review is nil.
+		var probe struct{ Review *[]string }
+		json.Unmarshal(raw, &probe)
+		refs := in.Review
+		if probe.Review != nil && refs == nil {
+			refs = []string{}
+		}
+		numbers, events, refused := t.claim(refs)
+		if _, err := t.Store.PostMainReply(t.Project, in.Text, numbers, events); err != nil {
 			return "", err
+		}
+		if len(refused) > 0 {
+			return fmt.Sprintf("Posted to the channel. No Mark done for %s: not a thread in review whose review event you were given.", strings.Join(refused, ", ")), nil
 		}
 		return "Posted to the channel.", nil
 	case "thread":

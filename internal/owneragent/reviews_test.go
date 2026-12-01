@@ -1,0 +1,127 @@
+package owneragent
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"fennec/internal/board"
+)
+
+// reviewEvents finishes threads (each goes to review), notes their events
+// and returns them as the channel shows them.
+func reviewEvents(t *testing.T, s board.Store, p board.Project, titles ...string) []board.MainMessage {
+	t.Helper()
+	s.NoteMainEvents(p.ID) // the first look only baselines
+	for i, title := range titles {
+		finish(t, s, p, title, []string{"calm-fox", "bold-owl", "wise-elk"}[i], "Done in abc123.", board.Resolved)
+	}
+	if _, err := s.NoteMainEvents(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Main(p.ID)
+	var out []board.MainMessage
+	for _, m := range c.Messages {
+		if board.IsReviewEvent(m) {
+			out = append(out, m)
+		}
+	}
+	if len(out) != len(titles) {
+		t.Fatalf("%d review events for %d threads: %+v", len(out), len(titles), c.Messages)
+	}
+	return out
+}
+
+func reply(t *testing.T, tools Tools, args map[string]any) (board.MainMessage, string) {
+	t.Helper()
+	raw, _ := json.Marshal(args)
+	out, err := tools.Call("reply", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := tools.Store.Main(tools.Project)
+	return c.Messages[len(c.Messages)-1], out
+}
+
+// FEN-338: the reply a review event started carries that thread for Mark
+// done; a reply that only mentions threads carries none.
+func TestReplyToReviewEventCarriesTheThread(t *testing.T) {
+	s, p := setup(t)
+	events := reviewEvents(t, s, p, "Fix the loading dots")
+	n := events[0].Event.Number
+	reviews := &Reviews{}
+	reviews.Add(events)
+	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
+	m, _ := reply(t, tools, map[string]any{"text": fmt.Sprintf("**%s-%d → in review**", p.Key, n)})
+	if !slices.Equal(m.Reviews, []int{n}) || !slices.Equal(m.ReplyTo, []int{events[0].ID}) {
+		t.Fatalf("reviews %v reply_to %v", m.Reviews, m.ReplyTo)
+	}
+	// A second reply of the same run mentions it again: no second button.
+	m, _ = reply(t, tools, map[string]any{"text": fmt.Sprintf("%s-%d may also explain the delay.", p.Key, n)})
+	if len(m.Reviews) != 0 {
+		t.Fatalf("a passing mention carries %v", m.Reviews)
+	}
+}
+
+// FEN-338: the screenshot's case. A run for the person's message mentions
+// a thread that is in review: no Mark done, whatever the text says.
+func TestPassingMentionCarriesNoReview(t *testing.T) {
+	s, p := setup(t)
+	events := reviewEvents(t, s, p, "Send latency")
+	n := events[0].Event.Number
+	person, _ := s.PostMain(p.ID, "shiqimei", "the loading dots are gone", false)
+	reviews := &Reviews{}
+	reviews.Add([]board.MainMessage{person})
+	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
+	m, _ := reply(t, tools, map[string]any{"text": fmt.Sprintf("I opened FEN-99; %s-%d may be the cause.", p.Key, n)})
+	if len(m.Reviews) != 0 {
+		t.Fatalf("passing mention carries %v", m.Reviews)
+	}
+	// Naming it explicitly doesn't help either: its event wasn't given.
+	m, out := reply(t, tools, map[string]any{"text": "again", "review": []string{fmt.Sprintf("%s-%d", p.Key, n)}})
+	if len(m.Reviews) != 0 || !strings.Contains(out, "No Mark done") {
+		t.Fatalf("reviews %v, tool said %q", m.Reviews, out)
+	}
+}
+
+// FEN-338: a reply covering several threads carries only those it reports
+// in review; a run that also has the person's message needs them named.
+func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
+	s, p := setup(t)
+	events := reviewEvents(t, s, p, "One", "Two")
+	a, b := events[0].Event.Number, events[1].Event.Number
+	other, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body") // queued, not in review
+	person, _ := s.PostMain(p.ID, "shiqimei", "and file a thread for X", false)
+	reviews := &Reviews{}
+	reviews.Add(append(events, person))
+	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
+	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
+	text := fmt.Sprintf("Filed %s. %s and %s are mentioned; %s is ready.", ref(other.Number), ref(a), ref(other.Number), ref(b))
+	m, _ := reply(t, tools, map[string]any{"text": "Filed it."})
+	if len(m.Reviews) != 0 {
+		t.Fatalf("the person's run gave %v without naming any", m.Reviews)
+	}
+	m, out := reply(t, tools, map[string]any{"text": text, "review": []string{ref(b), ref(other.Number)}})
+	if !slices.Equal(m.Reviews, []int{b}) || !slices.Equal(m.ReplyTo, []int{events[1].ID}) {
+		t.Fatalf("reviews %v reply_to %v", m.Reviews, m.ReplyTo)
+	}
+	if !strings.Contains(out, ref(other.Number)) {
+		t.Fatalf("tool didn't say %s was refused: %q", ref(other.Number), out)
+	}
+	// Events only, no review given: one reply covers both.
+	reviews = &Reviews{}
+	reviews.Add(events)
+	m, _ = reply(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "both done"})
+	if !slices.Equal(m.Reviews, []int{a, b}) {
+		t.Fatalf("event-only reply carries %v", m.Reviews)
+	}
+	// review: [] means none.
+	reviews = &Reviews{}
+	reviews.Add(events)
+	m, _ = reply(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "fyi", "review": []string{}})
+	if len(m.Reviews) != 0 {
+		t.Fatalf("review [] carries %v", m.Reviews)
+	}
+}

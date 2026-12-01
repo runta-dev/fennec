@@ -41,6 +41,14 @@ type MainMessage struct {
 	// is: the Mac's daemon uploads them first.
 	Attachments []Attachment `json:"attachments,omitempty"`
 	At          time.Time    `json:"at"`
+	// Reviews are the threads (request numbers) an owner agent's reply asks
+	// the person to accept: it reports their "→ review" event (FEN-338).
+	// Clients show Mark done for these only, never for a thread the text
+	// merely names.
+	Reviews []int `json:"reviews,omitempty"`
+	// ReplyTo are the ids of the thread events an owner agent's reply
+	// answers (FEN-338).
+	ReplyTo []int `json:"reply_to,omitempty"`
 }
 
 // MainChannel is the channel as clients read it.
@@ -56,6 +64,9 @@ type MainChannel struct {
 	// noted (request number → runEnd), so each end is posted once (FEN-312).
 	// Null until the first look; an empty map after it (so no omitempty).
 	Ends map[string]string `json:"ends"`
+	// ReviewsLinked: the replies posted before FEN-338 have been linked to
+	// the review events they answer (LinkMainReviews), once.
+	ReviewsLinked bool `json:"reviews_linked,omitempty"`
 }
 
 // MainKeep is how many messages the channel keeps.

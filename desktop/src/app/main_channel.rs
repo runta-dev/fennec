@@ -629,8 +629,8 @@ impl FennecWindow {
             })
         };
         // FEN-316: the owner agent's reply on a thread just in review carries
-        // its Mark done, one per thread it covers.
-        let accepts = review_replies(&self.main.channel.messages, &key);
+        // its Mark done, one per thread it covers (FEN-338: as stored).
+        let accepts = review_replies(&self.main.channel.messages);
         for m in &self.main.channel.messages {
             if m.system {
                 rows.push(bubbles::Row {
@@ -773,31 +773,26 @@ fn mentions(body: &str, key: &str, number: u64) -> bool {
         })
 }
 
-/// FEN-316: which owner-agent reply carries each thread's Mark done, as
-/// reply id → thread numbers in the order they went to review. For each
-/// thread, its newest "→ review" event decides: the newest reply after it
-/// that names the thread, else the first reply after it. A thread the owner
-/// agent hasn't answered yet has no button in the channel (its card has one).
-pub(super) fn review_replies(
-    messages: &[board::MainMessage],
-    key: &str,
-) -> std::collections::BTreeMap<u64, Vec<u64>> {
-    let mut newest: Vec<(u64, usize)> = Vec::new();
-    for (i, m) in messages.iter().enumerate() {
-        if let Some(e) = m.event.as_ref().filter(|e| m.system && e.status == "review") {
-            newest.retain(|(n, _)| *n != e.number);
-            newest.push((e.number, i));
+/// Which owner-agent reply carries each thread's Mark done, as reply id →
+/// thread numbers. FEN-338: only the threads the reply itself says it asks
+/// the person to accept (`reviews`, stored by the board when the owner
+/// agent answered their review event), never threads its text names. A
+/// thread reported in review more than once keeps its button on the newest
+/// such reply only. Whether it's a button, a green Done or nothing is the
+/// thread's current status (`reply_mark_done`).
+pub(super) fn review_replies(messages: &[board::MainMessage]) -> std::collections::BTreeMap<u64, Vec<u64>> {
+    let mut newest: std::collections::BTreeMap<u64, u64> = Default::default();
+    for m in messages.iter().filter(|m| m.agent) {
+        for &n in &m.reviews {
+            newest.insert(n, m.id);
         }
     }
     let mut out: std::collections::BTreeMap<u64, Vec<u64>> = Default::default();
-    for (number, at) in newest {
-        let after = || messages.iter().skip(at + 1).filter(|m| m.agent);
-        let reply = after()
-            .filter(|m| mentions(&m.body, key, number))
-            .last()
-            .or_else(|| after().next());
-        if let Some(reply) = reply {
-            out.entry(reply.id).or_default().push(number);
+    for m in messages.iter().filter(|m| m.agent) {
+        for &n in &m.reviews {
+            if newest.get(&n) == Some(&m.id) && !out.get(&m.id).is_some_and(|v| v.contains(&n)) {
+                out.entry(m.id).or_default().push(n);
+            }
         }
     }
     out
