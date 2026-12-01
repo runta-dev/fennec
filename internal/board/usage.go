@@ -184,6 +184,28 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 	return out, nil
 }
 
+// keepMetered drops the accounts that can't be read of providers that never
+// report an allowance (FEN-472: Grok, whose plugin tells none even signed
+// in, so the Mac's magpie shows no Grok card at all): such a row could never
+// show usage. Providers seen with windows, now or in an earlier reading, keep
+// their unreadable accounts (a revoked Codex or a signed-out Claude); seen
+// records them.
+func keepMetered(providers []ProviderUsage, seen map[string]bool) []ProviderUsage {
+	for _, p := range providers {
+		if len(p.Windows) > 0 {
+			seen[p.Provider] = true
+		}
+	}
+	out := []ProviderUsage{}
+	for _, p := range providers {
+		if p.Error != "" && len(p.Windows) == 0 && !seen[p.Provider] {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 func clampPct(v float64) float64 {
 	if math.IsNaN(v) {
 		return 0
@@ -199,6 +221,9 @@ type usageReader struct {
 	at     time.Time // when last was taken (success or failure)
 	ok     bool      // whether the last read succeeded
 	flight chan struct{}
+	// metered are the providers that have reported allowance windows,
+	// in any reading since start (keepMetered).
+	metered map[string]bool
 
 	url    string
 	client *http.Client
@@ -265,7 +290,10 @@ func (u *usageReader) refresh(done chan struct{}) {
 	u.at = u.now()
 	u.ok = err == nil
 	if err == nil {
-		u.last = Usage{Providers: providers, ReadAt: u.at.UTC()}
+		if u.metered == nil {
+			u.metered = map[string]bool{}
+		}
+		u.last = Usage{Providers: keepMetered(providers, u.metered), ReadAt: u.at.UTC()}
 	} else {
 		u.last.Error = err.Error()
 		if u.last.Providers == nil {

@@ -130,7 +130,7 @@ func TestUsageReaderCachesAndKeepsTheLastGoodReading(t *testing.T) {
 	ctx := context.Background()
 
 	first := u.read(ctx)
-	if first.Error != "" || len(first.Providers) != 6 || !first.ReadAt.Equal(now) {
+	if first.Error != "" || len(first.Providers) != 5 || !first.ReadAt.Equal(now) {
 		t.Fatalf("first = %+v", first)
 	}
 	now = now.Add(usageTTL - time.Second)
@@ -143,7 +143,7 @@ func TestUsageReaderCachesAndKeepsTheLastGoodReading(t *testing.T) {
 	now = now.Add(2 * time.Second)
 	status.Store(http.StatusBadGateway)
 	failed := u.read(ctx)
-	if failed.Error == "" || len(failed.Providers) != 6 || reads.Load() != 2 {
+	if failed.Error == "" || len(failed.Providers) != 5 || reads.Load() != 2 {
 		t.Fatalf("failed read = %+v (reads %d)", failed, reads.Load())
 	}
 	// A failure is tried again sooner than a success, but not at once.
@@ -169,7 +169,7 @@ func TestUsageReaderSharesOneReadAmongCallers(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if got := u.read(context.Background()); len(got.Providers) != 6 {
+			if got := u.read(context.Background()); len(got.Providers) != 5 {
 				t.Errorf("got %+v", got)
 			}
 		}()
@@ -221,7 +221,7 @@ func TestUsageRoute(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Providers) != 6 || got.Providers[0].Windows[1].Left != 17 || got.Providers[0].Windows[1].ResetsAt != "2026-12-03T10:00:00Z" || got.ReadAt == "" {
+	if len(got.Providers) != 5 || got.Providers[0].Windows[1].Left != 17 || got.Providers[0].Windows[1].ResetsAt != "2026-12-03T10:00:00Z" || got.ReadAt == "" {
 		t.Fatalf("got %s", rec.Body)
 	}
 }
@@ -254,7 +254,7 @@ func TestUsageReaderCallerThatStopsWaitingLeavesTheReadToFinish(t *testing.T) {
 		t.Fatalf("a hurried caller got %+v", got)
 	}
 	close(gate)
-	if got := u.read(context.Background()); len(got.Providers) != 6 || got.Error != "" {
+	if got := u.read(context.Background()); len(got.Providers) != 5 || got.Error != "" {
 		t.Fatalf("next caller got %+v", got)
 	}
 	if n := reads.Load(); n != 1 {
@@ -271,5 +271,29 @@ func TestWindowSpansComeFromTheirNames(t *testing.T) {
 	got, _ := parseMagpieQuotas([]byte(magpieReport))
 	if got[0].Windows[0].SpanSecs != 18000 || got[1].Windows[0].SpanSecs != 0 {
 		t.Fatalf("spans: %+v / %+v", got[0].Windows, got[1].Windows)
+	}
+}
+
+// FEN-472 (#764): an unreadable account of a provider that never reports an
+// allowance (Grok) is left out; one of a provider that does (a revoked
+// Codex beside a readable one, or a Claude seen readable before) stays.
+func TestKeepMeteredDropsProvidersWithoutAllowances(t *testing.T) {
+	seen := map[string]bool{}
+	got := keepMetered([]ProviderUsage{
+		{Provider: "codex", Windows: []UsageWindow{{Name: "7 days", Left: 98}}},
+		{Provider: "grok", Error: "signed out"},
+		{Provider: "codex", Error: "revoked"},
+		{Provider: "claude", Error: "signed out"},
+	}, seen)
+	var names []string
+	for _, p := range got {
+		names = append(names, p.Provider+"/"+p.Error)
+	}
+	if strings.Join(names, ",") != "codex/,codex/revoked" {
+		t.Fatalf("kept %v", names)
+	}
+	seen["claude"] = true // read before
+	if got := keepMetered([]ProviderUsage{{Provider: "claude", Error: "signed out"}}, seen); len(got) != 1 {
+		t.Fatalf("a provider read before lost its row: %+v", got)
 	}
 }

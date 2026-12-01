@@ -128,9 +128,17 @@ fn window_label_in(name: &str, language: &str) -> String {
     head + &tail
 }
 
-/// A plan as the vendor names it ("pro", "self_serve_business_prolite") in
-/// a few readable words.
+/// A plan as the vendor names it ("pro", "team") in a readable word.
+/// ChatGPT's business seats come as "self_serve_business_prolite" and the
+/// like (#764: it read "Prolite"): the plan is Business; same for
+/// Enterprise and Edu.
 fn plan_label(plan: &str) -> String {
+    let lower = plan.to_lowercase();
+    for (word, label) in [("business", "Business"), ("enterprise", "Enterprise"), ("edu", "Edu")] {
+        if lower.split('_').any(|w| w == word) {
+            return label.to_owned();
+        }
+    }
     let word = plan.rsplit('_').next().unwrap_or(plan);
     let mut chars = word.chars();
     chars.next().map(|f| f.to_uppercase().chain(chars).collect()).unwrap_or_default()
@@ -523,10 +531,22 @@ mod tests {
                 // No timed windows: the first two, as Magpie lists them.
                 account("cursor", "Cursor", "", vec![win("Cursor Models", 92.0, "c"), win("Other Models", 0.0, "c")]),
                 account("grok", "Grok", "", vec![]),
-                account("codex", "Codex", "Prolite", vec![]),
+                account("codex", "Codex", "Business", vec![]),
             ]
         );
         assert!(accounts(&Usage::default()).is_empty());
+    }
+
+    #[test]
+    fn plans_read_as_their_names() {
+        use super::plan_label;
+        assert_eq!(plan_label("self_serve_business_prolite"), "Business");
+        assert_eq!(plan_label("business"), "Business");
+        assert_eq!(plan_label("enterprise"), "Enterprise");
+        assert_eq!(plan_label("pro"), "Pro");
+        assert_eq!(plan_label("team"), "Team");
+        assert_eq!(plan_label("Team"), "Team");
+        assert_eq!(plan_label(""), "");
     }
 
     #[test]

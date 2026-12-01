@@ -25,6 +25,11 @@ type CredentialMigrationReport struct {
 	Updated   int `json:"updated"`
 	Preserved int `json:"preserved"`
 	Ambiguous int `json:"ambiguous"`
+	// Revived counts revoked cloud copies replaced by the Mac's working
+	// sign-in, Removed accounts removed on the Mac and so from the cloud
+	// (FEN-472).
+	Revived int `json:"revived,omitempty"`
+	Removed int `json:"removed,omitempty"`
 }
 type credentialPair struct {
 	Source string `json:"source"`
@@ -255,6 +260,9 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 	}
 	sort.Strings(names)
 	writes := []credentialWrite{}
+	// Codex folders whose revoked sign-in is set aside once the stores are
+	// written (revokedCodexFolder).
+	var asideFolders []string
 	getLegacy := func(key string) string { var value string; json.Unmarshal(baseline[key], &value); return value }
 	setLegacy := func(key, value string) { baseline[key], _ = json.Marshal(value) }
 	for _, name := range names {
@@ -294,6 +302,14 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 			for _, value := range remote {
 				if _, ok := value.(map[string]any); !ok {
 					return report, fmt.Errorf("invalid remote subscription record")
+				}
+			}
+			// FEN-472: every account the Mac has, synced or not, to tell an
+			// account removed on the Mac from one it only keeps to itself.
+			onMac := map[string]bool{}
+			for _, value := range source {
+				if entry, ok := value.(map[string]any); ok {
+					onMac["login:"+credentialHash(legacyCredentialJSON([]any{credentialText(entry["agent"]), credentialText(entry["id"])}))] = true
 				}
 			}
 			for _, value := range source {
@@ -336,6 +352,27 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 					continue
 				}
 				existing := remote[matches[0]].(map[string]any)
+				if folder, ok := revokedCodexFolder(home, existing, entry); ok {
+					// FEN-472: the cloud's copy of this account sits in a Codex
+					// folder of its own that nothing keeps signed in (a copy left
+					// by an older layout), and ChatGPT revoked it: one refresh
+					// token on two computers, the Mac's refresh revoked the copy.
+					// Take the Mac's sign-in as an access-only copy (magpie never
+					// renews it, so it can't revoke the Mac's again; the Mac's
+					// refreshes reach the cloud with every change) and set the
+					// dead folder's sign-in aside, so magpie stops reading it.
+					existing["auth"] = entry["auth"]
+					existing["accessOnly"] = true
+					for _, k := range []string{"home", "lapsed", "refused", "renewed"} {
+						delete(existing, k)
+					}
+					asideFolders = append(asideFolders, folder)
+					sourceHash := normalizedCredentialHash(entry["auth"])
+					setLegacy(key, credentialHash(legacyCredentialJSON(entry["auth"])))
+					baseline["v2:"+key], _ = json.Marshal(credentialPair{Source: sourceHash, Remote: sourceHash})
+					report.Revived++
+					continue
+				}
 				if credentialTruth(existing["hidden"]) || credentialTruth(existing["home"]) || credentialTruth(existing["own"]) {
 					report.Preserved++
 					continue
@@ -382,6 +419,23 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				}
 				baseline["v2:"+key], _ = json.Marshal(credentialPair{Source: sourceHash, Remote: currentHash})
 			}
+			// FEN-472: an account the Mac sent before (the baseline names it)
+			// and has no more was removed there: remove the cloud's copy too.
+			// Accounts the cloud signed in to itself have no baseline and stay.
+			kept := remote[:0]
+			for _, value := range remote {
+				existing := value.(map[string]any)
+				key := "login:" + credentialHash(legacyCredentialJSON([]any{credentialText(existing["agent"]), credentialText(existing["id"])}))
+				_, fromMac := baseline["v2:"+key]
+				if fromMac && !onMac[key] && !credentialTruth(existing["home"]) && !strings.HasPrefix(credentialText(existing["agent"]), "plugin:") {
+					delete(baseline, "v2:"+key)
+					delete(baseline, key)
+					report.Removed++
+					continue
+				}
+				kept = append(kept, value)
+			}
+			remote = kept
 			data, _ = json.Marshal(remote)
 		case "plugin-auth.json":
 			source, ok := parsed.(map[string]any)
@@ -422,6 +476,18 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				}
 				remote[key] = value
 				setLegacy("plugin:"+key, digest)
+			}
+			// FEN-472: a plugin sign-in the Mac sent before and has no more
+			// (the account was removed there) leaves the cloud too.
+			for key := range remote {
+				if _, sent := source[key]; sent {
+					continue
+				}
+				if _, fromMac := baseline["plugin:"+key]; fromMac {
+					delete(remote, key)
+					delete(baseline, "plugin:"+key)
+					report.Removed++
+				}
 			}
 			data, _ = json.Marshal(remote)
 		case "migrations.json":
@@ -552,7 +618,42 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 	if err := atomicCredential(marker, state); err != nil {
 		return report, err
 	}
+	for _, folder := range asideFolders {
+		auth := filepath.Join(folder, "auth.json")
+		_ = os.Rename(auth, auth+".revoked")
+	}
 	return report, nil
+}
+
+// revokedCodexFolder says whether the cloud's record of a Codex account is a
+// revoked sign-in in a Codex folder Fennec doesn't run Codex with, while the
+// Mac sends a newer, working sign-in of the same ChatGPT account; and which
+// folder. Fennec's own Codex folder (~/.local/fennec/native/codex) is kept in
+// step by the native credential sync and is never set aside here.
+func revokedCodexFolder(home string, existing, entry map[string]any) (string, bool) {
+	if credentialText(existing["agent"]) != "codex" || credentialText(entry["agent"]) != "codex" {
+		return "", false
+	}
+	folder := credentialText(existing["home"])
+	if folder == "" || !filepath.IsAbs(folder) || credentialTruth(entry["home"]) {
+		return "", false
+	}
+	if !credentialTruth(existing["refused"]) && !strings.Contains(strings.ToLower(credentialText(existing["lapsed"])), "revoked") {
+		return "", false
+	}
+	if credentialTruth(entry["lapsed"]) || credentialTruth(entry["refused"]) {
+		return "", false
+	}
+	managed := filepath.Join(home, ".local/fennec/native/codex")
+	if filepath.Clean(folder) == filepath.Clean(managed) || filepath.Dir(filepath.Clean(folder)) != filepath.Clean(home) {
+		return "", false
+	}
+	localID, localIAT, _, localOK := subscriptionTokenMetadata(entry["auth"])
+	remoteID, remoteIAT, _, remoteOK := subscriptionTokenMetadata(existing["auth"])
+	if !localOK || !remoteOK || localID != remoteID || localIAT <= remoteIAT {
+		return "", false
+	}
+	return filepath.Clean(folder), true
 }
 func subscriptionTokenMetadata(value any) (string, int64, int64, bool) {
 	auth, ok := value.(map[string]any)

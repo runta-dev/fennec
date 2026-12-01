@@ -69,14 +69,11 @@ func (s *daemonServices) startMagpieCredentialSync(ctx context.Context, epoch ui
 	}
 	changes := setup.WatchFiles(ctx, paths, time.Minute)
 	syncer := magpieCredentialSync{gather: func() (map[string]string, error) { return setup.GatherMagpieCredentials(s.home) }}
-	// Initialize synchronously before preparation starts gathering its inputs.
-	// A goroutine here could run after preparation and acknowledge an edit that
-	// was never sent. Watch before reading to retain initialization-time edits.
-	if newDesktopSettings(s.home).value.Magpie {
-		if files, err := syncer.gather(); err == nil {
-			syncer.last, _ = magpieCredentialDigest(files)
-		}
-	}
+	// FEN-472: no digest is taken at start, so the first step sends the
+	// Mac's stores once per daemon start. The cloud's merge is idempotent,
+	// and a sign-in it could not take before (a revoked cloud copy) or an
+	// account removed on the Mac reaches it without waiting for the next
+	// edit. Watch before reading to retain start-time edits.
 	syncer.push = func(ctx context.Context, files map[string]string) error {
 		if !newDesktopSettings(s.home).value.Magpie {
 			return fmt.Errorf("gateway disabled")
