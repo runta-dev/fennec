@@ -18,6 +18,7 @@ import (
 // message; ReplyTo the thread events it answers.
 type MainReply struct {
 	Text    string
+	Notice  string
 	Items   []MainReplyItem
 	After   string
 	Reviews []int
@@ -82,7 +83,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	}
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Body: body, At: s.now(),
+		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Body: body, Notice: r.Notice, At: s.now(),
 			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
 		c.Next++
 		c.Messages = append(c.Messages, m)

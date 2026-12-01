@@ -335,7 +335,9 @@ func (c MainChannel) Visible() MainChannel {
 	shown := make([]MainMessage, 0, len(c.Messages))
 	for _, m := range c.Messages {
 		if !m.Quiet {
-			shown = append(shown, m)
+			if message, visible := visibleMainMessage(m); visible {
+				shown = append(shown, message)
+			}
 		}
 	}
 	c.Messages = shown

@@ -890,6 +890,7 @@ pub struct MainMessage {
     pub author: String,
     pub agent: bool,
     pub body: String,
+    pub notice: String,
     /// Images pasted with the message (FEN-294).
     pub attachments: Vec<Attachment>,
     pub at: String,

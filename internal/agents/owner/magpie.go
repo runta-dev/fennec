@@ -233,7 +233,7 @@ func (m *Magpie) request(ctx context.Context, method, path string, body []byte) 
 func unavailable(err error) error {
 	var op *net.OpError
 	if errors.As(err, &op) && op.Op == "dial" && !errors.Is(err, ErrNotMagpie) {
-		return fmt.Errorf("%w: %v", errUnavailable, err)
+		return fmt.Errorf("%w: %w", errUnavailable, err)
 	}
 	return err
 }

@@ -32,7 +32,8 @@ type MainMessage struct {
 	Agent bool `json:"agent,omitempty"`
 	// Model is the model an owner agent's message was written on, a
 	// Magpie id such as codex/gpt-6-astra (FEN-485).
-	Model string `json:"model,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Notice string `json:"notice,omitempty"`
 	// System marks a thread event (FEN-312, see main_events.go): neither the
 	// person's nor the owner agent's. Like a person's message it starts an
 	// owner agent; Event says what happened.
@@ -116,7 +117,8 @@ type MainChannel struct {
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
-	Handled int `json:"handled"`
+	Handled  int  `json:"handled"`
+	InFlight *int `json:"in_flight,omitempty"`
 	// Next numbers the next message.
 	Next int `json:"next"`
 	// Ends is where each thread's latest run ended when events were last
@@ -381,6 +383,10 @@ func (s Store) TakeMainThrough(project string, id int, working bool) ([]MainMess
 			}
 		}
 		if len(taken) > 0 {
+			if c.InFlight == nil {
+				previous := c.Handled
+				c.InFlight = &previous
+			}
 			c.Handled = taken[len(taken)-1].ID
 			c.Working = c.Working || working
 		}
@@ -396,6 +402,7 @@ func (s Store) ReleaseMain(project string, handled, through int) error {
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		if c.Handled == through {
 			c.Handled = handled
+			c.InFlight = nil
 		}
 		c.Working = false
 		return nil
@@ -427,11 +434,14 @@ func (s Store) TakeMain(project string) ([]MainMessage, error) {
 // SetMainWorking records whether an owner agent is running.
 func (s Store) SetMainWorking(project string, working bool) error {
 	c, err := s.Main(project)
-	if err == nil && c.Working == working {
+	if err == nil && c.Working == working && (working || c.InFlight == nil) {
 		return nil
 	}
 	_, err = s.changeMain(project, func(c *MainChannel) error {
 		c.Working = working
+		if !working {
+			c.InFlight = nil
+		}
 		return nil
 	})
 	return err

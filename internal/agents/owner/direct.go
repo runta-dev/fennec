@@ -121,6 +121,9 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 }
 
 func (r *run) call(ctx context.Context, name, args string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	raw := json.RawMessage(args)
 	if strings.TrimSpace(args) == "" {
 		raw = json.RawMessage(`{}`)
@@ -291,6 +294,16 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	defer check.Stop()
 	finish := func(err error) error {
 		stopTurn()
+		if parent.Err() != nil || errors.Is(err, context.Canceled) {
+			settled = true
+			if releaseErr := r.Store.ReleaseMain(project, c.Handled, seen); releaseErr != nil {
+				log.Printf("main channel %s: release interrupted messages: %v", project, releaseErr)
+			}
+			if parent.Err() == nil {
+				return fmt.Errorf("%w: %w", errUnavailable, err)
+			}
+			return parent.Err()
+		}
 		if person || err != nil {
 			r.fail(project, start, lastText, err)
 		}
@@ -306,6 +319,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				reported = true
 			}
 			if res.err != nil {
+				if parent.Err() != nil || errors.Is(res.err, context.Canceled) {
+					return finish(res.err)
+				}
 				if errors.Is(res.err, errUnavailable) && !a.acted && len(a.messages) == untouched {
 					stopTurn()
 					settled = true // given back: the next run counts them

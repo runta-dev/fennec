@@ -65,7 +65,7 @@ impl DerivedCache {
     ) -> &Derived {
         let stamp = {
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (m.agent, &m.body, mine, key, known_stamp).hash(&mut h);
+            (m.agent, &m.body, &m.notice, crate::i18n::language(), mine, key, known_stamp).hash(&mut h);
             for item in &m.review_items {
                 (item.number, item.end).hash(&mut h);
             }
@@ -85,7 +85,11 @@ impl DerivedCache {
             let (parts, rest) = split_items(m, mine);
             let anchored = parts.iter().map(|(_, n)| *n).collect();
             let sections = parts.into_iter().map(|(text, n)| (link(text), n)).collect();
-            let body = link(rest);
+            let body = if m.agent && m.author == "owner" && matches!(m.notice.as_str(), "reply_failed" | "reply_retrying") {
+                crate::i18n::t(&m.notice).into()
+            } else {
+                link(rest)
+            };
             self.rows.insert(m.id, Derived { stamp, sections, body, anchored });
         }
         &self.rows[&m.id]

@@ -163,7 +163,7 @@ func TestMagpieUnavailableFailsVisiblyAndRetries(t *testing.T) {
 		return out
 	}
 	waitFor(t, 5*time.Second, func() bool { return len(agentPosts()) == 1 })
-	if got := agentPosts()[0]; !strings.Contains(got, "can't reach Magpie") || !strings.Contains(got, MagpieURL) {
+	if got := agentPosts()[0]; got != "Temporarily unable to reply. Your message is saved and will be retried automatically." {
 		t.Fatalf("error post: %q", got)
 	}
 	time.Sleep(1200 * time.Millisecond) // a few more failed tries

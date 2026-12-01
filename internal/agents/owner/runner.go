@@ -135,6 +135,11 @@ func (r Runner) Run(ctx context.Context) error {
 	// An agent of an earlier service run is gone with it.
 	projects, _ := r.Store.MainProjects()
 	for _, p := range projects {
+		if c, err := r.Store.Main(p); err == nil && c.InFlight != nil {
+			if err := r.Store.ReleaseMain(p, *c.InFlight, c.Handled); err != nil {
+				return fmt.Errorf("recover main channel %s: %w", p, err)
+			}
+		}
 		if err := r.Store.SetMainWorking(p, false); err != nil {
 			log.Printf("main channel %s: %v", p, err)
 		}
@@ -193,9 +198,9 @@ func (r Runner) Run(ctx context.Context) error {
 				continue
 			}
 			running[p] = true
-			go func(p string, c board.MainChannel, woke time.Time) {
-				done <- r.start(ctx, p, c, woke, retries[p] > 0)
-			}(p, c, woke)
+			go func(p string, c board.MainChannel, woke time.Time, known bool) {
+				done <- r.start(ctx, p, c, woke, known)
+			}(p, c, woke, retries[p] > 0)
 		}
 		// Also every eventRescan: an asking run's event may be waiting for
 		// its question without any board change to wake us.
@@ -215,7 +220,10 @@ func (r Runner) Run(ctx context.Context) error {
 			delete(running, d.project)
 			if d.unavailable != nil {
 				retries[d.project]++
-				wait := min(retryFirst<<(retries[d.project]-1), retryMax)
+				wait := retryFirst
+				for attempt := 1; attempt < retries[d.project] && wait < retryMax; attempt++ {
+					wait = min(wait*2, retryMax)
+				}
 				retryAt[d.project] = time.Now().Add(wait)
 				log.Printf("main channel %s: %v; retrying in %s", d.project, d.unavailable, wait)
 			} else {
@@ -256,11 +264,18 @@ func (r Runner) start(ctx context.Context, project string, c board.MainChannel, 
 		return runDone{project: project}
 	}
 	pending := c.MainPending()
-	if err := r.Store.ReleaseMain(project, c.Handled, pending[len(pending)-1].ID); err != nil {
-		log.Printf("main channel %s: %v", project, err)
+	if current, readErr := r.Store.Main(project); readErr != nil {
+		log.Printf("main channel %s: release pending messages: %v", project, readErr)
+	} else if current.InFlight != nil {
+		if releaseErr := r.Store.ReleaseMain(project, *current.InFlight, current.Handled); releaseErr != nil {
+			log.Printf("main channel %s: release pending messages: %v", project, releaseErr)
+		}
 	}
-	if !known && board.HasPersonMessage(pending) {
-		r.Store.PostMain(project, "owner", fmt.Sprintf("The owner agent can't reach Magpie (%s), the only model gateway it is allowed to use: %v. Your message is kept: it will be answered as soon as Magpie is back (next try in %s).", MagpieURL, err, retryFirst), true)
+	if !known && !errors.Is(err, context.Canceled) && ctx.Err() == nil && board.HasPersonMessage(pending) {
+		_, postErr := r.Store.PostMainReply(project, board.MainReply{Text: board.MainRetryText, Notice: "reply_retrying"})
+		if postErr != nil {
+			log.Printf("main channel %s: retry notice: %v", project, postErr)
+		}
 	}
 	return runDone{project: project, unavailable: err}
 }
@@ -296,26 +311,30 @@ func ready(pending []board.MainMessage, now time.Time) bool {
 // fail posts what the person should know when an agent ended without
 // posting: its last words, or that it failed.
 func (r Runner) fail(project string, start int, last string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
 	c, e := r.Store.Main(project)
 	if e != nil {
 		return
 	}
 	for _, m := range c.Messages {
-		if m.Agent && m.ID >= start {
+		if m.Agent && m.Notice == "" && m.ID >= start {
 			return // it posted
 		}
 	}
 	text := strings.TrimSpace(last)
+	notice := ""
 	if text == "" {
-		text = "The owner agent stopped without replying."
-		if err != nil {
-			text = "The owner agent could not answer: " + err.Error()
-		}
+		text = board.MainFailedText
+		notice = "reply_failed"
 	}
 	if len(text) > board.MainMaxBody {
 		text = text[:board.MainMaxBody]
 	}
-	r.Store.PostMain(project, "owner", text, true)
+	if _, err := r.Store.PostMainReply(project, board.MainReply{Text: text, Notice: notice}); err != nil {
+		log.Printf("main channel %s: reply notice: %v", project, err)
+	}
 }
 
 // recentMessages is how many earlier channel messages a fresh agent's
