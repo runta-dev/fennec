@@ -846,9 +846,8 @@ footer .wordmark {
   font-size: 21px;
 }
 footer .footer-attribution {
-  flex-basis: 100%;
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 footer > div {
