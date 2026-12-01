@@ -58,6 +58,7 @@ mod panic_log;
 mod project_channels;
 mod project_settings;
 mod shot;
+mod scrollbar;
 mod sessions;
 mod ui;
 

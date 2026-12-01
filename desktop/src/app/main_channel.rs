@@ -66,6 +66,9 @@ pub(crate) struct MainState {
     /// FEN-404: the scroll-to-bottom button, shared with the canvas that
     /// decides after layout whether it shows (`jump`).
     jump: std::rc::Rc<std::cell::Cell<jump::Jump>>,
+    /// FEN-416: where in the scrollbar's thumb a drag holds it, while one
+    /// runs (`scrollbar`).
+    scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     /// FEN-344: this channel has had its first read since it was shown, so
     /// what a read adds is new (it rises) rather than history.
     live: bool,
@@ -193,6 +196,7 @@ impl MainState {
             entering: Default::default(),
             follow: std::cell::Cell::new(None),
             jump: Default::default(),
+            scrollbar_grab: Default::default(),
             live: false,
             loading_older: false,
             load_failed: false,
@@ -1116,7 +1120,8 @@ impl FennecWindow {
         // and showing beside its rounded corners. The fade is one static
         // quad with no handlers: wheel and clicks reach the list beneath it,
         // and it asks for no frames (FEN-392). The scroll-to-bottom button
-        // (FEN-404) comes after it, so it is drawn over the fade, not dimmed.
+        // (FEN-404) and the scrollbar (FEN-416) come after it, so they are
+        // drawn over the fade, not dimmed.
         div()
             .id("main-list")
             .debug_selector(|| "main-list".to_owned())
@@ -1137,6 +1142,8 @@ impl FennecWindow {
                         linear_color_stop(c("background").opacity(0.0), 1.0),
                     )),
             )
+            // FEN-416: the scrollbar, drawn over the fade like the button.
+            .child(self.main_scrollbar(cx))
             .when_some(jump_look, |d, look| d.child(self.main_jump_button(look, cx)))
             // After the list, so it sees the list's offsets as laid out.
             .child(self.main_jump_watch())
@@ -1260,6 +1267,9 @@ mod jump_tests;
 mod quote;
 #[cfg(test)]
 mod quote_tests;
+mod scrollbar;
+#[cfg(test)]
+mod scrollbar_tests;
 #[cfg(test)]
 mod enter_tests;
 mod images;
