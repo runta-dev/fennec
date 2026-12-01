@@ -9,6 +9,13 @@
 //! gpui's `ObjectFit::Cover` paints past the element's bounds (it isn't
 //! clipped, and `overflow_hidden` would square the rounded corners), so every
 //! image here is drawn with `Fill` into a box of its own shape.
+//!
+//! FEN-408: like Grok Bot (`border-radius: 12px` and a `0 0 0 .5px`
+//! `--sand-border-tertiary-translucent` ring, `#1c1c1c14`), every image gets
+//! a hairline ring on its own rounded rect. Without it a dark screenshot on
+//! the dark channel has no visible edge: the eye takes the shapes inside the
+//! picture (a grey panel with square corners) for its outline, and the
+//! radius seems to cut at random places.
 use super::super::request_attachments::file_url_path;
 use super::*;
 
@@ -17,9 +24,13 @@ const LONE_MAX: (f32, f32) = (280.0, 360.0);
 /// A lone image's box when the attachment has no recorded size.
 const LONE_UNKNOWN: f32 = 180.0;
 const LONE_MIN: f32 = 48.0;
-/// Corner radius of a lone image and of the tiles.
-const RADIUS: f32 = 18.0;
-const TILE_RADIUS: f32 = 14.0;
+/// Corner radius of a lone image and of the tiles (Grok Bot: 12 px).
+const RADIUS: f32 = 12.0;
+const TILE_RADIUS: f32 = 12.0;
+/// The ring's width (one device pixel on Retina) and strength: Grok Bot's
+/// `#1c1c1c14`, the text color at 8%, so it follows the theme.
+const RING: f32 = 0.5;
+const RING_ALPHA: f32 = 0.08;
 const GAP: f32 = 4.0;
 
 /// How long a failed file lookup waits before the next render may try again
@@ -90,6 +101,7 @@ impl FennecWindow {
                     let id = image.id.clone();
                     move || format!("chat-image-{id}")
                 })
+                .relative()
                 .w(px(w))
                 .h(px(h))
                 .flex_none()
@@ -99,6 +111,16 @@ impl FennecWindow {
                 .hover(|s| s.opacity(0.92))
                 .active(|s| s.opacity(ui::PRESS_OPACITY))
                 .child(body)
+                // Drawn over the image, on exactly its rect and radius, so
+                // the edge and the corners show on any picture and theme.
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(radius))
+                        .border(px(RING))
+                        .border_color(c("f_text").opacity(RING_ALPHA)),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_request_image(viewer.clone(), index, window, cx)
                 }))
