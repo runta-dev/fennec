@@ -138,13 +138,79 @@ pub(super) fn typing() -> AnyElement {
         .into_any_element()
 }
 
+/// FEN-348: like Grok bot, a message's images sit on their own above its
+/// text bubble, on the sender's side, 8 px apart; a message with only images
+/// has no bubble at all. Its buttons go in the bubble, or under the images
+/// when there is no text.
 fn bubble(row: Row, follows: bool) -> AnyElement {
     let fill = fill(row.agent);
     let has_body = !row.body.trim().is_empty() || !row.sections.is_empty();
-    let only_images = !has_body && row.images.is_some();
+    let agent = row.agent;
+    let actions_row = |key: String, actions: Vec<AnyElement>, top: f32| {
+        // Bottom-right of the bubble, one or several (FEN-316).
+        h_flex()
+            .debug_selector(move || format!("main-actions-{key}"))
+            .w_full()
+            .justify_end()
+            .flex_wrap()
+            .gap(px(6.0))
+            .mt(px(top))
+            .children(actions)
+    };
+    let (bubble_actions, loose) = if has_body { (row.actions, Vec::new()) } else { (Vec::new(), row.actions) };
+    let loose_actions =
+        (!loose.is_empty()).then(|| actions_row(row.key.clone(), loose, 0.0).when(agent, |d| d.justify_start()));
+    let text_bubble = has_body.then(|| {
+        v_flex()
+            .min_w_0()
+            .max_w_full()
+            .px(px(14.0))
+            .py(px(9.0))
+            // A one-line message of the person's is a pill (FEN-348).
+            .rounded(px(if agent { 16.0 } else { 18.0 }))
+            .bg(c("f_text").opacity(fill))
+            .map(|d| {
+                let key = row.key.clone();
+                let markdown = |id: String, body: String| {
+                    let text = gpui_base::text::TextView::markdown(SharedString::from(id), body)
+                        .style(ui::markdown_style())
+                        .text_size(px(13.5))
+                        .text_color(c("f_text"));
+                    match row.on_link.clone() {
+                        Some(on_link) => text.on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
+                        None => text,
+                    }
+                };
+                let mut parts: Vec<AnyElement> = Vec::new();
+                let count = row.sections.len();
+                for (i, (text, actions)) in row.sections.into_iter().enumerate() {
+                    parts.push(markdown(format!("main:{key}:{i}"), text).into_any_element());
+                    // FEN-338: an item's Mark done right after the item.
+                    let key = key.clone();
+                    parts.push(
+                        h_flex()
+                            .debug_selector(move || format!("main-item-actions-{key}-{i}"))
+                            .w_full()
+                            .justify_end()
+                            .flex_wrap()
+                            .gap(px(6.0))
+                            .mt(px(4.0))
+                            .mb(px(6.0))
+                            .children(actions)
+                            .into_any_element(),
+                    );
+                }
+                if !row.body.trim().is_empty() {
+                    parts.push(markdown(format!("main:{key}:{count}"), row.body).into_any_element());
+                }
+                let selector = key.clone();
+                d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
+            })
+            .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, 10.0)))
+    });
     h_flex()
         .w_full()
-        .when(!row.agent, |d| d.justify_end())
+        .when(!agent, |d| d.justify_end())
         .pt(px(if follows { 4.0 } else { 10.0 }))
         .when(row.pending, |d| d.opacity(0.55))
         .child(
@@ -153,65 +219,13 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .min_w_0()
                 // The person's are narrower, like the reference; the agent's
                 // carry lists and code, so they get more room.
-                .max_w(relative(if row.agent { 0.8 } else { 0.68 }))
-                .px(px(14.0))
-                .py(px(9.0))
-                // `stored_images` brings its own 6 px top margin.
-                .when(only_images, |d| d.pt(px(3.0)))
-                .rounded(px(16.0))
-                .bg(c("f_text").opacity(fill))
-                .when(has_body, |d| {
-                    let key = row.key.clone();
-                    let markdown = |id: String, body: String| {
-                        let text = gpui_base::text::TextView::markdown(SharedString::from(id), body)
-                            .style(ui::markdown_style())
-                            .text_size(px(13.5))
-                            .text_color(c("f_text"));
-                        match row.on_link.clone() {
-                            Some(on_link) => text.on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
-                            None => text,
-                        }
-                    };
-                    let mut parts: Vec<AnyElement> = Vec::new();
-                    let count = row.sections.len();
-                    for (i, (text, actions)) in row.sections.into_iter().enumerate() {
-                        parts.push(markdown(format!("main:{key}:{i}"), text).into_any_element());
-                        // FEN-338: an item's Mark done right after the item.
-                        let key = key.clone();
-                        parts.push(
-                            h_flex()
-                                .debug_selector(move || format!("main-item-actions-{key}-{i}"))
-                                .w_full()
-                                .justify_end()
-                                .flex_wrap()
-                                .gap(px(6.0))
-                                .mt(px(4.0))
-                                .mb(px(6.0))
-                                .children(actions)
-                                .into_any_element(),
-                        );
-                    }
-                    if !row.body.trim().is_empty() {
-                        parts.push(markdown(format!("main:{key}:{count}"), row.body).into_any_element());
-                    }
-                    let selector = key.clone();
-                    d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
-                })
+                .max_w(relative(if agent { 0.8 } else { 0.68 }))
+                .gap(px(8.0))
+                .when(agent, |d| d.items_start())
+                .when(!agent, |d| d.items_end())
                 .children(row.images)
-                .when(!row.actions.is_empty(), |d| {
-                    let key = row.key.clone();
-                    d.child(
-                        // Bottom-right of the bubble, one or several (FEN-316).
-                        h_flex()
-                            .debug_selector(move || format!("main-actions-{key}"))
-                            .w_full()
-                            .justify_end()
-                            .flex_wrap()
-                            .gap(px(6.0))
-                            .mt(px(10.0))
-                            .children(row.actions),
-                    )
-                }),
+                .children(loose_actions)
+                .children(text_bubble),
         )
         .into_any_element()
 }

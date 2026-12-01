@@ -18,6 +18,12 @@ pub fn request_images() -> std::collections::HashMap<String, Vec<crate::board::A
         .and_then(|f| serde_json::from_value(f["request_images"].clone()).ok())
         .unwrap_or_default()
 }
+/// FEN-348: a channel image's file, from the fixture's `attachment_files`
+/// (`{"<attachment id>": "/absolute/path.png"}`), standing in for the
+/// daemon's `board.attachment.url`.
+pub fn attachment_file(id: &str) -> Option<std::path::PathBuf> {
+    FIXTURE.as_ref()?["attachment_files"][id].as_str().map(Into::into)
+}
 pub fn terminals() -> Vec<Value> {
     FIXTURE
         .as_ref()

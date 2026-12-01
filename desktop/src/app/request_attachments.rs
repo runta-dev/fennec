@@ -20,6 +20,11 @@ pub(super) struct Drafts {
     /// The local preview of an imported image, by attachment ID: the tile
     /// keeps showing it instead of swapping to the board's thumbnail.
     previews: HashMap<String, Arc<Image>>,
+    /// FEN-348: each channel image's file on disk, by attachment ID, once
+    /// the daemon has resolved it; the channel draws the image whole from it.
+    pub files: HashMap<String, PathBuf>,
+    /// Attachment IDs whose file is being resolved (or waits to retry).
+    pub resolving: HashSet<String>,
     next_token: u64,
 }
 
@@ -199,13 +204,18 @@ fn import_image(mut bytes: Vec<u8>) -> anyhow::Result<board::Attachment> {
     result
 }
 
-fn thumbnail(image: &board::Attachment, width: f32, height: f32) -> AnyElement {
-    if let Some(data) = image
+/// The board's square JPEG thumbnail of `image`, when it has one.
+pub(super) fn thumbnail_image(image: &board::Attachment) -> Option<Arc<Image>> {
+    image
         .thumbnail
         .strip_prefix("data:image/jpeg;base64,")
         .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
-    {
-        return img(Arc::new(Image::from_bytes(ImageFormat::Jpeg, data)))
+        .map(|data| Arc::new(Image::from_bytes(ImageFormat::Jpeg, data)))
+}
+
+fn thumbnail(image: &board::Attachment, width: f32, height: f32) -> AnyElement {
+    if let Some(data) = thumbnail_image(image) {
+        return img(data)
             .w(px(width))
             .h(px(height))
             .object_fit(ObjectFit::Cover)
@@ -633,7 +643,7 @@ impl FennecWindow {
     }
 
     /// Opens `ids[index]` in the window's own image viewer, never in another app.
-    fn open_request_image(
+    pub(super) fn open_request_image(
         &mut self,
         images: Vec<(String, (u32, u32))>,
         index: usize,
@@ -863,7 +873,7 @@ impl FennecWindow {
 }
 
 /// The local path of a `file://` URL as the daemon writes it (percent-encoded).
-fn file_url_path(url: &str) -> Option<PathBuf> {
+pub(super) fn file_url_path(url: &str) -> Option<PathBuf> {
     let encoded = url.strip_prefix("file://")?;
     if !encoded.starts_with('/') {
         return None;
