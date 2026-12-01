@@ -119,8 +119,9 @@ type Report struct {
 	personaIn PersonaInput
 	badgeIn   badgeInput
 	Cards     []Card `json:"cards"`
-	// AgentVotes is set only by --ask-agents; its latencies vary per run.
-	AgentVotes []AgentVote `json:"agent_votes,omitempty"`
+	// Unreadable counts, per agent, the log files and folders that exist
+	// but could not be read (for example permission denied). Never paths.
+	Unreadable map[string]int `json:"unreadable_files,omitempty"`
 	// Pasted is set only by --agent-line.
 	Pasted []PastedLine `json:"pasted_lines,omitempty"`
 }
@@ -193,7 +194,14 @@ func Collect(home string, opt Options) Report {
 	var totalSignals map[string]int
 	var tagged []taggedSession
 	for _, agent := range Agents {
+		before := unreadable.Load()
 		data := sources[agent](home, inYear)
+		if n := unreadable.Load() - before; n > 0 {
+			if report.Unreadable == nil {
+				report.Unreadable = map[string]int{}
+			}
+			report.Unreadable[agent] = int(n)
+		}
 		stats := summarize(data.sessions, opt.Location)
 		if stats.Events == 0 && stats.MessagesFromMe == 0 {
 			continue
@@ -254,7 +262,7 @@ func Collect(home string, opt Options) Report {
 	report.personaIn = messageAxes(all.sessions, opt.Location)
 	report.badgeIn = badgeInputs(tagged, opt.Location)
 	report.Badges = computeBadges(report)
-	report.Persona = Choose(nil, PersonaInputFrom(report))
+	report.Persona = Choose(PersonaInputFrom(report))
 	report.Cards = buildCards(report)
 	return report
 }

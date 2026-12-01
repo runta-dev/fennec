@@ -1,0 +1,269 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"fennec/internal/wrapped"
+)
+
+type wrappedFake struct {
+	io        wrappedIO
+	stdout    bytes.Buffer
+	stderr    bytes.Buffer
+	opened    []string
+	collected int
+}
+
+func newWrappedFake(t *testing.T, found []string, input string, tty bool) *wrappedFake {
+	t.Helper()
+	f := &wrappedFake{}
+	f.io = wrappedIO{
+		stdin: strings.NewReader(input), stdout: &f.stdout, stderr: &f.stderr,
+		stdinTTY: tty, outTTY: tty, home: t.TempDir(), cacheDir: t.TempDir(),
+		getenv: func(string) string { return "" }, goos: "darwin", hostname: "devbox",
+		open:   func(p string) error { f.opened = append(f.opened, p); return nil },
+		now:    func() time.Time { return time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC) },
+		chrome: func(string, string) string { return "" },
+		writeDeck: func(r wrapped.Report, dir, chrome, music, name string, log io.Writer) error {
+			io.WriteString(log, "wrote "+filepath.Join(dir, "index.html")+"\n")
+			io.WriteString(log, "no music: put a looping track somewhere\n")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(dir, "index.html"), []byte("deck"), 0600)
+		},
+		collect: func(string, wrapped.Options) wrapped.Report {
+			f.collected++
+			return wrapped.Report{Year: 2026, Agents: map[string]wrapped.Stats{
+				"claude": {Tokens: &wrapped.Tokens{Total: 1}, Models: &wrapped.ModelStats{}},
+				"cursor": {},
+			}}
+		},
+		detect:      func(string) []string { return found },
+		displayName: func() string { return "" },
+	}
+	return f
+}
+
+func TestWrappedNoAgentsSkipsPrompt(t *testing.T) {
+	f := newWrappedFake(t, nil, "y\n", true)
+	err := runWrapped(nil, f.io)
+	if err == nil || !strings.HasPrefix(err.Error(), "No agent history found on this machine") || !strings.Contains(err.Error(), "Kimi Code and Antigravity") {
+		t.Fatalf("err %v", err)
+	}
+	if f.stderr.Len() != 0 || f.collected != 0 {
+		t.Fatalf("prompted or read: %q %d", f.stderr.String(), f.collected)
+	}
+}
+
+func TestWrappedNonTTYNeedsYes(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "y\n", false)
+	err := runWrapped(nil, f.io)
+	if err == nil || err.Error() != "fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes" || f.collected != 0 {
+		t.Fatalf("err %v collected %d", err, f.collected)
+	}
+	if !strings.Contains(f.stderr.String(), "Found: Claude Code\n") || strings.Contains(f.stderr.String(), "Continue?") {
+		t.Fatalf("stderr %q", f.stderr.String())
+	}
+}
+
+func TestWrappedDecline(t *testing.T) {
+	for _, answer := range []string{"n\n", "no\n", "nope\n"} {
+		f := newWrappedFake(t, []string{"claude", "codex", "cursor"}, answer, true)
+		if err := runWrapped(nil, f.io); err != nil {
+			t.Fatal(err)
+		}
+		want := "Reading your local agent history. Nothing leaves this machine.\nFound: Claude Code, Codex, Cursor\nContinue? [Y/n] Nothing was read.\n"
+		if f.stderr.String() != want || f.collected != 0 || f.stdout.Len() != 0 || len(f.opened) != 0 {
+			t.Fatalf("%q: stderr %q collected %d", answer, f.stderr.String(), f.collected)
+		}
+	}
+}
+
+func TestWrappedYesOpensCachePageAndRebuilds(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude", "codex", "cursor"}, "\n", true)
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(f.io.cacheDir, "fennec", "wrapped", "2026", "index.html")
+	if len(f.opened) != 1 || f.opened[0] != page || f.stdout.String() != page+"\n" {
+		t.Fatalf("opened %v stdout %q", f.opened, f.stdout.String())
+	}
+	got := f.stderr.String()
+	for _, want := range []string{"Continue? [Y/n] ", "Codex: no activity in 2026.\n", "Cursor keeps no token counts locally, so token cards use your other agents.\n",
+		"Cursor keeps no model names locally, so the models card uses your other agents.\n", "No local Chrome found", "Opened your 2026 Wrapped in your browser.\n"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("stderr %q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "wrote ") || strings.Contains(got, "no music:") {
+		t.Fatalf("not quiet: %q", got)
+	}
+	// A rerun rebuilds the year's folder: music stays, anything else goes.
+	dir := filepath.Dir(page)
+	os.WriteFile(filepath.Join(dir, "music.mp3"), []byte("track"), 0600)
+	os.WriteFile(filepath.Join(dir, "card-9.png"), []byte("old"), 0600)
+	f.io.stdin = strings.NewReader("y\n")
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "music.mp3")); string(b) != "track" {
+		t.Fatal("music not carried over")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "card-9.png")); !os.IsNotExist(err) {
+		t.Fatal("stale card kept")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(dir))
+	if len(entries) != 1 || entries[0].Name() != "2026" {
+		t.Fatalf("leftovers %v", entries)
+	}
+}
+
+func TestWrappedYesNonInteractivePrintsPath(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "", false)
+	if err := runWrapped([]string{"--yes"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.opened) != 0 || !strings.HasSuffix(f.stdout.String(), filepath.Join("fennec", "wrapped", "2026", "index.html")+"\n") {
+		t.Fatalf("opened %v stdout %q", f.opened, f.stdout.String())
+	}
+	if strings.Contains(f.stderr.String(), "Continue?") || strings.Contains(f.stderr.String(), "nothing was opened") {
+		t.Fatalf("stderr %q", f.stderr.String())
+	}
+}
+
+func TestWrappedSSHPrintsPathAndCopyHint(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "y\n", true)
+	f.io.cacheDir = filepath.Join(f.io.home, ".cache")
+	f.io.goos = "linux"
+	f.io.getenv = func(k string) string {
+		if k == "SSH_CONNECTION" {
+			return "10.0.0.1 5000 10.0.0.2 22"
+		}
+		return ""
+	}
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.opened) != 0 {
+		t.Fatal("opened in SSH")
+	}
+	got := f.stderr.String()
+	if !strings.Contains(got, "No browser in this SSH session, so nothing was opened. Your Wrapped is here:\n") ||
+		!strings.Contains(got, "  scp -r devbox:.cache/fennec/wrapped/2026 ./wrapped-2026\n") {
+		t.Fatalf("stderr %q", got)
+	}
+}
+
+func TestWrappedOpenFailureFallsBack(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "y\n", true)
+	f.io.open = func(string) error { return errors.New("no opener") }
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.stderr.String(), "Could not open a browser, so nothing was opened.") || !strings.HasSuffix(f.stdout.String(), "index.html\n") {
+		t.Fatalf("stderr %q stdout %q", f.stderr.String(), f.stdout.String())
+	}
+}
+
+func TestWrappedJSONAndFlags(t *testing.T) {
+	for _, args := range [][]string{{"--json", "--html"}, {"--json", "--no-open"}, {"--json", "--chrome", "x"}, {"--ask-agents"}, {"--year", "1999"}} {
+		f := newWrappedFake(t, []string{"claude"}, "y\n", true)
+		if err := runWrapped(args, f.io); err == nil || err.Error() != wrappedUsage {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	f := newWrappedFake(t, []string{"claude"}, "y\n", true)
+	if err := runWrapped([]string{"--json"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(f.stdout.String(), "{") || len(f.opened) != 0 {
+		t.Fatalf("stdout %q opened %v", f.stdout.String(), f.opened)
+	}
+}
+
+func TestWrappedNoActivityThatYear(t *testing.T) {
+	f := newWrappedFake(t, []string{"codex"}, "y\n", true)
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		return wrapped.Report{Year: 2026, Agents: map[string]wrapped.Stats{}}
+	}
+	if err := runWrapped(nil, f.io); err == nil || !strings.HasPrefix(err.Error(), "No agent activity found for 2026") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestWrappedHTMLDirKeepsOtherFilesAndDropsStaleCards(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "y\n", true)
+	dir := filepath.Join(t.TempDir(), "out")
+	os.MkdirAll(dir, 0700)
+	os.WriteFile(filepath.Join(dir, "card-1.png"), []byte("old"), 0600)
+	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("mine"), 0600)
+	if err := runWrapped([]string{"--no-open", "--html", dir}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "card-1.png")); !os.IsNotExist(err) {
+		t.Fatal("stale card kept without PNGs")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "notes.txt")); err != nil {
+		t.Fatal("other file removed")
+	}
+	if len(f.opened) != 0 || f.stdout.String() != filepath.Join(dir, "index.html")+"\n" || !strings.Contains(f.stderr.String(), "wrote ") {
+		t.Fatalf("opened %v stdout %q stderr %q", f.opened, f.stdout.String(), f.stderr.String())
+	}
+}
+
+func TestWrappedUnreadableNote(t *testing.T) {
+	r := wrapped.Report{Year: 2026, Agents: map[string]wrapped.Stats{"claude": {Tokens: &wrapped.Tokens{}, Models: &wrapped.ModelStats{}}}, Unreadable: map[string]int{"claude": 3, "codex": 1}}
+	got := strings.Join(wrappedNotes(r, []string{"claude", "codex"}), "\n")
+	want := "Skipped 3 Claude Code files that could not be read (permission denied or similar).\nSkipped 1 Codex file that could not be read (permission denied or similar)."
+	if got != want {
+		t.Fatalf("notes %q", got)
+	}
+}
+
+func TestBrowserBlockAndOpenCommand(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	cases := []struct {
+		noOpen           bool
+		vars             map[string]string
+		goos             string
+		stdinTTY, outTTY bool
+		want             string
+	}{
+		{false, nil, "darwin", true, true, ""},
+		{true, nil, "darwin", true, true, "flag"},
+		{false, map[string]string{"SSH_TTY": "/dev/pts/1"}, "darwin", true, true, "ssh"},
+		{false, map[string]string{"SSH_CLIENT": "x"}, "linux", true, true, "ssh"},
+		{false, nil, "linux", true, true, "display"},
+		{false, map[string]string{"WAYLAND_DISPLAY": "wayland-0"}, "linux", true, true, ""},
+		{false, map[string]string{"DISPLAY": ":0"}, "linux", false, true, "noninteractive"},
+		{false, nil, "darwin", true, false, "noninteractive"},
+		{false, nil, "windows", true, true, ""},
+	}
+	for _, c := range cases {
+		if got := browserBlock(c.noOpen, env(c.vars), c.goos, c.stdinTTY, c.outTTY); got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+	for goos, want := range map[string]string{"darwin": "open /p/index.html", "linux": "xdg-open /p/index.html", "windows": "rundll32 url.dll,FileProtocolHandler /p/index.html"} {
+		name, args := openCommand(goos, "/p/index.html")
+		if got := strings.Join(append([]string{name}, args...), " "); got != want {
+			t.Errorf("%s: %q", goos, got)
+		}
+	}
+}
+
+func TestQuietLog(t *testing.T) {
+	var b bytes.Buffer
+	io.WriteString(quietLog{&b}, "wrote /x/card-1.png\nPNG cards skipped: boom\nno music: hint\n")
+	if b.String() != "PNG cards skipped: boom\n" {
+		t.Fatalf("%q", b.String())
+	}
+}

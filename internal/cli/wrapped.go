@@ -2,10 +2,15 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -14,35 +19,72 @@ import (
 	"fennec/internal/wrapped/render"
 )
 
-const wrappedUsage = "usage: fen wrapped [--year <yyyy>] [--ask-agents [--yes]] [--html [dir] [--chrome <path>] [--music <mp3>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
+const wrappedUsage = "usage: fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>] [--music <mp3>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
 
-// wrappedCommand prints the local year in review as JSON. By default it
-// reads only this computer's agent logs and never the network; agents
-// without local data are left out. --ask-agents (off by default) also asks
-// each installed agent CLI to vote on the persona, after showing the cost
-// and getting a yes. --html also writes the card deck (index.html, and
-// card-N.png when a local Chrome is present) into a git-ignored folder.
+// wrappedIO is what "fen wrapped" talks to; tests replace it.
+type wrappedIO struct {
+	stdin            io.Reader
+	stdout, stderr   io.Writer
+	stdinTTY, outTTY bool
+	home, cacheDir   string
+	getenv           func(string) string
+	goos, hostname   string
+	open             func(path string) error
+	now              func() time.Time
+	chrome           func(home, override string) string
+	writeDeck        func(r wrapped.Report, dir, chrome, music, name string, log io.Writer) error
+	collect          func(home string, opt wrapped.Options) wrapped.Report
+	detect           func(home string) []string
+	displayName      func() string
+}
+
+// wrappedCommand builds the local year in review. It lists the agents
+// found on this computer (existence checks only), asks before reading,
+// then writes the page into the cache folder and opens it in the browser.
+// --json prints the numbers instead; nothing is sent anywhere.
 func wrappedCommand(arguments []string, output io.Writer) error {
-	year := time.Now().Year()
-	ask, yes := false, false
-	htmlDir, chrome, music := "", "", ""
-	var lines map[string]string
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	cache, _ := os.UserCacheDir()
+	host, _ := os.Hostname()
+	return runWrapped(arguments, wrappedIO{
+		stdin: os.Stdin, stdout: output, stderr: os.Stderr,
+		stdinTTY: isTerminal(os.Stdin), outTTY: isTerminal(os.Stdout) || isTerminal(os.Stderr),
+		home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS, hostname: host,
+		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
+		collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
+	})
+}
+
+type wrappedFlags struct {
+	year                   int
+	yes, json, noOpen      bool
+	htmlDir, chrome, music string
+	lines                  map[string]string
+}
+
+func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
+	f := wrappedFlags{year: year}
 	for i := 0; i < len(arguments); i++ {
 		switch arguments[i] {
-		case "--ask-agents":
-			ask = true
 		case "--yes":
-			yes = true
+			f.yes = true
+		case "--json":
+			f.json = true
+		case "--no-open":
+			f.noOpen = true
 		case "--html":
-			htmlDir = "wrapped-out"
+			f.htmlDir = "wrapped-out"
 			if i+1 < len(arguments) && !strings.HasPrefix(arguments[i+1], "--") {
 				i++
-				htmlDir = arguments[i]
+				f.htmlDir = arguments[i]
 			}
 		case "--agent-line", "--grok-line":
 			// --agent-line <agent>="<line>" (repeatable); --grok-line "<line>".
 			if i+1 == len(arguments) {
-				return errors.New(wrappedUsage)
+				return f, errors.New(wrappedUsage)
 			}
 			i++
 			agent, line, ok := "grok", arguments[i], true
@@ -51,112 +93,326 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 				line = strings.Trim(line, `"'`)
 			}
 			if !ok || agent == "" {
-				return errors.New(wrappedUsage)
+				return f, errors.New(wrappedUsage)
 			}
-			if lines == nil {
-				lines = map[string]string{}
+			if f.lines == nil {
+				f.lines = map[string]string{}
 			}
-			lines[agent] = line
+			f.lines[agent] = line
 		case "--chrome", "--music":
 			if i+1 == len(arguments) {
-				return errors.New(wrappedUsage)
+				return f, errors.New(wrappedUsage)
 			}
 			i++
 			if arguments[i-1] == "--chrome" {
-				chrome = arguments[i]
+				f.chrome = arguments[i]
 			} else {
-				music = arguments[i]
+				f.music = arguments[i]
 			}
 		case "--year":
 			if i+1 == len(arguments) {
-				return errors.New(wrappedUsage)
+				return f, errors.New(wrappedUsage)
 			}
 			i++
 			y, err := strconv.Atoi(arguments[i])
 			if err != nil || y < 2000 || y > 9999 {
-				return errors.New(wrappedUsage)
+				return f, errors.New(wrappedUsage)
 			}
-			year = y
+			f.year = y
 		default:
-			return errors.New(wrappedUsage)
+			return f, errors.New(wrappedUsage)
 		}
 	}
-	if yes && !ask || (chrome != "" || music != "") && htmlDir == "" {
-		return errors.New(wrappedUsage)
+	if f.json && (f.noOpen || f.htmlDir != "" || f.chrome != "" || f.music != "") {
+		return f, errors.New(wrappedUsage)
 	}
-	home, err := os.UserHomeDir()
+	return f, nil
+}
+
+func agentList(agents []string) string {
+	names := make([]string, len(agents))
+	for i, a := range agents {
+		names[i] = wrapped.AgentNames[a]
+	}
+	return strings.Join(names, ", ")
+}
+
+const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
+
+func runWrapped(arguments []string, w wrappedIO) error {
+	f, err := parseWrapped(arguments, w.now().Year())
 	if err != nil {
 		return err
 	}
-	report := wrapped.Collect(home, wrapped.Options{Year: year, Location: time.Local})
-	if lines != nil {
-		if err := report.ApplyPasted(lines); err != nil {
+	found := w.detect(w.home)
+	if len(found) == 0 {
+		return errors.New("No agent history found on this machine, so there is nothing to wrap yet.\n" + supportedAgents)
+	}
+	fmt.Fprintln(w.stderr, "Reading your local agent history. Nothing leaves this machine.")
+	fmt.Fprintln(w.stderr, "Found: "+agentList(found))
+	if !f.yes {
+		if !w.stdinTTY {
+			return errors.New("fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes")
+		}
+		fmt.Fprint(w.stderr, "Continue? [Y/n] ")
+		answer, _ := bufio.NewReader(w.stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "" && a != "y" && a != "yes" {
+			fmt.Fprintln(w.stderr, "Nothing was read.")
+			return nil
+		}
+	}
+	report := w.collect(w.home, wrapped.Options{Year: f.year, Location: time.Local})
+	if f.lines != nil {
+		if err := report.ApplyPasted(f.lines); err != nil {
 			return fmt.Errorf("fen wrapped --agent-line: %w", err)
 		}
 	}
-	if ask {
-		if err := askAgents(&report, home, yes); err != nil {
+	if len(report.Agents) == 0 && len(report.Unreadable) == 0 {
+		return fmt.Errorf("No agent activity found for %d, so there is nothing to wrap yet.\n%s", f.year, supportedAgents)
+	}
+	for _, note := range wrappedNotes(report, found) {
+		fmt.Fprintln(w.stderr, note)
+	}
+	if len(report.Agents) == 0 {
+		return fmt.Errorf("No agent history could be read for %d, so there is nothing to wrap yet. Check that this account can read the agents' folders.", f.year)
+	}
+	if f.json {
+		data, err := wrapped.Encode(report)
+		if err != nil {
 			return err
 		}
+		_, err = w.stdout.Write(data)
+		return err
 	}
-	if htmlDir != "" {
-		// The cards render from the same report; PNGs need a local Chrome.
-		if err := render.Write(report, htmlDir, render.FindChrome(home, chrome), music, render.DisplayName(), os.Stderr); err != nil {
-			return err
-		}
-	}
-	data, err := wrapped.Encode(report)
+	dir, err := writeWrapped(report, f, w)
 	if err != nil {
 		return err
 	}
-	_, err = output.Write(data)
-	return err
-}
-
-func askAgents(report *wrapped.Report, home string, yes bool) error {
-	targets := wrapped.FindAskTargets(os.Getenv("PATH"))
-	if len(targets) == 0 {
-		return errors.New("fen wrapped --ask-agents: no agent CLI found (claude, codex, cursor-agent)")
-	}
-	prompt := wrapped.AskPrompt(wrapped.PersonaInputFrom(*report))
-	var total int64
-	var unknown []string
-	for _, t := range targets {
-		c := wrapped.EstimateAskCost(home, t.Agent, prompt)
-		if !c.Known {
-			unknown = append(unknown, t.Agent)
-			fmt.Fprintf(os.Stderr, "will ask %s (%s): cost unknown, no measured run on record\n", t.Agent, wrapped.ToolsOff[t.Agent])
-			continue
+	page := filepath.Join(dir, "index.html")
+	reason := browserBlock(f.noOpen, w.getenv, w.goos, w.stdinTTY, w.outTTY)
+	if reason == "" {
+		if err := w.open(page); err == nil {
+			fmt.Fprintf(w.stderr, "Opened your %d Wrapped in your browser.\n", f.year)
+			fmt.Fprintln(w.stdout, page)
+			return nil
 		}
-		total += c.Total
-		fmt.Fprintf(os.Stderr, "will ask %s (%s): about %d tokens, %d of them cached input (%s)\n", t.Agent, wrapped.ToolsOff[t.Agent], c.Total, c.Cached, c.Source)
+		reason = "failed"
 	}
-	fmt.Fprintf(os.Stderr, "total: about %d tokens", total)
-	if len(unknown) > 0 {
-		fmt.Fprintf(os.Stderr, ", plus %s unknown", strings.Join(unknown, " and "))
+	switch reason {
+	case "ssh":
+		fmt.Fprintln(w.stderr, "No browser in this SSH session, so nothing was opened. Your Wrapped is here:")
+	case "display":
+		fmt.Fprintln(w.stderr, "No display found, so nothing was opened. Your Wrapped is here:")
+	case "failed":
+		fmt.Fprintln(w.stderr, "Could not open a browser, so nothing was opened. Your Wrapped is here:")
 	}
-	fmt.Fprintln(os.Stderr, ". The question holds only the numbers above and the persona list.")
-	if !yes {
-		if !isTerminal(os.Stdin) {
-			return errors.New("fen wrapped --ask-agents: confirm interactively or pass --yes")
+	fmt.Fprintln(w.stdout, page)
+	if reason == "ssh" {
+		remote := dir
+		if rel, err := filepath.Rel(w.home, dir); err == nil && !strings.HasPrefix(rel, "..") {
+			remote = filepath.ToSlash(rel)
 		}
-		fmt.Fprint(os.Stderr, "Ask these agents? [y/N] ")
-		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
-			return errors.New("fen wrapped --ask-agents: not confirmed")
+		host := w.hostname
+		if host == "" {
+			host = "this-computer"
 		}
-	}
-	dir, err := os.MkdirTemp("", "fen-wrapped-ask-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	picker := &wrapped.AgentAskPicker{Targets: targets, Run: wrapped.ExecRunner, Timeout: time.Minute, Dir: dir, Fallback: wrapped.DeterministicPicker{}}
-	report.ApplyPicker(picker)
-	for _, v := range picker.Votes {
-		if v.Reason != "" {
-			fmt.Fprintf(os.Stderr, "%s: %s %s\n", v.Agent, v.Reason, v.Detail)
-		}
+		fmt.Fprintln(w.stderr, "To view it, copy the folder to a computer with a browser:")
+		fmt.Fprintf(w.stderr, "  scp -r %s:%s ./wrapped-%d\n", host, remote, f.year)
 	}
 	return nil
+}
+
+// wrappedNotes are the short lines about partial sources: agents found
+// with no activity that year, agents whose logs keep no token counts or
+// model names, and files that could not be read. Never paths.
+func wrappedNotes(r wrapped.Report, found []string) []string {
+	var notes []string
+	withTokens, withModels := 0, 0
+	for _, s := range r.Agents {
+		if s.Tokens != nil {
+			withTokens++
+		}
+		if s.Models != nil {
+			withModels++
+		}
+	}
+	for _, agent := range wrapped.Agents {
+		name := wrapped.AgentNames[agent]
+		s, active := r.Agents[agent]
+		if n := r.Unreadable[agent]; n > 0 {
+			files := "files"
+			if n == 1 {
+				files = "file"
+			}
+			notes = append(notes, fmt.Sprintf("Skipped %d %s %s that could not be read (permission denied or similar).", n, name, files))
+		}
+		if !active {
+			if containsString(found, agent) && r.Unreadable[agent] == 0 {
+				notes = append(notes, fmt.Sprintf("%s: no activity in %d.", name, r.Year))
+			}
+			continue
+		}
+		if s.Tokens == nil {
+			if withTokens > 0 {
+				notes = append(notes, name+" keeps no token counts locally, so token cards use your other agents.")
+			} else {
+				notes = append(notes, name+" keeps no token counts locally.")
+			}
+		}
+		if s.Models == nil {
+			if withModels > 0 {
+				notes = append(notes, name+" keeps no model names locally, so the models card uses your other agents.")
+			} else {
+				notes = append(notes, name+" keeps no model names locally.")
+			}
+		}
+	}
+	return notes
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// browserBlock is why the page must not be opened, or "" to open it:
+// "flag" (--no-open), "ssh" (SSH_CONNECTION, SSH_CLIENT or SSH_TTY set),
+// "display" (Linux with neither DISPLAY nor WAYLAND_DISPLAY), or
+// "noninteractive" (stdin is not a terminal, or neither stdout nor stderr is).
+func browserBlock(noOpen bool, getenv func(string) string, goos string, stdinTTY, outTTY bool) string {
+	switch {
+	case noOpen:
+		return "flag"
+	case getenv("SSH_CONNECTION") != "" || getenv("SSH_CLIENT") != "" || getenv("SSH_TTY") != "":
+		return "ssh"
+	case goos == "linux" && getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "":
+		return "display"
+	case !stdinTTY || !outTTY:
+		return "noninteractive"
+	}
+	return ""
+}
+
+// openCommand is the default-browser opener for goos.
+func openCommand(goos, path string) (string, []string) {
+	switch goos {
+	case "darwin":
+		return "open", []string{path}
+	case "windows":
+		return "rundll32", []string{"url.dll,FileProtocolHandler", path}
+	}
+	return "xdg-open", []string{path}
+}
+
+// openInBrowser starts the opener with no terminal attached and waits up
+// to three seconds: a missing opener or a quick failure is an error, an
+// opener still running then is taken as opened.
+func openInBrowser(path string) error {
+	name, args := openCommand(runtime.GOOS, path)
+	cmd := exec.Command(name, args...)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(3 * time.Second):
+		return nil
+	}
+}
+
+// writeWrapped writes the deck and returns its folder. The default is the
+// year's cache folder, rebuilt beside it and swapped in so a failed run
+// never leaves half a page; --html writes the chosen folder in place.
+func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error) {
+	chrome := w.chrome(w.home, f.chrome)
+	if f.htmlDir != "" {
+		if err := w.writeDeck(r, f.htmlDir, chrome, f.music, w.displayName(), w.stderr); err != nil {
+			return "", err
+		}
+		removeStaleCards(f.htmlDir, r, chrome != "")
+		abs, err := filepath.Abs(f.htmlDir)
+		if err != nil {
+			return f.htmlDir, nil
+		}
+		return abs, nil
+	}
+	if w.cacheDir == "" {
+		return "", errors.New("fen wrapped: no cache folder on this computer; pass --html <dir>")
+	}
+	dir := filepath.Join(w.cacheDir, "fennec", "wrapped", strconv.Itoa(f.year))
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return "", err
+	}
+	next, err := os.MkdirTemp(parent, strconv.Itoa(f.year)+".new-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(next)
+	if track, err := os.ReadFile(filepath.Join(dir, "music.mp3")); err == nil {
+		if err := os.WriteFile(filepath.Join(next, "music.mp3"), track, 0600); err != nil {
+			return "", err
+		}
+	}
+	if chrome == "" {
+		fmt.Fprintln(w.stderr, "No local Chrome found, so the page has no PNG share cards. Pass --chrome <path> to add them.")
+	}
+	if err := w.writeDeck(r, next, chrome, f.music, w.displayName(), quietLog{w.stderr}); err != nil {
+		return "", err
+	}
+	old := dir + ".old"
+	_ = os.RemoveAll(old)
+	if _, err := os.Stat(dir); err == nil {
+		if err := os.Rename(dir, old); err != nil {
+			return "", err
+		}
+	}
+	if err := os.Rename(next, dir); err != nil {
+		_ = os.Rename(old, dir)
+		return "", err
+	}
+	_ = os.RemoveAll(old)
+	return dir, nil
+}
+
+var cardPNG = regexp.MustCompile(`^card-([0-9]+)\.png$`)
+
+// removeStaleCards deletes card-N.png files the new deck does not have:
+// beyond the card count, or every one when no PNGs were made. Other files
+// are left alone.
+func removeStaleCards(dir string, r wrapped.Report, pngs bool) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		m := cardPNG.FindStringSubmatch(e.Name())
+		if m == nil || !e.Type().IsRegular() {
+			continue
+		}
+		if n, _ := strconv.Atoi(m[1]); !pngs || n > render.Cards(r) || n < 1 {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// quietLog drops the per-file "wrote" lines and the music hint that
+// render.Write prints, and passes the rest (a PNG failure) through.
+type quietLog struct{ w io.Writer }
+
+func (q quietLog) Write(p []byte) (int, error) {
+	for _, line := range bytes.SplitAfter(p, []byte("\n")) {
+		s := string(line)
+		if s == "" || strings.HasPrefix(s, "wrote ") || strings.HasPrefix(s, "no music:") || strings.HasPrefix(s, "no local Chrome found") {
+			continue
+		}
+		if _, err := q.w.Write(line); err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
 }

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -30,6 +32,7 @@ import (
 func eachLine(file string, fn func(line []byte, offset int64)) {
 	f, err := os.Open(file)
 	if err != nil {
+		noteUnreadable(err)
 		return
 	}
 	defer f.Close()
@@ -64,10 +67,24 @@ func eachLine(file string, fn func(line []byte, offset int64)) {
 	}
 }
 
+// unreadable counts files and folders that exist but could not be read
+// (permission denied and the like) during one agent's collection; Collect
+// reads it per agent. A path that does not exist is not counted.
+var unreadable atomic.Int64
+
+func noteUnreadable(err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		unreadable.Add(1)
+	}
+}
+
 // logFiles lists the regular files under root that match, sorted.
 func logFiles(root string, match func(name string) bool) []string {
 	var files []string
 	filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			noteUnreadable(err)
+		}
 		if err == nil && entry.Type().IsRegular() && match(entry.Name()) {
 			files = append(files, file)
 		}
@@ -422,6 +439,7 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 		sort.Strings(summaries)
 		for _, file := range summaries {
 			raw, err := os.ReadFile(file)
+			noteUnreadable(err)
 			var meta struct {
 				Created string `json:"created_at"`
 				Updated string `json:"updated_at"`

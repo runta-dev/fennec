@@ -111,7 +111,7 @@ func personaFor(night, team, chatty bool) Persona {
 	return Persona{}
 }
 
-// PersonaInput is what a picker may look at: the collector's numbers only.
+// PersonaInput is what the persona rule looks at: the collector's numbers only.
 type PersonaInput struct {
 	Messages, TimedMessages, NightMessages int
 	ActiveMinutes, OverlapMinutes          int

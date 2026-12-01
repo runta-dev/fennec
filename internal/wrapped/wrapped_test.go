@@ -225,7 +225,7 @@ func TestSpeakersAndTies(t *testing.T) {
 		"claude": {WordsFromMe: 1, Events: 1, MessagesFromMe: 1, Sessions: 1},
 	}}
 	r.Total.WordsFromMe = 11
-	r.Persona = Choose(nil, PersonaInputFrom(r))
+	r.Persona = Choose(PersonaInputFrom(r))
 	cards := buildCards(r)
 	ids := []string{"opening", "words", "crew", "rhythm", "persona", "advice"}
 	if len(cards) != len(ids) {
@@ -247,7 +247,7 @@ func TestSpeakersAndTies(t *testing.T) {
 	if cards[2].Lines[0] != `Grok Bot says... "You run a whole crew."` {
 		t.Fatalf("crew line %q", cards[2].Lines)
 	}
-	// No vote happened.
+	// The persona footnote is fixed.
 	if cards[4].Footnote != "Your crew agrees." || cards[4].Lines[0] != "You're the "+r.Persona.Title {
 		t.Fatalf("persona %+v %q", r.Persona, cards[4].Lines)
 	}
@@ -367,29 +367,6 @@ func TestDaypartEdges(t *testing.T) {
 	}
 }
 
-type fakePicker struct {
-	c   PersonaChoice
-	err error
-}
-
-func (f fakePicker) Pick(PersonaInput) (PersonaChoice, error) { return f.c, f.err }
-
-func TestValidatorFallsBack(t *testing.T) {
-	in := PersonaInput{Sessions: 1, TopAgentSessions: 1}
-	if got := Choose(fakePicker{c: PersonaChoice{"vampire_ceo", "Moonlight suits you."}}, in); got.Persona != "vampire_ceo" || got.Fallback || got.Praise != "Moonlight suits you." {
-		t.Fatalf("valid choice %+v", got)
-	}
-	for _, bad := range []PersonaChoice{{"vampire_ceo", "You wrote 3 times."}, {"vampire_ceo", strings.Repeat("a", 121)}, {"wizard", "Magic."}, {"night_owl", "Old id."}, {"vampire_ceo", "two\nlines"}, {"vampire_ceo", ""}} {
-		got := Choose(fakePicker{c: bad}, in)
-		if got.Persona != "speedrunner" || !got.Fallback || got.Praise != persona("speedrunner").Praise {
-			t.Errorf("%q: %+v", bad, got)
-		}
-	}
-	if got := Choose(fakePicker{err: os.ErrNotExist}, in); !got.Fallback || got.Persona != "speedrunner" {
-		t.Fatalf("error %+v", got)
-	}
-}
-
 func TestDeterministicAndPrivate(t *testing.T) {
 	home := fixtureHome(t)
 	_, first := collect(t, home)
@@ -451,20 +428,6 @@ func TestCodexArchivedCompressedAndDeduped(t *testing.T) {
 	}
 	if strings.Contains(string(data), "conv-") {
 		t.Fatal("session id in output")
-	}
-}
-
-func TestPersonaOverrideVisible(t *testing.T) {
-	team := PersonaInput{Sessions: 4, TopAgentSessions: 2}
-	got := Choose(fakePicker{c: PersonaChoice{"night_philosopher", "Patience is your superpower."}}, team)
-	if got.Persona != "night_philosopher" || got.Deterministic != "conductor" || !got.Overridden || got.Source != "agents" || got.Axes.Crew.Value != "team" {
-		t.Fatalf("override %+v", got)
-	}
-	if d := Choose(nil, team); d.Overridden || d.Source != "deterministic" || d.Deterministic != "conductor" {
-		t.Fatalf("deterministic %+v", d)
-	}
-	if f := Choose(fakePicker{c: PersonaChoice{"wizard", "x"}}, team); f.Overridden || f.Source != "fallback" {
-		t.Fatalf("fallback %+v", f)
 	}
 }
 

@@ -3,6 +3,7 @@ package wrapped
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -279,25 +280,16 @@ func buildCards(r Report) []Card {
 	}
 
 	p := r.Persona
-	// "The crew voted" only when agents really voted (--ask-agents).
-	verdict := "Your crew agrees."
-	if p.Source == "agents" {
-		verdict = "The crew voted."
-	}
 	pp := persona(p.Persona)
 	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Team"}[pp.Team],
 		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
-	var a *Axes
-	if p.Axes != nil && p.Persona == p.Deterministic {
-		a = p.Axes // a picked persona that differs from the rule gets even bars
-	}
-	bars := StatBars(a, pp.Night, pp.Team, pp.Chatty)
+	bars := StatBars(p.Axes, pp.Night, pp.Team, pp.Chatty)
 	var badges []Badge
 	if r.Badges != nil {
 		badges = r.Badges.Earned
 	}
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"You're the " + p.Title, p.Praise},
-		Footnote: verdict,
+		Footnote: "Your crew agrees.",
 		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "badges": badges, "agents_with_data": CrewSize(r), "callsign": CallsignLine}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
@@ -330,35 +322,6 @@ func CrewSize(r Report) int {
 		}
 	}
 	return n
-}
-
-// PersonaChoice is a picker's answer: one enum value and one praise line.
-type PersonaChoice struct{ Persona, Praise string }
-
-// PersonaPicker chooses a persona. v1 ships only the deterministic picker;
-// a later model-backed picker must pass ValidateChoice or it is ignored.
-type PersonaPicker interface {
-	Pick(PersonaInput) (PersonaChoice, error)
-}
-
-// DeterministicPicker applies rule and the persona's fixed praise line.
-type DeterministicPicker struct{}
-
-func (DeterministicPicker) Pick(in PersonaInput) (PersonaChoice, error) {
-	p := persona(rule(in))
-	return PersonaChoice{p.ID, p.Praise}, nil
-}
-
-// ValidateChoice accepts a known persona and a single praise line of at
-// most 120 characters with no digits.
-func ValidateChoice(c PersonaChoice) error {
-	if persona(c.Persona).ID == "" {
-		return errors.New("unknown persona")
-	}
-	if err := ValidateLine(c.Praise); err != nil {
-		return errors.New("praise " + err.Error())
-	}
-	return nil
 }
 
 // ValidateLine accepts one line of at most 120 characters with no digits:
@@ -413,7 +376,7 @@ func knownPersona(id string) bool { return persona(id).ID != "" }
 func (r *Report) ApplyPasted(lines map[string]string) error {
 	r.Pasted = nil
 	for agent := range lines {
-		if agentIndex(agent) == len(Agents) {
+		if !slices.Contains(Agents, agent) {
 			return fmt.Errorf("unknown agent %q", agent)
 		}
 	}
@@ -434,38 +397,18 @@ func (r *Report) ApplyPasted(lines map[string]string) error {
 	return nil
 }
 
-// PersonaResult is the chosen persona as output. Source is
-// "deterministic" (no picker), "agents" (a valid picker answer) or
-// "fallback" (the picker failed). Deterministic is always the rule's pick;
-// Overridden is set when the final persona differs from it.
+// PersonaResult is the chosen persona as output: always the rule's pick
+// for the three axes, with its fixed praise line.
 type PersonaResult struct {
-	Persona       string `json:"persona"`
-	Axes          *Axes  `json:"axes"`
-	Title         string `json:"title"`
-	Art           string `json:"art"`
-	Praise        string `json:"praise"`
-	Source        string `json:"source"`
-	Deterministic string `json:"deterministic"`
-	Overridden    bool   `json:"overridden"`
-	Fallback      bool   `json:"fallback"`
+	Persona string `json:"persona"`
+	Axes    *Axes  `json:"axes"`
+	Title   string `json:"title"`
+	Art     string `json:"art"`
+	Praise  string `json:"praise"`
 }
 
-// Choose asks picker (nil means deterministic) and falls back to the
-// deterministic pick and its fixed praise on any error or invalid answer.
-func Choose(picker PersonaPicker, in PersonaInput) PersonaResult {
-	det, _ := DeterministicPicker{}.Pick(in)
-	c, source := det, "deterministic"
-	if picker != nil {
-		answer, err := picker.Pick(in)
-		if err == nil {
-			err = ValidateChoice(answer)
-		}
-		if err == nil {
-			c, source = answer, "agents"
-		} else {
-			source = "fallback"
-		}
-	}
-	p := persona(c.Persona)
-	return PersonaResult{p.ID, axesOf(in), p.Title, p.ID, strings.TrimSpace(c.Praise), source, det.Persona, p.ID != det.Persona, source == "fallback"}
+// Choose is the persona of the three axes and its fixed praise line.
+func Choose(in PersonaInput) PersonaResult {
+	p := persona(rule(in))
+	return PersonaResult{p.ID, axesOf(in), p.Title, p.ID, strings.TrimSpace(p.Praise)}
 }
