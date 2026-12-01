@@ -19,10 +19,11 @@ struct RoutinesView: View {
                             RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
                         } label: {
                             HStack(spacing: 10) {
-                                RoutineIcon(source: feed.faces?[routine.name]?.icon).frame(width: 20)
+                                RoutineIcon(source: routine.icon(feed.faces?[routine.name])).frame(width: 20)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                    Text(routine.purpose(feed.faces?[routine.name])).font(.system(size: 13))
+                                        .foregroundStyle(feed.faces?[routine.name]?.state == "retired" ? .secondary : .primary)
+                                    Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
                                         .foregroundStyle(.secondary).lineLimit(1)
                                 }
                             }.padding(.vertical, 4)
@@ -76,6 +77,7 @@ struct RoutineDetailView: View {
     @State private var implementation = false
     @State private var channel = false
     @State private var loadingOlder = false
+    @State private var showHistory = false
 
     var body: some View {
         Group {
@@ -94,7 +96,7 @@ struct RoutineDetailView: View {
                         if (detail.events ?? []).isEmpty && (detail.status.runs ?? []).isEmpty {
                             Text(L10n.text("desktop.ingestion_woke_none")).foregroundStyle(.secondary)
                         }
-                        ForEach(detail.results) { event in
+                        ForEach(Array(detail.results.prefix(showHistory ? detail.results.count : 5))) { event in
                             VStack(alignment: .leading, spacing: 5) {
                                 MarkdownText(text: event.text)
                                 if let more = event.detail, more != event.text, !more.isEmpty {
@@ -103,7 +105,10 @@ struct RoutineDetailView: View {
                                 Text(RoutineTime.relative(event.at)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                        if detail.more == true {
+                        if !showHistory && (detail.results.count > 5 || detail.more == true) {
+                            Button(L10n.text("desktop.ingestion_see_all")) { showHistory = true }
+                        }
+                        if showHistory && detail.more == true {
                             Button(L10n.text("desktop.routine_older")) { Task { await older() } }.disabled(loadingOlder)
                         }
                     }
@@ -182,11 +187,16 @@ struct RoutineChannelView: View {
     @State private var channel: RoutineChannel?
     @State private var failed = false
     @State private var busy = false
+    @State private var hasOlder = false
+    @State private var loadingOlder = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
+                    if hasOlder {
+                        Button(L10n.text("desktop.routine_older")) { Task { await older() } }.disabled(loadingOlder)
+                    }
                     ForEach((channel?.messages ?? []).filter { $0.system != true }) { message in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(message.agent == true ? "Fennec" : (message.author ?? ""))
@@ -207,6 +217,7 @@ struct RoutineChannelView: View {
                     }
                 }.padding()
             }
+            .defaultScrollAnchor(.bottom)
             .safeAreaInset(edge: .bottom) {
                 HStack(alignment: .bottom) {
                     TextField(L10n.text("desktop.routine_message"), text: $draft, axis: .vertical).lineLimit(1...6)
@@ -257,8 +268,30 @@ struct RoutineChannelView: View {
     }
 
     private func load() async {
-        do { channel = try await queues.routineChannel(projectID); failed = false }
+        do {
+            let page = try await queues.routineChannel(projectID)
+            if channel == nil { hasOlder = page.older == true }
+            merge(page)
+            failed = false
+        }
         catch { failed = true }
+    }
+
+    private func merge(_ page: RoutineChannel) {
+        var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, newer in newer })
+        for message in page.messages ?? [] { messages[message.id] = message }
+        channel = RoutineChannel(messages: messages.values.sorted { $0.id < $1.id }, working: page.working, older: hasOlder)
+    }
+
+    private func older() async {
+        guard let before = channel?.messages?.map(\.id).min() else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            let page = try await queues.routineChannel(projectID, before: before)
+            hasOlder = page.older == true
+            merge(page)
+        } catch { failed = true }
     }
 
     private func send() async {

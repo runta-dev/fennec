@@ -88,10 +88,14 @@ final class QueueStore {
     }
 
     func routines(_ project: String) async throws -> RoutineFeed {
-        try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)
+        if core == nil { return RoutineDemo.feed }
+        return try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)
     }
 
     func routine(_ project: String, name: String, before: Int? = nil) async throws -> RoutineDetail {
+        if core == nil, let status = RoutineDemo.feed.ingestions?.first(where: { $0.name == name }) {
+            return RoutineDetail(status: status, events: [], more: false)
+        }
         let query = before.map { "?before=\($0)" } ?? ""
         return try await get("/v1/projects/\(project)/ingestions/\(name)\(query)", as: RoutineDetail.self)
     }
@@ -100,8 +104,10 @@ final class QueueStore {
         _ = try await call("POST", "/v1/projects/\(project)/ingestions/\(name)/stop", ["author": author])
     }
 
-    func routineChannel(_ project: String) async throws -> RoutineChannel {
-        try await get("/v1/projects/\(project)/main/bare", as: RoutineChannel.self)
+    func routineChannel(_ project: String, before: Int? = nil) async throws -> RoutineChannel {
+        if core == nil { return RoutineChannel(messages: [], working: false) }
+        let page = before.map { "/before/\($0)/last/80" } ?? "/last/80"
+        return try await get("/v1/projects/\(project)/main/bare\(page)", as: RoutineChannel.self)
     }
 
     func sendRoutineMessage(_ project: String, text: String) async throws {

@@ -294,7 +294,7 @@ impl FennecWindow {
         cx.notify();
     }
 
-    fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, now: u64, cx: &mut Context<Self>) -> AnyElement {
+    fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, _now: u64, cx: &mut Context<Self>) -> AnyElement {
         // FEN-410: with no watcher, says so (FEN-453: one line, no
         // subtitle); with some, the list is just their cards (the user had an intro line, an ear on each card and a
         // "new sense" placeholder removed as noise).
@@ -366,7 +366,7 @@ impl FennecWindow {
                                 .truncate()
                                 .text_size(px(13.5))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(c("f_text"))
+                                .text_color(c(if face.is_some_and(|face| face.state == "retired") { "f_muted" } else { "f_text" }))
                                 .child(title_of(st)),
                         )
                         .child(
@@ -385,23 +385,7 @@ impl FennecWindow {
                                         .line_height(px(17.0))
                                         .text_color(c("f_muted"))
                                         .child(what_of(st, face)),
-                                )
-                                // FEN-445 (user: put the last notification time bottom right):
-                                // when it last woke Fennec, like a Sessions
-                                // card's age ("5m", "2h"); FEN-466: else
-                                // when it last checked; nothing before that.
-                                .children(last_seen(st, feed.ledger.get(&st.name), now).map(|age| {
-                                    div()
-                                        .debug_selector({
-                                            let n = st.name.clone();
-                                            move || format!("ingestion-fired-{n}")
-                                        })
-                                        .flex_none()
-                                        .text_size(px(11.5))
-                                        .line_height(px(17.0))
-                                        .text_color(c("f_muted"))
-                                        .child(age)
-                                })),
+                                ),
                         ),
                 )
                 // FEN-410: the watcher just acted: a soft pulse, ~1 s.
@@ -821,9 +805,10 @@ impl FennecWindow {
             .child(section(t("ingestion_recent_catches"), recent))
             .children(ledger)
             .children(watcher_ledger::reviews_section(d, now))
-            .child(h_flex().child(secondary_button("routine-edit", t("routine_edit"), false)
-                .on_click(cx.listener(move |this, _, window, cx| this.compose_routine(Some(name.clone()), window, cx)))))
-            .children(self.stop_row(st, cx))
+            .child(h_flex().gap(px(8.0))
+                .child(secondary_button("routine-edit", t("routine_edit"), false)
+                    .on_click(cx.listener(move |this, _, window, cx| this.compose_routine(Some(name.clone()), window, cx))))
+                .children(self.stop_row(st, cx)))
             .when(self.ingestion_modal.as_ref().is_some_and(|modal| modal.action_error), |view| view.child(para(t("routine_action_failed"))))
             .child(
                 v_flex()
@@ -846,7 +831,6 @@ impl FennecWindow {
             .gap(px(10.0))
             .text_size(px(12.5))
             .when(!last, |d| d.sep_b())
-            .child(div().size(px(6.0)).flex_none().rounded_full().bg(c(r.tone)))
             .when(number > 0, |row| row.child(
                 div()
                     .id(("ingestion-catch-thread", i))

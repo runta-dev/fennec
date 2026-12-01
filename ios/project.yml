@@ -21,6 +21,12 @@ targets:
     platform: iOS
     sources:
       - path: Fennec
+      - path: ../desktop/assets/icons/watcher-board-patrol.svg
+        buildPhase: resources
+      - path: ../desktop/assets/icons/watcher-review.svg
+        buildPhase: resources
+      - path: ../desktop/assets/icons/watcher-default.svg
+        buildPhase: resources
       - path: ../native/macos/UI/translations.json
         buildPhase: resources
       # FEN-264: mermaid.js and the page that draws ```mermaid fences.

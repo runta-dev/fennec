@@ -37,6 +37,7 @@ private final class RoutineIconRenderer: NSObject, WKNavigationDelegate {
         web.navigationDelegate = renderer
         web.isOpaque = false
         web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
         web.scrollView.isScrollEnabled = false
         web.isUserInteractionEnabled = false
         window.addSubview(web)

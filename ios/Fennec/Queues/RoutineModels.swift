@@ -38,6 +38,18 @@ struct RoutineStatus: Decodable, Identifiable {
         return displayTitle
     }
 
+    func summary(_ face: RoutineFace?) -> String {
+        if let what = face?.what, !what.isEmpty { return what }
+        let keys = ["board-patrol": "board_patrol", "watcher-review": "watcher_review", "demand-review": "demand_review", "agenda": "agenda", "agenda-align": "agenda_align"]
+        return keys[name].map { L10n.text("desktop.ingestion_line_\($0)") } ?? displayTitle
+    }
+
+    func icon(_ face: RoutineFace?) -> String? {
+        if let icon = face?.icon, !icon.isEmpty { return icon }
+        let resource = name == "board-patrol" ? "watcher-board-patrol" : ["watcher-review", "demand-review"].contains(name) ? "watcher-review" : "watcher-default"
+        return RoutineIcons.sources[resource]
+    }
+
     func schedule(_ face: RoutineFace?) -> String {
         if face?.state == "retired" { return L10n.text("desktop.ingestion_stopped") }
         let seconds = (cadence ?? 0) / 1_000_000_000
@@ -92,6 +104,7 @@ struct RoutineRun: Decodable {
 struct RoutineChannel: Decodable {
     var messages: [RoutineMessage]?
     var working: Bool?
+    var older: Bool?
 }
 
 struct RoutineMessage: Decodable, Identifiable {
@@ -143,4 +156,22 @@ enum RoutineTime {
         formatter.unitsStyle = .short
         return formatter.string(from: max(0, seconds)) ?? ""
     }
+}
+
+enum RoutineDemo {
+    static var feed: RoutineFeed {
+        let now = Date()
+        let formatter = ISO8601DateFormatter()
+        let routine = RoutineStatus(name: "board-patrol", health: "ok", cadence: 300_000_000_000,
+            next: formatter.string(from: now.addingTimeInterval(180)),
+            runs: [RoutineRun(at: formatter.string(from: now.addingTimeInterval(-120)), ok: true)])
+        return RoutineFeed(ingestions: [routine], faces: [:])
+    }
+}
+
+private enum RoutineIcons {
+    static let sources = Dictionary(uniqueKeysWithValues: ["watcher-board-patrol", "watcher-review", "watcher-default"].compactMap { name -> (String, String)? in
+        guard let url = Bundle.main.url(forResource: name, withExtension: "svg"), let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return (name, source)
+    })
 }
