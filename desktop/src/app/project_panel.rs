@@ -91,7 +91,6 @@ impl FennecWindow {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     segment_slide::side_go(i);
                     this.side_tab = which;
-                    this.watcher_focus = None;
                     // FEN-334: the list shows from what was prefetched, and
                     // is read again at once.
                     match which {

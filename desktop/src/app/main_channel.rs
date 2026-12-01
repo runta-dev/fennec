@@ -1053,9 +1053,6 @@ impl FennecWindow {
             let body = d.body.clone();
             // FEN-366: the quote it replies to, and its hover tray and menu.
             let quote = m.quote.as_ref().map(|q| self.message_quote(&row_key, q, cx));
-            // FEN-410: a reply a watcher caused carries its tag where a
-            // quote would be (agent replies never quote).
-            let quote = quote.or_else(|| m.agent.then(|| self.watcher_tag(&project, &row_key, &m.watchers, cx)).flatten());
             let tray = Some(self.message_tray(m.id, m.agent, &m.body, cx));
             let on_menu = Some(self.message_menu_handler(m.id, &m.body, cx));
             rows.push(bubbles::Row {

@@ -10,9 +10,7 @@
 //! the name with "Every 5 min · 1 min ago" at the right, then the latest
 //! action as fields ("FEN-362 stuck · nudged · 12 min ago") or "No issues",
 //! and a dot (grey, red when down); no sentence, arrow or check mark. A card
-//! pulses for a second when its watcher acts (`motion_layer::flash`); an
-//! owner agent reply a watcher caused carries a tag in the channel that
-//! opens the Watchers tab on it (`watcher_tag`).
+//! pulses for a second when its watcher acts (`motion_layer::flash`).
 //!
 //! FEN-388 (the user: people can't tell what this is): everything here is worded for
 //! someone who doesn't know what an ingestion, the owner agent, health or
@@ -292,7 +290,6 @@ impl FennecWindow {
                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(t("ingestions_none")))
                 .into_any_element();
         }
-        let focused = self.watcher_focus.clone();
         let count = feed.ingestions.len();
         let cards = feed.ingestions.iter().enumerate().map(|(index, st)| {
             let project = project.to_owned();
@@ -300,7 +297,6 @@ impl FennecWindow {
             // FEN-445 (second pass, like Grok Bot's Routines): only its
             // icon, title and what it watches. How it is doing, its last
             // catch and its ledger are in its modal, not here.
-            let picked = focused.as_deref() == Some(st.name.as_str());
             let flash = self
                 .watcher_flash
                 .get(&format!("{project}/{}", st.name))
@@ -319,8 +315,7 @@ impl FennecWindow {
                 .gap(px(SLOT_GAP))
                 .rounded(px(9.0))
                 // FEN-394: no fill at rest, like the Sessions rows; only
-                // hover and press tint it (and a channel tag's jump here).
-                .when(picked, |d| d.bg(c("f_field")))
+                // hover and press tint it.
                 .cursor_pointer()
                 .hover(|s| s.bg(c("f_line")))
                 .active(|s| s.bg(ui::press_bg()))
@@ -404,59 +399,7 @@ impl FennecWindow {
             .into_any_element()
     }
 
-    /// FEN-410: a watcher's tag on a channel message: the pane beside the
-    /// channel opens on Watchers, that watcher's card tinted.
-    pub(crate) fn show_watcher(&mut self, project: &str, name: &str, cx: &mut Context<Self>) {
-        self.side_hidden = false;
-        self.side_tab = SideTab::Ingestions;
-        self.watcher_focus = Some(name.to_owned());
-        if self.channel_project() == Some(project) {
-            self.ingestions_tab_opened(cx);
-        }
-        cx.notify();
-    }
-
-    /// FEN-410: the small tag on an owner agent reply that watchers caused
-    /// (`MainMessage.watchers`), e.g. "Board patrol"; a click shows it.
-    pub(super) fn watcher_tag(&self, project: &str, key: &str, names: &[String], cx: &mut Context<Self>) -> Option<AnyElement> {
-        let first = names.first()?.clone();
-        let label = names.iter().map(|n| self.watcher_title(project, n)).collect::<Vec<_>>().join(" · ");
-        let selector = format!("main-watcher-{key}");
-        let project = project.to_owned();
-        Some(
-            div()
-                .id(SharedString::from(selector.clone()))
-                .debug_selector(move || selector.clone())
-                .flex()
-                .items_center()
-                .h(px(20.0))
-                .px(px(8.0))
-                .rounded_full()
-                .bg(c("f_text").opacity(0.05))
-                .text_size(px(11.5))
-                .text_color(c("f_text").opacity(0.55))
-                .cursor_pointer()
-                .hover(|s| s.bg(c("f_text").opacity(0.09)).text_color(c("f_text")))
-                .active(|s| s.bg(c("f_text").opacity(0.14)))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, _, cx| this.show_watcher(&project, &first, cx)))
-                .child(label)
-                .into_any_element(),
-        )
-    }
-
-    /// A watcher's name as its card shows it.
-    fn watcher_title(&self, project: &str, name: &str) -> String {
-        let listed = self.ingestion_feeds.get(project).and_then(|f| f.ingestions.iter().find(|s| s.name == name));
-        match listed {
-            Some(st) => title_of(st),
-            None if name == "board-patrol" => t("ingestion_title_board_patrol"),
-            None => name.to_owned(),
-        }
-    }
-
     pub(crate) fn open_ingestion(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.watcher_focus = None;
         self.close_session_modal(window, cx);
         self.context_menu = None;
         let frame = window.render_to_image().ok();

@@ -169,9 +169,6 @@ pub struct FennecWindow {
     agenda_open: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
-    /// FEN-410: the watcher a channel message's tag jumped to: its card is
-    /// tinted until the person moves on (another tab, a card opened).
-    watcher_focus: Option<String>,
     /// FEN-410: watchers that just acted ("<project>/<name>" → when): their
     /// cards light up for `motion_layer::FLASH`.
     watcher_flash: HashMap<String, std::time::Instant>,
@@ -350,7 +347,6 @@ impl FennecWindow {
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
-            watcher_focus: None,
             watcher_flash: HashMap::new(),
             ingestions_opened: None,
             side_hidden: false,
@@ -608,12 +604,6 @@ impl FennecWindow {
             (Some("agenda-open"), _, _) if crate::preview::active() => {
                 if let Some(project) = self.project_id() {
                     self.open_all_agenda_items(&project, cx);
-                }
-            }
-            // FEN-410: a channel message's watcher tag, clicked.
-            (Some("watcher"), Some(name), _) => {
-                if let Some(project) = self.project_id() {
-                    self.show_watcher(&project, name, cx);
                 }
             }
             // FEN-410: that watcher's card lights up as if it just acted.

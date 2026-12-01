@@ -65,7 +65,7 @@ type MainMessage struct {
 	Quote *MainQuote `json:"quote,omitempty"`
 	// Watchers name the ingestions whose findings alone woke the run that
 	// posted this owner agent reply (FEN-410), e.g. ["board-patrol"]:
-	// clients tag the message with the watcher, which opens it.
+	// retained for trigger history and feedback attribution.
 	Watchers []string `json:"watchers,omitempty"`
 	// Proposal makes an owner agent's message a watcher proposal card
 	// (FEN-441): Body says why; the person approves or rejects it.
