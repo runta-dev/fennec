@@ -871,11 +871,15 @@ impl FennecWindow {
                 .join(" · ");
             v_flex()
                 .id(SharedString::from(format!("concept-{}", k.id)))
-                .px(px(10.0))
-                .py(px(7.0))
+                .min_w_0()
+                .px(px(9.0))
+                .py(px(6.0))
                 .gap(px(2.0))
                 .rounded(px(8.0))
-                .when(selected, |d| d.bg(c("f_card")).shadow(ui::selection_shadow()))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .overflow_hidden()
+                .when(selected, |d| d.bg(c("f_card")).border_color(c("f_line")))
                 .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.settings.concept != id {
