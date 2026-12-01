@@ -171,7 +171,7 @@ impl FennecWindow {
         }
         cx.notify();
     }
-    fn change_desktop_preferences(
+    pub(crate) fn change_desktop_preferences(
         &mut self,
         mut change: Value,
         window: &mut Window,
