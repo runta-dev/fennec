@@ -303,18 +303,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             NSColor.black.setFill()
             let path = NSBezierPath()
             path.move(to: NSPoint(x: 1.5, y: 10.8))
-            path.line(to: NSPoint(x: 1.5 + 1.2 * left, y: 2.2 + 1.4 * left))
-            path.curve(to: NSPoint(x: 2.5 + 1.2 * left, y: 1.7 + 1.4 * left), controlPoint1: NSPoint(x: 1.5 + 1.2 * left, y: 1.3 + 1.4 * left), controlPoint2: NSPoint(x: 2 + 1.2 * left, y: 1.3 + 1.4 * left))
+            path.line(to: NSPoint(x: 1.5 + 1.4 * left, y: 2.2 - 1.0 * left))
+            path.curve(to: NSPoint(x: 2.5 + 1.4 * left, y: 1.7 - 1.0 * left), controlPoint1: NSPoint(x: 1.5 + 1.4 * left, y: 1.3 - 1.0 * left), controlPoint2: NSPoint(x: 2 + 1.4 * left, y: 1.3 - 1.0 * left))
             path.line(to: NSPoint(x: 9, y: 5.8))
-            path.line(to: NSPoint(x: 15.5 - 1.2 * right, y: 1.7 + 1.4 * right))
-            path.curve(to: NSPoint(x: 16.5 - 1.2 * right, y: 2.2 + 1.4 * right), controlPoint1: NSPoint(x: 16 - 1.2 * right, y: 1.3 + 1.4 * right), controlPoint2: NSPoint(x: 16.5 - 1.2 * right, y: 1.3 + 1.4 * right))
+            path.line(to: NSPoint(x: 15.5 - 1.4 * right, y: 1.7 - 1.0 * right))
+            path.curve(to: NSPoint(x: 16.5 - 1.4 * right, y: 2.2 - 1.0 * right), controlPoint1: NSPoint(x: 16 - 1.4 * right, y: 1.3 - 1.0 * right), controlPoint2: NSPoint(x: 16.5 - 1.4 * right, y: 1.3 - 1.0 * right))
             path.line(to: NSPoint(x: 16.5, y: 10.8))
             path.line(to: NSPoint(x: 9.6, y: 16.1))
             path.curve(to: NSPoint(x: 8.4, y: 16.1), controlPoint1: NSPoint(x: 9.2, y: 16.5), controlPoint2: NSPoint(x: 8.8, y: 16.5))
             path.close()
             for points in [
-                [NSPoint(x: 2.25 + 1.2 * left, y: 3.1 + 1.4 * left), NSPoint(x: 4.65, y: 8), NSPoint(x: 2.25, y: 9.7)],
-                [NSPoint(x: 15.75 - 1.2 * right, y: 3.1 + 1.4 * right), NSPoint(x: 13.35, y: 8), NSPoint(x: 15.75, y: 9.7)]
+                [NSPoint(x: 2.25 + 1.4 * left, y: 3.1 - 1.0 * left), NSPoint(x: 4.65, y: 8), NSPoint(x: 2.25, y: 9.7)],
+                [NSPoint(x: 15.75 - 1.4 * right, y: 3.1 - 1.0 * right), NSPoint(x: 13.35, y: 8), NSPoint(x: 15.75, y: 9.7)]
             ] {
                 let cutout = NSBezierPath()
                 cutout.move(to: points[0])

@@ -25,3 +25,12 @@ fn bobs_down_half_way_and_back() {
     assert!((bob(0.5) - 3.5 / 58.0).abs() < 1e-3);
     assert!(bob(0.999) < 1e-3);
 }
+
+#[test]
+fn a_twitching_ear_leans_forward_not_back() {
+    use super::waiting::{EAR_X, EAR_Y};
+    // The left ear's tip (8, 6) swings up and in toward the face, about as
+    // far as a turn about the ear's root, and stays inside the 64-unit box.
+    assert!(EAR_Y < 0.0 && EAR_X > 0.0);
+    assert!(6.0 + EAR_Y > 0.0 && 5.0 + EAR_Y > 0.0);
+}

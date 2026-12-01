@@ -178,6 +178,10 @@ const KEYS: [[f32; 5]; 9] = [
     [1.00, 0.0, 0.0, 1.0, 0.0],
 ];
 const CYCLE: f32 = 3.1;
+/// Where a twitching ear's tip goes, in the 64-unit SVG space (left ear;
+/// the right one mirrors x): up and in, the ear leaning forward.
+pub(super) const EAR_X: f32 = 5.0;
+pub(super) const EAR_Y: f32 = -3.5;
 /// The peeking fox's bob: 3.5 px on 58 px, 3.4 s ease-in-out.
 const BOB_CYCLE: f32 = 3.4;
 const BOB: f32 = 3.5 / 58.0;
@@ -241,7 +245,10 @@ fn paint_fox(bounds: Bounds<Pixels>, window: &mut Window) -> bool {
             window.paint_path(path, rgb(color).opacity(alpha));
         }
     };
-    let (lx, ly, rx, ry) = (left * 4.27, left * 4.98, right * 4.27, right * 4.98);
+    // An ear's twitch leans it forward: its tip swings up and in toward the
+    // face, as a ~13° turn about the ear's root (FEN-384 follow-up; it used
+    // to slide down its own axis, which read as folding back).
+    let (lx, ly, rx, ry) = (left * EAR_X, left * EAR_Y, right * EAR_X, right * EAR_Y);
     // Head with both ears, the ears' tips moved by the twitch.
     fill(window, 0xFFD8A1, &|p| {
         p.move_to(at(5.0, 39.0));
