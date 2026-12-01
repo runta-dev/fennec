@@ -695,6 +695,11 @@ impl FennecWindow {
             (Some("theme"), Some(which), _) if crate::preview::active() => {
                 crate::settings::set_dark(which == "dark");
             }
+            // FEN-33: the Settings theme buttons, for live shots of a theme
+            // switch (the same change as clicking System / Light / Dark).
+            (Some("theme"), Some(which @ ("system" | "light" | "dark")), _) => {
+                self.change_desktop_preferences(serde_json::json!({"theme": which}), window, cx);
+            }
             // FEN-302: Mark done on a card of the shown project (the Undo toast).
             (Some("mark-done"), Some(n), _) => {
                 if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {

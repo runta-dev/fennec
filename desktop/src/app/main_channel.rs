@@ -40,7 +40,7 @@ pub(crate) struct MainState {
     heads: std::collections::HashMap<String, u64>,
     /// FEN-318: each project's newest message as last polled (`MainHead`'s
     /// preview), the sidebar row's second line.
-    previews: std::collections::HashMap<String, String>,
+    previews: std::collections::HashMap<String, (u64, String)>,
     pub(super) read: std::collections::BTreeMap<String, u64>,
     /// Unsent text of the channels not shown, by key.
     drafts: std::collections::BTreeMap<String, String>,
@@ -402,17 +402,20 @@ impl FennecWindow {
         }
     }
 
-    /// FEN-318: the sidebar row's second line for a project: the newest
-    /// message from the person or its owner agent. The shown channel's comes
-    /// from the channel itself, so a reply shows there at once; the others'
-    /// from the last poll of their heads.
     pub(super) fn main_preview(&self, project: &str) -> Option<String> {
-        if self.main.project.as_deref() == Some(project) && self.main.loaded {
-            if let Some(m) = self.main.channel.messages.iter().rev().find(|m| !m.system && !m.body.trim().is_empty()) {
-                return Some(m.body.clone());
-            }
+        self.main.previews.get(project).map(|(_, body)| body).filter(|body| !body.is_empty()).cloned()
+    }
+
+    pub(super) fn update_main_preview(&mut self, project: &str, next: u64, body: &str) -> bool {
+        if self.main.previews.get(project).is_some_and(|(current, _)| *current > next) {
+            return false;
         }
-        self.main.previews.get(project).filter(|p| !p.trim().is_empty()).cloned()
+        let preview = (next, body.trim().chars().take(200).collect::<String>());
+        if self.main.previews.get(project) == Some(&preview) {
+            return false;
+        }
+        self.main.previews.insert(project.to_owned(), preview);
+        true
     }
 
     /// FEN-312: polls every project's channel head, for the unread dots.
@@ -428,24 +431,26 @@ impl FennecWindow {
                     cx.background_executor().timer(Duration::from_secs(10)).await;
                     continue;
                 };
+                let read_scope = scope.clone();
                 let heads = cx
                     .background_spawn(async move {
                         scope.run(|| {
                             projects
                                 .into_iter()
-                                .filter_map(|p| board::main_head(&p).ok().map(|h| (p, h.agent, h.preview)))
+                                .filter_map(|p| board::main_head(&p).ok().map(|h| (p, h)))
                                 .collect::<Vec<_>>()
                         })
                     })
                     .await;
                 let alive = this.update(cx, |this, cx| {
+                    if this.board_scope.as_ref() != Some(&read_scope) {
+                        return;
+                    }
                     let mut changed = false;
                     let shown = this.channel_project().map(str::to_owned);
-                    for (p, agent, preview) in heads {
-                        if this.main.previews.get(&p) != Some(&preview) {
-                            this.main.previews.insert(p.clone(), preview);
-                            changed = true;
-                        }
+                    for (p, head) in heads {
+                        changed |= this.update_main_preview(&p, head.next, &head.preview);
+                        let agent = head.agent;
                         // A project seen for the first time starts read.
                         let read = this.main.read.entry(p.clone()).or_insert(agent);
                         if shown.as_deref() == Some(p.as_str()) && *read < agent {
@@ -601,6 +606,12 @@ impl FennecWindow {
         } else {
             read
         };
+        if let (Some(project), Some(message)) = (
+            self.main.project.clone(),
+            channel.messages.iter().filter(|message| !message.system && !message.body.trim().is_empty()).max_by_key(|message| message.id),
+        ) {
+            self.update_main_preview(&project, channel.next, &message.body);
+        }
         // FEN-344: what this read adds rises into place, as in Grok Bot,
         // when the list goes to it: not a first read (history), and not
         // while a channel shown again keeps where it was scrolled.

@@ -63,6 +63,81 @@ fn go(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, project: &str) {
 }
 
 #[gpui::test]
+fn sidebar_preview_survives_switches_and_out_of_order_reads(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.show_main(channel(40), false, cx);
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 40"));
+            assert!(!app.update_main_preview("alpha", 39, "Old poll"));
+        });
+    });
+    for _ in 0..3 {
+        go(&app, cx, "beta");
+        app.read_with(cx, |app, _| assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 40")));
+        go(&app, cx, "alpha");
+        app.read_with(cx, |app, _| assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 40")));
+    }
+    go(&app, cx, "beta");
+    cx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            assert!(app.update_main_preview("alpha", 43, "Newest agent reply"));
+        });
+    });
+    go(&app, cx, "alpha");
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Newest agent reply"));
+            app.show_main(channel(41), true, cx);
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Newest agent reply"));
+            app.show_main(channel(43), true, cx);
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 43"));
+            assert!(!app.update_main_preview("alpha", 43, "Newest agent reply"));
+        });
+    });
+    go(&app, cx, "beta");
+    app.read_with(cx, |app, _| assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 43")));
+}
+
+#[gpui::test]
+fn sidebar_preview_uses_the_same_rule_after_reload(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let body = format!("  {}  ", "é".repeat(250));
+    let expected = "é".repeat(200);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let head: crate::board::MainHead = serde_json::from_value(serde_json::json!({
+                "next": 44, "agent": 40, "preview": expected,
+            })).unwrap();
+            app.update_main_preview("alpha", head.next, &head.preview);
+            let mut latest = message(41, false);
+            latest.body = body;
+            let mut event = message(43, true);
+            event.system = true;
+            let mut blank = message(42, true);
+            blank.body = " \n ".into();
+            let read = MainChannel {
+                messages: vec![latest, event, message(40, true), blank],
+                next: 44,
+                ..Default::default()
+            };
+            app.show_main(read.clone(), false, cx);
+            assert_eq!(app.main_preview("alpha"), Some(expected.clone()));
+            app.main.reset_unread(Default::default());
+            app.show_main(read, false, cx);
+            assert_eq!(app.main_preview("alpha"), Some(expected.clone()));
+            assert!(!app.update_main_preview("alpha", head.next, &head.preview));
+            app.show_main(MainChannel {
+                messages: vec![MainMessage { id: 44, system: true, body: "Event".into(), ..Default::default() }],
+                next: 45,
+                ..Default::default()
+            }, false, cx);
+            assert_eq!(app.main_preview("alpha"), Some(expected));
+        });
+    });
+}
+
+#[gpui::test]
 fn switching_back_shows_the_channel_at_once(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("main-message-40").is_some(), "alpha's newest message shows");
