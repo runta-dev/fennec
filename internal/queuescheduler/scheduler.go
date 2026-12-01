@@ -10,6 +10,7 @@ import (
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
 	"fmt"
+	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -182,6 +183,15 @@ func (s Scheduler) startFailed(project string, number int, session string, err e
 	return err
 }
 func (s Scheduler) Run(ctx context.Context) {
+	// Tags are gone (FEN-326): drop the keys older builds left on the board,
+	// in the background, since each file is a journal write of its own.
+	go func() {
+		if n, err := s.Store.DropTags(); err != nil {
+			s.report(fmt.Errorf("dropping old tags: %w", err))
+		} else if n > 0 {
+			log.Printf("queue execution: dropped old tags from %d board files", n)
+		}
+	}()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {

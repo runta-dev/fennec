@@ -12,7 +12,7 @@ func unconfirmedRun(t *testing.T) (Store, Project, Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := store.CreateRequest(p.ID, "me", "Question", "", "")
+	r, _ := store.CreateRequest(p.ID, "me", "Question", "")
 	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestLaunchFailureOnImageThreadIsNotUnconfirmedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := s.CreateProject(Project{Name: "Input"})
-	r, err := s.CreateRequestWithAttachments(p.ID, "me", "Check image", nil, "", []Attachment{a})
+	r, err := s.CreateRequestWithAttachments(p.ID, "me", "Check image", "", []Attachment{a})
 	if err != nil {
 		t.Fatal(err)
 	}

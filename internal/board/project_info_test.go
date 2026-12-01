@@ -15,7 +15,7 @@ const pngIcon = "data:image/png;base64,iVBORw0KGgo="
 func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
-	r, _ := s.CreateRequest(p.ID, "me", "Ship it", "", "")
+	r, _ := s.CreateRequest(p.ID, "me", "Ship it", "")
 	s.Claim(p.ID, r.Number, "calm-fox", "claude")
 	r, _ = s.Request(p.ID, r.Number)
 
@@ -59,7 +59,7 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 func TestProjectInfoNeedsTheRunAndAValidValue(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Description: "Owner's words"})
-	r, _ := s.CreateRequest(p.ID, "me", "Ship it", "", "")
+	r, _ := s.CreateRequest(p.ID, "me", "Ship it", "")
 	s.Claim(p.ID, r.Number, "calm-fox", "claude")
 	text := "Something else"
 	if _, err := s.SetProjectInfo(p.ID, 1, "other-run", "claude", &text, nil); !errors.Is(err, ErrConflict) {
@@ -93,7 +93,7 @@ func TestStarterProjectNeedsNoIcon(t *testing.T) {
 func TestProjectInfoOverHTTP(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
-	s.CreateRequest(p.ID, "me", "Ship it", "", "")
+	s.CreateRequest(p.ID, "me", "Ship it", "")
 	s.Claim(p.ID, 1, "calm-fox", "claude")
 	post := func(body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

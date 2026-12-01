@@ -22,7 +22,7 @@ func fakeRunner(t *testing.T, s board.Store) (Runner, *fakeMagpie) {
 
 func finish(t *testing.T, s board.Store, p board.Project, title, session, body, outcome string) string {
 	t.Helper()
-	r, _ := s.CreateRequest(p.ID, "shiqimei", title, "", "body")
+	r, _ := s.CreateRequest(p.ID, "shiqimei", title, "body")
 	if _, err := s.Claim(p.ID, r.Number, session, "claude"); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestReady(t *testing.T) {
 // session, so the person never opens the session (FEN-312).
 func TestAnswerTool(t *testing.T) {
 	s, p := setup(t)
-	r, _ := s.CreateRequest(p.ID, "shiqimei", "Warm pool", "", "body")
+	r, _ := s.CreateRequest(p.ID, "shiqimei", "Warm pool", "body")
 	s.Claim(p.ID, r.Number, "calm-fox", "claude")
 	s.Reconcile(p.ID, r.Number, "calm-fox", "live")
 	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
@@ -155,7 +155,7 @@ func TestLiveNeedsYou(t *testing.T) {
 	// Earlier talk, so the agent knows the person's language.
 	s.PostMain(p.ID, "shiqimei", "给 owner agent 加一个预热池，减少冷启动", false)
 	s.PostMain(p.ID, "owner", "已建 thread，开始做预热池。", true)
-	req, _ := s.CreateRequest(p.ID, "shiqimei", "owner agent warm pool", "", "Keep warm owner agents ready.")
+	req, _ := s.CreateRequest(p.ID, "shiqimei", "owner agent warm pool", "Keep warm owner agents ready.")
 	c, _ := s.Main(p.ID)
 	s.TakeMain(p.ID)
 	s.SetMainWorking(p.ID, false)

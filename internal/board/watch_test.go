@@ -34,7 +34,7 @@ func TestWatchPushesOnlyWhatChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.CreateRequest(p.ID, "me", "First", "", "one")
+	first, err := s.CreateRequest(p.ID, "me", "First", "one")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestWatchPushesOnlyWhatChanged(t *testing.T) {
 
 	// A new request: only that row, plus the order; the counts in the
 	// project list change too.
-	second, err := s.CreateRequest(p.ID, "me", "Second", "", "two")
+	second, err := s.CreateRequest(p.ID, "me", "Second", "two")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestWatchSendsOnlyChangesAgainstWhatTheClientHas(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, title := range []string{"One", "Two", "Three"} {
-		if _, err := s.CreateRequest(p.ID, "me", title, "", title); err != nil {
+		if _, err := s.CreateRequest(p.ID, "me", title, title); err != nil {
 			t.Fatal(err)
 		}
 	}

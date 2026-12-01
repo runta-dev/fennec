@@ -215,7 +215,7 @@ func TestProjectStampMovesWithRequests(t *testing.T) {
 	if s.ProjectStamp(p.ID) != before {
 		t.Fatal("stamp moved with no change")
 	}
-	if _, err := s.CreateRequest(p.ID, "shiqimei", "Post", "", "Write it."); err != nil {
+	if _, err := s.CreateRequest(p.ID, "shiqimei", "Post", "Write it."); err != nil {
 		t.Fatal(err)
 	}
 	if s.ProjectStamp(p.ID) == before {

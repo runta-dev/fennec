@@ -55,11 +55,6 @@ var (
 // Agents that can work on requests (the cloud runtime's launchable agents).
 var Agents = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
 
-type Tag struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
 type Worker struct {
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
@@ -77,7 +72,7 @@ type Project struct {
 	Repository  string `json:"repository,omitempty"`
 	Color       string `json:"color"`
 	Icon        string `json:"icon,omitempty"`
-	Tags        []Tag  `json:"tags"`
+	// Tags are gone since FEN-326; DropTags removes the old "tags" key.
 	// Queue (the old concurrency limit) and Slots (its per-location shares)
 	// are gone since FEN-306: every queued request starts at once. Files
 	// that still carry "queue" or "slots" load as before; the keys are
@@ -137,16 +132,8 @@ type Request struct {
 	Deleted bool   `json:"deleted,omitempty"`
 	Number  int    `json:"number"`
 	Title   string `json:"title"`
-	// Tag is the request's first tag; builds before THI-133 know only it.
-	Tag string `json:"tag"`
-	// Tags are all of the request's tags, Tag first, in the project's tag
-	// order; empty while it has just Tag. Read them with TagList.
-	Tags []string `json:"tags,omitempty"`
-	// TagAuto marks a tag nobody chose: the project's first tag, given when
-	// the request was posted without one. The agent working on the request
-	// replaces it with the tag that fits (see AutoTag); a person's choice
-	// clears it and then stands.
-	TagAuto  bool      `json:"tag_auto,omitempty"`
+	// Tags (tag, tags, tag_auto) are gone since FEN-326; DropTags removes
+	// the old keys.
 	Status   string    `json:"status"`
 	Author   string    `json:"author"`
 	Created  time.Time `json:"created"`
@@ -200,7 +187,7 @@ type Store struct {
 var (
 	projectID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	projectKey = regexp.MustCompile(`^[A-Z0-9]{1,6}$`)
-	tagID      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
+	channelID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
 	color      = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 	repository = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	iconData   = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$`)
@@ -214,9 +201,6 @@ const (
 	maxTitle  = 200
 	maxReason = 2000
 )
-
-// DefaultTags are a new project's tags.
-var DefaultTags = []Tag{{"bug", "Bug"}, {"feature", "Feature"}, {"discussion", "Discussion"}}
 
 func (s Store) root() string {
 	if s.Namespace != "" {
@@ -483,16 +467,9 @@ func validProject(p Project) error {
 		strings.TrimSpace(p.Name) != "" && utf8.RuneCountInString(p.Name) <= 80 && utf8.RuneCountInString(p.Description) <= 300 &&
 		(p.Repository == "" || repository.MatchString(p.Repository)) && color.MatchString(p.Color) &&
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
-		len(p.Tags) >= 1 && len(p.Tags) <= 12 && len(p.Workers) >= 1 && len(p.Workers) <= 12
+		len(p.Workers) >= 1 && len(p.Workers) <= 12
 	if !ok {
 		return ErrInvalid
-	}
-	seen := map[string]bool{}
-	for _, t := range p.Tags {
-		if !tagID.MatchString(t.ID) || seen[t.ID] || strings.TrimSpace(t.Label) == "" || utf8.RuneCountInString(t.Label) > 24 {
-			return ErrInvalid
-		}
-		seen[t.ID] = true
 	}
 	on := 0
 	for _, w := range p.Workers {
@@ -506,11 +483,10 @@ func validProject(p Project) error {
 	if on == 0 {
 		return ErrInvalid
 	}
-	return validChannels(p.Channels, seen)
+	return validChannels(p.Channels)
 }
 
-// CreateProject adds a project with default tags, a queue of 3 and the given
-// worker. Its id comes from the name, made unique.
+// CreateProject adds a project with the given worker. Its id comes from the name, made unique.
 func (s Store) CreateProject(p Project) (Project, error) {
 	unlock, err := s.lock()
 	if err != nil {
@@ -600,9 +576,6 @@ func (s Store) addProject(p Project) (Project, error) {
 	if p.Color == "" {
 		p.Color = "#f38d25"
 	}
-	if len(p.Tags) == 0 {
-		p.Tags = append([]Tag(nil), DefaultTags...)
-	}
 	if len(p.Workers) == 0 {
 		p.Workers = []Worker{{Agent: "claude", On: true}}
 	}
@@ -632,7 +605,6 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	next.ID, next.Next, next.Created, next.Order = p.ID, p.Next, p.Created, p.Order
 	next.Position = p.Position // ReorderProjects owns it (FEN-281)
 	next.Deleted = p.Deleted
-	next.Channels = pruneChannelTags(next.Channels, next.Tags)
 	if err = validProject(next); err != nil {
 		return p, err
 	}
@@ -699,25 +671,20 @@ func validText(text string, limit int) bool {
 }
 
 // CreateRequest posts a request; it waits as Queued for a worker.
-func (s Store) CreateRequest(project, author, title, tag, body string) (Request, error) {
-	var tags []string
-	if tag != "" {
-		tags = []string{tag}
-	}
-	return s.CreateRequestWithAttachments(project, author, title, tags, body, nil)
+func (s Store) CreateRequest(project, author, title, body string) (Request, error) {
+	return s.CreateRequestWithAttachments(project, author, title, body, nil)
 }
 
-// CreateRequestWithAttachments posts a request with tags (ids or labels); no
-// tags leave a placeholder for the agent that takes it (TagAuto).
-func (s Store) CreateRequestWithAttachments(project, author, title string, tags []string, body string, images []Attachment) (Request, error) {
-	return s.CreateRequestForAgent(project, author, title, tags, body, images, "")
+// CreateRequestWithAttachments posts a request with images.
+func (s Store) CreateRequestWithAttachments(project, author, title string, body string, images []Attachment) (Request, error) {
+	return s.CreateRequestForAgent(project, author, title, body, images, "")
 }
 
 // CreateRequestForAgent posts a request that the given agent should take
 // (FEN-110: the iPhone picks the agent before writing the request). An empty
 // agent leaves the choice to the queue's workers.
-func (s Store) CreateRequestForAgent(project, author, title string, tags []string, body string, images []Attachment, agent string) (Request, error) {
-	return s.CreateRequestWith(project, author, title, tags, body, images, Choice{Agent: agent})
+func (s Store) CreateRequestForAgent(project, author, title string, body string, images []Attachment, agent string) (Request, error) {
+	return s.CreateRequestWith(project, author, title, body, images, Choice{Agent: agent})
 }
 
 // Choice is the agent, model and reasoning effort a request asks for
@@ -743,13 +710,13 @@ func (c Choice) Valid() bool {
 }
 
 // CreateRequestWith posts a request for the chosen agent, model and effort.
-func (s Store) CreateRequestWith(project, author, title string, tags []string, body string, images []Attachment, choice Choice) (Request, error) {
-	return s.createRequest(project, author, title, tags, body, images, choice, nil)
+func (s Store) CreateRequestWith(project, author, title string, body string, images []Attachment, choice Choice) (Request, error) {
+	return s.createRequest(project, author, title, body, images, choice, nil)
 }
 
 // createRequest posts a request; from, when set, is the external author of
-// Feedback (FEN-222), and the request is tagged Feedback plus its channel.
-func (s Store) createRequest(project, author, title string, tags []string, body string, images []Attachment, choice Choice, from *External) (Request, error) {
+// Feedback (FEN-222).
+func (s Store) createRequest(project, author, title string, body string, images []Attachment, choice Choice, from *External) (Request, error) {
 	agent := choice.Agent
 	if !choice.Valid() {
 		return Request{}, ErrInvalid
@@ -768,15 +735,7 @@ func (s Store) createRequest(project, author, title string, tags []string, body 
 		return Request{}, err
 	}
 	title = strings.TrimSpace(title)
-	if from != nil {
-		tags = append(ensureFeedbackTags(&p, from.Channel), tags...)
-	}
-	auto := len(tags) == 0
-	if auto {
-		tags = []string{p.Tags[0].ID}
-	}
-	tags, ok := TagsFor(p, tags)
-	if !ok || !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
+	if !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
 		!validText(author, 80) || (body != "" && !validText(body, maxBody)) {
 		return Request{}, ErrInvalid
 	}
@@ -802,9 +761,8 @@ func (s Store) createRequest(project, author, title string, tags []string, body 
 			p.Next++
 		}
 	}
-	r := Request{Number: p.Next, Title: title, TagAuto: auto, Status: Queued, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now, Updated: now, QueuedAt: now,
+	r := Request{Number: p.Next, Title: title, Status: Queued, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now, Updated: now, QueuedAt: now,
 		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}}
-	r.setTags(tags)
 	p.Next++
 	if err = s.commit(s.requestPath(project, r.Number), r); err != nil {
 		return r, err
@@ -852,33 +810,22 @@ func (s Store) Reply(project string, n int, author, agent, body string) (Request
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// Change sets a request's tags (all of them, ids or labels; nil keeps them)
-// or status (resolve, reopen). Reopening returns it to Needs you; a reply puts
+// Change sets a request's status (resolve, reopen). Reopening returns it to Needs you; a reply puts
 // it back in the queue.
-func (s Store) Change(project string, n int, tags []string, status string) (Request, error) {
+func (s Store) Change(project string, n int, status string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
 	}
 	defer unlock()
-	p, err := s.Project(project)
-	if err != nil {
-		return Request{}, err
-	}
 	r, err := s.Request(project, n)
 	if err != nil {
 		return r, err
 	}
-	if tags != nil {
-		ids, ok := TagsFor(p, tags)
-		if !ok {
-			return r, ErrInvalid
-		}
-		r.setTags(ids)
-		r.TagAuto = false
-	}
 	switch status {
 	case "":
+		// Nothing to change: older clients still send tags here (FEN-326).
+		return r, nil
 	case Resolved:
 		// A person may close a request whose run could not be confirmed
 		// (unknown) too; reclaim then ends its session.

@@ -5,7 +5,7 @@
 //! search; its state still lives here.
 
 use crate::app::{FennecWindow, Route, secondary_button};
-use crate::board::{self, Concept, Project, QueueProject, Tag};
+use crate::board::{self, Concept, Project, QueueProject};
 use crate::i18n::{t, tf};
 use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
@@ -35,8 +35,6 @@ pub struct State {
     key: Option<Entity<InputState>>,
     description: Option<Entity<InputState>>,
     repository: Option<Entity<InputState>>,
-    new_tag: Option<Entity<InputState>>,
-    pub(crate) tags: Vec<Tag>,
     knowledge: Vec<Concept>,
     /// The first load finished; until then the page shows a skeleton.
     knowledge_loaded: bool,
@@ -49,12 +47,6 @@ pub struct State {
     pub(crate) channel_form: Option<crate::project_channels::ChannelForm>,
 }
 
-const DEFAULT_TAGS: &[(&str, &str)] = &[
-    ("bug", "Bug"),
-    ("feature", "Feature"),
-    ("discussion", "Discussion"),
-];
-
 impl State {
     pub(crate) fn sync_input_styles(&self, style: &InputEditorStyle, cx: &mut App) {
         for input in [
@@ -62,7 +54,6 @@ impl State {
             &self.key,
             &self.description,
             &self.repository,
-            &self.new_tag,
         ]
         .into_iter()
         .flatten()
@@ -102,36 +93,12 @@ impl FennecWindow {
                     s
                 })
             };
-            let new_tag = cx.new(|cx| InputState::new(window, cx).placeholder(t("add_tag")));
-            self._subs.push(cx.subscribe_in(
-                &new_tag,
-                window,
-                |this, input, ev: &InputEvent, window, cx| {
-                    if let InputEvent::PressEnter { .. } = ev {
-                        let label = input.read(cx).value().trim().to_owned();
-                        if !label.is_empty() {
-                            let id = label
-                                .to_lowercase()
-                                .chars()
-                                .map(|c| if c.is_alphanumeric() { c } else { '-' })
-                                .collect::<String>();
-                            if !this.settings.tags.iter().any(|t| t.id == id) {
-                                this.settings.tags.push(Tag { id, label });
-                            }
-                            input.update(cx, |s, cx| s.set_value("", window, cx));
-                            this.save_general(window, cx);
-                        }
-                    }
-                },
-            ));
             self.settings = State {
                 project: id.clone(),
                 name: Some(input(&p.display_name(), window, cx)),
                 key: Some(input(&p.key, window, cx)),
                 description: Some(input(&p.display_description(), window, cx)),
                 repository: Some(input(&p.repository, window, cx)),
-                new_tag: Some(new_tag),
-                tags: p.tags.clone(),
                 ..Default::default()
             };
             for input in [
@@ -226,7 +193,6 @@ impl FennecWindow {
             "key": value(&s.key).to_uppercase(),
             "description": description,
             "repository": value(&s.repository),
-            "tags": s.tags,
         });
         self.patch_project(change, window, cx);
     }
@@ -513,37 +479,6 @@ impl FennecWindow {
                     this.patch_project(json!({"color":value,"icon":""}), window, cx)
                 }))
         });
-        let tags = s.tags.iter().map(|tag| {
-            let id = tag.id.clone();
-            let color = ui::tag_color(&tag.id);
-            h_flex()
-                .h(px(24.0))
-                .pl(px(9.0))
-                .pr(px(4.0))
-                .gap(px(3.0))
-                .rounded(px(5.0))
-                .bg(color.opacity(0.12))
-                .text_color(color)
-                .text_size(px(12.0))
-                .child(tag.label.clone())
-                .when(s.tags.len() > 1, |d| {
-                    d.child(
-                        div()
-                            .id(SharedString::from(format!("rm-tag-{}", tag.id)))
-                            .size(px(16.0))
-                            .rounded(px(4.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(c("f_line")))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.settings.tags.retain(|t| t.id != id);
-                                this.save_general(window, cx);
-                            }))
-                            .child(ui::icon("close", 10.0, color.opacity(0.6))),
-                    )
-                })
-        });
         let key = s
             .key
             .as_ref()
@@ -593,66 +528,6 @@ impl FennecWindow {
                     ))
                     .child(field(t("description"), None, &s.description))
                     .child(field(t("repository"), None, &s.repository)),
-            )
-            .child(
-                div()
-                    .mt(px(22.0))
-                    .mb(px(4.0))
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(t("tags")),
-            )
-            .child(
-                div()
-                    .mb(px(10.0))
-                    .text_size(px(12.0))
-                    .text_color(c("f_muted"))
-                    .child(t("tags_hint")),
-            )
-            .child(
-                card()
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .py(px(12.0))
-                            .gap(px(7.0))
-                            .children(tags)
-                            .when_some(s.new_tag.as_ref(), |d, i| {
-                                d.child(
-                                    div()
-                                        .h(px(26.0))
-                                        .flex_1()
-                                        .min_w(px(150.0))
-                                        .px(px(9.0))
-                                        .rounded(px(7.0))
-                                        .border_1()
-                                        .border_color(c("f_field"))
-                                        .flex()
-                                        .items_center()
-                                        .text_size(px(13.0))
-                                        .child(Input::new(i)),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("reset-tags")
-                            .py(px(10.0))
-                            .sep_t()
-                            .text_size(px(12.0))
-                            .text_color(c("f_muted"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.settings.tags = DEFAULT_TAGS
-                                    .iter()
-                                    .map(|(id, label)| Tag {
-                                        id: (*id).into(),
-                                        label: (*label).into(),
-                                    })
-                                    .collect();
-                                this.save_general(window, cx);
-                            }))
-                            .child(t("reset_tags")),
-                    ),
             )
     }
 

@@ -3,11 +3,6 @@ import SwiftUI
 
 /// The queue board as the cloud computer reports it (internal/board, read
 /// through `fennec-terminal board-call`). Field names follow its JSON.
-struct BoardTag: Codable, Hashable, Identifiable {
-    var id: String
-    var label: String
-}
-
 struct BoardWorker: Codable, Hashable {
     var agent: String
     var model: String = ""
@@ -33,7 +28,6 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var description: String?
     var repository: String?
     var color: String?
-    var tags: [BoardTag]
     var paused: Bool
     var workers: [BoardWorker]
     var open: Int?
@@ -42,7 +36,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var synced_at: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, org, key, name, description, repository, color, tags, paused, workers, open, needs_you, sync_status, synced_at
+        case id, org, key, name, description, repository, color, paused, workers, open, needs_you, sync_status, synced_at
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -53,7 +47,6 @@ struct BoardProject: Codable, Hashable, Identifiable {
         description = try c.decodeIfPresent(String.self, forKey: .description)
         repository = try c.decodeIfPresent(String.self, forKey: .repository)
         color = try c.decodeIfPresent(String.self, forKey: .color)
-        tags = try c.decodeIfPresent([BoardTag].self, forKey: .tags) ?? []
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         workers = try c.decodeIfPresent([BoardWorker].self, forKey: .workers) ?? []
         open = try c.decodeIfPresent(Int.self, forKey: .open)
@@ -61,14 +54,13 @@ struct BoardProject: Codable, Hashable, Identifiable {
         sync_status = try c.decodeIfPresent(String.self, forKey: .sync_status)
         synced_at = try c.decodeIfPresent(String.self, forKey: .synced_at)
     }
-    init(id: String, key: String, name: String, tags: [BoardTag], paused: Bool = false, workers: [BoardWorker]) {
-        self.id = id; self.key = key; self.name = name; self.tags = tags
+    init(id: String, key: String, name: String, paused: Bool = false, workers: [BoardWorker]) {
+        self.id = id; self.key = key; self.name = name
         self.paused = paused; self.workers = workers
     }
 
     /// The agent that takes new requests: the first enabled worker.
     var firstAgent: AgentKind? { workers.first(where: \.on)?.kind }
-    func tagLabel(_ id: String) -> String { tags.first { $0.id == id }?.label ?? id }
 }
 
 struct BoardAttachment: Codable, Hashable, Identifiable {
@@ -173,8 +165,6 @@ struct BoardRelated: Codable, Hashable, Identifiable {
 struct BoardRequest: Codable, Hashable, Identifiable {
     var number: Int
     var title: String
-    var tag: String?
-    var tag_auto: Bool?
     var status: String
     var author: String?
     var created: String?

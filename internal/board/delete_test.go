@@ -19,7 +19,7 @@ func TestDeleteQueueReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.CreateRequest(p.ID, "me", "Pending", "", ""); err != nil {
+	if _, err := a.CreateRequest(p.ID, "me", "Pending", ""); err != nil {
 		t.Fatal(err)
 	}
 	exchange(t, a, b)
@@ -61,11 +61,11 @@ func TestDeleteRequestReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := a.CreateRequest(p.ID, "me", "Delete me", "", "")
+	gone, err := a.CreateRequest(p.ID, "me", "Delete me", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, err := a.CreateRequest(p.ID, "me", "Keep me", "", "")
+	kept, err := a.CreateRequest(p.ID, "me", "Keep me", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestDeleteRequestReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 		if err := s.DeleteRequest(p.ID, gone.Number); !errors.Is(err, ErrNotFound) {
 			t.Fatal("deleted twice", err)
 		}
-		next, err := s.CreateRequest(p.ID, "me", "Next", "", "")
+		next, err := s.CreateRequest(p.ID, "me", "Next", "")
 		if err != nil || next.Number == gone.Number {
 			t.Fatal("reused deleted number", next, err)
 		}

@@ -56,7 +56,7 @@ func TestCloudPrimaryUsesHerdrExecutorAndTransfersCapacity(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := local.CreateProject(board.Project{Name: "Work"})
-	request, _ := local.CreateRequest(p.ID, "me", "Build", "", "")
+	request, _ := local.CreateRequest(p.ID, "me", "Build", "")
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
 	local.SetPrimary(true)
 	le, ce := &executorFixture{}, &executorFixture{}
@@ -95,7 +95,7 @@ func TestBackupFencesLateCloudOfferAndDoesNotDuplicateUnknownRun(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := local.CreateProject(board.Project{Name: "Backup"})
-	r, _ := local.CreateRequest(p.ID, "me", "Work", "", "")
+	r, _ := local.CreateRequest(p.ID, "me", "Work", "")
 	local.SetPrimary(true)
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
 	syncStores(t, local, cloud)
@@ -155,8 +155,8 @@ func TestEveryQueuedRequestStartsAtOnce(t *testing.T) {
 	// Routing replicates too; set the cloud's own view after the sync.
 	cloud.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
 	for i := 0; i < 12; i++ {
-		local.CreateRequest(p.ID, "me", "Local work", "", "")
-		if _, err := cloud.CreateRequest(p.ID, "me", "Cloud work", "", ""); err != nil {
+		local.CreateRequest(p.ID, "me", "Local work", "")
+		if _, err := cloud.CreateRequest(p.ID, "me", "Cloud work", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -176,7 +176,7 @@ func TestEveryQueuedRequestStartsAtOnce(t *testing.T) {
 func TestRestartFinishesClaimedButNeverSentRun(t *testing.T) {
 	store := board.Store{Home: t.TempDir(), Role: "local"}
 	p, _ := store.CreateProject(board.Project{Name: "Restart"})
-	r, _ := store.CreateRequest(p.ID, "me", "Work", "", "")
+	r, _ := store.CreateRequest(p.ID, "me", "Work", "")
 	store.SetPrimary(false)
 	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
 	run := "1234567890abcdef1234567890abcdef"
@@ -202,7 +202,7 @@ func TestRejectedStartIsRetryableButLostReceiptStaysUnknown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request, err := store.CreateRequest(p.ID, "me", "Build", "", "")
+		request, err := store.CreateRequest(p.ID, "me", "Build", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +237,7 @@ func TestThreadTakesTheSessionTitleOnceTheAgentNamesIt(t *testing.T) {
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := local.CreateProject(board.Project{Name: "Titles"})
 	text := "我们 Queue thread 的标题要同步成 session 标题\n用户输入的 request 是需求正文"
-	request, _ := local.CreateRequest(p.ID, "me", "我们 Queue thread 的标题要同步成 session 标题", "", text)
+	request, _ := local.CreateRequest(p.ID, "me", "我们 Queue thread 的标题要同步成 session 标题", text)
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
 	local.SetPrimary(true)
 	ce := &executorFixture{}
@@ -273,12 +273,12 @@ func TestRequestPostedForAnAgentRunsThatAgent(t *testing.T) {
 	p, _ := store.CreateProject(board.Project{Name: "Pick"})
 	store.SetPrimary(false)
 	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local", "codex": "local"}})
-	picked, err := store.CreateRequestForAgent(p.ID, "me", "With Codex", nil, "", nil, "codex")
+	picked, err := store.CreateRequestForAgent(p.ID, "me", "With Codex", "", nil, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, _ := store.CreateRequest(p.ID, "me", "Default", "", "")
-	if _, err := store.CreateRequestForAgent(p.ID, "me", "Unknown", nil, "", nil, "nope"); !errors.Is(err, board.ErrInvalid) {
+	plain, _ := store.CreateRequest(p.ID, "me", "Default", "")
+	if _, err := store.CreateRequestForAgent(p.ID, "me", "Unknown", "", nil, "nope"); !errors.Is(err, board.ErrInvalid) {
 		t.Fatal("unknown agent accepted", err)
 	}
 	step(t, Scheduler{Store: store, Executor: &executorFixture{}})

@@ -38,7 +38,7 @@ func TestRetitleFollowsOnlyTheWorkingSession(t *testing.T) {
 	s := Store{Home: t.TempDir()}
 	p, _ := s.CreateProject(Project{Name: "Work"})
 	text := "Sync the thread title with the session\nand keep this as the body"
-	r, err := s.CreateRequest(p.ID, "me", "Sync the thread title with the session", "", text)
+	r, err := s.CreateRequest(p.ID, "me", "Sync the thread title with the session", text)
 	if err != nil {
 		t.Fatal(err)
 	}

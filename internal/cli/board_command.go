@@ -55,7 +55,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		return fenQueueProject(method, scope, args, output)
 	}
 	if len(args) != 3 && len(args) != 6 && len(args) != 7 {
-		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> <tag>[,<tag>...]|auto (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> | threads <queue> | list <queue> | retry <queue> <number>")
+		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> | threads <queue> | list <queue> | retry <queue> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {
@@ -83,7 +83,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		body = reply
 		verb = "POST"
 		path += "/complete"
-	} else if args[0] == "new" && len(args) == 6 {
+	} else if args[0] == "new" && (len(args) == 5 || len(args) == 6) { // a sixth (tags, FEN-326) is ignored
 		if !board.Agents[args[3]] {
 			return fmt.Errorf("invalid agent")
 		}
@@ -91,7 +91,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		body = map[string]string{"agent": args[3], "session": args[4], "tag": args[5], "text": string(text)}
+		body = map[string]string{"agent": args[3], "session": args[4], "text": string(text)}
 		verb = "POST"
 		path += "/file"
 	} else if (args[0] == "link" && len(args) >= 6) || (args[0] == "merge" && len(args) == 6) {

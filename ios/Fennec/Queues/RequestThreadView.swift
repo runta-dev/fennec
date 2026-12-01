@@ -648,18 +648,6 @@ struct RequestMenuSheet: View {
                     }
                 }
                 ListCard {
-                    Menu {
-                        ForEach(project.tags) { tag in
-                            Button { Task { await queues.setTag(project.id, request.number, tag.id) } } label: {
-                                if tag.id == request.tag { Label(tag.label, systemImage: "checkmark") } else { Text(tag.label) }
-                            }
-                        }
-                    } label: {
-                        ListRow(icon: "tag", title: L10n.text("ios.tag")) {
-                            Text(request.tag.map(project.tagLabel) ?? "").foregroundStyle(Theme.fg3)
-                        }
-                    }
-                    .buttonStyle(.plain)
                     if request.status_ == .queued {
                         row("arrow.up", L10n.text("desktop.run_next")) {
                             Task { await queues.move(project.id, request.number, before: 0) }; dismiss()

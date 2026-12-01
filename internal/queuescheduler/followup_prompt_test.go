@@ -38,7 +38,7 @@ func sentText(t *testing.T, store board.Store, p board.Project, request board.Re
 func TestContinuedFollowUpSendsOnlyTheNewMessage(t *testing.T) {
 	store := board.Store{Home: t.TempDir()}
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
-	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Original long request")
+	request, _ := store.CreateRequest(p.ID, "me", "Question", "Original long request")
 	store.ClaimAt(p.ID, request.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, request.Number, "calm-fox", "claude", "Long agent reply", board.NeedsYou)
 	store.FollowUp(p.ID, request.Number, "me", "\u53d1\u65b0\u7684 testflight", nil)
@@ -60,7 +60,7 @@ func TestContinuedFollowUpSendsOnlyTheNewMessage(t *testing.T) {
 func TestOwnFreshTerminalGetsTheFullPrompt(t *testing.T) {
 	store := board.Store{Home: t.TempDir()}
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
-	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Original long request")
+	request, _ := store.CreateRequest(p.ID, "me", "Question", "Original long request")
 	store.ClaimAt(p.ID, request.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, request.Number, "calm-fox", "claude", "Long agent reply", board.NeedsYou)
 	store.FollowUp(p.ID, request.Number, "me", "More", nil)

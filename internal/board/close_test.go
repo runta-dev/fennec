@@ -29,13 +29,17 @@ func workingRun(t *testing.T) (Store, Project, Request) {
 func ownerRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
 	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Close", Tags: append(append([]Tag{}, DefaultTags...), FeedbackTag)})
+	p, err := store.CreateProject(Project{Name: "Close"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := store.CreateRequestWith(p.ID, "me", "Why is the sky blue?", []string{"feedback"}, "Just curious", nil, Choice{})
-	if err != nil || !r.IsFeedback() {
-		t.Fatal("owner request tagged Feedback", err)
+	r, err := store.CreateRequestWith(p.ID, "me", "Why is the sky blue?", "Just curious", nil, Choice{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Feedback joins the owner's request: it is Feedback, but still the owner's.
+	if r, err = store.AddFeedback(p.ID, r.Number, External{Name: "Edward", Channel: "discord"}, "Same question"); err != nil || !r.IsFeedback() || r.FromChannel() {
+		t.Fatal("owner request with Feedback", err)
 	}
 	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)
@@ -44,8 +48,8 @@ func ownerRun(t *testing.T) (Store, Project, Request) {
 }
 
 // FEN-255: a request the owner posted (Desktop, iOS) is never closed by its
-// agent, even when it needed no code change and even if it is tagged
-// Feedback; the agent reports resolved and the owner marks it done.
+// agent, even when it needed no code change and even if Feedback joined
+// it; the agent reports resolved and the owner marks it done.
 func TestAgentCannotCloseOwnerRequest(t *testing.T) {
 	store, p, r := ownerRun(t)
 	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "Rayleigh scattering.", "Discussion, answered"); !errors.Is(err, ErrOwnerRequest) {
@@ -71,11 +75,11 @@ func TestAgentCannotCloseOwnerRequest(t *testing.T) {
 	}
 }
 
-// An untagged owner request that needed no code change goes to review.
+// An owner request without Feedback that needed no code change goes to review.
 func TestOwnerRequestWithoutCodeGoesToReview(t *testing.T) {
 	store := Store{Home: t.TempDir()}
 	p, _ := store.CreateProject(Project{Name: "Close"})
-	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "", "Discuss")
+	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "Discuss")
 	r, _ = store.Claim(p.ID, r.Number, "calm-fox", "claude")
 	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "", "Answered"); !errors.Is(err, ErrOwnerRequest) {
 		t.Fatal(err)
@@ -120,7 +124,7 @@ func TestAgentClosesWithReason(t *testing.T) {
 		t.Fatal("repeat close", err, len(again.Messages))
 	}
 	// Reopening clears it.
-	reopened, err := store.Change(p.ID, r.Number, nil, NeedsYou)
+	reopened, err := store.Change(p.ID, r.Number, NeedsYou)
 	if err != nil || reopened.Closed != nil || reopened.Status != NeedsYou {
 		t.Fatalf("reopen: %+v %v", reopened.Closed, err)
 	}

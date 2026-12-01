@@ -5,7 +5,6 @@ enum QueueRoute: Hashable {
     case done(String)
     case settings(String)
     case workers(String)
-    case tags(String)
     case knowledge(String)
     case concept(String, String)
     case chat(String)
@@ -25,7 +24,6 @@ struct QueueDestinations: ViewModifier {
             case .done(let project): DoneView(projectID: project, path: $path)
             case .settings(let project): QueueSettingsView(projectID: project, path: $path)
             case .workers(let project): QueueWorkersView(projectID: project)
-            case .tags(let project): QueueTagsView(projectID: project)
             case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
             case let .concept(project, id): ConceptView(projectID: project, conceptID: id, path: $path)
             case .chat(let id): ChatView(sessionID: id)
@@ -253,11 +251,6 @@ struct QueuesView: View {
             }
             if let project = queues.selected {
                 Section {
-                    Picker(selection: Binding(get: { queues.tagFilter ?? "" }, set: { queues.tagFilter = $0.isEmpty ? nil : $0 })) {
-                        Text(L10n.text("desktop.all_tags")).tag("")
-                        ForEach(project.tags) { Text($0.label).tag($0.id) }
-                    } label: { Label(L10n.text("ios.tag"), systemImage: "tag") }
-                        .pickerStyle(.menu)
                     Button(L10n.text("ios.reorder_queued"), systemImage: "arrow.up.arrow.down") { reordering = true }
                         .disabled(queues.list(project.id).filter { $0.status_ == .queued }.count < 2)
                 }
@@ -295,7 +288,7 @@ struct QueuesView: View {
     // MARK: List (18, 20, 21)
 
     private func list(_ project: BoardProject) -> some View {
-        let all = queues.list(project.id).filter { queues.tagFilter == nil || $0.tag == queues.tagFilter }
+        let all = queues.list(project.id)
         let needs = all.filter { $0.status_.needsYou }.sorted { $0.updatedDate > $1.updatedDate }
         let running = all.filter { $0.status_.running }.sorted { $0.updatedDate > $1.updatedDate }
         let queued = all.filter { $0.status_ == .queued }
@@ -537,13 +530,6 @@ struct RequestMenuItems: View {
                 Task { await queues.move(project.id, request.number, before: 0) }
             }
         }
-        Menu {
-            ForEach(project.tags) { tag in
-                Button { Task { await queues.setTag(project.id, request.number, tag.id) } } label: {
-                    if tag.id == request.tag { Label(tag.label, systemImage: "checkmark") } else { Text(tag.label) }
-                }
-            }
-        } label: { Label(L10n.text("ios.tag"), systemImage: "tag") }
         Button(L10n.text("ios.link_to_request"), systemImage: "link") { link() }
         Button(L10n.text("ios.copy_reference", values: ["ref": request.reference(project.key)]), systemImage: "doc.on.doc") {
             UIPasteboard.general.string = request.reference(project.key)
@@ -636,23 +622,14 @@ struct DoneView: View {
     @Environment(QueueStore.self) private var queues
     var projectID: String
     @Binding var path: [QueueRoute]
-    @State private var tag: String?
     @State private var linking: BoardRequest?
 
     var body: some View {
         let project = queues.project(projectID)
-        let done = queues.list(projectID).filter { $0.status_ == .resolved && (tag == nil || $0.tag == tag) }
+        let done = queues.list(projectID).filter { $0.status_ == .resolved }
             .sorted { $0.updatedDate > $1.updatedDate }
         List {
             if let project {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        chip(L10n.text("desktop.all"), count: queues.list(projectID).filter { $0.status_ == .resolved }.count, on: tag == nil) { tag = nil }
-                        ForEach(project.tags) { t in chip(t.label, count: nil, on: tag == t.id) { tag = t.id } }
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 4)
-                }
-                .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
                 if done.isEmpty {
                     Text(L10n.text("desktop.nothing_resolved")).font(.rowBody).foregroundStyle(Theme.fg2)
                         .frame(maxWidth: .infinity).padding(.vertical, 40)
@@ -674,20 +651,6 @@ struct DoneView: View {
         .navigationTitle(L10n.text("desktop.done"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $linking) { r in if let project { LinkSheet(project: project, request: r) } }
-    }
-
-    private func chip(_ title: String, count: Int?, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                if let count { Text("\(count)").foregroundStyle(Theme.accent).monospacedDigit() }
-            }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(on ? Theme.bg : Theme.fg2)
-            .padding(.horizontal, 13).padding(.vertical, 7)
-            .background(on ? Theme.fg : Theme.surface, in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 

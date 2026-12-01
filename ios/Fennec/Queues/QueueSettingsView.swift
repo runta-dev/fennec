@@ -33,10 +33,7 @@ struct QueueSettingsView: View {
                                 .labelsHidden().tint(Theme.accent)
                         }
                         Button { path.append(.workers(project.id)) } label: {
-                            ListRow(title: L10n.text("desktop.agents")) { trailing(project.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
-                        }.buttonStyle(.plain)
-                        Button { path.append(.tags(project.id)) } label: {
-                            ListRow(title: L10n.text("desktop.tags"), showDivider: false) { trailing("\(project.tags.count)") }
+                            ListRow(title: L10n.text("desktop.agents"), showDivider: false) { trailing(project.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
                         }.buttonStyle(.plain)
                     }
                     ListCard {
@@ -159,90 +156,6 @@ struct QueueWorkersView: View {
             .toolbar(.hidden, for: .tabBar)
             .queueActionAlert()
         }
-    }
-}
-
-/// 35b Tags: add, rename, delete, reorder.
-struct QueueTagsView: View {
-    @Environment(QueueStore.self) private var queues
-    var projectID: String
-    @State private var adding = ""
-    @State private var renaming: BoardTag?
-    @State private var newLabel = ""
-
-    var body: some View {
-        if let project = queues.project(projectID) {
-            List {
-                Section {
-                    ForEach(project.tags) { tag in
-                        Button { renaming = tag; newLabel = tag.label } label: { Text(tag.label).foregroundStyle(Theme.fg) }
-                            .listRowBackground(Theme.surface)
-                    }
-                    .onMove { from, to in
-                        var tags = project.tags; tags.move(fromOffsets: from, toOffset: to)
-                        Task { await queues.setTags(project.id, tags) }
-                    }
-                    .onDelete { offsets in
-                        var tags = project.tags; tags.remove(atOffsets: offsets)
-                        guard !tags.isEmpty else { return }
-                        Task { await queues.setTags(project.id, tags) }
-                    }
-                    HStack {
-                        Image(systemName: "plus").regularIconWeight().foregroundStyle(Theme.fg3)
-                        TextField(L10n.text("ios.add_tag"), text: $adding).submitLabel(.done).onSubmit { add(project) }
-                    }
-                    .listRowBackground(Theme.surface)
-                    .disabled(project.tags.count >= 12)
-                } footer: {
-                    Text(L10n.text("desktop.tags_hint")).font(.system(size: 12.5)).foregroundStyle(Theme.fg3)
-                }
-                Section {
-                    Button(L10n.text("desktop.reset_tags")) {
-                        Task { await queues.setTags(project.id, [BoardTag(id: "bug", label: L10n.text("desktop.tag_bug")),
-                                                                 BoardTag(id: "feature", label: L10n.text("desktop.tag_feature")),
-                                                                 BoardTag(id: "discussion", label: L10n.text("desktop.tag_discussion"))]) }
-                    }
-                    .foregroundStyle(Theme.accent)
-                    .listRowBackground(Theme.surface)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .pageBackground()
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle(L10n.text("desktop.tags"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .alert(L10n.text("ios.rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("", text: $newLabel)
-                Button(L10n.text("ios.save")) {
-                    guard let renaming, !newLabel.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                    let tags = project.tags.map { $0.id == renaming.id ? BoardTag(id: $0.id, label: String(newLabel.prefix(24))) : $0 }
-                    Task { await queues.setTags(project.id, tags) }
-                }
-                Button(L10n.text("desktop.cancel"), role: .cancel) {}
-            }
-            .queueActionAlert()
-        }
-    }
-
-    private func add(_ project: BoardProject) {
-        let label = String(adding.trimmingCharacters(in: .whitespaces).prefix(24))
-        guard !label.isEmpty else { return }
-        let id = Self.tagID(label, taken: Set(project.tags.map(\.id)))
-        adding = ""
-        Task { await queues.setTags(project.id, project.tags + [BoardTag(id: id, label: label)]) }
-    }
-
-    /// A board tag id (`^[a-z0-9][a-z0-9-]{0,23}$`) from a label.
-    static func tagID(_ label: String, taken: Set<String>) -> String {
-        var base = label.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? String($0) : "-" }.joined()
-        base = base.split(separator: "-").joined(separator: "-")
-        if base.isEmpty { base = "tag" }
-        base = String(base.prefix(20))
-        var id = base
-        var i = 2
-        while taken.contains(id) { id = "\(base)-\(i)"; i += 1 }
-        return id
     }
 }
 

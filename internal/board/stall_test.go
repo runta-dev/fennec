@@ -12,7 +12,7 @@ func runningRequest(t *testing.T) (Store, Project, Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "", "")
+	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "")
 	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)
 	}

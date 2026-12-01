@@ -5,8 +5,8 @@
 //	Ingest(payload) -> Feedback   // verify the sender, normalize
 //	Reply(reply_ref, text)        // answer the original author
 //
-// Every Feedback becomes a new request in the channel's project, tagged with
-// the channel's tags; there is no triage step and no rate limit. The author's
+// Every Feedback becomes a new request in the channel's project; there is no
+// triage step and no rate limit. The author's
 // text is untrusted: it reaches the agent only as quoted data (see Body).
 //
 // The board's HTTP API has no authentication and must never be exposed, so
@@ -86,11 +86,9 @@ type ChannelSpec struct {
 	Kind    string `json:"kind"`
 	Project string `json:"project"`
 	// ID matches the project's channel in Settings › Channels (board
-	// Project.Channels, FEN-228), whose tags and on/off switch apply. Without
-	// one, Tags (ids or labels; missing ones are added to the project) are
-	// given on top of Feedback and the kind's tag.
-	Tags     []string `json:"tags,omitempty"`
-	Disabled bool     `json:"disabled,omitempty"`
+	// Project.Channels, FEN-228), whose on/off switch applies. Configs
+	// written before FEN-326 may still list "tags"; they are ignored.
+	Disabled bool `json:"disabled,omitempty"`
 	// Widget: the pages allowed to embed it ("https://example.com",
 	// "https://*.example.com"), and its Turnstile keys.
 	Origins   []string   `json:"origins,omitempty"`

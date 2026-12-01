@@ -26,7 +26,7 @@ func (e *steerExecutor) Query(_ context.Context, method string, params any) (jso
 func TestReplyWhileWorkingIsTypedIntoTheSession(t *testing.T) {
 	store := board.Store{Home: t.TempDir(), Role: "local"}
 	p, _ := store.CreateProject(board.Project{Name: "Thread", Workers: []board.Worker{{Agent: "claude", On: true}}})
-	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Start")
+	request, _ := store.CreateRequest(p.ID, "me", "Question", "Start")
 	e := &steerExecutor{}
 	s := Scheduler{Store: store, Executor: e, Command: "fen"}
 	step(t, s)

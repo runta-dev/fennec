@@ -15,7 +15,7 @@ import (
 func TestCloudFollowUpReusesActiveTerminalAndFencesDelivery(t *testing.T) {
 	store := board.Store{Home: t.TempDir()}
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
-	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "")
+	request, _ := store.CreateRequest(p.ID, "me", "Question", "")
 	store.ClaimAt(p.ID, request.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, request.Number, "calm-fox", "claude", "Need more details", board.NeedsYou)
 	store.FollowUp(p.ID, request.Number, "me", "Details", nil)
@@ -55,7 +55,7 @@ func TestCloudFollowUpReusesActiveTerminalAndFencesDelivery(t *testing.T) {
 func TestLostTextReceiptStaysUnknownEvenWhenTerminalIsLive(t *testing.T) {
 	store := board.Store{Home: t.TempDir()}
 	p, _ := store.CreateProject(board.Project{Name: "Text"})
-	req, _ := store.CreateRequest(p.ID, "me", "Question", "", "")
+	req, _ := store.CreateRequest(p.ID, "me", "Question", "")
 	req, _ = store.Claim(p.ID, req.Number, "calm-fox", "claude")
 	sends := 0
 	query := func(context.Context, string, any) (json.RawMessage, error) {

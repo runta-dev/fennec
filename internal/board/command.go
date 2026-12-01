@@ -83,11 +83,7 @@ func Thread(p Project, r Request) string {
 	if p.Repository != "" {
 		fmt.Fprintf(&b, " (github.com/%s)", p.Repository)
 	}
-	label := "Tag"
-	if len(r.TagList()) > 1 {
-		label = "Tags"
-	}
-	fmt.Fprintf(&b, "\n%s: %s\nStatus: %s\n", label, TagLabels(p, r), r.Status)
+	fmt.Fprintf(&b, "\nStatus: %s\n", r.Status)
 	for _, m := range r.Messages {
 		fmt.Fprintf(&b, "\n--- %s, %s\n%s\n", m.Who(), m.At.Format("2006-01-02 15:04 UTC"), m.Body)
 	}

@@ -1,7 +1,6 @@
 package board
 
 import (
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -13,9 +12,6 @@ import (
 // Widget, Slack, X); more Feedback about the same thing joins that thread.
 // Messages without External and without Agent are the project's own people,
 // whom clients show with an Owner badge.
-
-// FeedbackTag is the tag every request opened by Feedback gets.
-var FeedbackTag = Tag{ID: "feedback", Label: "Feedback"}
 
 // Channels are where Feedback can come from, by id, with their tag label.
 var Channels = map[string]string{"discord": "Discord", "widget": "Widget", "slack": "Slack", "x": "X"}
@@ -91,43 +87,18 @@ func (m Message) Who() string {
 	return m.Author
 }
 
-// ensureFeedbackTags adds the Feedback tag and the channel's tag to p when it
-// lacks them, and returns their ids.
-func ensureFeedbackTags(p *Project, channel string) []string {
-	ids := []string{}
-	for _, want := range []Tag{FeedbackTag, {ID: channel, Label: Channels[channel]}} {
-		id, ok := TagFor(*p, want.Label)
-		if !ok {
-			p.Tags = append(p.Tags, want)
-			id = want.ID
-		}
-		ids = append(ids, id)
-	}
-	return ids
-}
-
 // PostFeedback opens a request for new Feedback, tagged Feedback plus its
 // channel. It waits as Queued for the project's agent like any request.
 func (s Store) PostFeedback(project string, from External, title, body string) (Request, error) {
 	if !from.Valid() {
 		return Request{}, ErrInvalid
 	}
-	return s.createRequest(project, from.Name, title, nil, body, nil, Choice{}, &from)
-}
-
-// PostFeedbackTagged is PostFeedback with more tags (project tag ids or
-// labels) on top of Feedback and the channel: the ones its Settings ›
-// Channels entry gives (FEN-224).
-func (s Store) PostFeedbackTagged(project string, from External, title, body string, tags []string) (Request, error) {
-	if !from.Valid() {
-		return Request{}, ErrInvalid
-	}
-	return s.createRequest(project, from.Name, title, tags, body, nil, Choice{}, &from)
+	return s.createRequest(project, from.Name, title, body, nil, Choice{}, &from)
 }
 
 // AddFeedback adds Feedback to an existing request's thread, e.g. a second
 // player hitting the same crash. Like a person's reply it does not schedule
-// work; the request also gets the channel's tag.
+// work.
 func (s Store) AddFeedback(project string, n int, from External, body string) (Request, error) {
 	if !from.Valid() || !validText(body, maxBody) {
 		return Request{}, ErrInvalid
@@ -137,10 +108,6 @@ func (s Store) AddFeedback(project string, n int, from External, body string) (R
 		return Request{}, err
 	}
 	defer unlock()
-	p, err := s.Project(project)
-	if err != nil {
-		return Request{}, err
-	}
 	r, err := s.Request(project, n)
 	if err != nil {
 		return r, err
@@ -148,20 +115,12 @@ func (s Store) AddFeedback(project string, n int, from External, body string) (R
 	if len(r.Messages) >= 2000 {
 		return r, ErrInvalid
 	}
-	before := len(p.Tags)
-	tags, _ := TagsFor(p, append(r.TagList(), ensureFeedbackTags(&p, from.Channel)...))
 	now := s.now()
 	id := 1
 	if len(r.Messages) > 0 {
 		id = r.Messages[len(r.Messages)-1].ID + 1
 	}
 	r.Messages = append(r.Messages, Message{UID: randomID(), ID: id, Author: from.Name, External: &from, Body: body, At: now})
-	r.setTags(tags)
 	r.Updated = now
-	if len(p.Tags) != before {
-		if err := s.commit(filepath.Join(s.projectDir(project), "project.json"), p); err != nil {
-			return r, err
-		}
-	}
 	return r, s.commit(s.requestPath(project, n), r)
 }

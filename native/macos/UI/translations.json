@@ -166,7 +166,6 @@
     "desktop.now_heading": {"en-US": "Now", "zh-CN": "当前"},
     "ui.open_fennec_window": {"en-US": "Open Fennec window", "zh-CN": "打开 Fennec 窗口"},
     "ui.fennec_desktop": {"en-US": "Fennec Desktop", "ja": "Fennec Desktop", "ko": "Fennec Desktop", "zh-CN": "Fennec Desktop", "zh-TW": "Fennec Desktop"},
-    "desktop.add_tag": {"en-US": "Add tag, press Return", "zh-CN": "添加标签，按回车"},
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
     "desktop.add_own_agent_draft": {"en-US": "Add my own agent to Fennec: ", "zh-CN": "在 Fennec 里添加我自己的 agent："},
     "desktop.agents": {"en-US": "Agents", "zh-CN": "Agents"},
@@ -176,7 +175,6 @@
       "zh-CN": "新请求由首个启用的 Agent 处理，沿用该 Agent 的运行位置"
     },
     "desktop.all": {"en-US": "All", "zh-CN": "全部"},
-    "desktop.all_tags": {"en-US": "All tags", "zh-CN": "全部标签"},
     "desktop.back_to_requests": {"en-US": "Back to requests", "zh-CN": "返回请求列表"},
     "desktop.based_on": {"en-US": "Based on", "zh-CN": "来源"},
     "desktop.board_unavailable": {
@@ -360,7 +358,6 @@
       "zh-CN": "给 agent 发消息"
     },
     "desktop.repository": {"en-US": "Repository", "zh-CN": "仓库"},
-    "desktop.reset_tags": {"en-US": "Reset to Bug, Feature, Discussion", "zh-CN": "恢复为 Bug、Feature、Discussion"},
     "desktop.resolve": {
       "en-GB": "Mark done",
       "en-US": "Mark done",
@@ -395,11 +392,7 @@
       "zh-CN": "登录 Fennec 后可在云端运行请求"
     },
     "desktop.status": {"en-US": "Status", "zh-CN": "状态"},
-    "desktop.tag_bug": {"en-US": "Bug", "zh-CN": "Bug"},
-    "desktop.tag_discussion": {"en-US": "Discussion", "zh-CN": "Discussion"},
-    "desktop.tag_feature": {"en-US": "Feature", "zh-CN": "Feature"},
     "desktop.tags": {"en-US": "Tags", "zh-CN": "标签"},
-    "desktop.tags_hint": {"en-US": "A request can have several tags, the request list can be filtered by tag", "zh-CN": "每个请求可以有多个标签，列表可以按标签筛选"},
     "desktop.terminal_closed": {"en-US": "Disconnected", "zh-CN": "已断开"},
     "desktop.terminal_failed": {"en-US": "Could not open the terminal, close this tab and try again", "zh-CN": "无法打开终端，请关闭此标签页后重试"},
     "desktop.try_again": {"en-US": "That didn't work, try again", "zh-CN": "操作失败，请重试"},
@@ -416,7 +409,6 @@
     "ios.queues": {"en-US": "Projects", "zh-CN": "项目"},
     "ios.notify_request": {"en-US": "A request needs you", "zh-CN": "有请求需要你处理"},
     "ios.queue_demo_only": {"en-US": "Not available in the demo", "zh-CN": "演示模式下不可用"},
-    "ios.tag": {"en-US": "Tag", "zh-CN": "标签"},
     "ios.marked_done": {"en-US": "Marked done", "zh-CN": "已标记完成"},
     "ios.undo": {"en-US": "Undo", "zh-CN": "撤销"},
     "ios.reorder": {"en-US": "Reorder", "zh-CN": "调整顺序"},
@@ -433,7 +425,6 @@
     "ios.search_requests": {"en-US": "Search requests", "zh-CN": "搜索请求"},
     "ios.request_menu": {"en-US": "Request options", "zh-CN": "请求选项"},
     "ios.after_it_starts": {"en-US": "After it starts", "zh-CN": "开始后可用"},
-    "ios.add_tag": {"en-US": "Add tag", "zh-CN": "添加标签"},
     "ios.repository_optional": {"en-US": "owner/repo, optional", "zh-CN": "owner/repo，可选"},
     "ios.attachments": {"en-US": "Attachments", "zh-CN": "附件"},
     "ios.agent_asks": {"en-US": "{agent} is asking", "zh-CN": "{agent} 在询问"},

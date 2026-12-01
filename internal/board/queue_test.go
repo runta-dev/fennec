@@ -10,7 +10,7 @@ func TestQueueOrderPauseAndNoLimit(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
 	for _, title := range []string{"First", "Second", "Third"} {
-		if _, err := s.CreateRequest(p.ID, "me", title, "", ""); err != nil {
+		if _, err := s.CreateRequest(p.ID, "me", title, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,7 +68,7 @@ func TestQueueOrderPauseAndNoLimit(t *testing.T) {
 func TestAgentResultAwaitsUserReview(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Review"})
-	if _, err := s.CreateRequest(p.ID, "me", "Fix it", "", ""); err != nil {
+	if _, err := s.CreateRequest(p.ID, "me", "Fix it", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Claim(p.ID, 1, "calm-fox", "codex"); err != nil {
@@ -90,7 +90,7 @@ func TestAgentResultAwaitsUserReview(t *testing.T) {
 	if _, err := s.Complete(p.ID, 1, "calm-fox", "codex", "Fixed again", Resolved); err != nil {
 		t.Fatal(err)
 	}
-	if r, err = s.Change(p.ID, 1, nil, Resolved); err != nil || r.Status != Resolved {
+	if r, err = s.Change(p.ID, 1, Resolved); err != nil || r.Status != Resolved {
 		t.Fatal("mark done from review", r.Status, err)
 	}
 }

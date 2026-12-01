@@ -275,7 +275,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 func TestOverheadUnderTenMilliseconds(t *testing.T) {
 	s, p := setup(t)
 	for i := 0; i < 180; i++ {
-		r, _ := s.CreateRequest(p.ID, "shiqimei", fmt.Sprintf("Thread %d about something", i), "", strings.Repeat("A body line. ", 40))
+		r, _ := s.CreateRequest(p.ID, "shiqimei", fmt.Sprintf("Thread %d about something", i), strings.Repeat("A body line. ", 40))
 		if i%3 == 0 {
 			s.FollowUp(p.ID, r.Number, "shiqimei", strings.Repeat("A follow-up. ", 30), nil)
 		}

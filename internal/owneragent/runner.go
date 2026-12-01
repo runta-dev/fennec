@@ -475,13 +475,6 @@ func (r Runner) describeBoard(project string) string {
 		if p.Description != "" {
 			fmt.Fprintf(&b, "%s\n", oneLine(p.Description, 200))
 		}
-		if len(p.Tags) > 0 {
-			ids := make([]string, 0, len(p.Tags))
-			for _, t := range p.Tags {
-				ids = append(ids, t.ID)
-			}
-			fmt.Fprintf(&b, "Tags: %s\n", strings.Join(ids, ", "))
-		}
 		list, err := r.Store.Requests(p.ID)
 		if err != nil {
 			continue

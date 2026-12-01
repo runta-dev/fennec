@@ -40,7 +40,7 @@ var toolList = []map[string]any{
 	},
 	{
 		"name": "thread",
-		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional tags, agent). " +
+		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent). " +
 			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = queue a failed or needs-you thread again). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
 			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying).",
@@ -52,7 +52,6 @@ var toolList = []map[string]any{
 				"allow":   map[string]any{"type": "boolean", "description": "answer, permission prompt: true allows it, false denies it."},
 				"title":   map[string]any{"type": "string", "description": "create: a short title."},
 				"body":    map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"tags":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create: optional tag ids of the project."},
 				"agent":   map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...); empty uses the project's."},
 				"ref":     map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
 				"status":  map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
@@ -82,9 +81,9 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Action, Title, Body, Agent, Ref, Status, Text string
 			// Project is not in the schema; an agent that still names
 			// another project is told it can't file there.
-			Project               string
-			Tags, Images, Answers []string
-			Allow                 *bool
+			Project         string
+			Images, Answers []string
+			Allow           *bool
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -108,12 +107,12 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		if len(images) > board.MaxAttachments {
 			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
 		}
-		return t.thread(in.Action, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, in.Tags, images)
+		return t.thread(in.Action, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, images)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-func (t Tools) thread(action, title, body, agent, ref, status, text string, tags []string, images []board.Attachment) (string, error) {
+func (t Tools) thread(action, title, body, agent, ref, status, text string, images []board.Attachment) (string, error) {
 	switch action {
 	case "create":
 		p, err := t.Store.Project(t.Project)
@@ -127,7 +126,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, tags
 		if agent != "" && !board.Agents[agent] {
 			return "", fmt.Errorf("unknown agent %q", agent)
 		}
-		r, err := t.Store.CreateRequestWith(p.ID, t.Author, title, tags, body, images, board.Choice{Agent: agent})
+		r, err := t.Store.CreateRequestWith(p.ID, t.Author, title, body, images, board.Choice{Agent: agent})
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
 		}
@@ -140,9 +139,9 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, tags
 		var r board.Request
 		switch status {
 		case "done":
-			r, err = t.Store.Change(p.ID, n, nil, board.Resolved)
+			r, err = t.Store.Change(p.ID, n, board.Resolved)
 		case "reopen":
-			r, err = t.Store.Change(p.ID, n, nil, board.NeedsYou)
+			r, err = t.Store.Change(p.ID, n, board.NeedsYou)
 		case "retry":
 			r, err = t.Store.Retry(p.ID, n)
 		default:

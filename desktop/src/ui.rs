@@ -213,7 +213,6 @@ const FILES: &[(&str, &[u8])] = &[
     ("icons/book.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3.5h4a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 0 7 11.5H3Zm10 0H9.5A1.5 1.5 0 0 0 8 5v8a1.5 1.5 0 0 1 1.5-1.5H13Z"/></svg>"##),
     ("icons/back.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>"##),
     ("icons/arrow-left.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"/></svg>"##),
-    ("icons/arrow-right.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg>"##),
     ("icons/forward.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>"##),
     ("icons/code.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 4.5-3 3.5 3 3.5M10.5 4.5l3 3.5-3 3.5"/></svg>"##),
     ("icons/quote.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v8M6 5h7M6 8h7M6 11h5"/></svg>"##),
@@ -421,48 +420,6 @@ pub fn status_pill(status: &str) -> Div {
         .border_1()
         .border_color(border)
         .child(label)
-}
-
-/// Stable tag colors across views, restarts and tag reordering.
-pub fn tag_color(id: &str) -> Hsla {
-    if matches!(id, "bug" | "feature" | "discussion") {
-        return c(id);
-    }
-    // Each pair is tuned for light and dark surfaces respectively.
-    const PALETTE: [(u32, u32); 10] = [
-        (0x946800, 0xe5bc68),
-        (0xb55d20, 0xefa56c),
-        (0x167d79, 0x71c8c0),
-        (0x337d46, 0x83c995),
-        (0x9e4984, 0xd99ac4),
-        (0x6754b0, 0xb5a5e5),
-        (0x356f9f, 0x8bbce5),
-        (0xb14f54, 0xe99da0),
-        (0x167b91, 0x78c7dc),
-        (0x6a7827, 0xbacb7d),
-    ];
-    let hash = id.bytes().fold(2166136261u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(16777619)
-    });
-    let (light, dark) = PALETTE[hash as usize % PALETTE.len()];
-    rgb(if crate::settings::get().dark { dark } else { light }).into()
-}
-
-/// A tag chip (Bug, Feature, Discussion, or the project's own).
-pub fn tag_chip(id: &str, label: &str) -> Div {
-    let color = tag_color(id);
-    div()
-        .flex_none()
-        .h(px(19.0))
-        .px(px(7.0))
-        .rounded(px(5.0))
-        .text_size(px(11.0))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .bg(color.opacity(0.12))
-        .flex()
-        .items_center()
-        .child(label.to_owned())
 }
 
 /// Project artwork uses the image renderer's rounded clip, including uploaded photos.

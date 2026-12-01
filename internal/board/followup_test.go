@@ -8,11 +8,11 @@ import (
 func TestFollowUpDuringExecutionKeepsRunning(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Replies"})
-	a, _ := s.CreateRequest(p.ID, "me", "First", "", "")
+	a, _ := s.CreateRequest(p.ID, "me", "First", "")
 	if _, err := s.Claim(p.ID, a.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := s.CreateRequest(p.ID, "me", "Second", "", "")
+	b, _ := s.CreateRequest(p.ID, "me", "Second", "")
 	r, err := s.FollowUp(p.ID, a.Number, "me", "New information", nil)
 	if err != nil || r.Status != Working {
 		t.Fatal(r, err)
@@ -59,7 +59,7 @@ func TestFollowUpReplicatedAfterCompletionIsQueued(t *testing.T) {
 	a := testStore(t)
 	b := testStore(t)
 	p, _ := a.CreateProject(Project{Name: "Replica"})
-	r, _ := a.CreateRequest(p.ID, "me", "First", "", "")
+	r, _ := a.CreateRequest(p.ID, "me", "First", "")
 	a.Claim(p.ID, r.Number, "calm-fox", "claude")
 	sync := func() {
 		x, err := a.Sync(Exchange{})
@@ -96,7 +96,7 @@ func TestFollowUpReplicatedAfterCompletionIsQueued(t *testing.T) {
 func TestReportedRunCanReplyAgain(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Again"})
-	a, _ := s.CreateRequest(p.ID, "me", "First", "", "")
+	a, _ := s.CreateRequest(p.ID, "me", "First", "")
 	if _, err := s.Claim(p.ID, a.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)
 	}

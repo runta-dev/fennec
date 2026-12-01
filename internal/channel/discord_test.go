@@ -45,7 +45,7 @@ func (f *fixture) addDiscord(t *testing.T) (discordSink, func() []map[string]any
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := ChannelSpec{ID: "dc", Kind: KindDiscord, Project: f.project.ID, Tags: []string{"Feedback", "Discord"},
+	spec := ChannelSpec{ID: "dc", Kind: KindDiscord, Project: f.project.ID,
 		Discord: &DiscordSpec{BotToken: "tok", Forums: []string{"777"}}}
 	cfg.Channels = append(cfg.Channels, spec)
 	if err := WriteConfig(f.home, cfg); err != nil {
@@ -73,10 +73,6 @@ func TestDiscordThreadIsOneRequest(t *testing.T) {
 	req, err := s.Request(f.project.ID, n)
 	if err != nil {
 		t.Fatal(err)
-	}
-	tags := strings.Join(req.Tags, ",")
-	if !strings.Contains(tags, "feedback") || !strings.Contains(tags, "discord") {
-		t.Errorf("tags = %v", req.Tags)
 	}
 	first := req.Messages[0]
 	if first.External == nil || first.External.Name != "Edward" || first.External.Channel != "discord" || first.External.ReplyRef != "" {

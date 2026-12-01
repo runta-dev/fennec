@@ -70,7 +70,7 @@ func TestAgentCommandListsAndRetries(t *testing.T) {
 // done reclaims its session like any other.
 func TestResolveUnconfirmedRequest(t *testing.T) {
 	store, p, r := unconfirmedRun(t)
-	got, err := store.Change(p.ID, r.Number, nil, Resolved)
+	got, err := store.Change(p.ID, r.Number, Resolved)
 	if err != nil {
 		t.Fatal(err)
 	}

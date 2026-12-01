@@ -19,7 +19,7 @@ func runningOnCloud(t *testing.T) (Scheduler, *executorFixture, board.Project, b
 	if err = store.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}}); err != nil {
 		t.Fatal(err)
 	}
-	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "", "")
+	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "")
 	ex := &executorFixture{}
 	s := Scheduler{Store: store, Executor: ex}
 	step(t, s)
@@ -117,7 +117,7 @@ func TestStalledAgentThatResumesIsRunningAgain(t *testing.T) {
 // wait for.
 func TestNextRequestStartsBesideARunningOne(t *testing.T) {
 	s, _, p, r := runningOnCloud(t)
-	next, _ := s.Store.CreateRequest(p.ID, "me", "Next", "", "")
+	next, _ := s.Store.CreateRequest(p.ID, "me", "Next", "")
 	step(t, s)
 	if got, _ := s.Store.Request(p.ID, next.Number); got.Status != board.Working {
 		t.Fatalf("next request held back: %+v", got)

@@ -51,10 +51,10 @@ func source(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateRequestWithAttachments(project.ID, "shiqimei", "First", []string{"bug"}, "body", []board.Attachment{attachment}); err != nil {
+	if _, err := store.CreateRequestWithAttachments(project.ID, "shiqimei", "First", "body", []board.Attachment{attachment}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateRequest(project.ID, "shiqimei", "Second", "feature", "more"); err != nil {
+	if _, err := store.CreateRequest(project.ID, "shiqimei", "Second", "more"); err != nil {
 		t.Fatal(err)
 	}
 	knowledge := store.KnowledgePath(project.ID)

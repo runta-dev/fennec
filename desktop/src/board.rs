@@ -47,15 +47,9 @@ pub fn control_call(method: &str, mut params: Value) -> Result<Value> {
     crate::control::call(method, params)
 }
 
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-pub struct Tag {
-    pub id: String,
-    pub label: String,
-}
-
 /// Where outside messages become the project's requests (FEN-228): a
 /// Discord channel, the web widget, a Slack channel or X mentions. Each
-/// message is a new request with `tags`; `on` pauses the channel.
+/// message is a new request; `on` pauses the channel.
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Channel {
@@ -63,7 +57,6 @@ pub struct Channel {
     pub kind: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub source: String,
-    pub tags: Vec<String>,
     pub on: bool,
 }
 
@@ -86,7 +79,6 @@ pub struct Project {
     pub description: String,
     pub repository: String,
     pub color: String,
-    pub tags: Vec<Tag>,
     pub paused: bool,
     pub sync_status: String,
     /// When this Mac's board replica last synced with the cloud (RFC 3339).
@@ -184,7 +176,7 @@ pub struct Message {
 #[serde(default)]
 pub struct External {
     pub name: String,
-    /// discord, widget, slack or x; also the id of its tag.
+    /// discord, widget, slack or x.
     pub channel: String,
     pub context: Option<FeedbackContext>,
 }
@@ -232,10 +224,6 @@ pub const ASKING_FAILURE: &str = "The agent is asking a question in its session"
 pub struct Request {
     pub number: u64,
     pub title: String,
-    /// The first tag; `tags` has them all once there are several (THI-133).
-    /// Read them with `tag_list`.
-    pub tag: String,
-    pub tags: Vec<String>,
     pub status: String,
     pub author: String,
     pub created: String,
@@ -389,16 +377,6 @@ impl Request {
             .flatten()
     }
 
-    /// All of the request's tags, `tag` first (board.Request.TagList): just
-    /// `tag` when `tags` is empty or a build without it changed `tag` since.
-    pub fn tag_list(&self) -> Vec<String> {
-        if self.tags.first() == Some(&self.tag) {
-            self.tags.clone()
-        } else {
-            vec![self.tag.clone()]
-        }
-    }
-
     pub fn active_session<'a>(
         &self,
         sessions: &'a [crate::sessions::Session],
@@ -485,15 +463,18 @@ mod thread_tests {
     }
 
     #[test]
-    fn tag_list_reads_old_and_new_requests() {
-        let old: super::Request = serde_json::from_value(serde_json::json!({"tag":"bug"})).unwrap();
-        assert_eq!(old.tag_list(), ["bug"]);
-        let mut r: super::Request =
-            serde_json::from_value(serde_json::json!({"tag":"bug","tags":["bug","desktop"]}))
-                .unwrap();
-        assert_eq!(r.tag_list(), ["bug", "desktop"]);
-        r.tag = "ios".into(); // changed by a build without tags
-        assert_eq!(r.tag_list(), ["ios"]);
+    fn old_json_with_tags_still_reads() {
+        let r: super::Request = serde_json::from_value(
+            serde_json::json!({"number":7,"tag":"bug","tags":["bug","ios"],"tag_auto":true}),
+        )
+        .unwrap();
+        assert_eq!(r.number, 7);
+        let p: super::Project = serde_json::from_value(serde_json::json!({
+            "id":"fennec","tags":[{"id":"bug","label":"Bug"}],
+            "channels":[{"id":"discord-1","kind":"discord","tags":["discord"],"on":true}]
+        }))
+        .unwrap();
+        assert_eq!(p.channels[0].kind, "discord");
     }
 
     #[test]

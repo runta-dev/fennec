@@ -14,8 +14,8 @@ import (
 // ~/.fen/board/projects/<id>/threads/ (THI-103), so agents can search past
 // requests with rg, grep or any other tool and link or merge what they find:
 //
-//	threads/INDEX.md   one line per request: reference, status, tag, title
-//	threads/THI-42.md  front matter (status, tag, links, backlinks), then the thread
+//	threads/INDEX.md   one line per request: reference, status, title
+//	threads/THI-42.md  front matter (status, links, backlinks), then the thread
 //
 // The request JSON stays the source of truth. The mirror is derived: it is
 // rewritten after board changes (materialize), files are written only when
@@ -46,13 +46,13 @@ func (s Store) MirrorThreads(project string) error {
 	}
 	keep := map[string]bool{"INDEX.md": true}
 	var index strings.Builder
-	fmt.Fprintf(&index, "# %s threads\n\nOne line per request, newest first: reference, status, tag, title. Each thread is in <reference>.md here.\n\n", p.Name)
+	fmt.Fprintf(&index, "# %s threads\n\nOne line per request, newest first: reference, status, title. Each thread is in <reference>.md here.\n\n", p.Name)
 	numbers := sortedNumbers(requests)
 	for i := len(numbers) - 1; i >= 0; i-- {
 		r := requests[numbers[i]]
 		name := fmt.Sprintf("%s-%d.md", p.Key, r.Number)
 		keep[name] = true
-		fmt.Fprintf(&index, "- %s-%d [%s] [%s] %s\n", p.Key, r.Number, r.Status, strings.Join(r.TagList(), ","), r.Title)
+		fmt.Fprintf(&index, "- %s-%d [%s] %s\n", p.Key, r.Number, r.Status, r.Title)
 		if err := writeIfChanged(filepath.Join(dir, name), []byte(threadMarkdown(p, r, relatedFor(r.Number, requests, all)))); err != nil {
 			return err
 		}
@@ -81,8 +81,6 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 	fmt.Fprintf(&b, "queue: %s\n", p.ID)
 	fmt.Fprintf(&b, "title: %s\n", strconv.Quote(r.Title))
 	fmt.Fprintf(&b, "status: %s\n", r.Status)
-	fmt.Fprintf(&b, "tag: %s\n", r.Tag)
-	fmt.Fprintf(&b, "tags: [%s]\n", strings.Join(r.TagList(), ", "))
 	fmt.Fprintf(&b, "author: %s\n", strconv.Quote(r.Author))
 	if r.Agent != "" {
 		fmt.Fprintf(&b, "agent: %s\n", r.Agent)

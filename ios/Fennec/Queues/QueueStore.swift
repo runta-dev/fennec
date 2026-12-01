@@ -37,7 +37,6 @@ final class QueueStore {
             sendFollow()
         }
     }
-    var tagFilter: String?
 
     init(core: FennecmobileSessions?) {
         self.core = core
@@ -346,7 +345,6 @@ final class QueueStore {
         if var list = requests[project], let i = list.firstIndex(where: { $0.number == number }) {
             list[i].status = request.status
             list[i].title = request.title
-            list[i].tag = request.tag
             requests[project] = list
         }
     }
@@ -417,7 +415,7 @@ final class QueueStore {
     /// request is removed again and comes back in `unsent`.
     /// `agent` is the agent picked in the + menu; the board runs the request
     /// with it (FEN-110).
-    func send(_ project: String, text: String, tag: String? = nil, images: [BoardAttachment], agent: AgentKind? = nil) -> Int {
+    func send(_ project: String, text: String, images: [BoardAttachment], agent: AgentKind? = nil) -> Int {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let first = trimmed.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
         let title = first.isEmpty ? L10n.text("desktop.image_request") : String(first.prefix(200))
@@ -428,7 +426,7 @@ final class QueueStore {
         nextLocalNumber -= 1
         let key = "\(project)/\(number)"
         let at = ISO8601DateFormatter().string(from: .now)
-        var local = BoardRequest(number: number, title: title, tag: tag, status: "queued", author: author, created: at, updated: at)
+        var local = BoardRequest(number: number, title: title, status: "queued", author: author, created: at, updated: at)
         local.agent = agent?.launcherID
         local.messages = [BoardMessage(id: 1, author: author, body: trimmed, at: at, attachments: images.isEmpty ? nil : images)]
         local.latest = local.messages?.first
@@ -436,7 +434,6 @@ final class QueueStore {
         withAnimation(.smooth(duration: 0.3)) { requests[project, default: []].append(local) }
 
         var body: [String: Any] = ["title": title, "body": trimmed, "author": author, "attachments": attachmentsJSON(images)]
-        if let tag { body["tag"] = tag }
         if let agent { body["agent"] = agent.launcherID }
         Task {
             do {
@@ -454,7 +451,7 @@ final class QueueStore {
                 localRequests[key] = nil
                 withAnimation(.smooth(duration: 0.3)) { requests[project]?.removeAll { $0.number == number } }
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
-                unsent = UnsentRequest(project: project, number: number, text: text, tag: tag, images: images, agent: agent, error: error.localizedDescription)
+                unsent = UnsentRequest(project: project, number: number, text: text, images: images, agent: agent, error: error.localizedDescription)
             }
         }
         return number
@@ -604,12 +601,6 @@ final class QueueStore {
         }
     }
 
-    func setTag(_ project: String, _ number: Int, _ tag: String) async {
-        if core == nil { demoUpdate(project, number) { $0.tag = tag }; return }
-        guard let number = await onBoard(project, number) else { return }
-        await change(project, number: number) { _ = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)", ["tag": tag]) }
-    }
-
     /// Moves a queued request in front of `before` (0: to the front).
     func move(_ project: String, _ number: Int, before: Int) async {
         if core == nil { demoMove(project, number, before: before); return }
@@ -651,15 +642,6 @@ final class QueueStore {
         let body = workers.map { ["agent": $0.agent, "model": $0.model, "on": $0.on] as [String: Any] }
         if !(await update(project, ["workers": body])), let previous, let i = projects.firstIndex(where: { $0.id == project }) {
             projects[i].workers = previous
-        }
-    }
-
-    func setTags(_ project: String, _ tags: [BoardTag]) async {
-        let previous = self.project(project)?.tags
-        if let i = projects.firstIndex(where: { $0.id == project }) { projects[i].tags = tags }
-        if !(await update(project, ["tags": tags.map { ["id": $0.id, "label": $0.label] }])),
-           let previous, let i = projects.firstIndex(where: { $0.id == project }) {
-            projects[i].tags = previous
         }
     }
 
@@ -724,7 +706,6 @@ struct UnsentRequest: Equatable {
     var project: String
     var number: Int
     var text: String
-    var tag: String?
     var images: [BoardAttachment]
     var agent: AgentKind?
     var error: String
@@ -750,17 +731,15 @@ extension QueueStore {
 
     static func demo() -> QueueStore {
         let store = QueueStore(core: nil)
-        let tags = [BoardTag(id: "bug", label: "Bug"), BoardTag(id: "feature", label: "Feature"),
-                    BoardTag(id: "discussion", label: "Discussion"), BoardTag(id: "ios", label: "iOS")]
         store.projects = [
-            BoardProject(id: "fennec", key: "THI", name: "Fennec", tags: tags,
+            BoardProject(id: "fennec", key: "THI", name: "Fennec",
                          workers: [BoardWorker(agent: "claude"), BoardWorker(agent: "codex")]),
-            BoardProject(id: "errand", key: "ERR", name: "Errand", tags: tags, workers: [BoardWorker(agent: "codex")]),
+            BoardProject(id: "errand", key: "ERR", name: "Errand", workers: [BoardWorker(agent: "codex")]),
         ]
         store.selectedID = store.selectedID.flatMap { id in store.projects.contains { $0.id == id } ? id : nil } ?? "fennec"
-        func request(_ n: Int, _ title: String, _ status: String, _ tag: String, agent: String? = nil, minutes: Double, latest: String) -> BoardRequest {
+        func request(_ n: Int, _ title: String, _ status: String, agent: String? = nil, minutes: Double, latest: String) -> BoardRequest {
             let at = ISO8601DateFormatter().string(from: .now.addingTimeInterval(-minutes * 60))
-            var r = BoardRequest(number: n, title: title, tag: tag, status: status, author: "you", created: at, updated: at)
+            var r = BoardRequest(number: n, title: title, status: status, author: "you", created: at, updated: at)
             r.agent = agent
             r.latest = BoardMessage(id: 1, author: agent == nil ? "you" : nil, agent: agent, body: latest, at: at)
             r.messages = [BoardMessage(id: 1, author: "you", body: title, at: at)]
@@ -770,16 +749,16 @@ extension QueueStore {
             return r
         }
         store.requests["fennec"] = [
-            request(117, "Recognize linked requests", "review", "bug", agent: "claude", minutes: 12, latest: "References now show by title."),
+            request(117, "Recognize linked requests", "review", agent: "claude", minutes: 12, latest: "References now show by title."),
             { () -> BoardRequest in
-              var r = request(121, "Reopen the last project and keep drafts", "working", "feature", agent: "claude", minutes: 16, latest: "Reopening the last project on launch…")
+              var r = request(121, "Reopen the last project and keep drafts", "working", agent: "claude", minutes: 16, latest: "Reopening the last project on launch…")
               r.session = "s3"  // the sample session that is working: its live card
               return r }(),
-            request(119, "Show times in the local time zone", "working", "bug", agent: "claude", minutes: 18, latest: "Running go test ./internal/board…"),
-            request(125, "Menu bar session count", "working", "bug", agent: "codex", minutes: 20, latest: "Reading Panel.swift…"),
-            request(124, "Waiting card on the iPhone thread", "queued", "ios", minutes: 2, latest: "Show the same waiting card as the desktop."),
-            request(126, "Website changelog page", "queued", "feature", minutes: 1, latest: "Group the changelog by version."),
-            request(115, "Open session in a modal", "resolved", "feature", agent: "claude", minutes: 600, latest: "Session opens in a modal over the thread."),
+            request(119, "Show times in the local time zone", "working", agent: "claude", minutes: 18, latest: "Running go test ./internal/board…"),
+            request(125, "Menu bar session count", "working", agent: "codex", minutes: 20, latest: "Reading Panel.swift…"),
+            request(124, "Waiting card on the iPhone thread", "queued", minutes: 2, latest: "Show the same waiting card as the desktop."),
+            request(126, "Website changelog page", "queued", minutes: 1, latest: "Group the changelog by version."),
+            request(115, "Open session in a modal", "resolved", agent: "claude", minutes: 600, latest: "Session opens in a modal over the thread."),
         ]
         store.requests["errand"] = []
         store.knowledge["fennec"] = [
@@ -796,7 +775,7 @@ extension QueueStore {
     fileprivate func demoPost(_ project: String, title: String, text: String, agent: AgentKind? = nil) -> BoardRequest {
         let n = (list(project).map(\.number).max() ?? 0) + 1
         let at = ISO8601DateFormatter().string(from: .now)
-        var r = BoardRequest(number: n, title: title, tag: self.project(project)?.tags.first?.id, status: "queued", author: author, created: at, updated: at)
+        var r = BoardRequest(number: n, title: title, status: "queued", author: author, created: at, updated: at)
         r.agent = agent?.launcherID
         r.messages = [BoardMessage(id: 1, author: author, body: text, at: at)]
         requests[project, default: []].append(r)

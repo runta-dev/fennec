@@ -38,7 +38,7 @@ func TestThreadTool(t *testing.T) {
 	}
 	// FEN-298: another project's threads belong to its own owner agent.
 	other, _ := s.CreateProject(board.Project{Name: "Blog", Key: "BL", Color: "#6b7cff"})
-	theirs, _ := s.CreateRequest(other.ID, "shiqimei", "Post", "", "Write it.")
+	theirs, _ := s.CreateRequest(other.ID, "shiqimei", "Post", "Write it.")
 	if _, err := tools.Call("thread", json.RawMessage(fmt.Sprintf(`{"action":"follow_up","ref":"BL-%d","text":"x"}`, theirs.Number))); err == nil || !strings.Contains(err.Error(), "own owner agent") {
 		t.Fatalf("follow-up in another project: %v", err)
 	}

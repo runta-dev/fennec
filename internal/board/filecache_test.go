@@ -16,7 +16,7 @@ func TestRequestSummariesFollowFileChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.CreateRequest(p.ID, "me", "First", "", "body")
+	r, err := s.CreateRequest(p.ID, "me", "First", "body")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,12 +24,12 @@ func TestRequestSummariesFollowFileChanges(t *testing.T) {
 	if len(list) != 1 || list[0].Title != "First" {
 		t.Fatalf("list %+v", list)
 	}
-	list[0].Tags = append(list[0].Tags, "mutated")
+	list[0].Links = append(list[0].Links, Link{Number: 99, Kind: LinkRelated})
 	if _, err = s.Reply(p.ID, r.Number, "me", "", "second message"); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = s.Requests(p.ID)
-	if len(list) != 1 || list[0].Replies != 1 || list[0].Latest == nil || list[0].Latest.Body != "second message" || len(list[0].Tags) != 0 {
+	if len(list) != 1 || list[0].Replies != 1 || list[0].Latest == nil || list[0].Latest.Body != "second message" || len(list[0].Links) != 0 {
 		t.Fatalf("stale or shared summary %+v", list[0])
 	}
 	// Another process rewrites the file (writeJSON renames a new file in).
@@ -60,7 +60,7 @@ func TestLockReplaysJournalChangedElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.CreateRequest(p.ID, "me", "Title", "", "body")
+	r, err := s.CreateRequest(p.ID, "me", "Title", "body")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +105,8 @@ func TestRelatedFollowsNewMentions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, _ := s.CreateRequest(p.ID, "me", "A", "", "body")
-	b, _ := s.CreateRequest(p.ID, "me", "B", "", "body")
+	a, _ := s.CreateRequest(p.ID, "me", "A", "body")
+	b, _ := s.CreateRequest(p.ID, "me", "B", "body")
 	if rel, err := s.Related(p.ID, a.Number); err != nil || len(rel) != 0 {
 		t.Fatalf("related %+v %v", rel, err)
 	}
@@ -139,7 +139,7 @@ func TestReplicaCacheHandsOutCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.CreateRequest(p.ID, "me", "Title", "", "body"); err != nil {
+	if _, err = s.CreateRequest(p.ID, "me", "Title", "body"); err != nil {
 		t.Fatal(err)
 	}
 	first, err := s.replica()

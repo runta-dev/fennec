@@ -22,21 +22,18 @@ func testStore(t *testing.T) Store {
 func TestRequestLifecycle(t *testing.T) {
 	s := testStore(t)
 	p, err := s.CreateProject(Project{Name: "Fennec", Org: "runta"})
-	if err != nil || p.ID != "fennec" || p.Key != "FEN" || len(p.Tags) != 3 || p.Next != 1 {
+	if err != nil || p.ID != "fennec" || p.Key != "FEN" || p.Next != 1 {
 		t.Fatal(p, err)
 	}
 	if again, _ := s.CreateProject(Project{Name: "Fennec"}); again.ID != "fennec-2" {
 		t.Fatal(again.ID)
 	}
-	r, err := s.CreateRequest("fennec", "shiqi", "Queues page overflows", "", "On iPhone it scrolls sideways.")
-	if err != nil || r.Number != 1 || r.Status != Queued || r.Tag != "bug" {
+	r, err := s.CreateRequest("fennec", "shiqi", "Queues page overflows", "On iPhone it scrolls sideways.")
+	if err != nil || r.Number != 1 || r.Status != Queued {
 		t.Fatal(r, err)
 	}
-	if r2, _ := s.CreateRequest("fennec", "shiqi", "Second", "feature", ""); r2.Number != 2 || r2.Messages[0].Body != "Second" {
+	if r2, _ := s.CreateRequest("fennec", "shiqi", "Second", ""); r2.Number != 2 || r2.Messages[0].Body != "Second" {
 		t.Fatal(r2)
-	}
-	if _, err = s.CreateRequest("fennec", "shiqi", "Bad tag", "nope", ""); !errors.Is(err, ErrInvalid) {
-		t.Fatal(err)
 	}
 	if r, err = s.Claim("fennec", 1, "cone-leaf", "claude"); err != nil || r.Status != Working || r.Delivered != 1 {
 		t.Fatal(r, err)
@@ -53,10 +50,10 @@ func TestRequestLifecycle(t *testing.T) {
 	if r, err = s.Release("fennec", 1, "cone-leaf"); err != nil || r.Session != "" || r.Status != NeedsYou {
 		t.Fatal(r, err)
 	}
-	if r, err = s.Change("fennec", 1, nil, Resolved); err != nil || r.Status != Resolved {
+	if r, err = s.Change("fennec", 1, Resolved); err != nil || r.Status != Resolved {
 		t.Fatal(r, err)
 	}
-	if r, err = s.Change("fennec", 1, nil, NeedsYou); err != nil || r.Status != NeedsYou {
+	if r, err = s.Change("fennec", 1, NeedsYou); err != nil || r.Status != NeedsYou {
 		t.Fatal(r, err)
 	}
 	list, err := s.Requests("fennec")
@@ -80,10 +77,8 @@ func TestProjectSettingsValidation(t *testing.T) {
 		"no worker on":    `{"workers":[{"agent":"claude","on":false}]}`,
 		"unknown agent":   `{"workers":[{"agent":"vim","on":true}]}`,
 		"key":             `{"key":"fen-1"}`,
-		"no tags":         `{"tags":[]}`,
 		"icon":            `{"icon":"data:text/html;base64,PGI+"}`,
 		"repository":      `{"repository":"https://github.com/a/b"}`,
-		"duplicate tag":   `{"tags":[{"id":"bug","label":"Bug"},{"id":"bug","label":"Bug"}]}`,
 		"color":           `{"color":"red"}`,
 		"empty name":      `{"name":"  "}`,
 		"unknown setting": `{"next": "x"}`,
@@ -174,7 +169,7 @@ func TestHandlerOverSocket(t *testing.T) {
 func TestCommandReplies(t *testing.T) {
 	s := testStore(t)
 	s.CreateProject(Project{Name: "Fennec"})
-	s.CreateRequest("fennec", "shiqi", "Hi", "", "")
+	s.CreateRequest("fennec", "shiqi", "Hi", "")
 	s.Claim("fennec", 1, "cone-leaf", "codex")
 	var out bytes.Buffer
 	if err := Command(s.Home, "reply", []string{"FEN-1", "-"}, strings.NewReader("Done.\n"), &out); err != nil {

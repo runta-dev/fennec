@@ -11,36 +11,6 @@
         "open": 4,
         "queue": 3,
         "repository": "runta-dev/fennec",
-        "tags": [
-          {
-            "id": "bug",
-            "label": "Bug"
-          },
-          {
-            "id": "feature",
-            "label": "Feature"
-          },
-          {
-            "id": "discussion",
-            "label": "Discussion"
-          },
-          {
-            "id": "feedback",
-            "label": "Feedback"
-          },
-          {
-            "id": "discord",
-            "label": "Discord"
-          },
-          {
-            "id": "widget",
-            "label": "Widget"
-          },
-          {
-            "id": "slack",
-            "label": "Slack"
-          }
-        ],
         "workers": [
           {
             "agent": "claude",
@@ -63,29 +33,18 @@
             "id": "discord",
             "kind": "discord",
             "source": "Fennec Community · #bug-report, /feedback",
-            "tags": [
-              "feedback",
-              "discord"
-            ],
             "on": true
           },
           {
             "id": "widget",
             "kind": "widget",
             "source": "fennec.app · help.fennec.app",
-            "tags": [
-              "feedback",
-              "widget"
-            ],
             "on": true
           },
           {
             "id": "slack",
             "kind": "slack",
             "source": "Runta · #eng-requests",
-            "tags": [
-              "slack"
-            ],
             "on": false
           }
         ]
@@ -96,21 +55,7 @@
         "id": "website",
         "key": "WEB",
         "name": "runta.com",
-        "queue": 3,
-        "tags": [
-          {
-            "id": "bug",
-            "label": "Bug"
-          },
-          {
-            "id": "feature",
-            "label": "Feature"
-          },
-          {
-            "id": "discussion",
-            "label": "Discussion"
-          }
-        ]
+        "queue": 3
       }
     ],
     "/v1/projects/fennec": {
@@ -123,36 +68,6 @@
       "open": 4,
       "queue": 3,
       "repository": "runta-dev/fennec",
-      "tags": [
-        {
-          "id": "bug",
-          "label": "Bug"
-        },
-        {
-          "id": "feature",
-          "label": "Feature"
-        },
-        {
-          "id": "discussion",
-          "label": "Discussion"
-        },
-        {
-          "id": "feedback",
-          "label": "Feedback"
-        },
-        {
-          "id": "discord",
-          "label": "Discord"
-        },
-        {
-          "id": "widget",
-          "label": "Widget"
-        },
-        {
-          "id": "slack",
-          "label": "Slack"
-        }
-      ],
       "workers": [
         {
           "agent": "claude",
@@ -175,29 +90,18 @@
           "id": "discord",
           "kind": "discord",
           "source": "Fennec Community · #bug-report, /feedback",
-          "tags": [
-            "feedback",
-            "discord"
-          ],
           "on": true
         },
         {
           "id": "widget",
           "kind": "widget",
           "source": "fennec.app · help.fennec.app",
-          "tags": [
-            "feedback",
-            "widget"
-          ],
           "on": true
         },
         {
           "id": "slack",
           "kind": "slack",
           "source": "Runta · #eng-requests",
-          "tags": [
-            "slack"
-          ],
           "on": false
         }
       ]
@@ -231,7 +135,6 @@
         "number": 42,
         "replies": 1,
         "status": "you",
-        "tag": "bug",
         "title": "Queues page overflows sideways in iPhone Safari",
         "updated": "2026-11-19T09:24:29Z"
       },
@@ -255,7 +158,6 @@
         "replies": 1,
         "session": "a2",
         "status": "working",
-        "tag": "feature",
         "title": "Let people +1 other people’s requests",
         "updated": "2026-11-19T09:15:29Z",
         "votes": 4
@@ -280,7 +182,6 @@
         "replies": 0,
         "session": "a3",
         "status": "you",
-        "tag": "bug",
         "title": "fen attach sometimes hangs at handshake",
         "updated": "2026-11-19T09:01:29Z"
       },
@@ -303,7 +204,6 @@
         "number": 39,
         "replies": 0,
         "status": "queued",
-        "tag": "discussion",
         "title": "How long do sessions survive after the cloud computer shuts down?",
         "updated": "2026-11-19T08:27:29Z"
       },
@@ -326,7 +226,6 @@
         "number": 38,
         "replies": 0,
         "status": "resolved",
-        "tag": "feature",
         "title": "Magpie toggle label in Settings is too long",
         "updated": "2026-11-18T09:27:29Z"
       }
@@ -350,7 +249,6 @@
       "number": 38,
       "replies": 0,
       "status": "resolved",
-      "tag": "feature",
       "title": "Magpie toggle label in Settings is too long",
       "updated": "2026-11-18T09:27:29Z"
     },
@@ -373,7 +271,6 @@
       "number": 39,
       "replies": 0,
       "status": "queued",
-      "tag": "discussion",
       "title": "How long do sessions survive after the cloud computer shuts down?",
       "updated": "2026-11-19T08:27:29Z"
     },
@@ -397,7 +294,6 @@
       "replies": 0,
       "session": "a3",
       "status": "you",
-      "tag": "bug",
       "title": "fen attach sometimes hangs at handshake",
       "updated": "2026-11-19T09:01:29Z"
     },
@@ -421,7 +317,6 @@
       "replies": 1,
       "session": "a2",
       "status": "working",
-      "tag": "feature",
       "title": "Let people +1 other people’s requests",
       "updated": "2026-11-19T09:15:29Z",
       "votes": 4
@@ -453,7 +348,6 @@
       "number": 42,
       "replies": 1,
       "status": "you",
-      "tag": "bug",
       "title": "Queues page overflows sideways in iPhone Safari",
       "updated": "2026-11-19T09:24:29Z"
     },
@@ -463,21 +357,7 @@
       "id": "website",
       "key": "WEB",
       "name": "runta.com",
-      "queue": 3,
-      "tags": [
-        {
-          "id": "bug",
-          "label": "Bug"
-        },
-        {
-          "id": "feature",
-          "label": "Feature"
-        },
-        {
-          "id": "discussion",
-          "label": "Discussion"
-        }
-      ]
+      "queue": 3
     },
     "/v1/projects/website/requests": [],
     "/v1/queue": [],

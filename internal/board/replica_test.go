@@ -28,14 +28,14 @@ func TestReplicaOfflineCommentsSettingsAndReplay(t *testing.T) {
 	a.Role = "local"
 	b.Role = "cloud"
 	p, _ := a.CreateProject(Project{Name: "Work"})
-	r, _ := a.CreateRequest(p.ID, "me", "Original", "", "")
+	r, _ := a.CreateRequest(p.ID, "me", "Original", "")
 	exchange(t, a, b)
 	a.Reply(p.ID, r.Number, "me", "", "Mac comment")
 	b.Reply(p.ID, r.Number, "me", "", "Cloud comment")
 	a.UpdateProject(p.ID, json.RawMessage(`{"paused":true}`))
 	b.UpdateProject(p.ID, json.RawMessage(`{"description":"Keep this instruction"}`))
-	ar, _ := a.CreateRequest(p.ID, "me", "Mac offline", "", "")
-	br, _ := b.CreateRequest(p.ID, "me", "Cloud offline", "", "")
+	ar, _ := a.CreateRequest(p.ID, "me", "Mac offline", "")
+	br, _ := b.CreateRequest(p.ID, "me", "Cloud offline", "")
 	if ar.Number == br.Number {
 		t.Fatal("offline number collision")
 	}
@@ -85,7 +85,7 @@ func TestReplicaCursorHandshakeSendsOnlyDelta(t *testing.T) {
 	p, _ := a.CreateProject(Project{Name: "Work"})
 	big := strings.Repeat("x", 40<<10)
 	for i := 0; i < 8; i++ {
-		if _, err := a.CreateRequest(p.ID, "me", "Old", "", big); err != nil {
+		if _, err := a.CreateRequest(p.ID, "me", "Old", big); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,7 +111,7 @@ func TestReplicaCursorHandshakeSendsOnlyDelta(t *testing.T) {
 	if pages < 2 {
 		t.Fatalf("backlog sent in %d page(s)", pages)
 	}
-	a.CreateRequest(p.ID, "me", "New", "", "")
+	a.CreateRequest(p.ID, "me", "New", "")
 	// Restart: no cursor. The handshake carries no events.
 	cursor, err := b.Sync(Exchange{})
 	if err != nil {

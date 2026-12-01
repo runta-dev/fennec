@@ -9,7 +9,7 @@ func TestCreateRequestWithModelAndEffort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.CreateRequestWith(p.ID, "me", "Hi", nil, "", nil, Choice{Agent: "codex", Model: "gpt-6.2-sol", Effort: "high"})
+	r, err := s.CreateRequestWith(p.ID, "me", "Hi", "", nil, Choice{Agent: "codex", Model: "gpt-6.2-sol", Effort: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +17,7 @@ func TestCreateRequestWithModelAndEffort(t *testing.T) {
 		t.Fatalf("stored %q %q %q", got.Agent, got.Model, got.Effort)
 	}
 	for _, bad := range []Choice{{Model: "opus"}, {Agent: "claude", Effort: "HIGH"}, {Agent: "claude", Model: "a b"}, {Agent: "claude", Model: "-x"}, {Agent: "nope"}} {
-		if _, err := s.CreateRequestWith(p.ID, "me", "Hi", nil, "", nil, bad); err != ErrInvalid {
+		if _, err := s.CreateRequestWith(p.ID, "me", "Hi", "", nil, bad); err != ErrInvalid {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}

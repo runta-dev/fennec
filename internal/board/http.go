@@ -186,9 +186,9 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Author, Title, Tag, Body string
-			Tags                     []string     `json:"tags"`
-			Attachments              []Attachment `json:"attachments"`
+			// Older clients still send "tag"/"tags"; they are ignored (FEN-326).
+			Author, Title, Body string
+			Attachments         []Attachment `json:"attachments"`
 			// Agent is the agent that should take the request (FEN-110),
 			// with the model and effort picked in the composer (FEN-145).
 			Agent  string `json:"agent"`
@@ -196,10 +196,7 @@ func (s Store) Handler() http.Handler {
 			Effort string `json:"effort"`
 		}
 		if decode(w, r, &body) {
-			if len(body.Tags) == 0 && body.Tag != "" {
-				body.Tags = []string{body.Tag}
-			}
-			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Tags, body.Body, body.Attachments, Choice{Agent: body.Agent, Model: body.Model, Effort: body.Effort})
+			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Body, body.Attachments, Choice{Agent: body.Agent, Model: body.Model, Effort: body.Effort})
 			reply(w, req, err)
 		}
 	})
@@ -243,17 +240,11 @@ func (s Store) Handler() http.Handler {
 		}
 	})
 	mux.HandleFunc("PATCH /v1/projects/{id}/requests/{n}", func(w http.ResponseWriter, r *http.Request) {
-		// "tags" replaces all of the request's tags (THI-133); "tag", from
-		// builds before it, replaces them with that one.
-		var body struct {
-			Tag, Status string
-			Tags        []string `json:"tags"`
-		}
+		// Only "status" is read; older clients' "tag"/"tags" are ignored
+		// (FEN-326).
+		var body struct{ Status string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			if body.Tags == nil && body.Tag != "" {
-				body.Tags = []string{body.Tag}
-			}
-			req, err := s.Change(r.PathValue("id"), n, body.Tags, body.Status)
+			req, err := s.Change(r.PathValue("id"), n, body.Status)
 			reply(w, req, err)
 		}
 	})
@@ -290,9 +281,9 @@ func (s Store) Handler() http.Handler {
 	// The run working on request n files a new request for its person
 	// (`queue new`); see Store.FileRequest.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/file", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Tag, Text string }
+		var body struct{ Session, Agent, Text string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			req, err := s.FileRequest(r.PathValue("id"), n, body.Session, body.Agent, body.Tag, body.Text)
+			req, err := s.FileRequest(r.PathValue("id"), n, body.Session, body.Agent, body.Text)
 			reply(w, req, err)
 		}
 	})

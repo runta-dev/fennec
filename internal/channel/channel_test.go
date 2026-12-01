@@ -79,7 +79,7 @@ func TestTitle(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	good := ChannelSpec{ID: "web", Kind: KindWidget, Project: "p", Tags: []string{"Feedback"}, Origins: []string{"https://a.com"}, Turnstile: &Turnstile{SiteKey: "k", Secret: "s"}}
+	good := ChannelSpec{ID: "web", Kind: KindWidget, Project: "p", Origins: []string{"https://a.com"}, Turnstile: &Turnstile{SiteKey: "k", Secret: "s"}}
 	if err := (Config{Channels: []ChannelSpec{good}}).Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func newFixture(t *testing.T) *fixture {
 	old := TurnstileVerifyURL
 	TurnstileVerifyURL = verify.URL
 	t.Cleanup(func() { TurnstileVerifyURL = old })
-	cfg := Config{PublicURL: "https://in.fennec.dev", Channels: []ChannelSpec{{ID: "web", Kind: KindWidget, Project: p.ID, Tags: []string{"Feedback", "Widget"},
+	cfg := Config{PublicURL: "https://in.fennec.dev", Channels: []ChannelSpec{{ID: "web", Kind: KindWidget, Project: p.ID,
 		Origins: []string{"https://fennec.dev"}, Turnstile: &Turnstile{SiteKey: "site", Secret: "secret"}}}}
 	if err := WriteConfig(f.home, cfg); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func (f *fixture) requests(t *testing.T) []board.Summary {
 	return list
 }
 
-func TestWidgetSubmissionCreatesTaggedRequest(t *testing.T) {
+func TestWidgetSubmissionCreatesFeedbackRequest(t *testing.T) {
 	f := newFixture(t)
 	resp, out := f.post(t, "https://fennec.dev", Submission{Text: "Sync stops after sleep\n\nSteps: close the lid.", Name: "Edward", Email: "ed@example.com", Token: "good", Page: "https://fennec.dev/docs"})
 	if resp.StatusCode != http.StatusCreated || out["can_reply"] != true {
@@ -181,8 +181,8 @@ func TestWidgetSubmissionCreatesTaggedRequest(t *testing.T) {
 	if ext := r.Messages[0].External; ext == nil || ext.Channel != "widget" || ext.Name != "Edward" || ext.ReplyRef != "" {
 		t.Errorf("external author %+v", ext)
 	}
-	if !slices.Equal(r.TagList(), []string{"feedback", "widget"}) || r.TagAuto {
-		t.Errorf("tags %v auto %v", r.TagList(), r.TagAuto)
+	if !r.IsFeedback() || !r.FromChannel() {
+		t.Errorf("not Feedback: %+v", r)
 	}
 	body := r.Messages[0].Body
 	if !strings.Contains(body, "page: https://fennec.dev/docs") || !strings.Contains(body, "browser: TestBrowser/1.0") || strings.Contains(body, "ed@example.com") {
@@ -194,12 +194,6 @@ func TestWidgetSubmissionCreatesTaggedRequest(t *testing.T) {
 	}
 	if st, _ := os.Stat(ConfigPath(f.home)); st.Mode().Perm() != 0o600 {
 		t.Errorf("config mode %v", st.Mode())
-	}
-	// The second submission reuses the tags it added.
-	f.post(t, "https://fennec.dev", Submission{Text: "again", Token: "good"})
-	p, _ := board.Store{Home: f.home, Role: "cloud"}.Project(f.project.ID)
-	if len(p.Tags) != len(board.DefaultTags)+2 {
-		t.Errorf("project tags %v", p.Tags)
 	}
 }
 
@@ -327,12 +321,11 @@ func TestReplyReachesMergedAuthorsOnce(t *testing.T) {
 	}
 }
 
-func TestSettingsChannelGivesTagsAndSwitch(t *testing.T) {
+func TestSettingsChannelSwitch(t *testing.T) {
 	f := newFixture(t)
 	s := board.Store{Home: f.home, Role: "cloud"}
 	set := func(on bool) {
-		change, _ := json.Marshal(map[string]any{"tags": append(board.DefaultTags, board.FeedbackTag, board.Tag{ID: "widget", Label: "Widget"}),
-			"channels": []board.Channel{{ID: "web", Kind: "widget", Tags: []string{"bug", "widget"}, On: on}}})
+		change, _ := json.Marshal(map[string]any{"channels": []board.Channel{{ID: "web", Kind: "widget", On: on}}})
 		if _, err := s.UpdateProject(f.project.ID, change); err != nil {
 			t.Fatal(err)
 		}
@@ -346,7 +339,7 @@ func TestSettingsChannelGivesTagsAndSwitch(t *testing.T) {
 		t.Fatalf("on: %d %v", resp.StatusCode, out)
 	}
 	list := f.requests(t)
-	if len(list) != 1 || !slices.Equal(list[0].TagList(), []string{"bug", "feedback", "widget"}) {
+	if len(list) != 1 || list[0].Status != board.Queued {
 		t.Errorf("requests %+v", list)
 	}
 }

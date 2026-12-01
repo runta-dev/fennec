@@ -35,7 +35,7 @@ func TestUnconfirmedRunWithoutASessionFails(t *testing.T) {
 		if err = store.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}}); err != nil {
 			t.Fatal(err)
 		}
-		r, _ := store.CreateRequest(p.ID, "me", "Delete threads", "", "")
+		r, _ := store.CreateRequest(p.ID, "me", "Delete threads", "")
 		s := Scheduler{Store: store, Executor: failedLaunch{launchErr}}
 		step(t, s)
 		got, _ := store.Request(p.ID, r.Number)

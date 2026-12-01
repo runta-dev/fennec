@@ -82,7 +82,6 @@ figcaption .q{display:block;margin-top:6px;color:#d9a46d}
 .fade-b{position:absolute;left:0;right:0;bottom:0;height:130px;background:linear-gradient(transparent,var(--bg) 55%);z-index:3;pointer-events:none}
 
 /* list */
-.chips{display:flex;gap:8px;padding:2px 16px 8px;overflow:hidden;flex:none}
 .chip{display:flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--s1);color:var(--fg2);font-size:13px;white-space:nowrap;font-weight:500}
 .chip.on{background:var(--fg);color:var(--bg)}
 .chip .n{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600}
@@ -360,7 +359,6 @@ figcaption .q{display:block;margin-top:6px;color:#d9a46d}
 .qhead b{color:var(--fg);font-weight:500;font-size:15px;display:flex;align-items:center;gap:4px}
 .qhead .r{margin-left:auto;font-size:12px;color:var(--fg3);font-variant-numeric:tabular-nums}
 .qref{font-family:var(--f-mono);font-size:11.5px;color:var(--fg3);flex:none}
-.qtag{font-size:11px;color:var(--fg2);background:var(--s1);border-radius:6px;padding:1px 6px;flex:none}
 .qclock{width:30px;height:30px;border-radius:9px;background:var(--s1);border:1px solid var(--line);display:grid;place-items:center;color:var(--fg2);flex:none}
 .qclock .ico{width:15px;height:15px}
 .qmore{display:flex;align-items:center;gap:6px;padding:10px 18px;color:var(--fg2);font-size:13.5px}
@@ -423,7 +421,6 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
 .stepper{margin-left:auto;display:flex;align-items:center;gap:2px;background:var(--s2);border-radius:9px;padding:2px;flex:none}
 .stepper i{font-style:normal;width:30px;text-align:center;color:var(--fg2);font-size:16px}
 .stepper b{font-weight:500;min-width:18px;text-align:center;font-variant-numeric:tabular-nums}
-.tagdot{width:10px;height:10px;border-radius:50%;flex:none}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1196,15 +1193,14 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
             <div class="pi"><i></i><span>Errand</span><small>Idle</small></div>
             <div class="pi"><i></i><span>Runta</span><small>Paused</small></div>
             <div class="pi"><svg class="ico sm"><use href="#i-plus"/></svg><span>New queue</span></div></div>
-          <div class="pg"><div class="pi"><svg class="ico sm"><use href="#i-grid"/></svg><span>Tag</span><small>All tags <svg class="ico xs"><use href="#i-chev"/></svg></small></div>
-            <div class="pi"><svg class="ico sm"><use href="#i-updown"/></svg><span>Reorder queued</span></div></div>
+          <div class="pg"><div class="pi"><svg class="ico sm"><use href="#i-updown"/></svg><span>Reorder queued</span></div></div>
           <div class="pg"><div class="pi"><svg class="ico sm"><use href="#i-pause"/></svg><span>Pause queue<em>Current runs keep going</em></span></div>
             <div class="pi"><svg class="ico sm"><use href="#i-sparkle"/></svg><span>Knowledge</span></div>
             <div class="pi"><svg class="ico sm"><use href="#i-cpu"/></svg><span>Queue settings</span></div></div>
         </div>
         <i class="hi"></i>
       </div></div>
-      <figcaption><em>Tapping the title opens the queue menu,</em> a standard iOS pull-down menu. At the top are your queues with what each is doing; picking one switches the list, and the app remembers the last queue, like the desktop (THI-121). <em>New queue</em> opens 36. Then come list tools: filter by tag (the desktop's tag filter) and reorder (22). At the bottom are the queue itself: <em>Pause queue</em> (the desktop's hint: current runs keep going), Knowledge (37) and Queue settings (34). When the queue is paused, the item reads <em>Resume queue</em>.</figcaption>
+      <figcaption><em>Tapping the title opens the queue menu,</em> a standard iOS pull-down menu. At the top are your queues with what each is doing; picking one switches the list, and the app remembers the last queue, like the desktop (THI-121). <em>New queue</em> opens 36. Then comes Reorder queued (22). At the bottom are the queue itself: <em>Pause queue</em> (the desktop's hint: current runs keep going), Knowledge (37) and Queue settings (34). When the queue is paused, the item reads <em>Resume queue</em>.</figcaption>
     </figure>
     <figure>
       <div class="label"><span>20</span> queue paused</div>
@@ -1275,13 +1271,12 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
         </div>
         <div class="pmenu" style="top:372px;left:18px;transform:none">
           <div class="pg"><div class="pi"><svg class="ico sm"><use href="#i-up"/></svg><span>Run next</span></div>
-            <div class="pi"><svg class="ico sm"><use href="#i-grid"/></svg><span>Tag</span><small>Website <svg class="ico xs"><use href="#i-chev"/></svg></small></div>
             <div class="pi"><svg class="ico sm"><use href="#i-branch"/></svg><span>Link to request…</span></div>
             <div class="pi"><svg class="ico sm"><use href="#i-copy"/></svg><span>Copy THI-126</span></div></div>
         </div>
         <i class="hi"></i>
       </div></div>
-      <figcaption><em>Long-press a row for its actions</em>, the iOS context menu: the row lifts and the rest blurs. Queued requests get <em>Run next</em> (moves it to the front, as the desktop button does). Every request gets Tag, Link to request (31b) and Copy reference. Needs you, In review and Failed add <em>Mark done</em>; done ones add <em>Reopen</em> (the board allows nothing else). Swipes give the two most common ones: swipe left for Mark done (green) where it is allowed, swipe right on a queued row for Run next.</figcaption>
+      <figcaption><em>Long-press a row for its actions</em>, the iOS context menu: the row lifts and the rest blurs. Queued requests get <em>Run next</em> (moves it to the front, as the desktop button does). Every request gets Link to request (31b) and Copy reference. Needs you, In review and Failed add <em>Mark done</em>; done ones add <em>Reopen</em> (the board allows nothing else). Swipes give the two most common ones: swipe left for Mark done (green) where it is allowed, swipe right on a queued row for Run next.</figcaption>
     </figure>
     <figure>
       <div class="label"><span>22</span> reorder queued</div>
@@ -1314,7 +1309,6 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
       <div class="phone"><div class="app">
         <div class="sb"><span>9:41</span><i class="isl"></i><span class="sig"><svg><use href="#i-sig"/></svg><svg><use href="#i-wifi"/></svg><svg style="width:24px"><use href="#i-bat"/></svg></span></div>
         <div class="nav"><span class="cbtn solid"><svg class="ico"><use href="#i-back"/></svg></span><span style="font-weight:500">Done</span><span class="cbtn solid"><svg class="ico"><use href="#i-search"/></svg></span></div>
-        <div class="chips"><span class="chip on">All <span class="n">58</span></span><span class="chip">Bug</span><span class="chip">Feature</span><span class="chip">iOS</span><span class="chip">Desktop</span></div>
         <div style="flex:1;min-height:0;overflow:hidden">
           <div class="sg">Today</div>
           <div class="hrow"><span class="aic"><span class="qclock" style="color:var(--ok)"><svg class="ico"><use href="#i-check"/></svg></span></span>
@@ -1333,7 +1327,7 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
         <div class="fade-b"></div>
         <i class="hi"></i>
       </div></div>
-      <figcaption><em>Done is a page of its own</em>, opened from the last row of the list. It is newest first, grouped by day, and filtered by tag with chips (the counts come from the board). Swipe left on a row to <em>Reopen</em>; tapping opens the thread as it was left, with the agent's final reply.</figcaption>
+      <figcaption><em>Done is a page of its own</em>, opened from the last row of the list. It is newest first and grouped by day. Swipe left on a row to <em>Reopen</em>; tapping opens the thread as it was left, with the agent's final reply.</figcaption>
     </figure>
     <figure>
       <div class="label"><span>24</span> search requests</div>
@@ -1500,7 +1494,6 @@ Running make ios…</pre>
           <i class="grab"></i>
           <div style="display:flex;gap:12px;align-items:center;padding:0 4px"><span class="qclock" style="width:36px;height:36px"><svg class="ico"><use href="#i-clock"/></svg></span><div style="min-width:0"><div style="font-weight:500;font-size:16px">iOS 会话页等待卡片</div><div style="color:var(--fg2);font-size:13px"><span class="qref">THI-124</span> · Fennec · Queued · by shiqimei</div></div></div>
           <div class="menu">
-            <div class="mi"><svg class="ico"><use href="#i-grid"/></svg>Tag<span class="sub">iOS <svg class="ico xs"><use href="#i-chev"/></svg></span></div>
             <div class="mi"><svg class="ico"><use href="#i-up"/></svg>Run next</div>
             <div class="mi"><svg class="ico"><use href="#i-branch"/></svg>Link to request…</div>
             <div class="mi"><svg class="ico"><use href="#i-copy"/></svg>Copy THI-124</div>
@@ -1509,7 +1502,7 @@ Running make ios…</pre>
         </div>
         <i class="hi"></i>
       </div></div>
-      <figcaption><em>"…" on a thread opens its sheet</em>, built like the session menu (11): which request (reference, queue, status, author), what you can do, then Mark done on its own once the agent has handed it back (not while queued, as here). Items follow the status: Run next only while queued, Open session once a run exists, <em>Reopen</em> instead of Mark done when it is done. Changing the tag here clears the agent's auto tag, as on the desktop.</figcaption>
+      <figcaption><em>"…" on a thread opens its sheet</em>, built like the session menu (11): which request (reference, queue, status, author), what you can do, then Mark done on its own once the agent has handed it back (not while queued, as here). Items follow the status: Run next only while queued, Open session once a run exists, <em>Reopen</em> instead of Mark done when it is done.</figcaption>
     </figure>
     <figure>
       <div class="label"><span>31</span> thread · linked requests</div>
@@ -1590,7 +1583,7 @@ Running make ios…</pre>
         <div class="scrim"></div>
         <div class="sheet" style="top:54px;gap:14px">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:14px"><span style="font-weight:500">Cancel</span><span style="font-weight:500">New request</span><span style="width:44px"></span></div>
-          <div class="pick"><span class="on"><svg class="ico xs"><use href="#i-grid"/></svg>Fennec</span><span>Auto tag</span><span>Bug</span><span>iOS</span></div>
+          <div class="pick"><span class="on"><svg class="ico xs"><use href="#i-grid"/></svg>Fennec</span></div>
           <div style="flex:1;font-size:15px;line-height:1.5;color:var(--fg)">Changelog 页面按版本分组，每条链接到对应的 request<span class="caret"></span></div>
           <div class="qatt"><span class="qimg" style="--h:28"></span><span class="qadd"><svg class="ico sm"><use href="#i-photo"/></svg></span></div>
           <div class="qnote">Starts right away in the Fennec queue</div>
@@ -1598,7 +1591,7 @@ Running make ios…</pre>
         </div>
         <i class="hi"></i>
       </div></div>
-      <figcaption><em>The + on the Queues tab opens a sheet, not a new screen.</em> The queue defaults to the one on screen; the tag defaults to Auto, like the desktop. + adds images (photo library, camera or paste; up to 8, PNG or JPEG up to 8 MB). The line above Send says where the request lands before you send it. After Send, its thread opens with the waiting card (25).</figcaption>
+      <figcaption><em>The + on the Queues tab opens a sheet, not a new screen.</em> The queue defaults to the one on screen. + adds images (photo library, camera or paste; up to 8, PNG or JPEG up to 8 MB). The line above Send says where the request lands before you send it. After Send, its thread opens with the waiting card (25).</figcaption>
     </figure>
   </div>
 </section>
@@ -1624,13 +1617,12 @@ Running make ios…</pre>
             <div class="mi"><div><div>Requests worked on at once</div><div style="font-size:12px;color:var(--fg3)">Others wait as Queued</div></div><span class="stepper"><i>−</i><b>3</b><i>+</i></span></div>
             <div class="mi"><div><div>Paused</div><div style="font-size:12px;color:var(--fg3)">Current runs keep going</div></div><i class="sw"></i></div>
             <div class="mi">Agents<span class="sub">Claude Code, Codex <svg class="ico xs"><use href="#i-chev"/></svg></span></div>
-            <div class="mi">Tags<span class="sub">6 <svg class="ico xs"><use href="#i-chev"/></svg></span></div>
           </div>
           <div class="menu"><div class="mi danger"><svg class="ico"><use href="#i-x"/></svg>Delete queue</div></div>
         </div>
         <i class="hi"></i>
       </div></div>
-      <figcaption><em>The desktop's Queue settings as a grouped list.</em> General: name, key (requests are numbered THI-1, THI-2, …), description and repository (owner/repo, optional). Execution: how many requests run at once, Paused, the agents (35) and tags (35b). Delete queue asks first, in the desktop's words: "Delete 'Fennec'? This removes the queue and its requests from your devices. Existing sessions and repository files are kept."</figcaption>
+      <figcaption><em>The desktop's Queue settings as a grouped list.</em> General: name, key (requests are numbered THI-1, THI-2, …), description and repository (owner/repo, optional). Execution: how many requests run at once, Paused and the agents (35). Delete queue asks first, in the desktop's words: "Delete 'Fennec'? This removes the queue and its requests from your devices. Existing sessions and repository files are kept."</figcaption>
     </figure>
     <figure>
       <div class="label"><span>35</span> queue agents</div>
@@ -1649,28 +1641,6 @@ Running make ios…</pre>
         <i class="hi"></i>
       </div></div>
       <figcaption><em>Which agents work this queue, in order.</em> Each row is a worker: agent, model and where it runs (Cloud computer or This Mac, from the agent's Run location). The switch turns a worker off without removing it; drag to reorder; swipe to remove. Tapping a row picks its model. Add worker lists the agents that are on in Agents (13).</figcaption>
-    </figure>
-    <figure>
-      <div class="label"><span>35b</span> queue tags</div>
-      <div class="phone"><div class="app">
-        <div class="sb"><span>9:41</span><i class="isl"></i><span class="sig"><svg><use href="#i-sig"/></svg><svg><use href="#i-wifi"/></svg><svg style="width:24px"><use href="#i-bat"/></svg></span></div>
-        <div class="nav"><span class="cbtn solid"><svg class="ico"><use href="#i-back"/></svg></span><span style="font-weight:500">Tags</span><span style="width:42px"></span></div>
-        <div class="body" style="gap:10px">
-          <div class="menu">
-            <div class="mi"><i class="tagdot" style="background:#ee5b51"></i>Bug</div>
-            <div class="mi"><i class="tagdot" style="background:#5fc081"></i>Feature</div>
-            <div class="mi"><i class="tagdot" style="background:#8d867e"></i>Discussion</div>
-            <div class="mi"><i class="tagdot" style="background:#5b8def"></i>iOS</div>
-            <div class="mi"><i class="tagdot" style="background:#f38d25"></i>Desktop</div>
-            <div class="mi"><i class="tagdot" style="background:#b67be8"></i>Website</div>
-            <div class="mi" style="color:var(--fg3)"><svg class="ico"><use href="#i-plus"/></svg>Add tag</div>
-          </div>
-          <div class="qnote">Every request gets one tag, and the request list can be filtered by tag.</div>
-          <div class="menu"><div class="mi" style="color:var(--accent)">Reset to Bug, Feature, Discussion</div></div>
-        </div>
-        <i class="hi"></i>
-      </div></div>
-      <figcaption><em>Tags, as on the desktop.</em> Add, rename (tap), delete (swipe) and reorder (drag); the first tag is the one an untagged request gets until its agent picks a better one. The hint and Reset use the desktop's copy.</figcaption>
     </figure>
     <figure>
       <div class="label"><span>36</span> new queue</div>
@@ -1716,7 +1686,7 @@ Running make ios…</pre>
         </div>
         <i class="hi"></i>
       </div></div>
-      <figcaption><em>New queue (from 19) is a short form sheet.</em> The key is suggested from the name and can be changed. Repository is optional and is checked as owner/repo ("Check the name and repository" on error). The new queue starts with Bug, Feature and Discussion tags and the first enabled agent; everything else is in Queue settings (34).</figcaption>
+      <figcaption><em>New queue (from 19) is a short form sheet.</em> The key is suggested from the name and can be changed. Repository is optional and is checked as owner/repo ("Check the name and repository" on error). The new queue starts with the first enabled agent; everything else is in Queue settings (34).</figcaption>
     </figure>
     <figure>
       <div class="label"><span>37</span> knowledge</div>
@@ -1887,7 +1857,7 @@ Running make ios…</pre>
     <div class="qq"><h4><span>Q3</span>List titles</h4><p>Decided: use the session's existing title, as the Mac panel does, or Untitled session when there is none. Session IDs (like free-bone) never appear in the phone UI.</p></div>
     <div class="qq"><h4><span>Q4</span>Theme</h4><p>Grok is dark only. Fennec follows the system setting, with dark as the primary look. Buttons and user bubbles are neutral (Mono); orange marks state and selection. The toggle at the top right compares Warm (tinted bubbles) and Ember (deep orange buttons).</p></div>
         <div class="qq"><h4><span>Q6</span>Push</h4><p>Lock Screen approval and Live Activities need the Runta server to send APNs pushes, plus a state channel from the cloud computer to the push service. Without push, the app refreshes state only while open.</p></div>
-    <div class="qq"><h4><span>Q7</span>Queues on iPhone</h4><p>Decided: full queue support, off by default (17). Everything the desktop does with a queue has a screen here (17–39): browse, reorder, pause/resume, threads, replies, links, images, settings, tags, agents, knowledge. Open: queue notifications while the app is closed depend on push (Q6).</p></div>
+    <div class="qq"><h4><span>Q7</span>Queues on iPhone</h4><p>Decided: full queue support, off by default (17). Everything the desktop does with a queue has a screen here (17–39): browse, reorder, pause/resume, threads, replies, links, images, settings, agents, knowledge. Open: queue notifications while the app is closed depend on push (Q6).</p></div>
   </div>
 </section>
 </div>

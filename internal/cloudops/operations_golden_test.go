@@ -111,7 +111,7 @@ func TestOperationsGolden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request, err := store.CreateRequest(p.ID, "me", "Question", "", "Ask")
+		request, err := store.CreateRequest(p.ID, "me", "Question", "Ask")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,11 +10,11 @@ import (
 func TestMainEventsFromFinishedRuns(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Fennec"})
-	old, _ := s.CreateRequest(p.ID, "shiqi", "Old work", "", "done long ago")
+	old, _ := s.CreateRequest(p.ID, "shiqi", "Old work", "done long ago")
 	s.Claim(p.ID, old.Number, "quiet-elk", "claude")
 	s.Complete(p.ID, old.Number, "quiet-elk", "claude", "old", Resolved)
-	a, _ := s.CreateRequest(p.ID, "shiqi", "Remove the toast", "", "body")
-	b, _ := s.CreateRequest(p.ID, "shiqi", "Ask something", "", "body")
+	a, _ := s.CreateRequest(p.ID, "shiqi", "Remove the toast", "body")
+	b, _ := s.CreateRequest(p.ID, "shiqi", "Ask something", "body")
 	s.Claim(p.ID, a.Number, "calm-fox", "claude")
 	s.Claim(p.ID, b.Number, "bold-owl", "claude")
 
@@ -47,7 +47,7 @@ func TestMainEventsFromFinishedRuns(t *testing.T) {
 	}
 
 	// The person's own Mark done or Reopen is not a run ending.
-	s.Change(p.ID, a.Number, nil, Resolved)
+	s.Change(p.ID, a.Number, Resolved)
 	if n, _ := s.NoteMainEvents(p.ID); n != 0 {
 		t.Fatalf("person's mark done noted: %d", n)
 	}
@@ -69,8 +69,8 @@ func TestMainEventsFromFinishedRuns(t *testing.T) {
 func TestMainEventsForAskingAndStalled(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Fennec"})
-	a, _ := s.CreateRequest(p.ID, "shiqi", "Warm pool", "", "body")
-	b, _ := s.CreateRequest(p.ID, "shiqi", "Quiet one", "", "body")
+	a, _ := s.CreateRequest(p.ID, "shiqi", "Warm pool", "body")
+	b, _ := s.CreateRequest(p.ID, "shiqi", "Quiet one", "body")
 	for _, x := range []struct {
 		n       int
 		session string
