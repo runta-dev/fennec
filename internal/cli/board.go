@@ -111,6 +111,7 @@ var requestIndexPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/(?:index
 // forCall sends knowledge, agent-list and main channel requests, and writes
 // that start work, to the cloud board even from a local client.
 func (b boardClient) forCall(method, path string) boardClient {
+	path, _, _ = strings.Cut(path, "?")
 	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
 		b.local = false
 	}
@@ -228,11 +229,29 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		if err != nil {
 			return nil, err
 		}
-		wait := min(time.Duration(params.WaitMS)*time.Millisecond, board.MaxSyncWait)
+		// The stamp covers the sync status too, so the window can wait long
+		// and still see the offline badge on time (FEN-468: it re-read the
+		// board every 2 s to catch that).
+		wait := min(time.Duration(params.WaitMS)*time.Millisecond, board.MaxViewWait)
 		if params.Since == "" {
 			wait = 0
 		}
-		return map[string]string{"stamp": store.WaitChange(ctx, params.Since, wait)}, nil
+		// A long wait ends when the board it watches may be replaced (the
+		// account or the daemon's services change), so the window switches
+		// boards without waiting it out.
+		held, release := s.boardLifetime(ctx)
+		defer release()
+		if s.account != nil {
+			changed := s.account.Changes()
+			go func() {
+				select {
+				case <-changed:
+					release()
+				case <-held.Done():
+				}
+			}()
+		}
+		return map[string]string{"stamp": store.WaitView(held, params.Since, wait)}, nil
 	}
 	c.Additional["board.threads"] = func(_ context.Context, raw json.RawMessage) (any, error) {
 		var params struct {

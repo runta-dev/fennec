@@ -19,7 +19,28 @@ func (s Store) RecordSync(seen map[string]uint64) error {
 	return s.RecordImageSync(seen, false)
 }
 func (s Store) RecordImageSync(seen map[string]uint64, pending bool) error {
-	return writeJSON(filepath.Join(s.root(), "sync-status.json"), SyncReport{Seen: seen, At: s.now(), PendingImages: pending})
+	err := writeJSON(filepath.Join(s.root(), "sync-status.json"), SyncReport{Seen: seen, At: s.now(), PendingImages: pending})
+	if err == nil {
+		notifyChanged() // WaitView re-reads SyncStatus (FEN-468)
+	}
+	return err
+}
+
+// SyncStale is how long after its last sync the Mac replica counts as
+// offline.
+const SyncStale = 15 * time.Second
+
+// syncFlipIn is how long until SyncStatus turns offline by age alone, with
+// nothing written; 0 when it won't (the cloud, or already stale).
+func (s Store) syncFlipIn() time.Duration {
+	var report SyncReport
+	if s.Role == "cloud" || readJSON(filepath.Join(s.root(), "sync-status.json"), &report) != nil {
+		return 0
+	}
+	if left := SyncStale - s.now().Sub(report.At); left > 0 {
+		return left + 10*time.Millisecond
+	}
+	return 0
 }
 
 // SyncedAt is when the Mac replica last completed a sync with the cloud board;
@@ -40,15 +61,23 @@ const SyncBlockedOtherComputer = "other_computer"
 func (s Store) SetSyncBlocked(reason string) error {
 	path := filepath.Join(s.root(), "sync-blocked.json")
 	if reason == "" {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(path); err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
 			return err
 		}
+		notifyChanged()
 		return nil
 	}
 	if s.SyncBlocked() == reason {
 		return nil
 	}
-	return writeJSON(path, map[string]string{"reason": reason})
+	err := writeJSON(path, map[string]string{"reason": reason})
+	if err == nil {
+		notifyChanged()
+	}
+	return err
 }
 
 func (s Store) SyncBlocked() string {
@@ -69,7 +98,7 @@ func (s Store) SyncStatus() string {
 		return blocked
 	}
 	var report SyncReport
-	if readJSON(filepath.Join(s.root(), "sync-status.json"), &report) != nil || s.now().Sub(report.At) > 15*time.Second {
+	if readJSON(filepath.Join(s.root(), "sync-status.json"), &report) != nil || s.now().Sub(report.At) > SyncStale {
 		return "offline"
 	}
 	state, err := s.replicaHeader()
