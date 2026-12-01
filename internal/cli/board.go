@@ -110,6 +110,7 @@ var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:co
 // forCall sends knowledge, agent-list and main channel requests, and writes
 // that start work, to the cloud board even from a local client.
 func (b boardClient) forCall(method, path string) boardClient {
+	path, _, _ = strings.Cut(path, "?")
 	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
 		b.local = false
 	}
