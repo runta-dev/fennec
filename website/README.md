@@ -23,6 +23,10 @@ The walkthrough replays real Codex, Claude Code, Pi and fen PTY output using
 the shipping xterm renderer. The Fennec panel loads the original native HTML,
 CSS, scripts and custom menus with isolated browser-only sample data. It never
 connects to an account or daemon. See [recording workflow and provenance](demo/README.md).
+The homepage fixture sets `get_started_hidden` to keep the native onboarding
+checklist out of the walkthrough. The actual app's onboarding is unchanged.
+`components/WorkflowArchitecture.tsx` draws the Mac/cloud architecture with
+HTML and thin SVG icons; its columns stack on phones and follow system appearance.
 The "On your iPhone" section below the walkthrough uses `components/MobileApp.tsx`
 to redraw the SwiftUI iPhone app (`ios/Fennec`: session list, conversation,
 Liquid Glass bars) at its point sizes, with `Theme` light and dark colors that

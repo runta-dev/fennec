@@ -12,7 +12,7 @@
     ['claude-desktop', 'Claude Desktop', 'claude-color.svg'],
     ['gemini', 'Gemini CLI', 'geminicli-color.svg'],
   ].map(([id, name, icon], i) => ({ id, name, icon, installed: true, cloudSupported: i < 8 }));
-  let prefs = { magpie: false, theme: 'light', language: 'en-US', permission_mode: 'auto', initialized: true };
+  let prefs = { magpie: false, theme: 'light', language: 'en-US', permission_mode: 'auto', initialized: true, get_started_hidden: true };
   let selected = agents.filter(a => a.cloudSupported).map(a => a.id);
   let entries = [], currentTab = 'agents', automatic = false;
   const billing = { currency: 'USD', balance: 3192, spend: 1808, cpu: '197.35 vCPU-h', memory: '480.85 GiB-h', disk: '3194.79 GiB-h' };

@@ -21,11 +21,6 @@
 .benefit-copy code, .setup-steps code { font-size:.95em; color:var(--text); }
 .benefit-proof { margin:0; padding:26px; background:#fafafa; border:1px solid var(--border); border-radius:10px; }
 .proof-topline { display:flex; gap:8px; align-items:center; color:var(--muted); font-size:11px; }
-.cloud-proof-flow { display:flex; align-items:center; justify-content:space-between; gap:9px; margin:30px 0; }
-.cloud-proof-flow > span { display:flex; align-items:center; gap:6px; font-size:12px; }
-.cloud-proof-flow > svg { color:#aaa; }
-.cloud-proof-local { display:flex; gap:8px; align-items:center; border-top:1px dashed #d4d4d4; padding-top:20px; font-size:11px; }
-.cloud-proof-local > span:last-child { margin-left:auto; color:var(--muted); font-size:10px; }
 .resume-proof > code { display:block; font:14px var(--font-mono); margin:25px 0 20px; }
 .resume-proof > code > span { color:#b45107; }
 .resume-session { display:flex; align-items:center; gap:10px; padding:17px 0; border-block:1px solid var(--border); }
@@ -80,12 +75,6 @@
   .benefit-copy h3 { font-size:25px; }
   .benefit-copy p { font-size:13px; }
   .benefit-proof { padding:20px; }
-  .cloud-proof-flow { gap:6px; }
-  .cloud-proof-flow > span { font-size:10px; gap:4px; }
-  .cloud-proof-flow > span img { width:16px; height:16px; }
-  .cloud-proof-flow > svg { width:12px; }
-  .cloud-proof-local { flex-wrap:wrap; }
-  .cloud-proof-local > span:last-child { width:100%; margin-left:24px; }
   .landing-setup { padding-block:45px; }
   .setup-grid { margin-top:28px; gap:30px; }
   .setup-costs { padding:22px; }

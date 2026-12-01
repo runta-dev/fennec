@@ -1,4 +1,5 @@
-import { ArrowRight, ArrowUpRight, Download, Github, Terminal, Cloud, Laptop, Check, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Download, Github, Terminal, Check, ShieldCheck, Smartphone } from 'lucide-react';
+import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import Demo from '../components/Demo';
 import MobileShowcase from '../components/MobileShowcase';
 import { agents } from '../components/agents';
@@ -33,7 +34,7 @@ export default function Home() {
         <div className="landing-section-heading"><div className="eyebrow">HOW IT WORKS</div><h2 id="benefits-title">Run in the cloud.<br/><span>Keep your way of working.</span></h2></div>
         <article className="benefit-row">
           <div className="benefit-copy"><span className="benefit-number">01 / KEEP GOING</span><h3>Your work keeps running.</h3><p>Give the task a cloud checkout with the files and dependencies it needs. Your agent keeps working there when you close your terminal or your Mac.</p><p className="benefit-detail">A cloud session continues while its computer is running. Any step that needs your Mac waits for it to reconnect.</p></div>
-          <figure className="benefit-proof cloud-proof"><div className="proof-topline"><Cloud size={16}/><span>Execution stays in the cloud</span></div><div className="cloud-proof-flow"><span>Project files</span><ArrowRight size={16}/><span><img src="/icons/codex-color.svg" width="19" height="19" alt=""/>Your agent</span><ArrowRight size={16}/><span>Tests &amp; results</span></div><div className="cloud-proof-local"><Laptop size={16}/><span>Your Mac’s files &amp; tools</span><span>Available when connected</span></div></figure>
+          <WorkflowArchitecture/>
         </article>
         <article className="benefit-row">
           <div className="benefit-copy"><span className="benefit-number">02 / PICK UP THE THREAD</span><h3>Same session. Same context.</h3><p>Detach without stopping the work. Come back through your terminal or a browser terminal, with the session’s conversation and results still in place.</p><p className="benefit-detail">Run <code>fen</code> to choose a live session. No session ID to memorize.</p></div>
