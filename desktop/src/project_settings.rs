@@ -317,20 +317,9 @@ impl FennecWindow {
         .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
         .pl(px(18.0))
         .child(
-            div()
-                .id("settings-back")
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .size(px(28.0))
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(|s| s.bg(c("f_line")))
-                .active(|s| s.bg(ui::press_bg()))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go(Route::Project(back.clone()), window, cx)
-                }))
-                .child(ui::icon("back", 17.0, c("f_muted"))),
+            ui::icon_button("settings-back", "back").on_click(cx.listener(move |this, _, window, cx| {
+                this.go(Route::Project(back.clone()), window, cx)
+            })),
         )
         .child(ui::project_icon(p, 30.0))
         .child(

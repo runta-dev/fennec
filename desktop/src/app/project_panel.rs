@@ -33,7 +33,6 @@ impl FennecWindow {
             .child(
                 ui::icon_button("side-settings", "gear")
                     .debug_selector(|| "side-settings".into())
-                    .rounded_full()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.go(Route::Settings(id.clone(), crate::project_settings::Tab::General), window, cx)
                     })),
@@ -41,7 +40,6 @@ impl FennecWindow {
             .child(
                 ui::icon_button("side-close", "close")
                     .debug_selector(|| "side-close".into())
-                    .rounded_full()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.side_hidden = true;
                         cx.notify();
@@ -144,7 +142,6 @@ impl FennecWindow {
     pub(super) fn side_open_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         ui::icon_button("side-open", "sidebar")
             .debug_selector(|| "side-open".into())
-            .rounded_full()
             .bg(c("f_card"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.side_hidden = false;

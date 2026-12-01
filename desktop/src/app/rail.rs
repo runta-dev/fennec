@@ -229,14 +229,12 @@ impl FennecWindow {
             .child(
                 ui::icon_button("rail-search", "search")
                     .debug_selector(|| "rail-search".into())
-                    .rounded_full()
                     .when(self.search_shown_flag(), |d| d.bg(c("f_line")))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
             )
             .child(
                 ui::icon_button("rail-new-project", "plus")
                     .debug_selector(|| "rail-new-project".into())
-                    .rounded_full()
                     .on_click(cx.listener(|this, _, window, cx| this.open_new_project(window, cx))),
             )
     }
@@ -285,7 +283,6 @@ impl FennecWindow {
         let showing = matches!(self.route, Some(Route::Knowledge(_)));
         ui::icon_button("side-knowledge", "book")
             .debug_selector(|| "side-knowledge".into())
-            .rounded_full()
             .when(showing, |d| d.bg(c("f_line")))
             .when(self.knowledge_project().is_none(), |d| d.opacity(0.45))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_knowledge(window, cx)))
@@ -359,7 +356,6 @@ impl FennecWindow {
             .child(
                 ui::icon_button("rail-settings", "gear")
                     .debug_selector(|| "rail-settings".into())
-                    .rounded_full()
                     .when(settings_shown, |d| d.bg(c("f_line")))
                     .on_click(cx.listener(|this, _, window, cx| this.open_app_settings(window, cx))),
             )

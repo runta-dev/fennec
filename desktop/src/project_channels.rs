@@ -377,15 +377,7 @@ impl FennecWindow {
                         &[("name", &t(&format!("channel_{kind}")))],
                     )))
                     .child(
-                        div()
-                            .id("channel-form-close")
-                            .size(px(24.0))
-                            .rounded(px(6.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(c("f_line")))
-                            .active(|s| s.bg(ui::press_bg()))
+                        ui::round_button("channel-form-close", 24.0)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.settings.channel_form = None;
                                 cx.notify();
@@ -551,18 +543,9 @@ impl FennecWindow {
                     }))
                 });
             let pid = p.id.clone();
-            let remove = div()
-                .id(SharedString::from(format!("channel-remove-{}", ch.id)))
-                .size(px(24.0))
-                .flex_none()
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .justify_center()
+            let remove = ui::round_button(SharedString::from(format!("channel-remove-{}", ch.id)), 24.0)
                 .opacity(0.0)
                 .group_hover("channel-row", |s| s.opacity(1.0))
-                .hover(|s| s.bg(c("f_line")))
-                .active(|s| s.bg(ui::press_bg()))
                 .on_click(cx.listener(move |this, _, window, cx| this.remove_channel(&pid, i, window, cx)))
                 .child(ui::icon("trash", 14.0, c("f_muted")));
             let kind: &'static str = READY.iter().copied().find(|k| *k == ch.kind).unwrap_or("widget");

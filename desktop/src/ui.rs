@@ -520,19 +520,33 @@ pub fn compact_icon_button(id: impl Into<ElementId>, name: &str) -> Stateful<Div
     icon_button_sized(id, name, 14.0)
 }
 
-fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> Stateful<Div> {
+/// FEN-424: the one shell every icon-only button uses: a `size`-square
+/// circle ("所有的 hover 都统一成正圆") that hovers `f_line` and presses
+/// `press_bg()`. Text and segmented controls stay pills; only buttons whose
+/// whole face is a glyph go through here, so their hover can't drift back to
+/// a rounded square.
+pub fn round_button(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
+    round_shape(id, size).hover(|s| s.bg(c("f_line"))).active(|s| s.bg(press_bg()))
+}
+
+/// `round_button` without its hover and press, for the few icon buttons
+/// that keep their own fills (the message tray's Grok steps). GPUI allows
+/// one `.hover()` per element.
+pub fn round_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
     div()
         .id(id)
-        .group("chrome-action")
-        .size(px(28.0))
+        .size(px(size))
         .flex_none()
-        .rounded(px(6.0))
+        .rounded_full()
         .flex()
         .items_center()
         .justify_center()
+}
+
+fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> Stateful<Div> {
+    round_button(id, 28.0)
+        .group("chrome-action")
         .text_color(c("f_muted"))
-        .hover(|s| s.bg(c("f_line")).text_color(c("f_text")))
-        .active(|s| s.bg(press_bg()))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             svg()

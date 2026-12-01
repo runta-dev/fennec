@@ -179,15 +179,8 @@ impl FennecWindow {
     /// while its row is hovered, or while that message's menu is open.
     pub(super) fn message_tray(&self, id: u64, agent: bool, text: &str, cx: &Context<Self>) -> AnyElement {
         let button = |name: &'static str, icon: &'static str| {
-            div()
-                .id(SharedString::from(format!("main-{name}-{id}")))
+            ui::round_shape(SharedString::from(format!("main-{name}-{id}")), TRAY_BUTTON)
                 .debug_selector(move || format!("main-{name}-{id}"))
-                .size(px(TRAY_BUTTON))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.0))
                 .cursor_pointer()
                 // --sand-bg-secondary on hover, the icon in text-secondary.
                 .hover(|s| s.bg(c("f_text").opacity(0.06)))

@@ -576,16 +576,7 @@ impl FennecWindow {
                 .child(div().flex_1().min_w_0().truncate().child(title))
                 .child(self.activity_mark(key.strip_prefix("local:").unwrap_or(key)))
                 .child(
-                    div()
-                        .id(SharedString::from(format!("tab-close-{index}")))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_none()
-                        .size(px(15.0))
-                        .rounded(px(3.0))
-                        .hover(|s| s.bg(c("f_line")))
-                        .active(|s| s.bg(ui::press_bg()))
+                    ui::round_button(SharedString::from(format!("tab-close-{index}")), 15.0)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
