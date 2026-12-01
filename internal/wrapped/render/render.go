@@ -1,0 +1,278 @@
+// Package render draws a wrapped.Report as the v8 card deck: one
+// self-contained HTML file (styles and art inlined as data: URLs, no
+// network references) and, when a local Chrome is present, a PNG per card.
+// Copy comes from the report's cards; nothing here adds numbers.
+package render
+
+import (
+	"bytes"
+	"embed"
+	"encoding/base64"
+	"fmt"
+	"html/template"
+	"math"
+	"strings"
+
+	"fennec/internal/wrapped"
+)
+
+//go:embed assets/*
+var assets embed.FS
+
+var page = template.Must(template.ParseFS(assets, "assets/deck.html.tmpl"))
+
+func dataURL(name, mime string) template.URL {
+	data, err := assets.ReadFile("assets/" + name)
+	if err != nil {
+		return ""
+	}
+	return template.URL("data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data))
+}
+
+var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "xai.svg", "fennec": "fennec.svg"}
+
+var names = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
+
+// emoji per crew role, as HTML entities to keep the source ASCII.
+var emoji = map[string]template.HTML{"claude": "&#x1F9E0;", "codex": "&#x1F3A5;", "cursor": "&#x1F6E0;&#xFE0F;", "grok": "&#x1F4CB;",
+	"pi": "&#x1F9ED;", "kimi": "&#x1F50E;", "agy": "&#x1F4D0;", "guest": "&#x2B50;"}
+
+type who struct {
+	Name, Initial string
+	Icon          template.URL
+}
+
+func agent(id string) who {
+	name := names[id]
+	if name == "" {
+		name = id
+	}
+	w := who{Name: name, Initial: strings.ToUpper(name[:1])}
+	if icons[id] != "" {
+		w.Icon = dataURL(icons[id], "image/svg+xml")
+	}
+	return w
+}
+
+type brand struct {
+	Fennec template.URL
+	Tag    string
+}
+
+type row struct {
+	Who                         who
+	Emoji                       template.HTML
+	Role, Stat, Tagline, Pasted string
+	ID                          string
+	Hidden                      bool
+}
+
+// PastePrompt is the fixed question the story page offers to copy for an
+// agent without local logs; its answer is checked like --agent-line.
+func PastePrompt() string {
+	titles := make([]string, len(wrapped.Personas))
+	for i, p := range wrapped.Personas {
+		titles[i] = p.Title
+	}
+	return "Write ONE line about how I work with you: at most 120 characters, no digits, kind and true. " +
+		"You may name one of these if it fits: " + strings.Join(titles, ", ") + ". Reply with the line only."
+}
+
+type pasteAgent struct{ ID, Name string }
+
+type stat struct{ Value, Label string }
+
+type view struct {
+	CSS       template.CSS
+	Brand1    brand
+	Brand     brand
+	Tag       string
+	Opening   template.URL
+	Hello     string
+	HelloName string
+	Lede      string
+	Words     struct {
+		Speaker                                   who
+		Quote, Count, CountRest, Tweets, Footnote string
+	}
+	Crew struct {
+		Speaker         who
+		Quote, Footnote string
+		Rows            []row
+	}
+	Rhythm struct {
+		Speaker                        who
+		Quote, Day, Hour, Month, Hours string
+		Ticks                          []bool
+	}
+	Persona struct {
+		Art                       template.URL
+		Verdict, Lead, Rest, Last string
+		Stats                     []stat
+	}
+	Only      int
+	Story     bool
+	HasPNG    bool
+	HasMusic  bool
+	ShareText string
+	Segments  []int
+	JS        template.JS
+	Prompt    string
+	Pasteable []pasteAgent
+}
+
+// Options shape the story page: whether card PNGs and music.mp3 sit beside
+// index.html.
+type Options struct{ PNG, Music bool }
+
+// quote takes the quoted part of `X says... "..."`.
+func quote(line string) string {
+	if i, j := strings.Index(line, `"`), strings.LastIndex(line, `"`); i >= 0 && j > i {
+		return line[i+1 : j]
+	}
+	return line
+}
+
+func line(c wrapped.Card, i int) string {
+	if i < len(c.Lines) {
+		return c.Lines[i]
+	}
+	return ""
+}
+
+func num(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case float64:
+		return int(math.Round(n))
+	}
+	return 0
+}
+
+func str(v any) string { s, _ := v.(string); return s }
+
+func short(s string) string {
+	if len(s) > 3 {
+		return s[:3]
+	}
+	return s
+}
+
+func build(r wrapped.Report) view {
+	css, _ := assets.ReadFile("assets/style.css")
+	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year)}
+	fennec := dataURL("fennec.svg", "image/svg+xml")
+	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
+	v.Brand = brand{fennec, v.Tag}
+	v.Opening = dataURL("opening.webp", "image/webp")
+	for _, c := range r.Cards {
+		switch c.ID {
+		case "opening":
+			hello := line(c, 0) // "Hi, I'm Fennec."
+			v.Hello, v.HelloName = strings.TrimSuffix(hello, "Fennec."), "Fennec."
+			v.Lede = line(c, 1)
+		case "words":
+			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
+			count, rest, _ := strings.Cut(line(c, 1), ". ") // "N words to me" / "That's about M tweets."
+			v.Words.Count, v.Words.CountRest, _ = strings.Cut(count, " ")
+			v.Words.CountRest += "."
+			v.Words.Tweets = rest
+		case "crew":
+			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
+			rows, _ := c.Vars["rows"].([]map[string]any)
+			for _, m := range rows {
+				id := str(m["agent"])
+				e := emoji[id]
+				if m["guest"] == true {
+					e = emoji["guest"]
+				}
+				v.Crew.Rows = append(v.Crew.Rows, row{Who: agent(id), Emoji: e, Role: str(m["role"]), Stat: str(m["line"]), Tagline: str(m["tagline"]), Pasted: str(m["pasted_line"]), ID: id})
+			}
+			// Hidden rows the story page fills with a line pasted in the browser.
+			shown := map[string]bool{}
+			for _, x := range v.Crew.Rows {
+				shown[x.ID] = true
+			}
+			for _, id := range wrapped.Agents {
+				if !shown[id] {
+					v.Crew.Rows = append(v.Crew.Rows, row{Who: agent(id), Emoji: emoji[id], Role: crewRole(c, id), ID: id, Hidden: true})
+				}
+				v.Pasteable = append(v.Pasteable, pasteAgent{id, agent(id).Name})
+			}
+		case "rhythm":
+			v.Rhythm.Speaker, v.Rhythm.Quote = agent(c.Speaker), quote(line(c, 0))
+			if day := str(c.Vars["busiest_weekday"]); day != "" {
+				hour := num(c.Vars["busiest_hour_local"])
+				v.Rhythm.Day, v.Rhythm.Hour, v.Rhythm.Month = short(day), wrapped.HourLabel(hour), short(str(c.Vars["busiest_month"]))
+				v.Rhythm.Hours = fmt.Sprintf("%d hours", num(c.Vars["total_run_hours"]))
+				v.Rhythm.Ticks = make([]bool, 24)
+				v.Rhythm.Ticks[hour] = true
+			}
+		case "persona":
+			// Every persona uses the director's chair art in this version.
+			v.Persona.Art = dataURL("director.webp", "image/webp")
+			v.Persona.Verdict = line(c, 0)
+			words := strings.Fields(strings.TrimSuffix(line(c, 1), ".")) // You're The Studio Head
+			if len(words) >= 3 {
+				v.Persona.Lead = strings.Join(words[:2], " ")
+				v.Persona.Rest = strings.Join(words[2:len(words)-1], " ")
+				v.Persona.Last = words[len(words)-1] + "."
+			}
+			first := str(c.Vars["first_date"])
+			since := "active days"
+			if len(first) == 10 {
+				since = "active days since " + monthDay(first)
+			}
+			v.Persona.Stats = []stat{{fmt.Sprint(num(c.Vars["agents_with_data"])), "agents in your crew"},
+				{fmt.Sprint(num(c.Vars["sessions"])), "sessions"}, {fmt.Sprint(num(c.Vars["active_days"])), since}}
+		}
+	}
+	return v
+}
+
+// crewRole is the fixed role title of an agent not in the crew rows.
+func crewRole(_ wrapped.Card, id string) string {
+	return map[string]string{"claude": "The strategist", "codex": "The camera crew", "cursor": "The builders", "grok": "The coordinator",
+		"pi": "The scout", "kimi": "The researcher", "agy": "The architect"}[id]
+}
+
+var months = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+
+// monthDay turns 2026-09-16 into "Sep 16".
+func monthDay(date string) string {
+	var y, m, d int
+	if _, err := fmt.Sscanf(date, "%d-%d-%d", &y, &m, &d); err != nil || m < 1 || m > 12 {
+		return date
+	}
+	return fmt.Sprintf("%s %d", months[m-1], d)
+}
+
+// ShareText is the fixed post text: fixed copy and the collector's totals.
+func ShareText(r wrapped.Report) string {
+	return fmt.Sprintf("My Agents Wrapped %d: I'm %s. %d sessions with %d agents over %d active days. Made with Fennec.",
+		r.Year, r.Persona.Title, r.Total.Sessions, len(r.Agents), r.Total.ActiveDays)
+}
+
+// Deck renders the story page: one card a screen, a progress bar, tap,
+// swipe and arrow keys, a start screen before any sound, and on the last
+// card the share and save buttons. Nothing loads from the network; the X
+// post page opens only when the person clicks Share.
+func Deck(r wrapped.Report, opt Options) ([]byte, error) {
+	v := build(r)
+	js, _ := assets.ReadFile("assets/story.js")
+	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, 5), template.JS(js)
+	v.Prompt = PastePrompt()
+	var b bytes.Buffer
+	err := page.ExecuteTemplate(&b, "deck", v)
+	return b.Bytes(), err
+}
+
+// Card renders card n (1-5) alone at 1080x1920, for screenshots.
+func Card(r wrapped.Report, n int) ([]byte, error) {
+	v := build(r)
+	v.Only = n
+	var b bytes.Buffer
+	err := page.ExecuteTemplate(&b, "single", v)
+	return b.Bytes(), err
+}

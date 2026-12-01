@@ -1,0 +1,86 @@
+package render
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"fennec/internal/wrapped"
+)
+
+// CheckOutputDir refuses a folder inside a git work tree unless git ignores
+// it, so generated cards are never committed by accident.
+func CheckOutputDir(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	for root := filepath.Dir(abs); ; root = filepath.Dir(root) {
+		if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+			rel, _ := filepath.Rel(root, abs)
+			cmd := exec.Command("git", "-C", root, "check-ignore", "-q", "--no-index", filepath.ToSlash(rel)+"/")
+			if cmd.Run() != nil {
+				return fmt.Errorf("refusing to write %s: it is inside a git repository and not ignored; add it to .gitignore or pick a folder outside the repository", dir)
+			}
+			return nil
+		}
+		if root == filepath.Dir(root) {
+			return nil
+		}
+	}
+}
+
+// Write puts index.html and, when chrome is set, card-1.png .. card-5.png
+// into dir. music, when set, is copied to dir/music.mp3; an existing
+// dir/music.mp3 is used as is. Notes go to log.
+func Write(r wrapped.Report, dir, chrome, music string, log io.Writer) error {
+	if err := CheckOutputDir(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	track := filepath.Join(dir, "music.mp3")
+	if music != "" {
+		data, err := os.ReadFile(music)
+		if err != nil {
+			return fmt.Errorf("--music: %w", err)
+		}
+		if err = os.WriteFile(track, data, 0600); err != nil {
+			return err
+		}
+	}
+	_, err := os.Stat(track)
+	hasMusic := err == nil
+	if !hasMusic {
+		fmt.Fprintf(log, "no music: put a looping track at %s (or pass --music <file>) to add sound\n", track)
+	}
+	pngs := chrome != ""
+	if !pngs {
+		fmt.Fprintln(log, "no local Chrome found: writing the HTML only. Pass --chrome <path> to make the PNG cards.")
+	}
+	for n := 1; pngs && n <= 5; n++ {
+		page, err := Card(r, n)
+		if err != nil {
+			return err
+		}
+		png := filepath.Join(dir, fmt.Sprintf("card-%d.png", n))
+		if err = Screenshot(chrome, page, png); err != nil {
+			fmt.Fprintf(log, "PNG cards skipped: %v\n", err)
+			pngs = false
+			break
+		}
+		fmt.Fprintf(log, "wrote %s\n", png)
+	}
+	deck, err := Deck(r, Options{PNG: pngs, Music: hasMusic})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), deck, 0600); err != nil {
+		return err
+	}
+	fmt.Fprintf(log, "wrote %s\n", filepath.Join(dir, "index.html"))
+	return nil
+}

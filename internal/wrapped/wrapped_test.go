@@ -406,3 +406,36 @@ func TestPersonaOverrideVisible(t *testing.T) {
 		t.Fatalf("fallback %+v", f)
 	}
 }
+
+func TestPastedLines(t *testing.T) {
+	r, _ := collect(t, fixtureHome(t))
+	if err := r.ApplyPasted(map[string]string{"wizard": "x"}); err == nil {
+		t.Fatal("unknown agent accepted")
+	}
+	if err := r.ApplyPasted(map[string]string{"pi": "  Keeps the plan honest.  ", "kimi": "Read it 3 times.", "codex": "Ships with you every afternoon."}); err != nil {
+		t.Fatal(err)
+	}
+	want := []PastedLine{{"codex", "Ships with you every afternoon.", "user_pasted", ""}, {"pi", "Keeps the plan honest.", "user_pasted", ""}, {"kimi", "", "template", "line must not contain numbers"}}
+	for i, p := range r.Pasted {
+		if p != want[i] {
+			t.Fatalf("pasted %d %+v", i, p)
+		}
+	}
+	rows := r.Cards[2].Vars["rows"].([]map[string]any)
+	var agents []string
+	for _, row := range rows {
+		agents = append(agents, row["agent"].(string))
+		if row["agent"] == "codex" && row["pasted_line"] != "Ships with you every afternoon." {
+			t.Fatalf("codex row %v", row)
+		}
+	}
+	// pi has no local data but a valid line; kimi's line failed, so it is skipped.
+	if strings.Join(agents, ",") != "claude,codex,cursor,grok,pi" {
+		t.Fatalf("rows %v", agents)
+	}
+	for _, bad := range []string{"", "two\nlines", strings.Repeat("a", 121), "Top 1"} {
+		if ValidateLine(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

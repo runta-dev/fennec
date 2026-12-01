@@ -1,0 +1,86 @@
+/* Agents Wrapped card design v8: 1080x1920 cards, Fennec tokens. */
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#fff;color:#202020;font-family:"SF Pro","SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body.single{width:1080px;height:1920px;overflow:hidden}
+.card{--primary:#f07818;--muted:#6b6b6b;--faint:#a3a3a3;--gray:#858585;--border:#e5e5e5;--soft:#fafafa;
+ position:relative;width:1080px;height:1920px;overflow:hidden;background:#fff;flex:none}
+.wrap{position:absolute;inset:0;padding:110px 96px 0}
+.top{display:flex;justify-content:space-between;align-items:center}
+.brand{display:flex;align-items:center;gap:16px;font-size:40px;font-weight:600;letter-spacing:-1px}
+.brand img{width:56px;height:56px}
+.tag{font-size:24px;letter-spacing:2px;text-transform:uppercase;color:var(--faint)}
+.label{margin-top:170px;font-size:26px;letter-spacing:3px;text-transform:uppercase;color:var(--muted)}
+.label b{color:var(--primary);font-weight:500}
+.hero{font-weight:500;line-height:1.02;margin-top:30px}
+.g{color:var(--gray)} .o{color:var(--primary)}
+.lede{font-size:40px;line-height:1.35;color:var(--muted)}
+.row{position:absolute;left:96px;right:96px;bottom:200px;display:flex;gap:64px;font-size:28px;color:var(--muted);border-top:1px solid var(--border);padding-top:34px}
+.row b{display:block;color:#202020;font-weight:500;font-size:44px;letter-spacing:-1px;margin-bottom:6px;white-space:nowrap}
+.foot{position:absolute;left:96px;right:96px;bottom:90px;display:flex;justify-content:space-between;font-size:24px;color:var(--faint)}
+.spk{display:flex;align-items:center;gap:26px;margin-top:40px}
+.ic{flex:none;background:#fff;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--primary)}
+.spk .ic{width:112px;height:112px;border-radius:26px;font-size:52px}
+.spk .ic img{width:66px;height:66px}
+.spk .nm{font-size:44px;font-weight:600;letter-spacing:-1px}
+.spk .says{font-size:44px;color:var(--gray);font-weight:500}
+.q{font-weight:500;font-size:112px;letter-spacing:-5px;line-height:1.02;margin-top:44px}
+.rule{height:1px;background:var(--border);margin:80px 0 60px}
+.note{position:absolute;left:96px;right:96px;bottom:170px;font-size:24px;color:var(--faint)}
+.c1 .art{display:block;width:860px;height:860px;margin:120px 0 0 -96px;mix-blend-mode:multiply}
+.c1 .h{font-size:150px;letter-spacing:-7px;margin-top:10px}
+.c1 .lede,.c5 .lede{margin-top:30px;font-size:52px;color:var(--gray);font-weight:500;letter-spacing:-1px}
+.c2 .n{font-size:120px;font-weight:500;letter-spacing:-6px;line-height:1.05}
+.c2 .t{font-size:80px;font-weight:500;letter-spacing:-3px;line-height:1.1;color:var(--gray);margin-top:16px}
+.c3 .panel{margin-top:70px;border:1px solid var(--border);border-radius:28px;background:var(--soft);padding:10px 36px}
+.c3 .m{display:flex;gap:30px;align-items:center;padding:26px 0;border-top:1px solid var(--border)}
+.c3 .m:first-child{border-top:0}
+.c3 .m .ic{width:88px;height:88px;border-radius:20px;font-size:40px}
+.c3 .m .ic img{width:52px;height:52px}
+.c3 .who{display:flex;align-items:center;gap:14px}
+.c3 .mn{font-size:38px;font-weight:600;letter-spacing:-.8px}
+.c3 .em{font-size:30px;line-height:1}
+.c3 .rl{font-size:24px;color:var(--muted)}
+.c3 .sig{font-size:30px;line-height:1.25;margin-top:6px}
+.c3 .sig b{color:var(--primary);font-weight:600}
+.c4 .q{font-size:84px;letter-spacing:-3.5px}
+.c4 .big{font-size:180px;font-weight:500;letter-spacing:-8px;line-height:1;margin-top:80px;white-space:nowrap}
+.c4 .ticks{margin-top:70px;display:flex;justify-content:space-between;align-items:flex-end;height:90px}
+.c4 .ticks i{width:6px;height:40px;background:var(--border);border-radius:3px}
+.c4 .ticks i.on{height:90px;width:14px;background:var(--primary);border-radius:7px}
+.c4 .tl{display:flex;justify-content:space-between;margin-top:18px;font-size:24px;color:var(--faint)}
+.c5 .label{margin-top:90px}
+.c5 .art{display:block;width:760px;height:760px;margin:0 auto;mix-blend-mode:multiply}
+.c5 .lede{margin-top:10px}
+.c5 .h{font-size:140px;letter-spacing:-7px;margin-top:16px;line-height:1}
+.c5 .row{bottom:180px}
+/* Story page: one card a screen, scaled to fit. */
+body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.story .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+.story .card{position:absolute;left:50%;top:50%;margin:-960px 0 0 -540px;transform:scale(var(--s,.4));display:none;border-radius:24px}
+.story .card.on{display:block}
+.bars{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:6px;z-index:3}
+.seg{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}
+.seg i{display:block;height:100%;width:0;background:#fff}
+.seg.done i{width:100%}
+.seg.now i{animation:fill var(--t,7s) linear forwards}
+@keyframes fill{to{width:100%}}
+#mute{position:fixed;top:24px;right:14px;z-index:4;font:600 13px -apple-system,BlinkMacSystemFont,sans-serif;color:#fff;background:rgba(255,255,255,.15);border:0;border-radius:14px;padding:6px 12px}
+.start{position:fixed;inset:0;z-index:5;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;font-family:-apple-system,BlinkMacSystemFont,"SF Pro",sans-serif}
+.start .st{font-size:44px;font-weight:600;letter-spacing:-1px}
+.start .ss{font-size:18px;color:#bbb;margin:12px 0 28px}
+.start .sh{font-size:13px;color:#888;margin-top:16px}
+.start button,.actions button,.actions .btn{font:600 30px -apple-system,BlinkMacSystemFont,sans-serif;border:0;border-radius:40px;padding:22px 44px;cursor:pointer;text-decoration:none;display:inline-block}
+.start button{font-size:20px;padding:14px 40px;background:#f07818;color:#fff}
+.c5 .actions{position:absolute;left:96px;right:96px;bottom:40px;display:flex;flex-wrap:wrap;gap:20px;align-items:center;z-index:2}
+.actions button{background:#202020;color:#fff}
+.actions .btn{background:#f2f2f2;color:#202020}
+.actions .hint{flex-basis:100%;font-size:24px;color:var(--faint)}
+.story .c5 .row{bottom:240px}
+.story .c5 .foot{display:none}
+@media (prefers-reduced-motion:reduce){.seg.now i{animation:none;width:100%}}
+.paste{margin:28px auto 0;max-width:520px;text-align:left;font-size:14px;color:#ccc}
+.paste summary{cursor:pointer;color:#f2f2f2}
+.paste select,.paste input,.paste textarea{width:100%;margin-top:8px;font:14px -apple-system,BlinkMacSystemFont,sans-serif;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee;padding:8px}
+.paste button{margin-top:8px;font:600 14px -apple-system,BlinkMacSystemFont,sans-serif;border:0;border-radius:16px;padding:8px 18px;background:#333;color:#fff;cursor:pointer}
+.paste .pt{margin-top:12px}.paste .pm{margin-top:8px;min-height:18px;color:#f0a060}
+.c3 .m[hidden]{display:none}

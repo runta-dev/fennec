@@ -309,7 +309,7 @@ Usage: fen [attach [session-id]]
   fen settings [theme|language <value> | magpie on|off | auto-update on|off]
   fen login-item status|on|off|settings
   fen predict-stats [--json] [--all] [--since <24h|date>]  (local predictive echo statistics per agent version)
-  fen wrapped [--year <yyyy>] [--ask-agents [--yes]]  (local year in review JSON for Claude Code, Codex, Cursor, Grok, Pi, Kimi Code and Antigravity; agents without local logs are omitted; --ask-agents asks installed agent CLIs to vote on the persona, off by default)
+  fen wrapped [--year <yyyy>] [--ask-agents [--yes]] [--html [dir] [--chrome <path>] [--music <mp3>]] [--agent-line <agent>=<line>] [--grok-line <line>]  (local year in review JSON for Claude Code, Codex, Cursor, Grok, Pi, Kimi Code and Antigravity; agents without local logs are omitted; --ask-agents asks installed agent CLIs to vote on the persona, off by default; --html writes a story page and share cards to wrapped-out, with PNGs when a local Chrome is found and music from --music or wrapped-out/music.mp3; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
 
 Picker: ↑/↓ j/k select · enter attach · x kill · r refresh · esc quit
 Control commands return JSON; --json is accepted explicitly.

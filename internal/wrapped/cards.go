@@ -119,14 +119,27 @@ func buildCards(r Report) []Card {
 		Footnote: "280 characters per tweet, 4.79 letters per English word plus a space",
 		Vars:     map[string]any{"words": w, "tweets": Tweets(w)}}
 
+	pasted := map[string]string{}
+	for _, p := range r.Pasted {
+		if p.Source == "user_pasted" {
+			pasted[p.Agent] = p.Line
+		}
+	}
 	var rows []map[string]any
 	for _, agent := range Agents {
 		s, ok := r.Agents[agent]
+		role := crewRoles[agent]
 		if !ok {
+			// An agent without local data joins only with a line the person pasted.
+			if line, has := pasted[agent]; has {
+				rows = append(rows, map[string]any{"agent": agent, "role": role.role, "tagline": role.line, "pasted_line": line, "source": "user_pasted"})
+			}
 			continue
 		}
-		role := crewRoles[agent]
 		row := map[string]any{"agent": agent, "role": role.role, "tagline": role.line, "guest": !Regular(s)}
+		if line, has := pasted[agent]; has {
+			row["pasted_line"], row["source"] = line, "user_pasted"
+		}
 		if !Regular(s) {
 			row["role"], row["tagline"] = "Guest star", "Joined the crew this year"
 			rows = append(rows, row)
@@ -288,17 +301,62 @@ func ValidateChoice(c PersonaChoice) error {
 	if persona(c.Persona).ID == "" {
 		return errors.New("unknown persona")
 	}
-	praise := strings.TrimSpace(c.Praise)
-	switch {
-	case praise == "":
-		return errors.New("empty praise")
-	case utf8.RuneCountInString(praise) > 120:
-		return errors.New("praise too long")
-	case strings.ContainsAny(praise, "\r\n"):
-		return errors.New("praise must be one line")
-	case strings.IndexFunc(praise, unicode.IsDigit) >= 0:
-		return errors.New("praise must not contain numbers")
+	if err := ValidateLine(c.Praise); err != nil {
+		return errors.New("praise " + err.Error())
 	}
+	return nil
+}
+
+// ValidateLine accepts one line of at most 120 characters with no digits:
+// the rule for agent praise and for lines the person pastes.
+func ValidateLine(line string) error {
+	line = strings.TrimSpace(line)
+	switch {
+	case line == "":
+		return errors.New("empty")
+	case utf8.RuneCountInString(line) > 120:
+		return errors.New("too long")
+	case strings.ContainsAny(line, "\r\n"):
+		return errors.New("must be one line")
+	case strings.IndexFunc(line, unicode.IsDigit) >= 0:
+		return errors.New("must not contain numbers")
+	}
+	return nil
+}
+
+// PastedLine is a line the person pasted for an agent (fen wrapped
+// --agent-line), typically one without local logs. Source is "user_pasted"
+// when it passed ValidateLine, else "template" with the reason; the crew
+// card then keeps the fixed copy, or skips an agent with no local data.
+type PastedLine struct {
+	Agent  string `json:"agent"`
+	Line   string `json:"line,omitempty"`
+	Source string `json:"source"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// ApplyPasted validates pasted lines by agent and rebuilds the cards.
+func (r *Report) ApplyPasted(lines map[string]string) error {
+	r.Pasted = nil
+	for agent := range lines {
+		if agentIndex(agent) == len(Agents) {
+			return fmt.Errorf("unknown agent %q", agent)
+		}
+	}
+	for _, agent := range Agents {
+		line, ok := lines[agent]
+		if !ok {
+			continue
+		}
+		p := PastedLine{Agent: agent, Source: "template"}
+		if err := ValidateLine(line); err != nil {
+			p.Reason = "line " + err.Error()
+		} else {
+			p.Line, p.Source = strings.TrimSpace(line), "user_pasted"
+		}
+		r.Pasted = append(r.Pasted, p)
+	}
+	r.Cards = buildCards(*r)
 	return nil
 }
 

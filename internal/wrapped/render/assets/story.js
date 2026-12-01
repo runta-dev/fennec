@@ -1,0 +1,89 @@
+(function(){
+  var cards=[].slice.call(document.querySelectorAll('.story .card'));
+  var segs=[].slice.call(document.querySelectorAll('.seg'));
+  var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var music=document.getElementById('music'), mute=document.getElementById('mute');
+  var at=0, timer=null, started=false, AUTO=7000;
+  function fit(){var s=Math.min(innerWidth/1080,innerHeight/1920);document.documentElement.style.setProperty('--s',s);}
+  function show(n){
+    at=Math.max(0,Math.min(cards.length-1,n));
+    cards.forEach(function(c,i){c.classList.toggle('on',i===at);});
+    segs.forEach(function(s,i){s.classList.toggle('done',i<at);s.classList.remove('now');if(i===at){void s.offsetWidth;s.classList.add('now');}});
+    clearTimeout(timer);
+    if(started&&!still&&at<cards.length-1){timer=setTimeout(function(){show(at+1);},AUTO);}
+  }
+  function muted(){return localStorage.getItem('fenWrappedMuted')==='1';}
+  function sound(){
+    if(!music)return;
+    music.muted=muted();
+    if(mute)mute.textContent=music.muted?'Sound off':'Sound on';
+  }
+  function start(){
+    if(started)return; started=true;
+    document.getElementById('start').style.display='none';
+    if(music){sound();music.play().catch(function(){});}
+    show(0);
+  }
+  document.getElementById('go').addEventListener('click',function(e){e.stopPropagation();start();});
+  if(mute)mute.addEventListener('click',function(e){e.stopPropagation();localStorage.setItem('fenWrappedMuted',muted()?'0':'1');sound();if(music&&music.paused)music.play().catch(function(){});});
+  // The only network action: opening the X post page, and only on this click.
+  var share=document.getElementById('share');
+  if(share)share.addEventListener('click',function(e){e.stopPropagation();
+    window.open('https://x.com/intent/post?text='+encodeURIComponent(share.getAttribute('data-share')),'_blank','noopener');});
+  var save=document.getElementById('save');
+  if(save)save.addEventListener('click',function(e){e.stopPropagation();});
+  document.getElementById('stage').addEventListener('click',function(e){
+    if(!started)return;
+    if(e.clientX<innerWidth/3)show(at-1);else show(at+1);
+  });
+  var x0=null;
+  addEventListener('touchstart',function(e){x0=e.touches[0].clientX;},{passive:true});
+  addEventListener('touchend',function(e){
+    if(x0===null||!started)return;
+    var dx=e.changedTouches[0].clientX-x0; x0=null;
+    if(Math.abs(dx)>40){e.preventDefault();show(dx<0?at+1:at-1);}
+  });
+  addEventListener('keydown',function(e){
+    if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();started?show(at+1):start();}
+    else if(e.key==='ArrowLeft'){e.preventDefault();show(at-1);}
+    else if(e.key==='Enter'&&!started){start();}
+  });
+  // Pasted lines: checked like fen wrapped --agent-line, kept only in this
+  // browser's localStorage, shown on the crew card. No network.
+  function check(line){
+    line=(line||'').trim();
+    if(!line)return 'Paste a line first.';
+    if(/[\r\n]/.test(line))return 'Use a single line.';
+    if(Array.from(line).length>120)return 'Keep it to 120 characters.';
+    if(/\p{Nd}/u.test(line))return 'No digits, please.';
+    return '';
+  }
+  function place(agent,line){
+    var row=document.querySelector('.c3 .m[data-agent="'+agent+'"]');
+    if(!row)return;
+    row.hidden=false;
+    row.querySelector('.sig').textContent='\u201C'+line+'\u201D';
+  }
+  var pa=document.getElementById('pa'),pl=document.getElementById('pl'),pm=document.getElementById('pm');
+  if(pa){
+    var names={};[].forEach.call(pa.options,function(o){names[o.value]=o.textContent;});
+    pa.addEventListener('change',function(){document.getElementById('pn').textContent=names[pa.value];});
+    document.getElementById('pn').textContent=names[pa.value];
+    document.getElementById('pc').addEventListener('click',function(e){e.stopPropagation();
+      var q=document.getElementById('pq');q.select();
+      if(navigator.clipboard)navigator.clipboard.writeText(q.value).catch(function(){document.execCommand('copy');});else document.execCommand('copy');
+      pm.textContent='Copied.';});
+    document.getElementById('pk').addEventListener('click',function(e){e.stopPropagation();
+      var err=check(pl.value);
+      if(err){pm.textContent=err;return;}
+      var line=pl.value.trim();
+      try{localStorage.setItem('fenWrappedLine:'+pa.value,line);}catch(x){}
+      place(pa.value,line);pm.textContent='Added to the crew card.';pl.value='';});
+    [].forEach.call(pa.options,function(o){
+      var saved=null;try{saved=localStorage.getItem('fenWrappedLine:'+o.value);}catch(x){}
+      if(saved&&!check(saved))place(o.value,saved);});
+    document.querySelector('.paste').addEventListener('click',function(e){e.stopPropagation();});
+    document.querySelector('.paste').addEventListener('keydown',function(e){e.stopPropagation();});
+  }
+  addEventListener('resize',fit); fit(); show(0); clearTimeout(timer);
+})();

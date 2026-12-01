@@ -77,6 +77,8 @@ type Report struct {
 	Cards   []Card           `json:"cards"`
 	// AgentVotes is set only by --ask-agents; its latencies vary per run.
 	AgentVotes []AgentVote `json:"agent_votes,omitempty"`
+	// Pasted is set only by --agent-line.
+	Pasted []PastedLine `json:"pasted_lines,omitempty"`
 }
 
 // session is one conversation's activity inside the year. Times are Unix
