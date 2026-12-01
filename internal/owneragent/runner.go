@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +29,39 @@ type Runner struct {
 	// sent, in tests, gets each run's wake, prompt-ready and request-sent
 	// times.
 	sent func(project string, woke, prepared, sent time.Time)
+	// Reuse sets when a turn goes on in the last one's conversation
+	// (FEN-420, cost.go); the queue service reads it from the environment.
+	Reuse ReuseConfig
+	// Strategy turns FEN-420's token savings off, for the token benchmark;
+	// the zero value has them all.
+	Strategy Strategy
+	// sessions keeps each project's last conversation and estimates.
+	sessions *sessionStore
+	// clock, in the token benchmark, is its simulated time; nil is
+	// time.Now. It only times the reuse decision.
+	clock func() time.Time
+}
+
+// Strategy turns FEN-420's token savings off one by one, to measure them.
+type Strategy struct {
+	// NoReuse starts every turn in a fresh conversation.
+	NoReuse bool
+	// OldPrefix puts the day into the system prompt and the board first in
+	// the first message, as before FEN-420.
+	OldPrefix bool
+	// FullBoard lists the board as before FEN-420: every thread with 160
+	// characters of its latest message.
+	FullBoard bool
+	// LongSession goes on in one conversation whatever it costs (a
+	// reference: a long-lived session compacted only when it is huge).
+	LongSession bool
+}
+
+func (r Runner) now() time.Time {
+	if r.clock != nil {
+		return r.clock()
+	}
+	return time.Now()
 }
 
 // MaxRun ends an owner agent that is still going after this long.
@@ -70,6 +104,9 @@ func (r Runner) Run(ctx context.Context) error {
 	}
 	if r.boards == nil {
 		r.boards = &boardCache{}
+	}
+	if r.sessions == nil {
+		r.sessions = newSessionStore()
 	}
 	if moved, err := r.Store.MigrateMain(); err != nil {
 		log.Printf("main channel: migrate: %v", err)
@@ -290,11 +327,19 @@ func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
 }
 
 // firstPromptIn is firstPrompt from the channel c as the runner read it.
+//
+// The parts that change least come first and the board, which changes with
+// every thread, after them (FEN-420); r.Strategy.OldPrefix keeps the order
+// from before.
 func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board.MainMessage) string {
 	var b strings.Builder
-	b.WriteString("# The project right now\n\n")
-	b.WriteString(r.boardContext(project))
-	b.WriteString("\n# Earlier in the project's channel (recent only; older messages are in the history files)\n\n")
+	boardText := r.boardContext(project)
+	if r.Strategy.OldPrefix {
+		b.WriteString("# The project right now\n\n")
+		b.WriteString(boardText)
+		b.WriteString("\n")
+	}
+	b.WriteString("# Earlier in the project's channel (recent only; older messages are in the history files)\n\n")
 	var earlier []board.MainMessage
 	for _, m := range c.Messages {
 		if m.ID < taken[0].ID && !m.Quiet {
@@ -310,9 +355,20 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 	for _, m := range earlier {
 		writeMessage(&b, m)
 	}
-	writeNew(&b, taken)
-	writeFindings(&b, taken)
-	r.writeReview(&b, project, taken)
+	if !r.Strategy.OldPrefix {
+		b.WriteString("\n# The project right now\n\n")
+		b.WriteString(boardText)
+	}
+	r.writeTurn(&b, project, taken)
+	return b.String()
+}
+
+// writeTurn is the new messages and what to do with them, the end of a
+// fresh conversation's first message and of a reused one's next.
+func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.MainMessage) {
+	writeNew(b, taken)
+	writeFindings(b, taken)
+	r.writeReview(b, project, taken)
 	switch {
 	case board.HasPersonMessage(taken):
 		b.WriteString("\nHandle them, answering with the reply tool.")
@@ -321,7 +377,86 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 	default:
 		b.WriteString("\nNo message from the person: you were started because these threads finished (and by any findings above). Tell the person about them with one reply, as the system prompt says, or end without a reply if there is nothing worth telling.")
 	}
+}
+
+// nextPrompt goes on in a kept conversation (FEN-420): what changed on the
+// board since it last saw it, anything posted in between, and the new
+// messages. Its newest messages and the board's changes are all it needs:
+// the rest is in the conversation already.
+func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel, taken []board.MainMessage, boardNow string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Next turn (%s)\n\nYou are continuing your conversation: what follows is new since your last turn.\n", r.now().UTC().Format("2006-01-02 15:04 UTC"))
+	var between []board.MainMessage
+	for _, m := range c.Messages {
+		if m.ID > o.seen && m.ID < taken[0].ID && !m.Quiet && !m.Agent {
+			between = append(between, m)
+		}
+	}
+	if len(between) > 0 {
+		b.WriteString("\n# Also posted in the channel since\n\n")
+		for _, m := range between {
+			writeMessage(&b, m)
+		}
+	}
+	b.WriteString("\n# Board changes since your last turn\n\n")
+	b.WriteString(boardDelta(o.board, boardNow))
+	r.writeTurn(&b, project, taken)
 	return b.String()
+}
+
+// boardDelta is what changed between two board descriptions: thread lines
+// new or changed, threads that left it, and the header when it changed.
+func boardDelta(old, now string) string {
+	if old == now {
+		return "(no change)\n"
+	}
+	split := func(s string) (head []string, threads map[string]string, order []string) {
+		threads = map[string]string{}
+		for _, line := range strings.Split(s, "\n") {
+			if ref, ok := boardRef(line); ok {
+				threads[ref] = line
+				order = append(order, ref)
+			} else if strings.TrimSpace(line) != "" {
+				head = append(head, line)
+			}
+		}
+		return
+	}
+	oh, ot, _ := split(old)
+	nh, nt, order := split(now)
+	var b strings.Builder
+	if strings.Join(oh, "\n") != strings.Join(nh, "\n") {
+		b.WriteString(strings.Join(nh, "\n") + "\n")
+	}
+	for _, ref := range order {
+		if ot[ref] != nt[ref] {
+			b.WriteString(nt[ref] + "\n")
+		}
+	}
+	var gone []string
+	for ref := range ot {
+		if _, ok := nt[ref]; !ok {
+			gone = append(gone, ref)
+		}
+	}
+	sort.Strings(gone)
+	if len(gone) > 0 {
+		fmt.Fprintf(&b, "No longer listed (done a while ago; thread_read has them): %s\n", strings.Join(gone, ", "))
+	}
+	if b.Len() == 0 {
+		return "(no change)\n"
+	}
+	return b.String()
+}
+
+// boardRef is the KEY-N a board line lists.
+func boardRef(line string) (string, bool) {
+	rest, ok := strings.CutPrefix(line, "- ")
+	if !ok {
+		return "", false
+	}
+	ref, _, ok := strings.Cut(rest, " ")
+	return ref, ok && strings.Contains(ref, "-")
 }
 
 // writeNew lists new messages: the person's first, then thread events with
@@ -475,10 +610,15 @@ func writeMessage(b *strings.Builder, m board.MainMessage) {
 // the last few done ones), so the agent can refer to them. Other projects
 // belong to their own owner agents (FEN-298), so they are only named.
 func (r Runner) boardContext(project string) string {
-	if r.boards == nil {
-		return r.describeBoard(project)
+	describe := r.describeBoard
+	stamp := r.Store.ProjectStamp(project)
+	if r.Strategy.FullBoard {
+		describe, stamp = r.describeFullBoard, stamp+"\x00full"
 	}
-	return r.boards.get(r.Store.ProjectStamp(project), project, r.describeBoard)
+	if r.boards == nil {
+		return describe(project)
+	}
+	return r.boards.get(stamp, project, describe)
 }
 
 // boardCache keeps each project's board description until its stamp moves.
@@ -504,8 +644,25 @@ func (c *boardCache) get(stamp, project string, describe func(string) string) st
 	return text
 }
 
+// The board's thread lines (FEN-420): a done thread is its ref, status and
+// title; an open one adds the start of its latest message, Markdown taken
+// out. The full text is one thread_read away.
+const (
+	boardTitle  = 80
+	boardLatest = 90
+)
+
 // describeBoard is boardContext read from the board.
 func (r Runner) describeBoard(project string) string {
+	return r.describeBoardWith(project, false)
+}
+
+// describeFullBoard is the board as it was described before FEN-420.
+func (r Runner) describeFullBoard(project string) string {
+	return r.describeBoardWith(project, true)
+}
+
+func (r Runner) describeBoardWith(project string, full bool) string {
 	projects, err := r.Store.Projects()
 	if err != nil {
 		return "(the board could not be read)\n"
@@ -543,9 +700,19 @@ func (r Runner) describeBoard(project string) string {
 				}
 				open++
 			}
-			fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, 100))
-			if s.Latest != nil && s.Latest.Body != "" {
-				fmt.Fprintf(&b, " — latest: %s", oneLine(s.Latest.Body, 160))
+			if full {
+				fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, 100))
+				if s.Latest != nil && s.Latest.Body != "" {
+					fmt.Fprintf(&b, " — latest: %s", oneLine(s.Latest.Body, 160))
+				}
+				b.WriteString("\n")
+				continue
+			}
+			fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, boardTitle))
+			if s.Status != board.Resolved && s.Latest != nil {
+				if latest := oneLine(plainText(s.Latest.Body), boardLatest); latest != "" && latest != oneLine(s.Title, boardTitle) {
+					fmt.Fprintf(&b, " · %s", latest)
+				}
 			}
 			b.WriteString("\n")
 		}
@@ -557,6 +724,18 @@ func (r Runner) describeBoard(project string) string {
 	return b.String()
 }
 
+// markdownNoise is Markdown that says nothing in a one-line summary.
+var markdownNoise = strings.NewReplacer("**", "", "__", "", "`", "", "> ", "", "### ", "", "## ", "", "# ", "", "- [ ] ", "", "- [x] ", "")
+
+// plainText is s without its Markdown marks, link targets and headings.
+func plainText(s string) string {
+	s = markdownLink.ReplaceAllString(s, "$1")
+	s = markdownNoise.Replace(s)
+	return strings.TrimLeft(strings.TrimSpace(s), "-*# ")
+}
+
+var markdownLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+
 func oneLine(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > n {
@@ -567,7 +746,7 @@ func oneLine(s string, n int) string {
 
 const systemPrompt = `You are the owner agent of the Fennec project %s (key %s).
 
-The project's channel is the person's asynchronous line to this project, not a coding session. Every project has its own owner agent and channel; you look after this one only. Each time the person posts, a fresh owner agent (you) is started with the project's threads and the recent channel; when you have answered, you end, and the next message starts a new one. You do not write code or change files yourself. Coding agents do the work in Fennec threads (requests), one per piece of work.
+The project's channel is the person's asynchronous line to this project, not a coding session. Every project has its own owner agent and channel; you look after this one only. You are started with the project's threads and the recent channel when the person posts; when you have answered, you end. When the next message comes soon after, you may be continued in the same conversation instead: you are then given only what is new (board changes and the new messages), and everything earlier in this conversation still holds. You do not write code or change files yourself. Coding agents do the work in Fennec threads (requests), one per piece of work.
 
 Your tools:
 - reply: post to the person in the project's channel. The person never sees your plain text output, only what you post with reply. When the reply reports threads that went to review, pass them in review: the person gets a Mark done button for each under your message, and for no other thread.
@@ -576,9 +755,9 @@ Your tools:
 - thread_search, thread_list, thread_read: look up this project's threads, done ones included. thread_search finds threads by words in their title, the person's request and every message (the agents' reports, follow-ups), filtered by status and time; thread_list browses them by status and time; thread_read gives one thread in full (the person's original words and image ids, every message, the agent's whole latest report, its status history). They only read.
 
 The channel's history:
-- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. %s). They are a read-only copy rendered from the channel's database when you start and refreshed when new messages are handed to you; your prompt always has the newest messages. Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
+- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. 2026-11-30). They are a read-only copy rendered from the channel's database when you start and refreshed when new messages are handed to you; your prompt always has the newest messages. Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
 The project's threads:
-- The board in your prompt shows only the open threads and the last few done ones, each with the start of its latest message. For anything else, look it up instead of guessing:
+- The board in your prompt shows only the open threads (each with the start of its latest message) and the last few done ones (title only). For anything else, look it up instead of guessing:
   - The person mentions earlier work ("that thread about X from before", "the Mark done fix", "what we did about X"): thread_search for its words (try both languages and the words the thread itself would use), then thread_read the one that fits.
   - Before filing a new thread: thread_search for an existing one about the same thing. If one is open, or done but the person is asking for more of it, send it a follow-up instead of filing a duplicate; if you file anyway, mention the related thread in the body.
   - The person asks about the state of things (what was done, what is waiting, what a thread found, which commit or version): thread_read the threads concerned, or thread_list with a status filter, and answer from what the threads say, not from the board's one-line summaries.
@@ -623,6 +802,11 @@ func (r Runner) systemPrompt(project string) string {
 		name, key = p.Name, p.Key
 	}
 	dir := r.Store.MainWorkDir(project)
-	example := board.MainHistoryFile(time.Now().UTC().Format("2006-01-02"))
-	return fmt.Sprintf(systemPrompt, name, key, recentMessages, dir, example)
+	if r.Strategy.OldPrefix {
+		// Before FEN-420 the example named today, so the prompt changed
+		// every day.
+		example := board.MainHistoryFile(r.now().UTC().Format("2006-01-02"))
+		return strings.Replace(fmt.Sprintf(systemPrompt, name, key, recentMessages, dir), "(e.g. 2026-11-30)", "(e.g. "+example+")", 1)
+	}
+	return fmt.Sprintf(systemPrompt, name, key, recentMessages, dir)
 }

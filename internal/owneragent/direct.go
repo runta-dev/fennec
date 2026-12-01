@@ -20,8 +20,9 @@ import (
 // process: it calls the model through Magpie (magpie.go) and runs its tools
 // in process: reply and thread are Tools.Call, the thread lookup tools
 // (FEN-350) Tools.Lookup, and the history tools read
-// the channel's day files (history.go). Every run starts a fresh
-// conversation; nothing carries over between runs.
+// the channel's day files (history.go). A run starts a fresh conversation,
+// or goes on in the project's last one when that costs less (FEN-420,
+// cost.go, session.go).
 //
 // Overhead budget: from the runner seeing the message to the request
 // leaving for Magpie, under 10 ms. Whatever would cost more is kept off that
@@ -51,6 +52,13 @@ type run struct {
 	history  chan struct{} // closed once the history files are provisioned
 	messages []chatMessage
 	acted    bool // it called a tool that changed something
+	// FEN-420: the conversation's name to Magpie, and what its calls used.
+	session  string
+	now      func() time.Time
+	usage    Calls
+	first    *chatUsage // the run's first call
+	context  int        // the last call's prompt tokens plus its answer
+	lastCall time.Time
 }
 
 type turnResult struct {
@@ -63,12 +71,25 @@ type turnResult struct {
 // results), so an interrupted turn leaves a valid conversation.
 func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 	for step := 0; step < maxSteps; step++ {
-		reply, err := r.magpie.chat(ctx, r.messages, ownerTools, sent)
+		reply, err := r.magpie.chatIn(ctx, r.session, r.messages, ownerTools, sent)
 		sent = nil
 		if err != nil {
 			return turnResult{err: err}
 		}
 		m := reply.Choices[0].Message
+		r.usage.Add(reply.Usage, len(m.ToolCalls))
+		if r.first == nil {
+			r.first = reply.Usage
+			if r.first == nil {
+				r.first = &chatUsage{}
+			}
+		}
+		if u := reply.Usage; u != nil && u.Prompt > 0 {
+			r.context = u.Prompt + u.Completion
+		} else {
+			r.context = -1 // unknown: not kept, its cost can't be weighed
+		}
+		r.lastCall = r.now()
 		text := ""
 		if m.Content != nil {
 			text = *m.Content
@@ -159,12 +180,45 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	seen := last
 	reviews := &Reviews{}
 	reviews.Add(pending)
-	a := &run{magpie: r.Magpie, dir: dir, history: history,
+	a := &run{magpie: r.Magpie, dir: dir, history: history, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions}}
 	person := board.HasPersonMessage(pending)
-	a.messages = []chatMessage{{Role: "system", Content: r.systemPrompt(project)}}
-	a.add(r.contentWith(r.firstPromptIn(project, c, pending), pending, r.reviewImages(project, pending)))
+	// FEN-420: go on in the project's last conversation when that costs
+	// less than a fresh one.
+	boardNow := r.boardContext(project)
+	fresh := r.firstPromptIn(project, c, pending)
+	images := r.reviewImages(project, pending)
+	rec := usageRecord{At: r.now().UTC(), TTL: r.Reuse.ttl().String(), Messages: len(pending)}
+	kept, turns := r.sessions.take(project), 0
+	if kept != nil && !r.Strategy.NoReuse && !r.Reuse.Off {
+		next := r.nextPrompt(project, kept, c, pending, boardNow)
+		est := r.sessions.estimates(project)
+		t := Turn{C: float64(kept.context), S: est.S, D: est.PerByte * float64(len(fresh)), M: est.PerByte * float64(len(next)), N: est.N}
+		d := r.Reuse.decide(r.prices(), t, r.now().Sub(kept.last))
+		if r.Strategy.LongSession {
+			d.reuse, d.why = true, "long session: "+d.why
+		}
+		rec.Why, rec.CStar, rec.Context = d.why, d.cstar, kept.context
+		log.Printf("main channel %s: owner agent %s (%s; estimated reuse %.0f vs fresh %.0f base tokens, S %.0f D %.0f m %.0f n %.1f)",
+			project, map[bool]string{true: "goes on in its conversation", false: "starts fresh"}[d.reuse], d.why, d.reuseC, d.freshC, t.S, t.D, t.M, t.N)
+		if d.reuse {
+			a.messages, a.session, turns = kept.messages, kept.id, kept.turns
+			a.add(r.contentWith(next, pending, images))
+			rec.Reused = true
+		}
+	}
+	if !rec.Reused {
+		a.session = newSessionID(project)
+		a.messages = []chatMessage{{Role: "system", Content: r.systemPrompt(project)}}
+		a.add(r.contentWith(fresh, pending, images))
+	}
+	rec.Session = a.session
+	untouched := len(a.messages)
+	runTurns := 1
+	defer func() {
+		r.account(project, a, &rec, runTurns, len(fresh), len(images) == 0 && !hasImages(pending))
+	}()
 	prepared := time.Now()
 
 	var sentMu sync.Mutex
@@ -220,7 +274,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				reported = true
 			}
 			if res.err != nil {
-				if errors.Is(res.err, errUnavailable) && !a.acted && len(a.messages) == 2 {
+				if errors.Is(res.err, errUnavailable) && !a.acted && len(a.messages) == untouched {
 					stopTurn()
 					return res.err // nothing done: the runner retries later
 				}
@@ -244,7 +298,13 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		if len(more) == 0 {
 			if !busy {
 				stopTurn()
-				return nil // everything answered; the next message starts a fresh run
+				// Everything answered; the next message may go on in this
+				// conversation (FEN-420).
+				if !r.Strategy.NoReuse && !r.Reuse.Off && a.first != nil && a.context > 0 {
+					r.sessions.keep(project, &ownerSession{id: a.session, messages: a.messages, last: a.lastCall,
+						context: a.context, board: boardNow, seen: seen, turns: turns + runTurns})
+				}
+				return nil
 			}
 			continue
 		}
@@ -280,9 +340,67 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 			a.tools.Findings[n] = f
 		}
 		a.add(r.contentWith(r.followPrompt(project, taken, interrupted), taken, r.reviewImages(project, taken)))
+		runTurns++
 		startTurn(nil)
 		busy = true
 	}
+}
+
+// prices are the owner model's prices: the configured ones, else Magpie's
+// list, else Anthropic's ratios.
+func (r Runner) prices() Prices {
+	if r.Reuse.Prices != nil {
+		return *r.Reuse.Prices
+	}
+	if r.Magpie != nil {
+		if p := r.Magpie.prices.Load(); p != nil {
+			return *p
+		}
+	}
+	return defaultPrices
+}
+
+// account logs a run's tokens, adds them to the project's usage file and
+// learns its estimates from them (FEN-420).
+func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBytes int, textOnly bool) {
+	if a.usage.Calls == 0 {
+		return
+	}
+	p := r.prices()
+	rec.Turns, rec.Calls = turns, a.usage
+	rec.Cost, rec.Prompt = p.Cost(a.usage, r.Reuse.ttl()), p.PromptCost(a.usage, r.Reuse.ttl())
+	prefix, firstTokens := 0, 0
+	if f := a.first; f != nil {
+		if rec.Reused {
+			rec.Message = f.Details.CacheWrite + max(0, f.Prompt-f.Details.Cached-f.Details.CacheWrite)
+		} else {
+			prefix = f.Details.Cached
+			firstTokens = f.Prompt - f.Details.Cached
+			rec.Prefix, rec.Dynamic = prefix, firstTokens
+		}
+	}
+	if !textOnly {
+		firstTokens = 0
+	}
+	if rec.Reused {
+		freshBytes = 0
+	}
+	r.sessions.learn(project, float64(a.usage.Calls)/float64(max(turns, 1)), prefix, firstTokens, freshBytes)
+	u := a.usage
+	log.Printf("main channel %s: owner agent tokens (%s, %s): %d calls, %d tool calls, input %d, cache read %d, cache write %d, output %d; %.0f base tokens (%.0f without output)",
+		project, a.session, map[bool]string{true: "reused", false: "fresh"}[rec.Reused], u.Calls, u.ToolCalls, u.Input, u.CacheRead, u.CacheWrite, u.Output, rec.Cost, rec.Prompt)
+	if err := appendUsage(UsageFile(r.Store.MainDir(project)), *rec); err != nil {
+		log.Printf("main channel %s: usage log: %v", project, err)
+	}
+}
+
+func hasImages(messages []board.MainMessage) bool {
+	for _, m := range messages {
+		if len(m.Attachments) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func ms(d time.Duration) string { return fmt.Sprintf("%.2f ms", float64(d.Microseconds())/1000) }

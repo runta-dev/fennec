@@ -72,6 +72,9 @@ type Magpie struct {
 	client *http.Client
 	// verified is set once the listener proved to be Magpie.
 	verified atomic.Bool
+	// prices is the model's pricing as Magpie lists it (FEN-420), read
+	// with the check that the listener is Magpie.
+	prices atomic.Pointer[Prices]
 }
 
 // NewMagpie is the client the queue service's runner uses.
@@ -150,8 +153,9 @@ func (m *Magpie) verify(ctx context.Context) error {
 	defer resp.Body.Close()
 	var list struct {
 		Data []struct {
-			ID    string `json:"id"`
-			Label string `json:"magpie_label"`
+			ID      string       `json:"id"`
+			Label   string       `json:"magpie_label"`
+			Pricing listedPrices `json:"pricing"`
 		} `json:"data"`
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&list) != nil {
@@ -159,6 +163,9 @@ func (m *Magpie) verify(ctx context.Context) error {
 	}
 	for _, d := range list.Data {
 		if d.ID == m.model && d.Label != "" {
+			if p, ok := d.Pricing.prices(); ok {
+				m.prices.Store(&p)
+			}
 			m.verified.Store(true)
 			return nil
 		}
@@ -184,6 +191,7 @@ type toolCall struct {
 }
 
 type chatReply struct {
+	Usage   *chatUsage `json:"usage"`
 	Choices []struct {
 		Message struct {
 			Content   *string    `json:"content"`
@@ -195,9 +203,58 @@ type chatReply struct {
 	} `json:"error"`
 }
 
+// chatUsage is the usage Magpie returns on chat completions: prompt_tokens
+// counts input, cache read and cache write together.
+type chatUsage struct {
+	Prompt     int `json:"prompt_tokens"`
+	Completion int `json:"completion_tokens"`
+	Details    struct {
+		Cached     int `json:"cached_tokens"`
+		CacheWrite int `json:"cache_write_tokens"`
+	} `json:"prompt_tokens_details"`
+}
+
+// Calls is the usage of model calls, in tokens.
+type Calls struct {
+	Calls      int `json:"calls"`
+	Input      int `json:"input"` // not read from or written to the cache
+	CacheRead  int `json:"cache_read"`
+	CacheWrite int `json:"cache_write"`
+	Output     int `json:"output"`
+	ToolCalls  int `json:"tool_calls"`
+}
+
+// Add counts one call's usage.
+func (c *Calls) Add(u *chatUsage, tools int) {
+	c.Calls++
+	c.ToolCalls += tools
+	if u == nil {
+		return
+	}
+	c.CacheRead += u.Details.Cached
+	c.CacheWrite += u.Details.CacheWrite
+	c.Input += max(0, u.Prompt-u.Details.Cached-u.Details.CacheWrite)
+	c.Output += u.Completion
+}
+
+// Plus is c and d together.
+func (c Calls) Plus(d Calls) Calls {
+	return Calls{c.Calls + d.Calls, c.Input + d.Input, c.CacheRead + d.CacheRead, c.CacheWrite + d.CacheWrite, c.Output + d.Output, c.ToolCalls + d.ToolCalls}
+}
+
+// Prompt is every prompt token of the calls.
+func (c Calls) Prompt() int { return c.Input + c.CacheRead + c.CacheWrite }
+
 // chat makes one model call through Magpie. sent, when set, gets the
-// moment the request was written to the connection.
+// moment the request was written to the connection. session, when set,
+// names the owner agent's conversation to Magpie (X-Magpie-Session): it
+// keeps the conversation on one account, whose cache it wrote, and tells
+// its calls apart in Magpie's usage log.
 func (m *Magpie) chat(ctx context.Context, messages []chatMessage, tools []map[string]any, sent func(time.Time)) (chatReply, error) {
+	return m.chatIn(ctx, "", messages, tools, sent)
+}
+
+func (m *Magpie) chatIn(ctx context.Context, session string, messages []chatMessage, tools []map[string]any, sent func(time.Time)) (chatReply, error) {
 	var reply chatReply
 	if err := m.verify(ctx); err != nil {
 		return reply, err
@@ -215,6 +272,9 @@ func (m *Magpie) chat(ctx context.Context, messages []chatMessage, tools []map[s
 		if err != nil {
 			cancel()
 			return reply, err
+		}
+		if session != "" {
+			req.Header.Set("X-Magpie-Session", session)
 		}
 		resp, err := m.client.Do(req)
 		if err != nil {
