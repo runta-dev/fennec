@@ -10,6 +10,7 @@ mod context_menu;
 mod glide;
 mod knowledge_links;
 mod local_state;
+use local_state::SideTab;
 mod main_channel;
 mod modal_enter;
 mod pending_reply;
@@ -213,6 +214,8 @@ pub struct FennecWindow {
     pub(crate) reply_drafts: HashMap<String, String>,
     /// The last-saved queue and drafts, kept across restarts (THI-121).
     local_state: local_state::Saved,
+    /// FEN-296: the tab shown in the column beside a channel (saved).
+    side_tab: local_state::SideTab,
 	local_profiles: std::collections::BTreeMap<String, local_state::Saved>,
 	local_profiles_dirty: bool,
     /// The queue reopened from the last run, until the board confirms it exists.
@@ -432,6 +435,7 @@ impl FennecWindow {
             reply,
             reply_drafts: HashMap::new(),
             local_state: Default::default(),
+            side_tab: Default::default(),
 			local_profiles: Default::default(),
 			local_profiles_dirty: false,
             restored_queue: None,
@@ -588,6 +592,10 @@ impl FennecWindow {
                     self.go(route, window, cx);
                 }
                 self.show_channel(window, cx);
+            }
+            // FEN-296: a tab of the column beside the channel.
+            (Some("side-tab"), Some(which), _) => {
+                self.side_tab = if which == "ingestions" { SideTab::Ingestions } else { SideTab::Sessions };
             }
             // FEN-296: a click on a Sessions card beside the channel.
             (Some("main-session"), Some(n), _) => {
@@ -2353,6 +2361,7 @@ impl FennecWindow {
         // open; with one open, the full request list is back beside it.
         let on_main = self.channel_project().is_some();
         let show_resolved = self.resolved && !on_main;
+        let ingestions = on_main && self.side_tab == SideTab::Ingestions;
         let q = self.query(cx);
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
         // FEN-133: requests on their way to the board, newest first, on top.
@@ -2672,24 +2681,45 @@ impl FennecWindow {
                         .child(offline_badge(&p.synced_at, now)),
                 )
             })
-            // FEN-296: on Main a header the height of the channel's, so the
-            // two lines up across the window.
+            // FEN-296: beside a channel the column's header, the height of the
+            // channel's so the two line up, is its tab bar: Sessions and
+            // Ingestions, the picked one drawn like the Active/Done segment.
             .when(on_main, |d| {
+                let tab = |id: &'static str, label: String, which: SideTab| {
+                    let on = self.side_tab == which;
+                    div()
+                        .id(id)
+                        .h(px(26.0))
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.0))
+                        .border_1()
+                        .border_color(if on { c("f_field") } else { transparent_black() })
+                        .when(on, |d| d.bg(c("f_card")))
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if on { c("f_text") } else { c("f_muted") })
+                        .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))))
+                        // A click on a tab isn't a drag of the window.
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.side_tab = which;
+                            cx.notify();
+                        }))
+                        .child(label)
+                };
                 d.child(
                     h_flex()
                         .id("sessions-head")
                         .h(px(58.0))
                         .flex_none()
-                        .px(px(18.0))
+                        .px(px(9.0))
+                        .gap(px(2.0))
                         .sep_b()
                         .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(c("f_text"))
-                                .child(t("sessions")),
-                        ),
+                        .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
+                        .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions)),
                 )
             })
             // FEN-155: the New Request box and the Active/Done row stay put;
@@ -2840,7 +2870,20 @@ impl FennecWindow {
                     .px(px(14.0))
                     .pb(px(14.0))
                     .when(on_main, |d| d.pt(px(6.0)))
-                    .when(shown.is_empty(), |d| {
+                    // FEN-296: Ingestions has no content yet (the user will
+                    // say what it lists); only an empty state.
+                    .when(ingestions, |d| {
+                        d.child(
+                            div()
+                                .py(px(40.0))
+                                .flex()
+                                .justify_center()
+                                .text_size(px(12.5))
+                                .text_color(c("f_muted"))
+                                .child(t("nothing_here")),
+                        )
+                    })
+                    .when(!ingestions && shown.is_empty(), |d| {
                         d.child(
                             div()
                                 .py(px(40.0))
@@ -2857,8 +2900,10 @@ impl FennecWindow {
                                 }),
                         )
                     })
-                    .child(glide::origin(&self.queue_glide, glide_scope))
-                    .children(cards),
+                    .when(!ingestions, |d| {
+                        d.child(glide::origin(&self.queue_glide, glide_scope))
+                            .children(cards)
+                    }),
             )
             .child(self.queue_resize_handle(cx))
     }

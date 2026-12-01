@@ -4,6 +4,7 @@
 //! `settings:<id>:<general|knowledge|queue|agents>`, `session:<address>`,
 //! `main[:<id>]` (a project's owner agent channel, FEN-298), `main-session:<n>`
 //! (the home project's channel with that card's session modal open),
+//! `side-tab:<sessions|ingestions>` (the column's tab beside a channel),
 //! or nothing) and save its next frame to the PNG, then delete the request.
 
 use std::io::Write as _;

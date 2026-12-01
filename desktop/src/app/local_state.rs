@@ -27,6 +27,18 @@ pub(crate) struct Saved {
     /// `MainState::key`); empty ones left out. Its images are in `images`
     /// under the same key.
     pub main: BTreeMap<String, String>,
+    /// FEN-296: the tab last picked in the channel page's right column.
+    pub side_tab: SideTab,
+}
+
+/// FEN-296: the tabs of the column beside a project's channel.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SideTab {
+    #[default]
+    Sessions,
+    /// What it lists is still to be decided by the user; a placeholder.
+    Ingestions,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -85,6 +97,7 @@ impl FennecWindow {
             choice: self.agent_choice.clone(),
             choices: self.agent_choices.clone(),
             main: self.main.drafts_with_current(cx),
+            side_tab: self.side_tab,
         }
     }
 
@@ -115,6 +128,7 @@ impl FennecWindow {
             .cloned()
             .unwrap_or_default();
         self.board_scope = Some(scope);
+        self.side_tab = saved.side_tab;
         self.projects.clear();
         self.deleted_projects.clear();
         self.requests.clear();
