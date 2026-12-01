@@ -3783,6 +3783,52 @@ fn refine_faded(style: &mut Style, hover: &StyleRefinement, amount: f32, entered
     }
 }
 
+#[cfg(test)]
+mod hover_fade_tests {
+    use super::{HoverFade, ease, mix_colors};
+    use crate::{Hsla, black, white};
+    use std::time::{Duration, Instant};
+
+    const D: Duration = Duration::from_millis(150);
+
+    #[test]
+    fn hover_fades_in_then_back_out_from_where_it_is() {
+        let t0 = Instant::now();
+        let mut fade = HoverFade::default();
+        assert_eq!(fade.step(false, t0, D), (0.0, false));
+        let (start, fading) = fade.step(true, t0, D);
+        assert!(fading && start < 1e-3, "{start}");
+        let (mid, fading) = fade.step(true, t0 + D / 2, D);
+        assert!(fading && mid > 0.5 && mid < 1.0, "{mid}");
+        assert_eq!(fade.step(true, t0 + D, D), (1.0, false));
+        // Leaving halfway into a fade-out reverses from where it is.
+        let t1 = t0 + D * 2;
+        fade.step(false, t1, D);
+        let (out, _) = fade.step(false, t1 + D / 2, D);
+        assert!(out > 0.0 && out < 0.5, "{out}");
+        let (back, fading) = fade.step(true, t1 + D / 2, D);
+        assert!(fading && (back - out).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zero_duration_switches_at_once() {
+        let t0 = Instant::now();
+        let mut fade = HoverFade::default();
+        assert_eq!(fade.step(true, t0, Duration::ZERO), (1.0, false));
+        assert_eq!(fade.step(false, t0, Duration::ZERO), (0.0, false));
+    }
+
+    #[test]
+    fn ease_and_mix_hit_their_ends() {
+        assert!(ease(0.0).abs() < 1e-3 && (ease(1.0) - 1.0).abs() < 1e-3);
+        let to: Hsla = white().opacity(0.07);
+        let from = to.opacity(0.0);
+        let half = mix_colors(from, to, 0.5);
+        assert!((half.a - 0.035).abs() < 1e-3 && half.l > 0.99, "{half:?}");
+        assert_eq!(mix_colors(black(), white(), 1.0).to_rgb().r, 1.0);
+    }
+}
+
 /// Whether or not the element or a group that contains it is hovered.
 #[derive(Copy, Clone, Default, Eq, PartialEq)]
 pub struct ElementHoverState {

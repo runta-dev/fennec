@@ -2406,7 +2406,16 @@ impl Render for FennecWindow {
         // FEN-424: every `.hover()` background fades in and out over Grok
         // Bot's 150 ms (gpui patch, `set_hover_fade`); Reduce motion
         // switches at once. Frames run only while a fade moves.
-        gpui::set_hover_fade(if ui::reduce_motion() { Duration::ZERO } else { hover_fade::DURATION });
+        // FENNEC_HOVER_FADE_MS (checks only) slows it, so a shot can catch
+        // a fade halfway.
+        static FADE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+        let fade = *FADE.get_or_init(|| {
+            std::env::var("FENNEC_HOVER_FADE_MS")
+                .ok()
+                .and_then(|ms| ms.parse().ok())
+                .map_or(hover_fade::DURATION, Duration::from_millis)
+        });
+        gpui::set_hover_fade(if ui::reduce_motion() { Duration::ZERO } else { fade });
         // Spinners in the window's own tree (the session tab row) are
         // painted by the motion layer too.
         motion_layer::present(motion_layer::PaneId::Window);
