@@ -287,16 +287,32 @@ impl FennecWindow {
     }
 
     pub(super) fn main_page(&self, p: &Project, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut items: Vec<AnyElement> = Vec::new();
+        // FEN-300: chat bubbles, with a time between messages far apart.
+        let mut rows: Vec<bubbles::Row> = Vec::new();
         for m in &self.main.channel.messages {
-            let name = if m.agent { t("main_owner_agent") } else { m.author.clone() };
             let images = (!m.attachments.is_empty()).then(|| self.stored_images(&m.attachments, m.id, cx));
-            items.push(main_message(m.id.to_string(), m.agent, name, crate::local_time::clock(&m.at), &m.body, images, false));
+            rows.push(bubbles::Row {
+                key: m.id.to_string(),
+                agent: m.agent,
+                at: m.at.clone(),
+                body: m.body.clone(),
+                images,
+                pending: false,
+            });
         }
+        let now = chrono::Utc::now().to_rfc3339();
         for (i, p) in self.main.pending.iter().enumerate() {
             let images = (!p.images.is_empty()).then(|| self.stored_images(&p.images, u64::MAX - i as u64, cx));
-            items.push(main_message(format!("pending-{i}"), false, self.me.clone(), String::new(), &p.body, images, true));
+            rows.push(bubbles::Row {
+                key: format!("pending-{i}"),
+                agent: false,
+                at: now.clone(),
+                body: p.body.clone(),
+                images,
+                pending: true,
+            });
         }
+        let items = bubbles::bubbles(rows);
         let working = self.main.channel.working || !self.main.pending.is_empty();
         let empty = self.main.loaded && items.is_empty();
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
@@ -406,69 +422,4 @@ impl FennecWindow {
     }
 }
 
-/// One message: the owner agent's with the channel icon, the person's with
-/// their initial, like a thread's messages.
-fn main_message(
-    key: String,
-    agent: bool,
-    name: String,
-    time: String,
-    body: &str,
-    images: Option<AnyElement>,
-    pending: bool,
-) -> AnyElement {
-    let avatar = if agent {
-        div()
-            .size(px(32.0))
-            .flex_none()
-            .rounded(px(9.0))
-            .bg(c("f_expanded"))
-            .border_1()
-            .border_color(c("f_line"))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(ui::icon("message-circle", 17.0, c("f_text")))
-    } else {
-        div()
-            .size(px(32.0))
-            .flex_none()
-            .rounded(px(9.0))
-            .bg(c("orange"))
-            .text_color(white())
-            .text_size(px(14.0))
-            .font_weight(FontWeight::MEDIUM)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default())
-    };
-    h_flex()
-        .items_start()
-        .gap(px(12.0))
-        .py(px(10.0))
-        .when(pending, |d| d.opacity(0.55))
-        .child(avatar)
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(3.0))
-                .child(
-                    h_flex()
-                        .gap(px(6.0))
-                        .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(name))
-                        .child(div().text_size(px(11.0)).text_color(c("f_muted")).child(time)),
-                )
-                .when(!body.is_empty(), |d| {
-                    d.child(
-                        gpui_base::text::TextView::markdown(SharedString::from(format!("main:{key}")), body.to_owned())
-                            .style(ui::markdown_style())
-                            .text_size(px(13.5))
-                            .text_color(c("f_text")),
-                    )
-                })
-                .children(images),
-        )
-        .into_any_element()
-}
+mod bubbles;

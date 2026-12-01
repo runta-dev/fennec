@@ -4,7 +4,7 @@
 //! Everything the desktop shows goes through here so a user in Singapore
 //! sees 15:30, not 07:30. A string that doesn't parse is shown as is.
 
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{DateTime, Datelike, Local, TimeZone};
 
 fn parse<Tz: TimeZone>(at: &str, tz: &Tz) -> Option<DateTime<Tz>> {
     DateTime::parse_from_rfc3339(at).ok().map(|t| t.with_timezone(tz))
@@ -37,6 +37,54 @@ pub fn day(at: &str) -> String {
     format_in(at, &Local, "%Y-%m-%d")
 }
 
+/// FEN-300: in the main channel, a time shows between two messages this many
+/// minutes apart (or on different days), like a chat app, not on each one.
+const CHAT_GAP_MINUTES: i64 = 10;
+
+/// Whether a time goes between a message sent at `prev` and the next at `at`.
+pub fn chat_gap(prev: &str, at: &str) -> bool {
+    chat_gap_in(prev, at, &Local)
+}
+
+fn chat_gap_in<Tz: TimeZone>(prev: &str, at: &str, tz: &Tz) -> bool {
+    match (parse(prev, tz), parse(at, tz)) {
+        (Some(a), Some(b)) => {
+            a.date_naive() != b.date_naive() || (b - a).num_minutes().abs() >= CHAT_GAP_MINUTES
+        }
+        _ => false,
+    }
+}
+
+/// The time between messages: "Today 7:31 PM", "Yesterday 7:31 PM", the
+/// weekday within the last week, the date before that (with the year when
+/// it isn't this year). Chinese uses the 24-hour clock.
+pub fn chat_divider(at: &str) -> String {
+    chat_divider_in(at, &Local::now(), crate::i18n::language())
+}
+
+fn chat_divider_in<Tz: TimeZone>(at: &str, now: &DateTime<Tz>, language: &str) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let Some(t) = parse(at, &now.timezone()) else { return at.to_owned() };
+    let text = |key: &str| crate::i18n::text_in(key, language);
+    let time = if language == "zh-CN" { t.format("%H:%M") } else { t.format("%-I:%M %p") }.to_string();
+    let line = match (now.date_naive() - t.date_naive()).num_days() {
+        // A clock a little ahead of this one still reads as today.
+        ..=0 => text("chat_today"),
+        1 => text("chat_yesterday"),
+        2..=6 => text("chat_weekday")
+            .replace("{weekday}", &text(&format!("weekday_{}", t.weekday().number_from_monday()))),
+        _ if t.year() == now.year() => text("chat_date"),
+        _ => text("chat_date_year"),
+    };
+    line.replace("{month}", &t.format("%b").to_string())
+        .replace("{m}", &t.month().to_string())
+        .replace("{day}", &t.day().to_string())
+        .replace("{year}", &t.year().to_string())
+        .replace("{time}", &time)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,5 +111,29 @@ mod tests {
     fn leaves_unparseable_text_alone() {
         assert_eq!(format_in("", &sgt(), "%H:%M"), "");
         assert_eq!(format_in("yesterday", &sgt(), "%H:%M"), "yesterday");
+    }
+
+    #[test]
+    fn chat_times_show_between_messages_far_apart() {
+        let tz = sgt();
+        assert!(!chat_gap_in("2026-11-25T07:30:00Z", "2026-11-25T07:39:59Z", &tz));
+        assert!(chat_gap_in("2026-11-25T07:30:00Z", "2026-11-25T07:40:00Z", &tz));
+        // Two minutes apart, but across local midnight (16:00Z is 00:00 SGT).
+        assert!(chat_gap_in("2026-11-25T15:59:00Z", "2026-11-25T16:01:00Z", &tz));
+        assert!(!chat_gap_in("", "2026-11-25T16:01:00Z", &tz));
+    }
+
+    #[test]
+    fn chat_dividers_read_like_a_chat_app() {
+        let now = sgt().with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap();
+        let at = |s| chat_divider_in(s, &now, "en-US");
+        assert_eq!(at("2026-12-01T00:05:00Z"), "Today 8:05 AM");
+        assert_eq!(at("2026-11-30T11:31:00Z"), "Yesterday 7:31 PM");
+        assert_eq!(at("2026-11-27T11:31:00Z"), "Friday 7:31 PM");
+        assert_eq!(at("2026-11-20T11:31:00Z"), "Nov 20 7:31 PM");
+        assert_eq!(at("2025-11-20T11:31:00Z"), "Nov 20, 2025 7:31 PM");
+        assert_eq!(chat_divider_in("2026-11-30T11:31:00Z", &now, "zh-CN"), "\u{6628}\u{5929} 19:31");
+        assert_eq!(chat_divider_in("2025-11-20T11:31:00Z", &now, "zh-CN"), "2025\u{5e74}11\u{6708}20\u{65e5} 19:31");
+        assert_eq!(at("soon"), "soon");
     }
 }
