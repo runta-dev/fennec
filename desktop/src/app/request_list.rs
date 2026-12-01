@@ -32,7 +32,7 @@ fn merge(list: &mut Vec<Request>, page: &mut Page, replace: bool, delta: bool) {
         }
     }
     let group = |status: &str| match status {
-        "you" => 0, "failed" => 1, "review" => 2, "working" => 3, _ => 4,
+        "you" => 0, "failed" => 1, "review" => 2, "unknown" => 3, "working" => 4, _ => 5,
     };
     list.sort_by_cached_key(|request| (group(&request.status),
         std::cmp::Reverse(chrono::DateTime::parse_from_rfc3339(&request.updated).ok()),

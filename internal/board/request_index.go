@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"sort"
 	"time"
 )
 
@@ -44,6 +45,28 @@ func (s Store) RequestIndex(project string, offset int, revision string, since i
 	for index := range list {
 		list[index] = requestListSummary(list[index])
 	}
+	group := func(status string) int {
+		switch status {
+		case NeedsYou:
+			return 0
+		case Failed:
+			return 1
+		case Review:
+			return 2
+		case "unknown":
+			return 3
+		case Working:
+			return 4
+		default:
+			return 5
+		}
+	}
+	sort.SliceStable(list, func(left, right int) bool {
+		if group(list[left].Status) != group(list[right].Status) {
+			return group(list[left].Status) < group(list[right].Status)
+		}
+		return requestBefore(list[left], list[right])
+	})
 	encoded, err := json.Marshal(list)
 	if err != nil {
 		return RequestPage{}, err
