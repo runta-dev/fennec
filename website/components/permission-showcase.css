@@ -154,7 +154,7 @@
 .perm-option-check {
   width: 18px;
   height: 18px;
-  margin-top: 4px;
+  align-self: center;
   display: grid;
   place-items: center;
   color: var(--muted);
