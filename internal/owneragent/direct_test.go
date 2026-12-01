@@ -263,7 +263,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 	if len(first.Messages) != 2 || len(second.Messages) != 2 || first.Messages[0]["role"] != "system" {
 		t.Fatalf("runs did not start fresh: %d and %d messages", len(first.Messages), len(second.Messages))
 	}
-	if second.Model != OwnerModel || len(second.Tools) != len(toolList)+len(historyTools) {
+	if second.Model != OwnerModel || len(second.Tools) != len(toolList)+len(threadLookupTools)+len(historyTools) {
 		t.Fatalf("model %q, %d tools", second.Model, len(second.Tools))
 	}
 }

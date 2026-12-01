@@ -26,6 +26,8 @@ var fixtures = map[string]string{
 	"internal/board/links_test.go":              "multilingual request reference fixtures",
 	"desktop/src/app/card_preview.rs":           "multilingual queue card preview fixtures",
 	"internal/board/title_test.go":              "multilingual session title fixtures",
+	"internal/board/thread_search_test.go":      "multilingual thread search fixtures",
+	"internal/owneragent/threads_test.go":       "multilingual thread search fixtures",
 	"internal/queuescheduler/scheduler_test.go": "multilingual request text fixtures",
 	"internal/transcript/transcript_test.go":    "multilingual user messages in agent transcripts",
 	"ios/FennecTests/FennecTests.swift":         "multilingual chat preview and Markdown fixtures",

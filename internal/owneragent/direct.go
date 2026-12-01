@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,8 @@ import (
 
 // An owner agent run (FEN-314) is a goroutine in the queue service, not a
 // process: it calls the model through Magpie (magpie.go) and runs its tools
-// in process: reply and thread are Tools.Call, and the history tools read
+// in process: reply and thread are Tools.Call, the thread lookup tools
+// (FEN-350) Tools.Lookup, and the history tools read
 // the channel's day files (history.go). Every run starts a fresh
 // conversation; nothing carries over between runs.
 //
@@ -33,7 +35,7 @@ const maxSteps = 40
 // ownerTools are the model's tool definitions.
 var ownerTools = func() []map[string]any {
 	var out []map[string]any
-	for _, t := range append(append([]map[string]any{}, toolList...), historyTools...) {
+	for _, t := range slices.Concat(toolList, threadLookupTools, historyTools) {
 		out = append(out, map[string]any{"type": "function", "function": map[string]any{
 			"name": t["name"], "description": t["description"], "parameters": t["inputSchema"],
 		}})
@@ -105,6 +107,9 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 			return "", ctx.Err()
 		}
 		return historyCall(ctx, r.dir, name, raw)
+	}
+	if isLookup(name) {
+		return r.tools.Lookup(name, raw) // reads only: not acting
 	}
 	r.acted = true
 	return r.tools.Call(name, raw)

@@ -4,7 +4,8 @@
 // calls the model through Magpie, and only Magpie (FEN-314). Its tools are
 // `reply`, its answer in the channel, `thread`, which files a Fennec thread,
 // changes a thread's status or sends a follow-up to the agent working on a
-// thread, and the read-only history tools. Messages the person posts while
+// thread, the read-only thread lookup tools (FEN-350) and the read-only
+// history tools. Messages the person posts while
 // it works interrupt it and are handed to it.
 package owneragent
 
