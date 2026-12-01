@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { ArrowRight, ArrowUpRight, Download, Github, Check, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Download, Github, Check, Smartphone } from 'lucide-react';
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
 import PermissionShowcase from '../components/PermissionShowcase';
@@ -26,7 +26,7 @@ export default function Home() {
         <p className="hero-enter hero-delay-1">Hand Codex, Claude Code, or Antigravity a task that runs for hours. <br/>Fennec keeps it going in the cloud and brings you back to the same session.</p>
         <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
-        <span className="platform-note hero-enter hero-delay-3">macOS · Apple Silicon · <a className="hipaa-link" href="https://trust.runta.com/"><ShieldCheck size={12}/>HIPAA compliant</a></span>
+        <span className="platform-note hero-enter hero-delay-3">macOS · Apple Silicon</span>
         <a className="text-link hero-self-hosted hero-enter hero-delay-4" href="/self-hosted/">Self-hosted: run your agents on a Linux machine you control <ArrowUpRight size={15}/></a>
       </section>
 
