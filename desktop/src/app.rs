@@ -585,6 +585,13 @@ impl FennecWindow {
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
             // FEN-294: the main channel page.
             (Some("main"), _, _) => self.go(Route::Main, window, cx),
+            // FEN-296: a click on a Sessions card beside the main channel.
+            (Some("main-session"), Some(n), _) => {
+                self.go(Route::Main, window, cx);
+                if let Ok(n) = n.parse() {
+                    self.open_main_session(n, window, cx);
+                }
+            }
             (Some("request"), Some(n), _) => {
                 if let Ok(n) = n.parse() {
                     self.open_request(n, window, cx);
