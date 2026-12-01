@@ -48,6 +48,9 @@ func TestQuietMacStepsOnlyOnBoardChanges(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
+	// The Mac's view of a cloud session (a live terminal for a run that is
+	// not on this computer) doesn't keep it stepping.
+	exec.live.Store(true)
 	waitFor("no first step", func() bool { return exec.lists.Load() >= 1 })
 	time.Sleep(4500 * time.Millisecond)
 	if n := exec.lists.Load(); n != 1 {
@@ -68,8 +71,7 @@ func TestQuietMacStepsOnlyOnBoardChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor("a request routed here didn't wake the scheduler", func() bool { return exec.lists.Load() >= 2 })
-	// A live session here keeps it stepping every 2 s.
-	exec.live.Store(true)
+	// A request running here keeps it stepping every 2 s.
 	store.CreateRequest(p.ID, "me", "Again", "")
 	n := exec.lists.Load()
 	waitFor("a Mac with a live session stopped stepping", func() bool { return exec.lists.Load() >= n+3 })
