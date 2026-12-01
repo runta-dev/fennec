@@ -29,8 +29,9 @@ struct QueueSettingsView: View {
                     GroupHeader(title: L10n.text("desktop.queue")).padding(.horizontal, -18)
                     ListCard {
                         Button { path.append(.workers(project.id)) } label: {
-                            ListRow(title: L10n.text("desktop.agents"), showDivider: false) { trailing(project.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
+                            ListRow(title: L10n.text("desktop.agents")) { trailing(project.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
                         }.buttonStyle(.plain)
+                        dispatchRows(project)
                     }
                     ListCard {
                         Button { path.append(.knowledge(project.id)) } label: {
@@ -59,6 +60,31 @@ struct QueueSettingsView: View {
                 Button(L10n.text("desktop.cancel"), role: .cancel) {}
             } message: { Text(L10n.text("desktop.delete_queue_detail")) }
             .queueActionAlert()
+        }
+    }
+
+    /// FEN-491: one agent for every thread, or several picked by what is
+    /// left of each plan.
+    @ViewBuilder private func dispatchRows(_ project: BoardProject) -> some View {
+        let single = project.singleAgent
+        ListRow(title: L10n.text("desktop.dispatch"), showDivider: single != nil) {
+            Picker("", selection: Binding(
+                get: { single != nil },
+                set: { one in save(project, ["dispatch": one ? "single" : "multiple"]) }
+            )) {
+                Text(L10n.text("desktop.dispatch_single")).tag(true)
+                Text(L10n.text("desktop.dispatch_multiple")).tag(false)
+            }.labelsHidden().tint(Theme.fg2)
+        }
+        if let single {
+            ListRow(title: L10n.text("desktop.agent"), showDivider: false) {
+                Picker("", selection: Binding(
+                    get: { single },
+                    set: { kind in save(project, ["dispatch": "single", "agent": kind.launcherID]) }
+                )) {
+                    ForEach(project.agentsOn.contains(single) ? project.agentsOn : project.agentsOn + [single]) { Text($0.displayName).tag($0) }
+                }.labelsHidden().tint(Theme.fg2)
+            }
         }
     }
 

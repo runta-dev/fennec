@@ -710,6 +710,80 @@ impl FennecWindow {
                     .child(field(t("description"), None, &s.description))
                     .child(field(t("repository"), None, &s.repository)),
             )
+            .child(
+                div()
+                    .mt(px(22.0))
+                    .mb(px(10.0))
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(t("queue")),
+            )
+            .child(self.dispatch_card(p, cx))
+    }
+
+    /// FEN-491: one agent for every thread, or several picked by what is
+    /// left of each plan. Same segmented control as the app's Settings.
+    fn dispatch_card(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
+        let choice = |id: SharedString, label: String, on: bool, change: serde_json::Value| {
+            div()
+                .id(id)
+                .h(px(28.0))
+                .px(px(10.0))
+                .rounded(px(6.0))
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .text_color(if on { c("f_text") } else { c("f_muted") })
+                .when(on, |d| d.bg(c("f_card")).shadow(ui::selection_ring()))
+                .when(!on, |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if !on {
+                        this.patch_project(change.clone(), window, cx)
+                    }
+                }))
+                .child(label)
+        };
+        let segments = |children: Vec<Stateful<Div>>| {
+            h_flex().p(px(2.0)).gap(px(2.0)).rounded(px(8.0)).bg(c("f_line")).children(children)
+        };
+        let row = |label: String, control: Div| {
+            h_flex()
+                .min_h(px(48.0))
+                .gap(px(14.0))
+                .child(div().flex_1().text_size(px(13.0)).child(label))
+                .child(control)
+        };
+        let single = p.single_agent();
+        let mut rows = vec![row(
+            t("dispatch"),
+            segments(vec![
+                choice("dispatch-single".into(), t("dispatch_single"), single.is_some(), json!({"dispatch": "single"})),
+                choice("dispatch-multiple".into(), t("dispatch_multiple"), single.is_none(), json!({"dispatch": "multiple"})),
+            ]),
+        )];
+        if let Some(picked) = single {
+            let mut agents = p.agents_on();
+            if !picked.is_empty() && !agents.contains(&picked) {
+                agents.push(picked.clone());
+            }
+            let options = agents
+                .into_iter()
+                .map(|a| {
+                    let on = a == picked;
+                    let name = crate::sessions::agent_name(&a).to_string();
+                    choice(format!("dispatch-agent-{a}").into(), name, on, json!({"dispatch": "single", "agent": a}))
+                })
+                .collect();
+            rows.push(row(t("agent"), segments(options)).sep_t());
+        }
+        v_flex()
+            .bg(c("f_card"))
+            .border_1()
+            .border_color(c("f_line"))
+            .rounded(px(11.0))
+            .px(px(14.0))
+            .py(px(4.0))
+            .children(rows)
     }
 
     fn knowledge(&self, cx: &mut Context<Self>) -> AnyElement {

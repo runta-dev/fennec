@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"fennec/internal/board"
 )
@@ -55,6 +56,9 @@ type Tools struct {
 	Credit *Credit
 	// Model is the model the run is on (FEN-485): its posts record it.
 	Model *string
+	// Usage reads the subscriptions' room (Runner.Usage), for the agent of
+	// a thread it files (dispatch.go, FEN-491); nil leaves it as asked.
+	Usage func() *Usage
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -275,7 +279,7 @@ var toolList = []map[string]any{
 				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
 					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
 				"body":   map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"agent":  map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...); empty uses the project's."},
+				"agent":  map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
 				"ref":    map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
 				"status": map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
 				"text":   map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
@@ -434,6 +438,11 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if agent != "" && !board.Agents[agent] {
 			return "", fmt.Errorf("unknown agent %q", agent)
 		}
+		var usage *Usage
+		if t.Usage != nil {
+			usage = t.Usage()
+		}
+		agent = pickAgent(p, agent, usage, time.Now())
 		r, err := t.Store.CreateRequestFrom(p.ID, t.Author, title, body, images, board.Choice{Agent: agent}, origin)
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
@@ -442,10 +451,10 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		// trigger's, not the person's: closed without their acceptance.
 		if t.Watchers != nil && len(*t.Watchers) > 0 {
 			if err := t.Store.SetRequestTrigger(p.ID, r.Number, (*t.Watchers)[0]); err == nil {
-				return fmt.Sprintf("Filed %s-%d %q in %s; it is %s. Opened by the trigger %s: when it is finished, mark it done yourself.", p.Key, r.Number, r.Title, p.Name, r.Status, (*t.Watchers)[0]), nil
+				return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s. Opened by the trigger %s: when it is finished, mark it done yourself.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status, (*t.Watchers)[0]), nil
 			}
 		}
-		return fmt.Sprintf("Filed %s-%d %q in %s; it is %s.", p.Key, r.Number, r.Title, p.Name, r.Status), nil
+		return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status), nil
 	case "status":
 		p, n, err := t.find(ref)
 		if err != nil {
@@ -627,4 +636,12 @@ func (t Tools) image(id string) (board.Attachment, error) {
 		}
 	}
 	return board.Attachment{}, fmt.Errorf("no image %q in the channel or this project's threads", id)
+}
+
+// takenBy names the agent a filed thread went to, for the tool's answer.
+func takenBy(r board.Request) string {
+	if r.Agent == "" {
+		return ""
+	}
+	return " for " + r.Agent
 }

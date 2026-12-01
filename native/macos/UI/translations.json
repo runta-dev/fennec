@@ -147,6 +147,10 @@
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
     "desktop.add_own_agent_draft": {"en-US": "Add my own agent to Fennec: ", "zh-CN": "在 Fennec 里添加我自己的 agent："},
     "desktop.agents": {"en-US": "Agents", "zh-CN": "Agents"},
+    "desktop.agent": {"en-US": "Agent", "zh-CN": "Agent"},
+    "desktop.dispatch": {"en-US": "Scheduling", "zh-CN": "调度"},
+    "desktop.dispatch_single": {"en-US": "Single agent", "zh-CN": "单一 Agent"},
+    "desktop.dispatch_multiple": {"en-US": "Multiple agents", "zh-CN": "多个 Agent"},
     "desktop.agents_hint": {
       "en-GB": "The first enabled agent handles new requests using its Run location",
       "en-US": "The first enabled agent handles new requests using its Run location",

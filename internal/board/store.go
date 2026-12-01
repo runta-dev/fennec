@@ -56,6 +56,35 @@ var (
 	ErrConflict = errors.New("conflict")
 )
 
+// Dispatch modes (Project.Dispatch, FEN-491).
+const (
+	DispatchSingle   = "single"
+	DispatchMultiple = "multiple"
+)
+
+// FixedAgent is the agent every thread goes to in Dispatch "single": Agent,
+// else the first turned-on worker. "" when the project picks by usage.
+func (p Project) FixedAgent() string {
+	if p.Dispatch != DispatchSingle {
+		return ""
+	}
+	if Agents[p.Agent] {
+		return p.Agent
+	}
+	return p.FirstWorker()
+}
+
+// FirstWorker is the first turned-on worker, the agent of a request that
+// asked for none.
+func (p Project) FirstWorker() string {
+	for _, w := range p.Workers {
+		if w.On && Agents[w.Agent] {
+			return w.Agent
+		}
+	}
+	return ""
+}
+
 // Agents that can work on requests (the cloud runtime's launchable agents).
 var Agents = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
 
@@ -86,6 +115,14 @@ type Project struct {
 	// still carry these keys load as before; the keys are ignored and
 	// dropped on the next write.
 	Workers []Worker `json:"workers"`
+	// Dispatch is how the owner agent picks the agent of a thread it files
+	// (FEN-491): "single" sends every thread to Agent; "" or "multiple"
+	// (the default) picks among the turned-on workers by what is left of
+	// their subscriptions (owner.pickAgent).
+	Dispatch string `json:"dispatch,omitempty"`
+	// Agent is the single agent of Dispatch "single"; empty or not a
+	// launchable agent uses the first turned-on worker.
+	Agent string `json:"agent,omitempty"`
 	// Channels are where outside messages become this project's requests
 	// (FEN-228, Settings › Channels).
 	Channels []Channel `json:"channels,omitempty"`
@@ -547,7 +584,8 @@ func validProject(p Project) error {
 		(p.Repository == "" || repository.MatchString(p.Repository)) && color.MatchString(p.Color) &&
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
 		(p.IconDark == "" || (p.Icon != "" && len(p.IconDark) <= maxIcon && iconData.MatchString(p.IconDark))) &&
-		len(p.Workers) >= 1 && len(p.Workers) <= 12 && (p.TimeZone == "" || ValidTimeZone(p.TimeZone))
+		len(p.Workers) >= 1 && len(p.Workers) <= 12 && (p.TimeZone == "" || ValidTimeZone(p.TimeZone)) &&
+		(p.Dispatch == "" || p.Dispatch == DispatchSingle || p.Dispatch == DispatchMultiple) && (p.Agent == "" || Agents[p.Agent])
 	if !ok {
 		return ErrInvalid
 	}

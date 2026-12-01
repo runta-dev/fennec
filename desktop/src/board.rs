@@ -85,12 +85,37 @@ pub struct Project {
     /// When this Mac's board replica last synced with the cloud (RFC 3339).
     pub synced_at: String,
     pub workers: Vec<Worker>,
+    /// How threads get their agent (FEN-491): "single" sends them all to
+    /// `agent`; empty or "multiple" picks by what is left of each plan.
+    pub dispatch: String,
+    pub agent: String,
     pub channels: Vec<Channel>,
     pub open: usize,
     pub needs_you: usize,
 }
 
 impl Project {
+    /// The project's turned-on agents, in order.
+    pub fn agents_on(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for w in self.workers.iter().filter(|w| w.on) {
+            if !out.contains(&w.agent) {
+                out.push(w.agent.clone());
+            }
+        }
+        out
+    }
+
+    /// The agent every thread goes to when set to one (FEN-491): `agent`,
+    /// else the first turned-on one, as the board picks it.
+    pub fn single_agent(&self) -> Option<String> {
+        if self.dispatch != "single" {
+            return None;
+        }
+        let on = self.agents_on();
+        Some(if self.agent.is_empty() { on.first().cloned().unwrap_or_default() } else { self.agent.clone() })
+    }
+
     pub fn display_name(&self) -> String {
         self.display_copy("starter_queue_name", &self.name, crate::i18n::language())
     }

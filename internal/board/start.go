@@ -34,18 +34,17 @@ func WaitLaunches() { launches.Wait() }
 // with no agent turned on.
 const NoAgentFailure = "No agent to work on it: pick one in the New Request box"
 
-// begin gives r a new run at once: the agent it asked for (else the project's
-// first turned-on worker), routed to where that agent runs, in state
-// "starting". With no agent to pick it fails at once instead of waiting.
+// begin gives r a new run at once: the agent it asked for (else the
+// project's single agent, else its first turned-on worker), routed to where
+// that agent runs, in state "starting". With no agent to pick it fails at
+// once instead of waiting.
 func (s Store) begin(p Project, r *Request, now time.Time) {
 	agent := r.Agent
 	if !Agents[agent] {
-		agent = ""
-		for _, w := range p.Workers {
-			if w.On && Agents[w.Agent] {
-				agent = w.Agent
-				break
-			}
+		// FEN-491: a project set to one agent sends it there.
+		agent = p.FixedAgent()
+		if agent == "" {
+			agent = p.FirstWorker()
 		}
 	}
 	r.Updated, r.Reclaim, r.Closed = now, false, nil

@@ -184,3 +184,37 @@ func TestCommandReplies(t *testing.T) {
 		t.Fatal("replied to a missing request")
 	}
 }
+
+// FEN-491: a project's dispatch setting is checked, and a project set to
+// one agent gives that agent the requests that asked for none.
+func TestProjectDispatch(t *testing.T) {
+	s := Store{Home: t.TempDir(), Role: "cloud"}
+	p, err := s.CreateProject(Project{Name: "Dispatch", Key: "DS", Workers: []Worker{{Agent: "claude", On: true}, {Agent: "codex", On: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`{"dispatch":"round-robin"}`, `{"agent":"nobody"}`} {
+		if _, err := s.UpdateProject(p.ID, json.RawMessage(bad)); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
+	if p.FixedAgent() != "" {
+		t.Fatalf("default fixed agent %q", p.FixedAgent())
+	}
+	p, err = s.UpdateProject(p.ID, json.RawMessage(`{"dispatch":"single","agent":"codex"}`))
+	if err != nil || p.FixedAgent() != "codex" {
+		t.Fatalf("single: %q, %v", p.FixedAgent(), err)
+	}
+	r, err := s.CreateRequest(p.ID, "shiqimei", "Nobody asked", "b")
+	if err != nil || r.Agent != "codex" {
+		t.Fatalf("request agent %q, %v", r.Agent, err)
+	}
+	p, err = s.UpdateProject(p.ID, json.RawMessage(`{"dispatch":"multiple"}`))
+	if err != nil || p.FixedAgent() != "" {
+		t.Fatalf("multiple: %q, %v", p.FixedAgent(), err)
+	}
+	r, _ = s.CreateRequest(p.ID, "shiqimei", "Back to the first", "b")
+	if r.Agent != "claude" {
+		t.Fatalf("multiple request agent %q", r.Agent)
+	}
+}
