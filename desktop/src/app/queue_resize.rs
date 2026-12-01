@@ -1,7 +1,8 @@
 //! Resizing the queue's request list against the thread left of it (FEN-289), using the
 //! same GPUI resize band as Herdr. The width persists through the daemon's
 //! `desktop.settings` as `queue_width` (THI-153). FEN-106 replaced the sidebar
-//! (whose width used to be resized here too) with a fixed rail.
+//! (whose width used to be resized here too) with a fixed rail; FEN-304
+//! made the rail resizable again (rail_resize.rs).
 use super::*;
 use gpui_base::{HandleEdge, resize_handle};
 use serde_json::json;
@@ -29,7 +30,7 @@ impl Render for QueueDrag {
 impl FennecWindow {
     /// Width left for the request list and the thread, right of the rail.
     fn main_width(&self, window: &Window) -> f32 {
-        f32::from(window.viewport_size().width) - super::rail::RAIL_WIDTH
+        f32::from(window.viewport_size().width) - self.rail_width(window)
     }
     fn queue_max(&self, window: &Window) -> f32 {
         (self.main_width(window) - THREAD_MIN).clamp(QUEUE_MIN, QUEUE_MAX)

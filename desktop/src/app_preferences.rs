@@ -21,6 +21,8 @@ pub struct Preferences {
     pub sidebar_width: u16,
     /// The queue's request list; 0 follows the window (a third of it, so list:thread is 1:2).
     pub queue_width: u16,
+    /// The sidebar, dragged wider or narrower (FEN-304); 0 is the default width.
+    pub rail_width: u16,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -34,6 +36,7 @@ impl Default for Preferences {
             padding_y: 0,
             sidebar_width: 252,
             queue_width: 0,
+            rail_width: 0,
         }
     }
 }
@@ -80,6 +83,7 @@ impl State {
                     && p.padding_y <= 32
                     && (180..=480).contains(&p.sidebar_width)
                     && (p.queue_width == 0 || (240..=720).contains(&p.queue_width))
+                    && (p.rail_width == 0 || (180..=400).contains(&p.rail_width))
             })
             .unwrap_or_default();
         Self {
@@ -157,6 +161,9 @@ impl FennecWindow {
                     Ok(mut value) => {
                         if this.column_resize_busy() {
                             value.queue_width = this.app_preferences.value.queue_width;
+                        }
+                        if this.rail_resize_busy() {
+                            value.rail_width = this.app_preferences.value.rail_width;
                         }
                         this.app_preferences.value = value;
                         this.apply_desktop_preferences(window, cx);

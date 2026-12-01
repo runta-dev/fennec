@@ -114,3 +114,28 @@ func TestDesktopWindowDefaultsToDarkWhileMenuBarFollowsSystem(t *testing.T) {
 		t.Fatal("saved choice was overridden", got)
 	}
 }
+
+func TestRailWidthPersistsAndZeroMeansDefault(t *testing.T) {
+	home := t.TempDir()
+	s := newDesktopWindowSettings(home)
+	if s.get().RailWidth != 0 {
+		t.Fatal(s.get())
+	}
+	if _, err := s.set(context.Background(), json.RawMessage(`{"rail_width":300}`)); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := newDesktopWindowSettings(home).get(); loaded.RailWidth != 300 || loaded.QueueWidth != 0 {
+		t.Fatal(loaded)
+	}
+	for _, body := range []string{`{"rail_width":179}`, `{"rail_width":401}`, `{"rail_width":-1}`} {
+		if _, err := s.set(context.Background(), json.RawMessage(body)); err == nil {
+			t.Fatal("invalid rail width accepted", body)
+		}
+	}
+	if _, err := s.set(context.Background(), json.RawMessage(`{"rail_width":0}`)); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := newDesktopWindowSettings(home).get(); loaded.RailWidth != 0 {
+		t.Fatal(loaded)
+	}
+}

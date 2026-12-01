@@ -33,6 +33,7 @@ mod thread_wait;
 mod rail;
 mod nav_history;
 mod queue_resize;
+mod rail_resize;
 #[cfg(test)]
 mod reply_tests;
 #[cfg(test)]
@@ -43,6 +44,8 @@ mod board_scope_tests;
 mod column_layout_tests;
 #[cfg(test)]
 mod queue_resize_tests;
+#[cfg(test)]
+mod rail_resize_tests;
 
 use crate::board::{self, Project, Request};
 use crate::hc::{Core, EventLines, Stream};
@@ -227,8 +230,6 @@ pub struct FennecWindow {
     restored_queue: Option<String>,
     opening_thread_session: bool,
     notice: Option<String>,
-    /// The terminal the rail's terminal button goes back to.
-    last_terminal: Option<String>,
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
     rail_hover: rail::RailHover,
     rail_drag: rail::RailDrag,
@@ -242,6 +243,8 @@ pub struct FennecWindow {
     queue_scroll: ScrollHandle,
     pub(crate) queue_resize: queue_resize::State,
     queue_resize_from_auto: bool,
+    /// FEN-304: dragging the sidebar's right edge.
+    pub(crate) rail_resize: rail_resize::State,
     focus: FocusHandle,
     pending_focus: Option<String>,
     confirmed_session: Option<String>,
@@ -448,7 +451,6 @@ impl FennecWindow {
             restored_queue: None,
 		    opening_thread_session: false,
             notice: None,
-            last_terminal: None,
             rail_hover: Default::default(),
             rail_drag: Default::default(),
             history: Default::default(),
@@ -457,6 +459,7 @@ impl FennecWindow {
             queue_scroll: ScrollHandle::new(),
             queue_resize: Default::default(),
             queue_resize_from_auto: false,
+            rail_resize: Default::default(),
             focus: cx.focus_handle(),
             pending_focus: None,
             confirmed_session: None,
@@ -605,6 +608,13 @@ impl FennecWindow {
             (Some("column-width"), Some(w), _) if crate::preview::active() => {
                 if let Ok(w) = w.parse() {
                     self.app_preferences.value.queue_width = w;
+                }
+            }
+            // FEN-304: the sidebar at a width (0 is the default). Preview
+            // only; nothing is saved.
+            (Some("rail-width"), Some(w), _) if crate::preview::active() => {
+                if let Ok(w) = w.parse() {
+                    self.app_preferences.value.rail_width = w;
                 }
             }
             // FEN-296: a tab of the column beside the channel.
@@ -3586,9 +3596,6 @@ impl Render for FennecWindow {
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);
         let route = self.route.clone();
-        if let Some(Route::Session(address)) = &route {
-            self.last_terminal = Some(address.clone());
-        }
         self.note_place();
         if let Some(Route::Project(id)) = &route {
             if self.main.project.as_ref() != Some(id) || self.main.polling.as_ref() != Some(id) {
@@ -3676,12 +3683,14 @@ impl Render for FennecWindow {
             }))
             .on_drag_move::<queue_resize::QueueDrag>(cx.listener(Self::drag_queue))
             .on_drop(cx.listener(|this,_:&queue_resize::QueueDrag,window,cx|this.finish_queue_resize(window,cx)))
+            .on_drag_move::<rail_resize::RailResizeDrag>(cx.listener(Self::drag_rail))
+            .on_drop(cx.listener(|this,_:&rail_resize::RailResizeDrag,window,cx|this.finish_rail_resize(window,cx)))
             // FEN-281: a queue dragged off the rail goes back to its place.
             .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
-                if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);}
+                if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}
             }))
-            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,_,window,cx|this.finish_queue_resize(window,cx)))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,_,window,cx|{this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}))
             // ⌘K (Ctrl-K elsewhere) goes to search; Esc there clears it.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if this.image_viewer_key(&e.keystroke.key, cx) {
@@ -3693,6 +3702,7 @@ impl Render for FennecWindow {
                 let k = &e.keystroke;
                 if k.key == "escape" && cx.has_active_drag() {
                     this.cancel_queue_resize(window,cx);
+                    this.cancel_rail_resize(window,cx);
                     cx.stop_active_drag(window);
                     this.layout.hover = None;
                     cx.stop_propagation();

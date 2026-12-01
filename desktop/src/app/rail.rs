@@ -1,7 +1,8 @@
 //! FEN-106: a title bar across the window (the traffic lights at its left,
 //! search in the middle) over a narrow rail on the left edge, as in Discord,
-//! instead of the old sidebar. The rail holds the local terminal, the queues
-//! (one icon each), New queue, and Settings at the bottom. The queue column
+//! instead of the old sidebar. The rail holds the queues (one icon each),
+//! New queue, and Settings at the bottom (FEN-304 took the local terminal's
+//! button out; ⌘T still opens a shell). The queue column
 //! and the thread beside it fill the rest of the window.
 //!
 //! FEN-125: rail buttons grow under the pointer. FEN-308: the title bar and
@@ -14,9 +15,10 @@ use crate::ui::Hairline as _;
 use super::*;
 use std::time::Instant;
 
-/// The sidebar's width. FEN-287: a list of rows (icon, then the name and a
-/// second line beside it, like a chat app's conversation list); it was a
-/// 72 pt rail of icons lined up under the traffic lights.
+/// The sidebar's default width. FEN-287: a list of rows (icon, then the name
+/// and a second line beside it, like a chat app's conversation list); it was
+/// a 72 pt rail of icons lined up under the traffic lights. FEN-304: its right
+/// edge drags it wider or narrower (`rail_width`, rail_resize.rs).
 pub(crate) const RAIL_WIDTH: f32 = 232.0;
 /// The title bar's height; the traffic lights (y 17–29) sit in its middle.
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
@@ -45,6 +47,8 @@ const QUEUES_GAP: f32 = 2.0;
 pub(crate) struct ProjectDrag {
     id: String,
     project: Project,
+    /// The sidebar's width when the drag started.
+    width: f32,
 }
 
 impl Render for ProjectDrag {
@@ -58,7 +62,7 @@ impl Render for ProjectDrag {
             Some(self.project.display_description().into()),
             true,
         )
-        .w(px(RAIL_WIDTH - 2.0 * ROW_INSET))
+        .w(px(self.width - 2.0 * ROW_INSET))
         .bg(c("f_field"))
         .shadow_lg()
     }
@@ -250,18 +254,6 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// The rail's terminal button: back to the terminal shown last, or a
-    /// new local shell. More shells open as tabs there (⌘T or +).
-    pub(super) fn open_local_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let alive = |this: &Self, a: &String| {
-            this.layout.members.contains_key(a) || this.sessions.iter().any(|s| &s.address == a)
-        };
-        match self.last_terminal.clone().filter(|a| alive(self, a)) {
-            Some(address) => self.go(Route::Session(address), window, cx),
-            None => self.start_session(String::new(), window, cx),
-        }
-    }
-
     /// The title bar: it moves the window like a native one, holds the
     /// traffic lights at its left and search (⌘K) in its middle, with
     /// knowledge to its right. It has no
@@ -306,7 +298,7 @@ impl FennecWindow {
             // FEN-308: one hairline between the title bar and everything under it.
             .sep_b()
             // FEN-287: search is centred over the content, right of the sidebar.
-            .pl(px(RAIL_WIDTH + 12.0))
+            .pl(px(self.rail_width(window) + 12.0))
             .pr(px(12.0))
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
             .child(middle)
@@ -477,34 +469,6 @@ impl FennecWindow {
         )
     }
 
-    /// The terminal button wears the icon of the tab its terminal shows
-    /// (Node, Claude, a shell…), so it matches the tab strip (FEN-127).
-    /// Before any terminal opened it is the plain terminal glyph.
-    ///
-    /// A shell (or a program not known yet) is drawn exactly like that plain
-    /// glyph, and the terminal counts as alive while its view is open, so a
-    /// core resync that briefly empties the session list or the activity
-    /// result doesn't flash the button to a different icon (FEN-161).
-    fn rail_terminal_icon(&self, selected: bool) -> Box<dyn FnOnce(f32, bool) -> AnyElement + '_> {
-        let alive = |a: &String| {
-            self.layout.members.contains_key(a)
-                || self.sessions.iter().any(|s| &s.address == a)
-                || self.terms.contains_key(&self.shown_tab(a))
-        };
-        let program = self.last_terminal.as_ref().filter(|a| alive(a)).map(|root| {
-            let tab = self.shown_tab(root);
-            tab.strip_prefix("local:").unwrap_or(&tab).to_string()
-        });
-        match program.filter(|p| !self.program(p)["shell"].as_bool().unwrap_or(true)) {
-            Some(program) => Box::new(Self::rail_tile(
-                move |size, _| self.program_icon(&program, "shell", size),
-                selected,
-                false,
-            )),
-            None => Box::new(Self::rail_glyph("term", selected, false)),
-        }
-    }
-
     /// A rail button's tile, as in Slack: no square at rest, a faint one on
     /// hover, a lighter one when selected. `filled` keeps the faint square at
     /// rest (New queue). `icon` draws the glyph at a size and color.
@@ -612,6 +576,7 @@ impl FennecWindow {
         // A drop anywhere clears `hover` (`cancel_project_drag`), and a stale
         // one never shows without a drag going on.
         let dragging = self.rail_drag.hover.clone().filter(|_| cx.has_active_drag());
+        let width = self.rail_width(window);
         let mut projects = self.visible_projects();
         if let Some((id, slot)) = &dragging {
             let order = moved(projects.iter().map(|p| p.id.clone()).collect(), id, *slot);
@@ -621,7 +586,7 @@ impl FennecWindow {
             .into_iter()
             .map(|p| {
                 let ghost = dragging.as_ref().is_some_and(|(id, _)| id == &p.id);
-                let drag = ProjectDrag { id: p.id.clone(), project: p.clone() };
+                let drag = ProjectDrag { id: p.id.clone(), project: p.clone(), width };
                 let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) if id == &p.id);
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
@@ -709,36 +674,18 @@ impl FennecWindow {
                 .into_any_element()
             })
             .collect();
-        let terminal_shown = matches!(route, Some(Route::Session(_)));
         let settings_shown = route == Some(Route::AppSettings);
-        // FEN-159: a hairline, one device pixel tall (0.5 pt on Retina). The
-        // margin grows by what the line lost, so the rail keeps its spacing.
-        let hairline = px(1.0 / window.scale_factor());
-        let separator = move || div().w(px(RAIL_WIDTH - 4.0 * ROW_INSET)).h(hairline).my((px(6.0) - hairline) / 2.0).bg(c("f_line")).flex_none();
         v_flex()
             .id("rail")
             .debug_selector(|| "rail".into())
-            .w(px(RAIL_WIDTH))
+            .relative()
+            .w(px(width))
             .h_full()
             .flex_none()
             // FEN-308: one hairline between the sidebar and the content.
             .sep_r()
             .items_center()
             .pt(px(4.0))
-            .child(
-                self.rail_item(
-                    "rail-terminal".into(),
-                    t("terminal").into(),
-                    None,
-                    terminal_shown,
-                    self.rail_terminal_icon(terminal_shown),
-                    now,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_local_terminal(window, cx))),
-            )
-            .child(separator())
             .child(
                 v_flex()
                     .id("rail-queues")
@@ -787,6 +734,8 @@ impl FennecWindow {
                     .on_click(cx.listener(|this, _, window, cx| this.open_app_settings(window, cx))),
                 ),
             )
+            // FEN-304: drag the right edge to resize, double-click for the default.
+            .child(self.rail_resize_handle(cx))
     }
 
     /// No project to show yet. The board always has one (FEN-231: the

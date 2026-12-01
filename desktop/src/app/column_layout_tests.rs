@@ -1,5 +1,5 @@
 //! FEN-106: a title bar (traffic lights, search) over a narrow rail
-//! (terminal, queues, settings) that replaces the sidebar; the queue column
+//! (queues, settings; FEN-304 took the terminal out) that replaces the sidebar; the queue column
 //! and the thread beside it fill the rest.
 
 use super::{FennecWindow, Route, rail::RAIL_WIDTH};
@@ -29,12 +29,13 @@ fn request(number: u64) -> Request {
 }
 
 #[gpui::test]
-fn rail_holds_terminal_queues_and_settings(cx: &mut TestAppContext) {
+fn rail_holds_queues_and_settings(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx);
     let rail = cx.debug_bounds("rail").expect("rail");
     assert_eq!(rail.left(), px(0.0));
     assert_eq!(rail.size.width, px(RAIL_WIDTH));
-    let terminal = cx.debug_bounds("rail-terminal").expect("terminal button");
+    // FEN-304: no Terminal row; ⌘T still opens a shell.
+    assert!(cx.debug_bounds("rail-terminal").is_none());
     let fennec = cx.debug_bounds("rail-queue-fennec").expect("queue icon");
     let website = cx.debug_bounds("rail-queue-website").expect("queue icon");
     let settings = cx.debug_bounds("rail-settings").expect("settings button");
@@ -46,7 +47,7 @@ fn rail_holds_terminal_queues_and_settings(cx: &mut TestAppContext) {
     // FEN-287: centred over the content right of the sidebar, not the window.
     let content_center = (RAIL_WIDTH + 12.0 + 1200.0 - 12.0) / 2.0;
     assert!((search.center().x - px(content_center)).abs() < px(1.0), "search is centered");
-    assert!(terminal.bottom() <= fennec.top() && fennec.bottom() <= website.top());
+    assert!(fennec.bottom() <= website.top());
     assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
     let column = cx.debug_bounds("queue-column").expect("queue column");
     // FEN-289: the thread is in the middle and the queue column on the right.
