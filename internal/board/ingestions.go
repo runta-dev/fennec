@@ -542,6 +542,24 @@ func (f IngestionFeed) Declared(project string, w WatcherFile) IngestionFeed {
 	return f
 }
 
+func (f IngestionFeed) WithRetired(project string, declarations WatcherFile, stored IngestionFeed) IngestionFeed {
+	for _, declaration := range declarations.Watchers {
+		if declaration.State != WatcherRetired {
+			continue
+		}
+		status := ingestion.Status{Name: declaration.Name, Project: project, Title: declaration.Title}
+		for _, previous := range stored.Ingestions {
+			if previous.Name == declaration.Name {
+				status = previous
+				break
+			}
+		}
+		f.Ingestions = append(f.Ingestions, status)
+	}
+	sort.SliceStable(f.Ingestions, func(left, right int) bool { return f.Ingestions[left].Name < f.Ingestions[right].Name })
+	return f
+}
+
 // IngestionCatch is a finding and the owner agent's action on the same
 // thread and finding right after it, if any.
 type IngestionCatch struct {

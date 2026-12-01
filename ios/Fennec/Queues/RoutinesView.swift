@@ -1,0 +1,279 @@
+import SwiftUI
+
+struct RoutinesView: View {
+    var projectID: String
+    @Environment(QueueStore.self) private var queues
+    @State private var feed: RoutineFeed?
+    @State private var failed = false
+    @State private var channel = false
+    @State private var draft = ""
+
+    var body: some View {
+        Group {
+            if let feed {
+                if (feed.ingestions ?? []).isEmpty {
+                    Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
+                } else {
+                    List(feed.ingestions ?? []) { routine in
+                        NavigationLink {
+                            RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
+                        } label: {
+                            HStack(spacing: 10) {
+                                RoutineIcon(source: feed.faces?[routine.name]?.icon).frame(width: 20)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                    Text(routine.purpose(feed.faces?[routine.name])).font(.system(size: 13))
+                                        .foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }.padding(.vertical, 4)
+                        }
+                    }.listStyle(.plain)
+                }
+            } else if failed {
+                VStack(spacing: 12) {
+                    Text(L10n.text("desktop.routine_failed"))
+                    Button(L10n.text("desktop.k_retry")) { Task { await load() } }
+                }
+            } else {
+                ListSkeleton()
+            }
+        }
+        .navigationTitle(L10n.text("desktop.ingestions"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { draft = L10n.text("desktop.routine_create_prompt"); channel = true } label: {
+                    Image(systemName: "plus")
+                }.accessibilityLabel(L10n.text("desktop.routine_new"))
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { draft = ""; channel = true } label: { Image(systemName: "bubble.left") }
+                    .accessibilityLabel(L10n.text("desktop.routine_channel"))
+            }
+        }
+        .sheet(isPresented: $channel, onDismiss: { Task { await load() } }) {
+            RoutineChannelView(projectID: projectID, draft: draft)
+        }
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        do { feed = try await queues.routines(projectID); failed = false }
+        catch { failed = true }
+    }
+}
+
+struct RoutineDetailView: View {
+    var projectID: String
+    var routine: RoutineStatus
+    @State var face: RoutineFace?
+    @Environment(QueueStore.self) private var queues
+    @State private var detail: RoutineDetail?
+    @State private var failed = false
+    @State private var actionFailed = false
+    @State private var stopping = false
+    @State private var confirmStop = false
+    @State private var implementation = false
+    @State private var channel = false
+    @State private var loadingOlder = false
+
+    var body: some View {
+        Group {
+            if let detail {
+                List {
+                    Section(L10n.text("desktop.ingestion_watches")) {
+                        Text(detail.status.purpose(face))
+                    }
+                    Section(L10n.text("desktop.routine_when")) {
+                        Text(detail.status.schedule(face))
+                        if face?.state != "retired", let health = detail.status.health, ["down", "degraded", "suspicious"].contains(health) {
+                            Text(L10n.text("desktop.ingestion_\(health)")).foregroundStyle(.secondary)
+                        }
+                    }
+                    Section(L10n.text("desktop.ingestion_recent_catches")) {
+                        if (detail.events ?? []).isEmpty && (detail.status.runs ?? []).isEmpty {
+                            Text(L10n.text("desktop.ingestion_woke_none")).foregroundStyle(.secondary)
+                        }
+                        ForEach(detail.results) { event in
+                            VStack(alignment: .leading, spacing: 5) {
+                                MarkdownText(text: event.text)
+                                if let more = event.detail, more != event.text, !more.isEmpty {
+                                    DisclosureGroup(L10n.text("desktop.ingestion_tab_events")) { MarkdownText(text: more) }
+                                }
+                                Text(RoutineTime.relative(event.at)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        if detail.more == true {
+                            Button(L10n.text("desktop.routine_older")) { Task { await older() } }.disabled(loadingOlder)
+                        }
+                    }
+                    Section {
+                        Button(L10n.text("desktop.routine_edit")) { channel = true }
+                        if face?.state == "active" {
+                            Button(L10n.text(stopping ? "desktop.routine_stopping" : "desktop.ingestion_stop"), role: .destructive) { confirmStop = true }
+                                .disabled(stopping)
+                        } else if face?.state == "retired" {
+                            Text(L10n.text("desktop.ingestion_stopped")).foregroundStyle(.secondary)
+                        }
+                        if actionFailed { Text(L10n.text("desktop.routine_action_failed")).foregroundStyle(.secondary) }
+                    }
+                    Section {
+                        DisclosureGroup(L10n.text("desktop.ingestion_implementation"), isExpanded: $implementation) {
+                            if let script = face?.script, !script.isEmpty {
+                                Text(script).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                            }
+                            Text(([detail.status.output ?? ""] + (detail.status.logs ?? [])).joined(separator: "\n"))
+                                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        }
+                    }
+                }.listStyle(.plain)
+            } else if failed {
+                Button(L10n.text("desktop.k_retry")) { Task { await load() } }
+            } else { ThreadSkeleton() }
+        }
+        .navigationTitle(routine.displayTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(L10n.text("desktop.ingestion_stop_confirm"), isPresented: $confirmStop, titleVisibility: .visible) {
+            Button(L10n.text("desktop.ingestion_stop_yes"), role: .destructive) { Task { await stop() } }
+        }
+        .sheet(isPresented: $channel, onDismiss: { Task { await load() } }) {
+            RoutineChannelView(projectID: projectID, draft: L10n.text("desktop.routine_edit_prompt", values: ["name": routine.displayTitle]))
+        }
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        do {
+            async let read = queues.routine(projectID, name: routine.name)
+            async let list = queues.routines(projectID)
+            detail = try await read
+            face = try await list.faces?[routine.name]
+            failed = false
+        } catch { failed = true }
+    }
+
+    private func stop() async {
+        stopping = true; actionFailed = false
+        defer { stopping = false }
+        do { try await queues.stopRoutine(projectID, name: routine.name); await load() }
+        catch { actionFailed = true }
+    }
+
+    private func older() async {
+        guard let before = detail?.events?.map(\.id).min() else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            let page = try await queues.routine(projectID, name: routine.name, before: before)
+            let seen = Set(detail?.events?.map(\.id) ?? [])
+            detail?.events = (detail?.events ?? []) + (page.events ?? []).filter { !seen.contains($0.id) }
+            detail?.more = page.more
+        } catch { actionFailed = true }
+    }
+}
+
+struct RoutineChannelView: View {
+    var projectID: String
+    @State var draft: String
+    @Environment(QueueStore.self) private var queues
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var channel: RoutineChannel?
+    @State private var failed = false
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ForEach((channel?.messages ?? []).filter { $0.system != true }) { message in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(message.agent == true ? "Fennec" : (message.author ?? ""))
+                                .font(.caption).foregroundStyle(.secondary)
+                            if let proposal = message.proposal, proposal.isRoutine, let routine = proposal.watcher {
+                                Text(routine.displayTitle).fontWeight(.medium)
+                            }
+                            MarkdownText(text: message.body ?? "")
+                            if let proposal = message.proposal, proposal.isRoutine {
+                                proposalActions(message.id, proposal)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if channel?.working == true { ProgressView() }
+                    if failed {
+                        Button(L10n.text("desktop.k_retry")) { Task { await load() } }
+                        Text(L10n.text("desktop.routine_action_failed")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding()
+            }
+            .safeAreaInset(edge: .bottom) {
+                HStack(alignment: .bottom) {
+                    TextField(L10n.text("desktop.routine_message"), text: $draft, axis: .vertical).lineLimit(1...6)
+                    Button { Task { await send() } } label: { Image(systemName: "arrow.up") }
+                        .buttonStyle(.bordered).disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityLabel(L10n.text("desktop.send"))
+                }.padding().background(.bar)
+            }
+            .navigationTitle(L10n.text("desktop.routine_channel"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L10n.text("desktop.routine_close")) { dismiss() } } }
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                repeat {
+                    await load()
+                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                } while !Task.isCancelled
+            }
+        }
+    }
+
+    @ViewBuilder private func proposalActions(_ id: Int, _ proposal: RoutineProposal) -> some View {
+        HStack {
+            Spacer()
+            if proposal.state == "pending" {
+                Button(L10n.text(proposal.action == "retire" ? "desktop.watcher_keep" : "desktop.watcher_reject")) {
+                    Task { await decide(id, "reject") }
+                }.buttonStyle(.plain).disabled(busy)
+                Button {
+                    Task { await decide(id, "approve") }
+                } label: {
+                    Label(L10n.text(proposal.action == "retire" ? "desktop.watcher_retire" : "desktop.watcher_approve"), systemImage: "checkmark")
+                        .font(.system(size: 14, weight: .medium)).padding(.horizontal, 16).frame(height: 36)
+                }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule()).disabled(busy)
+            } else if proposal.state != "started" {
+                Text(L10n.text(stateKey(proposal.state))).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func stateKey(_ state: String?) -> String {
+        switch state {
+        case "approved", "auto": "desktop.proposal_approved"
+        case "rejected": "desktop.proposal_rejected"
+        case "stopped": "desktop.ingestion_stopped"
+        default: "desktop.watcher_superseded"
+        }
+    }
+
+    private func load() async {
+        do { channel = try await queues.routineChannel(projectID); failed = false }
+        catch { failed = true }
+    }
+
+    private func send() async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do { try await queues.sendRoutineMessage(projectID, text: text); draft = ""; await load() }
+        catch { failed = true }
+    }
+
+    private func decide(_ id: Int, _ decision: String) async {
+        busy = true
+        defer { busy = false }
+        do { try await queues.decideRoutine(projectID, message: id, decision: decision); await load() }
+        catch { failed = true }
+    }
+}

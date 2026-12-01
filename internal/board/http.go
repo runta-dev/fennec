@@ -581,7 +581,11 @@ func (s Store) Handler() http.Handler {
 		f, err := s.Ingestions(project)
 		wf, werr := s.Watchers(project)
 		if werr == nil {
+			stored := f
 			f = f.Declared(project, wf)
+			if r.URL.Query().Get("include_retired") == "1" {
+				f = f.WithRetired(project, wf, stored)
+			}
 		}
 		list := f.List()
 		if b, e := s.WatcherBook(project); e == nil {
@@ -608,7 +612,7 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		if wf, e := s.Watchers(project); e == nil {
-			f = f.Declared(project, wf)
+			f = f.Declared(project, wf).WithRetired(project, wf, f)
 		}
 		d, err := f.Detail(r.PathValue("name"), before, limit)
 		if b, e := s.WatcherBook(project); e == nil && err == nil {

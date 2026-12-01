@@ -87,6 +87,31 @@ final class QueueStore {
         try JSONDecoder().decode(T.self, from: try await call("GET", path))
     }
 
+    func routines(_ project: String) async throws -> RoutineFeed {
+        try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)
+    }
+
+    func routine(_ project: String, name: String, before: Int? = nil) async throws -> RoutineDetail {
+        let query = before.map { "?before=\($0)" } ?? ""
+        return try await get("/v1/projects/\(project)/ingestions/\(name)\(query)", as: RoutineDetail.self)
+    }
+
+    func stopRoutine(_ project: String, name: String) async throws {
+        _ = try await call("POST", "/v1/projects/\(project)/ingestions/\(name)/stop", ["author": author])
+    }
+
+    func routineChannel(_ project: String) async throws -> RoutineChannel {
+        try await get("/v1/projects/\(project)/main/bare", as: RoutineChannel.self)
+    }
+
+    func sendRoutineMessage(_ project: String, text: String) async throws {
+        _ = try await call("POST", "/v1/projects/\(project)/main/messages", ["author": author, "body": text])
+    }
+
+    func decideRoutine(_ project: String, message: Int, decision: String) async throws {
+        _ = try await call("POST", "/v1/projects/\(project)/main/proposals/\(message)", ["author": author, "decision": decision])
+    }
+
     /// One refresh of the open queue: projects and its requests, read at
     /// the same time (FEN-60). A refresh asked for while one is running
     /// waits for that one instead of starting a second.

@@ -1502,7 +1502,7 @@ pub struct IngestionEvent {
 }
 
 pub fn ingestions(project: &str) -> Result<IngestionFeed> {
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions"), None)?)?)
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions?include_retired=1"), None)?)?)
 }
 
 pub fn ingestion_detail(project: &str, name: &str, before: u64) -> Result<IngestionDetail> {
