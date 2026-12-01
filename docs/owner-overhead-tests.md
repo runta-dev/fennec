@@ -28,6 +28,17 @@ descheduling, filesystem waits, and HTTP scheduling remain included. They are
 not CPU time, and subtracting unrelated process CPU usage would not recover
 the latency of this asynchronous path.
 
+Each fixture's log line, and a failure message, also reports the host's CPU
+use across the nine posts from `/proc/stat` (busy and hypervisor steal
+percentages, the host CPU count, the CPUs this test may run on) and the load
+average. These are host-wide and include the test's own work. They are there
+so a failure can be read from the CI log: a slow host shows as high steal,
+high load or few usable CPUs, with "prompt ready" slow as well; a code
+regression shows as slow medians on an otherwise quiet host. FEN-509: run
+46718087937 (caf21d74, a desktop-only change) failed at 12.5 and 13.6 ms. The
+same step took 33.5 s instead of the usual 17 to 22 s, and the commits before
+and after it passed at 3 to 5 ms, but that log had no host figures.
+
 ## FEN-500 reproduction
 
 The unchanged pre-fix test binary passed three normal runs (wake medians

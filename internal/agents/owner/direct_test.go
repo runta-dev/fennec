@@ -279,12 +279,12 @@ func TestOverheadUnderTenMilliseconds(t *testing.T) {
 	if raceOn {
 		t.Fatal("run the latency budget check without -race")
 	}
-	wake, post := measureExternalPosts(t)
+	wake, post, host := measureExternalPosts(t)
 	if wake >= 10*time.Millisecond {
-		t.Fatalf("overhead %s, over the 10 ms budget", wake)
+		t.Fatalf("overhead %s, over the 10 ms budget (%s)", wake, host)
 	}
 	if post >= 100*time.Millisecond {
-		t.Fatalf("post→request %s: the runner is not woken at once", post)
+		t.Fatalf("post→request %s: the runner is not woken at once (%s)", post, host)
 	}
 }
 
@@ -292,7 +292,7 @@ func TestRunnerRespondsToExternalPosts(t *testing.T) {
 	measureExternalPosts(t)
 }
 
-func measureExternalPosts(t *testing.T) (time.Duration, time.Duration) {
+func measureExternalPosts(t *testing.T) (time.Duration, time.Duration, string) {
 	t.Helper()
 	s, p := setup(t)
 	for i := 0; i < 180; i++ {
@@ -335,6 +335,7 @@ func measureExternalPosts(t *testing.T) (time.Duration, time.Duration) {
 	})
 	time.Sleep(500 * time.Millisecond) // the runner's start-up and warm-up
 	exe, _ := os.Executable()
+	cpu, cpuOK := readCPUTimes()
 	const runs = 9
 	for i := 0; i < runs; i++ {
 		post := exec.Command(exe)
@@ -364,6 +365,7 @@ func measureExternalPosts(t *testing.T) (time.Duration, time.Duration) {
 		return d[len(d)/2]
 	}
 	wake, prepare, post := median(func(g timing) time.Duration { return g.wake }), median(func(g timing) time.Duration { return g.prepare }), median(func(g timing) time.Duration { return g.post })
-	t.Logf("median over %d runs: wake→request sent %s (prompt ready %s), post→request sent %s", runs, wake, prepare, post)
-	return wake, post
+	host := hostLoad(cpu, cpuOK)
+	t.Logf("median over %d runs: wake→request sent %s (prompt ready %s), post→request sent %s; %s", runs, wake, prepare, post, host)
+	return wake, post, host
 }
