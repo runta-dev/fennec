@@ -9,43 +9,169 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
+	"time"
 )
 
-// A project's channel keeps only its last MainKeep messages, and the owner
-// agent's prompt only the last few of those. Its full history is also kept
-// as plain text, one file per UTC day (FEN-310), so the owner agent can
-// look up anything older with grep and cat:
+// A project's channel record (channel.json) keeps only its last MainKeep
+// messages, which is what clients load. The board also keeps every message,
+// grouped by UTC day, as records in the channel's directory (FEN-310):
 //
-//	~/.fen/board/main/projects/<project>/channel/2026-12-01
+//	~/.fen/board/main/projects/<project>/messages/2026-12-01.json
 //
-// Each message is written once, in the prompt's format, whole, to the file
-// of the day it was posted, under the channel's lock. The files are only
-// ever appended to; channel/.state records what was written, so a message
-// is never written twice, and one cut off by a crash is written again.
+// These records are the source of truth for the channel's history. They
+// are written with channel.json, under the channel's lock, by every change
+// to the channel (posts by the person, the owner agent and thread events).
+//
+// An owner agent reads the history as plain text: when it starts, and when
+// new messages are handed to it, ProvisionMainHistory renders the records
+// into one file per day (YYYY-MM-DD, no extension) in its working
+// directory. Those files are a disposable copy: only days whose record
+// changed are rendered again, and nothing ever reads them back.
 
-// MainHistoryDir is where a project's daily channel files are.
-func (s Store) MainHistoryDir(project string) string {
-	return filepath.Join(s.MainDir(project), "channel")
+// MainArchiveDir is where a project's daily message records are.
+func (s Store) MainArchiveDir(project string) string {
+	return filepath.Join(s.MainDir(project), "messages")
 }
 
-// MainHistoryFile names the history file of a UTC day ("2026-12-01").
-// The files have no extension (the person asked); the first ones, written
-// before that, were YYYY-MM-DD.txt and are renamed by migrateHistoryNames.
+// MainWorkDir is the owner agents' working directory, where the history
+// is provisioned.
+func (s Store) MainWorkDir(project string) string {
+	return filepath.Join(s.MainDir(project), "work")
+}
+
+// MainHistoryFile names the provisioned text file of a UTC day
+// ("2026-12-01"): the day itself, with no extension (the person asked).
 func MainHistoryFile(day string) string { return day }
 
 var historyDay = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
-// historyState is channel/.state: Logged is the last message written.
-// While a batch is being written, Pending names its last message and the
-// size each file had before it, so a batch a crash cut short is undone and
-// written again.
-type historyState struct {
-	Logged  int `json:"logged"`
-	Pending *struct {
-		Upto  int              `json:"upto"`
-		Sizes map[string]int64 `json:"sizes"`
-	} `json:"pending,omitempty"`
+// mainDay is one day's record.
+type mainDay struct {
+	Messages []MainMessage `json:"messages"`
+}
+
+func dayOf(m MainMessage) string { return m.At.UTC().Format("2006-01-02") }
+
+// archiveDays lists the days that have a record, oldest first.
+func (s Store) archiveDays(project string) ([]string, error) {
+	entries, err := os.ReadDir(s.MainArchiveDir(project))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var days []string
+	for _, e := range entries {
+		if day, ok := strings.CutSuffix(e.Name(), ".json"); ok && historyDay.MatchString(day) && e.Type().IsRegular() {
+			days = append(days, day)
+		}
+	}
+	sort.Strings(days)
+	return days, err
+}
+
+func (s Store) readDay(project, day string) (mainDay, error) {
+	var d mainDay
+	err := readJSON(filepath.Join(s.MainArchiveDir(project), day+".json"), &d)
+	if errors.Is(err, ErrNotFound) {
+		err = nil
+	}
+	return d, err
+}
+
+// archiveMessages stores the messages the records lack: those newer than
+// the newest record's last one. Storing is by id, so doing it again (after
+// a crash between channel.json and here) never stores a message twice, and
+// each message is in the record of its own day only. The caller holds the
+// channel's lock; messages are the channel's before trimming.
+func (s Store) archiveMessages(project string, messages []MainMessage) error {
+	if len(messages) == 0 {
+		return nil
+	}
+	days, err := s.archiveDays(project)
+	if err != nil {
+		return err
+	}
+	newest := 0
+	if len(days) > 0 {
+		d, err := s.readDay(project, days[len(days)-1])
+		if err != nil {
+			return err
+		}
+		for _, m := range d.Messages {
+			newest = max(newest, m.ID)
+		}
+	}
+	byDay := map[string][]MainMessage{}
+	for _, m := range messages {
+		if m.ID > newest {
+			byDay[dayOf(m)] = append(byDay[dayOf(m)], m)
+		}
+	}
+	for day, add := range byDay {
+		d, err := s.readDay(project, day)
+		if err != nil {
+			return err
+		}
+		have := map[int]int{}
+		for i, m := range d.Messages {
+			have[m.ID] = i
+		}
+		for _, m := range add {
+			if i, ok := have[m.ID]; ok {
+				d.Messages[i] = m
+			} else {
+				d.Messages = append(d.Messages, m)
+			}
+		}
+		sort.SliceStable(d.Messages, func(i, j int) bool { return d.Messages[i].ID < d.Messages[j].ID })
+		if err := writeJSON(filepath.Join(s.MainArchiveDir(project), day+".json"), d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MainHistory reads a day's messages from the records.
+func (s Store) MainHistory(project, day string) ([]MainMessage, error) {
+	if err := checkMainProject(project); err != nil {
+		return nil, err
+	}
+	if !historyDay.MatchString(day) {
+		return nil, ErrInvalid
+	}
+	d, err := s.readDay(project, day)
+	return d.Messages, err
+}
+
+// ImportMainArchive fills the records from channel.json: the channels of
+// before the records, and anything a failed write left out. The runner
+// calls it at start. The text files 19e46ec/24ab773 kept in channel/ held
+// nothing the channel did not (no channel had dropped a message yet), so
+// they are removed once the channel still starts at its first message;
+// otherwise they are kept and logged, for a person to look at.
+func (s Store) ImportMainArchive(project string) error {
+	if err := checkMainProject(project); err != nil {
+		return err
+	}
+	unlock, err := s.mainLock(project)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, err := s.Main(project)
+	if err != nil {
+		return err
+	}
+	if err := s.archiveMessages(project, c.Messages); err != nil {
+		return err
+	}
+	legacy := filepath.Join(s.MainDir(project), "channel")
+	if _, err := os.Stat(legacy); err == nil {
+		if len(c.Messages) == 0 || c.Messages[0].ID == 1 {
+			return os.RemoveAll(legacy)
+		}
+		log.Printf("main channel %s: kept %s: the channel no longer has its first messages", project, legacy)
+	}
+	return nil
 }
 
 // FormatMainMessage writes a message the way the owner agent reads it, in
@@ -60,253 +186,140 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string) {
 
 // historyAuthor is how a message's author shows in the history files.
 func historyAuthor(m MainMessage) string {
-	if m.Agent {
+	switch {
+	case m.Agent:
 		return "owner agent"
+	case m.System:
+		return "system"
 	}
 	return m.Author
 }
 
-// syncHistory appends the messages not yet in the history files. The caller
-// holds the channel's lock; messages are the channel's before trimming.
-func (s Store) syncHistory(project string, messages []MainMessage) error {
-	dir := s.MainHistoryDir(project)
-	statePath := filepath.Join(dir, ".state")
-	var st historyState
-	if err := readJSON(statePath, &st); err != nil && !errors.Is(err, ErrNotFound) {
-		return err
-	}
-	if p := st.Pending; p != nil {
-		// A batch was cut short: drop what it wrote, then write it again.
-		for name, size := range p.Sizes {
-			if err := os.Truncate(filepath.Join(dir, name), size); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		}
-		st.Pending = nil
-	}
-	// After the recovery above: a batch an older build left pending names
-	// the .txt files.
-	if err := migrateHistoryNames(dir); err != nil {
-		return err
-	}
-	// Group the new messages by day, keeping their order.
-	days := map[string]*strings.Builder{}
-	var order []string
-	upto := st.Logged
-	for _, m := range messages {
-		if m.ID <= st.Logged {
-			continue
-		}
-		name := MainHistoryFile(m.At.UTC().Format("2006-01-02"))
-		b := days[name]
-		if b == nil {
-			b = &strings.Builder{}
-			days[name] = b
-			order = append(order, name)
-		}
-		FormatMainMessage(b, m, historyAuthor(m))
-		upto = max(upto, m.ID)
-	}
-	if len(order) == 0 {
-		return nil
+// Provisioned reports what ProvisionMainHistory did.
+type Provisioned struct {
+	Days, Written, Removed int
+	Took                   time.Duration
+}
+
+// provisionedName is the manifest ProvisionMainHistory keeps in dir: for
+// each day, the size and modification time its record and its file had
+// when the file was rendered.
+const provisionedName = ".provisioned"
+
+type stamp struct {
+	Size  int64 `json:"size"`
+	MTime int64 `json:"mtime"`
+}
+
+func stampOf(info os.FileInfo) stamp { return stamp{info.Size(), info.ModTime().UnixNano()} }
+
+type provisionedDay struct {
+	Record stamp `json:"record"`
+	File   stamp `json:"file"`
+}
+
+// ProvisionMainHistory renders a project's records into dir as one text
+// file per day. A day is rendered again only when its record or its file
+// differs from what the manifest noted (a record's mtime alone is not
+// enough: two writes within one clock tick share it, so its size counts
+// too); files of days with no record, and anything else in dir, are
+// removed, so dir holds exactly the records' days. It reads the records
+// without the channel's lock: they are replaced whole, never in place.
+func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
+	start := time.Now()
+	var p Provisioned
+	if err := checkMainProject(project); err != nil {
+		return p, err
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return p, err
 	}
-	pending := historyState{Logged: st.Logged}
-	pending.Pending = &struct {
-		Upto  int              `json:"upto"`
-		Sizes map[string]int64 `json:"sizes"`
-	}{Upto: upto, Sizes: map[string]int64{}}
-	for _, name := range order {
-		var size int64
-		if info, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			size = info.Size()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+	days, err := s.archiveDays(project)
+	if err != nil {
+		return p, err
+	}
+	p.Days = len(days)
+	var before map[string]provisionedDay
+	if err := readJSON(filepath.Join(dir, provisionedName), &before); err != nil && !errors.Is(err, ErrNotFound) {
+		before = nil // a damaged manifest: render every day
+	}
+	after := map[string]provisionedDay{}
+	keep := map[string]bool{provisionedName: true}
+	for _, day := range days {
+		name := MainHistoryFile(day)
+		keep[name] = true
+		record, err := os.Stat(filepath.Join(s.MainArchiveDir(project), day+".json"))
+		if err != nil {
+			return p, err
 		}
-		pending.Pending.Sizes[name] = size
+		target := filepath.Join(dir, name)
+		if f, err := os.Lstat(target); err == nil && f.Mode().IsRegular() {
+			if was, ok := before[day]; ok && was.Record == stampOf(record) && was.File == stampOf(f) {
+				after[day] = was
+				continue
+			}
+		}
+		d, err := s.readDay(project, day)
+		if err != nil {
+			return p, err
+		}
+		var b strings.Builder
+		for _, m := range d.Messages {
+			FormatMainMessage(&b, m, historyAuthor(m))
+		}
+		if err := writeText(target, b.String()); err != nil {
+			return p, err
+		}
+		f, err := os.Lstat(target)
+		if err != nil {
+			return p, err
+		}
+		after[day] = provisionedDay{Record: stampOf(record), File: stampOf(f)}
+		p.Written++
 	}
-	if err := writeJSON(statePath, pending); err != nil {
-		return err
-	}
-	for _, name := range order {
-		if err := appendFile(filepath.Join(dir, name), days[name].String()); err != nil {
-			return err
+	if p.Written > 0 || len(after) != len(before) {
+		if err := writeJSON(filepath.Join(dir, provisionedName), after); err != nil {
+			return p, err
 		}
 	}
-	return writeJSON(statePath, historyState{Logged: upto})
-}
-
-// appendFile appends text in one write and syncs it.
-func appendFile(path, text string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
-		return err
-	}
-	if _, err = f.WriteString(text); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
-}
-
-// SyncMainHistory writes what a project's history files lack. Every change
-// to the channel does this; the runner calls it at start to write the
-// history of the channels from before FEN-310.
-func (s Store) SyncMainHistory(project string) error {
-	if err := checkMainProject(project); err != nil {
-		return err
-	}
-	unlock, err := s.mainLock(project)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	c, err := s.Main(project)
-	if err != nil {
-		return err
-	}
-	return s.syncHistory(project, c.Messages)
-}
-
-func logHistory(project string, err error) {
-	if err != nil {
-		log.Printf("main channel %s: history files: %v", project, err)
-	}
-}
-
-// migrateHistoryNames renames the YYYY-MM-DD.txt files of before into
-// YYYY-MM-DD. When a day has both (an older build wrote to the .txt after
-// a newer one wrote the other), their messages are merged in time order.
-// The caller holds the channel's lock.
-//
-// A merge is crash safe: the merged text is written to .merge-<day>.tmp,
-// renamed to .merge-<day> once complete, and only then is the .txt removed
-// and .merge-<day> renamed to the day. A leftover .merge-<day> is finished,
-// a leftover .tmp (the originals still intact) is dropped.
-func migrateHistoryNames(dir string) error {
 	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	if err != nil {
+		return p, err
 	}
+	for _, e := range entries {
+		if !keep[e.Name()] {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return p, err
+			}
+			p.Removed++
+		}
+	}
+	p.Took = time.Since(start)
+	return p, nil
+}
+
+// writeText replaces path with text whole.
+func writeText(path, text string) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		name := e.Name()
-		path := filepath.Join(dir, name)
-		switch {
-		case strings.HasPrefix(name, ".merge-") && strings.HasSuffix(name, ".tmp"):
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		case strings.HasPrefix(name, ".merge-") && historyDay.MatchString(strings.TrimPrefix(name, ".merge-")):
-			if err := finishMerge(dir, strings.TrimPrefix(name, ".merge-")); err != nil {
-				return err
-			}
-		}
-	}
-	for _, e := range entries {
-		day, ok := strings.CutSuffix(e.Name(), ".txt")
-		if !ok || !historyDay.MatchString(day) || !e.Type().IsRegular() {
-			continue
-		}
-		old, current := filepath.Join(dir, e.Name()), filepath.Join(dir, day)
-		if _, err := os.Lstat(old); errors.Is(err, os.ErrNotExist) {
-			continue // a finished merge removed it
-		}
-		have, err := os.ReadFile(current)
-		if errors.Is(err, os.ErrNotExist) {
-			if err := os.Rename(old, current); err != nil {
-				return err
-			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		earlier, err := os.ReadFile(old)
-		if err != nil {
-			return err
-		}
-		merged := MergeHistory(string(earlier), string(have))
-		tmp := filepath.Join(dir, ".merge-"+day+".tmp")
-		if err := os.WriteFile(tmp, []byte(merged), 0600); err != nil {
-			return err
-		}
-		if err := syncFile(tmp); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, filepath.Join(dir, ".merge-"+day)); err != nil {
-			return err
-		}
-		if err := finishMerge(dir, day); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// finishMerge puts a complete .merge-<day> in place of the day's files.
-func finishMerge(dir, day string) error {
-	if err := os.Remove(filepath.Join(dir, day+".txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	defer os.Remove(temp.Name())
+	if _, err = temp.WriteString(text); err != nil {
+		temp.Close()
 		return err
 	}
-	return os.Rename(filepath.Join(dir, ".merge-"+day), filepath.Join(dir, day))
+	if err = temp.Close(); err != nil {
+		return err
+	}
+	if err = os.Chmod(temp.Name(), 0600); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
 }
 
-func syncFile(path string) error {
-	f, err := os.Open(path)
+func logArchive(project string, err error) {
 	if err != nil {
-		return err
+		log.Printf("main channel %s: message records: %v", project, err)
 	}
-	defer f.Close()
-	return f.Sync()
-}
-
-var historyHeader = regexp.MustCompile(`^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\] .*:$`)
-
-// MergeHistory merges two days' worth of history text by message time;
-// messages of the same minute keep a's before b's. A message starts at a
-// header line at the top or after a blank line. The files never hold the
-// same message twice (channel/.state is shared), so nothing is dropped.
-func MergeHistory(a, b string) string {
-	type block struct {
-		at   string
-		text string
-	}
-	split := func(text string) []block {
-		var out []block
-		lines := strings.SplitAfter(text, "\n")
-		for i, line := range lines {
-			if line == "" {
-				continue
-			}
-			m := historyHeader.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
-			if m != nil && (i == 0 || lines[i-1] == "\n") {
-				out = append(out, block{at: m[1], text: line})
-				continue
-			}
-			if len(out) == 0 {
-				out = append(out, block{})
-			}
-			out[len(out)-1].text += line
-		}
-		return out
-	}
-	all := append(split(a), split(b)...)
-	sort.SliceStable(all, func(i, j int) bool { return all[i].at < all[j].at })
-	var out strings.Builder
-	for _, b := range all {
-		out.WriteString(b.text)
-		if !strings.HasSuffix(b.text, "\n") {
-			out.WriteString("\n")
-		}
-	}
-	return out.String()
 }

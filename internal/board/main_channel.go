@@ -144,10 +144,10 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 	if err = writeJSON(s.mainPath(project), c); err != nil {
 		return c, err
 	}
-	// The daily history files (FEN-310) follow the channel. A failure there
-	// never loses the post: the next change, or the runner's start, writes
-	// what is missing.
-	logHistory(project, s.syncHistory(project, all))
+	// Every message also goes into its day's record (FEN-310), which keeps
+	// what channel.json drops. A failure there never loses the post: the
+	// next change, or the runner's start, stores what is missing.
+	logArchive(project, s.archiveMessages(project, all))
 	notifyChanged()
 	return c, nil
 }

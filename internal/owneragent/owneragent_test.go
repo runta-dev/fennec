@@ -140,7 +140,7 @@ func TestLiveOwnerAgent(t *testing.T) {
 }
 
 // TestLiveOwnerHistory checks a real owner agent finds, in the daily
-// history files (FEN-310), a message older than its prompt's recent part:
+// history files provisioned from the records (FEN-310), a message older than its prompt's recent part:
 // FENNEC_LIVE_OWNER=<path to a built fennec-terminal>.
 func TestLiveOwnerHistory(t *testing.T) {
 	terminal := os.Getenv("FENNEC_LIVE_OWNER")
@@ -178,11 +178,16 @@ func TestLiveOwnerHistory(t *testing.T) {
 	if !strings.Contains(answer, "Marmalade Heron") {
 		t.Fatalf("the agent did not find it: %q", answer)
 	}
-	data, err := os.ReadFile(s.MainHistoryDir(p.ID) + "/" + today)
-	if err != nil || !strings.Contains(string(data), "What codename did I give") || !strings.Contains(string(data), "] owner agent:\n") {
+	// The agent's files were rendered from the records when it started;
+	// the records also have its reply.
+	data, err := os.ReadFile(s.MainWorkDir(p.ID) + "/" + today)
+	if err != nil || !strings.Contains(string(data), "What codename did I give") {
 		t.Fatalf("today's file %s: %q, %v", today, data, err)
 	}
-	entries, _ := os.ReadDir(s.MainHistoryDir(p.ID))
+	if day, _ := s.MainHistory(p.ID, today); len(day) < 2 || !day[len(day)-1].Agent {
+		t.Fatalf("today's record: %+v", day)
+	}
+	entries, _ := os.ReadDir(s.MainWorkDir(p.ID))
 	for _, e := range entries {
 		t.Logf("history: %s", e.Name())
 	}

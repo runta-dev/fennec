@@ -57,10 +57,10 @@ func (r Runner) Run(ctx context.Context) {
 		if err := r.Store.SetMainWorking(p, false); err != nil {
 			log.Printf("main channel %s: %v", p, err)
 		}
-		// Writes the daily history files of channels from before FEN-310,
-		// and whatever an earlier failure left out.
-		if err := r.Store.SyncMainHistory(p); err != nil {
-			log.Printf("main channel %s: history files: %v", p, err)
+		// Stores the messages of channels from before the daily records
+		// (FEN-310), and whatever an earlier failure left out.
+		if err := r.Store.ImportMainArchive(p); err != nil {
+			log.Printf("main channel %s: message records: %v", p, err)
 		}
 	}
 	running := map[string]bool{}
@@ -156,12 +156,20 @@ func (r Runner) session(parent context.Context, project string) error {
 
 	author := r.author(project, taken)
 	person := board.HasPersonMessage(taken)
-	// The agent works in its channel's history directory (FEN-310), so
-	// ls, grep and cat reach the daily files directly.
-	dir := r.Store.MainHistoryDir(project)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+	// The agent works where its channel's history is provisioned as daily
+	// text files (FEN-310), so ls, grep and cat reach them directly. They
+	// are rendered from the message records now, and again whenever new
+	// messages are handed to it.
+	dir := r.Store.MainWorkDir(project)
+	provision := func() {
+		p, err := r.Store.ProvisionMainHistory(project, dir)
+		if err != nil {
+			log.Printf("main channel %s: history files: %v", project, err)
+			return
+		}
+		log.Printf("main channel %s: history files: %d days, %d written, %d removed in %s", project, p.Days, p.Written, p.Removed, p.Took.Round(time.Microsecond))
 	}
+	provision()
 	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{serverName: map[string]any{
 		"type": "stdio", "command": r.Terminal, "args": []string{"owner-mcp"},
 		"env": map[string]string{"FENNEC_MAIN_AUTHOR": author, "FENNEC_MAIN_HOME": r.Store.Home, "FENNEC_MAIN_PROJECT": project},
@@ -197,7 +205,12 @@ func (r Runner) session(parent context.Context, project string) error {
 		_, err := stdin.Write(append(b, '\n'))
 		return err
 	}
+	first := true
 	user := func(text string, messages []board.MainMessage) error {
+		if !first {
+			provision()
+		}
+		first = false
 		return send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": r.content(text, messages)}})
 	}
 	if err := user(r.firstPrompt(project, taken), taken); err != nil {
@@ -610,7 +623,7 @@ Your tools:
 - Bash (only ls, cat, grep, rg, head, tail, wc), Read, Grep and Glob: read the channel's history files. Nothing else can be run, and nothing can be written.
 
 The channel's history:
-- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. %s). Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
+- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD with no extension (e.g. %s). They are a read-only copy rendered from the channel's database when you start and refreshed when new messages are handed to you; your prompt always has the newest messages. Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
 - When the person refers to something said earlier that is not in your prompt ("what I said last week", "that idea about X"), look it up before answering: ls to see the days, grep -n -i (or rg) for words across all of them (grep -n -i word *), then cat or Read the day or the lines around a match. Don't guess at earlier conversations.
 
 How to work:
@@ -633,7 +646,7 @@ func (r Runner) systemPrompt(project string) string {
 	if p, err := r.Store.Project(project); err == nil {
 		name, key = p.Name, p.Key
 	}
-	dir := r.Store.MainHistoryDir(project)
+	dir := r.Store.MainWorkDir(project)
 	example := board.MainHistoryFile(time.Now().UTC().Format("2006-01-02"))
 	return fmt.Sprintf(systemPrompt, name, key, recentMessages, dir, example)
 }
