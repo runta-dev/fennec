@@ -102,6 +102,7 @@ func transcriptSession(file string, inYear func(int64) bool, skip func(line []by
 				s.user++
 				s.words += words(item.Text)
 				s.userWords = append(s.userWords, words(item.Text))
+				s.userTimes = append(s.userTimes, item.Time)
 				s.events = append(s.events, event{item.Time, 'u', item.Steer})
 			case "agent":
 				s.replies++
@@ -200,6 +201,7 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 	seenModel := map[string]bool{}
 	for _, file := range claudeFiles(home) {
 		var uses []modelUse
+		var toks []tokenEvent
 		toolErrors, folder := 0, ""
 		skip := func(line []byte) bool {
 			var r struct {
@@ -265,13 +267,17 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 				(r.Message.ID == "" || !seenMessage[r.Message.ID]) && (r.RequestID == "" || !seenRequest[r.RequestID]) {
 				seenMessage[r.Message.ID] = r.Message.ID != ""
 				seenRequest[r.RequestID] = r.RequestID != ""
-				data.addTokens(r.Message.Model, Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheCreation,
-					Total: u.Input + u.Output + u.CacheRead + u.CacheCreation})
+				t := Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheCreation,
+					Total: u.Input + u.Output + u.CacheRead + u.CacheCreation}
+				data.addTokens(r.Message.Model, t)
+				if t != (Tokens{}) {
+					toks = append(toks, tokenEvent{timeMS(r.Timestamp), t})
+				}
 			}
 			return false
 		}
 		s := transcriptSession(file, inYear, skip)
-		s.models, s.pain.toolErrors, s.project = uses, toolErrors, folder
+		s.models, s.pain.toolErrors, s.project, s.tokens = uses, toolErrors, folder, toks
 		data.sessions = append(data.sessions, s)
 	}
 	return data
@@ -308,6 +314,7 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 				errorTurns, toolErrors, folder := 0, 0, ""
 				var last usage
 				var tokens agentData
+				var toks []tokenEvent
 				skip := func(line []byte) bool {
 					var r struct {
 						Type      string `json:"type"`
@@ -363,7 +370,11 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 						if inYear(timeMS(r.Timestamp)) {
 							// Codex counts cached input inside input_tokens, and its
 							// total is input plus output.
-							tokens.addTokens(model, Tokens{Input: d.Input - d.Cached, CacheRead: d.Cached, Output: d.Output, Total: d.Total})
+							t := Tokens{Input: d.Input - d.Cached, CacheRead: d.Cached, Output: d.Output, Total: d.Total}
+							tokens.addTokens(model, t)
+							if t != (Tokens{}) {
+								toks = append(toks, tokenEvent{timeMS(r.Timestamp), t})
+							}
 						}
 					}
 					return false
@@ -373,6 +384,7 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 				s.pain.errorTurns += errorTurns
 				s.pain.toolErrors = toolErrors
 				s.project = folder
+				s.tokens = toks
 				key := id
 				if key == "" {
 					key = file
@@ -700,6 +712,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 			s.events = append(s.events, e.event)
 			if e.kind == 'u' {
 				s.userWords = append(s.userWords, e.words)
+				s.userTimes = append(s.userTimes, e.ms)
 			}
 		}
 		sessions = append(sessions, s)
@@ -730,6 +743,7 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 	seen := map[string]bool{}
 	for _, file := range files {
 		var uses []modelUse
+		var toks []tokenEvent
 		toolErrors, folder := 0, ""
 		skip := func(line []byte) bool {
 			var r struct {
@@ -770,13 +784,17 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 				}
 			}
 			if u := r.Message.Usage; r.Type == "message" && r.Message.Role == "assistant" && u != nil && inYear(timeMS(r.Timestamp)) {
-				data.addTokens(r.Message.Model, Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
-					Total: u.Input + u.Output + u.CacheRead + u.CacheWrite})
+				t := Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
+					Total: u.Input + u.Output + u.CacheRead + u.CacheWrite}
+				data.addTokens(r.Message.Model, t)
+				if t != (Tokens{}) {
+					toks = append(toks, tokenEvent{timeMS(r.Timestamp), t})
+				}
 			}
 			return false
 		}
 		s := transcriptSession(file, inYear, skip)
-		s.models, s.pain.toolErrors, s.project = uses, toolErrors, folder
+		s.models, s.pain.toolErrors, s.project, s.tokens = uses, toolErrors, folder, toks
 		data.sessions = append(data.sessions, s)
 	}
 	return data

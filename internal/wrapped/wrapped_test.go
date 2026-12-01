@@ -153,7 +153,7 @@ func TestAgentsParsed(t *testing.T) {
 	if u.Sessions != 1 || u.MessagesFromMe != 1 || u.WordsFromMe != 4 || u.Events != 3 || u.LongestBackAndForth != 2 || u.BusiestWeekday != "Wednesday" {
 		t.Fatalf("cursor %+v", u)
 	}
-	if !slices.Equal(u.Unavailable, []string{"tokens", "models", "folder", "signals.error_turns", "signals.tool_timeouts"}) || u.TokensByModel != nil || u.Tokens != nil {
+	if !slices.Equal(u.Unavailable, []string{"tokens", "models", "folder", "token_spread", "signals.error_turns", "signals.tool_timeouts"}) || u.TokensByModel != nil || u.Tokens != nil {
 		t.Fatalf("cursor unavailable %+v", u)
 	}
 	// Cursor records no tokens, so the total is Claude, Codex and Grok only.
@@ -549,6 +549,17 @@ func TestTokenCounting(t *testing.T) {
 	}
 	if r.Total.Tokens.Total != 2320+385+35 {
 		t.Fatalf("total %+v", r.Total.Tokens)
+	}
+	// The spread is built from the same deduplicated records.
+	sp := r.TokenSpread
+	if sp == nil || !slices.Equal(sp.Agents, []string{"claude", "codex", "pi"}) || sp.WithCache.Total != 2740 || sp.WithCache.Sessions != 3 ||
+		sp.WithCache.Top1Tokens != 2320 || sp.WithCache.TopSessionAgent != "claude" || sp.WithCache.Top10Tokens != 2740 || sp.WithCache.Top10Percent != 100 ||
+		sp.WithCache.Night != 0 || sp.WithCache.ByMonth["2026-06"].Total != 2740 || sp.WithCache.ByAgent["codex"].Total != 385 ||
+		sp.WithoutCache.Total != 220+245+10 || sp.WithoutCache.ByAgent["claude"].Day != 220 {
+		t.Fatalf("spread %+v", sp)
+	}
+	if r.Story == nil || r.Story.Months["2026-06"].Tokens != 2740 {
+		t.Fatalf("story %+v", r.Story)
 	}
 	var ids []string
 	for _, c := range r.Cards {

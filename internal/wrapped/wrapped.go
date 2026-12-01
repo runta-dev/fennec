@@ -108,7 +108,12 @@ type Report struct {
 	// Habits are the cross-agent timing signals: folders that kept coming
 	// back, stops before going offline, and long first messages.
 	Habits *Habits `json:"habits,omitempty"`
-	Cards  []Card  `json:"cards"`
+	// TokenSpread is where the token total went (see story.go); agents
+	// without timestamped token records list "token_spread" in Unavailable.
+	TokenSpread *TokenSpread `json:"token_spread,omitempty"`
+	// Story is the year month by month (see story.go).
+	Story *Story `json:"story,omitempty"`
+	Cards []Card `json:"cards"`
 	// AgentVotes is set only by --ask-agents; its latencies vary per run.
 	AgentVotes []AgentVote `json:"agent_votes,omitempty"`
 	// Pasted is set only by --agent-line.
@@ -125,7 +130,9 @@ type session struct {
 	pain                 pain
 	events               []event
 	userWords            []int
-	project              string // hash of the working folder, in memory only
+	project              string       // hash of the working folder, in memory only
+	userTimes            []int64      // when each userWords message was sent
+	tokens               []tokenEvent // this session's share of the token total
 }
 
 type agentData struct {
@@ -210,6 +217,9 @@ func Collect(home string, opt Options) Report {
 		if !slices.ContainsFunc(data.sessions, func(s session) bool { return s.project != "" }) {
 			stats.Unavailable = append(slices.Clone(stats.Unavailable), "folder")
 		}
+		if !slices.ContainsFunc(data.sessions, func(s session) bool { return len(s.tokens) > 0 }) {
+			stats.Unavailable = append(slices.Clone(stats.Unavailable), "token_spread")
+		}
 		stats.Unavailable = append(slices.Clone(stats.Unavailable), unavailableSignals(agent)...)
 		for name, n := range stats.Signals {
 			if totalSignals == nil {
@@ -233,6 +243,8 @@ func Collect(home string, opt Options) Report {
 	report.Total.Signals = totalSignals
 	report.Overlap = computeOverlap(tagged)
 	report.Habits = computeHabits(tagged, opt.Location)
+	report.TokenSpread = computeTokenSpread(tagged, opt.Location)
+	report.Story = computeStory(tagged, report.Total.Models, opt.Location)
 	report.Persona = Choose(nil, PersonaInputFrom(report))
 	report.Cards = buildCards(report)
 	return report
