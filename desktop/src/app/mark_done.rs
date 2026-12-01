@@ -244,7 +244,8 @@ pub(super) fn message_button(
     message_button_face(id, icon, label, false, window)
 }
 
-/// FEN-477 (#716): the quiet one beside it (an agenda card's Ignore): the
+/// FEN-477 (#716, #723): the quiet one for a secondary choice (a card's
+/// Reject or Keep, an agenda card's Ignore, an unsent message's Edit): the
 /// same size and text, with no edge and no fill at rest; the hover fill
 /// fades in the same way and it darkens on press.
 pub(super) fn quiet_message_button(id: SharedString, label: impl Into<SharedString>, window: &mut Window) -> Stateful<Div> {

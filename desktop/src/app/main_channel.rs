@@ -890,9 +890,16 @@ impl FennecWindow {
 
     fn unsent_actions(&self, token: u64, window: &mut Window, cx: &Context<Self>) -> Vec<AnyElement> {
         // FEN-477: Mark done's button, like every button in a message.
-        let mut button = |id: String, label: SharedString| {
+        // #723: Edit is the secondary one, quiet like a card's Reject.
+        let mut button = |id: String, label: SharedString, quiet: bool| {
             let selector = id.clone();
-            super::mark_done::message_button(SharedString::from(id), None, label, window).debug_selector(move || selector.clone())
+            let id = SharedString::from(id);
+            let button = if quiet {
+                super::mark_done::quiet_message_button(id, label, window)
+            } else {
+                super::mark_done::message_button(id, None, label, window)
+            };
+            button.debug_selector(move || selector.clone())
         };
         let project = self.main.project.clone().unwrap_or_default();
         vec![
@@ -902,10 +909,10 @@ impl FennecWindow {
                 .text_color(c("orange"))
                 .child(t("main_not_sent"))
                 .into_any_element(),
-            button(format!("main-retry-{token}"), t("retry_request").into())
+            button(format!("main-retry-{token}"), t("retry_request").into(), false)
                 .on_click(cx.listener(move |this, _, window, cx| this.post_pending(project.clone(), token, window, cx)))
                 .into_any_element(),
-            button(format!("main-edit-{token}"), t("channel_edit").into())
+            button(format!("main-edit-{token}"), t("channel_edit").into(), true)
                 .on_click(cx.listener(move |this, _, window, cx| this.edit_unsent(token, window, cx)))
                 .into_any_element(),
         ]

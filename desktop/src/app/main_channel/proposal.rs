@@ -174,12 +174,13 @@ impl FennecWindow {
         let footer = h_flex().w_full().mt(px(12.0)).gap(px(6.0)).items_center().justify_end();
         if p.state == "pending" {
             let (yes, no) = if retire { ("watcher_retire", "watcher_keep") } else { ("watcher_approve", "watcher_reject") };
-            // FEN-477 (#689): Mark done's button (`message_button`), not a
-            // filled one: every button in a message looks the same.
+            // FEN-477 (#689): Approve is Mark done's button (`message_button`),
+            // not a filled one; #723: Reject (Keep on a retire card) is the
+            // quiet one, like an agenda card's Ignore.
             let reject = {
                 let project = project.to_owned();
                 let forget = SharedString::from(format!("proposal-reject-{id}"));
-                crate::app::mark_done::message_button(forget.clone(), None, t(no), window)
+                crate::app::mark_done::quiet_message_button(forget.clone(), t(no), window)
                     .debug_selector(move || format!("proposal-reject-{id}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
