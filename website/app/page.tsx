@@ -18,7 +18,7 @@ export default function Home() {
     <main className="fennec-landing">
       <section className="hero">
         <h1>Cloud agents. <span>Local tools.</span></h1>
-        <p>Keep using Codex, tmux, cmux, and Herdr. <br/>Fennec runs your agents in the cloud, seamlessly in the background. <br/>Step away. Come back to the same session.</p>
+        <p>Keep using Codex, tmux, cmux, and Herdr. Fennec runs your agents in the cloud, <br/>seamlessly in the background. Step away. Come back to the same session.</p>
         <div className="hero-actions"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
         <span className="platform-note">For macOS · Apple Silicon · Developer preview</span>
         <a className="text-link hero-self-hosted" href="/self-hosted/">Self-hosted: run your agents on a Linux machine you control <ArrowUpRight size={15}/></a>
