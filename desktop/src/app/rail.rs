@@ -286,7 +286,10 @@ impl FennecWindow {
                     .min_w_0()
                     .pl(px(8.0))
                     .gap(px(8.0))
-                    .child(self.knowledge_button(cx))
+                    // FEN-296: a narrow window squeezes search, never the book
+                    // (its 8 pt gap plus the 28 pt button).
+                    .min_w(px(36.0))
+                    .child(div().flex_none().child(self.knowledge_button(cx)))
                     .when(column.is_none(), |d| d.child(div().flex_1()).children(self.plan_chip(cx))),
             );
         h_flex()
