@@ -199,6 +199,9 @@ func threadLines(p board.Project, r board.Request) []string {
 	add("%s-%d: %s", p.Key, r.Number, r.Title)
 	add("Status: %s (since %s)", statusName(r.Status), when(r.Updated))
 	add("Created %s by %s", when(r.Created), r.Author)
+	if r.Trigger != "" {
+		add("Opened by the trigger %s, not by the person (#570): mark it done yourself when it did its job", r.Trigger)
+	}
 	if r.Agent != "" {
 		agent := r.Agent
 		if r.Model != "" {

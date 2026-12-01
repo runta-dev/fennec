@@ -200,6 +200,14 @@ func (r Runner) tickReviews(now time.Time, projects []string) {
 			log.Printf("watcher review %s: %v", p, err)
 			due = now.Add(time.Minute)
 		}
+		// FEN-451: the demand review keeps its own deadline in the same
+		// map: the earlier of the two.
+		if dd, err := r.demandIfDue(p, now); err != nil {
+			log.Printf("demand review %s: %v", p, err)
+			due = now.Add(time.Minute)
+		} else if !dd.IsZero() && dd.Before(due) {
+			due = dd
+		}
 		w.mu.Lock()
 		if w.pokes[p] == poked { // else a trigger came in meanwhile: read again
 			w.next[p] = due
@@ -446,6 +454,8 @@ func (r Runner) noteThreadChanges(project, key string) {
 		}
 	}
 	r.trigger(project, ts...)
+	// FEN-451: a thread done, failed or sent back may leave demand behind.
+	r.demandTrigger(project, ts...)
 }
 
 // releaseWords find a release or deploy in a thread's report.
@@ -468,6 +478,8 @@ func (r Runner) noteTaken(project string, c board.MainChannel, taken []board.Mai
 			continue
 		}
 		r.feedbackFrom(project, c, m)
+		// FEN-451: the person's word in the channel may carry demand.
+		r.demandTrigger(project, board.WatcherTrigger{At: m.At, Kind: "feedback", Ref: fmt.Sprintf("#%d", m.ID)})
 		if prev, ok := askedBefore(c, m); ok {
 			ts = append(ts, board.WatcherTrigger{Kind: "repeat_question", Ref: fmt.Sprintf("#%d", m.ID),
 				Text: fmt.Sprintf("the person asked again (#%d, %s) what they asked in #%d (%s): %s",
@@ -736,6 +748,16 @@ func (r Runner) settleLedger(project string, a *run, wakes []board.OwnerWake, on
 		return
 	}
 	for _, w := range wakes {
+		if w.Kind == "demand" {
+			// FEN-451: how the demand review ended.
+			if err := r.Store.FinishDemandRun(project, a.actions); err != nil {
+				log.Printf("demand review %s: %v", project, err)
+			}
+			if _, err := r.Store.LedgerActed(project, w.Ingestion, len(a.actions) > 0, 0); err != nil {
+				log.Printf("watcher ledger %s: %v", project, err)
+			}
+			continue
+		}
 		if w.Kind == "review" {
 			if err := r.Store.FinishWatcherReview(project, a.actions); err != nil {
 				log.Printf("watcher review %s: %v", project, err)
@@ -852,7 +874,7 @@ func onlyReview(messages []board.MainMessage) bool {
 	n := 0
 	for _, m := range messages {
 		if m.Quiet && m.Wake != nil {
-			if m.Wake.Kind != "review" {
+			if m.Wake.Kind != "review" && m.Wake.Kind != "demand" {
 				return false
 			}
 			n++
@@ -869,6 +891,7 @@ func onlyReview(messages []board.MainMessage) bool {
 const reviewGuide = `Watcher review: now and then the watcher review wakes you (a "## Watcher review" finding) with why it started (threads done, failed, sent back, stuck or nudged; a release; the person asking the same thing again or rejecting a proposal; a watcher ignored several times in a row, quiet for long, down or back; or the timer), each watcher's ledger (fired = woke you, acted = you did something about it, proposals accepted and rejected, ignored = wakes in a row with nothing done) and what its actions led to. From that evidence only, answer three questions:
 - Add: what the person had to chase twice or more, or a done thread that needs a check later (e.g. idle CPU 24 h after a release): start a watcher (it needs no approval; the person can stop it).
 - Adjust: a noisy watcher (fires much, rarely acted on, ignored in a row) or one that missed something. When a watcher's actions turned out negative (it interrupted work), find out why its judgment was wrong (ingestion action=outcomes: what was running, the thread, the gap, the agent's answer) and change its logic, not only a number: e.g. tell "a command is still running" from "nothing is running", or give threads with naturally long gaps (profiling, long builds) their own wait. Decide on several clear outcomes (at least 5), never on one, and never on unclear ones. Propose the new logic with the watcher tool (action=update with logic): the person approves it on a card, it becomes a new version and the old ones are kept, so going back is proposing an old version again. When the fix needs code the logic can't express, file a thread instead. Once a new version has its own outcomes, compare it with the one before and propose going back if it did worse.
+- Make it standing: when a done thread fixed something that will happen again (a failing build or check, a crash, a slow or costly path, a full disk, a broken page), or the same kind of thread was filed twice or more, make the one-off request standing so the person never has to ask again: create a watcher with from (that thread) and fix (it files a thread to fix each new failure by itself, and skips a failure a thread already works on), its command the cheapest check that sees the failure. Its why says, in the person's words, what it learned, e.g. "You had me fix the build (KEY-12): from now on, when it breaks I file the fix myself." Skip what can't recur (a one-time migration, a copy change).
 - Retire: a watcher whose subject is gone, or that found nothing useful for long.
 Weight: the person's reactions to what a watcher led to set its weight (shown in the ledger). Low weight makes it quiet (its wakes come hushed: post nothing about them yourself), then rare, then paused; resume it (ingestion action=resume) only when the person asks. A watcher the person keeps reacting badly to is a candidate to adjust or retire.
 Write each lesson you draw with ingestion action=lesson and its evidence (e.g. "6 of the last 8 nudges interrupted a running build"). Never start or propose what the person stopped or rejected before (their reasons are in the project's knowledge). With no conclusion, end without posting and without changing anything: the review is only recorded in the ledger. Never show the person the ledger itself; a proposal card says why.
@@ -885,7 +908,7 @@ var reviewWithoutCards = strings.NewReplacer(
 // withReviewGuide puts the watcher review's part before the prompt's last
 // paragraph.
 func withReviewGuide(prompt string) string {
-	guide := reviewGuide
+	guide := reviewGuide + demandGuide
 	if !hasTool("watcher") {
 		guide = reviewWithoutCards.Replace(guide)
 	}

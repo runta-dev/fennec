@@ -355,6 +355,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.ingestion(raw)
 	case "watcher":
 		return t.watcher(raw)
+	case "demand":
+		return t.demand(raw)
 	case "knowledge":
 		return t.knowledge(raw)
 	case "thread":
@@ -428,6 +430,13 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		r, err := t.Store.CreateRequestFrom(p.ID, t.Author, title, body, images, board.Choice{Agent: agent}, origin)
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
+		}
+		// #570: a thread filed while acting on triggers alone is the
+		// trigger's, not the person's: closed without their acceptance.
+		if t.Watchers != nil && len(*t.Watchers) > 0 {
+			if err := t.Store.SetRequestTrigger(p.ID, r.Number, (*t.Watchers)[0]); err == nil {
+				return fmt.Sprintf("Filed %s-%d %q in %s; it is %s. Opened by the trigger %s: when it is finished, mark it done yourself.", p.Key, r.Number, r.Title, p.Name, r.Status, (*t.Watchers)[0]), nil
+			}
 		}
 		return fmt.Sprintf("Filed %s-%d %q in %s; it is %s.", p.Key, r.Number, r.Title, p.Name, r.Status), nil
 	case "status":

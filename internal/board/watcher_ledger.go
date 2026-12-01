@@ -104,6 +104,8 @@ type WatcherBook struct {
 	// "ignored N times in a row" or "quiet for long" is raised once per
 	// episode, not at every check.
 	Signals map[string]time.Time `json:"signals,omitempty"`
+	// Demand is the demand review's state (FEN-451, demand.go).
+	Demand *DemandBook `json:"demand,omitempty"`
 }
 
 // watcherReviewsKept and watcherPendingKept bound the file.

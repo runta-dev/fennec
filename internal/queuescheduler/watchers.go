@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -68,7 +70,22 @@ func nextCheck(d board.Watcher) time.Time {
 }
 
 func (w Watcher) command(run string) ingestion.Command {
-	return ingestion.Command{Def: w.Spec(), RunArgs: []string{"sh", "-c", run}, Dir: w.Decl.Watch.Dir}
+	return ingestion.Command{Def: w.Spec(), RunArgs: []string{"sh", "-c", selfCommand(run)}, Dir: w.Decl.Watch.Dir}
+}
+
+// selfCommand runs a command that starts with "fennec-terminal " (a
+// ready-made sensor, #546) with this very binary: the queue service's PATH
+// doesn't have it, and the sensor should match the service's version.
+func selfCommand(run string) string {
+	const name = "fennec-terminal "
+	if !strings.HasPrefix(run, name) {
+		return run
+	}
+	self, err := os.Executable()
+	if err != nil || filepath.Base(self) != "fennec-terminal" {
+		return run
+	}
+	return "'" + strings.ReplaceAll(self, "'", `'\''`) + "' " + strings.TrimPrefix(run, name)
 }
 
 // Probe checks a command watcher's probe, and that a thread watcher's
@@ -180,7 +197,21 @@ func (w Watcher) Run(ctx context.Context) (ingestion.Result, error) {
 		// Entering one of them, not every check while it stays there.
 		wake = slices.Contains(names, seen) && seen != d.Stats.Seen
 	}
-	if wake {
+	if wake && d.Fix != nil {
+		// #546: a standing fix files its own thread; the owner agent isn't
+		// woken. A failure already being fixed files nothing.
+		r, err := w.Store.FileFix(w.Project, d.Name, res.Output)
+		switch {
+		case err != nil:
+			log.Printf("watcher %s/%s: fix: %v", w.Project, d.Name, err)
+			wake = false
+		case r.Filed == 0:
+			wake = false
+			saw = fmt.Sprintf("nothing new to file (%d already being fixed)", len(r.Covered))
+		default:
+			saw = fmt.Sprintf("filed #%d for %d failure(s)", r.Filed, len(r.New))
+		}
+	} else if wake {
 		if err := w.wake(d, saw, now); err != nil {
 			log.Printf("watcher %s/%s: wake owner: %v", w.Project, d.Name, err)
 			wake = false

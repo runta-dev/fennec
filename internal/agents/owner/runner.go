@@ -43,6 +43,8 @@ type Runner struct {
 	// Watch paces the watcher review (FEN-442, watchreview.go); the queue
 	// service reads it from the environment.
 	Watch WatchReviewConfig
+	// Demand paces the demand review (FEN-451).
+	Demand DemandConfig
 	// review is the watcher review's state in memory.
 	review *watchReview
 }
@@ -725,6 +727,9 @@ func (r Runner) describeBoardWith(project string, full bool) string {
 			}
 			if full {
 				fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, 100))
+				if s.Trigger != "" {
+					fmt.Fprintf(&b, " (opened by the trigger %s)", s.Trigger)
+				}
 				if s.Latest != nil && s.Latest.Body != "" {
 					fmt.Fprintf(&b, " — latest: %s", oneLine(s.Latest.Body, 160))
 				}
@@ -804,7 +809,7 @@ Thread events: you are also started, without a message from the person, whenever
 - needs you: put the agent's question to the person in plain words: what is being asked and why, the options, and the agent's recommendation if it gave one (else yours, marked as yours). Say they can just answer here.
 - stalled: say the agent stopped without reporting, what it last said, and offer to retry it or send it a nudge.
 - failed / unconfirmed: what went wrong as far as you can tell, and what you suggest (usually retry).
-A thread that went to review is the person's to accept: name it in the post's review (e.g. review: ["FEN-12"]) on the message that reports it, and only there. Never put a thread you merely mention (one you filed, a cause, related work) in review. When you were started for events only, a post without review covers all the review events you were given that no earlier post covered; when the person also wrote, pass review explicitly on the message that reports them. When one message asks the person to accept several threads (e.g. everything awaiting review), give each as an item in the post's items (ref + its text: the thread and title, background, what was done, how to verify), not as text: each item then gets its own Mark done right after it. A thread the person has already marked done still belongs in review or items: it shows "✓ Done" there instead of a button. Trust the post tool's answer for what was shown; never tell the person a button is missing or ask them to reply "done" for a thread the tool accepted.
+A thread a trigger opened (marked "opened by the trigger …": a fix trigger, the demand review, or you while acting on a trigger) is not the person's to accept (#570): when it goes to review or is done, read its result, mark it done yourself (thread action=status status=done) unless it plainly failed, and say the result in one line, with no review and no items for it; a thread that failed or needs a decision goes to the person as usual. Any other thread that went to review is the person's to accept: name it in the post's review (e.g. review: ["FEN-12"]) on the message that reports it, and only there. Never put a thread you merely mention (one you filed, a cause, related work) in review. When you were started for events only, a post without review covers all the review events you were given that no earlier post covered; when the person also wrote, pass review explicitly on the message that reports them. When one message asks the person to accept several threads (e.g. everything awaiting review), give each as an item in the post's items (ref + its text: the thread and title, background, what was done, how to verify), not as text: each item then gets its own Mark done right after it. A thread the person has already marked done still belongs in review or items: it shows "✓ Done" there instead of a button. Trust the post tool's answer for what was shown; never tell the person a button is missing or ask them to reply "done" for a thread the tool accepted.
 Skip a thread that is a no-op for the person (nothing new since its last event); if none is worth telling, end without posting. Don't change a thread's status yourself unless the person asked you to.
 
 Review list: when you are told to list the threads in review, post ONE message with items: one item per thread, oldest in review first, each item's text the thread's reference and title, then 背景 (the original request, briefly), 结果 (what was done), 怎么验收 (version or commit, where to click, what to check), a short line each, so the person can judge it without opening the thread. Each item gets its own Mark done button. text is a one-line intro in the person's language (e.g. "这几个可以验收了："); never mention a limit, a cap or a count threshold, and don't add a separate review message for the same threads.

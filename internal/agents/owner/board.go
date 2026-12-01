@@ -67,6 +67,8 @@ type ThreadBoard interface {
 	SearchThreads(project string, q board.ThreadQuery) ([]board.ThreadHit, int, error)
 
 	CreateRequestFrom(project, author, title string, body string, images []board.Attachment, choice board.Choice, origin *board.Origin) (board.Request, error)
+	// SetRequestTrigger records which trigger opened a thread (#570).
+	SetRequestTrigger(project string, n int, trigger string) error
 	Change(project string, n int, status string) (board.Request, error)
 	Retry(project string, n int) (board.Request, error)
 	FollowUp(project string, n int, author, body string, attachments []board.Attachment) (board.Request, error)
@@ -105,6 +107,11 @@ type WatcherBoard interface {
 	AddWatcherOutcome(project string, o board.WatcherOutcome) (board.WatcherOutcome, error)
 	AddWatcherLesson(project string, l board.WatcherLesson) error
 	AddWatcherTriggers(project string, triggers ...board.WatcherTrigger) error
+	// The demand review (FEN-451).
+	ChangeDemand(project string, change func(*board.DemandBook) error) (board.DemandBook, error)
+	AddDemandTriggers(project string, triggers ...board.WatcherTrigger) error
+	FinishDemandRun(project string, actions []string) error
+	ProposeDemand(project string, idea board.DemandIdea, body string, seen int) (board.MainMessage, error)
 	WatcherLogic(project string) (board.WatcherLogicFile, error)
 	ProposeWatcherLogic(project, watcher string, logic json.RawMessage, body string, seen int) (board.MainMessage, error)
 	FinishWatcherReview(project string, actions []string) error

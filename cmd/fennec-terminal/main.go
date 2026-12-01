@@ -27,6 +27,7 @@ import (
 	"fennec/internal/projecticon"
 	"fennec/internal/queuescheduler"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/sensors"
 	"fennec/internal/setup"
 	"fennec/internal/stackdump"
 	"fennec/internal/tailnet"
@@ -161,6 +162,12 @@ func run() (int, error) {
 		}
 		fmt.Println(url)
 		return 0, nil
+	}
+	// Ready-made checks for watchers (#546), e.g. `sense ci --repo o/n`.
+	if len(os.Args) >= 2 && os.Args[1] == "sense" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, sensors.Command(ctx, os.Args[2:], os.Stdout)
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)

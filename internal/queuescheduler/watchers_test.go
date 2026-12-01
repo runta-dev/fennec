@@ -200,3 +200,34 @@ func TestWatchersRegisterWithTheSupervisor(t *testing.T) {
 		t.Fatal("retired still registered")
 	}
 }
+
+// #546: a standing fix files a thread for what it saw instead of waking the
+// owner agent, and files nothing for a failure its thread still works on.
+func TestFixWatcherFilesAThreadInsteadOfWaking(t *testing.T) {
+	s, p, _ := watcherBoard(t)
+	declare(t, s, p.ID, board.Watcher{Name: "ci-main", Title: "CI on main", From: "FEN-1",
+		Watch: board.WatchSource{Kind: board.WatchCommand, Run: "printf 'make check: gofmt\\thttps://ci/runs/1\\n1\\n'"},
+		Every: board.Span(30 * time.Minute), Fix: &board.FixRule{Title: "Fix CI on main"}})
+	check(t, s, p.ID, "ci-main")
+	if w := quietWakes(t, s, p.ID); len(w) != 0 {
+		t.Fatalf("woke the owner agent: %+v", w)
+	}
+	list, _ := s.Requests(p.ID)
+	if len(list) != 2 || list[0].Title != "Fix CI on main: make check: gofmt" && list[1].Title != "Fix CI on main: make check: gofmt" {
+		t.Fatalf("threads %+v", list)
+	}
+	check(t, s, p.ID, "ci-main")
+	if list, _ := s.Requests(p.ID); len(list) != 2 {
+		t.Fatalf("filed the same failure twice: %d threads", len(list))
+	}
+}
+
+func TestSelfCommandRunsSensorsWithThisBinary(t *testing.T) {
+	if got := selfCommand("echo 1"); got != "echo 1" {
+		t.Fatal(got)
+	}
+	// The test binary isn't fennec-terminal: left as it is.
+	if got := selfCommand("fennec-terminal sense ci --repo o/n"); got != "fennec-terminal sense ci --repo o/n" {
+		t.Fatal(got)
+	}
+}

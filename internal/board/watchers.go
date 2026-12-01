@@ -230,6 +230,8 @@ type WatcherStats struct {
 	// Seen is what the last check saw (a status, an output's hash), for
 	// WakeChange and WakeStatus.
 	Seen string `json:"seen,omitempty"`
+	// Fixes are the threads a fix watcher filed, per failure (#546).
+	Fixes []FixRecord `json:"fixes,omitempty"`
 	// Ext keeps numbers a later version adds.
 	Ext map[string]json.RawMessage `json:"ext,omitempty"`
 }
@@ -256,6 +258,14 @@ type Watcher struct {
 	// in the person's words, as the proposal card shows them.
 	Why    string `json:"why,omitempty"`
 	Expect string `json:"expect,omitempty"`
+	// From is the thread this watcher was learned from (#546): a one-off
+	// request that will come back, made standing, e.g. "FEN-257" for "fix
+	// CI". The notice says so.
+	From string `json:"from,omitempty"`
+	// Fix makes it a standing fix (#546): when it fires, the queue service
+	// files a thread to fix what it saw (fix.go), without waking the owner
+	// agent, unless a thread already works on the same failure.
+	Fix *FixRule `json:"fix,omitempty"`
 
 	State     string     `json:"state"`
 	Created   time.Time  `json:"created"`
@@ -311,6 +321,9 @@ type WatcherProposal struct {
 	Reason string     `json:"reason,omitempty"`
 	// Logic is the change a logic proposal makes (FEN-442).
 	Logic *LogicChange `json:"logic,omitempty"`
+	// Demand is a proposed thread (FEN-451, action "request"): what to do,
+	// from which evidence; the message Body is the one line of what to do.
+	Demand *DemandIdea `json:"demand,omitempty"`
 }
 
 // Find returns the watcher named name.
@@ -420,6 +433,18 @@ func (w *Watcher) Normalize() error {
 	}
 	if w.Retire.ThreadDone && w.Watch.Kind != WatchThread {
 		return errors.New("retire.thread_done is for thread watchers")
+	}
+	w.From = strings.TrimSpace(w.From)
+	if utf8.RuneCountInString(w.From) > 40 {
+		return errors.New("from: the thread it was learned from, e.g. FEN-12")
+	}
+	if w.Fix != nil {
+		if err := w.Fix.normalize(); err != nil {
+			return err
+		}
+		if w.Watch.Kind != WatchCommand || w.Wake.On != WakeItems {
+			return errors.New("fix is for command watchers that wake on items: each output line before the count is one failure")
+		}
 	}
 	return nil
 }
@@ -745,6 +770,14 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 	}
 	if decision != DecideApprove && decision != DecideReject && decision != DecideStop {
 		return MainMessage{}, fmt.Errorf("%w: decision is approve, reject or stop", ErrInvalid)
+	}
+	// FEN-451: a card proposing a thread is decided on its own.
+	if c, err := s.Main(project); err == nil {
+		for _, m := range c.Messages {
+			if m.ID == id && m.Proposal != nil && m.Proposal.Demand != nil {
+				return s.decideDemand(project, id, decision, by, reason)
+			}
+		}
 	}
 	now := s.now()
 	var out MainMessage

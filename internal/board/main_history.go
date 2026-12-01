@@ -205,7 +205,17 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string) {
 		}
 	}
 	b.WriteString(m.Body + "\n")
-	if p := m.Proposal; p != nil {
+	if p := m.Proposal; p != nil && p.Demand != nil {
+		refs := make([]string, 0, len(p.Demand.Evidence))
+		for _, e := range p.Demand.Evidence {
+			refs = append(refs, e.Ref)
+		}
+		outcome := proposalOutcome(p)
+		if p.Demand.Thread > 0 {
+			outcome += fmt.Sprintf(", filed #%d", p.Demand.Thread)
+		}
+		fmt.Fprintf(b, "[proposal: a thread %q (%s), from %s — %s]\n", p.Demand.Title, p.Demand.Key, strings.Join(refs, ", "), outcome)
+	} else if p != nil {
 		fmt.Fprintf(b, "[watcher proposal: %s %q (%s), every %s, retires %s — %s]\n", p.Action, p.Watcher.Name, p.Watcher.WatchLine(), p.Watcher.Every, p.Watcher.RetireLine(), proposalOutcome(p))
 	}
 	for _, a := range m.Attachments {

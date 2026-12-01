@@ -765,7 +765,7 @@ impl FennecWindow {
                         .into_any_element()
                 })
             }))
-            .when(st.name != watcher_ledger::REVIEW, |v| v.child(section(t("ingestion_recent_catches"), recent)))
+            .when(st.name != watcher_ledger::REVIEW && st.name != watcher_ledger::DEMAND, |v| v.child(section(t("ingestion_recent_catches"), recent)))
             .children(watcher_ledger::reviews_section(d, now))
             .child(
                 v_flex()
@@ -1066,6 +1066,7 @@ fn title_of(st: &IngestionStatus) -> String {
     match st.name.as_str() {
         "board-patrol" => t("ingestion_title_board_patrol"),
         watcher_ledger::REVIEW => t("ingestion_title_watcher_review"),
+        watcher_ledger::DEMAND => t("ingestion_title_demand_review"),
         _ if !st.title.is_empty() => st.title.clone(),
         _ => st.name.clone(),
     }
@@ -1078,6 +1079,7 @@ fn about_of(st: &IngestionStatus) -> String {
             &[("every", &span(st.cadence_ms()))],
         ),
         watcher_ledger::REVIEW => tf("ingestion_about_watcher_review", &[("every", &span(st.cadence_ms()))]),
+        watcher_ledger::DEMAND => tf("ingestion_about_demand_review", &[("every", &span(st.cadence_ms()))]),
         _ => tf("ingestion_about", &[("every", &span(st.cadence_ms()))]),
     }
 }
@@ -1259,7 +1261,7 @@ fn status_mark(fine: bool, size: f32) -> AnyElement {
 fn watcher_icon(st: &IngestionStatus, face: Option<&board::WatcherFace>, color: Hsla) -> Svg {
     let builtin = match st.name.as_str() {
         "board-patrol" => "watcher-board-patrol",
-        watcher_ledger::REVIEW => "watcher-review",
+        watcher_ledger::REVIEW | watcher_ledger::DEMAND => "watcher-review",
         _ => "watcher-default",
     };
     ui::watcher_icon(face.map(|f| f.icon.as_str()).unwrap_or(""), builtin, WATCHER_ICON, color)
@@ -1285,6 +1287,7 @@ fn what_of(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> String {
     match st.name.as_str() {
         "board-patrol" => t("ingestion_line_board_patrol"),
         watcher_ledger::REVIEW => t("ingestion_line_watcher_review"),
+        watcher_ledger::DEMAND => t("ingestion_line_demand_review"),
         _ => face.map(|f| f.what.trim()).filter(|w| !w.is_empty()).map(str::to_owned).unwrap_or_else(|| t("ingestion_line_other")),
     }
 }

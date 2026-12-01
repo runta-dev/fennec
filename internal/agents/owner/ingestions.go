@@ -311,6 +311,10 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 			continue
 		}
 		fmt.Fprintf(b, "## %s-%d\n", key, n)
+		if req.Trigger != "" {
+			// #570: not the person's to accept.
+			fmt.Fprintf(b, "Opened by the trigger %s, not by the person: mark it done yourself if it did what it was for, and say the result in one line (no review, no items).\n", req.Trigger)
+		}
 		writeBackground(b, req, 3000)
 	}
 	list, err := r.Store.Requests(project)
@@ -319,7 +323,7 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 	}
 	var review []board.Summary
 	for _, s := range list {
-		if s.Status == board.Review {
+		if s.Status == board.Review && s.Trigger == "" { // #570: a trigger's thread isn't theirs to accept
 			review = append(review, s)
 		}
 	}

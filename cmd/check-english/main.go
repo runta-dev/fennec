@@ -48,10 +48,12 @@ var fixtures = map[string]string{
 	"scripts/tests/session-status.cjs":                "Unicode user-authored session titles",
 	"scripts/tests/terminal-bridge.cjs":               "UTF-8 split across terminal frames",
 	"internal/agents/owner/watchreview.go":            "Chinese question words for spotting a repeated question (FEN-442)",
+	"internal/agents/owner/demand_scan.go":            "Chinese words agents and the person use for loose ends, blocks and recurring trouble (FEN-451)",
 	"internal/queuescheduler/patrol_outcomes.go":      "Chinese progress and stuck words in an agent's answer to a nudge (FEN-442)",
 	"internal/agents/owner/watchreview_test.go":       "multilingual repeated questions (FEN-442)",
 	"internal/board/watcher_ledger_test.go":           "multilingual thread titles (FEN-442)",
 	"internal/queuescheduler/patrol_outcomes_test.go": "multilingual agent replies (FEN-442)",
+	"internal/agents/owner/demand_test.go":            "multilingual agent reports and proposals (FEN-451)",
 }
 
 // Only the explicit documentation selector may use a native language label in

@@ -170,6 +170,11 @@ type Request struct {
 	// owner agent filed it (FEN-330); Messages[0] is what it wrote for the
 	// working agent.
 	Origin *Origin `json:"origin,omitempty"`
+	// Trigger names the trigger (watcher) that opened it (#570): a fix
+	// watcher, the demand review, or the owner agent acting on a trigger's
+	// wake. Empty: the person asked for it. The owner agent marks such a
+	// thread done itself when it is finished, without asking the person.
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // Summary is a request without its thread, for lists.
@@ -1000,4 +1005,23 @@ func (s Store) Find(ref string) (Project, int, error) {
 		}
 	}
 	return Project{}, 0, ErrNotFound
+}
+
+// SetRequestTrigger records which trigger opened a request (#570).
+func (s Store) SetRequestTrigger(project string, n int, trigger string) error {
+	trigger = strings.TrimSpace(trigger)
+	if trigger == "" || len(trigger) > 64 {
+		return ErrInvalid
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	r, err := s.Request(project, n)
+	if err != nil {
+		return err
+	}
+	r.Trigger = trigger
+	return s.commit(s.requestPath(project, n), r)
 }

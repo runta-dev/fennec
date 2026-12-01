@@ -32,6 +32,9 @@ impl FennecWindow {
     ) -> AnyElement {
         let id = m.id;
         let w = &p.watcher;
+        if let Some(d) = p.demand.as_ref().filter(|_| p.action == "request") {
+            return self.demand_card(project, key, m, p, d, on_link, cx);
+        }
         if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
             return self.started_notice(project, key, m, p, on_link, cx);
         }
@@ -116,7 +119,54 @@ impl FennecWindow {
             )
             .child(why)
             .child(details)
-            .child(self.proposal_footer(project, id, p, cx))
+            .child(self.proposal_footer(project, key, id, p, cx))
+            .into_any_element()
+    }
+
+    /// FEN-451: a proposal for a new thread: its title, the one line of
+    /// what it does, and where it comes from (a thread or message per row),
+    /// then Reject / Approve. Approving files the thread.
+    fn demand_card(
+        &self,
+        project: &str,
+        key: &str,
+        m: &board::MainMessage,
+        p: &board::WatcherProposal,
+        d: &board::DemandIdea,
+        on_link: bubbles::LinkClick,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let id = m.id;
+        let what = gpui_base::text::TextView::markdown(SharedString::from(format!("proposal:{id}")), SharedString::from(m.body.clone()))
+            .style(ui::markdown_style())
+            .text_size(px(13.5))
+            .text_color(c("f_text"))
+            .on_link_click(move |url, _, window, cx| on_link(url, window, cx));
+        let label_w = 64.0;
+        let evidence = v_flex().gap(px(5.0)).pt(px(10.0)).mt(px(10.0)).border_t_1().border_color(c("f_text").opacity(0.08)).children(
+            d.evidence.iter().take(3).map(|e| {
+                h_flex()
+                    .items_start()
+                    .gap(px(10.0))
+                    .text_size(px(12.5))
+                    .child(div().flex_none().w(px(label_w)).text_color(c("f_muted")).child(reference(&e.reference, key)))
+                    .child(div().flex_1().min_w_0().text_color(c("f_text")).line_clamp(2).child(e.text.trim().to_owned()))
+            }),
+        );
+        v_flex()
+            .id(SharedString::from(format!("proposal-{id}")))
+            .debug_selector(move || format!("proposal-{id}"))
+            .w(px(420.0))
+            .max_w_full()
+            .px(px(14.0))
+            .pt(px(11.0))
+            .pb(px(12.0))
+            .map(|d| ui::bubble_surface(d, c("f_text").opacity(bubbles::agent_fill()), true))
+            .child(div().text_size(px(11.5)).text_color(c("f_muted")).child(t("demand_proposal")))
+            .child(div().pt(px(2.0)).pb(px(6.0)).text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).text_color(c("f_text")).child(d.title.clone()))
+            .child(what)
+            .child(evidence)
+            .child(self.proposal_footer(project, key, id, p, cx))
             .into_any_element()
     }
 
@@ -175,6 +225,8 @@ impl FennecWindow {
         let reason = (stopped && !p.reason.trim().is_empty()).then(|| {
             div().w_full().pt(px(2.0)).text_size(px(12.0)).text_color(c("f_muted")).child(fill(&t("watcher_reason"), &[("reason", p.reason.trim().to_owned())]))
         });
+        // #546: a one-off request made standing says where it was learned.
+        let learned = learned_line(w, key).map(|line| div().w_full().pt(px(6.0)).text_size(px(12.0)).text_color(c("f_muted")).child(line));
         v_flex()
             .id(SharedString::from(format!("proposal-{id}")))
             .debug_selector(move || format!("proposal-{id}"))
@@ -193,12 +245,13 @@ impl FennecWindow {
                     .child(div().min_w_0().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(c("f_text")).child(w.title.clone())),
             )
             .child(div().when(stopped, |d| d.opacity(0.6)).child(why))
+            .children(learned)
             .child(footer)
             .children(reason)
             .into_any_element()
     }
 
-    fn proposal_footer(&self, project: &str, id: u64, p: &board::WatcherProposal, cx: &Context<Self>) -> AnyElement {
+    fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, cx: &Context<Self>) -> AnyElement {
         let retire = p.action == "retire";
         let footer = h_flex().w_full().mt(px(12.0)).gap(px(6.0)).items_center();
         if p.state == "pending" {
@@ -242,6 +295,7 @@ impl FennecWindow {
         let (mark, text) = match (p.state.as_str(), p.action.as_str()) {
             ("approved", "retire") => (true, t("watcher_retired")),
             ("approved", "update") => (true, t("watcher_updated")),
+            ("approved", "request") => (true, demand_filed(p, key)),
             ("approved", "logic") => (true, fill(&t("watcher_logic_applied"), &[("v", p.logic.as_ref().map(|l| l.version).unwrap_or(0).to_string())])),
             ("approved", _) => (true, t("watcher_approved")),
             ("auto", _) => (true, t("watcher_auto")),
@@ -405,6 +459,26 @@ fn spaced(a: &str, b: &str) -> String {
     match (a.chars().last(), b.chars().next()) {
         (Some(x), Some(y)) if (wide(x) && latin(y)) || (latin(x) && wide(y)) => format!("{a} {b}"),
         _ => format!("{a}{b}"),
+    }
+}
+
+/// FEN-451: an approved proposal's line: the thread it filed.
+fn demand_filed(p: &board::WatcherProposal, key: &str) -> String {
+    match p.demand.as_ref().map(|d| d.thread).filter(|n| *n > 0) {
+        Some(n) => fill(&t("demand_filed"), &[("ref", reference(&n.to_string(), key))]),
+        None => t("watcher_approved"),
+    }
+}
+
+/// #546: a standing fix's notice line: where it was learned, and that it
+/// files a thread for each new failure.
+pub(super) fn learned_line(w: &board::Watcher, key: &str) -> Option<String> {
+    let from = (!w.from.trim().is_empty()).then(|| fill(&t("watcher_learned"), &[("ref", reference(&w.from, key))]));
+    let fix = w.fix.as_ref().map(|_| t("watcher_fix_line"));
+    match (from, fix) {
+        (None, None) => None,
+        (Some(a), Some(b)) => Some(format!("{a}{}{}", t("watcher_clause_sep"), lower_first(&b))),
+        (a, b) => a.or(b),
     }
 }
 

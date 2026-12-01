@@ -781,6 +781,35 @@ pub struct WatcherProposal {
     pub reason: String,
     /// FEN-442: a logic proposal's change (action "logic").
     pub logic: Option<LogicChange>,
+    /// FEN-451: a proposed thread (action "request"): its title, the
+    /// evidence it comes from, and the thread filed once approved.
+    pub demand: Option<DemandIdea>,
+}
+
+/// FEN-451: what a proposal card for a new thread carries; the message
+/// body is the one line of what the thread does.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DemandIdea {
+    pub title: String,
+    pub evidence: Vec<DemandEvidence>,
+    pub thread: u64,
+}
+
+/// FEN-451: a thread or channel message a proposal comes from.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DemandEvidence {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub text: String,
+}
+
+/// #546: a standing fix: the thread title it files when it fires.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FixRule {
+    pub title: String,
 }
 
 /// FEN-442: a new version of a watcher's logic, proposed on a card: the
@@ -811,6 +840,10 @@ pub struct Watcher {
     pub retire: WatcherRetire,
     /// How often the owner agent expects it to wake it, in the person's words.
     pub expect: String,
+    /// #546: the thread it was learned from ("FEN-257"), and its fix rule
+    /// when it files a thread to fix what it sees.
+    pub from: String,
+    pub fix: Option<FixRule>,
     pub stats: WatcherStats,
 }
 

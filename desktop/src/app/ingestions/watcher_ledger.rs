@@ -15,6 +15,8 @@ use crate::board::{WatcherLedger, WatcherReview};
 
 /// The meta-watcher's name.
 pub(super) const REVIEW: &str = "watcher-review";
+/// FEN-451: the demand review, beside it among the watchers.
+pub(super) const DEMAND: &str = "demand-review";
 
 /// Reviews the Overview lists.
 const REVIEWS_SHOWN: usize = 5;

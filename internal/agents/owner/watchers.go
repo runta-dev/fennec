@@ -64,7 +64,15 @@ var watcherTool = map[string]any{
 					"wakes":       map[string]any{"type": "integer", "description": "after it woke you this many times (1 = one-shot)."},
 					"thread_done": map[string]any{"type": "boolean", "description": "kind=thread: once its thread is done."},
 				}},
-			"why":    map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the card shows it."},
+			"why":  map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the card shows it."},
+			"from": map[string]any{"type": "string", "description": "create: the thread this watcher was learned from, when it makes a one-off request standing (e.g. FEN-257 for \"fix CI\"); the notice names it."},
+			"fix": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title"},
+				"description": "create (command watchers waking on items): make it a standing fix. When it fires, a thread to fix what it saw is filed at once (you are not woken), unless one of its threads already works on the same failure; a failure that comes back after its thread was done is filed again. Its command prints one failure per line (optionally a tab and a link), then the count. For CI use run=\"fennec-terminal sense ci --repo owner/name --branch main\".",
+				"properties": map[string]any{
+					"title": map[string]any{"type": "string", "description": "the filed threads' title, in the person's language, e.g. \"Fix CI on main\"."},
+					"brief": map[string]any{"type": "string", "description": "what the fixing agent should do beyond the listed failures (how to verify, where to push)."},
+					"known": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "failures already known (e.g. agents reported them failing on main), one line each with where (FEN-450); its first thread includes them."},
+				}},
 			"expect": map[string]any{"type": "string", "description": "create, update: roughly how often you expect it to wake you, in the person's language, e.g. \"about once, tomorrow\"."},
 			"logic": map[string]any{"type": "object",
 				"description": "update, name=board-patrol: its whole stuck logic, e.g. {\"stuck\": {\"after\": \"20m\", \"command_running\": \"longer\", \"command_after\": \"90m\", \"slow\": [{\"words\": [\"profil\", \"CPU\"], \"after\": \"1h\", \"why\": \"profiling runs are silent for long\"}]}}. after: no output this long means stuck; command_running: what a command still running changes (same, longer = stuck only after command_after, skip = never stuck while it runs); slow: kinds of threads, by words in their title, that may be silent longer."},
@@ -75,12 +83,13 @@ var watcherTool = map[string]any{
 }
 
 type watcherInput struct {
-	Action, Name, Title, What, Icon, Every, First, Why, Expect, Text string
-	Proposal                                                         int
-	Logic                                                            json.RawMessage
-	Watch                                                            *board.WatchSource
-	Wake                                                             *board.WakeRule
-	Retire                                                           *struct {
+	Action, Name, Title, What, Icon, Every, First, Why, Expect, Text, From string
+	Fix                                                                    *board.FixRule
+	Proposal                                                               int
+	Logic                                                                  json.RawMessage
+	Watch                                                                  *board.WatchSource
+	Wake                                                                   *board.WakeRule
+	Retire                                                                 *struct {
 		After, Until string
 		Wakes        *int
 		ThreadDone   *bool `json:"thread_done"`
@@ -218,6 +227,14 @@ func (in watcherInput) apply(w *board.Watcher) error {
 	set(&w.What, in.What)
 	set(&w.Why, in.Why)
 	set(&w.Expect, in.Expect)
+	set(&w.From, in.From)
+	if in.Fix != nil {
+		fix := *in.Fix
+		w.Fix = &fix
+		if w.Wake.On == "" && in.Wake == nil {
+			w.Wake.On = board.WakeItems
+		}
+	}
 	if in.Watch != nil {
 		w.Watch = *in.Watch
 	}
@@ -339,6 +356,12 @@ func listWatchers(f board.WatcherFile) string {
 		if w.Wake.Note != "" {
 			fmt.Fprintf(&b, "When woken: %s\n", w.Wake.Note)
 		}
+		if w.Fix != nil {
+			fmt.Fprintf(&b, "Standing fix: files \"%s\" threads (%d filed so far).\n", w.Fix.Title, fixThreads(w))
+		}
+		if w.From != "" {
+			fmt.Fprintf(&b, "Learned from %s.\n", w.From)
+		}
 		if w.Activated != nil {
 			fmt.Fprintf(&b, "Active since %s; %d checks, %d wakes", w.Activated.UTC().Format("2006-01-02 15:04 UTC"), w.Stats.Checks, w.Stats.Wakes)
 			if w.Stats.LastWake != nil {
@@ -384,4 +407,13 @@ func init() {
 	ownerTools = append(ownerTools, map[string]any{"type": "function", "function": map[string]any{
 		"name": watcherTool["name"], "description": watcherTool["description"], "parameters": watcherTool["inputSchema"],
 	}})
+}
+
+// fixThreads counts the threads a fix watcher filed.
+func fixThreads(w board.Watcher) int {
+	seen := map[int]bool{}
+	for _, r := range w.Stats.Fixes {
+		seen[r.Number] = true
+	}
+	return len(seen)
 }
