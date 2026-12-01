@@ -43,6 +43,8 @@ pub(crate) enum SideTab {
     Sessions,
     /// What it lists is still to be decided by the user; a placeholder.
     Ingestions,
+    /// FEN-472 (#699): what is left of the agents' subscriptions.
+    Usage,
 }
 
 fn path() -> Option<std::path::PathBuf> {

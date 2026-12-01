@@ -96,6 +96,7 @@ impl FennecWindow {
                     match which {
                         SideTab::Ingestions => this.ingestions_tab_opened(cx),
                         SideTab::Agenda => this.agenda_tab_opened(cx),
+                        SideTab::Usage => this.usage_tab_opened(cx),
                         SideTab::Sessions => {}
                     }
                     cx.notify();
@@ -141,6 +142,7 @@ impl FennecWindow {
             .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
             .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
             .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
+            .child(tab("tab-usage", t("usages"), SideTab::Usage))
     }
 
     /// While the pane is closed: the button at the channel's top right that
@@ -163,5 +165,6 @@ pub(super) fn side_index(tab: SideTab) -> usize {
         SideTab::Agenda => 0,
         SideTab::Sessions => 1,
         SideTab::Ingestions => 2,
+        SideTab::Usage => 3,
     }
 }

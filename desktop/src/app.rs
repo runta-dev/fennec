@@ -395,11 +395,9 @@ impl FennecWindow {
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
-            this.follow_usage(window, cx);
         }
         if crate::preview::active() {
             this.app_preferences.billing = crate::preview::billing();
-            this.follow_usage(window, cx);
             this.preview_profile(window, cx);
             this.app_preferences.dashboard_url = Some("https://dashboard.runta.com".into());
             this.request_images.by_queue=crate::preview::request_images();
@@ -627,11 +625,13 @@ impl FennecWindow {
                 self.side_tab = match which {
                     "ingestions" => SideTab::Ingestions,
                     "agenda" => SideTab::Agenda,
+                    "usage" => SideTab::Usage,
                     _ => SideTab::Sessions,
                 };
                 match self.side_tab {
                     SideTab::Ingestions => self.ingestions_tab_opened(cx),
                     SideTab::Agenda => self.agenda_tab_opened(cx),
+                    SideTab::Usage => self.usage_tab_opened(cx),
                     SideTab::Sessions => {}
                 }
             }
@@ -2013,6 +2013,7 @@ impl FennecWindow {
         let ingestions = self.side_tab == SideTab::Ingestions;
         let agenda = self.side_tab == SideTab::Agenda;
         let sessions = self.side_tab == SideTab::Sessions;
+        let usage = self.side_tab == SideTab::Usage;
         // FEN-418: the segment's pill slides and the list fades up from
         // half opacity; frames only while that runs.
         let (slide, slide_in, sliding) =
@@ -2199,6 +2200,8 @@ impl FennecWindow {
                     .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
+                    // FEN-472 (#699): the subscriptions' usage.
+                    .when(usage, |d| d.child(self.usage_view()))
                     // FEN-434: the skeleton crossfades into the cards.
                     .when(sessions, |d| {
                         let content = (!unread).then(|| {
@@ -2243,8 +2246,6 @@ impl FennecWindow {
                     }),
                     ),
             )
-            // FEN-472: what is left of the subscriptions, under every tab.
-            .children(self.usage_footer())
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
             .when(sessions, |d| d.children(self.summary_panel(p, window)))

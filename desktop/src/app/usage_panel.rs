@@ -1,23 +1,18 @@
 //! FEN-472: what is left of the subscriptions the agents run on (Claude,
-//! Codex, ...), pinned at the bottom of the right pane under whichever tab
-//! is open (Sessions, Watchers, FEN-470's agenda), so it never competes with
-//! them for a tab. One row per account: its name, a bar of what is left (it
-//! empties as the allowance is used, like a battery), the share left and
-//! when the window that runs out first renews, in local time.
+//! Codex, ...): the right pane's Usages tab (#699: its own tab beside
+//! Agenda, Sessions and Triggers). One row per account: its name, a bar of
+//! what is left (it empties as the allowance is used, like a battery), the
+//! share left and when its headline window renews, in local time.
 //!
 //! The board reads the cloud computer's Magpie (`GET /v1/usage`, at most
-//! every 2 minutes on its side); this reads the board every 5 minutes, a
-//! timer and nothing else, so it adds no idle frames. Until the first read
-//! the rows are skeleton bars; accounts that can't be read (signed out) and
-//! a board with no subscriptions show nothing.
+//! every 2 minutes on its side). This reads the board when the tab opens and
+//! while it is open when the channel moves, like the Agenda: no timer, no
+//! frames. Until the first read the rows are skeleton bars; accounts that
+//! can't be read (signed out) have no row.
 use super::*;
-use crate::ui::c;
+use crate::ui::{self, c};
 use chrono::{DateTime, Datelike, Local, TimeZone};
 use serde::Deserialize;
-
-/// How often the desktop reads the board's usage. A 5-hour window moves a
-/// few percent in 5 minutes of heavy use; the board caches Magpie for 2.
-const POLL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Below this share left a bar turns orange, and red when it is empty.
 const LOW: f64 = 20.0;
@@ -147,91 +142,78 @@ fn fetch_usage() -> anyhow::Result<Usage> {
 const FAILED: &str = "usage";
 
 impl FennecWindow {
-    /// Reads the usage now and every `POLL` after.
-    pub(crate) fn follow_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            loop {
-                let read = cx.background_spawn(async move { fetch_usage() }).await;
-                let gone = this
-                    .update(cx, |this, cx| {
-                        match read {
-                            Ok(u) => {
-                                this.load_failed.remove(FAILED);
-                                if this.usage.as_ref() != Some(&u) {
-                                    this.usage = Some(u);
-                                    cx.notify();
-                                }
-                            }
-                            // A later failure keeps what is shown.
-                            Err(_) if this.usage.is_none() => {
-                                if this.load_failed.insert(FAILED.into()) {
-                                    cx.notify();
-                                }
-                            }
-                            Err(_) => {}
-                        }
-                    })
-                    .is_err();
-                if gone {
-                    break;
+    /// Reads the usage once (the tab opened, or its channel moved).
+    pub(super) fn usage_tab_opened(&mut self, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let read = cx.background_spawn(async move { fetch_usage() }).await;
+            let _ = this.update(cx, |this, cx| match read {
+                Ok(u) => {
+                    let failed = this.load_failed.remove(FAILED);
+                    if failed || this.usage.as_ref() != Some(&u) {
+                        this.usage = Some(u);
+                        cx.notify();
+                    }
                 }
-                cx.background_executor().timer(POLL).await;
-            }
+                // A later failure keeps what is shown.
+                Err(_) if this.usage.is_none() => {
+                    if this.load_failed.insert(FAILED.into()) {
+                        cx.notify();
+                    }
+                }
+                Err(_) => {}
+            });
         }));
     }
 
-    /// The footer under the right pane's list; None when there is nothing
-    /// to show (no subscriptions, or the board couldn't be read at all).
-    pub(super) fn usage_footer(&self) -> Option<AnyElement> {
-        let rows = match &self.usage {
-            Some(u) => {
-                let rows = rows(u);
-                if rows.is_empty() {
-                    return None;
-                }
-                Some(rows)
+    /// The Usages tab.
+    pub(super) fn usage_view(&self) -> impl IntoElement {
+        let content = self.usage.as_ref().map(|u| {
+            let rows = rows(u);
+            if rows.is_empty() {
+                // FEN-414: one light line, nothing else.
+                return div()
+                    .id("no-usage")
+                    .debug_selector(|| "no-usage".into())
+                    .py(px(40.0))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(12.5))
+                    .text_color(c("f_muted"))
+                    .child(t("no_usage"))
+                    .into_any_element();
             }
-            None if self.load_failed.contains(FAILED) => return None,
-            None => None,
-        };
-        let content = rows.map(|rows| {
-            v_flex()
-                .w_full()
-                .children(rows.iter().enumerate().map(|(i, r)| usage_row(i, r)))
-                .into_any_element()
+            usage_list(rows.iter().enumerate().map(|(i, r)| usage_row(i, r).into_any_element()).collect()).into_any_element()
         });
-        Some(
-            v_flex()
-                .id("usage-footer")
-                .debug_selector(|| "usage-footer".into())
-                .w_full()
-                .flex_none()
-                .sep_t()
-                .px(px(14.0))
-                .pt(px(10.0))
-                .pb(px(12.0))
-                .child(div().pb(px(4.0)).text_size(px(12.0)).text_color(c("f_muted")).child(t("usage")))
-                .child(
-                    skeleton::reveal(
-                        "usage-reveal",
-                        content,
-                        false,
-                        || skeleton::pulse("usage-skeleton", "background", skeleton_rows()).into_any_element(),
-                        || skeleton_rows().into_any_element(),
-                    )
-                    .w_full(),
-                )
-                .into_any_element(),
+        v_flex().id("usage").debug_selector(|| "usage".into()).w_full().child(
+            skeleton::reveal(
+                "usage-reveal",
+                content,
+                self.load_failed.contains(FAILED),
+                || skeleton::pulse("usage-skeleton", "background", skeleton_rows()).into_any_element(),
+                || skeleton_rows().into_any_element(),
+            )
+            .w_full(),
         )
     }
 }
 
+/// Rows under the tabs, hairlines between them (no cards).
+fn usage_list(rows: Vec<AnyElement>) -> Div {
+    let n = rows.len();
+    v_flex().w_full().pt(px(SIDE_LIST_TOP)).children(rows.into_iter().enumerate().flat_map(move |(i, row)| {
+        let rule = (i + 1 < n).then(|| div().mx(px(PAD)).h(px(ui::HAIRLINE)).bg(c("f_sep")).into_any_element());
+        std::iter::once(row).chain(rule)
+    }))
+}
+
 /// Column widths, so the bars line up from row to row.
-const NAME_W: f32 = 84.0;
-const LEFT_W: f32 = 36.0;
-const RESET_W: f32 = 78.0;
-const ROW_H: f32 = 24.0;
+const NAME_W: f32 = 96.0;
+const LEFT_W: f32 = 38.0;
+const RESET_W: f32 = 80.0;
+const ROW_H: f32 = 38.0;
 const BAR_H: f32 = 4.0;
+/// Row inset, as the Sessions cards'.
+const PAD: f32 = 11.0;
 
 fn usage_row(i: usize, r: &Row) -> impl IntoElement {
     let fill = if r.left <= 0.0 {
@@ -245,8 +227,9 @@ fn usage_row(i: usize, r: &Row) -> impl IntoElement {
         .debug_selector(move || format!("usage-row-{i}"))
         .w_full()
         .h(px(ROW_H))
-        .gap(px(8.0))
-        .text_size(px(12.0))
+        .px(px(PAD))
+        .gap(px(10.0))
+        .text_size(px(13.0))
         .child(div().w(px(NAME_W)).flex_none().truncate().text_color(c("f_text")).child(r.name.clone()))
         .child(
             div()
@@ -277,16 +260,18 @@ fn usage_row(i: usize, r: &Row) -> impl IntoElement {
 
 /// The rows' shape as gray bars, until the first read.
 fn skeleton_rows() -> Div {
-    v_flex().w_full().children((0..2).map(|i| {
+    usage_list((0..3).map(|i| {
         h_flex()
             .w_full()
             .h(px(ROW_H))
-            .gap(px(8.0))
-            .child(div().w(px(NAME_W)).flex_none().child(skeleton::line(12.0, px(if i == 0 { 70.0 } else { 46.0 }))))
+            .px(px(PAD))
+            .gap(px(10.0))
+            .child(div().w(px(NAME_W)).flex_none().child(skeleton::line(13.0, px([78.0, 48.0, 56.0][i]))))
             .child(div().flex_1().child(skeleton::bar(relative(1.0), BAR_H)))
-            .child(h_flex().w(px(LEFT_W)).flex_none().justify_end().child(skeleton::line(12.0, px(26.0))))
-            .child(h_flex().w(px(RESET_W)).flex_none().justify_end().child(skeleton::line(12.0, px(54.0))))
-    }))
+            .child(h_flex().w(px(LEFT_W)).flex_none().justify_end().child(skeleton::line(13.0, px(28.0))))
+            .child(h_flex().w(px(RESET_W)).flex_none().justify_end().child(skeleton::line(13.0, px(56.0))))
+            .into_any_element()
+    }).collect())
 }
 
 #[cfg(test)]

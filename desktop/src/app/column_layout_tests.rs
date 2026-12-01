@@ -210,14 +210,24 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
     assert!(cx.debug_bounds("session-card-summary").is_none());
 }
 
-/// FEN-472: what is left of the subscriptions sits at the bottom of the
-/// details pane under every tab: bars until the first read, then a row per
-/// readable account, nothing when there is none.
+/// FEN-472 (#699): what is left of the subscriptions is a tab of its own,
+/// Usages, after Triggers: bars until its first read, then a row per
+/// readable account; the other tabs don't show it.
 #[gpui::test]
-fn subscription_usage_sits_at_the_bottom_of_the_details_pane(cx: &mut TestAppContext) {
+fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     use super::usage_panel::{ProviderUsage, Usage, UsageWindow};
     let (app, cx) = window(cx);
-    assert!(cx.debug_bounds("usage-skeleton").is_some(), "bars until the first read");
+    assert!(cx.debug_bounds("usage").is_none(), "not under Sessions");
+    let triggers = cx.debug_bounds("tab-ingestions").expect("Triggers tab");
+    let tab = cx.debug_bounds("tab-usage").expect("Usages tab");
+    assert!(triggers.right() <= tab.left() && (triggers.top() - tab.top()).abs() < px(1.0), "after Triggers, in the same row");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Usage));
+    // Bars until the first read; this test's board has no /v1/usage, so
+    // the read fails and says so instead of keeping the bars.
+    assert!(cx.debug_bounds("usage").is_some());
+    assert!(cx.debug_bounds("usage-skeleton").is_some() || cx.debug_bounds("load-failed").is_some());
     let usage = Usage {
         providers: vec![
             ProviderUsage {
@@ -241,28 +251,23 @@ fn subscription_usage_sits_at_the_bottom_of_the_details_pane(cx: &mut TestAppCon
         cx.notify();
     });
     cx.run_until_parked();
-    let column = cx.debug_bounds("queue-column").expect("details pane");
-    let footer = cx.debug_bounds("usage-footer").expect("usage footer");
-    assert!((footer.bottom() - column.bottom()).abs() < px(1.0), "pinned to the pane's bottom");
-    assert!(footer.left() >= column.left() && footer.right() <= column.right());
+    let head = cx.debug_bounds("side-head").expect("tabs");
     let first = cx.debug_bounds("usage-row-0").expect("Claude's row");
     let second = cx.debug_bounds("usage-row-1").expect("Codex's row");
-    assert!(first.bottom() <= second.top());
+    assert!(head.bottom() <= first.top() && first.bottom() <= second.top(), "rows under the tabs");
     assert!(cx.debug_bounds("usage-row-2").is_none(), "a signed-out account has no row");
     assert!(cx.debug_bounds("usage-skeleton").is_none());
-    let list = cx.debug_bounds("side-head").expect("tabs");
-    assert!(list.bottom() <= footer.top());
-
-    // The Watchers tab keeps it.
-    let triggers = cx.debug_bounds("tab-ingestions").expect("tab");
-    cx.simulate_click(triggers.center(), Modifiers::default());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("usage-footer").is_some());
+    assert!(cx.debug_bounds("usage-footer").is_none(), "no block pinned under the tabs");
 
     app.update(cx, |app, cx| {
         app.usage = Some(Usage::default());
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("usage-footer").is_none(), "nothing to show");
+    assert!(cx.debug_bounds("no-usage").is_some(), "one line when nothing reads");
+
+    // Back on Triggers it is gone.
+    cx.simulate_click(triggers.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("usage").is_none());
 }

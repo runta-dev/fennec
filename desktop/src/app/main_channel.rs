@@ -681,6 +681,11 @@ impl FennecWindow {
         if moved && self.side_tab == SideTab::Agenda {
             self.agenda_tab_opened(cx);
         }
+        // FEN-472: so does Usages (the board answers from its 2-minute
+        // copy of Magpie's reading).
+        if moved && self.side_tab == SideTab::Usage {
+            self.usage_tab_opened(cx);
+        }
         self.main.channel = channel;
         self.main.loaded = true;
         self.main.load_failed = false;
