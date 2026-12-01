@@ -29,7 +29,7 @@ export default function WorkflowArchitecture() {
               <i className="architecture-sep" aria-hidden="true">·</i>
               <span><img src="/icons/herdr.png" width="14" height="14" alt=""/>Herdr</span>
               <i className="architecture-sep" aria-hidden="true">·</i>
-              <span>Rex</span>
+              <span><img src="/icons/rex.png" width="14" height="14" alt=""/>Rex</span>
             </div>
             <small>Your workflow stays the same</small>
           </div>
