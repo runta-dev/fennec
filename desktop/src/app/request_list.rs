@@ -1,4 +1,6 @@
-use super::*;
+use super::FennecWindow;
+use crate::board::{self, Request};
+use gpui::Context;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -137,6 +139,9 @@ impl FennecWindow {
 mod tests {
     use super::*;
     use crate::board::test_board;
+    use crate::board::Project;
+    use crate::app::Route;
+    use gpui::{AppContext, TestAppContext};
     use serde_json::json;
 
     #[test]
