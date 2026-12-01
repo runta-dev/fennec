@@ -2,6 +2,7 @@ package terminalstate
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -33,7 +34,9 @@ func TestLiveKeyboardReset(t *testing.T) {
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) && len(received) < len(want) {
 			events := []unix.PollFd{{Fd: int32(os.Stdin.Fd()), Events: unix.POLLIN}}
-			if _, err := unix.Poll(events, 100); err != nil {
+			if _, err := unix.Poll(events, 100); errors.Is(err, unix.EINTR) {
+				continue
+			} else if err != nil {
 				t.Fatal(err)
 			}
 			if events[0].Revents&unix.POLLIN == 0 {
@@ -41,6 +44,9 @@ func TestLiveKeyboardReset(t *testing.T) {
 			}
 			buffer := make([]byte, 256)
 			count, err := unix.Read(int(os.Stdin.Fd()), buffer)
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,6 +61,7 @@ func TestLiveKeyboardReset(t *testing.T) {
 		write("\x1b[?u")
 		read(fmt.Sprintf("\x1b[?%du", want))
 	}
+	flags(0)
 	write("\x1b[=3;1u")
 	flags(3)
 	write(strings.ReplaceAll(Reset, resetKeyboard, ""))
