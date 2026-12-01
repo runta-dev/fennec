@@ -2317,6 +2317,11 @@ impl FennecWindow {
                             )
                             .w_full(),
                         )
+                        .when(self.load_failed.contains(&format!("requests:{}", p.id)), |d| {
+                            d.child(secondary_button("request-list-retry", t("k_retry"), false)
+                                .debug_selector(|| "request-list-retry".into())
+                                .on_click(cx.listener(|this, _, _, cx| this.sessions_tab_opened(cx))))
+                        })
                     }),
                     ),
             )
