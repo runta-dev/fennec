@@ -13,6 +13,8 @@ use local_state::SideTab;
 mod main_channel;
 mod leaving;
 pub(crate) mod motion;
+mod motion_layer;
+mod panes;
 mod row_motion;
 mod session_modal;
 mod mark_done;
@@ -82,6 +84,9 @@ struct NewProject {
 pub struct FennecWindow {
     /// The Main channel page (FEN-291).
     pub(crate) main: main_channel::MainState,
+    /// FEN-368: the cached panes and the layer painting what moves over
+    /// them, made on the first frame.
+    panes: Option<panes::Panes>,
     activity_send: Option<async_channel::Sender<(serde_json::Value, Option<Arc<Core>>)>>,
     activity_input: serde_json::Value,
     activity: serde_json::Value,
@@ -256,6 +261,7 @@ impl FennecWindow {
         // (over SSH from a Mac, a second or more), and sessions appear with it.
         let (core, core_error): (Option<Arc<Core>>, Option<String>) = (None, None);
         let mut this = FennecWindow {
+            panes: None,
             activity_send: None,
             activity_input: serde_json::Value::Null,
             activity: serde_json::Value::Null,
@@ -1795,7 +1801,7 @@ impl FennecWindow {
                                 .h(px(19.0))
                                 .pr(px(2.0))
                                 .debug_selector(move || format!("session-card-running-{n}"))
-                                .child(ui::activity_spinner(SharedString::from(format!("card-spinner-{n}"))))
+                                .child(motion_layer::spinner(SharedString::from(format!("card-spinner-{n}"))))
                                 .into_any_element()
                         } else {
                             ui::status_pill(&r.status).into_any_element()
@@ -2118,6 +2124,7 @@ impl Render for FennecWindow {
         crate::bench::count(&crate::bench::WINDOW);
         let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
+        motion_layer::begin_frame();
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);
@@ -2141,7 +2148,7 @@ impl Render for FennecWindow {
             // channel's top right. The user had the project's label floating
             // over the channel removed: nothing covers the messages.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
-                Some(p) => h_flex()
+                Some(_) => h_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -2157,7 +2164,14 @@ impl Render for FennecWindow {
                                 d.child(div().absolute().top(px(9.0)).right(px(12.0)).child(self.side_open_button(cx)))
                             }),
                     )
-                    .when(!self.side_hidden, |d| d.child(self.project(&p, window, cx)))
+                    .when(!self.side_hidden, |d| {
+                        let style = StyleRefinement::default()
+                            .w(px(self.queue_width(window)))
+                            .min_w_0()
+                            .h_full()
+                            .flex_none();
+                        d.child(self.pane(motion_layer::PaneId::Queue, style, cx))
+                    })
                     .into_any_element(),
                 None => self.no_queue(window, cx),
             },
@@ -2181,6 +2195,7 @@ impl Render for FennecWindow {
             }
             None => self.no_queue(window, cx),
         };
+        let motion_layer = self.motion_layer(cx);
         let context_menu = self.context_menu_view(window, cx);
         let dialog = self.new_project_dialog(cx);
         let image_viewer = self.image_viewer_view(window, cx);
@@ -2290,7 +2305,10 @@ impl Render for FennecWindow {
                     .min_w_0()
                     .h_full()
                     .bg(c("f_bg"))
-                    .child(self.rail(window, cx))
+                    .child({
+                        let style = StyleRefinement::default().w(px(self.rail_width(window))).h_full().flex_none();
+                        self.pane(motion_layer::PaneId::Rail, style, cx)
+                    })
             // FEN-308: the content is flush with the window, set off from the
             // sidebar by one hairline (FEN-125's Slack-style rounded, inset
             // panel is gone).
@@ -2319,6 +2337,9 @@ impl Render for FennecWindow {
                         )
                     }),
             ))
+            // FEN-368: spinners and typing dots over the panes, under menus
+            // and dialogs.
+            .child(motion_layer)
             // Under whatever is open now, over the rest.
             .children(leaving)
             .when_some(context_menu, |d, m| d.child(m))

@@ -77,6 +77,8 @@ pub(crate) struct MainState {
     /// FEN-358: the rows the last frame drew, so a frame knows whether the
     /// scroll handle's layout is the list it is drawing.
     rows_drawn: std::cell::Cell<usize>,
+    /// FEN-368: each message's links and review items as last worked out.
+    derived: std::cell::RefCell<derived::DerivedCache>,
 }
 
 /// FEN-358: an earlier page is read when the view's top is this close to
@@ -173,6 +175,7 @@ impl MainState {
             load_failed: false,
             older_anchor: std::cell::Cell::new(None),
             rows_drawn: std::cell::Cell::new(0),
+            derived: Default::default(),
         }
     }
 
@@ -763,14 +766,43 @@ impl FennecWindow {
         ]
     }
 
-    pub(super) fn main_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The channel: its message list (a cached pane, FEN-368) over the
+    /// composer.
+    pub(super) fn main_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let has_text = !self.main.input.read(cx).value().trim().is_empty()
+            || self.request_images.has_images(&self.main.key);
+        let key = self.main.key.clone();
+        let focused = self.main.input.read(cx).focus_handle(cx).is_focused(window);
+        let list = self.pane(
+            super::motion_layer::PaneId::Channel,
+            StyleRefinement::default().flex_1().min_h_0().w_full(),
+            cx,
+        );
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(c("background"))
+            // FEN-298: no header bar. FEN-318: no title bar over it either,
+            // and nothing floating over the messages.
+            .child(list)
+            .child(self.main_composer(has_text, focused, &key, cx))
+            .into_any_element()
+    }
+
+    /// The channel's messages, drawn by its cached pane (FEN-368).
+    pub(super) fn main_list(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // FEN-300: chat bubbles, with a time between messages far apart.
         let mut rows: Vec<bubbles::Row> = Vec::new();
         let project = self.main.project.clone().unwrap_or_default();
         let key = self.projects.iter().find(|p| p.id == project).map(|p| p.key.clone()).unwrap_or_default();
-        // KEY-n in the owner agent's replies links the threads the board has.
-        let known: std::collections::HashSet<u64> =
+        // KEY-n in the owner agent's replies links the threads the board has
+        // (built only when a message's links have to be worked out, FEN-368).
+        let known_numbers: Vec<u64> =
             self.requests.get(&project).map(|list| list.iter().map(|r| r.number).collect()).unwrap_or_default();
+        let known_stamp = derived::known_stamp(&known_numbers);
+        let mut known_set: Option<std::rc::Rc<std::collections::HashSet<u64>>> = None;
+        let mut known = || known_set.get_or_insert_with(|| std::rc::Rc::new(known_numbers.iter().copied().collect())).clone();
         let on_link: bubbles::LinkClick = {
             let this = cx.weak_entity();
             let project = project.clone();
@@ -784,14 +816,16 @@ impl FennecWindow {
         };
         // FEN-316: the owner agent's reply on a thread just in review carries
         // its Mark done, one per thread it covers (FEN-338: as stored).
-        let accepts = review_replies(&self.main.channel.messages);
+        let mut cache = self.main.derived.borrow_mut();
+        cache.prune(&self.main.channel.messages);
+        let accepts = cache.accepts(&self.main.channel.messages);
         for m in &self.main.channel.messages {
             if m.system {
                 rows.push(bubbles::Row {
                     key: m.id.to_string(),
                     agent: false,
                     at: m.at.clone(),
-                    body: String::new(),
+                    body: SharedString::default(),
                     images: None,
                     pending: false,
                     note: Some(self.event_line(&project, &key, m, cx)),
@@ -803,17 +837,16 @@ impl FennecWindow {
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
-            // FEN-316: the owner agent's KEY-n references open those threads.
-            let link = |text: &str| if m.agent { thread_refs::link_refs(text, &key, &known) } else { text.to_owned() };
             let mine = accepts.get(&m.id).cloned().unwrap_or_default();
-            // FEN-338: a review list's items, each with its Mark done after it.
-            let (parts, rest) = split_items(m, &mine);
-            let anchored: Vec<u64> = parts.iter().map(|(_, n)| *n).collect();
-            let sections = parts
-                .into_iter()
-                .map(|(text, n)| (link(text), self.reply_mark_done(&project, &key, n, cx).into_iter().collect()))
+            // FEN-316/338/368: links and review items, as last worked out.
+            let d = cache.row(m, &mine, &key, known_stamp, &mut known);
+            let anchored = d.anchored.clone();
+            let sections = d
+                .sections
+                .iter()
+                .map(|(text, n)| (text.clone(), self.reply_mark_done(&project, &key, *n, cx).into_iter().collect()))
                 .collect();
-            let body = link(rest);
+            let body = d.body.clone();
             rows.push(bubbles::Row {
                 key: m.id.to_string(),
                 agent: m.agent,
@@ -832,6 +865,7 @@ impl FennecWindow {
                 rise: 0.0,
             });
         }
+        drop(cache);
         let now = chrono::Utc::now().to_rfc3339();
         for (i, p) in self.main.pending.iter().enumerate() {
             let images = (!p.images.is_empty()).then(|| self.chat_images(&p.images, u64::MAX - i as u64, false, window, cx));
@@ -843,7 +877,7 @@ impl FennecWindow {
                 key,
                 agent: false,
                 at,
-                body: p.body.clone(),
+                body: p.body.clone().into(),
                 images,
                 pending: p.sent.is_none() && p.failed.is_none(),
                 note: None,
@@ -915,83 +949,69 @@ impl FennecWindow {
         let empty = self.main.loaded && items.is_empty();
         // FEN-364: no first read yet: say so rather than a blank page.
         let waiting = !self.main.loaded && items.is_empty();
-        let has_text = !self.main.input.read(cx).value().trim().is_empty()
-            || self.request_images.has_images(&self.main.key);
-        let key = self.main.key.clone();
-        let focused = self.main.input.read(cx).focus_handle(cx).is_focused(window);
         v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .bg(c("background"))
-            // FEN-298: no header bar. FEN-318: no title bar over it either,
-            // and nothing floating over the messages.
-            .child(
-                v_flex()
-                    .id("main-messages")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.main.scroll)
-                    // FEN-358: scrolling up near the top reads an earlier page.
-                    .on_scroll_wheel(cx.listener(|this, _: &ScrollWheelEvent, window, cx| {
-                        if this.wants_older_main() {
-                            this.load_older_main(window, cx);
-                        }
-                    }))
-                    .px(px(22.0))
-                    // FEN-318: no title bar above; a little more air at the top.
-                    .pt(px(20.0))
-                    .pb(px(14.0))
-                    .when(waiting, |d| {
-                        d.justify_center().items_center().child(
-                            v_flex()
-                                .id("main-loading")
-                                .debug_selector(|| "main-loading".to_owned())
-                                .items_center()
-                                .gap(px(10.0))
-                                .child(ui::activity_spinner("main-loading-spinner"))
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .text_color(c("f_muted"))
-                                        .child(t(if self.main.load_failed { "main_connecting" } else { "main_loading" })),
-                                ),
-                        )
-                    })
-                    .when(empty, |d| {
-                        d.justify_center().items_center().child(
+            .id("main-messages")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.main.scroll)
+            // FEN-358: scrolling up near the top reads an earlier page.
+            .on_scroll_wheel(cx.listener(|this, _: &ScrollWheelEvent, window, cx| {
+                if this.wants_older_main() {
+                    this.load_older_main(window, cx);
+                }
+            }))
+            .px(px(22.0))
+            // FEN-318: no title bar above; a little more air at the top.
+            .pt(px(20.0))
+            .pb(px(14.0))
+            .when(waiting, |d| {
+                d.justify_center().items_center().child(
+                    v_flex()
+                        .id("main-loading")
+                        .debug_selector(|| "main-loading".to_owned())
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(super::motion_layer::spinner("main-loading-spinner"))
+                        .child(
                             div()
-                                .max_w(px(420.0))
-                                .text_center()
                                 .text_size(px(13.0))
                                 .text_color(c("f_muted"))
-                                .child(t("main_empty")),
-                        )
-                    })
-                    // FEN-358: child 0, always there so the messages' child
-                    // indexes don't shift: the spinner while an earlier page
-                    // is read.
-                    .child(
-                        h_flex()
-                            .id("main-older")
-                            .debug_selector(|| "main-older".to_owned())
-                            .w_full()
-                            .justify_center()
-                            .when(self.main.loading_older, |d| {
-                                d.pb(px(10.0)).child(ui::activity_spinner("main-older-spinner"))
-                            }),
-                    )
-                    .children(items)
-                    // FEN-318: a typing bubble, not a line of text.
-                    .when(working, |d| d.child(bubbles::typing(last_rise))),
+                                .child(t(if self.main.load_failed { "main_connecting" } else { "main_loading" })),
+                        ),
+                )
+            })
+            .when(empty, |d| {
+                d.justify_center().items_center().child(
+                    div()
+                        .max_w(px(420.0))
+                        .text_center()
+                        .text_size(px(13.0))
+                        .text_color(c("f_muted"))
+                        .child(t("main_empty")),
+                )
+            })
+            // FEN-358: child 0, always there so the messages' child
+            // indexes don't shift: the spinner while an earlier page
+            // is read.
+            .child(
+                h_flex()
+                    .id("main-older")
+                    .debug_selector(|| "main-older".to_owned())
+                    .w_full()
+                    .justify_center()
+                    .when(self.main.loading_older, |d| {
+                        d.pb(px(10.0)).child(super::motion_layer::spinner("main-older-spinner"))
+                    }),
             )
-            .child(self.main_composer(has_text, focused, &key, cx))
+            .children(items)
+            // FEN-318: a typing bubble, not a line of text.
+            .when(working, |d| d.child(bubbles::typing(last_rise)))
             .into_any_element()
     }
 }
 
 mod bubbles;
+mod derived;
 mod enter;
 #[cfg(test)]
 mod enter_tests;

@@ -16,7 +16,7 @@ pub(super) struct Row {
     pub agent: bool,
     /// When it was sent (RFC 3339); now for a message on its way.
     pub at: String,
-    pub body: String,
+    pub body: SharedString,
     pub images: Option<AnyElement>,
     pub pending: bool,
     /// FEN-312: a thread event, drawn centred as it is instead of a bubble.
@@ -26,7 +26,7 @@ pub(super) struct Row {
     pub actions: Vec<AnyElement>,
     /// FEN-338: the message's first parts, each followed by its buttons
     /// (a review list's items); `body` is what comes after the last one.
-    pub sections: Vec<(String, Vec<AnyElement>)>,
+    pub sections: Vec<(SharedString, Vec<AnyElement>)>,
     /// FEN-344: how far below its place it is drawn while it rises in (px).
     pub rise: f32,
 }
@@ -137,31 +137,42 @@ const DOT_GAP: f32 = 4.0;
 /// The dots are painted, not laid out: one fixed-size canvas moves them, so
 /// a frame of theirs changes no layout. One clock drives every bubble.
 fn typing_dots() -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        |bounds, _, window, _| {
-            let still = ui::reduce_motion();
-            let period = if still { 1.6 } else { 1.4 };
-            let now = typing_clock();
-            let color = c("f_muted");
-            for (i, lead) in [0.32f32, 0.16, 0.0].into_iter().enumerate() {
-                let (opacity, lift) = typing_dot_at(((now + lead) / period).rem_euclid(1.0));
-                let lift = if still { 0.0 } else { lift };
-                let origin = point(
-                    bounds.left() + px(i as f32 * (DOT + DOT_GAP)),
-                    bounds.top() - px(lift),
-                );
-                window.paint_quad(
-                    gpui::fill(Bounds::new(origin, size(px(DOT), px(DOT))), color.opacity(opacity))
-                        .corner_radii(px(DOT / 2.0)),
-                );
-            }
-            window.request_animation_frame();
-        },
-    )
-    .w(px(3.0 * DOT + 2.0 * DOT_GAP))
-    .h(px(DOT))
-    .flex_none()
+    let size = gpui::size(px(3.0 * DOT + 2.0 * DOT_GAP), px(DOT));
+    // FEN-368: in the cached message list the motion layer paints them, so
+    // their frames don't build the list again.
+    super::super::motion_layer::painted(size, paint_typing_dots, || {
+        canvas(
+            |_, _, _| {},
+            |bounds, _, window, _| {
+                paint_typing_dots(bounds, window);
+                window.request_animation_frame();
+            },
+        )
+        .w(size.width)
+        .h(size.height)
+        .flex_none()
+        .into_any_element()
+    })
+}
+
+/// The three dots in `bounds`, where they are in their cycle now.
+fn paint_typing_dots(bounds: Bounds<Pixels>, window: &mut Window) {
+    let still = ui::reduce_motion();
+    let period = if still { 1.6 } else { 1.4 };
+    let now = typing_clock();
+    let color = c("f_muted");
+    for (i, lead) in [0.32f32, 0.16, 0.0].into_iter().enumerate() {
+        let (opacity, lift) = typing_dot_at(((now + lead) / period).rem_euclid(1.0));
+        let lift = if still { 0.0 } else { lift };
+        let origin = point(
+            bounds.left() + px(i as f32 * (DOT + DOT_GAP)),
+            bounds.top() - px(lift),
+        );
+        window.paint_quad(
+            gpui::fill(Bounds::new(origin, size(px(DOT), px(DOT))), color.opacity(opacity))
+                .corner_radii(px(DOT / 2.0)),
+        );
+    }
 }
 
 /// Seconds on the typing dots' shared clock.
@@ -231,7 +242,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             .bg(c("f_text").opacity(fill))
             .map(|d| {
                 let key = row.key.clone();
-                let markdown = |id: String, body: String| {
+                let markdown = |id: String, body: SharedString| {
                     let text = gpui_base::text::TextView::markdown(SharedString::from(id), body)
                         .style(ui::markdown_style())
                         .text_size(px(13.5))

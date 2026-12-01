@@ -372,10 +372,13 @@ pub fn is_running(status: &str) -> bool {
 /// theme `working`, one turn per 900 ms) from 73fdb66 / THI-111, shared by
 /// the sessions list and Running Sessions cards (FEN-352). With Reduce motion
 /// on it holds still.
+/// The activity spinner's side.
+pub const SPINNER_SIZE: f32 = 12.0;
+
 pub fn activity_spinner(id: impl Into<ElementId>) -> AnyElement {
     let icon = svg()
         .path("programs/activity-spinner.svg")
-        .size(px(12.0))
+        .size(px(SPINNER_SIZE))
         .flex_none()
         .text_color(c("working"));
     if reduce_motion() {
@@ -392,7 +395,7 @@ pub fn activity_spinner(id: impl Into<ElementId>) -> AnyElement {
 }
 
 /// Where every activity spinner is in its 900 ms turn, from one shared clock.
-fn spinner_phase() -> f32 {
+pub(crate) fn spinner_phase() -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let elapsed = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
     (elapsed % 900) as f32 / 900.0
