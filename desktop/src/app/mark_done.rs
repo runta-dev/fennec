@@ -63,6 +63,41 @@ impl FennecWindow {
         }));
     }
 
+    /// The card's Mark done, in place of its In review badge and the same
+    /// size (19 px), so In review cards are as tall as the others. Its click
+    /// stays on the button: the card's own click opens the modal.
+    pub(super) fn card_mark_done(
+        &self,
+        project: String,
+        number: u64,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        h_flex()
+            .id(SharedString::from(format!("mark-done-{number}")))
+            .debug_selector(move || format!("mark-done-{number}"))
+            .flex_none()
+            .h(px(19.0))
+            .px(px(6.0))
+            .gap(px(3.0))
+            .rounded(px(5.0))
+            .border_1()
+            .border_color(c("f_field"))
+            .bg(c("f_card"))
+            .text_size(px(11.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(c("f_text"))
+            .cursor_pointer()
+            .hover(|s| s.bg(c("f_expanded")))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(ui::icon("check", 11.0, c("f_text")))
+            .child(t("resolve"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.mark_done(project.clone(), number, window, cx);
+            }))
+            .into_any_element()
+    }
+
     /// Writes the held-back Mark done to the board now.
     fn commit_pending_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.pending_done.take() else {

@@ -2561,7 +2561,15 @@ impl FennecWindow {
                                 })
                                 .child(r.title.clone()),
                         )
-                        .child(ui::status_pill(&r.status)),
+                        // FEN-302: beside the channel, an In review card's badge
+                        // (the group header already says In review) becomes a
+                        // compact Mark done, so the card keeps its height.
+                        .child(if on_main && !standin && Self::can_mark_done(&r.status) {
+                            let project = p.id.clone();
+                            self.card_mark_done(project, n, cx)
+                        } else {
+                            ui::status_pill(&r.status).into_any_element()
+                        }),
                 )
                 .when(!latest.text.is_empty(), |d| {
                     d.child(
@@ -2612,25 +2620,6 @@ impl FennecWindow {
                                 .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
                         ),
                 )
-                // FEN-302: an In review session can be closed from its card,
-                // without opening the modal.
-                .when(on_main && !standin && Self::can_mark_done(&r.status), |d| {
-                    let project = p.id.clone();
-                    d.child(
-                        h_flex().mt(px(4.0)).child(
-                            secondary_button(
-                                SharedString::from(format!("mark-done-{n}")),
-                                t("resolve"),
-                                true,
-                            )
-                            .debug_selector(move || format!("mark-done-{n}"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.mark_done(project.clone(), n, window, cx);
-                            })),
-                        ),
-                    )
-                })
                 // THI-176: a question the thread can answer.
                 .when(r.answerable().is_some(), |d| {
                     d.child(
