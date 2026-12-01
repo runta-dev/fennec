@@ -42,6 +42,10 @@ fn merge(list: &mut Vec<Request>, page: &mut Page, replace: bool, delta: bool) {
 }
 
 impl FennecWindow {
+    pub(super) fn sessions_tab_opened(&mut self, cx: &mut Context<Self>) {
+        if let Some(project) = self.project_id() { self.refresh_request_list_now(project, cx); }
+    }
+
     pub(super) fn refresh_request_list(&mut self, project: String, cx: &mut Context<Self>) {
         self.refresh_request_list_with(project, false, cx);
     }

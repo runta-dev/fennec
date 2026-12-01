@@ -513,7 +513,7 @@ impl FennecWindow {
                     self.side_tab = SideTab::Sessions;
                     let same_project = self.route.as_ref() == Some(&Route::Project(id.into()));
                     self.go(Route::Project(id.into()), window, cx);
-                    if same_project { self.refresh_now(window, cx); }
+                    if same_project { self.sessions_tab_opened(cx); }
                 }
             }
             // FEN-294: a project's channel (FEN-298: the project page with no
@@ -670,7 +670,7 @@ impl FennecWindow {
                     SideTab::Ingestions => self.ingestions_tab_opened(cx),
                     SideTab::Agenda => self.agenda_tab_opened(cx),
                     SideTab::Usage => self.usage_tab_opened(cx),
-                    SideTab::Sessions => {}
+                    SideTab::Sessions => self.sessions_tab_opened(cx),
                 }
             }
             // FEN-418 (preview only): the segment's pill held at a position

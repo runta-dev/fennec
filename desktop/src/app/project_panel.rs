@@ -98,7 +98,7 @@ impl FennecWindow {
                         SideTab::Ingestions => this.ingestions_tab_opened(cx),
                         SideTab::Agenda => this.agenda_tab_opened(cx),
                         SideTab::Usage => this.usage_tab_opened(cx),
-                        SideTab::Sessions => {}
+                        SideTab::Sessions => this.sessions_tab_opened(cx),
                     }
                     cx.notify();
                 }))
