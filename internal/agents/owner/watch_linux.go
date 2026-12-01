@@ -16,7 +16,12 @@ import (
 // channel directory appeared. Nil when inotify is unavailable: the runner
 // polls then.
 func watchChannels(ctx context.Context, root string) <-chan string {
-	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC)
+	// Non-blocking, so os.NewFile below puts the fd in Go's runtime
+	// poller: closing the file then wakes a blocked Read with ErrClosed,
+	// and the runtime holds the real close(2) until that Read has returned.
+	// Closing the raw fd under a blocked unix.Read let the number be reused
+	// by another file, whose bytes were then parsed as events (FEN-460).
+	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
 		return nil
 	}
@@ -43,39 +48,62 @@ func watchChannels(ctx context.Context, root string) <-chan string {
 			add(e.Name())
 		}
 	}
+	f := os.NewFile(uintptr(fd), "inotify")
 	out := make(chan string, 64)
 	go func() {
 		<-ctx.Done()
-		unix.Close(fd) // ends the read below
+		f.Close() // the Read below returns os.ErrClosed
 	}()
 	go func() {
 		defer close(out)
 		buf := make([]byte, 64<<10)
 		for {
-			n, err := unix.Read(fd, buf)
+			n, err := f.Read(buf)
 			if err != nil {
-				if err == unix.EINTR {
-					continue
-				}
 				return
 			}
-			for off := 0; off+unix.SizeofInotifyEvent <= n; {
-				ev := (*unix.InotifyEvent)(unsafe.Pointer(&buf[off]))
-				name := strings.TrimRight(string(buf[off+unix.SizeofInotifyEvent:off+unix.SizeofInotifyEvent+int(ev.Len)]), "\x00")
-				off += unix.SizeofInotifyEvent + int(ev.Len)
-				project, ok := dirs[ev.Wd]
+			for _, ev := range parseEvents(buf[:n]) {
+				project, ok := dirs[ev.wd]
 				switch {
 				case !ok:
-				case project == "" && ev.Mask&unix.IN_ISDIR != 0:
-					add(name) // a new project's channel
+				case project == "" && ev.mask&unix.IN_ISDIR != 0:
+					add(ev.name) // a new project's channel
 					send(out, "")
-				case project != "" && name == channelFile:
+				case project != "" && ev.name == channelFile:
 					send(out, project)
 				}
 			}
 		}
 	}()
 	return out
+}
+
+type inotifyEvent struct {
+	wd   int32
+	mask uint32
+	name string
+}
+
+// parseEvents decodes what one read of an inotify fd returned. It stops at
+// the first record whose header or name would run past the buffer, so a
+// short or corrupt read can't index out of range.
+func parseEvents(buf []byte) []inotifyEvent {
+	var evs []inotifyEvent
+	for off := 0; off+unix.SizeofInotifyEvent <= len(buf); {
+		raw := (*unix.InotifyEvent)(unsafe.Pointer(&buf[off]))
+		start := off + unix.SizeofInotifyEvent
+		if int(raw.Len) > len(buf)-start {
+			break
+		}
+		end := start + int(raw.Len)
+		evs = append(evs, inotifyEvent{
+			wd:   raw.Wd,
+			mask: raw.Mask,
+			name: strings.TrimRight(string(buf[start:end]), "\x00"),
+		})
+		off = end
+	}
+	return evs
 }
 
 func send(out chan<- string, project string) {
