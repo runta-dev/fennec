@@ -27,7 +27,6 @@ export default function Home() {
         <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
         <span className="platform-note hero-enter hero-delay-3">macOS · Apple Silicon</span>
-        <a className="text-link hero-self-hosted hero-enter hero-delay-4" href="/self-hosted/">Self-hosted: run your agents on a Linux machine you control <ArrowUpRight size={15}/></a>
       </section>
 
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
