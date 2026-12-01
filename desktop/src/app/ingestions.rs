@@ -6,8 +6,10 @@
 //! something for Fennec, which notices first, then acts. "Ingestion" stays
 //! in code, APIs and logs; FEN-388's "Automations" was dropped. The list is
 //! just the cards (no intro line, icon or "add" placeholder: the user found
-//! them redundant), each leading with what the watcher last did ("12 min
-//! ago · Noticed FEN-362 was stuck → nudged it") and its name below. A card
+//! them redundant). FEN-445 made each a plain list row like Sessions' cards:
+//! the name with "Every 5 min · 1 min ago" at the right, then the latest
+//! action as fields ("FEN-362 stuck · nudged · 12 min ago") or "No issues",
+//! and a dot (grey, red when down); no sentence, arrow or check mark. A card
 //! pulses for a second when its watcher acts (`motion_layer::flash`); an
 //! owner agent reply a watcher caused carries a tag in the channel that
 //! opens the Watchers tab on it (`watcher_tag`).
@@ -50,8 +52,13 @@ const LOG_LINES: usize = 15;
 const HERO_MARK: f32 = 26.0;
 /// Recent catches the Overview lists.
 const RECENT: usize = 5;
-/// A card tells its latest catch for this long; after it, just "All good".
+/// A card tells its latest catch for this long; after it, "No issues".
 const CATCH_SHOWN_MS: u64 = 24 * 3_600_000;
+/// FEN-445: a watcher row's status slot (Sessions' card slot, FEN-444),
+/// the gap to its name, and the state dot in it.
+const SLOT: f32 = super::CARD_SLOT;
+const SLOT_GAP: f32 = 8.0;
+const DOT: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IngestionTab {
@@ -271,63 +278,86 @@ impl FennecWindow {
                 .into_any_element();
         }
         let focused = self.watcher_focus.clone();
-        let cards = feed.ingestions.iter().map(|st| {
+        let count = feed.ingestions.len();
+        let cards = feed.ingestions.iter().enumerate().map(|(index, st)| {
             let project = project.to_owned();
             let name = st.name.clone();
-            // FEN-410 (Watchers): the card leads with what it last did, or
-            // what it keeps an eye on; its name comes second.
-            let (fine, lead) = card_status(st, feed.caught.get(&st.name), now);
+            // FEN-445: a plain list row, like Sessions' cards (FEN-444):
+            // the watcher's name with its schedule and last check at the
+            // right, then its latest action as fields, and a dot for its
+            // state. No sentence, arrow or check mark.
+            let card = card_lines(st, feed.caught.get(&st.name), now);
             let picked = focused.as_deref() == Some(st.name.as_str());
             let flash = self
                 .watcher_flash
                 .get(&format!("{project}/{}", st.name))
-                .and_then(|at| super::motion_layer::flash(c("f_text").opacity(0.12), 10.0, *at));
-            v_flex()
+                .and_then(|at| super::motion_layer::flash(c("f_text").opacity(0.12), 9.0, *at));
+            let dot = div().size(px(DOT)).rounded_full().bg(if card.down { c("bug") } else { c("f_muted").opacity(0.6) });
+            let row = v_flex()
                 .id(SharedString::from(format!("ingestion-{}", st.name)))
                 .debug_selector({
                     let n = st.name.clone();
                     move || format!("ingestion-card-{n}")
                 })
                 .relative()
+                .w_full()
+                .px(px(11.0))
+                .py(px(7.0))
                 .gap(px(2.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(px(10.0))
+                .rounded(px(9.0))
                 // FEN-394: no fill at rest, like the Sessions rows; only
                 // hover and press tint it (and a channel tag's jump here).
                 .when(picked, |d| d.bg(c("f_field")))
                 .cursor_pointer()
-                .hover(|s| s.bg(c("f_field")))
-                .active(|s| s.bg(c("f_text").opacity(0.16)))
+                .hover(|s| s.bg(c("f_line")))
+                .active(|s| s.bg(ui::press_bg()))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_ingestion(project.clone(), name.clone(), window, cx)
                 }))
                 .child(
                     h_flex()
-                        .gap(px(6.0))
-                        .items_start()
-                        .child(on_line(13.0, status_mark(fine, 13.0)))
+                        .h(px(super::CARD_TITLE_LINE))
+                        .gap(px(SLOT_GAP))
                         .child(
-                            // FEN-434: when the words change (a new catch, "looked
-                            // 2 min ago" → "3 min ago"), the old ones fade out and
-                            // the new ones rise in.
-                            super::swap::swap_text(
-                                format!("sense-status-{}", st.name),
-                                lead,
-                                if fine { status_text_fine } else { status_text_trouble },
-                            )
-                            .flex_1()
-                            .min_w_0(),
-                        ),
+                            h_flex()
+                                .debug_selector({
+                                    let n = st.name.clone();
+                                    move || format!("ingestion-dot-{n}")
+                                })
+                                .w(px(SLOT))
+                                .flex_none()
+                                .justify_center()
+                                .child(dot),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c("f_text"))
+                                .child(title_of(st)),
+                        )
+                        // FEN-434: "1 min ago" → "2 min ago" swaps (only when
+                        // the words change, never per tick).
+                        .child(super::swap::swap_text(format!("watcher-meta-{}", st.name), card.meta, card_meta).end().flex_none()),
                 )
-                .child(div().pl(px(19.0)).truncate().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(title_of(st)))
+                .child(
+                    // FEN-434: a new catch fades the old fields out and the
+                    // new ones rise in.
+                    super::swap::swap_text(format!("sense-status-{}", st.name), card.detail, card_detail)
+                        .ml(px(SLOT + SLOT_GAP))
+                        .min_w_0(),
+                )
                 // FEN-410: the watcher just acted: a soft pulse, ~1 s.
-                .children(flash)
+                .children(flash);
+            // FEN-445: rows parted by Sessions' hairline, not spaced cards.
+            v_flex().w_full().child(row).when(index + 1 < count, |d| d.child(Self::card_hairline()))
         });
         // FEN-386: same top gap under the tabs as Sessions' first group label.
         v_flex()
             .pt(px(super::SIDE_LIST_TOP))
-            .gap(px(8.0))
             .children(cards)
             .into_any_element()
     }
@@ -1167,15 +1197,6 @@ fn on_line(font: f32, mark: impl IntoElement) -> Div {
     h_flex().h(px(font * 1.45)).flex_none().items_center().child(mark)
 }
 
-/// A card's status words (FEN-388), when all is well and when not.
-fn status_text_fine(d: Div) -> Div {
-    d.text_size(px(13.0)).line_height(relative(1.45)).text_color(c("f_text"))
-}
-
-fn status_text_trouble(d: Div) -> Div {
-    d.text_size(px(13.0)).line_height(relative(1.45)).text_color(c("orange"))
-}
-
 /// FEN-388: a check mark when all is well, else an exclamation mark, in the
 /// card's status line and the Overview's first line.
 fn status_mark(fine: bool, size: f32) -> AnyElement {
@@ -1197,31 +1218,41 @@ fn status_mark(fine: bool, size: f32) -> AnyElement {
     }
 }
 
-/// A card's first line, its latest action first (FEN-410, Watchers): (all
-/// well, the words). For a day after a catch, "12 min ago · Noticed
-/// FEN-362 was stuck → nudged it"; else what it keeps an eye on ("Keeping
-/// an eye on 6 running tasks · looked 1 min ago"); or, in trouble, what is
-/// wrong and that it is being fixed.
-fn card_status(st: &IngestionStatus, caught: Option<&IngestionCatch>, now: u64) -> (bool, String) {
-    match st.health.as_str() {
-        h if trouble(h) => return (false, t(&format!("ingestion_s_{h}"))),
-        "starting" if st.last.is_none() => return (true, t("ingestion_card_starting")),
-        _ => {}
-    }
-    if let Some(c) = caught.filter(|c| now.saturating_sub(sessions::rfc3339_ms(&c.finding.at)) < CATCH_SHOWN_MS) {
-        return (true, catch_text(c, now));
-    }
-    let Some(b) = &st.last else {
-        return (true, t("ingestion_all_good"));
+/// FEN-445: what a watcher row shows. `meta` goes right of its name:
+/// "Every 5 min · 1 min ago"; `detail` is the line under it, fields only:
+/// its latest action for a day ("FEN-392 stuck · nudged · 13 min ago"),
+/// what is wrong, or "No issues". `down` turns the dot red.
+#[derive(Debug, PartialEq)]
+struct CardLines {
+    down: bool,
+    meta: String,
+    detail: String,
+}
+
+fn card_lines(st: &IngestionStatus, caught: Option<&IngestionCatch>, now: u64) -> CardLines {
+    // No schedule known (an older cloud): just when it last looked.
+    let every = (st.cadence_ms() > 0).then(|| tf("ingestion_every", &[("every", &span(st.cadence_ms()))]));
+    let looked = st.last.as_ref().map(|b| ago(&b.at, now)).filter(|a| !a.is_empty());
+    let meta = every.into_iter().chain(looked).collect::<Vec<_>>().join(" · ");
+    let down = trouble(&st.health);
+    let detail = if down {
+        health_word(&st.health)
+    } else if st.health == "starting" && st.last.is_none() {
+        t("ingestion_starting")
+    } else if let Some(c) = caught.filter(|c| now.saturating_sub(sessions::rfc3339_ms(&c.finding.at)) < CATCH_SHOWN_MS) {
+        catch_text(c, now)
+    } else {
+        t("ingestion_no_issues")
     };
-    let looked = ago(&b.at, now);
-    let running = b.counts.get("running").copied().unwrap_or(0);
-    let line = match st.name.as_str() {
-        "board-patrol" if running > 0 => tf("ingestion_eye_patrol", &[("n", &running.to_string()), ("ago", &looked)]),
-        "board-patrol" => tf("ingestion_eye_patrol_idle", &[("ago", &looked)]),
-        _ => tf("ingestion_card_ok", &[("ago", &looked)]),
-    };
-    (true, line)
+    CardLines { down, meta, detail }
+}
+
+fn card_meta(d: Div) -> Div {
+    d.text_size(px(11.5)).text_color(c("f_muted"))
+}
+
+fn card_detail(d: Div) -> Div {
+    d.truncate().text_size(px(12.0)).text_color(c("f_muted"))
 }
 
 /// FEN-410: the watchers whose latest catch (the finding, or what Fennec
@@ -1235,7 +1266,7 @@ fn acted(old: &crate::board::IngestionFeed, new: &crate::board::IngestionFeed) -
         .collect()
 }
 
-/// "12 min ago · Noticed FEN-362 was stuck → nudged it".
+/// FEN-445: "FEN-362 stuck · nudged · 12 min ago".
 fn catch_text(c: &IngestionCatch, now: u64) -> String {
     let f = &c.finding;
     let what = match f.code.as_str() {
@@ -1529,7 +1560,7 @@ fn health_checks(st: &IngestionStatus, now: u64) -> Vec<(bool, String, String)> 
 mod tests {
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
     // (FEN-304).
-    use super::{acted, card_status, event_rows, event_text, health_checks, hero_status, run_text};
+    use super::{acted, card_lines, event_rows, event_text, health_checks, hero_status, run_text};
     use crate::board::{IngestionDetail, IngestionFeed};
 
     /// FEN-334: the Events tab with the board's real data: events stored
@@ -1631,8 +1662,9 @@ mod tests {
         assert_eq!(routine, vec!["event-6", "event-3", "event-2", "event-1"]);
     }
 
-    /// FEN-388: a card says how it is doing in words: its latest catch for a
-    /// day, else "All good"; trouble in words, never a bare health word.
+    /// FEN-445: a watcher row is its name, "Every 5 min · 1 min ago", and
+    /// its latest action as fields for a day ("FEN-362 stuck · nudged ·
+    /// 14 min ago"), else "No issues"; a red dot and what is wrong when down.
     #[test]
     fn card_and_overview_status_in_words() {
         let now = crate::sessions::rfc3339_ms("2026-12-01T07:40:00Z");
@@ -1652,18 +1684,28 @@ mod tests {
         }"#;
         let feed: IngestionFeed = serde_json::from_str(raw).unwrap();
         let t = crate::i18n::t;
-        let (fine, line) = card_status(&feed.ingestions[0], feed.caught.get("board-patrol"), now);
-        // FEN-410: the latest action leads, with when: "14 min ago · Noticed
-        // FEN-362 was stuck → nudged it".
-        assert!(fine && line.contains("FEN-362") && line.contains(&t("ingestion_d_follow_up")) && line.contains('→'), "{line}");
-        assert!(line.starts_with(&super::ago("2026-12-01T07:26:00Z", now)), "{line}");
-        // A day later it says what it keeps an eye on: 8 running tasks.
+        let row = card_lines(&feed.ingestions[0], feed.caught.get("board-patrol"), now);
+        let ago = |at: &str| super::ago(at, now);
+        let every = crate::i18n::tf("ingestion_every", &[("every", &super::span(300_000))]);
+        assert!(!row.down);
+        assert_eq!(row.meta, format!("{every} · {}", ago("2026-12-01T07:39:00Z")));
+        let fields = format!(
+            "FEN-362 {} · {} · {}",
+            t("ingestion_c_stuck"),
+            t("ingestion_d_follow_up"),
+            ago("2026-12-01T07:26:00Z")
+        );
+        assert_eq!(row.detail, fields);
+        // Fields, not a sentence: no arrow, no "Noticed".
+        assert!(!row.detail.contains('→') && !row.detail.contains("Noticed"), "{}", row.detail);
+        // A day later: nothing to report.
         let later = now + 25 * 3_600_000;
-        let (_, line) = card_status(&feed.ingestions[0], feed.caught.get("board-patrol"), later);
-        assert!(line.contains('8') && !line.contains("FEN-362"), "{line}");
-        let (fine, line) = card_status(&feed.ingestions[1], None, now);
-        assert!(!fine && line == t("ingestion_s_down"));
-        assert_eq!(card_status(&feed.ingestions[2], None, now), (true, t("ingestion_card_starting")));
+        let row = card_lines(&feed.ingestions[0], feed.caught.get("board-patrol"), later);
+        assert_eq!(row.detail, t("ingestion_no_issues"));
+        let row = card_lines(&feed.ingestions[1], None, now);
+        assert!(row.down && row.detail == super::health_word("down"), "{row:?}");
+        let row = card_lines(&feed.ingestions[2], None, now);
+        assert!(!row.down && row.detail == t("ingestion_starting") && row.meta.is_empty(), "{row:?}");
         let (fine, head, sub) = hero_status(&feed.ingestions[0], now);
         assert!(fine && head == t("ingestion_all_good") && sub.contains('8'), "{sub}");
         // An older cloud sends no "caught".
@@ -1720,7 +1762,7 @@ mod tests {
         assert!(checked > 300, "only {checked} strings checked");
         let t = crate::i18n::t;
         assert!(!t("ingestions").is_empty() && t("ingestions") != "desktop.ingestions");
-        if crate::i18n::tf("ingestion_caught", &[]).contains("Noticed") {
+        if t("ingestion_no_issues") == "No issues" {
             assert_eq!(t("ingestions"), "Watchers");
         }
         let now = crate::sessions::rfc3339_ms("2026-12-01T07:40:00Z");
@@ -1730,11 +1772,12 @@ mod tests {
                                             "action": {"at": "2026-12-01T07:26:10Z", "kind": "action", "ref": "FEN-362", "code": "stuck", "verb": "follow_up"}}}}"#,
         )
         .unwrap();
-        let (_, line) = card_status(&feed.ingestions[0], feed.caught.get("board-patrol"), now);
-        let noticed = t("ingestion_caught");
-        // "{ago} · Noticed {ref} …": the words between the time and the task.
-        let lead = noticed.split("} · ").nth(1).and_then(|r| r.split('{').next()).unwrap();
-        assert!(!lead.trim().is_empty() && line.contains(lead), "{line}");
+        // FEN-445: a catch reads as fields, not as Fennec talking.
+        let row = card_lines(&feed.ingestions[0], feed.caught.get("board-patrol"), now);
+        assert!(row.detail.starts_with("FEN-362 ") && row.detail.matches(" · ").count() == 2, "{}", row.detail);
+        for chatty in ["Noticed", "\u{6ce8}\u{610f}\u{5230}", "\u{2192}", "Keeping an eye"] {
+            assert!(!row.detail.contains(chatty), "{}", row.detail);
+        }
     }
 }
 
