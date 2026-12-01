@@ -87,7 +87,6 @@ pub struct Project {
     pub repository: String,
     pub color: String,
     pub tags: Vec<Tag>,
-    pub queue: usize,
     pub paused: bool,
     pub sync_status: String,
     /// When this Mac's board replica last synced with the cloud (RFC 3339).
@@ -152,7 +151,6 @@ pub struct Concept {
 #[serde(default)]
 pub struct QueueProject {
     pub project: String,
-    pub limit: usize,
     pub working: usize,
     pub queued: Vec<Request>,
 }

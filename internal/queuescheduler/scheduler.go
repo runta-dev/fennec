@@ -389,15 +389,6 @@ func (s Scheduler) Step(ctx context.Context) error {
 		if worker.Agent == "" {
 			continue
 		}
-		target := routing.Locations[worker.Agent]
-		if target == "" {
-			target = "local"
-		}
-		// Only a connected Mac returns idle local slots to the cloud; offline backup
-		// keeps its allocation. The cloud can give idle slots to the Mac at any time.
-		if target != s.Store.Role && (s.Store.Role == "cloud" || control.Primary) {
-			s.report(s.Store.TransferIdle(p.ID, target))
-		}
 		for _, request := range q.Queued {
 			worker := worker
 			chosen := false
@@ -418,9 +409,6 @@ func (s Scheduler) Step(ctx context.Context) error {
 			target := routing.Locations[worker.Agent]
 			if target == "" {
 				target = "local"
-			}
-			if target != s.Store.Role && (s.Store.Role == "cloud" || control.Primary) {
-				s.report(s.Store.TransferIdle(p.ID, target))
 			}
 			if ctx.Err() != nil {
 				return ctx.Err()

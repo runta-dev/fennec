@@ -25,7 +25,7 @@ func (e *steerExecutor) Query(_ context.Context, method string, params any) (jso
 // once each, and the run's reply then answers them instead of queuing again.
 func TestReplyWhileWorkingIsTypedIntoTheSession(t *testing.T) {
 	store := board.Store{Home: t.TempDir(), Role: "local"}
-	p, _ := store.CreateProject(board.Project{Name: "Thread", Queue: 1, Workers: []board.Worker{{Agent: "claude", On: true}}})
+	p, _ := store.CreateProject(board.Project{Name: "Thread", Workers: []board.Worker{{Agent: "claude", On: true}}})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Start")
 	e := &steerExecutor{}
 	s := Scheduler{Store: store, Executor: e, Command: "fen"}

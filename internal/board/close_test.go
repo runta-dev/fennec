@@ -11,7 +11,7 @@ import (
 func workingRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
 	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Close", Queue: 1})
+	p, err := store.CreateProject(Project{Name: "Close"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func workingRun(t *testing.T) (Store, Project, Request) {
 func ownerRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
 	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Close", Queue: 1, Tags: append(append([]Tag{}, DefaultTags...), FeedbackTag)})
+	p, err := store.CreateProject(Project{Name: "Close", Tags: append(append([]Tag{}, DefaultTags...), FeedbackTag)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestAgentCannotCloseOwnerRequest(t *testing.T) {
 // An untagged owner request that needed no code change goes to review.
 func TestOwnerRequestWithoutCodeGoesToReview(t *testing.T) {
 	store := Store{Home: t.TempDir()}
-	p, _ := store.CreateProject(Project{Name: "Close", Queue: 1})
+	p, _ := store.CreateProject(Project{Name: "Close"})
 	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "", "Discuss")
 	r, _ = store.Claim(p.ID, r.Number, "calm-fox", "claude")
 	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "", "Answered"); !errors.Is(err, ErrOwnerRequest) {

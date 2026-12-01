@@ -22,7 +22,7 @@ func testStore(t *testing.T) Store {
 func TestRequestLifecycle(t *testing.T) {
 	s := testStore(t)
 	p, err := s.CreateProject(Project{Name: "Fennec", Org: "runta"})
-	if err != nil || p.ID != "fennec" || p.Key != "FEN" || p.Queue != 3 || len(p.Tags) != 3 || p.Next != 1 {
+	if err != nil || p.ID != "fennec" || p.Key != "FEN" || len(p.Tags) != 3 || p.Next != 1 {
 		t.Fatal(p, err)
 	}
 	if again, _ := s.CreateProject(Project{Name: "Fennec"}); again.ID != "fennec-2" {
@@ -80,7 +80,6 @@ func TestProjectSettingsValidation(t *testing.T) {
 		"no worker on":    `{"workers":[{"agent":"claude","on":false}]}`,
 		"unknown agent":   `{"workers":[{"agent":"vim","on":true}]}`,
 		"key":             `{"key":"fen-1"}`,
-		"queue":           `{"queue":11}`,
 		"no tags":         `{"tags":[]}`,
 		"icon":            `{"icon":"data:text/html;base64,PGI+"}`,
 		"repository":      `{"repository":"https://github.com/a/b"}`,
@@ -95,7 +94,7 @@ func TestProjectSettingsValidation(t *testing.T) {
 		}
 	}
 	p, err := s.UpdateProject("stone-age", json.RawMessage(`{"key":"STA","queue":5,"next":99,"id":"x","icon":"data:image/png;base64,iVBORw0KGgo=","workers":[{"agent":"codex","model":"GPT-5","on":true}]}`))
-	if err != nil || p.Key != "STA" || p.Queue != 5 || p.Next != 1 || p.ID != "stone-age" || p.Workers[0].Agent != "codex" {
+	if err != nil || p.Key != "STA" || p.Next != 1 || p.ID != "stone-age" || p.Workers[0].Agent != "codex" {
 		t.Fatal(p, err)
 	}
 	if KeyFrom("runta.com") != "RUN" || KeyFrom("--") != "P" {

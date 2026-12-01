@@ -942,7 +942,6 @@ impl FennecWindow {
     }
 
     fn queue_tab(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
-        let limit = p.queue.max(1);
         let paused = p.paused;
         let working: Vec<board::Request> = self
             .requests
@@ -960,30 +959,6 @@ impl FennecWindow {
             .as_ref()
             .map(|q| q.queued.clone())
             .unwrap_or_default();
-        let step = |id: &'static str, label: &'static str, to: usize, enabled: bool| {
-            div()
-                .id(id)
-                .size(px(28.0))
-                .rounded(px(7.0))
-                .border_1()
-                .border_color(c("f_field"))
-                .bg(c("f_card"))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(14.0))
-                .text_color(if enabled {
-                    c("f_text")
-                } else {
-                    c("f_muted").opacity(0.5)
-                })
-                .when(enabled, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
-                        this.patch_project(json!({"queue": to}), window, cx)
-                    }))
-                })
-                .child(label)
-        };
         let row = |r: &board::Request, waiting: bool| {
             let (pid, n) = (p.id.clone(), r.number);
             h_flex()
@@ -1046,51 +1021,6 @@ impl FennecWindow {
                     )),
             )
             .child(
-                h_flex()
-                    .bg(c("f_card"))
-                    .border_1()
-                    .border_color(c("f_line"))
-                    .rounded(px(11.0))
-                    .px(px(14.0))
-                    .py(px(12.0))
-                    .gap(px(12.0))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .gap(px(3.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(t("at_once")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(c("f_muted"))
-                                    .child(t("at_once_hint")),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .border_1()
-                            .border_color(c("f_field"))
-                            .rounded(px(8.0))
-                            .overflow_hidden()
-                            .child(step("q-less", "−", limit.saturating_sub(1), limit > 1))
-                            .child(
-                                div()
-                                    .w(px(24.0))
-                                    .flex()
-                                    .justify_center()
-                                    .text_size(px(14.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(limit.to_string()),
-                            )
-                            .child(step("q-more", "+", limit + 1, limit < 10)),
-                    ),
-            )
-            .child(
                 v_flex()
                     .gap(px(8.0))
                     .child(
@@ -1105,13 +1035,7 @@ impl FennecWindow {
                             .font_weight(FontWeight::MEDIUM)
                             .child(format!(
                                 "{} · {}",
-                                tf(
-                                    "in_progress",
-                                    &[
-                                        ("n", &working.len().to_string()),
-                                        ("limit", &limit.to_string())
-                                    ]
-                                ),
+                                tf("in_progress", &[("n", &working.len().to_string())]),
                                 tf("waiting", &[("n", &waiting.len().to_string())])
                             )),
                     )

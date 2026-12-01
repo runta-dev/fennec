@@ -289,7 +289,7 @@ struct QueuesView: View {
     private func projectSummary(_ project: BoardProject) -> String {
         let list = queues.list(project.id)
         let working = list.filter { $0.status_.running }.count
-        return L10n.text("desktop.queued_busy", values: ["working": String(min(working, project.queue)), "limit": String(project.queue)])
+        return L10n.text("desktop.in_progress", values: ["n": String(working)])
     }
 
     // MARK: List (18, 20, 21)
@@ -300,7 +300,6 @@ struct QueuesView: View {
         let running = all.filter { $0.status_.running }.sorted { $0.updatedDate > $1.updatedDate }
         let queued = all.filter { $0.status_ == .queued }
         let done = all.filter { $0.status_ == .resolved }
-        let full = queues.list(project.id)
         return List {
             if project.paused { pausedBanner(project) }
             if all.isEmpty || (needs.isEmpty && running.isEmpty && queued.isEmpty) {
@@ -311,7 +310,7 @@ struct QueuesView: View {
             section(L10n.text("desktop.needs_you"), needs, project) { r in r.latestLine }
             section(L10n.text("desktop.working"), running, project) { r in r.latestLine }
             section(L10n.text("desktop.queued"), queued, project) { r in
-                QueueWait.of(full, number: r.number, limit: project.queue, paused: project.paused).text
+                QueueWait.of(paused: project.paused).text
             }
             Button { path.append(.done(project.id)) } label: {
                 HStack(spacing: 6) {
@@ -591,7 +590,7 @@ struct ReorderView: View {
             List {
                 Section {
                     ForEach(order) { r in
-                        RequestRow(request: r, project: project, line: QueueWait.of(currentList, number: r.number, limit: project.queue, paused: project.paused).text)
+                        RequestRow(request: r, project: project, line: QueueWait.of(paused: project.paused).text)
                             .listRowInsets(EdgeInsets()).listRowBackground(Theme.bg)
                     }
                     .onMove(perform: move)
@@ -610,12 +609,6 @@ struct ReorderView: View {
             }
         }
         .onAppear { order = queues.list(project.id).filter { $0.status_ == .queued } }
-    }
-
-    /// The list with this screen's order, for the place-in-line text.
-    private var currentList: [BoardRequest] {
-        let others = queues.list(project.id).filter { $0.status_ != .queued }
-        return others + order
     }
 
     private func move(_ from: IndexSet, _ to: Int) {

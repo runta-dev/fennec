@@ -153,7 +153,7 @@ The Mac daemon exposes it to the app as the control method `board.call`
 | `POST /v1/projects/{id}/requests/{n}/messages` | Reply; from a person it re-queues the request |
 | `PATCH /v1/projects/{id}/requests/{n}` | Tag, resolve, reopen |
 | `GET /v1/projects/{id}/knowledge` | Knowledge concepts |
-| `GET /v1/queue` | Requests ready to start, with each project's limit and workers |
+| `GET /v1/queue` | Requests ready to start, with each project's workers |
 | `GET /v1/agents` | Agents ready on this computer, with their models and reasoning efforts (FEN-145) |
 | `POST /v1/projects/{id}/requests/{n}/claim` | Assign a queued request to a session (fails if already taken) |
 | `POST /v1/projects/{id}/requests/{n}/release` | Return a claimed request to the queue when its session did not start |

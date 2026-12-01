@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-func TestFollowUpDuringExecutionKeepsSlotThenTakesPriority(t *testing.T) {
+func TestFollowUpDuringExecutionKeepsRunning(t *testing.T) {
 	s := testStore(t)
-	p, _ := s.CreateProject(Project{Name: "Replies", Queue: 1})
+	p, _ := s.CreateProject(Project{Name: "Replies"})
 	a, _ := s.CreateRequest(p.ID, "me", "First", "", "")
 	if _, err := s.Claim(p.ID, a.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)
@@ -17,15 +17,16 @@ func TestFollowUpDuringExecutionKeepsSlotThenTakesPriority(t *testing.T) {
 	if err != nil || r.Status != Working {
 		t.Fatal(r, err)
 	}
-	if _, err = s.Claim(p.ID, b.Number, "blue-bird", "claude"); !errors.Is(err, ErrConflict) {
-		t.Fatal("follow-up released active slot", err)
+	// No concurrency limit (FEN-306): new work starts beside the running one.
+	if _, err = s.Claim(p.ID, b.Number, "blue-bird", "claude"); err != nil {
+		t.Fatal("new work held back", err)
+	}
+	if _, err = s.Claim(p.ID, a.Number, "green-leaf", "claude"); !errors.Is(err, ErrConflict) {
+		t.Fatal("running request claimed again", err)
 	}
 	r, err = s.Complete(p.ID, a.Number, "calm-fox", "claude", "Question", NeedsYou)
 	if err != nil || r.Status != Queued {
 		t.Fatal(r, err)
-	}
-	if _, err = s.Claim(p.ID, b.Number, "blue-bird", "claude"); !errors.Is(err, ErrConflict) {
-		t.Fatal("new work jumped ahead", err)
 	}
 	r, err = s.Claim(p.ID, a.Number, "green-leaf", "claude")
 	if err != nil {
@@ -57,7 +58,7 @@ func TestFollowUpDuringExecutionKeepsSlotThenTakesPriority(t *testing.T) {
 func TestFollowUpReplicatedAfterCompletionIsQueued(t *testing.T) {
 	a := testStore(t)
 	b := testStore(t)
-	p, _ := a.CreateProject(Project{Name: "Replica", Queue: 1})
+	p, _ := a.CreateProject(Project{Name: "Replica"})
 	r, _ := a.CreateRequest(p.ID, "me", "First", "", "")
 	a.Claim(p.ID, r.Number, "calm-fox", "claude")
 	sync := func() {
@@ -94,7 +95,7 @@ func TestFollowUpReplicatedAfterCompletionIsQueued(t *testing.T) {
 // that run; after the run's first reply it must still be able to answer it.
 func TestReportedRunCanReplyAgain(t *testing.T) {
 	s := testStore(t)
-	p, _ := s.CreateProject(Project{Name: "Again", Queue: 1})
+	p, _ := s.CreateProject(Project{Name: "Again"})
 	a, _ := s.CreateRequest(p.ID, "me", "First", "", "")
 	if _, err := s.Claim(p.ID, a.Number, "calm-fox", "claude"); err != nil {
 		t.Fatal(err)

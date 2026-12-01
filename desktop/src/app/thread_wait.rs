@@ -1,43 +1,9 @@
 //! A queue thread whose agent hasn't started yet ends with a card that says so:
-//! its place in line and how many agents are busy, or that the agent is
-//! starting. Without it a new request's thread is just the user's message,
+//! that it starts soon (queues have no concurrency limit since FEN-306, so
+//! nothing waits for a free agent), that its project is paused, or that the
+//! agent is starting. Without it a new request's thread is just the user's message,
 //! which reads as a rendering bug (THI-95).
 use super::*;
-
-/// Where a queued request stands, by the board's own start rule
-/// (`Store.Claim` in internal/board/store.go): the first queued request in
-/// list order starts once the queue isn't paused and fewer than `limit`
-/// requests are working (or unknown).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Wait {
-    Paused,
-    /// `ahead` queued requests start before it; `working` of `limit` slots are taken.
-    InLine {
-        ahead: usize,
-        working: usize,
-        limit: usize,
-    },
-}
-
-pub(super) fn queue_wait(list: &[Request], number: u64, limit: usize, paused: bool) -> Wait {
-    if paused {
-        return Wait::Paused;
-    }
-    let working = list
-        .iter()
-        .filter(|r| matches!(r.status.as_str(), "working" | "unknown"))
-        .count();
-    let ahead = list
-        .iter()
-        .take_while(|r| r.number != number)
-        .filter(|r| r.status == "queued")
-        .count();
-    Wait::InLine {
-        ahead,
-        working,
-        limit: limit.max(1),
-    }
-}
 
 impl FennecWindow {
     /// The card ending a thread whose agent isn't on screen yet: waiting in
@@ -62,36 +28,14 @@ impl FennecWindow {
                 .unwrap_or_default();
             (name, t("queued_starting"), None)
         } else {
-            let list = self.requests.get(&p.id).map(Vec::as_slice).unwrap_or_default();
-            match queue_wait(list, r.number, p.queue, p.paused) {
-                Wait::Paused => (
+            if p.paused {
+                (
                     t("queued_wait"),
                     t("queued_paused"),
                     Some(t("queued_hint_paused")),
-                ),
-                Wait::InLine {
-                    ahead,
-                    working,
-                    limit,
-                } => {
-                    let place = if ahead == 0 {
-                        t("queued_next")
-                    } else {
-                        tf("queued_ahead", &[("n", &ahead.to_string())])
-                    };
-                    let busy = tf(
-                        "queued_busy",
-                        &[
-                            ("working", &working.min(limit).to_string()),
-                            ("limit", &limit.to_string()),
-                        ],
-                    );
-                    (
-                        t("queued_wait"),
-                        format!("{place} · {busy}"),
-                        Some(t("queued_hint")),
-                    )
-                }
+                )
+            } else {
+                (t("queued_wait"), t("queued_soon"), Some(t("queued_hint")))
             }
         };
         Some(
@@ -169,52 +113,5 @@ impl FennecWindow {
                 )
                 .into_any_element(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Wait, queue_wait};
-    use crate::board::Request;
-
-    fn req(number: u64, status: &str) -> Request {
-        Request {
-            number,
-            status: status.into(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn counts_queued_ahead_and_busy_slots() {
-        let list = [
-            req(1, "working"),
-            req(2, "unknown"),
-            req(3, "you"),
-            req(4, "queued"),
-            req(5, "resolved"),
-            req(6, "queued"),
-        ];
-        assert_eq!(
-            queue_wait(&list, 6, 3, false),
-            Wait::InLine {
-                ahead: 1,
-                working: 2,
-                limit: 3
-            }
-        );
-        assert_eq!(
-            queue_wait(&list, 4, 3, false),
-            Wait::InLine {
-                ahead: 0,
-                working: 2,
-                limit: 3
-            }
-        );
-    }
-
-    #[test]
-    fn paused_wins() {
-        assert_eq!(queue_wait(&[req(1, "queued")], 1, 3, true), Wait::Paused);
     }
 }

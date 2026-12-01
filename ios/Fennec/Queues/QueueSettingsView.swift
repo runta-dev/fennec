@@ -28,13 +28,6 @@ struct QueueSettingsView: View {
                     }
                     GroupHeader(title: L10n.text("desktop.queue")).padding(.horizontal, -18)
                     ListCard {
-                        ListRow(title: L10n.text("desktop.at_once"), subtitle: L10n.text("desktop.at_once_hint")) {
-                            Stepper(value: Binding(get: { project.queue }, set: { v in save(project, ["queue": v]) }), in: 1...10) {
-                                Text("\(project.queue)").monospacedDigit()
-                            }
-                            .fixedSize()
-                            .accessibilityIdentifier("queue-limit")
-                        }
                         ListRow(title: L10n.text("desktop.paused"), subtitle: L10n.text("desktop.pause_hint")) {
                             Toggle("", isOn: Binding(get: { project.paused }, set: { v in Task { await queues.setPaused(project.id, v) } }))
                                 .labelsHidden().tint(Theme.accent)

@@ -67,22 +67,24 @@ type Worker struct {
 }
 
 type Project struct {
-	Deleted     bool     `json:"deleted,omitempty"`
-	ID          string   `json:"id"`
-	Org         string   `json:"org,omitempty"`
-	Key         string   `json:"key"`
-	Next        int      `json:"next"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Repository  string   `json:"repository,omitempty"`
-	Color       string   `json:"color"`
-	Icon        string   `json:"icon,omitempty"`
-	Tags        []Tag    `json:"tags"`
-	Queue       int      `json:"queue"`
-	Paused      bool     `json:"paused"`
-	Order       []int    `json:"order,omitempty"`
-	Slots       []Slot   `json:"slots,omitempty"`
-	Workers     []Worker `json:"workers"`
+	Deleted     bool   `json:"deleted,omitempty"`
+	ID          string `json:"id"`
+	Org         string `json:"org,omitempty"`
+	Key         string `json:"key"`
+	Next        int    `json:"next"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Repository  string `json:"repository,omitempty"`
+	Color       string `json:"color"`
+	Icon        string `json:"icon,omitempty"`
+	Tags        []Tag  `json:"tags"`
+	// Queue (the old concurrency limit) and Slots (its per-location shares)
+	// are gone since FEN-306: every queued request starts at once. Files
+	// that still carry "queue" or "slots" load as before; the keys are
+	// ignored and dropped on the next write.
+	Paused  bool     `json:"paused"`
+	Order   []int    `json:"order,omitempty"`
+	Workers []Worker `json:"workers"`
 	// Channels are where outside messages become this project's requests
 	// (FEN-228, Settings › Channels).
 	Channels []Channel `json:"channels,omitempty"`
@@ -481,7 +483,7 @@ func validProject(p Project) error {
 		strings.TrimSpace(p.Name) != "" && utf8.RuneCountInString(p.Name) <= 80 && utf8.RuneCountInString(p.Description) <= 300 &&
 		(p.Repository == "" || repository.MatchString(p.Repository)) && color.MatchString(p.Color) &&
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
-		p.Queue >= 1 && p.Queue <= 10 && len(p.Tags) >= 1 && len(p.Tags) <= 12 && len(p.Workers) >= 1 && len(p.Workers) <= 12
+		len(p.Tags) >= 1 && len(p.Tags) <= 12 && len(p.Workers) >= 1 && len(p.Workers) <= 12
 	if !ok {
 		return ErrInvalid
 	}
@@ -601,18 +603,10 @@ func (s Store) addProject(p Project) (Project, error) {
 	if len(p.Tags) == 0 {
 		p.Tags = append([]Tag(nil), DefaultTags...)
 	}
-	if p.Queue == 0 {
-		p.Queue = 3
-	}
 	if len(p.Workers) == 0 {
 		p.Workers = []Worker{{Agent: "claude", On: true}}
 	}
 	p.Next, p.Created = 1, s.now()
-	if s.Role != "" {
-		for i := 0; i < p.Queue; i++ {
-			p.Slots = append(p.Slots, Slot{ID: fmt.Sprintf("slot-%d", i), Index: i, Owner: s.Role})
-		}
-	}
 	if err := validProject(p); err != nil {
 		return p, err
 	}
@@ -637,14 +631,8 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	}
 	next.ID, next.Next, next.Created, next.Order = p.ID, p.Next, p.Created, p.Order
 	next.Position = p.Position // ReorderProjects owns it (FEN-281)
-	next.Slots = p.Slots
 	next.Deleted = p.Deleted
 	next.Channels = pruneChannelTags(next.Channels, next.Tags)
-	if s.Role != "" {
-		for i := len(next.Slots); i < next.Queue; i++ {
-			next.Slots = append(next.Slots, Slot{ID: fmt.Sprintf("slot-%d", i), Index: i, Owner: s.Role})
-		}
-	}
 	if err = validProject(next); err != nil {
 		return p, err
 	}
@@ -913,7 +901,9 @@ func (s Store) Change(project string, n int, tags []string, status string) (Requ
 }
 
 // Claim gives a queued request to a session. It fails if someone else took
-// it first, so two dispatchers never start two agents for one request.
+// it first, so two dispatchers never start two agents for one request. That
+// per-request guard (and the Mac's offer check in validateDispatch) is the
+// only limit: there is no cap on how many requests run at once (FEN-306).
 func (s Store) Claim(project string, n int, session, agent string) (Request, error) {
 	return s.ClaimAt(project, n, session, agent, "cloud")
 }
@@ -941,29 +931,12 @@ func (s Store) ClaimAt(project string, n int, session, agent, location string) (
 	if err != nil {
 		return r, err
 	}
-	list, err := s.Requests(project)
-	if err != nil {
-		return r, err
-	}
-	working, first := 0, 0
-	for _, item := range list {
-		if item.Status == Working || item.Status == Unknown {
-			working++
-		}
-		if item.Status == Queued && first == 0 {
-			candidate, readErr := s.Request(project, item.Number)
-			if readErr != nil {
-				return r, readErr
-			}
-			if len(candidate.Messages) > 0 && s.AttachmentsReady(candidate) {
-				first = item.Number
-			}
-		}
-	}
-	if p.Paused || working >= p.Queue || first != n {
+	// No concurrency limit (FEN-306): every queued request of a running
+	// queue starts as soon as it is claimed, in any order.
+	if p.Paused {
 		return r, ErrConflict
 	}
-	if err = s.validateDispatch(p, list, n, agent, location, session); err != nil {
+	if err = s.validateDispatch(p, n, agent, location, session); err != nil {
 		return r, err
 	}
 	r.Status, r.Session, r.Agent = Working, session, agent
@@ -1003,11 +976,10 @@ func (s Store) Release(project string, n int, session string) (Request, error) {
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// QueueProject is one project's slots and waiting requests, oldest first.
+// QueueProject is one project's running and waiting requests, oldest first.
 type QueueProject struct {
 	Project string    `json:"project"`
 	Key     string    `json:"key"`
-	Limit   int       `json:"limit"`
 	Working int       `json:"working"`
 	Paused  bool      `json:"paused"`
 	Workers []Worker  `json:"workers"`
@@ -1015,7 +987,7 @@ type QueueProject struct {
 	Active  []Request `json:"active"`
 	// Stalled holds needs-you requests whose agent stopped without replying or
 	// is asking a question in its session (THI-163);
-	// they leave the running slots but resume if the agent works again.
+	// they stop counting as running but resume if the agent works again.
 	Stalled []Request `json:"stalled,omitempty"`
 }
 
@@ -1032,7 +1004,7 @@ func (s Store) Queue() ([]QueueProject, error) {
 		if err != nil {
 			continue
 		}
-		q := QueueProject{Project: p.ID, Key: p.Key, Limit: p.Queue, Paused: p.Paused, Workers: p.Workers, Queued: []Request{}}
+		q := QueueProject{Project: p.ID, Key: p.Key, Paused: p.Paused, Workers: p.Workers, Queued: []Request{}}
 		for _, sum := range list {
 			if sum.Status == Working || sum.Status == Unknown {
 				q.Working++

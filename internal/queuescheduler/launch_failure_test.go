@@ -28,7 +28,7 @@ func TestUnconfirmedRunWithoutASessionFails(t *testing.T) {
 		fmt.Errorf("%w: image upload was not confirmed", ErrInputUnconfirmed),
 	} {
 		store := board.Store{Home: t.TempDir(), Role: "cloud"}
-		p, err := store.CreateProject(board.Project{Name: "Work", Queue: 1, Workers: []board.Worker{{Agent: "claude", On: true}}})
+		p, err := store.CreateProject(board.Project{Name: "Work", Workers: []board.Worker{{Agent: "claude", On: true}}})
 		if err != nil {
 			t.Fatal(err)
 		}

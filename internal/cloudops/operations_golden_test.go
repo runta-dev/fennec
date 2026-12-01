@@ -107,7 +107,7 @@ func TestOperationsGolden(t *testing.T) {
 		}
 		store := board.Store{Home: home, Role: "cloud"}
 		store.SetRouting(board.Routing{Device: "1234abcd"})
-		p, err := store.CreateProject(board.Project{Name: "Thread", Queue: 1})
+		p, err := store.CreateProject(board.Project{Name: "Thread"})
 		if err != nil {
 			t.Fatal(err)
 		}

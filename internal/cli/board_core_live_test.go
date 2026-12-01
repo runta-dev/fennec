@@ -47,7 +47,7 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 	home := t.TempDir()
 	executor := queueMacExecutor{core: core, home: home, exe: exe}
 	store := board.Store{Home: home}
-	p, err := store.CreateProject(board.Project{Name: "Fixture", Queue: 1, Workers: []board.Worker{{Agent: "codex", On: true}}})
+	p, err := store.CreateProject(board.Project{Name: "Fixture", Workers: []board.Worker{{Agent: "codex", On: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}

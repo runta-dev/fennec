@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-func TestQueueOrderPauseAndSlots(t *testing.T) {
+func TestQueueOrderPauseAndNoLimit(t *testing.T) {
 	s := testStore(t)
-	p, _ := s.CreateProject(Project{Name: "Delivery", Queue: 1})
+	p, _ := s.CreateProject(Project{Name: "Delivery"})
 	for _, title := range []string{"First", "Second", "Third"} {
 		if _, err := s.CreateRequest(p.ID, "me", title, "", ""); err != nil {
 			t.Fatal(err)
@@ -27,20 +27,18 @@ func TestQueueOrderPauseAndSlots(t *testing.T) {
 		t.Fatal("claimed paused queue", err)
 	}
 	s.UpdateProject(p.ID, json.RawMessage(`{"paused":false}`))
-	if _, err := s.Claim(p.ID, 1, "calm-fox", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("ignored order", err)
-	}
 	if _, err := s.Claim(p.ID, 3, "calm-fox", "codex"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Claim(p.ID, 1, "blue-bird", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("exceeded slots", err)
+	// No concurrency limit (FEN-306): another request starts while one runs.
+	if _, err := s.Claim(p.ID, 1, "blue-bird", "codex"); err != nil {
+		t.Fatal("limited concurrency", err)
+	}
+	if _, err := s.Claim(p.ID, 1, "green-leaf", "codex"); !errors.Is(err, ErrConflict) {
+		t.Fatal("claimed a running request twice", err)
 	}
 	if _, err := s.Complete(p.ID, 3, "calm-fox", "codex", "Please check", NeedsYou); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := s.Claim(p.ID, 1, "blue-bird", "codex"); err != nil {
-		t.Fatal("waiting user retained slot", err)
 	}
 	if _, err := s.Complete(p.ID, 1, "calm-fox", "codex", "Late result", Resolved); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale session accepted", err)
@@ -69,7 +67,7 @@ func TestQueueOrderPauseAndSlots(t *testing.T) {
 
 func TestAgentResultAwaitsUserReview(t *testing.T) {
 	s := testStore(t)
-	p, _ := s.CreateProject(Project{Name: "Review", Queue: 1})
+	p, _ := s.CreateProject(Project{Name: "Review"})
 	if _, err := s.CreateRequest(p.ID, "me", "Fix it", "", ""); err != nil {
 		t.Fatal(err)
 	}

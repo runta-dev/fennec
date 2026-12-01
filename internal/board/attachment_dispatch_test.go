@@ -11,7 +11,7 @@ func TestMissingImageDoesNotBlockReadyRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _ := a.CreateProject(Project{Name: "Ready work", Queue: 10})
+	p, _ := a.CreateProject(Project{Name: "Ready work"})
 	first, err := a.CreateRequestWithAttachments(p.ID, "me", "Pending image", nil, "", []Attachment{img})
 	if err != nil {
 		t.Fatal(err)

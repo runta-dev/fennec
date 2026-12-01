@@ -149,7 +149,7 @@ struct RequestThreadView: View {
                      dot: Theme.working, detail: starting ? L10n.text("desktop.queued_starting") : request.status_.label,
                      hint: nil, hintAgent: nil, inline: true)
         } else if request.status_ == .queued {
-            let wait = QueueWait.of(queues.list(projectID), number: request.number, limit: project.queue, paused: project.paused)
+            let wait = QueueWait.of(paused: project.paused)
             WaitCard(icon: AnyView(Image(systemName: "clock").regularIconWeight().font(.system(size: 16)).foregroundStyle(Theme.fg2)),
                      title: L10n.text("desktop.queued_wait"), dot: Theme.fg3, detail: wait.text,
                      hint: L10n.text(wait == .paused ? "desktop.queued_hint_paused" : "desktop.queued_hint"),

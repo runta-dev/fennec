@@ -22,7 +22,7 @@ func TestContinueThreadReportsAResumedConversation(t *testing.T) {
 	store := board.Store{Home: home}
 	store.SetRouting(board.Routing{Device: "1234abcd"})
 	oldID, newID := strings.Repeat("a", 32), strings.Repeat("b", 32)
-	p, _ := store.CreateProject(board.Project{Name: "Thread", Queue: 1})
+	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Ask")
 	store.ClaimAt(p.ID, request.Number, oldID, "claude", "cloud")
 	store.Complete(p.ID, request.Number, oldID, "claude", "Reply", board.NeedsYou)
@@ -67,7 +67,7 @@ func TestContinueThreadStartsFreshWhenNothingToResume(t *testing.T) {
 	store := board.Store{Home: home}
 	store.SetRouting(board.Routing{Device: "1234abcd"})
 	oldID, newID := strings.Repeat("a", 32), strings.Repeat("b", 32)
-	p, _ := store.CreateProject(board.Project{Name: "Thread", Queue: 1})
+	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Ask")
 	store.ClaimAt(p.ID, request.Number, oldID, "claude", "cloud")
 	store.Complete(p.ID, request.Number, oldID, "claude", "Reply", board.NeedsYou)
@@ -109,7 +109,7 @@ func TestContinueThreadSkipsARunThatNeverLaunched(t *testing.T) {
 	store := board.Store{Home: home}
 	store.SetRouting(board.Routing{Device: "1234abcd"})
 	oldID, failedID, newID := strings.Repeat("a", 32), strings.Repeat("c", 32), strings.Repeat("b", 32)
-	p, _ := store.CreateProject(board.Project{Name: "Thread", Queue: 1})
+	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Ask")
 	store.ClaimAt(p.ID, request.Number, oldID, "claude", "cloud")
 	store.Complete(p.ID, request.Number, oldID, "claude", "Reply", board.NeedsYou)

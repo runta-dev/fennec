@@ -7,7 +7,7 @@ import (
 
 func TestFollowUpPromptIsOnlyTheNewMessages(t *testing.T) {
 	store := Store{Home: t.TempDir()}
-	p, _ := store.CreateProject(Project{Name: "Thread", Queue: 1})
+	p, _ := store.CreateProject(Project{Name: "Thread"})
 	r, _ := store.CreateRequest(p.ID, "me", "Question", "", "First ask, long")
 	if FollowUpPrompt(p, r, "fen") != "" {
 		t.Fatal("a request with no runs has no follow-up form")
@@ -39,7 +39,7 @@ func TestFollowUpPromptIsOnlyTheNewMessages(t *testing.T) {
 
 func TestFollowUpPromptRepeatsInputTheAgentNeverAnswered(t *testing.T) {
 	store := Store{Home: t.TempDir()}
-	p, _ := store.CreateProject(Project{Name: "Thread", Queue: 1})
+	p, _ := store.CreateProject(Project{Name: "Thread"})
 	r, _ := store.CreateRequest(p.ID, "me", "Question", "", "Ask")
 	store.ClaimAt(p.ID, r.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, r.Number, "calm-fox", "claude", "Reply", NeedsYou)
@@ -61,7 +61,7 @@ func TestFollowUpPromptRepeatsInputTheAgentNeverAnswered(t *testing.T) {
 
 func TestFollowUpPromptNeedsAReplyFromThisAgentAndLocation(t *testing.T) {
 	store := Store{Home: t.TempDir()}
-	p, _ := store.CreateProject(Project{Name: "Thread", Queue: 1})
+	p, _ := store.CreateProject(Project{Name: "Thread"})
 	r, _ := store.CreateRequest(p.ID, "me", "Question", "", "Ask")
 	store.ClaimAt(p.ID, r.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, r.Number, "calm-fox", "claude", "Reply", NeedsYou)

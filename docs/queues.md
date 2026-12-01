@@ -40,7 +40,7 @@ their requests. Reattachment is not a new run. Retry creates a new run; it never
 silently retries an ambiguous launch. A continuation is an explicit new run,
 with the preceding discussion as context.
 
-The scheduler selects work and allocates execution slots. herdr-core owns actual
+The scheduler selects work and starts it. herdr-core owns actual
 processes, PTYs, attachment and termination. Do not add another process manager
 or spawn agents outside herdr-core. The execution location is fixed when a run
 is assigned. Changing an agent preference affects future assignments only.
@@ -53,7 +53,7 @@ and cloud runs. The Mac daemon maintains a complete replica and a standby
 scheduler. Closing the UI does not stop either scheduler or existing sessions.
 
 The backup is scoped: when the cloud is unreachable it can schedule only local
-work for which the Mac owns an execution slot. It cannot infer that a cloud run
+work. It cannot infer that a cloud run
 stopped or take cloud execution ownership based on a timeout. The cloud may
 still be running on the other side of a network partition.
 
@@ -64,12 +64,13 @@ the cloud resumes dispatching local work. No timeout grants global leadership.
 
 ## Capacity
 
-The configured queue limit is global. Its durable slot allocations have local
-or cloud owners; their total never exceeds that limit. Normal cloud scheduling
-can transfer idle slots only through an acknowledged handoff. A disconnected
-Mac uses only its already-owned slots. The cloud cannot reuse a local slot
-because its Mac went offline. An uncertain run continues occupying its slot.
-When no safe local slot is available, requests remain queued.
+Queues have no concurrency limit (FEN-306). Every queued request of a running
+queue starts on the scheduler's next pass, at the location its agent is
+routed to. What stays guarded is one request never running twice: a claim
+succeeds only on a queued request, each endpoint starts only work routed to
+itself, and a primary Mac starts only work the cloud offered it in the current
+epoch. Older project files may still carry the retired `queue` (limit) and
+`slots` keys; they are ignored and dropped on the next write.
 
 ## Replication
 
@@ -95,7 +96,7 @@ the request's latest session. Keep concurrent edits and completed-run history.
 | Cloud run unreachable | Keep its last observation and timestamp; never mark it failed just for loss of contact |
 | Launch receipt lost | Query herdr-core by run identity; do not allocate a replacement run |
 | Process exits without a result | Record a failed run after an authoritative observation; offer explicit retry |
-| Connection restored | Exchange missing records, reconcile runs and slots, apply pending intent, acknowledge dispatch handoff |
+| Connection restored | Exchange missing records, reconcile runs, apply pending intent, acknowledge dispatch handoff |
 
 Recovery precedes new dispatch. Match run IDs to authoritative herdr-core
 sessions: live sessions reattach, completed results merge, confirmed exits fail,
@@ -105,12 +106,12 @@ execution location. UI content remains available while its freshness is unknown.
 ## Interaction
 
 The queue shows Needs you, Running and Queued groups, plus Failed and Done.
-Waiting requests support drag ordering and Run next. Pause/resume and concurrency
-controls live only in Queue settings > Execution, not on the request-list page.
+Waiting requests support drag ordering and Run next. Pause/resume lives only in
+Queue settings > Execution, not on the request-list page.
 Queue pause prevents new
 assignments, not current execution; stopping a run remains a separate session
 operation. Comment appends without scheduling. Continue explicitly enqueues
-another run. Needs you releases a slot but preserves the old session and result.
+another run. Needs you stops the run but preserves the old session and result.
 The former Queue settings tab becomes Execution. Knowledge is shared queue
 context. Creation asks for purpose, default agent and optional repository.
 

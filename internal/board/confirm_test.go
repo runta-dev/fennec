@@ -8,7 +8,7 @@ import (
 func unconfirmedRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
 	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Confirm", Queue: 1})
+	p, err := store.CreateProject(Project{Name: "Confirm"})
 	if err != nil {
 		t.Fatal(err)
 	}

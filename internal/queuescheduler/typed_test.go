@@ -39,7 +39,7 @@ func (l *fakeLog) add(session string, items ...transcript.Item) {
 func typedFixture(t *testing.T) (board.Store, board.Project, board.Request, *steerExecutor, *fakeLog, Scheduler) {
 	t.Helper()
 	store := board.Store{Home: t.TempDir(), Role: "local"}
-	p, _ := store.CreateProject(board.Project{Name: "Thread", Queue: 1, Workers: []board.Worker{{Agent: "claude", On: true}}})
+	p, _ := store.CreateProject(board.Project{Name: "Thread", Workers: []board.Worker{{Agent: "claude", On: true}}})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "", "Start")
 	e := &steerExecutor{}
 	log := &fakeLog{}

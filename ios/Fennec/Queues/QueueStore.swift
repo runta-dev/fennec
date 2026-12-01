@@ -753,9 +753,9 @@ extension QueueStore {
         let tags = [BoardTag(id: "bug", label: "Bug"), BoardTag(id: "feature", label: "Feature"),
                     BoardTag(id: "discussion", label: "Discussion"), BoardTag(id: "ios", label: "iOS")]
         store.projects = [
-            BoardProject(id: "fennec", key: "THI", name: "Fennec", tags: tags, queue: 3,
+            BoardProject(id: "fennec", key: "THI", name: "Fennec", tags: tags,
                          workers: [BoardWorker(agent: "claude"), BoardWorker(agent: "codex")]),
-            BoardProject(id: "errand", key: "ERR", name: "Errand", tags: tags, queue: 2, workers: [BoardWorker(agent: "codex")]),
+            BoardProject(id: "errand", key: "ERR", name: "Errand", tags: tags, workers: [BoardWorker(agent: "codex")]),
         ]
         store.selectedID = store.selectedID.flatMap { id in store.projects.contains { $0.id == id } ? id : nil } ?? "fennec"
         func request(_ n: Int, _ title: String, _ status: String, _ tag: String, agent: String? = nil, minutes: Double, latest: String) -> BoardRequest {

@@ -2,9 +2,12 @@ package queuescheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fennec/internal/board"
 	"fennec/internal/runtime"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -52,7 +55,7 @@ func step(t *testing.T, s Scheduler) {
 func TestCloudPrimaryUsesHerdrExecutorAndTransfersCapacity(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
-	p, _ := local.CreateProject(board.Project{Name: "Work", Queue: 1})
+	p, _ := local.CreateProject(board.Project{Name: "Work"})
 	request, _ := local.CreateRequest(p.ID, "me", "Build", "", "")
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
 	local.SetPrimary(true)
@@ -91,7 +94,7 @@ func TestCloudPrimaryUsesHerdrExecutorAndTransfersCapacity(t *testing.T) {
 func TestBackupFencesLateCloudOfferAndDoesNotDuplicateUnknownRun(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
-	p, _ := local.CreateProject(board.Project{Name: "Backup", Queue: 1})
+	p, _ := local.CreateProject(board.Project{Name: "Backup"})
 	r, _ := local.CreateRequest(p.ID, "me", "Work", "", "")
 	local.SetPrimary(true)
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
@@ -122,39 +125,57 @@ func TestBackupFencesLateCloudOfferAndDoesNotDuplicateUnknownRun(t *testing.T) {
 		t.Fatal(le.starts)
 	}
 }
-func TestIndependentOfflineSlotsRespectGlobalLimit(t *testing.T) {
+
+// FEN-306: queues have no concurrency limit. More requests than the old
+// maximum (10) all start in one pass, at both endpoints, even when the
+// project file still carries the old "queue" and "slots" keys.
+func TestEveryQueuedRequestStartsAtOnce(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
-	p, _ := local.CreateProject(board.Project{Name: "Capacity", Queue: 2})
-	local.SetPrimary(false)
-	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
-	if err := local.TransferIdle(p.ID, "cloud"); err != nil {
+	p, _ := local.CreateProject(board.Project{Name: "Capacity"})
+	path := filepath.Join(local.Root(), "projects", p.ID, "project.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	var fields map[string]any
+	json.Unmarshal(raw, &fields)
+	fields["queue"] = 1
+	fields["slots"] = []map[string]any{{"id": "slot-0", "index": 0, "owner": "cloud"}}
+	raw, _ = json.Marshal(fields)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := local.Project(p.ID); err != nil {
+		t.Fatal("old project file no longer loads:", err)
+	}
+	local.SetPrimary(false)
+	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
 	syncStores(t, local, cloud)
-	// Preferences can differ while disconnected; each endpoint is still bounded
-	// by its persisted slot ownership, regardless of its stale peer observations.
+	// Routing replicates too; set the cloud's own view after the sync.
 	cloud.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 12; i++ {
 		local.CreateRequest(p.ID, "me", "Local work", "", "")
-		cloud.CreateRequest(p.ID, "me", "Cloud work", "", "")
+		if _, err := cloud.CreateRequest(p.ID, "me", "Cloud work", "", ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	le, ce := &executorFixture{}, &executorFixture{}
 	step(t, Scheduler{Store: local, Executor: le})
 	step(t, Scheduler{Store: cloud, Executor: ce})
-	if le.starts != 1 || ce.starts != 1 {
-		t.Fatal("capacity not conserved", le.starts, ce.starts)
+	if le.starts != 12 || ce.starts != 12 {
+		t.Fatal("not every request started", le.starts, ce.starts)
 	}
 	syncStores(t, local, cloud)
 	q, _ := local.Queue()
-	if q[0].Working != 2 {
-		t.Fatal(q)
+	if q[0].Working != 24 || len(q[0].Queued) != 0 {
+		t.Fatal(q[0].Working, len(q[0].Queued))
 	}
 }
 
 func TestRestartFinishesClaimedButNeverSentRun(t *testing.T) {
 	store := board.Store{Home: t.TempDir(), Role: "local"}
-	p, _ := store.CreateProject(board.Project{Name: "Restart", Queue: 1})
+	p, _ := store.CreateProject(board.Project{Name: "Restart"})
 	r, _ := store.CreateRequest(p.ID, "me", "Work", "", "")
 	store.SetPrimary(false)
 	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
@@ -177,7 +198,7 @@ func TestRestartFinishesClaimedButNeverSentRun(t *testing.T) {
 func TestRejectedStartIsRetryableButLostReceiptStaysUnknown(t *testing.T) {
 	for _, missing := range []bool{true, false} {
 		store := board.Store{Home: t.TempDir(), Role: "cloud"}
-		p, err := store.CreateProject(board.Project{Name: "Work", Queue: 1})
+		p, err := store.CreateProject(board.Project{Name: "Work"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,7 +235,7 @@ func TestRejectedStartIsRetryableButLostReceiptStaysUnknown(t *testing.T) {
 func TestThreadTakesTheSessionTitleOnceTheAgentNamesIt(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
-	p, _ := local.CreateProject(board.Project{Name: "Titles", Queue: 1})
+	p, _ := local.CreateProject(board.Project{Name: "Titles"})
 	text := "我们 Queue thread 的标题要同步成 session 标题\n用户输入的 request 是需求正文"
 	request, _ := local.CreateRequest(p.ID, "me", "我们 Queue thread 的标题要同步成 session 标题", "", text)
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
@@ -249,7 +270,7 @@ func TestThreadTakesTheSessionTitleOnceTheAgentNamesIt(t *testing.T) {
 // queue's only worker is another one.
 func TestRequestPostedForAnAgentRunsThatAgent(t *testing.T) {
 	store := board.Store{Home: t.TempDir(), Role: "local"}
-	p, _ := store.CreateProject(board.Project{Name: "Pick", Queue: 2})
+	p, _ := store.CreateProject(board.Project{Name: "Pick"})
 	store.SetPrimary(false)
 	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local", "codex": "local"}})
 	picked, err := store.CreateRequestForAgent(p.ID, "me", "With Codex", nil, "", nil, "codex")

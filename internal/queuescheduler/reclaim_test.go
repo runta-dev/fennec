@@ -28,7 +28,7 @@ func (e *endingExecutor) End(_ context.Context, address string) error {
 func finishedRequest(t *testing.T, status string) (board.Store, board.Project, board.Request, *endingExecutor) {
 	t.Helper()
 	store := board.Store{Home: t.TempDir()}
-	p, err := store.CreateProject(board.Project{Name: "Reclaim", Queue: 2})
+	p, err := store.CreateProject(board.Project{Name: "Reclaim"})
 	if err != nil {
 		t.Fatal(err)
 	}

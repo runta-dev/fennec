@@ -8,7 +8,7 @@ import (
 func runningRequest(t *testing.T) (Store, Project, Request) {
 	t.Helper()
 	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Stall", Queue: 1})
+	p, err := store.CreateProject(Project{Name: "Stall"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,6 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var repository: String?
     var color: String?
     var tags: [BoardTag]
-    var queue: Int
     var paused: Bool
     var workers: [BoardWorker]
     var open: Int?
@@ -43,7 +42,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var synced_at: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, org, key, name, description, repository, color, tags, queue, paused, workers, open, needs_you, sync_status, synced_at
+        case id, org, key, name, description, repository, color, tags, paused, workers, open, needs_you, sync_status, synced_at
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -55,7 +54,6 @@ struct BoardProject: Codable, Hashable, Identifiable {
         repository = try c.decodeIfPresent(String.self, forKey: .repository)
         color = try c.decodeIfPresent(String.self, forKey: .color)
         tags = try c.decodeIfPresent([BoardTag].self, forKey: .tags) ?? []
-        queue = try c.decodeIfPresent(Int.self, forKey: .queue) ?? 1
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         workers = try c.decodeIfPresent([BoardWorker].self, forKey: .workers) ?? []
         open = try c.decodeIfPresent(Int.self, forKey: .open)
@@ -63,8 +61,8 @@ struct BoardProject: Codable, Hashable, Identifiable {
         sync_status = try c.decodeIfPresent(String.self, forKey: .sync_status)
         synced_at = try c.decodeIfPresent(String.self, forKey: .synced_at)
     }
-    init(id: String, key: String, name: String, tags: [BoardTag], queue: Int = 3, paused: Bool = false, workers: [BoardWorker]) {
-        self.id = id; self.key = key; self.name = name; self.tags = tags; self.queue = queue
+    init(id: String, key: String, name: String, tags: [BoardTag], paused: Bool = false, workers: [BoardWorker]) {
+        self.id = id; self.key = key; self.name = name; self.tags = tags
         self.paused = paused; self.workers = workers
     }
 
@@ -249,30 +247,20 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var body: String?
 }
 
-/// Where a queued request stands, by the board's own start rule (Store.Claim
-/// in internal/board/store.go, and the desktop's thread_wait.rs queue_wait):
-/// the first queued request in list order starts once the queue isn't paused
-/// and fewer than `limit` requests are working (or unknown).
+/// Where a queued request stands. Queues have no concurrency limit (FEN-306,
+/// Store.ClaimAt in internal/board/store.go), so a queued request starts on
+/// the scheduler's next pass unless its project is paused.
 enum QueueWait: Equatable {
     case paused
-    case inLine(ahead: Int, working: Int, limit: Int)
+    case soon
 
-    static func of(_ list: [BoardRequest], number: Int, limit: Int, paused: Bool) -> QueueWait {
-        if paused { return .paused }
-        let working = list.filter { $0.status_.running }.count
-        let ahead = list.prefix { $0.number != number }.filter { $0.status_ == .queued }.count
-        return .inLine(ahead: ahead, working: working, limit: max(limit, 1))
-    }
+    static func of(paused: Bool) -> QueueWait { paused ? .paused : .soon }
 
-    /// "Next up · 3/3 agents busy", or "Project paused".
+    /// "Starting soon", or "Project paused".
     var text: String {
         switch self {
         case .paused: return L10n.text("desktop.queued_paused")
-        case let .inLine(ahead, working, limit):
-            let place = ahead == 0 ? L10n.text("desktop.queued_next")
-                : L10n.text("desktop.queued_ahead", values: ["n": String(ahead)])
-            let busy = L10n.text("desktop.queued_busy", values: ["working": String(min(working, limit)), "limit": String(limit)])
-            return "\(place) · \(busy)"
+        case .soon: return L10n.text("desktop.queued_soon")
         }
     }
 }
