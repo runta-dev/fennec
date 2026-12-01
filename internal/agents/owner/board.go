@@ -1,0 +1,123 @@
+package owner
+
+import (
+	"encoding/json"
+
+	"fennec/internal/board"
+	"fennec/internal/ingestion"
+)
+
+// Board is everything the owner agent reads from and does on the board:
+// the data and actions the queue service exposes to it (FEN-443). The
+// owner agent sees the board only through this; the queue service's own
+// scheduling (jobs, sessions, executors, patrols) stays out of reach.
+// board.Store is the implementation; a test can stand in a fake.
+//
+// Adding a board call to the owner agent means adding its method here.
+type Board interface {
+	ChannelBoard
+	ThreadBoard
+	IngestionBoard
+	WatcherBoard
+	KnowledgeBoard
+}
+
+// ChannelBoard is the project's main channel: the messages the person and
+// the owner agent exchange, the thread events posted into it, and its
+// history records.
+type ChannelBoard interface {
+	// MainProjects lists the projects with a channel.
+	MainProjects() ([]string, error)
+	MainProjectsDir() string
+	MainDir(project string) string
+	// MainWorkDir is where the channel's history files are provisioned.
+	MainWorkDir(project string) string
+	Main(project string) (board.MainChannel, error)
+	// ChangeStamp changes on every board write, from any process.
+	ChangeStamp() string
+	// NoteMainEvents posts the thread events (run ends, questions) that
+	// happened since the last look into the channel.
+	NoteMainEvents(project string) (int, error)
+	TakeMainThrough(project string, id int, working bool) ([]board.MainMessage, error)
+	ReleaseMain(project string, handled, through int) error
+	SetMainWorking(project string, working bool) error
+	PostMain(project, author, body string, agent bool) (board.MainMessage, error)
+	PostMainReply(project string, r board.MainReply) (board.MainMessage, error)
+	MainAttachment(project, id string) (board.Attachment, error)
+	MainOrigin(project string, ids []int) (*board.Origin, error)
+	ProvisionMainHistory(project, dir string) (board.Provisioned, error)
+
+	// Upkeep when the owner agent starts.
+	MigrateMain() (string, error)
+	ImportMainArchive(project string) error
+	LinkMainReviews(project string) (int, error)
+	AnchorMainItems(project string) (int, error)
+}
+
+// ThreadBoard is the project's threads: what the owner agent looks up, and
+// the actions its thread tool takes for the person.
+type ThreadBoard interface {
+	Projects() ([]board.Project, error)
+	Project(id string) (board.Project, error)
+	// ProjectStamp changes when the project's threads change.
+	ProjectStamp(project string) string
+	Find(ref string) (board.Project, int, error)
+	Requests(project string) ([]board.Summary, error)
+	Request(project string, n int) (board.Request, error)
+	SearchThreads(project string, q board.ThreadQuery) ([]board.ThreadHit, int, error)
+
+	CreateRequestFrom(project, author, title string, body string, images []board.Attachment, choice board.Choice, origin *board.Origin) (board.Request, error)
+	Change(project string, n int, status string) (board.Request, error)
+	Retry(project string, n int) (board.Request, error)
+	FollowUp(project string, n int, author, body string, attachments []board.Attachment) (board.Request, error)
+	Answer(project string, n int, a board.Answer) (board.Request, error)
+	AttachMain(project string, id int, images []board.Attachment) error
+
+	HasAttachment(a board.Attachment) bool
+	AttachmentPath(a board.Attachment) string
+}
+
+// IngestionBoard is the project's Ingestions feed (Watchers in the UI):
+// the stored state the ingestion tool reads, and where it notes what the
+// owner agent did. Live control of the ingestions is IngestionControl.
+type IngestionBoard interface {
+	Ingestions(project string) (board.IngestionFeed, error)
+	AddIngestionEvent(project string, e board.IngestionEvent) (board.IngestionEvent, error)
+	SetIngestionStatus(project string, st ingestion.Status) error
+}
+
+// WatcherBoard is the project's watchers (FEN-441): the ones the owner agent
+// declared, the proposal cards the person approves or rejects, and the
+// ledger the watcher review keeps (FEN-442).
+type WatcherBoard interface {
+	Watchers(project string) (board.WatcherFile, error)
+	ProposeWatcher(project, action string, w board.Watcher, body string, auto bool, seen int) (board.MainMessage, error)
+	UpdateWatcher(project, name string, change func(*board.Watcher)) (board.Watcher, error)
+	DecideWatcher(project string, id int, decision, by, reason string) (board.MainMessage, error)
+
+	// The watchers' ledger, logic and reviews (FEN-442).
+	WatcherBook(project string) (board.WatcherBook, error)
+	ChangeLedger(project string, change func(*board.WatcherBook) error) (board.WatcherBook, error)
+	LedgerFile(project string) string
+	LedgerActed(project, watcher string, acted bool, streak int) (bool, error)
+	AddWatcherOutcome(project string, o board.WatcherOutcome) (board.WatcherOutcome, error)
+	AddWatcherLesson(project string, l board.WatcherLesson) error
+	AddWatcherTriggers(project string, triggers ...board.WatcherTrigger) error
+	WatcherLogic(project string) (board.WatcherLogicFile, error)
+	ProposeWatcherLogic(project, watcher string, logic json.RawMessage, body string, seen int) (board.MainMessage, error)
+	FinishWatcherReview(project string, actions []string) error
+	// WakeOwner posts a quiet message that wakes the owner agent (the
+	// watcher review's own wake).
+	WakeOwner(project string, w board.OwnerWake, body string) (board.MainMessage, error)
+}
+
+// KnowledgeBoard is the project's knowledge, TASTE.md and GOAL.md
+// included: what the knowledge tool reads and edits.
+type KnowledgeBoard interface {
+	Knowledge(project string) ([]board.Concept, error)
+	KnowledgeDoc(project, id string) (board.Concept, string, error)
+	KnowledgeChanges(project, id string) ([]board.KnowledgeChange, error)
+	EditKnowledge(project string, e board.KnowledgeEdit) (board.Concept, board.KnowledgeChange, error)
+}
+
+var _ Board = board.Store{}

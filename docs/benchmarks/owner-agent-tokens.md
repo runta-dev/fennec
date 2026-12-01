@@ -7,7 +7,7 @@ message, and what FEN-420's three savings do to it.
 
 ```sh
 scripts/owner-token-bench.sh            # all scenarios and strategies, simulated (~1 min, no model calls)
-scripts/owner-token-bench.sh --quick    # the burst scenario only (what `go test ./internal/owneragent` checks)
+scripts/owner-token-bench.sh --quick    # the burst scenario only (what `go test ./internal/agents/owner` checks)
 scripts/owner-token-bench.sh --live     # also the real Magpie: 6 messages 30 s apart, old way vs FEN-420 (real tokens)
 ```
 
@@ -19,8 +19,8 @@ calls) and the real board (`~/.fen/board`, prompt sizes before and after).
 `FENNEC_TOKEN_BENCH_PROJECT` point it elsewhere. The live mode's size is
 `FENNEC_TOKEN_BENCH_LIVE_MESSAGES` and `FENNEC_TOKEN_BENCH_LIVE_GAP`.
 
-The code is `internal/owneragent/tokenbench_test.go`; the replayed channel
-day is `internal/owneragent/testdata/tokenbench/replay-2026-12-01.json` (when
+The code is `internal/agents/owner/tokenbench_test.go`; the replayed channel
+day is `internal/agents/owner/testdata/tokenbench/replay-2026-12-01.json` (when
 the person posted and when thread events came on the Fennec channel, no
 text).
 

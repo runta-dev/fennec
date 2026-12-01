@@ -33,6 +33,6 @@ export FENNEC_TOKEN_BENCH_OUT="${FENNEC_TOKEN_BENCH_OUT:-/tmp/owner-token-bench.
 rm -f "$FENNEC_TOKEN_BENCH_OUT"
 run='^TestTokenBench$'
 [[ -n "${FENNEC_TOKEN_BENCH_LIVE:-}" ]] && run='^TestTokenBench(Live)?$'
-go test ./internal/owneragent -run "$run" -count=1 -v -timeout 60m | grep -v '^20[0-9][0-9]/' | grep -v '^=== RUN' || true
+go test ./internal/agents/owner -run "$run" -count=1 -v -timeout 60m | grep -v '^20[0-9][0-9]/' | grep -v '^=== RUN' || true
 echo
 echo "report: $FENNEC_TOKEN_BENCH_OUT"

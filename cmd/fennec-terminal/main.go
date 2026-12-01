@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agents/owner"
 	"fennec/internal/agylog"
 	"fennec/internal/board"
 	"fennec/internal/channel"
@@ -21,7 +22,6 @@ import (
 	"fennec/internal/ingestion"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
-	"fennec/internal/owneragent"
 	"fennec/internal/preview"
 	"fennec/internal/project"
 	"fennec/internal/projecticon"
@@ -236,19 +236,17 @@ func run() (int, error) {
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).
 		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
-		// The main channel's owner agents (FEN-291) run beside the scheduler.
+		// Fennec's node and agent CLIs, for what the service starts.
 		os.Setenv("PATH", filepath.Join(home, ".local/fennec/node/bin")+":"+filepath.Join(home, ".local/fennec/agents/bin")+":"+filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH"))
-		// They call the model through Magpie only (FEN-314); Run refuses to
-		// start otherwise.
 		// Ingestions (FEN-334): a supervisor runs each project's board
 		// patrol and judges its health; findings wake the owner agent.
-		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: owneragent.HealthBody}}
+		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: owner.HealthBody}}
 		go queuescheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
-		go func() {
-			if err := (owneragent.Runner{Store: store, Ingestions: supervisor, Reuse: owneragent.ReuseConfigFromEnv(), Watch: owneragent.WatchReviewConfigFromEnv()}).Run(ctx); err != nil {
-				log.Printf("main channel: %v", err)
-			}
-		}()
+		// The main channel's owner agents (FEN-291) run beside the scheduler.
+		// They are their own module (internal/agents/owner, FEN-443): they
+		// get the board and the supervisor, nothing else, and call the
+		// model through Magpie only (FEN-314).
+		owner.Start(ctx, owner.Deps{Board: store, Ingestions: supervisor})
 		scheduler.Run(ctx)
 		return 0, nil
 	}
