@@ -25,6 +25,12 @@ const DONE_SHOWN: usize = 5;
 /// How many of its newest edits the tab lists.
 const CHANGES_SHOWN: usize = 5;
 
+/// FEN-482 (#766): the document's text, one line of it, and how far each
+/// level of a nested list steps in.
+const TEXT_SIZE: f32 = 13.5;
+const LINE: f32 = 20.0;
+const INDENT: f32 = 20.0;
+
 /// One project's agenda as last read.
 #[derive(Default)]
 pub(crate) struct Agenda {
@@ -114,16 +120,54 @@ impl FennecWindow {
                     None => cx.open_url(url),
                 }
             };
-            page.child(
+            let text = |i: usize, md: &str, color: Hsla| {
+                let on_link = on_link.clone();
                 gpui_base::text::TextView::markdown(
-                    SharedString::from(format!("agenda-{}", p.id)),
-                    thread_refs::link_refs(&body, &p.key, &known),
+                    SharedString::from(format!("agenda-{}-{i}", p.id)),
+                    thread_refs::link_refs(md, &p.key, &known),
                 )
-                .style(ui::markdown_style())
-                .text_size(px(13.5))
-                .text_color(c("f_text"))
-                .on_link_click(move |url, _, window, cx| on_link(url, window, cx)),
-            )
+                .style(ui::markdown_style().with_foreground(color).with_paragraph_gap(gpui::rems(0.)))
+                .text_size(px(TEXT_SIZE))
+                .line_height(px(LINE))
+                .text_color(color)
+                .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
+            };
+            let mut doc_el = v_flex().id("agenda-doc").w_full().gap(px(5.0));
+            for (i, block) in blocks(&body).into_iter().enumerate() {
+                doc_el = doc_el.child(match block {
+                    Block::Heading(h) => div()
+                        .when(i > 0, |d| d.pt(px(14.0)))
+                        .pb(px(2.0))
+                        .text_size(px(15.0))
+                        .line_height(px(22.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c("f_text"))
+                        .child(h)
+                        .into_any_element(),
+                    Block::Item { depth, check, text: md } => {
+                        let color = if check == Some(true) { c("f_muted") } else { c("f_text") };
+                        h_flex()
+                            .id(SharedString::from(format!("agenda-item-{i}")))
+                            .debug_selector(move || format!("agenda-item-{i}"))
+                            .w_full()
+                            .items_start()
+                            .pl(px(depth as f32 * INDENT))
+                            .gap(px(8.0))
+                            .child(item_mark(i, check))
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("agenda-text-{i}")))
+                                    .debug_selector(move || format!("agenda-text-{i}"))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(text(i, &md, color)),
+                            )
+                            .into_any_element()
+                    }
+                    Block::Text(md) => text(i, &md, c("f_text")).into_any_element(),
+                });
+            }
+            page.child(doc_el)
         };
         page.children(self.recently_done(p, now, cx))
             .when(!doc.changes.is_empty(), |d| d.child(agenda_changes(&doc.changes, now)))
@@ -235,6 +279,122 @@ pub(crate) fn shown_body(body: &str) -> String {
     out.join("\n").trim().to_owned()
 }
 
+/// FEN-482 (#766): what the document is drawn from: section headings, list
+/// items as a tree (depth, and a checkbox when the item has one), and any
+/// other text as it is.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Block {
+    Heading(String),
+    Item { depth: usize, check: Option<bool>, text: String },
+    Text(String),
+}
+
+/// Splits what `shown_body` keeps into blocks. A list item's depth follows
+/// its indent (two spaces a level by convention, any deeper indent one level
+/// in); a line indented under an item without a marker continues it.
+pub(crate) fn blocks(shown: &str) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::new();
+    let mut indents: Vec<usize> = Vec::new();
+    let mut fence = false;
+    let mut text_open = false;
+    for line in shown.lines() {
+        let trimmed = line.trim_start();
+        let indent = line[..line.len() - trimmed.len()].chars().map(|c| if c == '\t' { 4 } else { 1 }).sum::<usize>();
+        let starts_fence = trimmed.starts_with("```");
+        if fence || starts_fence {
+            if starts_fence {
+                fence = !fence;
+            }
+            match out.last_mut() {
+                Some(Block::Text(t)) if text_open => {
+                    t.push('\n');
+                    t.push_str(line);
+                }
+                _ => out.push(Block::Text(line.to_owned())),
+            }
+            text_open = true;
+            indents.clear();
+            continue;
+        }
+        if trimmed.is_empty() {
+            text_open = false;
+            continue;
+        }
+        if let Some(h) = line.strip_prefix("### ").or_else(|| line.strip_prefix("## ")) {
+            out.push(Block::Heading(h.trim().to_owned()));
+            indents.clear();
+            text_open = false;
+            continue;
+        }
+        let marker = ["- ", "* ", "+ "].iter().find_map(|m| trimmed.strip_prefix(m)).or(match trimmed {
+            "-" | "*" | "+" => Some(""),
+            _ => None,
+        });
+        if let Some(rest) = marker {
+            while indents.last().is_some_and(|&top| top > indent) {
+                indents.pop();
+            }
+            if indents.last() != Some(&indent) {
+                indents.push(indent);
+            }
+            let (check, text) = match rest.get(..3) {
+                Some("[ ]") if rest.len() == 3 || rest[3..].starts_with(' ') => (Some(false), rest[3..].trim()),
+                Some("[x]" | "[X]") if rest.len() == 3 || rest[3..].starts_with(' ') => (Some(true), rest[3..].trim()),
+                _ => (None, rest.trim()),
+            };
+            out.push(Block::Item { depth: indents.len() - 1, check, text: text.to_owned() });
+            text_open = false;
+            continue;
+        }
+        match out.last_mut() {
+            Some(Block::Item { text, .. }) if indent > 0 && !indents.is_empty() => {
+                text.push(' ');
+                text.push_str(trimmed);
+            }
+            Some(Block::Text(t)) if text_open => {
+                t.push('\n');
+                t.push_str(line);
+            }
+            _ => {
+                out.push(Block::Text(line.to_owned()));
+                text_open = true;
+                indents.clear();
+            }
+        }
+    }
+    out
+}
+
+/// An item's mark, in a gutter one line tall so it sits level with the
+/// first line however far the text wraps: a thin read-only checkbox (#669:
+/// the agenda isn't edited here), ticked and muted when done, or a small
+/// dot for a plain bullet.
+fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
+    let mark = match check {
+        Some(done) => div()
+            .size(px(12.0))
+            .rounded(px(3.0))
+            .border_1()
+            .border_color(c("f_muted").opacity(if done { 0.0 } else { 0.7 }))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(done, |d| d.bg(c("f_muted").opacity(0.55)).child(ui::icon("check", 10.0, c("f_bg"))))
+            .into_any_element(),
+        None => div().size(px(4.0)).rounded_full().bg(c("f_muted").opacity(0.8)).into_any_element(),
+    };
+    div()
+        .id(SharedString::from(format!("agenda-mark-{i}")))
+        .debug_selector(move || format!("agenda-mark-{i}"))
+        .flex_none()
+        .w(px(14.0))
+        .h(px(LINE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(mark)
+}
+
 /// Who made an edit, in the person's words: the agent that runs the
 /// project is "Fennec", a person their name, a coding agent its name.
 pub(crate) fn editor(by: &str) -> String {
@@ -295,7 +455,50 @@ fn agenda_bars() -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::shown_body;
+    use super::{blocks, shown_body, Block};
+
+    fn item(depth: usize, check: Option<bool>, text: &str) -> Block {
+        Block::Item { depth, check, text: text.into() }
+    }
+
+    /// FEN-482 (#766): nested task lists, three levels, done and open mixed,
+    /// a plain bullet, and a line that continues the item above it.
+    #[test]
+    fn nested_task_lists_become_a_tree() {
+        let body = "## Direction\n\n- [ ] Hand work to agents (FEN-298)\n  - [x] One channel per project\n    - [ ] Its owner agent\n      follows up\n  - [ ] Review costs less\n- [X] Done at the top\n\n## Not now\n\n- Another model (#85)\n- [link](https://x)\n";
+        assert_eq!(
+            blocks(body),
+            vec![
+                Block::Heading("Direction".into()),
+                item(0, Some(false), "Hand work to agents (FEN-298)"),
+                item(1, Some(true), "One channel per project"),
+                item(2, Some(false), "Its owner agent follows up"),
+                item(1, Some(false), "Review costs less"),
+                item(0, Some(true), "Done at the top"),
+                Block::Heading("Not now".into()),
+                item(0, None, "Another model (#85)"),
+                item(0, None, "[link](https://x)"),
+            ]
+        );
+    }
+
+    /// Four-space and uneven indents still nest one level at a time, and
+    /// text that is not a list stays text (code untouched).
+    #[test]
+    fn indents_paragraphs_and_code() {
+        let body = "Intro line\nstill intro\n\n- a\n    - b\n        - c\n  - d\n\n```\n- not an item\n```";
+        assert_eq!(
+            blocks(body),
+            vec![
+                Block::Text("Intro line\nstill intro".into()),
+                item(0, None, "a"),
+                item(1, None, "b"),
+                item(2, None, "c"),
+                item(1, None, "d"),
+                Block::Text("```\n- not an item\n```".into()),
+            ]
+        );
+    }
 
     #[test]
     fn the_title_and_empty_sections_are_left_out() {
