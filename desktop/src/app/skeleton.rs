@@ -15,30 +15,23 @@
 //! 1 - o over the bars). Inside a cached pane the motion layer paints the
 //! veil into a slot (`motion_layer::veil`), so the pane is replayed, not
 //! built again; elsewhere (modals, Knowledge) the veil paints in place. The
-//! next frame comes from a ~30 fps timer (`TICK`) that each painted veil
-//! re-arms, not from `request_animation_frame` (120 Hz), and it notifies
-//! only the motion layer. So when the data arrives no veil is painted,
-//! nothing re-arms, and the frames stop; a hidden, minimized or covered
-//! window draws no frames (gpui stops its display link), so the timer runs
-//! out too and starts again with the next frame drawn. Reduce motion: the
-//! bars stand still at mid opacity, no frames.
+//! next frame comes from the motion layer's 30 fps timer (FEN-392's
+//! `next_frame`), asked for again by each veil painted, not from
+//! `request_animation_frame` (120 Hz), and it notifies only the layer. So
+//! when the data arrives no veil is painted and the frames stop; an
+//! inactive, hidden, minimized or covered window asks for none (gpui draws
+//! no frames for it), and the pulse goes on with the next frame drawn.
+//! Reduce motion: the bars stand still at mid opacity, no frames. The bench
+//! line (FEN-368) counts veils painted per second as `n_skeleton`.
 use super::*;
 use gpui::{fill, Hsla};
-use std::cell::Cell;
 
 /// One breath, as FEN-215's Knowledge skeleton.
 const PERIOD_MS: u128 = 1600;
 /// The bars' opacity at the bottom of a breath (at the top it is 1).
 const LOW: f32 = 0.45;
-/// Between two pulse frames: about 30 a second.
-const TICK: Duration = Duration::from_millis(33);
 /// Text line height (the window's `line_height(relative(1.45))`).
 const LINE: f32 = 1.45;
-
-thread_local! {
-    /// A pulse frame is already on its way.
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-}
 
 /// How much of the surface colour covers the bars now (0 = bars at full
 /// strength), on one clock so every skeleton breathes in step.
@@ -54,32 +47,14 @@ pub(crate) fn veil_alpha() -> f32 {
     1.0 - opacity
 }
 
-/// A veil was painted: ask for the next pulse frame in `TICK`, once.
-pub(crate) fn rearm(cx: &mut App) {
-    if ui::reduce_motion() || ARMED.with(|a| a.replace(true)) {
-        return;
-    }
-    let Some(layer) = motion_layer::handle() else {
-        ARMED.with(|a| a.set(false));
-        return;
-    };
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(TICK).await;
-        ARMED.with(|a| a.set(false));
-        // Notifying the layer draws a frame of the window's own view and the
-        // layer; the cached panes are replayed.
-        let _ = layer.update(cx, |_, cx| cx.notify());
-    })
-    .detach();
-}
-
 /// The veil painted in place (outside a cached pane).
 pub(super) fn veil_in_place(color: Hsla, radius: f32) -> AnyElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
+            crate::bench::cause("skeleton");
             window.paint_quad(fill(bounds, color.opacity(veil_alpha())).corner_radii(px(radius)));
-            rearm(cx);
+            motion_layer::tick(window, cx);
         },
     )
     .absolute()

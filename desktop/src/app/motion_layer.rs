@@ -208,6 +208,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
                 Kind::Painted(paint) => paint(slot.bounds, window),
                 Kind::Veil(color, radius) => {
                     veiled = true;
+                    crate::bench::cause("skeleton");
                     let alpha = super::skeleton::veil_alpha();
                     window.paint_quad(fill(slot.bounds, color.opacity(alpha)).corner_radii(px(radius)));
                 }
@@ -218,9 +219,20 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
         window.request_animation_frame();
     } else if moving && active {
         next_frame(layer, cx);
-    } else if veiled && active {
-        // FEN-398: a skeleton breathes at ~30 fps, not the display's rate.
-        super::skeleton::rearm(cx);
+    } else if veiled && active && !still {
+        // FEN-398: a skeleton breathes on the same 30 fps frames.
+        next_frame(layer, cx);
+    }
+}
+
+/// FEN-398: a skeleton painted outside the layer (in a dialog) asks for the
+/// layer's next frame, which draws the window's view with it.
+pub(crate) fn tick(window: &Window, cx: &mut App) {
+    if !window.is_window_active() || ui::reduce_motion() {
+        return;
+    }
+    if let Some(layer) = handle() {
+        next_frame(&layer, cx);
     }
 }
 
