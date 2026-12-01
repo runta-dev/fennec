@@ -25,6 +25,7 @@ func newFixture(t *testing.T, mutate func(*Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(a.stopAllTyping)
 	return &fixture{a: a}
 }
 

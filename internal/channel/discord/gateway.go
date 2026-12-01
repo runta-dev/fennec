@@ -54,6 +54,7 @@ var fatalCloseCodes = map[int]string{
 // thread follow-ups (see handle). It reconnects, resuming when it can, until
 // ctx ends or Discord refuses the bot outright.
 func (a *Adapter) Run(ctx context.Context, sink Sink) error {
+	ctx, cancel := context.WithCancel(ctx)
 	// One worker handles messages in order, so a thread's first message is
 	// filed before its follow-ups, and a slow board never stalls the socket.
 	queue := make(chan gatewayMessage, queueSize)
@@ -70,7 +71,11 @@ func (a *Adapter) Run(ctx context.Context, sink Sink) error {
 			}
 		}
 	}()
-	defer wg.Wait()
+	defer func() {
+		cancel()
+		wg.Wait()
+		a.stopAllTyping()
+	}()
 
 	var s gatewaySession
 	failures := 0

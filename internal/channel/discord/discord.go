@@ -50,7 +50,9 @@ type Adapter struct {
 	botID string                 // from READY
 	known map[string]channelInfo // channel and thread lookups
 	// typing is the typing-indicator loop running in each thread (FEN-242).
-	typing map[string]*typingLoop
+	typing      map[string]*typingLoop
+	typingWG    sync.WaitGroup
+	typingEvery time.Duration
 }
 
 // New validates cfg and returns an Adapter.
@@ -73,13 +75,14 @@ func New(cfg Config) (*Adapter, error) {
 		cfg.BotToken = "Bot " + strings.TrimSpace(cfg.BotToken)
 	}
 	a := &Adapter{
-		cfg:      cfg,
-		guilds:   set(cfg.Guilds),
-		forums:   set(cfg.Forums),
-		channels: set(cfg.Channels),
-		http:     cfg.HTTPClient,
-		known:    map[string]channelInfo{},
-		typing:   map[string]*typingLoop{},
+		cfg:         cfg,
+		guilds:      set(cfg.Guilds),
+		forums:      set(cfg.Forums),
+		channels:    set(cfg.Channels),
+		http:        cfg.HTTPClient,
+		known:       map[string]channelInfo{},
+		typing:      map[string]*typingLoop{},
+		typingEvery: typingEvery,
 	}
 	if a.http == nil {
 		a.http = &http.Client{Timeout: 15 * time.Second}
