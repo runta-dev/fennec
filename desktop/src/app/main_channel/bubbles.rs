@@ -112,7 +112,7 @@ pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) ->
                 .w_full()
                 .justify_center()
                 .pt(px(10.0))
-                .child(lowered(div().child(note), row.rise))
+                .child(lowered(h_flex().w_full().min_w_0().justify_center().child(note), row.rise))
                 .into_any_element(),
             None => bubble(row, follows),
         };
@@ -358,7 +358,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, 10.0)))
     });
     // Grok Bot: the quote sits 4 px above the bubble (the column's gap is 8).
-    let quote = row.quote.map(|q| div().flex().mb(px(-4.0)).child(q));
+    let quote = row.quote.map(|q| div().flex().min_w_0().max_w_full().mb(px(-4.0)).child(q));
     h_flex()
         .w_full()
         .when(!agent, |d| d.justify_end())

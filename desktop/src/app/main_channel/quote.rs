@@ -15,8 +15,6 @@ use super::*;
 const TRAY_BUTTON: f32 = 24.0;
 /// `hoverActionTrayEnd/Start`: the tray's distance from the bubble.
 const TRAY_GAP: f32 = 6.0;
-/// `replyQuotePillMaxWidth`: min(252px, 80%).
-const PILL_MAX: f32 = 252.0;
 /// FEN-358's paging can't find a quoted message after this many pages.
 const SEEK_PAGES: usize = 20;
 /// Where a quoted message lands below the view's top when jumped to.
@@ -197,7 +195,7 @@ impl FennecWindow {
         pill(quote_text(q))
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector.clone())
-            .max_w(px(PILL_MAX))
+            .max_w_full()
             .on_click(cx.listener(move |this, _, window, cx| this.jump_to_quote(id, window, cx)))
             .into_any_element()
     }

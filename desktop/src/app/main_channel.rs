@@ -1532,7 +1532,7 @@ impl FennecWindow {
                 let id = m.id;
                 move || format!("main-event-{id}")
             })
-            .max_w(relative(0.9))
+            .max_w_full()
             .min_w_0()
             .gap(px(8.0))
             .px(px(10.0))
