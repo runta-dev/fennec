@@ -454,7 +454,7 @@ impl FennecWindow {
                     }
                     // Data the view loads (a thread, settings) arrives within a few frames.
                     cx.background_executor()
-                        .timer(Duration::from_millis(2500))
+                        .timer(Duration::from_millis(if crate::preview::active() && what.starts_with("click:") { 150 } else { 2500 }))
                         .await;
                     let handle = cx.window_handle();
                     if let Err(e) = crate::shot::save(handle, cx, &path) {
@@ -575,8 +575,9 @@ impl FennecWindow {
             }
             // FEN-402: the left button held down at (x, y) and not let go, so a
             // shot shows press states (nothing is clicked). Preview only.
-            (Some("press"), Some(xy), _) if crate::preview::active() => {
+            (Some(kind @ ("press" | "click")), Some(xy), _) if crate::preview::active() => {
                 if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                    let release = kind == "click";
                     self._tasks.push(cx.spawn_in(window, async move |_, cx| {
                         let _ = cx.update(|window, cx| {
                             let position = point(px(x), px(y));
@@ -594,6 +595,17 @@ impl FennecWindow {
                                 }),
                                 cx,
                             );
+                            if release {
+                                window.dispatch_event(
+                                    PlatformInput::MouseUp(MouseUpEvent {
+                                        button: MouseButton::Left,
+                                        position,
+                                        modifiers: Modifiers::default(),
+                                        click_count: 1,
+                                    }),
+                                    cx,
+                                );
+                            }
                             window.refresh();
                         });
                     }));
