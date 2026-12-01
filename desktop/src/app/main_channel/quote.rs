@@ -24,8 +24,12 @@ pub(super) const JUMP_TOP: f32 = 56.0;
 /// What the quote shows: the quoted message's start on one line, or
 /// "Image" for a message of images only.
 pub(super) fn quote_text(q: &board::MainQuote) -> String {
-    let text: String = q.body.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = text.trim_start_matches(['#', '>', '-', '*', ' ']).to_owned();
+    // Plain text, as Grok Bot's pill shows it: no Markdown marks, no line
+    // starts (headings, quotes, list bullets), one line.
+    let plain = q.body.replace("**", "").replace("__", "").replace('`', "");
+    let lines = plain.lines().map(|l| l.trim().trim_start_matches(['#', '>', '-', '*', '+']).trim());
+    let text = lines.filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() && q.images > 0 {
         return t("main_quote_image").to_string();
     }
@@ -288,8 +292,8 @@ mod tests {
 
     #[test]
     fn a_quote_is_one_line_of_its_text() {
-        let q = MainQuote { id: 3, body: "## Done\n\n- fixed  the   sidebar\n".into(), ..Default::default() };
-        assert_eq!(quote_text(&q), "Done - fixed the sidebar");
+        let q = MainQuote { id: 3, body: "## Done\n\n- **fixed**  the   `sidebar`\n> later".into(), ..Default::default() };
+        assert_eq!(quote_text(&q), "Done fixed the sidebar later");
         let images = MainQuote { id: 4, images: 2, ..Default::default() };
         assert!(!quote_text(&images).is_empty());
     }
