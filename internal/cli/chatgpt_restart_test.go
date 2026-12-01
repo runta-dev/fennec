@@ -260,6 +260,12 @@ func (c *fakeChatGPT) state() (ready bool, inits int, timedOut, failed []string,
 	return c.ready, c.inits, append([]string(nil), c.timedOut...), append([]string(nil), c.failed...), append([]int(nil), c.closes...), c.modal
 }
 
+// connectWait bounds how long a test waits for ChatGPT to connect. It is
+// only a ceiling: under -race with every package running at once on a CI
+// runner, a reconnect to a new daemon took longer than 5 s (FEN-455). What
+// the tests check (timeouts, close codes, the modal) is asserted separately.
+const connectWait = 20 * time.Second
+
 func (c *fakeChatGPT) waitInitialized(t *testing.T, count int, within time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -344,7 +350,7 @@ func TestChatGPTSurvivesADaemonRestart(t *testing.T) {
 
 	chatgpt := newFakeChatGPT(address, timeout)
 	go chatgpt.run(clientCtx)
-	chatgpt.waitInitialized(t, 1, 5*time.Second)
+	chatgpt.waitInitialized(t, 1, connectWait)
 	// Its startup reads are answered by the cloud and remembered.
 	deadline := time.Now().Add(5 * time.Second)
 	for !old.startupReadsRemembered() {
@@ -383,7 +389,7 @@ func TestChatGPTSurvivesADaemonRestart(t *testing.T) {
 		connectCloud(t, newCtx, newServices, &delayedAppServer{})
 	}()
 
-	chatgpt.waitInitialized(t, 2, 5*time.Second)
+	chatgpt.waitInitialized(t, 2, connectWait)
 	// Ordinary requests reach the new daemon's cloud once it is up.
 	list := chatgpt.request("thread/list", `{}`)
 	if result := chatgpt.await(list); result == nil || result["from"] != "cloud" {
@@ -415,7 +421,7 @@ func TestChatGPTOrphansRequestsOnAnAbruptRestart(t *testing.T) {
 	daemonBridge(t, oldCtx, home, oldServices)
 	chatgpt := newFakeChatGPT(address, timeout)
 	go chatgpt.run(clientCtx)
-	chatgpt.waitInitialized(t, 1, 5*time.Second)
+	chatgpt.waitInitialized(t, 1, connectWait)
 
 	read := chatgpt.request("thread/read", `{"threadId":"t"}`)
 	time.Sleep(50 * time.Millisecond)
@@ -425,7 +431,7 @@ func TestChatGPTOrphansRequestsOnAnAbruptRestart(t *testing.T) {
 	newServices := &daemonServices{}
 	connectCloud(t, newCtx, newServices, &delayedAppServer{})
 	daemonBridge(t, newCtx, home, newServices)
-	chatgpt.waitInitialized(t, 2, 5*time.Second)
+	chatgpt.waitInitialized(t, 2, connectWait)
 	if result := chatgpt.await(read); result != nil {
 		t.Fatalf("an orphaned request was answered: %v", result)
 	}
@@ -454,7 +460,7 @@ func TestChatGPTDrainAnswersRememberedReadsAtItsLimit(t *testing.T) {
 
 	chatgpt := newFakeChatGPT(address, timeout)
 	go chatgpt.run(clientCtx)
-	chatgpt.waitInitialized(t, 1, 5*time.Second)
+	chatgpt.waitInitialized(t, 1, connectWait)
 	read := chatgpt.request("config/read", `{"includeLayers":false}`)
 	exec := chatgpt.request("command/exec", `{}`)
 	time.Sleep(50 * time.Millisecond)
