@@ -1,6 +1,6 @@
 //go:build linux
 
-package setup
+package filewatch
 
 import (
 	"context"
@@ -51,16 +51,43 @@ func platformKernelWake(ctx context.Context, paths []string) <-chan struct{} {
 	// Callers may replace a watched file immediately after WatchFiles returns.
 	// Register now, before scheduling the reader, so that first edit is queued.
 	arm()
+	// ctx ending writes to an eventfd, so the loop can sleep in poll until
+	// something happens instead of waking to check ctx (FEN-468). It still
+	// wakes every few seconds while a watched directory doesn't exist yet.
+	stopFD, err := unix.Eventfd(0, unix.EFD_CLOEXEC|unix.EFD_NONBLOCK)
+	if err != nil {
+		unix.Close(fd)
+		return nil
+	}
+	triggered := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(triggered)
+		unix.Write(stopFD, []byte{1, 0, 0, 0, 0, 0, 0, 0})
+	})
 	go func() {
-		defer unix.Close(fd)
+		// The eventfd closes only after the trigger can no longer write to it.
+		defer func() {
+			if !stop() {
+				<-triggered
+			}
+			unix.Close(stopFD)
+			unix.Close(fd)
+		}()
 		buffer := make([]byte, 64*(unix.SizeofInotifyEvent+unix.NAME_MAX+1))
 		lastArm := time.Now()
 		for ctx.Err() == nil {
-			poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-			if _, err := unix.Poll(poll, 500); err != nil && err != unix.EINTR {
+			timeout := -1
+			if len(watched) < len(names) {
+				timeout = 5000
+			}
+			poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}, {Fd: int32(stopFD), Events: unix.POLLIN}}
+			if _, err := unix.Poll(poll, timeout); err != nil && err != unix.EINTR {
 				return
 			}
-			if time.Since(lastArm) > 5*time.Second {
+			if ctx.Err() != nil {
+				return
+			}
+			if len(watched) < len(names) && time.Since(lastArm) > 5*time.Second {
 				arm()
 				lastArm = time.Now()
 			}

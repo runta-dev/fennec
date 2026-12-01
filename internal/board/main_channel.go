@@ -434,6 +434,10 @@ func (s Store) SetMainWorking(project string, working bool) error {
 	return err
 }
 
+// mainPoll is how often WaitMain re-reads the channel for another process's
+// write, which needn't touch replica-applied.json (WaitChange's watch).
+const mainPoll = 250 * time.Millisecond
+
 // WaitMain returns the channel once it differs from what since names (its
 // Next and Working, as MainStamp prints them), or after wait.
 func (s Store) WaitMain(ctx context.Context, project, since string, wait time.Duration) (MainChannel, error) {
@@ -444,7 +448,7 @@ func (s Store) WaitMain(ctx context.Context, project, since string, wait time.Du
 		if err != nil || c.Stamp() != since || !time.Now().Before(deadline) {
 			return c, err
 		}
-		timer := time.NewTimer(min(ChangePoll, time.Until(deadline)))
+		timer := time.NewTimer(min(mainPoll, time.Until(deadline)))
 		select {
 		case <-ctx.Done():
 			timer.Stop()

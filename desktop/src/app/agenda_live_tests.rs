@@ -108,14 +108,17 @@ fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
     let mark = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} drawn"));
     let (m1, m2, m3, m4) = (mark(cx, "agenda-mark-1"), mark(cx, "agenda-mark-2"), mark(cx, "agenda-mark-3"), mark(cx, "agenda-mark-4"));
     let step = |a: gpui::Bounds<gpui::Pixels>, b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.x - a.origin.x);
-    assert_eq!(step(m1, m2), 20.0, "a child steps in one level");
-    assert_eq!(step(m2, m3), 20.0, "a grandchild steps in again");
-    assert_eq!(step(m1, m4), 20.0, "a sibling of the child lines up with it");
+    assert_eq!(step(m1, m2), 22.0, "a child steps in one level");
+    assert_eq!(step(m2, m3), 22.0, "a grandchild steps in again");
+    assert_eq!(step(m1, m4), 22.0, "a sibling of the child lines up with it");
+    assert_eq!(m2.origin.x, mark(cx, "agenda-text-1").origin.x, "a child's checkbox starts under its parent's text");
     let page = mark(cx, "agenda");
     let (m6, t6, m8) = (mark(cx, "agenda-mark-6"), mark(cx, "agenda-text-6"), mark(cx, "agenda-mark-8"));
     let fold = mark(cx, "agenda-fold-1");
     assert!(fold.origin.x >= page.origin.x && m6.origin.x >= page.origin.x, "nothing is clipped at the pane's edge: {m6:?} {page:?}");
-    assert_eq!(f32::from(m1.origin.x - m6.origin.x), 22.0, "a section that folds keeps a column for the control");
+    assert_eq!(f32::from(m1.origin.x - m6.origin.x), 28.0, "a section that folds keeps a column for the control");
+    assert_eq!(fold.size.width, fold.size.height, "the control is square (#794)");
+    assert_eq!(fold.origin.y, mark(cx, "agenda-text-1").origin.y, "and one line tall, level with the text");
     assert_eq!(m8.origin.x, m6.origin.x, "a plain bullet follows the same rule");
     for (m, t) in [(m1, mark(cx, "agenda-text-1")), (m3, mark(cx, "agenda-text-3")), (m6, t6)] {
         assert_eq!(f32::from(m.size.height), 20.0, "the mark's gutter is one line tall");
@@ -190,6 +193,10 @@ fn sub_items_show_their_thread_number(cx: &mut TestAppContext) {
     open_fold(cx, "agenda-fold-3");
     let (row, number) = (cx.debug_bounds("agenda-item-4").expect("row"), cx.debug_bounds("agenda-ref-4").expect("FEN-6 shown"));
     assert!(cx.debug_bounds("agenda-ref-5").is_some());
+    // #796: a sub-item that opens a thread keeps its indent.
+    let parent_text = cx.debug_bounds("agenda-text-3").expect("parent");
+    assert_eq!(cx.debug_bounds("agenda-mark-4").unwrap().origin.x, parent_text.origin.x, "indented under its parent's text");
+    assert_eq!(cx.debug_bounds("agenda-mark-5").unwrap().origin.x, parent_text.origin.x);
     assert!(number.right() <= row.right() && number.left() > cx.debug_bounds("agenda-text-4").unwrap().left(), "at the row's end");
     assert!(cx.debug_bounds("agenda-ticked-4").is_some() && cx.debug_bounds("agenda-ticked-5").is_some(), "threads 6 and 5 are done");
     cx.simulate_click(number.center(), Modifiers::default());

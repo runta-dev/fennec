@@ -3,6 +3,7 @@ package board
 import (
 	"bytes"
 	"context"
+	"fennec/internal/filewatch"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,12 +11,74 @@ import (
 	"time"
 )
 
-// ChangePoll is how often WaitChange looks at the board for a change made by
-// another process. Changes this process makes wake waiters at once
-// (notifyChanged), so the poll only covers other writers, such as agents
-// running `queue reply` (FEN-275: at 50 ms, every waiter's polling was about
-// a third of the idle Mac daemon's CPU).
-const ChangePoll = 250 * time.Millisecond
+// ChangePoll is how often WaitChange's watcher stats the board when the
+// kernel reported nothing. Changes this process makes wake waiters at once
+// (notifyChanged), and another process's write (an agent running `queue
+// reply`) renames replica-applied.json in, which the kernel reports
+// (filewatch); the poll is only the safety net. FEN-275: at 50 ms, every
+// waiter's polling was about a third of the idle Mac daemon's CPU; FEN-468:
+// at 250 ms, two waiters still woke the daemon 8 times a second.
+const ChangePoll = 2 * time.Second
+
+// stampWatch is the one kernel watch on a board's replica-applied.json shared
+// by every WaitChange on it; it outlives its last user by stampLinger, since
+// the waiters call again every few seconds.
+type stampWatch struct {
+	users  int
+	cancel context.CancelFunc
+	linger *time.Timer
+}
+
+const stampLinger = 30 * time.Second
+
+var (
+	stampWatchesMu sync.Mutex
+	stampWatches   = map[string]*stampWatch{}
+)
+
+// watchStamp makes sure path's watch is running, so a change to it wakes
+// every WaitChange (notifyChanged), and returns its release.
+func watchStamp(path string) (release func()) {
+	stampWatchesMu.Lock()
+	defer stampWatchesMu.Unlock()
+	w := stampWatches[path]
+	if w == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		changes := filewatch.Watch(ctx, []string{path}, ChangePoll)
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-changes:
+					notifyChanged()
+				}
+			}
+		}()
+		w = &stampWatch{cancel: cancel}
+		stampWatches[path] = w
+	}
+	if w.linger != nil {
+		w.linger.Stop()
+		w.linger = nil
+	}
+	w.users++
+	return func() {
+		stampWatchesMu.Lock()
+		defer stampWatchesMu.Unlock()
+		if w.users--; w.users > 0 {
+			return
+		}
+		w.linger = time.AfterFunc(stampLinger, func() {
+			stampWatchesMu.Lock()
+			defer stampWatchesMu.Unlock()
+			if w.users == 0 && stampWatches[path] == w {
+				w.cancel()
+				delete(stampWatches, path)
+			}
+		})
+	}
+}
 
 var (
 	changedMu sync.Mutex
@@ -64,17 +127,17 @@ func (s Store) ChangeStamp() string {
 }
 
 // WaitChange returns the board's stamp as soon as it differs from since, or
-// after at most wait (or ctx ending) with the stamp unchanged. A stat every
-// ChangePoll (or on a local write) is what it costs.
+// after at most wait (or ctx ending) with the stamp unchanged. It sleeps
+// until a write (this process's, or one the kernel reports) wakes it.
 func (s Store) WaitChange(ctx context.Context, since string, wait time.Duration) string {
 	stamp := s.ChangeStamp()
 	if stamp != since || wait <= 0 {
 		return stamp
 	}
+	// Started before the check below: a write after it is seen.
+	defer watchStamp(filepath.Join(s.root(), "replica-applied.json"))()
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
-	tick := time.NewTicker(ChangePoll)
-	defer tick.Stop()
 	for {
 		// Taken before the check, so a write landing in between still wakes us.
 		signal := changedSignal()
@@ -86,7 +149,6 @@ func (s Store) WaitChange(ctx context.Context, since string, wait time.Duration)
 			return stamp
 		case <-deadline.C:
 			return stamp
-		case <-tick.C:
 		case <-signal:
 		}
 	}

@@ -1,6 +1,6 @@
 //go:build darwin
 
-package setup
+package filewatch
 
 import (
 	"context"
@@ -57,23 +57,56 @@ func platformKernelWake(ctx context.Context, paths []string) <-chan struct{} {
 		}
 	}
 	register()
+	// ctx ending triggers a user event, so the loop can sleep in Kevent until
+	// something happens instead of waking to check ctx (FEN-468: a 500 ms
+	// timeout woke every watcher twice a second for nothing).
+	const stopIdent = 1
+	var stopEvent unix.Kevent_t
+	unix.SetKevent(&stopEvent, stopIdent, unix.EVFILT_USER, unix.EV_ADD|unix.EV_CLEAR)
+	if _, err := unix.Kevent(queue, []unix.Kevent_t{stopEvent}, nil, nil); err != nil {
+		closeAll()
+		unix.Close(queue)
+		return nil
+	}
+	triggered := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(triggered)
+		var trigger unix.Kevent_t
+		unix.SetKevent(&trigger, stopIdent, unix.EVFILT_USER, 0)
+		trigger.Fflags = unix.NOTE_TRIGGER
+		unix.Kevent(queue, []unix.Kevent_t{trigger}, nil, nil)
+	})
 	go func() {
-		defer unix.Close(queue)
-		defer closeAll()
+		// The queue closes only after the trigger can no longer write to it.
+		defer func() {
+			if !stop() {
+				<-triggered
+			}
+			closeAll()
+			unix.Close(queue)
+		}()
 		events := make([]unix.Kevent_t, 16)
-		timeout := unix.NsecToTimespec(int64(500 * time.Millisecond))
-		rearm := time.Now()
+		// Re-registering every 30 s picks up directories that appeared since.
+		timeout := unix.NsecToTimespec(int64(30 * time.Second))
 		for ctx.Err() == nil {
 			n, err := unix.Kevent(queue, nil, events, &timeout)
 			if err != nil && err != unix.EINTR {
 				return
 			}
-			if n > 0 || time.Since(rearm) > 30*time.Second {
+			if ctx.Err() != nil {
+				return
+			}
+			fileEvent := false
+			for _, event := range events[:max(n, 0)] {
+				if event.Filter != unix.EVFILT_USER {
+					fileEvent = true
+				}
+			}
+			if fileEvent || n == 0 {
 				// Re-register first (a replaced file is a new vnode; a directory
 				// may have appeared), then wake: the stat check that follows
 				// also covers anything that changed while re-registering.
 				register()
-				rearm = time.Now()
 				select {
 				case wake <- struct{}{}:
 				default:

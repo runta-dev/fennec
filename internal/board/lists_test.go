@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -103,5 +104,38 @@ func TestRequestListFollowsRequestWrites(t *testing.T) {
 	after, _ := s.RequestsReadOnly(p.ID)
 	if &before[0] != &after[0] {
 		t.Fatal("an unchanged directory was listed again")
+	}
+}
+
+// FEN-468: WaitChange sleeps until the kernel reports another process's
+// write (replica-applied.json renamed in), well before the 2 s fallback.
+func TestWaitChangeWakesOnAnotherProcessWrite(t *testing.T) {
+	s := testStore(t)
+	if _, err := s.CreateProject(Project{Name: "Work"}); err != nil {
+		t.Fatal(err)
+	}
+	since := s.ChangeStamp()
+	if since == "" {
+		t.Fatal("no stamp")
+	}
+	done := make(chan time.Duration, 1)
+	go func() {
+		start := time.Now()
+		s.WaitChange(context.Background(), since, 10*time.Second)
+		done <- time.Since(start)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	// What another process's write looks like: no notifyChanged here.
+	path := filepath.Join(s.root(), "replica-applied.json")
+	if err := writeFile(path, []byte("999999")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case took := <-done:
+		if took > ChangePoll {
+			t.Fatalf("woke after %v: the kernel watch didn't fire", took)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("WaitChange missed the write")
 	}
 }

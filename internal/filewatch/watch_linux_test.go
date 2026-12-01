@@ -1,6 +1,6 @@
 //go:build linux
 
-package setup
+package filewatch
 
 import (
 	"context"
@@ -22,7 +22,7 @@ func TestFileWatchArmsBeforeReturning(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		changes := WatchFiles(ctx, []string{path}, time.Hour)
+		changes := Watch(ctx, []string{path}, time.Hour)
 		if err := os.WriteFile(path+".next", []byte("after"), 0600); err != nil {
 			cancel()
 			t.Fatal(err)

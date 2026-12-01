@@ -24,11 +24,14 @@ use super::{skeleton, thread_refs};
 /// level of a nested list steps in.
 const TEXT_SIZE: f32 = 13.5;
 const LINE: f32 = 20.0;
-const INDENT: f32 = 20.0;
+/// A sub-item's mark starts where its parent's text does: the mark's
+/// column (14) and the gap after it (8) (#796).
+const INDENT: f32 = 22.0;
 
-/// #786: the fold control's column before a top-level item (its width and
-/// the gap after it), kept by every item of a section that has one.
-const FOLD: f32 = 22.0;
+/// #786: the fold control's column before a top-level item (a 20 px round
+/// button, one line tall, #794, and the gap after it), kept by every item of
+/// a section that has one.
+const FOLD: f32 = 28.0;
 
 /// One project's agenda as last read.
 #[derive(Default)]
@@ -171,12 +174,15 @@ impl FennecWindow {
                             _ => check,
                         };
                         let color = if check == Some(true) { c("f_muted") } else { c("f_text") };
+                        // #796: sub-items step in under their parent's text, whether or not
+                        // the row is clickable (its hover inset below keeps this indent).
+                        let indent = depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 };
                         h_flex()
                             .id(SharedString::from(format!("agenda-item-{i}")))
                             .debug_selector(move || format!("agenda-item-{i}"))
                             .w_full()
                             .items_start()
-                            .pl(px(depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 }))
+                            .pl(px(indent))
                             .gap(px(8.0))
                             .when(depth == 0 && fold.gutter, |row| {
                                 row.child(match &fold.key {
@@ -184,18 +190,11 @@ impl FennecWindow {
                                         let shown = open.is_some_and(|o| o.contains(key));
                                         let (project, key) = (p.id.clone(), key.clone());
                                         let chevron = ui::icon("chevron", 13.0, c("f_muted"));
-                                        div()
-                                            .id(SharedString::from(format!("agenda-fold-{i}")))
+                                        // #794: square like the app's other icon buttons (round,
+                                        // one line tall), the chevron in its middle.
+                                        ui::round_button(SharedString::from(format!("agenda-fold-{i}")), FOLD - 8.0)
                                             .debug_selector(move || format!("agenda-fold-{i}"))
-                                            .flex_none()
-                                            .w(px(FOLD - 8.0))
-                                            .h(px(LINE))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
                                             .cursor_pointer()
-                                            .rounded(px(4.0))
-                                            .hover(|s| s.bg(c("f_line").opacity(0.5)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.toggle_agenda_item(&project, &key, cx);
@@ -207,7 +206,7 @@ impl FennecWindow {
                                             })
                                             .into_any_element()
                                     }
-                                    None => div().flex_none().w(px(FOLD - 8.0)).into_any_element(),
+                                    None => div().flex_none().size(px(FOLD - 8.0)).into_any_element(),
                                 })
                             })
                             .child(item_mark(i, check))
@@ -237,7 +236,8 @@ impl FennecWindow {
                             .when_some(thread, |row, n| {
                                 let project = p.id.clone();
                                 row.mx(px(-6.0))
-                                    .px(px(6.0))
+                                    .pl(px(indent + 6.0))
+                                    .pr(px(6.0))
                                     .rounded(px(6.0))
                                     .cursor_pointer()
                                     .hover(|s| s.bg(c("f_line").opacity(0.5)))
