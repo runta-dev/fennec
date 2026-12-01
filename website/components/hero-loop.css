@@ -32,6 +32,7 @@
 .hero-loop .hl-live { fill:var(--green); }
 .hero-loop .hl-live-ring { transform-box:fill-box; transform-origin:center; }
 .hero-loop .hl-card { fill:#fff; stroke:var(--border); }
+.hero-loop .hl-horizon-stop { stop-color:var(--hl-card-bg, #fff); }
 .hero-loop .hl-running-dot { fill:var(--green); }
 .hero-loop .hl-block { fill:#ebebeb; }
 .hero-loop .hl-block-accent { fill:var(--primary); }

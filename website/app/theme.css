@@ -146,8 +146,8 @@ body {
 :root[data-theme="dark"] .hero-loop .hl-arc { stroke: #343844; }
 :root[data-theme="dark"] .hero-loop .hl-panel { fill: #15171c; stroke: #262932; }
 :root[data-theme="dark"] .hero-loop .hl-card { fill: #1b1d24; stroke: #2a2e38; }
-:root[data-theme="dark"] .hero-loop .hl-block { fill: #2a2d37; }
-:root[data-theme="dark"] .hero-loop .hl-tick { fill: #353945; }
+:root[data-theme="dark"] .hero-loop .hl-block:not(.hl-block-accent) { fill: #363a46; }
+:root[data-theme="dark"] .hero-loop .hl-tick { fill: #444855; }
 :root[data-theme="dark"] .hero-loop .hl-capsule rect { fill: #1b1d24; }
 
 /* WorkflowArchitecture dark mode */
