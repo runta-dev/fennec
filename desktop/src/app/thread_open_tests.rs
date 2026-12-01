@@ -136,10 +136,10 @@ fn a_sessions_card_opens_its_thread_in_the_session_modal(cx: &mut TestAppContext
             app.session_modal.as_ref().and_then(|m| m.address.as_deref()),
             Some("t1")
         );
-        // FEN-330: on the overview first, the terminal one tab away.
+        // FEN-440: request 1 is running, so it opens on its terminal.
         assert_eq!(
             app.session_modal.as_ref().map(|m| m.tab),
-            Some(super::session_modal::ModalTab::Overview)
+            Some(super::session_modal::ModalTab::Session)
         );
         assert!(
             app.route == Some(Route::Project("fennec".into())),
@@ -497,4 +497,83 @@ fn every_reply_listing_a_thread_carries_it() {
     let map = review_replies(&messages);
     assert_eq!(map.get(&346), Some(&vec![406]));
     assert_eq!(map.get(&348), Some(&vec![404, 406, 408]));
+}
+
+/// The modal's tab, if it is open.
+fn tab_of(app: &Entity<FennecWindow>, cx: &mut VisualTestContext) -> Option<super::session_modal::ModalTab> {
+    app.read_with(cx, |app, _| app.session_modal.as_ref().map(|m| m.tab))
+}
+
+fn open(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, n: u64) {
+    cx.update(|window, cx| app.update(cx, |app, cx| app.open_thread("fennec".into(), n, window, cx)));
+    cx.run_until_parked();
+}
+
+fn close(app: &Entity<FennecWindow>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| app.update(cx, |app, cx| app.close_session_modal(window, cx)));
+    cx.run_until_parked();
+}
+
+fn set_status(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, n: u64, status: &str) {
+    app.update(cx, |app, cx| {
+        let r = app.requests.get_mut("fennec").unwrap().iter_mut().find(|r| r.number == n).unwrap();
+        r.status = status.into();
+        r.updated = format!("{status}-now");
+        cx.notify();
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_open_picks_session_for_a_running_thread_and_overview_otherwise(cx: &mut TestAppContext) {
+    use super::session_modal::ModalTab::{Overview, Session};
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    // FEN-440: running (1) opens on Session, in review (2) and failed (3)
+    // on Overview.
+    open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Session));
+    assert!(cx.debug_bounds("session-modal-overview").is_none());
+    close(&app, cx);
+    for n in [2, 3] {
+        open(&app, cx, n);
+        assert_eq!(tab_of(&app, cx), Some(Overview), "thread {n}");
+        assert!(cx.debug_bounds("session-modal-overview").is_some(), "thread {n}");
+        close(&app, cx);
+    }
+}
+
+#[gpui::test]
+fn a_status_change_or_open_again_leaves_the_tab_alone_until_the_next_open(cx: &mut TestAppContext) {
+    use super::session_modal::ModalTab::{Overview, Session};
+    let (app, cx) = window(cx);
+    // No board scope: thread 2 has no live session, and resuming it must
+    // not reach the machine's real board.
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Session));
+    // The person picks Overview; a refresh (still running) doesn't take it back,
+    // nor does opening the same thread again while it shows.
+    let tab = cx.debug_bounds("modal-tab-overview").expect("Overview tab");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(tab_of(&app, cx), Some(Overview));
+    set_status(&app, cx, 1, "working");
+    open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Overview), "kept the person's pick");
+    // It finishes while shown on Session: it stays there.
+    let tab = cx.debug_bounds("modal-tab-session").expect("Session tab");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
+    set_status(&app, cx, 1, "review");
+    assert_eq!(tab_of(&app, cx), Some(Session), "a status change doesn't switch");
+    // Opened again later, the status then decides.
+    close(&app, cx);
+    open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Overview), "not running any more");
+    close(&app, cx);
+    set_status(&app, cx, 2, "working");
+    open(&app, cx, 2);
+    assert_eq!(tab_of(&app, cx), Some(Session), "running again");
 }

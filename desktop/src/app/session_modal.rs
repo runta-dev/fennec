@@ -68,10 +68,13 @@ impl FennecWindow {
     /// FEN-316: opening a thread, from anywhere (a Sessions card, a channel
     /// event line, a `KEY-n` link, the queue in Settings), shows it in this
     /// modal over the project's channel. There is no thread page any more.
-    /// FEN-330: it opens on the overview (the request in the person's words
-    /// and the agent's latest report); the agent's screen is the Session
-    /// tab. A thread whose session ended is resumed only when that tab is
-    /// picked; one that never started says so there.
+    /// FEN-330: it opens on the overview (the thread's conversation); the
+    /// agent's screen is the Session tab. FEN-440 (user, #860): a thread
+    /// that is running when it is opened opens on Session instead. Only the
+    /// open picks the tab: a status change while it shows, or the person's
+    /// own pick, is left alone; the next open looks again. A thread whose
+    /// session ended is resumed only when that tab is picked; one that never
+    /// started says so there.
     pub(crate) fn open_thread(
         &mut self,
         project: String,
@@ -90,16 +93,25 @@ impl FennecWindow {
             .and_then(|list| list.iter().find(|r| r.number == number))
             .and_then(|r| r.active_session(&self.sessions))
             .map(|s| s.address.clone());
-        self.show_modal(Some((project, number)), address, window, cx);
+        let running = self
+            .requests
+            .get(&project)
+            .and_then(|list| list.iter().find(|r| r.number == number))
+            .is_some_and(|r| thread_running(&r.status));
+        if self.show_modal(Some((project, number)), address, window, cx) && running {
+            self.pick_modal_tab(ModalTab::Session, window, cx);
+        }
     }
 
+    /// Shows the modal; false when it was already open on that thread (it
+    /// keeps its tab then).
     fn show_modal(
         &mut self,
         thread: Option<(String, u64)>,
         address: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if let Some(m) = self.session_modal.as_mut() {
             let same = match (&thread, &m.thread) {
                 (Some(a), Some(b)) => a == b,
@@ -110,7 +122,7 @@ impl FennecWindow {
                     m.address = address;
                     cx.notify();
                 }
-                return;
+                return false;
             }
         }
         self.close_session_modal(window, cx);
@@ -150,6 +162,7 @@ impl FennecWindow {
         // The overview's first frame focuses the window, so Escape works.
         self.focus.focus(window, cx);
         cx.notify();
+        true
     }
 
     /// FEN-330: the thread `project`/`number`'s ended session was resumed for
@@ -446,7 +459,7 @@ impl FennecWindow {
                 ..Default::default()
             });
         }
-        let working = r.status == "working";
+        let working = thread_running(&r.status);
         // Each bubble carries its time, so no time dividers between them
         // (`bubbles` draws one only for a row with `at`).
         let (mut items, _) = bubbles::bubbles(rows, None);
@@ -811,6 +824,12 @@ impl FennecWindow {
                 .into_any_element(),
         )
     }
+}
+
+/// FEN-440: a thread whose agent is at work now (the board's `working`;
+/// the same test as the overview's "working…" line).
+pub(super) fn thread_running(status: &str) -> bool {
+    status == "working"
 }
 
 /// A small, blurred BGRA copy of an RGBA frame.
