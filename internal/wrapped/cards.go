@@ -261,7 +261,7 @@ func buildCards(r Report) []Card {
 	if r.Badges != nil {
 		badges = r.Badges.Earned
 	}
-	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"Apparently I'm the " + p.Title, p.Praise},
+	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: verdict,
 		Vars: map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "badges": badges, "agents_with_data": CrewSize(r),
 			"sessions": r.Total.Sessions, "active_days": r.Total.ActiveDays, "first_date": r.Total.FirstDate}}

@@ -53,7 +53,7 @@ func TestAgentAskVotesAndFallbacks(t *testing.T) {
 		v[2].Source != "template" || v[2].Reason != "invalid_unknown_persona" || v[2].Usage != nil {
 		t.Fatalf("votes %+v", v)
 	}
-	if c := cardByID(r, "persona"); c.Vars["persona"] != "raccoon_king" || c.Footnote != "The crew voted." || c.Lines[0] != "Apparently I'm the Raccoon King" {
+	if c := cardByID(r, "persona"); c.Vars["persona"] != "raccoon_king" || c.Footnote != "The crew voted." || c.Lines[0] != "You're the Raccoon King" {
 		t.Fatal("cards not rebuilt")
 	}
 	for _, p := range *prompts {

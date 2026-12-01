@@ -226,7 +226,7 @@ func TestSpeakersAndTies(t *testing.T) {
 		t.Fatalf("crew line %q", cards[2].Lines)
 	}
 	// No vote happened.
-	if cards[4].Footnote != "Your crew agrees." || cards[4].Lines[0] != "Apparently I'm the "+r.Persona.Title {
+	if cards[4].Footnote != "Your crew agrees." || cards[4].Lines[0] != "You're the "+r.Persona.Title {
 		t.Fatalf("persona %+v %q", r.Persona, cards[4].Lines)
 	}
 	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[1].Speaker != "fennec" || empty[2].Speaker != "fennec" || empty[3].Speaker != "fennec" {

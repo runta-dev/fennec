@@ -101,6 +101,19 @@ type stat struct{ Value, Label, ID string }
 // placeholders until the redrawn persona images replace them one for one.
 func PersonaArtSlot(id string) string { return "persona/" + id + ".svg" }
 
+// PersonaArtFile is where the drawn art for slot id goes when it is present
+// locally. Generated images are never committed, so the file is kept out of
+// git and embedded only when it exists at build time.
+func PersonaArtFile(id string) string { return "persona/art/" + id + ".png" }
+
+// art is the drawn art for slot id when it was embedded, else fallback.
+func art(id string, fallback template.URL) template.URL {
+	if u := dataURL(PersonaArtFile(id), "image/png"); u != "" {
+		return u
+	}
+	return fallback
+}
+
 type view struct {
 	CSS       template.CSS
 	Brand1    brand
@@ -203,7 +216,7 @@ func build(r wrapped.Report) view {
 	fennec := dataURL("fennec.svg", "image/svg+xml")
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
-	v.Opening = dataURL(PersonaArtSlot("silhouette"), "image/svg+xml")
+	v.Opening = art("silhouette", dataURL(PersonaArtSlot("silhouette"), "image/svg+xml"))
 	v.Pos = map[string]int{}
 	v.Beats = map[string]*wrapped.Beat{}
 	ids := make([]string, len(wrapped.Personas))
@@ -219,8 +232,7 @@ func build(r wrapped.Report) view {
 		}
 		switch c.ID {
 		case "finale":
-			// The Fennec fox art stays a placeholder.
-			v.Finale.Art = dataURL("opening.webp", "image/webp")
+			v.Finale.Art = art("finale", dataURL("opening.webp", "image/webp"))
 			v.Finale.Hero, v.Finale.Lede, v.Finale.Foot = line(c, 0), line(c, 1), c.Footnote
 		case "tokens":
 			v.Tokens.Lead, v.Tokens.Exact, v.Tokens.Footnote = line(c, 0), line(c, 2), c.Footnote
@@ -275,11 +287,11 @@ func build(r wrapped.Report) view {
 		case "persona":
 			id := str(c.Vars["persona"])
 			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
-			v.Persona.Art = dataURL(PersonaArtSlot(id), "image/svg+xml")
+			v.Persona.Art = art(id, dataURL(PersonaArtSlot(id), "image/svg+xml"))
 			v.Persona.Verdict = c.Footnote
-			head := line(c, 0) // Apparently I'm the Raccoon King
-			if name, ok := strings.CutPrefix(head, "Apparently I'm the "); ok {
-				v.Persona.Lead, v.Persona.Name = "Apparently I'm the", name
+			head := line(c, 0) // You're the Raccoon King
+			if name, ok := strings.CutPrefix(head, "You're the "); ok {
+				v.Persona.Lead, v.Persona.Name = "You're the", name
 			} else {
 				v.Persona.Name = head
 			}

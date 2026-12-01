@@ -3,6 +3,7 @@ package render
 import (
 	"errors"
 	"html"
+	"html/template"
 	"io"
 	"os"
 	"os/exec"
@@ -98,10 +99,10 @@ func TestCardCopyAndArt(t *testing.T) {
 	}
 	p, _ = Card(r, 5)
 	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), "Your crew agrees.") || !strings.Contains(string(p), "agents in your crew") ||
-		!strings.Contains(string(p), "Apparently I&#39;m the") || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
+		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
 	}
-	if p, _ = Card(r, 6); !strings.Contains(string(p), "data:image/webp;base64,") || !strings.Contains(string(p), "That&#39;s your year.") || !strings.Contains(string(p), "Made with Fennec") {
+	if p, _ = Card(r, 6); !strings.Contains(string(p), "data:image/webp;base64,") && !strings.Contains(string(p), "data:image/png;base64,") || !strings.Contains(string(p), "That&#39;s your year.") || !strings.Contains(string(p), "Made with Fennec") {
 		t.Fatal("finale card")
 	}
 	if got := ShareText(r); regexp.MustCompile(`https?:|@|/`).MatchString(got) {
@@ -306,6 +307,21 @@ func TestStatCardsShowBeats(t *testing.T) {
 			}
 		} else if beats != "" {
 			t.Errorf("%s has beats", id)
+		}
+	}
+}
+
+// Drawn art is optional: a slot without its local PNG keeps the placeholder.
+func TestPersonaArtFallback(t *testing.T) {
+	for _, p := range append(wrapped.Personas, wrapped.Persona{ID: "silhouette"}, wrapped.Persona{ID: "finale"}) {
+		fallback := template.URL("data:placeholder")
+		got := art(p.ID, fallback)
+		if _, err := assets.ReadFile("assets/" + PersonaArtFile(p.ID)); err != nil {
+			if got != fallback {
+				t.Errorf("%s: no art file but no placeholder", p.ID)
+			}
+		} else if !strings.HasPrefix(string(got), "data:image/png;base64,") {
+			t.Errorf("%s: art file not used", p.ID)
 		}
 	}
 }
