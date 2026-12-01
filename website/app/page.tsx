@@ -2,6 +2,7 @@ import { ArrowRight, ArrowUpRight, Download, Github, Terminal, Check, ShieldChec
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
 import Demo from '../components/Demo';
+import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
@@ -17,6 +18,7 @@ export default function Home() {
     <SiteHeader cta={{ label: 'Download', href: download }}/>
     <main className="fennec-landing">
       <section className="hero">
+        <HeroLoop/>
         <h1>Cloud agents. <span>Local tools.</span></h1>
         <p>Keep using Codex, tmux, cmux, and Herdr. Fennec runs your agents in the cloud, <br/>seamlessly in the background. Step away. Come back to the same session.</p>
         <div className="hero-actions"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
