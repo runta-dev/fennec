@@ -43,9 +43,9 @@ pub(crate) struct SessionModal {
     scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     drawn: std::cell::Cell<usize>,
     /// FEN-440: the request the owner agent wrote for the working agent,
-    /// shown under the person's own words: None until toggled (then open
-    /// only when their words are short).
-    brief_open: Option<bool>,
+    /// shown under the person's own words: always folded until clicked
+    /// (the user, on FEN-440: "这个默认折叠").
+    brief_open: bool,
     pub backdrop: Option<Arc<RenderImage>>,
     focused: bool,
 }
@@ -132,7 +132,7 @@ impl FennecWindow {
             scroll: ScrollHandle::new(),
             scrollbar_grab: Default::default(),
             drawn: Default::default(),
-            brief_open: None,
+            brief_open: false,
             backdrop: None,
             focused: false,
         });
@@ -330,7 +330,7 @@ impl FennecWindow {
     /// FEN-440: the thread as a conversation, oldest first, in the
     /// channel's bubbles (FEN-300): the person's own words and images (the
     /// origin the owner agent kept, else the first message), the request it
-    /// wrote for the working agent (folded, open when their words are short),
+    /// wrote for the working agent (folded until clicked),
     /// then every message, each with its author and time; a working thread
     /// ends with a still "working…" line (no animation, FEN-392). It opens
     /// at the newest message and follows new ones while at the bottom.
@@ -416,7 +416,7 @@ impl FennecWindow {
             });
             // Its first message is what the owner agent wrote for the agent.
             if let Some(brief) = messages.next().filter(|b| !b.body.trim().is_empty()) {
-                let open = m.brief_open.unwrap_or(o.body.trim().chars().count() < 40);
+                let open = m.brief_open;
                 brief_el = Some(self.thread_brief(n, brief, open, cx));
             }
         }
@@ -516,7 +516,7 @@ impl FennecWindow {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(m) = this.session_modal.as_mut() {
-                    m.brief_open = Some(!open);
+                    m.brief_open = !open;
                     cx.notify();
                 }
             }));
