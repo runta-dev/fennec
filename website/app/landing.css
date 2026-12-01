@@ -5,9 +5,8 @@
 .fennec-landing .supported-agents { margin-top:48px; margin-bottom:0; padding-bottom:62px; }
 .fennec-landing .supported-agents h2 { font-size:14px; margin-bottom:23px; }
 .fennec-landing .supported-agents p { font-size:12px; color:var(--muted); margin:23px 0 0; }
-.terminal-tools a { display:inline-flex; align-items:center; gap:5px; vertical-align:middle; color:var(--text); text-decoration:underline; text-decoration-color:#c7c7c7; text-underline-offset:3px; white-space:nowrap; }
-.terminal-tools a img { display:inline-block; flex-shrink:0; object-fit:contain; }
-.terminal-tools a:hover { text-decoration-color:currentColor; }
+.terminal-tools .terminal-tool { display:inline-flex; align-items:center; gap:5px; vertical-align:middle; color:var(--text); white-space:nowrap; }
+.terminal-tools .terminal-tool img { display:inline-block; flex-shrink:0; object-fit:contain; }
 .landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { max-width:1120px; margin:0 auto; }
 .landing-benefits { border-top:1px solid var(--border); padding-top:72px; }
 .landing-section-heading h2 { font-size:42px; font-weight:500; line-height:1.16; letter-spacing:-1.7px; margin:0; }
@@ -21,7 +20,7 @@
 .benefit-copy code, .setup-steps code { font-size:.95em; color:var(--text); }
 .benefit-proof { margin:0; padding:26px; background:#fafafa; border:1px solid var(--border); border-radius:10px; }
 .proof-topline { display:flex; gap:8px; align-items:center; color:var(--muted); font-size:11px; }
-.resume-proof > code { display:block; font:14px var(--font-mono); margin:25px 0 20px; }
+.resume-proof > code { display:block; font:14px var(--font-mono); margin:0 0 20px; }
 .resume-proof > code > span { color:#b45107; }
 .resume-session { display:flex; align-items:center; gap:10px; padding:17px 0; border-block:1px solid var(--border); }
 .resume-session strong { display:block; font-size:12px; font-weight:500; margin-bottom:5px; }
@@ -45,6 +44,7 @@
 .setup-costs p { font-size:12px; color:var(--muted); margin-bottom:16px; }
 .setup-costs dl { margin:0; }
 .setup-costs dl > div { display:grid; grid-template-columns:100px 1fr; gap:16px; padding:17px 0; border-top:1px solid var(--border); font-size:12px; }
+.setup-costs dl > div:last-child { padding-bottom:20px; }
 .setup-costs dt { font-weight:500; }
 .setup-costs dd { margin:0; color:var(--muted); line-height:1.5; }
 .setup-costs .costs-note { font-size:11px; margin:3px 0 20px; }
@@ -54,7 +54,7 @@
 .computer-use-aside p { font-size:12px; color:var(--muted); margin:7px 0 0; }
 .computer-use-aside > a { flex-shrink:0; }
 .landing-routing { padding:72px 0 0; }
-.routing-lead { max-width:620px; font-size:14px; color:var(--muted); margin:18px 0 32px; line-height:1.6; }
+.landing-routing .landing-section-heading { margin-bottom:32px; }
 .fennec-landing .faq-section { padding-block:80px; }
 .final-setup-link { display:inline-block; margin-top:12px; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:1200px) {
@@ -111,6 +111,63 @@
 @media(max-width:760px) { .landing-mobile { margin-inline:24px; padding-block:45px; } .mobile-showcase { width:260px; } .mobile-stage { padding:28px 16px; } }
 @media(max-width:360px) { .landing-mobile { margin-inline:20px; } .mobile-showcase { width:230px; } }
 .hero .hero-self-hosted { display:inline-flex; align-items:center; gap:4px; margin-top:14px; font-size:14px; }
+
+/* Gemini Neon spotlight pill in hero and Antigravity highlight in supported agents. */
+.hero-neon-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 10px;
+  margin-bottom: 18px;
+  border-radius: 999px;
+  background: linear-gradient(#ffffff, #ffffff) padding-box,
+              linear-gradient(120deg, #4285f4, #9b72cb, #d96570, #f07818, #4285f4) border-box;
+  border: 1.25px solid transparent;
+  background-size: 100% 100%, 240% 240%;
+  font-size: 12.5px;
+  line-height: 1.2;
+  color: var(--muted);
+  box-shadow: 0 4px 18px rgba(155, 114, 203, 0.14);
+  animation: hero-rise 0.62s cubic-bezier(0.16, 1, 0.3, 1) both, neon-border-shift 5.5s linear infinite;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+}
+.hero-neon-pill:hover {
+  opacity: 1;
+  transform: translateY(-1.5px);
+  box-shadow: 0 8px 24px rgba(155, 114, 203, 0.22);
+}
+.hero-neon-pill strong {
+  font-weight: 500;
+  background: linear-gradient(95deg, #2b6ef3, #8f56d9, #d95b66);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.fennec-landing .supported-agents li.agent-featured {
+  padding: 5px 11px 5px 9px;
+  margin: -5px 0;
+  border-radius: 999px;
+  background: linear-gradient(#ffffff, #ffffff) padding-box,
+              linear-gradient(120deg, #4285f4, #9b72cb, #d96570, #f07818, #4285f4) border-box;
+  border: 1px solid transparent;
+  background-size: 100% 100%, 240% 240%;
+  box-shadow: 0 3px 14px rgba(155, 114, 203, 0.12);
+  animation: neon-border-shift 5.5s linear infinite;
+}
+.agent-neon-tag {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(95deg, rgba(66, 133, 244, 0.12), rgba(155, 114, 203, 0.14), rgba(217, 101, 112, 0.12));
+  color: #5b45b8;
+  letter-spacing: -0.01em;
+}
+@keyframes neon-border-shift {
+  0% { background-position: 0% 50%, 0% 50%; }
+  100% { background-position: 0% 50%, 240% 50%; }
+}
 
 /* Landing motion system: staggered entrance, scroll reveals, live proof choreography, tactile hover feedback. */
 @keyframes hero-rise {
@@ -280,6 +337,8 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
 
 @media (prefers-reduced-motion: reduce) {
   .hero-enter,
+  .hero-neon-pill,
+  .fennec-landing .supported-agents li.agent-featured,
   .terminal-cursor,
   .permission-proof li,
   .permission-proof li > svg,

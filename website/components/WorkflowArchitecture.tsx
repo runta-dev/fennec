@@ -15,8 +15,7 @@ function VerticalConnector({ label, delay = '0s' }: { label?: string; delay?: st
 
 export default function WorkflowArchitecture() {
   return (
-    <figure className="workflow-architecture" aria-labelledby="architecture-title">
-      <figcaption id="architecture-title">Same local workflow. Cloud-powered agents.</figcaption>
+    <figure className="workflow-architecture" aria-label="Same local workflow, cloud-powered agents">
       <div className="architecture-layout">
         <section className="architecture-side" aria-labelledby="architecture-mac">
           <h4 id="architecture-mac"><Laptop/>Your Mac</h4>

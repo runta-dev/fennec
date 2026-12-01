@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Cloud, Monitor, Plus, PanelLeft, Terminal, X } from "lucide-react";
+import { ChevronDown, Monitor, Plus, PanelLeft, Terminal, X } from "lucide-react";
 import FennecPanel from "./FennecPanel";
 import RecordedTerminal from "./RecordedTerminal";
 import { duration, pickerStart, pickerDuration, tasks, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
@@ -92,7 +92,6 @@ export default function Demo() {
               {shell || active === 3 ? <Terminal size={15}/> : <img src={"/icons/" + task.icon} alt=""/>}
               <strong>{shell ? "zsh" : active === 3 ? "fen" : task.name}</strong>
               <span>/tmp/fennec-go-demo</span>
-              <span className={"herdr-cloud-badge" + (!shell && active < 3 ? " live" : "")}>{!shell && active < 3 ? <i className="herdr-cloud-dot" aria-hidden="true"/> : <Cloud size={12}/>}{shell ? "Local terminal" : active === 3 ? "Cloud sessions" : "Running in cloud · " + task.session}</span>
             </div>
             <RecordedTerminal name={active === 3 ? "fen" : task.command} progress={age / (active === 3 ? pickerDuration : task.done - task.start)} />
           </div>

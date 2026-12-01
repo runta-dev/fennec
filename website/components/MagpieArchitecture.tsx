@@ -214,7 +214,7 @@ export default function MagpieArchitecture() {
                 <li><img src="/icons/claude-color.svg" width="15" height="15" alt=""/>Claude</li>
                 <li><img src="/icons/chatgpt.svg" width="15" height="15" alt=""/>ChatGPT</li>
                 <li><CopilotIcon/>Copilot</li>
-                <li><GeminiStarIcon/>Gemini</li>
+                <li className="magpie-provider-featured"><GeminiStarIcon/>Gemini Neon</li>
               </ul>
             </div>
             <div className="magpie-provider-card">
