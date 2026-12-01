@@ -2,19 +2,16 @@
 //! Sessions card shows the thread's whole latest message (the agent's
 //! summary, as Markdown) in a panel to the left of the right column, over
 //! the channel, with an arrow at the card. Nothing is cut: a long summary
-//! scrolls inside the panel. The panel stays while the pointer is on the
-//! card or on the panel (so it can be scrolled), and goes a moment after the
-//! pointer leaves both; the delay lets the pointer cross the gap between
-//! them. It replaced a small popover under the card that showed one line and
-//! covered the next card.
+//! scrolls inside the panel. FEN-400 (user: "这个离开卡片后不要延迟隐藏tooltip
+//! 直接隐藏就行"): the panel shows only while the pointer is on the card and
+//! goes in the same frame it leaves, with no close delay and no keeping it
+//! open while the pointer is on the panel. It replaced a small popover under
+//! the card that showed one line and covered the next card.
 use super::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// How long the panel waits, once the pointer left card and panel, before
-/// it goes.
-const CLOSE_DELAY: Duration = Duration::from_millis(220);
 /// The panel's widest, and the gap kept from the sidebar.
 const MAX_WIDTH: f32 = 560.0;
 const MIN_WIDTH: f32 = 240.0;
@@ -25,14 +22,11 @@ const MARGIN: f32 = 12.0;
 pub(crate) struct SummaryHover {
     /// The card under the pointer.
     card: Option<u64>,
-    /// The pointer is on the panel.
-    panel: bool,
     /// The card whose summary is shown.
     pub(crate) shown: Option<u64>,
     /// Each card's bounds as last painted, to place the panel and its arrow.
     bounds: Rc<RefCell<HashMap<u64, Bounds<Pixels>>>>,
     scroll: ScrollHandle,
-    close: Option<Task<()>>,
 }
 
 impl SummaryHover {
@@ -46,12 +40,13 @@ impl SummaryHover {
 }
 
 impl FennecWindow {
-    /// The pointer entered or left card `n`.
-    pub(super) fn card_hover(&mut self, n: u64, hovered: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// The pointer entered or left card `n`. Leaving hides the panel at
+    /// once, unless the pointer is already on another card (whose enter
+    /// can arrive before this card's leave).
+    pub(super) fn card_hover(&mut self, n: u64, hovered: bool, cx: &mut Context<Self>) {
         let s = &mut self.summary;
         if hovered {
             s.card = Some(n);
-            s.close = None;
             if s.shown != Some(n) {
                 s.shown = Some(n);
                 s.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -61,33 +56,14 @@ impl FennecWindow {
             if s.card == Some(n) {
                 s.card = None;
             }
-            self.close_summary_later(window, cx);
+            if s.card.is_none() && s.shown.take().is_some() {
+                cx.notify();
+            }
         }
-    }
-
-    fn panel_hover(&mut self, hovered: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.summary.panel = hovered;
-        if hovered {
-            self.summary.close = None;
-        } else {
-            self.close_summary_later(window, cx);
-        }
-    }
-
-    fn close_summary_later(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.summary.close = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(CLOSE_DELAY).await;
-            let _ = this.update(cx, |this, cx| {
-                let s = &mut this.summary;
-                if s.card.is_none() && !s.panel && s.shown.take().is_some() {
-                    cx.notify();
-                }
-            });
-        }));
     }
 
     /// The panel for the hovered card of project `p`, if it has a summary.
-    pub(super) fn summary_panel(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn summary_panel(&self, p: &Project, window: &Window) -> Option<AnyElement> {
         let n = self.summary.shown?;
         if self.session_modal.is_some() {
             return None;
@@ -162,7 +138,6 @@ impl FennecWindow {
             .border_color(border)
             .shadow_lg()
             .occlude()
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| this.panel_hover(*hovered, window, cx)))
             .child(
                 h_flex()
                     .flex_none()

@@ -1772,7 +1772,7 @@ impl FennecWindow {
             let just_done = self.is_just_done(&p.id, n);
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
-                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| this.card_hover(n, *hovered, window, cx)))
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.card_hover(n, *hovered, cx)))
                 .child(self.summary.tracker(n))
                 .relative()
                 .debug_selector(move || format!("session-card-{n}"))
@@ -1969,7 +1969,7 @@ impl FennecWindow {
             )
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
-            .when(!ingestions, |d| d.children(self.summary_panel(p, window, cx)))
+            .when(!ingestions, |d| d.children(self.summary_panel(p, window)))
     }
 
     // ---------- session ----------

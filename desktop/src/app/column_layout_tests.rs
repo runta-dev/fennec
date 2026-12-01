@@ -181,8 +181,8 @@ fn a_typing_bubble_shows_while_the_owner_agent_works(cx: &mut TestAppContext) {
 }
 
 /// FEN-318: hovering a Sessions card shows its whole latest message in a
-/// panel left of the right column; it stays while the pointer moves onto
-/// the panel, and goes once the pointer has left both.
+/// panel left of the right column. FEN-400: it goes in the same frame the
+/// pointer leaves the card, with no close delay, even onto the panel.
 #[gpui::test]
 fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx);
@@ -195,14 +195,15 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
     assert!(panel.right() <= column.left(), "nothing of the column is covered");
     assert!(panel.left() >= px(RAIL_WIDTH), "inside the channel area");
     assert!(panel.top() <= card.center().y && card.center().y <= panel.bottom());
-    // Onto the panel: it stays, even after the close delay.
+    // Off the card (here onto the panel): gone at once, no clock advanced.
     cx.simulate_mouse_move(panel.center(), None, Modifiers::default());
-    cx.executor().advance_clock(std::time::Duration::from_millis(500));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("session-card-summary").is_some(), "stays while the pointer is on it");
-    // Away from both: it goes.
+    assert!(cx.debug_bounds("session-card-summary").is_none(), "hidden as soon as the pointer leaves the card");
+    // Back on the card: shown again.
+    cx.simulate_mouse_move(card.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_some());
     cx.simulate_mouse_move(gpui::point(px(RAIL_WIDTH + 20.0), px(780.0)), None, Modifiers::default());
-    cx.executor().advance_clock(std::time::Duration::from_millis(500));
     cx.run_until_parked();
     assert!(cx.debug_bounds("session-card-summary").is_none());
 }
