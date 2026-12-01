@@ -200,11 +200,22 @@ thread_local! {
     static OUTPUT_CLOCK: RefCell<Vec<WeakEntity<TerminalView>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The window's frame number, counted where the window renders.
-static FRAME: AtomicU64 = AtomicU64::new(0);
+thread_local! {
+    /// The window's frame number, counted where the window renders. Per
+    /// thread, like `OUTPUT_CLOCK`: the app renders on one thread, and each
+    /// gpui test runs its windows on its own, so a test's frames can't make
+    /// another test's terminal look off screen (FEN-455: that stalled the
+    /// find bar's search in `find_bar_chevrons_step_older_up_and_newer_down`
+    /// when tests ran in parallel).
+    static FRAME: Cell<u64> = const { Cell::new(0) };
+}
 
 pub fn next_frame() {
-    FRAME.fetch_add(1, Ordering::Relaxed);
+    FRAME.with(|f| f.set(f.get() + 1));
+}
+
+fn frame() -> u64 {
+    FRAME.with(Cell::get)
 }
 
 pub fn flush_output_clock(cx: &mut gpui::App) {
@@ -614,7 +625,7 @@ impl TerminalView {
             self._render_hold = deadline.map(|deadline| (deadline, cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(deadline.saturating_duration_since(Instant::now())).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.shown_in.get() == FRAME.load(Ordering::Relaxed) {
+                    if this.shown_in.get() == frame() {
                         cx.notify();
                     }
                 });
@@ -624,7 +635,7 @@ impl TerminalView {
         // Output in a terminal nobody sees doesn't redraw the window; it's
         // drawn fresh when shown again. Nor does output that changed nothing
         // on screen (an agent spinning its title).
-        if self.shown_in.get() == FRAME.load(Ordering::Relaxed) && self.grid.borrow_mut().vt.shows_change() {
+        if self.shown_in.get() == frame() && self.grid.borrow_mut().vt.shows_change() {
             self.redraw_soon(cx);
         }
         open
@@ -656,7 +667,7 @@ impl TerminalView {
 
     /// The window puts this terminal on screen in the frame it's building.
     pub fn mark_shown(&self) {
-        self.shown_in.set(FRAME.load(Ordering::Relaxed));
+        self.shown_in.set(frame());
     }
 
     /// A hidden pane cannot render its focus loss.
@@ -676,7 +687,7 @@ impl TerminalView {
     }
 
     pub fn on_screen_this_frame(&self) -> bool {
-        self.shown_in.get() == FRAME.load(Ordering::Relaxed)
+        self.shown_in.get() == frame()
     }
 
     fn send(&self, bytes: &[u8]) {
@@ -998,7 +1009,7 @@ impl TerminalView {
                 if !this.search_open {
                     return None;
                 }
-                if this.shown_in.get() != FRAME.load(Ordering::Relaxed) {
+                if this.shown_in.get() != frame() {
                     return Some(Duration::from_millis(250));
                 }
                 if this.search_query.is_empty() {
@@ -1200,7 +1211,7 @@ impl TerminalView {
                 cx.background_executor().timer(Duration::from_millis(50)).await;
                 let keep = this.update(cx, |this, cx| {
                     if !this.selecting { return false; }
-                    if this.shown_in.get() != FRAME.load(Ordering::Relaxed) {
+                    if this.shown_in.get() != frame() {
                         this.finish_selection(None, cx);
                         return false;
                     }

@@ -59,10 +59,17 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     (app, cx)
 }
 
-/// A read of the channel as the board answers it (a delta after 40).
+/// A read of the channel as the board answers it (a delta after 40). A new
+/// message starts FEN-382's glide down to it, timed on the real clock, so the
+/// list is let land (and the message finish its rise) before it is measured.
 fn read(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, delta: MainChannel) {
     cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(delta, true, cx)));
     cx.run_until_parked();
+    std::thread::sleep(super::motion::FOLLOW);
+    for _ in 0..2 {
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
 }
 
 /// The bubble is drawn, below `last` and whole above the box.
