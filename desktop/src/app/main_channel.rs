@@ -973,6 +973,7 @@ impl FennecWindow {
                 tray,
                 on_menu,
                 card: None,
+                caption: None,
             });
         }
         drop(cache);
@@ -1317,7 +1318,7 @@ mod jump_tests;
 mod quote;
 #[cfg(test)]
 mod quote_tests;
-mod scrollbar;
+pub(super) mod scrollbar;
 mod seek;
 pub(crate) use seek::set_preview_clock as set_seek_clock;
 #[cfg(test)]

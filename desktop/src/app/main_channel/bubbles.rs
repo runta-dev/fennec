@@ -8,17 +8,17 @@ use super::*;
 
 /// What a click on a link in a bubble does (FEN-316: a `KEY-n` opens that
 /// thread's session modal; anything else opens in the browser).
-pub(super) type LinkClick = Arc<dyn Fn(&SharedString, &mut Window, &mut App) + Send + Sync>;
+pub(in crate::app) type LinkClick = Arc<dyn Fn(&SharedString, &mut Window, &mut App) + Send + Sync>;
 
 /// FEN-366: a message row's hover group: its tray shows while it's hovered.
 pub(super) const ROW_GROUP: &str = "main-row";
 
 /// FEN-366: opens a message's menu on a right-click.
-pub(super) type MenuOpen = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
+pub(in crate::app) type MenuOpen = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 
 /// One message of the list, sent or on its way.
 #[derive(Default)]
-pub(super) struct Row {
+pub(in crate::app) struct Row {
     pub key: String,
     pub agent: bool,
     /// When it was sent (RFC 3339); now for a message on its way.
@@ -44,12 +44,15 @@ pub(super) struct Row {
     /// FEN-441: a card drawn in place of the text bubble (a watcher
     /// proposal), on the sender's side.
     pub card: Option<AnyElement>,
+    /// FEN-440: a line above the bubble, on its side (the thread modal's
+    /// author and time).
+    pub caption: Option<AnyElement>,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
 /// them) of the row `lit` names: a message jumped to (FEN-432), drawn on
 /// the accent at that strength (0..=1).
-pub(super) fn bubbles(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<AnyElement>, Option<usize>) {
+pub(in crate::app) fn bubbles(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<AnyElement>, Option<usize>) {
     let mut lit_ix = None;
     let mut items = Vec::with_capacity(rows.len());
     // The side of the last bubble (None after an event line) and its time.
@@ -338,6 +341,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .gap(px(8.0))
                 .when(agent, |d| d.items_start())
                 .when(!agent, |d| d.items_end())
+                .children(row.caption.map(|c| div().flex().mb(px(-4.0)).child(c)))
                 .children(quote)
                 .children(row.images)
                 .children(loose_actions)

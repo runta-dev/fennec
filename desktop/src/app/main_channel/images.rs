@@ -62,7 +62,7 @@ pub(super) fn grid(count: usize) -> (usize, f32) {
 impl FennecWindow {
     /// The images of a channel message (`key` keeps element IDs apart),
     /// lined up on the sender's side.
-    pub(super) fn chat_images(
+    pub(in crate::app) fn chat_images(
         &self,
         images: &[board::Attachment],
         key: u64,

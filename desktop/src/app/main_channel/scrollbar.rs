@@ -65,86 +65,99 @@ impl FennecWindow {
     /// FEN-416: draws the channel's scrollbar after the list is laid out,
     /// and takes presses and drags on it.
     pub(super) fn main_scrollbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let scroll = self.main.scroll.clone();
-        let laid_out = scroll.clone();
-        let grab = self.main.scrollbar_grab.clone();
-        let this = cx.weak_entity();
-        canvas(
-            move |_, window, _| layout(&laid_out, window),
-            move |_, bar, window, _| {
-                let Some(bar) = bar else {
-                    grab.set(None);
-                    return;
-                };
-                let scale = window.scale_factor();
-                let snap = |b: Bounds<Pixels>| {
-                    let s = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-                    let (x0, x1) = (s(b.origin.x), s(b.origin.x + b.size.width));
-                    let (y0, y1) = (s(b.origin.y), s(b.origin.y + b.size.height));
-                    Bounds::new(point(x0, y0), size(x1 - x0, y1 - y0))
-                };
-                scrollbar::paint(window, bar.lane.right(), bar.lane.top(), bar.thumb, grab.get().is_some(), snap);
-                // The pane draws again when the offset changes (only it, as
-                // on a wheel scroll).
-                let pane = window.current_view();
-                let bar = std::rc::Rc::new(bar);
-                {
-                    let (bar, grab, scroll, this) = (bar.clone(), grab.clone(), scroll.clone(), this.clone());
-                    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
-                        if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left || !bar.hitbox.is_hovered(window) {
-                            return;
-                        }
-                        let (top, len) = bar.thumb;
-                        let y = f32::from(ev.position.y - bar.lane.top());
-                        let held = scrollbar::grab_at(top, len, y);
-                        grab.set(Some(held));
-                        if !(y >= top && y < top + len) {
-                            scroll.set_offset(point(px(0.0), bar.offset_for(y - held)));
-                        }
-                        // The person takes over from a FEN-382 glide.
-                        let _ = this.update(cx, |this, _| {
-                            this.main.follow.set(None);
-                            this.main.stop_seek();
-                        });
-                        cx.stop_propagation();
+        // The person takes over from a FEN-382 glide or a FEN-432 seek.
+        list_scrollbar(
+            self.main.scroll.clone(),
+            self.main.scrollbar_grab.clone(),
+            |this| {
+                this.main.follow.set(None);
+                this.main.stop_seek();
+            },
+            cx,
+        )
+    }
+}
+
+/// FEN-416's scrollbar for any list scrolled by `scroll`, with 22 px side
+/// padding (FEN-440: the thread modal's conversation too). `grab` holds
+/// where the thumb is held while dragged; `took_over` runs when the person
+/// presses or drags it.
+pub(in crate::app) fn list_scrollbar(
+    scroll: ScrollHandle,
+    grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
+    took_over: fn(&mut FennecWindow),
+    cx: &mut Context<FennecWindow>,
+) -> impl IntoElement {
+    let laid_out = scroll.clone();
+    let this = cx.weak_entity();
+    canvas(
+        move |_, window, _| layout(&laid_out, window),
+        move |_, bar, window, _| {
+            let Some(bar) = bar else {
+                grab.set(None);
+                return;
+            };
+            let scale = window.scale_factor();
+            let snap = |b: Bounds<Pixels>| {
+                let s = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+                let (x0, x1) = (s(b.origin.x), s(b.origin.x + b.size.width));
+                let (y0, y1) = (s(b.origin.y), s(b.origin.y + b.size.height));
+                Bounds::new(point(x0, y0), size(x1 - x0, y1 - y0))
+            };
+            scrollbar::paint(window, bar.lane.right(), bar.lane.top(), bar.thumb, grab.get().is_some(), snap);
+            // The pane draws again when the offset changes (only it, as
+            // on a wheel scroll).
+            let pane = window.current_view();
+            let bar = std::rc::Rc::new(bar);
+            {
+                let (bar, grab, scroll, this) = (bar.clone(), grab.clone(), scroll.clone(), this.clone());
+                window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left || !bar.hitbox.is_hovered(window) {
+                        return;
+                    }
+                    let (top, len) = bar.thumb;
+                    let y = f32::from(ev.position.y - bar.lane.top());
+                    let held = scrollbar::grab_at(top, len, y);
+                    grab.set(Some(held));
+                    if !(y >= top && y < top + len) {
+                        scroll.set_offset(point(px(0.0), bar.offset_for(y - held)));
+                    }
+                    let _ = this.update(cx, |this, _| took_over(this));
+                    cx.stop_propagation();
+                    cx.notify(pane);
+                });
+            }
+            {
+                let (bar, grab, this) = (bar.clone(), grab.clone(), this.clone());
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                    let Some(held) = grab.get() else { return };
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    if ev.pressed_button != Some(MouseButton::Left) {
+                        grab.set(None);
                         cx.notify(pane);
-                    });
-                }
-                {
-                    let (bar, grab, this) = (bar.clone(), grab.clone(), this.clone());
-                    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                        let Some(held) = grab.get() else { return };
-                        if phase != DispatchPhase::Capture {
-                            return;
-                        }
-                        if ev.pressed_button != Some(MouseButton::Left) {
-                            grab.set(None);
-                            cx.notify(pane);
-                            return;
-                        }
-                        let y = f32::from(ev.position.y - bar.lane.top());
-                        let to = bar.offset_for(y - held);
-                        if (f32::from(to) + bar.offset).abs() >= 0.5 {
-                            scroll.set_offset(point(px(0.0), to));
-                            let _ = this.update(cx, |this, _| {
-                            this.main.follow.set(None);
-                            this.main.stop_seek();
-                        });
-                            cx.notify(pane);
-                        }
-                        cx.stop_propagation();
-                    });
-                }
-                window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Capture && ev.button == MouseButton::Left && grab.take().is_some() {
-                        cx.stop_propagation();
-                        // Back to the resting shade.
+                        return;
+                    }
+                    let y = f32::from(ev.position.y - bar.lane.top());
+                    let to = bar.offset_for(y - held);
+                    if (f32::from(to) + bar.offset).abs() >= 0.5 {
+                        scroll.set_offset(point(px(0.0), to));
+                        let _ = this.update(cx, |this, _| took_over(this));
                         cx.notify(pane);
                     }
+                    cx.stop_propagation();
                 });
-            },
-        )
-        .absolute()
-        .size_0()
-    }
+            }
+            window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && ev.button == MouseButton::Left && grab.take().is_some() {
+                    cx.stop_propagation();
+                    // Back to the resting shade.
+                    cx.notify(pane);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }

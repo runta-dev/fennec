@@ -299,6 +299,19 @@
           "author": "Claude Code",
           "id": 2,
           "body": "The hang is the relay closing idle SSH handshakes after 10 s; on a slow first connect the key exchange takes longer.\n\n**Changed**\n- `fen attach` retries the handshake itself (3 tries, 1 s apart) and says so.\n- The relay's handshake timeout is now 30 s.\n\n**To check**: run `fen attach cone-leaf` a few times; it should connect on the first try. Commit `4f2c9e1`, installed as 0.3.11191731-dev.\n\nOne question before I push the relay change: keep 30 s, or make it configurable?"
+        },
+        {
+          "at": "2026-11-19T09:40:02Z",
+          "author": "shiqi",
+          "body": "Keep 30 s, no setting. Please push the relay change too.",
+          "id": 3
+        },
+        {
+          "agent": "claude",
+          "at": "2026-11-19T09:58:44Z",
+          "author": "Claude Code",
+          "id": 4,
+          "body": "Pushed the relay change (`9b1d0c2`) with the 30 s timeout, no setting.\n\n```mermaid\nflowchart LR\n  A[fen attach] -->|handshake| B(relay)\n  B -->|30 s timeout| C[cloud computer]\n```\n\n**To check**: `fen attach cone-leaf` connects on the first try, installed as 0.3.11191758-dev."
         }
       ],
       "number": 40,
@@ -329,10 +342,25 @@
         {
           "at": "2026-11-19T09:12:29Z",
           "author": "shiqi",
-          "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
+          "body": "People should be able to +1 each other’s requests in a queue.\n\n- A +1 button on each thread, counted next to its title.\n- The agent’s reply shows who +1’d it.\n- Votes sync to the iPhone app.",
           "id": 1
+        },
+        {
+          "at": "2026-11-19T09:14:03Z",
+          "author": "shiqi",
+          "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
+          "id": 2
         }
       ],
+      "origin": {
+        "author": "shiqi",
+        "body": "Do all of it",
+        "channel": "main",
+        "messages": [
+          12
+        ],
+        "at": "2026-11-19T09:11:40Z"
+      },
       "number": 41,
       "replies": 1,
       "session": "a2",

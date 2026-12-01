@@ -616,42 +616,6 @@ impl FennecWindow {
         )
     }
 
-    pub(super) fn stored_images(
-        &self,
-        images: &[board::Attachment],
-        key: u64,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        h_flex()
-            .gap(px(8.0))
-            .flex_wrap()
-            .mt(px(6.0))
-            .children(images.iter().enumerate().map(|(index, image)| {
-                let id = image.id.clone();
-                let ids: Vec<(String, (u32, u32))> = images
-                    .iter()
-                    .map(|a| (a.id.clone(), (a.width, a.height)))
-                    .collect();
-                let (width, height) = (96.0, 96.0);
-                div()
-                    .id(SharedString::from(format!("request-image-{key}-{id}")))
-                    .w(px(width))
-                    .h(px(height))
-                    .flex_none()
-                    .rounded(px(10.0))
-                    .border_1()
-                    .border_color(c("f_line"))
-                    .overflow_hidden()
-                    .child(thumbnail(image, width, height))
-                    .hover(|s| s.border_color(c("f_field")))
-                    .active(|s| s.opacity(ui::PRESS_OPACITY))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_request_image(ids.clone(), index, window, cx)
-                    }))
-            }))
-            .into_any_element()
-    }
-
     /// Opens `ids[index]` in the window's own image viewer, never in another app.
     pub(super) fn open_request_image(
         &mut self,

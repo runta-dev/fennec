@@ -254,30 +254,6 @@ pub struct Origin {
     pub at: String,
 }
 
-impl Request {
-    /// FEN-330: what was asked, in the person's words: the origin the owner
-    /// agent kept, else the thread's first message (threads filed before it
-    /// kept one, or typed straight into a queue). Text and images.
-    pub fn asked(&self) -> (String, Vec<Attachment>) {
-        match &self.origin {
-            Some(o) if !o.body.trim().is_empty() || !o.attachments.is_empty() => {
-                (o.body.clone(), o.attachments.clone())
-            }
-            _ => self
-                .messages
-                .first()
-                .map(|m| (m.body.clone(), m.attachments.clone()))
-                .unwrap_or_default(),
-        }
-    }
-
-    /// FEN-330: the agent's latest report (its last message), as it wrote it:
-    /// no format is asked of agents.
-    pub fn agent_summary(&self) -> Option<&Message> {
-        self.messages.iter().rev().find(|m| !m.agent.is_empty())
-    }
-}
-
 /// An agent closing its request with a reason (board.Closure).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]

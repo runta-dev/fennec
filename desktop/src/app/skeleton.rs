@@ -222,31 +222,46 @@ pub(crate) fn section(font: f32, lines: usize, seed: usize) -> Div {
     })))
 }
 
-/// The session modal's Overview: "Request" and "Summary" side by side when
-/// `wide`, else one above the other, as `session_modal_overview` lays them.
-pub(crate) fn session_overview(wide: bool) -> AnyElement {
-    let request = || section(13.5, 3, 0);
-    let summary = || section(13.5, 5, 1);
-    if wide {
-        let column = |content: Div| div().flex_1().min_w_0().px(px(26.0)).pt(px(20.0)).child(content);
+/// The session modal's Overview (FEN-440): the thread as a conversation,
+/// a caption line over each bubble, the person's on the right and the
+/// agent's on the left, in the bubbles' own paddings and radii.
+pub(crate) fn session_conversation() -> AnyElement {
+    let message = |agent: bool, lines: usize, width: f32, seed: usize| {
+        let text = v_flex().children((0..lines).map(move |i| {
+            let w = if i + 1 == lines { 0.5 } else { 0.9 + 0.1 * ((i + seed) % 2) as f32 };
+            line(13.5, relative(w))
+        }));
         h_flex()
-            .size_full()
-            .items_start()
-            .child(column(request()))
-            .child(div().w(px(ui::HAIRLINE)).h_full().bg(c("f_sep")))
-            .child(column(summary()))
-            .into_any_element()
-    } else {
-        v_flex()
             .w_full()
-            .px(px(22.0))
-            .pt(px(20.0))
-            .gap(px(24.0))
-            .child(request())
-            .child(div().h(px(ui::HAIRLINE)).bg(c("f_sep")))
-            .child(summary())
-            .into_any_element()
-    }
+            .pt(px(10.0))
+            .when(!agent, |d| d.justify_end())
+            .child(
+                v_flex()
+                    .w(relative(width))
+                    .gap(px(4.0))
+                    .when(agent, |d| d.items_start())
+                    .when(!agent, |d| d.items_end())
+                    .child(line(11.5, px(110.0)))
+                    .child(
+                        div()
+                            .w_full()
+                            .px(px(14.0))
+                            .py(px(9.0))
+                            .rounded(px(if agent { 16.0 } else { 18.0 }))
+                            .bg(c("f_text").opacity(0.05))
+                            .child(text),
+                    ),
+            )
+    };
+    v_flex()
+        .w_full()
+        .px(px(22.0))
+        .pt(px(10.0))
+        .child(message(false, 2, 0.42, 0))
+        .child(message(true, 4, 0.7, 1))
+        .child(message(false, 1, 0.3, 0))
+        .child(message(true, 3, 0.62, 0))
+        .into_any_element()
 }
 
 /// A text page of labelled sections (the ingestion modal's Overview and

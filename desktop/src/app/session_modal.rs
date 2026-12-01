@@ -1,6 +1,7 @@
-//! FEN-330: the modal opens on an overview of the thread (what was asked,
-//! in the person's words, and the agent's latest report); the terminal is
-//! its Session tab.
+//! FEN-330: the modal opens on an overview of the thread; the terminal is
+//! its Session tab. FEN-440: the overview is the thread as a conversation,
+//! like the thread page FEN-316 removed (the user found FEN-330's two
+//! columns of "Request" / "Latest summary" impossible to read).
 //!
 //! THI-115: "Open session" and a click on a thread's agent peek show the
 //! agent's terminal in a modal over the thread, so the user keeps their place
@@ -11,8 +12,8 @@ use crate::ui::Hairline as _;
 use super::*;
 use gpui::{ImageSource, ObjectFit, RenderImage};
 
-/// FEN-330: the modal's two tabs. It opens on Overview, what was asked and
-/// the agent's latest report; Session is the agent's raw terminal.
+/// FEN-330: the modal's two tabs. It opens on Overview, the thread's
+/// conversation (FEN-440); Session is the agent's raw terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModalTab {
     Overview,
@@ -36,6 +37,15 @@ pub(crate) struct SessionModal {
     fetched: Option<String>,
     /// The Session tab is resuming the thread's ended session.
     resuming: bool,
+    /// FEN-440: the conversation's scroll, its scrollbar's grab (FEN-416),
+    /// and how many messages it drew last (a new one scrolls to it).
+    scroll: ScrollHandle,
+    scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
+    drawn: std::cell::Cell<usize>,
+    /// FEN-440: the request the owner agent wrote for the working agent,
+    /// shown under the person's own words: None until toggled (then open
+    /// only when their words are short).
+    brief_open: Option<bool>,
     pub backdrop: Option<Arc<RenderImage>>,
     focused: bool,
 }
@@ -119,6 +129,10 @@ impl FennecWindow {
             load_failed: false,
             fetched: None,
             resuming: false,
+            scroll: ScrollHandle::new(),
+            scrollbar_grab: Default::default(),
+            drawn: Default::default(),
+            brief_open: None,
             backdrop: None,
             focused: false,
         });
@@ -313,17 +327,19 @@ impl FennecWindow {
             .child(item("modal-tab-session", t("thread_session"), ModalTab::Session))
     }
 
-    /// FEN-330: what was asked (the person's own words and images, else the
-    /// thread's first message) and the agent's latest report as Markdown.
-    /// Agents are asked for no format: the report is their last message.
-    /// `wide`: side by side, each column scrolling on its own, so both show
-    /// without scrolling (the user asked for two columns); else stacked.
-    fn thread_overview(&self, n: u64, agent: &str, wide: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// FEN-440: the thread as a conversation, oldest first, in the
+    /// channel's bubbles (FEN-300): the person's own words and images (the
+    /// origin the owner agent kept, else the first message), the request it
+    /// wrote for the working agent (folded, open when their words are short),
+    /// then every message, each with its author and time; a working thread
+    /// ends with a still "working…" line (no animation, FEN-392). It opens
+    /// at the newest message and follows new ones while at the bottom.
+    fn thread_overview(&self, n: u64, agent: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use super::skeleton;
         let failed = self.session_modal.as_ref().is_some_and(|m| m.load_failed);
-        let content = self.thread_overview_content(n, agent, wide, cx);
-        if content.is_none() && failed {
-            return div()
+        let content = self.thread_overview_content(n, agent, window, cx);
+        let root = || {
+            div()
                 .id("session-modal-overview")
                 .debug_selector(|| "session-modal-overview".into())
                 .flex_1()
@@ -331,147 +347,205 @@ impl FennecWindow {
                 .flex()
                 .rounded_b(px(INNER_RADIUS))
                 .bg(c("background"))
-                .child(div().flex_1().child(skeleton::failed()))
-                .into_any_element();
+        };
+        if content.is_none() && failed {
+            return root().child(div().flex_1().child(skeleton::failed())).into_any_element();
         }
-        // FEN-398: the overview's skeleton until the thread is read; FEN-434:
-        // it crossfades into the overview.
+        // FEN-398: the conversation's skeleton until the thread is read;
+        // FEN-434: it crossfades into the conversation.
         skeleton::reveal(
             format!("session-overview-reveal-{n}"),
             content,
             false,
             move || {
-                div()
-                    .id("session-modal-overview")
-                    .debug_selector(|| "session-modal-overview".into())
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .rounded_b(px(INNER_RADIUS))
-                    .bg(c("background"))
+                root()
                     .child(
-                        skeleton::pulse("session-overview-skeleton", "background", skeleton::session_overview(wide))
+                        skeleton::pulse("session-overview-skeleton", "background", skeleton::session_conversation())
                             .flex_1(),
                     )
                     .into_any_element()
             },
-            move || div().flex().child(skeleton::session_overview(wide)).into_any_element(),
+            move || div().flex().child(skeleton::session_conversation()).into_any_element(),
         )
         .flex_1()
         .min_h_0()
         .into_any_element()
     }
 
-    /// The overview, once the thread is read.
-    fn thread_overview_content(&self, n: u64, agent: &str, wide: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let detail = self.session_modal.as_ref().and_then(|m| m.detail.as_ref());
-        let label = |text: String| {
+    /// The conversation, once the thread is read.
+    fn thread_overview_content(&self, n: u64, agent: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::main_channel::bubbles::{self, Row};
+        let m = self.session_modal.as_ref()?;
+        let r = m.detail.as_ref()?;
+        let root = || {
             div()
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
+                .id("session-modal-overview")
+                .debug_selector(|| "session-modal-overview".into())
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .size_full()
+                .rounded_b(px(INNER_RADIUS))
+                .bg(c("background"))
+        };
+        let caption = |who: &str, agent: bool, at: &str| {
+            h_flex()
+                .gap(px(5.0))
+                .px(px(4.0))
+                .text_size(px(11.5))
                 .text_color(c("f_muted"))
-                .child(text)
-        };
-        let markdown = |id: String, body: String| {
-            gpui_base::text::TextView::markdown(SharedString::from(id), body)
-                .style(ui::markdown_style())
-                .text_size(px(13.5))
-                .text_color(c("f_text"))
-                // FEN-396: the thread page that drew diagrams went with FEN-316.
-                .plugin(crate::mermaid::MermaidPlugin)
-        };
-        let r = detail?;
-        let (asked, images) = r.asked();
-        let summary = r.agent_summary();
-        let who = summary
-            .map(|m| m.agent.as_str())
-            .filter(|a| !a.is_empty())
-            .unwrap_or(agent);
-        let request = v_flex()
-            .debug_selector(|| "modal-request".into())
-            .gap(px(6.0))
-            .child(label(t("thread_request")))
-            .when(!asked.trim().is_empty(), |d| {
-                d.child(markdown(format!("overview-asked-{n}"), asked))
-            })
-            .when(!images.is_empty(), |d| d.child(self.stored_images(&images, n, cx)));
-        let report = v_flex()
-            .debug_selector(|| "modal-summary".into())
-            .gap(px(6.0))
-            .child(
-                h_flex()
-                    .gap(px(6.0))
-                    .child(label(t("thread_summary")))
-                    .when_some(summary, |d, m| {
-                        d.child(
-                            h_flex()
-                                .gap(px(5.0))
-                                .text_size(px(11.5))
-                                .text_color(c("f_muted"))
-                                .when(!who.is_empty(), |d| {
-                                    d.child(ui::agent_icon(who, 12.0))
-                                        .child(sessions::agent_name(who).to_owned())
-                                })
-                                .child("·")
-                                .child(crate::local_time::chat_divider(&m.at)),
-                        )
-                    }),
-            )
-            .child(match summary {
-                Some(m) => markdown(format!("overview-summary-{n}-{}", m.id), m.body.clone())
-                    .into_any_element(),
-                None => div()
-                    .text_size(px(13.0))
-                    .text_color(c("f_muted"))
-                    .child(t("thread_no_summary"))
-                    .into_any_element(),
-            });
-        let root = h_flex()
-            .id("session-modal-overview")
-            .debug_selector(|| "session-modal-overview".into())
-            .flex_1()
-            .min_h_0()
-            .rounded_b(px(INNER_RADIUS))
-            .bg(c("background"));
-        Some(if wide {
-            let column = |id: &'static str, content: AnyElement| {
-                div()
-                    .id(id)
-                    .debug_selector(move || id.into())
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .px(px(26.0))
-                    .pt(px(20.0))
-                    .pb(px(28.0))
-                    .child(content)
-            };
-            root.items_start()
-                .child(column("overview-request-column", request.into_any_element()))
-                .child(div().w(px(ui::HAIRLINE)).h_full().bg(c("f_sep")))
-                .child(column("overview-summary-column", report.into_any_element()))
+                .when(agent, |d| d.child(ui::agent_icon(who, 12.0)))
+                .child(if agent { sessions::agent_name(who).to_owned() } else { who.to_owned() })
+                .when(!at.is_empty(), |d| d.child("·").child(crate::local_time::chat_divider(at)))
                 .into_any_element()
-        } else {
-            root.child(
-                div()
-                    .id("overview-stacked")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .px(px(22.0))
-                            .pt(px(20.0))
-                            .pb(px(28.0))
-                            .gap(px(24.0))
-                            .child(request)
-                            .child(div().h(px(ui::HAIRLINE)).bg(c("f_sep")))
-                            .child(report),
-                    ),
+        };
+        let mut rows: Vec<Row> = Vec::new();
+        let mut brief_el = None;
+        let mut messages = r.messages.iter().peekable();
+        let origin = r
+            .origin
+            .as_ref()
+            .filter(|o| !o.body.trim().is_empty() || !o.attachments.is_empty());
+        if let Some(o) = origin {
+            rows.push(Row {
+                key: "origin".into(),
+                body: o.body.clone().into(),
+                images: (!o.attachments.is_empty()).then(|| self.chat_images(&o.attachments, n << 20, false, window, cx)),
+                caption: Some(caption(&o.author, false, &o.at)),
+                ..Default::default()
+            });
+            // Its first message is what the owner agent wrote for the agent.
+            if let Some(brief) = messages.next().filter(|b| !b.body.trim().is_empty()) {
+                let open = m.brief_open.unwrap_or(o.body.trim().chars().count() < 40);
+                brief_el = Some(self.thread_brief(n, brief, open, cx));
+            }
+        }
+        for msg in messages {
+            let is_agent = !msg.agent.is_empty();
+            let body = match &msg.permission {
+                Some(p) if msg.body.trim().is_empty() => {
+                    format!("{} `{}`", if p.allow { "✓" } else { "✗" }, p.command)
+                }
+                _ => msg.body.clone(),
+            };
+            if body.trim().is_empty() && msg.attachments.is_empty() {
+                continue;
+            }
+            let who = if is_agent {
+                msg.agent.clone()
+            } else {
+                msg.external.as_ref().map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| msg.author.clone())
+            };
+            rows.push(Row {
+                key: format!("m{}", msg.id),
+                agent: is_agent,
+                body: body.into(),
+                images: (!msg.attachments.is_empty())
+                    .then(|| self.chat_images(&msg.attachments, (n << 20) + msg.id, is_agent, window, cx)),
+                caption: Some(caption(&who, is_agent, &msg.at)),
+                ..Default::default()
+            });
+        }
+        let working = r.status == "working";
+        // Each bubble carries its time, so no time dividers between them
+        // (`bubbles` draws one only for a row with `at`).
+        let (mut items, _) = bubbles::bubbles(rows, None);
+        // Right under the person's words (item 0: no dividers before it).
+        if let Some(brief) = brief_el {
+            items.insert(1.min(items.len()), brief);
+        }
+        // Open at the newest message; a new one is followed while the
+        // conversation is at (or near) its bottom.
+        let count = items.len() + usize::from(working);
+        let before = m.drawn.replace(count);
+        let at_bottom = m.scroll.offset().y <= -m.scroll.max_offset().y + px(48.0);
+        if count != before && (before == 0 || at_bottom) {
+            m.scroll.scroll_to_bottom();
+        }
+        let list = v_flex()
+            .id("overview-conversation")
+            .debug_selector(|| "overview-conversation".into())
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&m.scroll)
+            .px(px(22.0))
+            .pt(px(12.0))
+            .pb(px(24.0))
+            .children(items)
+            .when(working, |d| {
+                // The thread's own agent, else the session's.
+                let who = if r.agent.is_empty() { agent.to_owned() } else { r.agent.clone() };
+                d.child(
+                    h_flex()
+                        .debug_selector(|| "overview-working".into())
+                        .pt(px(14.0))
+                        .px(px(4.0))
+                        .gap(px(6.0))
+                        .text_size(px(12.5))
+                        .text_color(c("f_muted"))
+                        .when(!who.is_empty(), |d| d.child(ui::agent_icon(&who, 13.0)))
+                        .child(tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })])),
+                )
+            });
+        Some(
+            root()
+                .child(list)
+                .child(super::main_channel::scrollbar::list_scrollbar(m.scroll.clone(), m.scrollbar_grab.clone(), |_| {}, cx))
+                .into_any_element(),
+        )
+    }
+
+    /// FEN-440: the request the owner agent wrote for the working agent,
+    /// under the person's own words: a fold line, and the text when open.
+    fn thread_brief(&self, n: u64, brief: &board::Message, open: bool, cx: &mut Context<Self>) -> AnyElement {
+        let toggle = h_flex()
+            .id("overview-brief-toggle")
+            .debug_selector(|| "overview-brief-toggle".into())
+            .gap(px(4.0))
+            .px(px(8.0))
+            .h(px(22.0))
+            .rounded(px(11.0))
+            .text_size(px(11.5))
+            .text_color(c("f_muted"))
+            .hover(|s| s.text_color(c("f_text")).bg(c("f_line")))
+            .active(|s| s.opacity(ui::PRESS_OPACITY))
+            .child(t("thread_brief"))
+            .child(
+                ui::icon("chevron", 12.0, c("f_muted"))
+                    .when(!open, |i| i.with_transformation(Transformation::rotate(percentage(0.75)))),
             )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(m) = this.session_modal.as_mut() {
+                    m.brief_open = Some(!open);
+                    cx.notify();
+                }
+            }));
+        v_flex()
+            .w_full()
+            .pt(px(8.0))
+            .items_center()
+            .gap(px(6.0))
+            .child(toggle)
+            .when(open, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "overview-brief".into())
+                        .w_full()
+                        .px(px(14.0))
+                        .py(px(10.0))
+                        .rounded(px(12.0))
+                        .border_1()
+                        .border_color(c("f_line"))
+                        .child(
+                            gpui_base::text::TextView::markdown(SharedString::from(format!("overview-brief-{n}")), brief.body.clone())
+                                .style(ui::markdown_style())
+                                .text_size(px(13.0))
+                                .text_color(c("f_muted"))
+                                .plugin(crate::mermaid::MermaidPlugin),
+                        ),
+                )
+            })
             .into_any_element()
-        })
     }
 
     pub(super) fn session_modal_view(
@@ -558,10 +632,7 @@ impl FennecWindow {
             .unwrap_or_default();
         let body = if !on_session {
             let n = request.as_ref().map(|(_, n, _)| *n).unwrap_or_default();
-            // The panel is 88% of the window (at most 1360 pt); below about
-            // 780 pt two columns would be too narrow to read.
-            let panel = (f32::from(window.viewport_size().width) * 0.88).min(1360.0);
-            self.thread_overview(n, &agent, panel >= 780.0, cx)
+            self.thread_overview(n, &agent, window, cx)
         } else {
             let not_started = (address.is_none() && !resuming).then(|| {
                 if started {
