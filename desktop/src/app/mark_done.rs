@@ -172,13 +172,13 @@ impl FennecWindow {
             )
             .child(self.done_badge(project, n, Some(reference), 11.5, cx));
         if ui::reduce_motion() {
-            return row.bg(c("ok").opacity(0.08)).into_any_element();
+            return row.bg(c("f_text").opacity(0.08)).into_any_element();
         }
         let generation = self.done_generation;
         row.with_animation(
             SharedString::from(format!("card-done-{n}-{generation}")),
             Animation::new(DONE_FLASH).with_easing(gpui::ease_out_quint()),
-            |d, t| d.bg(c("ok").opacity(0.24 - 0.16 * t)),
+            |d, t| d.bg(c("f_text").opacity(0.24 - 0.16 * t)),
         )
         .into_any_element()
     }
@@ -188,7 +188,8 @@ impl FennecWindow {
         self.pending_done.as_ref().is_some_and(|p| p.project == project && p.number == number)
     }
 
-    /// FEN-316: green "✓ Done [FEN-n]" where a Mark done was, with an Undo
+    /// FEN-316: "✓ Done [FEN-n]" where a Mark done was (FEN-342: in the
+    /// text color, white in dark like Grok bot's, not green), with an Undo
     /// link while the write is held back. It is the only feedback (no
     /// toast). Undo keeps its press and click to itself, so the card or
     /// bubble under it never sees them.
@@ -208,8 +209,8 @@ impl FennecWindow {
             .gap(px(5.0))
             .text_size(px(size))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(c("ok"))
-            .child(ui::icon("check", size, c("ok")))
+            .text_color(c("f_text"))
+            .child(ui::icon("check", size, c("f_text")))
             .child(t("resolved"))
             .children(reference.map(|r| div().text_color(c("f_muted")).child(r)))
             .when(pending, |d| {
