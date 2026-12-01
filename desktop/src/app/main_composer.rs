@@ -33,12 +33,15 @@ impl FennecWindow {
         };
         let attach = round("main-attach")
             .hover(|s| s.bg(c("f_line")))
+            .active(|s| s.bg(ui::press_bg()))
             .on_click(cx.listener(move |this, _, window, cx| this.pick_draft_images(pick_key.clone(), window, cx)))
             .child(ui::icon("plus", 17.0, c("f_muted")));
         let send = round("main-send")
             .when(has_text, |d| {
                 d.bg(c("f_text"))
                     .cursor_pointer()
+                    .hover(|s| s.bg(c("f_text").opacity(0.9)))
+                    .active(|s| s.bg(c("f_text").opacity(0.8)))
                     .on_click(cx.listener(|this, _, window, cx| this.send_main(window, cx)))
             })
             .when(!has_text, |d| d.bg(c("f_line")))

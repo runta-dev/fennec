@@ -77,6 +77,7 @@ impl FennecWindow {
             .text_color(c("f_text"))
             .cursor_pointer()
             .hover(|s| s.bg(c("f_expanded")))
+            .active(|s| s.bg(c("f_field")))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(ui::icon("check", 11.0, c("f_text")))
             .child(t("resolve"))
@@ -121,6 +122,7 @@ impl FennecWindow {
                     .cursor_pointer()
                     // One clear hover, its own: a fill and a brighter edge.
                     .hover(|s| s.bg(c("f_text").opacity(0.12)).border_color(c("f_text").opacity(0.45)))
+                    .active(|s| s.bg(c("f_text").opacity(0.2)).border_color(c("f_text").opacity(0.45)))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();

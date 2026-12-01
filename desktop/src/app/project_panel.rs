@@ -80,7 +80,7 @@ impl FennecWindow {
                 .text_size(px(13.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if on { c("f_text") } else { c("f_muted") })
-                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))))
+                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.side_tab = which;
                     // FEN-334: the list shows from what was prefetched, and

@@ -235,6 +235,8 @@ impl FennecWindow {
                 .bg(bg)
                 .text_color(fg)
                 .text_size(px(11.5))
+                .hover(|s| s.opacity(0.9))
+                .active(|s| s.opacity(0.8))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| this.open_app_settings(window, cx)))
                 .child(label)
@@ -361,6 +363,7 @@ impl FennecWindow {
                     .items_center()
                     .text_size(px(12.5))
                     .opacity(if url.is_some() { 1.0 } else { 0.45 })
+                    .when(url.is_some(), |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
                     .on_click(move |_, _, cx| {
                         if let Some(url) = &url {
                             cx.open_url(&format!("{}/billing", url.trim_end_matches('/')));
@@ -465,6 +468,7 @@ impl FennecWindow {
                 .text_color(if on { c("f_text") } else { c("f_muted") })
                 .when(on, |d| d.bg(c("f_card")).shadow(ui::selection_ring()))
                 .opacity(if busy { 0.55 } else { 1.0 })
+                .when(!on && !busy, |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.change_desktop_preferences(change.clone(), window, cx)
                 }))
@@ -493,6 +497,7 @@ impl FennecWindow {
                         .items_center()
                         .justify_center()
                         .opacity(if value > min && !busy { 1.0 } else { 0.35 })
+                        .when(value > min && !busy, |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if value > min {
                                 this.change_desktop_preferences(json!({(key):value-1}), window, cx);
@@ -517,6 +522,7 @@ impl FennecWindow {
                         .items_center()
                         .justify_center()
                         .opacity(if value < max && !busy { 1.0 } else { 0.35 })
+                        .when(value < max && !busy, |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if value < max {
                                 this.change_desktop_preferences(json!({(key):value+1}), window, cx);
@@ -757,6 +763,7 @@ impl FennecWindow {
                                             .items_center()
                                             .text_size(px(12.5))
                                             .opacity(if self.app_preferences.exporting_logs { 0.55 } else { 1.0 })
+                                            .when(!self.app_preferences.exporting_logs, |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.export_logs(window, cx)
                                             }))
@@ -789,6 +796,7 @@ fn archive_row(
             .rounded(px(7.0))
             .cursor_pointer()
             .hover(|s| s.bg(c("f_expanded")))
+            .active(|s| s.bg(c("f_field")))
             .on_click(cx.listener(move |this, _, window, cx| this.open_archive(mode, window, cx)))
             .child(
                 v_flex()

@@ -530,6 +530,15 @@ pub fn selection_ring() -> Vec<BoxShadow> {
     }]
 }
 
+/// FEN-370: every clickable answers a press, instantly (Grok scales buttons to
+/// .98 for 50 ms; GPUI can't scale a div, so the background steps instead).
+/// The ladder, in both themes: rest → hover `f_line` → press `f_text` 12%.
+pub const PRESS_OPACITY: f32 = 0.85;
+
+pub fn press_bg() -> Hsla {
+    c("f_text").opacity(0.12)
+}
+
 /// The menu bar's .ios-app-close/#settings metrics, reused for chrome actions.
 pub fn icon_button(id: impl Into<ElementId>, name: &str) -> Stateful<Div> {
     icon_button_sized(id, name, 17.0)
@@ -551,6 +560,7 @@ fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> S
         .justify_center()
         .text_color(c("f_muted"))
         .hover(|s| s.bg(c("f_line")).text_color(c("f_text")))
+        .active(|s| s.bg(press_bg()))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             svg()

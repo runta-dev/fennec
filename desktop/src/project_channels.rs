@@ -385,6 +385,7 @@ impl FennecWindow {
                             .items_center()
                             .justify_center()
                             .hover(|s| s.bg(c("f_line")))
+                            .active(|s| s.bg(ui::press_bg()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.settings.channel_form = None;
                                 cx.notify();
@@ -404,6 +405,8 @@ impl FennecWindow {
                     .text_size(px(12.0))
                     .text_color(c("accent_text"))
                     .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .active(|s| s.opacity(ui::PRESS_OPACITY))
                     .on_click(move |_, _, cx| cx.open_url(url))
                     .child(t(&format!("channel_{kind}_portal"))),
             )
@@ -538,7 +541,7 @@ impl FennecWindow {
                 // Without verified credentials there is nothing to switch on.
                 .when(waiting, |d| d.opacity(0.4))
                 .when(!waiting, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
+                    d.hover(|s| s.opacity(0.92)).active(|s| s.opacity(ui::PRESS_OPACITY)).on_click(cx.listener(move |this, _, window, cx| {
                         let Some(p) = this.projects.iter().find(|p| p.id == pid) else { return };
                         let mut channels = p.channels.clone();
                         if let Some(ch) = channels.get_mut(i) {
@@ -559,6 +562,7 @@ impl FennecWindow {
                 .opacity(0.0)
                 .group_hover("channel-row", |s| s.opacity(1.0))
                 .hover(|s| s.bg(c("f_line")))
+                .active(|s| s.bg(ui::press_bg()))
                 .on_click(cx.listener(move |this, _, window, cx| this.remove_channel(&pid, i, window, cx)))
                 .child(ui::icon("trash", 14.0, c("f_muted")));
             let kind: &'static str = READY.iter().copied().find(|k| *k == ch.kind).unwrap_or("widget");
@@ -596,6 +600,7 @@ impl FennecWindow {
             .text_size(px(12.5))
             .text_color(c("f_muted"))
             .hover(|s| s.bg(c("f_line").opacity(0.5)))
+            .active(|s| s.bg(c("f_line")))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.settings.adding_channel = !this.settings.adding_channel;
                 cx.notify();

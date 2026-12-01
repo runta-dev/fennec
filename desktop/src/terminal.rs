@@ -2730,6 +2730,7 @@ impl Render for TerminalView {
                                 .justify_center()
                                 .rounded_sm()
                                 .hover(|d| d.bg(crate::settings::color("hover")))
+                                .active(|d| d.bg(crate::settings::color("selected")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.queue_search_navigation(false, cx);
@@ -2748,6 +2749,7 @@ impl Render for TerminalView {
                                 .justify_center()
                                 .rounded_sm()
                                 .hover(|d| d.bg(crate::settings::color("hover")))
+                                .active(|d| d.bg(crate::settings::color("selected")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.queue_search_navigation(true, cx);
@@ -2765,6 +2767,7 @@ impl Render for TerminalView {
                                 .justify_center()
                                 .rounded_sm()
                                 .hover(|d| d.bg(crate::settings::color("hover")))
+                                .active(|d| d.bg(crate::settings::color("selected")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)))
                                 .child("×"),

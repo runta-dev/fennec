@@ -1757,6 +1757,7 @@ impl FennecWindow {
                 .border_1()
                 .border_color(transparent_black())
                 .hover(|s| s.bg(c("f_line")))
+                .active(|s| s.bg(ui::press_bg()))
                 .cursor_pointer()
                 // FEN-316: a card opens its thread's session in the modal.
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -2050,6 +2051,9 @@ pub(crate) fn primary_button(id: &'static str, label: String) -> Stateful<Div> {
         .font_weight(FontWeight::MEDIUM)
         .flex()
         .items_center()
+        // FEN-370: the filled button lightens on hover and more on press.
+        .hover(|s| s.bg(c("f_text").opacity(0.9)))
+        .active(|s| s.bg(c("f_text").opacity(0.8)))
         .child(label)
 }
 
@@ -2072,6 +2076,7 @@ pub(crate) fn secondary_button(
         .font_weight(FontWeight::MEDIUM)
         .text_color(c("f_text"))
         .hover(|s| s.bg(c("f_expanded")))
+        .active(|s| s.bg(c("f_field")))
         .when(check, |d| d.child(ui::icon("check", 13.0, c("f_text"))))
         .child(label.into())
 }

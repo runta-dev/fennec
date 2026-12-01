@@ -210,6 +210,7 @@ impl FennecWindow {
                 .bg(c("f_card"))
                 .cursor_pointer()
                 .hover(|s| s.bg(c("f_field")))
+                .active(|s| s.bg(c("f_text").opacity(0.16)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_ingestion(project.clone(), name.clone(), window, cx)
                 }))
@@ -302,7 +303,7 @@ impl FennecWindow {
                 .text_size(px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if on { c("f_text") } else { c("f_muted") })
-                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))))
+                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_ingestion_tab(which, cx)))
                 .child(label)
         };

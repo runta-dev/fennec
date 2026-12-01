@@ -90,6 +90,8 @@ impl FennecWindow {
                 .rounded(px(radius))
                 .bg(c("f_card"))
                 .cursor_pointer()
+                .hover(|s| s.opacity(0.92))
+                .active(|s| s.opacity(ui::PRESS_OPACITY))
                 .child(body)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_request_image(viewer.clone(), index, window, cx)

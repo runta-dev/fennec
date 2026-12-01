@@ -413,6 +413,7 @@ impl FennecWindow {
                                 }))
                                 .when(menu.selected == Some(index), |d| d.bg(c("selected")))
                                 .hover(|s| s.bg(c("hover")))
+                                .active(|s| s.bg(c("selected")))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, window, cx| {

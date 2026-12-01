@@ -219,7 +219,7 @@ impl FennecWindow {
                     d.bg(c("f_card")).shadow(ui::selection_shadow())
                 })
                 .when(which != tab, |d| {
-                    d.hover(|s| s.bg(c("f_line").opacity(0.5)))
+                    d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line")))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.go(Route::Settings(id.clone(), which), window, cx)
@@ -326,6 +326,7 @@ impl FennecWindow {
                 .items_center()
                 .justify_center()
                 .hover(|s| s.bg(c("f_line")))
+                .active(|s| s.bg(ui::press_bg()))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.go(Route::Project(back.clone()), window, cx)
                 }))
@@ -466,6 +467,8 @@ impl FennecWindow {
                     .border_2()
                     .border_color(c("f_card"))
                 })
+                .when(!on, |d| d.hover(|s| s.opacity(0.85)))
+                .active(|s| s.opacity(0.7))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.patch_project(json!({"color":value,"icon":""}), window, cx)
                 }))
@@ -548,7 +551,7 @@ impl FennecWindow {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if on { c("f_text") } else { c("f_muted") })
                 .when(on, |d| d.bg(c("f_line")))
-                .when(!on, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))))
+                .when(!on, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings.filter = f;
                     cx.notify();
@@ -611,7 +614,7 @@ impl FennecWindow {
                 .gap(px(2.0))
                 .rounded(px(8.0))
                 .when(selected, |d| d.bg(c("f_card")).shadow(ui::selection_shadow()))
-                .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))))
+                .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings.concept = id.clone();
                     cx.notify();

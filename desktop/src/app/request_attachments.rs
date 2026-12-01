@@ -492,6 +492,8 @@ impl FennecWindow {
                             .rounded(px(10.0))
                             .border_1()
                             .border_color(c("f_line"))
+                            .hover(|s| s.border_color(c("f_field")))
+                            .active(|s| s.opacity(ui::PRESS_OPACITY))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_request_image(ids.clone(), index, window, cx)
                             }))
@@ -527,6 +529,8 @@ impl FennecWindow {
                                         .group_hover("request-attachment", |s| s.visible())
                                         .rounded_full()
                                         .bg(c("f_text"))
+                                        .hover(|s| s.bg(c("f_text").opacity(0.9)))
+                                        .active(|s| s.bg(c("f_text").opacity(0.8)))
                                         .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                             cx.stop_propagation()
                                         })
@@ -585,6 +589,8 @@ impl FennecWindow {
                                     .group_hover("request-attachment", |s| s.visible())
                                     .rounded_full()
                                     .bg(c("f_text"))
+                                    .hover(|s| s.bg(c("f_text").opacity(0.9)))
+                                    .active(|s| s.bg(c("f_text").opacity(0.8)))
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
@@ -635,6 +641,8 @@ impl FennecWindow {
                     .border_color(c("f_line"))
                     .overflow_hidden()
                     .child(thumbnail(image, width, height))
+                    .hover(|s| s.border_color(c("f_field")))
+                    .active(|s| s.opacity(ui::PRESS_OPACITY))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_request_image(ids.clone(), index, window, cx)
                     }))
@@ -756,6 +764,7 @@ impl FennecWindow {
                 .rounded_full()
                 .bg(hsla(0.0, 0.0, 1.0, 0.12))
                 .hover(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.22)))
+                .active(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.32)))
                 .child(ui::icon(icon, 16.0, on_dark))
         };
         let body = match path {

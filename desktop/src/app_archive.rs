@@ -524,7 +524,10 @@ impl FennecWindow {
                 );
                 let sessions = h_flex()
                     .id("archive-sessions")
+                    .group("archive-sessions")
                     .gap(px(9.0))
+                    .cursor_pointer()
+                    .active(|s| s.opacity(ui::PRESS_OPACITY))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(d) = this.archive.as_mut() {
                             d.sessions = !d.sessions;
@@ -543,6 +546,9 @@ impl FennecWindow {
                                 c("f_field")
                             })
                             .when(d.sessions, |b| b.bg(c("f_text")))
+                            .when(!d.sessions, |b| {
+                                b.group_hover("archive-sessions", |s| s.border_color(c("f_muted")))
+                            })
                             .flex()
                             .items_center()
                             .justify_center()

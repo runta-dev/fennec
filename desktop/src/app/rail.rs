@@ -432,6 +432,7 @@ impl FennecWindow {
             .w_full()
             .px(px(ROW_INSET))
             .flex_none()
+            .group(id.clone())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_hover(cx.listener({
                 let id = id.clone();
@@ -442,8 +443,13 @@ impl FennecWindow {
             }))
             .child(
                 rail_row(ROW_HEIGHT, content(scale, hovered), name, detail, selected || hovered)
+                    .id(SharedString::from(format!("{id}-row")))
                     .when(selected, |d| d.bg(c("f_field")))
-                    .when(!selected && hovered, |d| d.bg(c("f_line").opacity(0.5))),
+                    .when(!selected && hovered, |d| d.bg(c("f_line").opacity(0.5)))
+                    // FEN-370: pressed, one step past hover (or past selected).
+                    .group_active(id.clone(), move |s| {
+                        s.bg(if selected { c("f_text").opacity(0.16) } else { c("f_line") })
+                    }),
             )
     }
 

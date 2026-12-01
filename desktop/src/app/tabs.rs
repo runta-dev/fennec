@@ -542,6 +542,9 @@ impl FennecWindow {
                         })
                         .text_size(px(12.5))
                         .text_color(c("f_text"))
+                        .when(&active != key, |d| {
+                            d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg()))
+                        })
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
                     context_menu::Target::Terminal {
                         session: root.to_owned(),
@@ -571,6 +574,7 @@ impl FennecWindow {
                         .size(px(15.0))
                         .rounded(px(3.0))
                         .hover(|s| s.bg(c("f_line")))
+                        .active(|s| s.bg(ui::press_bg()))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();

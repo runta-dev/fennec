@@ -739,6 +739,7 @@ impl FennecWindow {
                 .text_color(c("f_text"))
                 .cursor_pointer()
                 .hover(|s| s.bg(c("f_text").opacity(0.12)).border_color(c("f_text").opacity(0.45)))
+                .active(|s| s.bg(c("f_text").opacity(0.2)).border_color(c("f_text").opacity(0.45)))
                 .child(label)
         };
         let project = self.main.project.clone().unwrap_or_default();
@@ -1095,6 +1096,7 @@ impl FennecWindow {
             .rounded(px(10.0))
             .cursor_pointer()
             .hover(|s| s.bg(c("f_line")))
+            .active(|s| s.bg(ui::press_bg()))
             .text_size(px(12.0))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_thread(project.clone(), number, window, cx);
