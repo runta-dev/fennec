@@ -3,7 +3,7 @@
 //! Agenda, Sessions and Triggers). Styled after the PRISM+ TV launcher's AI
 //! usage card (#743; prismplus-tv `AiUsageWidget.java`): per account its
 //! logo, name and plan (dimmer), then at most two windows, each its name
-//! and "N% left" on one line, a thin bar of what is left, and when it
+//! and "N% left" on one line, the menu bar's meter of what is left (#753), and when it
 //! renews (local time) under it. Type follows the side lists (Triggers),
 //! never larger.
 //!
@@ -297,7 +297,6 @@ const SHARE_SIZE: f32 = 12.0;
 const WINDOW_SIZE: f32 = 11.5;
 const RESET_SIZE: f32 = 11.0;
 const ICON: f32 = 14.0;
-const BAR_H: f32 = 2.5;
 /// Row inset, as the Sessions cards'.
 const PAD: f32 = 11.0;
 
@@ -358,7 +357,7 @@ fn account_view(i: usize, a: &Account) -> AnyElement {
 /// the bar.
 fn window_view(w: &Win) -> AnyElement {
     let low = w.left < LOW;
-    let fill = if low { c("bug") } else { c("f_text").opacity(0.55) };
+    let fill = if low { c("bug") } else { c("orange") };
     let reset = reset_label(&w.resets_at);
     v_flex()
         .w_full()
@@ -376,15 +375,8 @@ fn window_view(w: &Win) -> AnyElement {
                         .child(t("usage_left").replace("{percent}", &percent(w.left))),
                 ),
         )
-        .child(
-            div()
-                .mt(px(4.0))
-                .w_full()
-                .h(px(BAR_H))
-                .rounded(px(BAR_H / 2.0))
-                .bg(c("f_line"))
-                .child(div().h_full().w(relative((w.left / 100.0) as f32)).min_w(px(if w.left > 0.0 { BAR_H } else { 0.0 })).rounded(px(BAR_H / 2.0)).bg(fill)),
-        )
+        // #753: the menu bar's meter (Computers), not a bar of its own.
+        .child(div().mt(px(5.0)).child(ui::meter((w.left / 100.0) as f32, fill)))
         .when(!reset.is_empty(), |d| d.child(div().mt(px(3.0)).text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(reset)))
         .into_any_element()
 }
@@ -398,7 +390,7 @@ fn skeleton_rows() -> Div {
                     v_flex()
                         .w_full()
                         .child(h_flex().w_full().child(skeleton::line(WINDOW_SIZE, px(44.0))).child(div().flex_1()).child(skeleton::line(SHARE_SIZE, px(54.0))))
-                        .child(div().mt(px(4.0)).child(skeleton::bar(relative(1.0), BAR_H)))
+                        .child(div().mt(px(5.0)).child(skeleton::bar(relative(1.0), 2.0)))
                         .child(div().mt(px(3.0)).child(skeleton::line(RESET_SIZE, px(92.0))))
                 };
                 v_flex()

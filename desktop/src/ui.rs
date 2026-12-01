@@ -873,3 +873,21 @@ mod card_state_tests {
         }
     }
 }
+
+/// FEN-472 (#753): the menu bar's meter (Computers' CPU, Memory and Disk:
+/// `.runtime-disk-track` in native/macos/UI/panel.css), the same in both
+/// themes: a 1.4 pt track of orange at 14% (`#f38d2524`), 2 pt corners,
+/// filled `fraction` (0–1) in `fill` (the menu bar's orange; a caller may
+/// pass red for a low value, the track takes its tint).
+pub const METER_H: f32 = 1.4;
+pub const METER_TRACK_ALPHA: f32 = 0x24 as f32 / 255.0;
+
+pub fn meter(fraction: f32, fill: Hsla) -> Div {
+    div()
+        .w_full()
+        .h(px(METER_H))
+        .rounded(px(2.0))
+        .overflow_hidden()
+        .bg(fill.opacity(METER_TRACK_ALPHA))
+        .child(div().h_full().w(relative(fraction.clamp(0.0, 1.0))).rounded(px(2.0)).bg(fill))
+}
