@@ -11,7 +11,7 @@ func TestScriptFaceShowsRunAndFiles(t *testing.T) {
 	if got != "$ python3 b.py\n\n# a.txt\nx\n\n# b.py\nprint(1)" {
 		t.Fatalf("%q", got)
 	}
-	long := scriptFace(WatchSource{Kind: WatchScript, Files: map[string]string{"w.sh": "#!/bin/sh\n" + strings.Repeat("中", scriptFaceMax)}})
+	long := scriptFace(WatchSource{Kind: WatchScript, Files: map[string]string{"w.sh": "#!/bin/sh\n" + strings.Repeat("\u4e2d", scriptFaceMax)}})
 	if len(long) > scriptFaceMax+8 || !strings.HasSuffix(long, "\n…") || !strings.HasPrefix(long, "# w.sh\n#!/bin/sh") {
 		t.Fatalf("cut: %d %q", len(long), long[len(long)-10:])
 	}
