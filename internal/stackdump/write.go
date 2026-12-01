@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
+	"runtime/trace"
+	"sync"
 	"time"
 )
 
@@ -32,7 +34,17 @@ func Write(dir string) (string, error) {
 // ProfileLength is how long a CPU profile started by a signal runs.
 var ProfileLength = 60 * time.Second
 
-type cpuProfile struct{ file *os.File }
+// TraceLength is how long the execution trace taken with a signal's CPU
+// profile runs: it shows what wakes the process (timers, I/O, channels),
+// which a CPU profile can't (FEN-468).
+var TraceLength = 10 * time.Second
+
+type cpuProfile struct {
+	file      *os.File
+	trace     *os.File
+	traceStop *time.Timer
+	mu        sync.Mutex
+}
 
 // startCPUProfile writes a CPU profile to a new file in dir until stop.
 func startCPUProfile(dir string) (*cpuProfile, error) {
@@ -49,10 +61,35 @@ func startCPUProfile(dir string) (*cpuProfile, error) {
 		os.Remove(path)
 		return nil, err
 	}
-	return &cpuProfile{file: f}, nil
+	p := &cpuProfile{file: f}
+	tracePath := filepath.Join(dir, fmt.Sprintf("trace-%d-%s.trace", os.Getpid(), time.Now().UTC().Format("20060102T150405.000")))
+	if tf, err := os.OpenFile(tracePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
+		if trace.Start(tf) == nil {
+			p.trace = tf
+			p.traceStop = time.AfterFunc(TraceLength, p.stopTrace)
+		} else {
+			tf.Close()
+			os.Remove(tracePath)
+		}
+	}
+	return p, nil
+}
+
+func (p *cpuProfile) stopTrace() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.trace != nil {
+		trace.Stop()
+		p.trace.Close()
+		p.trace = nil
+	}
 }
 
 func (p *cpuProfile) stop() {
 	pprof.StopCPUProfile()
 	p.file.Close()
+	if p.traceStop != nil {
+		p.traceStop.Stop()
+	}
+	p.stopTrace()
 }

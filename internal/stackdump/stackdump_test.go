@@ -67,3 +67,37 @@ func TestSignalWritesCPUProfile(t *testing.T) {
 	}
 	t.Fatal("the profile was not written")
 }
+
+// The CPU profile comes with a short execution trace, which a second SIGUSR2
+// ends with the profile.
+func TestSignalWritesTrace(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := t.TempDir()
+	Install(ctx, dir)
+	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR2); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if files, _ := filepath.Glob(filepath.Join(dir, "trace-*.trace")); len(files) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no trace was started")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR2); err != nil {
+		t.Fatal(err)
+	}
+	for time.Now().Before(deadline) {
+		files, _ := filepath.Glob(filepath.Join(dir, "trace-*.trace"))
+		if info, err := os.Stat(files[0]); err == nil && info.Size() > 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the trace was not written")
+}
