@@ -59,11 +59,12 @@ fn computer_switch_isolates_queue_views_and_restores_drafts(cx: &mut TestAppCont
     });
 }
 
-/// FEN-294: the main channel box's unsent text and images survive a restart
+/// FEN-294: a project channel's unsent text and images survive a restart
 /// (the saved profiles as written to desktop-board-state.json, read by a new
-/// window), and each channel keeps its own text.
+/// window), and each project's channel keeps its own text (FEN-298).
 #[gpui::test]
 fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
+    use super::request_attachments::main_draft;
     cx.update(gpui_base::init);
     let (app, vcx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
@@ -72,21 +73,22 @@ fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
     let saved = vcx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.switch_board_scope(Scope("a".repeat(64)), window, cx);
+            app.main.switch_channel(main_draft("alpha"), window, cx);
             app.main
                 .input
-                .update(cx, |input, cx| input.set_value("Main draft", window, cx));
+                .update(cx, |input, cx| input.set_value("Alpha draft", window, cx));
             app.request_images.by_queue.insert(
-                app.main.key.clone(),
-                vec![Attachment { id: "m-image".into(), ..Default::default() }],
+                main_draft("alpha"),
+                vec![Attachment { id: "a-image".into(), ..Default::default() }],
             );
-            // Another channel's text is kept apart and comes back with it.
-            app.main.switch_channel("main:other".into(), window, cx);
+            // Another project's channel starts empty and keeps its own text.
+            app.main.switch_channel(main_draft("beta"), window, cx);
             assert!(app.main.input.read(cx).value().is_empty());
             app.main
                 .input
-                .update(cx, |input, cx| input.set_value("Other draft", window, cx));
-            app.main.switch_channel(super::request_attachments::MAIN_DRAFT.into(), window, cx);
-            assert_eq!(app.main.input.read(cx).value().as_ref(), "Main draft");
+                .update(cx, |input, cx| input.set_value("Beta draft", window, cx));
+            app.main.switch_channel(main_draft("alpha"), window, cx);
+            assert_eq!(app.main.input.read(cx).value().as_ref(), "Alpha draft");
             // Leaving the scope stores its snapshot, as the save loop does.
             app.switch_board_scope(Scope("b".repeat(64)), window, cx);
             assert!(app.main.input.read(cx).value().is_empty());
@@ -102,10 +104,11 @@ fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
         fresh.update(cx, |app, cx| {
             app.local_profiles = serde_json::from_str(&saved).unwrap();
             app.switch_board_scope(Scope("a".repeat(64)), window, cx);
-            assert_eq!(app.main.input.read(cx).value().as_ref(), "Main draft");
-            assert_eq!(app.request_images.by_queue[&app.main.key][0].id, "m-image");
-            app.main.switch_channel("main:other".into(), window, cx);
-            assert_eq!(app.main.input.read(cx).value().as_ref(), "Other draft");
+            app.main.switch_channel(main_draft("alpha"), window, cx);
+            assert_eq!(app.main.input.read(cx).value().as_ref(), "Alpha draft");
+            assert_eq!(app.request_images.by_queue[&main_draft("alpha")][0].id, "a-image");
+            app.main.switch_channel(main_draft("beta"), window, cx);
+            assert_eq!(app.main.input.read(cx).value().as_ref(), "Beta draft");
         });
     });
 }
