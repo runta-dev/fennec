@@ -1074,6 +1074,7 @@ pub struct MainEvent {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MainHead {
+    pub next: u64,
     pub agent: u64,
     /// FEN-318: the start of the newest message from the person or the
     /// owner agent, the sidebar row's second line.
