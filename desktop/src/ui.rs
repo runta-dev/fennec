@@ -251,6 +251,9 @@ const FILES: &[(&str, &[u8])] = &[
     // FEN-318: the channel box's send button.
     ("icons/arrow-up.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>"##),
     ("icons/arrow-down.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>"##),
+    // FEN-410: Senses. A fennec's ear (the fox hears prey underground)
+    // with two sound waves: Fennec perceiving.
+    ("icons/ear.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 14.5C2.5 10.2 3.6 6 5.8 2.2 8 6 9.1 10.2 9.4 14.5"/><path d="M5.8 7.4v5"/><path d="M11.6 6a3 3 0 0 1 0 4.4"/><path d="M13.7 4.2a5.6 5.6 0 0 1 0 8"/></svg>"##),
     ("icons/chevron.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg>"##),
 ];
 

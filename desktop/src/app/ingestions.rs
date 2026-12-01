@@ -1,9 +1,19 @@
-//! FEN-334: the Ingestions tab beside a channel (shown to people as
-//! "Automations") lists the project's ingestions, one card each.
+//! FEN-334: the Ingestions tab beside a channel lists the project's
+//! ingestions, one card each.
+//!
+//! FEN-410: people see them as Fennec's **Senses** (感知): each ingestion is
+//! one way Fennec perceives the outside world, and Fennec notices first,
+//! then acts on its own ("sense-first"). The word "ingestion" stays in code,
+//! APIs and logs only; FEN-388's "Automations" was dropped (it read as
+//! rules you configure). Copy speaks of noticing and acting ("Noticed
+//! FEN-362 was stuck; nudged it"), and the ear (`icons/ear.svg`, a fennec
+//! fox's ear with sound waves) marks a sense: the list's cards, its empty
+//! state and the modal's header. The list ends on "Give Fennec a new sense",
+//! a non-clickable "coming soon" card until adding one is built.
 //!
 //! FEN-388 (the user: people can't tell what this is): everything here is worded for
 //! someone who doesn't know what an ingestion, the owner agent, health or
-//! dependencies are. A card says what the automation does for them and how
+//! dependencies are. A card says what the sense does for them and how
 //! it is doing in a sentence ("All good · checked 1 min ago", "Last catch:
 //! FEN-362 was stuck; nudged it"), with no bare dot + "OK". Its modal has
 //! two tabs:
@@ -35,6 +45,8 @@ const COL_GAP: f32 = 12.0;
 const MERGE_MS: u64 = 30 * 60_000;
 /// Log lines shown under Advanced.
 const LOG_LINES: usize = 15;
+/// The Overview's status circle, and its headline's line height.
+const HERO_MARK: f32 = 26.0;
 /// Recent catches the Overview lists.
 const RECENT: usize = 5;
 /// A card tells its latest catch for this long; after it, just "All good".
@@ -223,22 +235,51 @@ impl FennecWindow {
         let Some(feed) = self.ingestion_feeds.get(project) else {
             return self.ingestions_skeleton(project);
         };
-        if feed.ingestions.is_empty() {
-            return muted_note(t("ingestions_none"));
-        }
+        // FEN-410: the list says what it is first ("What Fennec keeps an ear
+        // on here…"), or, with no sense at all, an ear and that it has none.
+        let head = if feed.ingestions.is_empty() {
+            v_flex()
+                .items_center()
+                .gap(px(10.0))
+                .pt(px(28.0))
+                .pb(px(8.0))
+                .child(ear_badge(36.0, false))
+                .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(t("ingestions_none")))
+                .child(
+                    div()
+                        .px(px(12.0))
+                        .text_center()
+                        .text_size(px(12.0))
+                        .line_height(relative(1.45))
+                        .text_color(c("f_muted"))
+                        .child(t("ingestions_intro")),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .debug_selector(|| "senses-intro".into())
+                .px(px(12.0))
+                .pb(px(2.0))
+                .text_size(px(12.0))
+                .line_height(relative(1.45))
+                .text_color(c("f_muted"))
+                .child(t("ingestions_intro"))
+                .into_any_element()
+        };
         let cards = feed.ingestions.iter().map(|st| {
             let project = project.to_owned();
             let name = st.name.clone();
             // FEN-388: how it is doing in a sentence, not a dot and "OK".
             let (fine, status) = card_status(st, feed.caught.get(&st.name), now);
             let tone = if fine { c("f_muted") } else { c("orange") };
-            v_flex()
+            h_flex()
                 .id(SharedString::from(format!("ingestion-{}", st.name)))
                 .debug_selector({
                     let n = st.name.clone();
                     move || format!("ingestion-card-{n}")
                 })
-                .gap(px(3.0))
+                .items_start()
+                .gap(px(11.0))
                 .px(px(12.0))
                 .py(px(10.0))
                 .rounded(px(10.0))
@@ -250,19 +291,34 @@ impl FennecWindow {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_ingestion(project.clone(), name.clone(), window, cx)
                 }))
-                .child(div().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title_of(st)))
-                .child(div().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(summary_line(st)))
+                // FEN-410: each sense wears the ear; orange while it can't
+                // sense.
+                .child(ear_badge(30.0, !fine))
                 .child(
-                    h_flex()
-                        .mt(px(3.0))
-                        .gap(px(6.0))
-                        .items_start()
-                        .child(status_mark(fine, 13.0))
-                        .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(relative(1.45)).text_color(if fine { c("f_text") } else { tone }).child(status)),
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(3.0))
+                        .child(div().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title_of(st)))
+                        .child(div().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(summary_line(st)))
+                        .child(
+                            h_flex()
+                                .mt(px(3.0))
+                                .gap(px(6.0))
+                                .items_start()
+                                .child(on_line(12.0, status_mark(fine, 13.0)))
+                                .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(relative(1.45)).text_color(if fine { c("f_text") } else { tone }).child(status)),
+                        ),
                 )
         });
         // FEN-386: same top gap under the tabs as Sessions' first group label.
-        v_flex().pt(px(super::SIDE_LIST_TOP)).gap(px(8.0)).children(cards).into_any_element()
+        v_flex()
+            .pt(px(super::SIDE_LIST_TOP))
+            .gap(px(8.0))
+            .child(head)
+            .children(cards)
+            .child(add_sense_card())
+            .into_any_element()
     }
 
     pub(crate) fn open_ingestion(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -421,6 +477,8 @@ impl FennecWindow {
             .rounded_t(px(session_modal::INNER_RADIUS))
             .bg(c("f_bg"))
             .sep_b()
+            // FEN-410: the sense's ear beside its name.
+            .child(ear_badge(24.0, st.as_ref().is_some_and(|s| trouble(&s.health))))
             .child(div().min_w_0().flex_1().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title))
             .child(self.ingestion_tabs(tab, cx))
             .child(
@@ -499,7 +557,6 @@ impl FennecWindow {
     ) -> AnyElement {
         let st = &d.status;
         let (fine, headline, sub) = hero_status(st, now);
-        let tone = if fine { c("ok") } else { c("orange") };
         let hero = h_flex()
             .items_start()
             .gap(px(12.0))
@@ -509,22 +566,25 @@ impl FennecWindow {
             .bg(c("f_card"))
             .child(
                 div()
-                    .mt(px(1.0))
-                    .size(px(26.0))
+                    .size(px(HERO_MARK))
                     .flex_none()
                     .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(tone.opacity(0.16))
-                    .child(status_mark(fine, 15.0)),
+                    // FEN-410 (the user): the check is the text colour, not
+                    // green; trouble keeps its orange.
+                    .bg(if fine { c("f_field") } else { c("orange").opacity(0.16) })
+                    .child(status_mark(fine, 14.0)),
             )
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap(px(3.0))
-                    .child(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(headline))
+                    // The headline's line is as tall as the mark, so the two
+                    // share a centre.
+                    .child(div().text_size(px(15.0)).line_height(px(HERO_MARK)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(headline))
                     .child(div().text_size(px(12.5)).line_height(relative(1.5)).text_color(c("f_muted")).child(sub)),
             );
         let rows = event_rows(st, &d.events);
@@ -815,12 +875,12 @@ impl FennecWindow {
                         .items_start()
                         .gap(px(10.0))
                         .py(px(6.0))
-                        .child(div().mt(px(6.0)).size(px(7.0)).flex_none().rounded_full().bg(if ok { c("ok") } else { c("orange") }))
+                        .child(on_line(13.0, div().size(px(7.0)).flex_none().rounded_full().bg(if ok { c("ok") } else { c("orange") })))
                         .child(
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().text_size(px(13.0)).text_color(c("f_text")).child(name))
+                                .child(div().text_size(px(13.0)).line_height(relative(1.45)).text_color(c("f_text")).child(name))
                                 .child(div().text_size(px(12.0)).text_color(c("f_muted")).child(detail)),
                         )
                 })),
@@ -858,6 +918,61 @@ fn para(text: String) -> AnyElement {
 
 fn muted_note(text: String) -> AnyElement {
     div().py(px(40.0)).flex().justify_center().text_size(px(12.5)).text_color(c("f_muted")).child(text).into_any_element()
+}
+
+/// FEN-410: the Senses mark, the ear on a soft rounded square; orange while
+/// the sense is in trouble.
+pub(super) fn ear_badge(size: f32, trouble: bool) -> AnyElement {
+    let tone = if trouble { c("orange") } else { c("f_text") };
+    div()
+        .size(px(size))
+        .flex_none()
+        .rounded(px((size * 0.3).round()))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(if trouble { c("orange").opacity(0.14) } else { c("f_field") })
+        .child(ui::icon("ear", (size * 0.53).round(), tone))
+        .into_any_element()
+}
+
+/// FEN-410: "Give Fennec a new sense", at the end of the list. Adding one
+/// isn't built yet, so it is a quiet dashed placeholder saying what is
+/// coming: no hover, no press, nothing to click.
+fn add_sense_card() -> AnyElement {
+    h_flex()
+        .debug_selector(|| "sense-add".into())
+        .items_center()
+        .gap(px(11.0))
+        .mt(px(4.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_dashed()
+        .border_color(c("f_line"))
+        .child(
+            div()
+                .size(px(30.0))
+                .flex_none()
+                .rounded(px(9.0))
+                .border_1()
+                .border_dashed()
+                .border_color(c("f_line"))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(ui::icon("plus", 14.0, c("f_muted"))),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.0))
+                .child(div().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(t("sense_add")))
+                .child(div().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(t("sense_add_soon"))),
+        )
+        .into_any_element()
 }
 
 fn health_word(health: &str) -> String {
@@ -1036,11 +1151,19 @@ fn trouble(health: &str) -> bool {
     matches!(health, "down" | "degraded" | "suspicious")
 }
 
+/// FEN-410: `mark` centred on one line of `font` px text (the window's
+/// 1.45 line height), so an icon at the start of a text row sits on the
+/// line's middle, not its top, however many lines the text wraps to.
+fn on_line(font: f32, mark: impl IntoElement) -> Div {
+    h_flex().h(px(font * 1.45)).flex_none().items_center().child(mark)
+}
+
 /// FEN-388: a check mark when all is well, else an exclamation mark, in the
 /// card's status line and the Overview's first line.
 fn status_mark(fine: bool, size: f32) -> AnyElement {
     if fine {
-        ui::icon("check", size, c("ok")).flex_none().into_any_element()
+        // FEN-410 (the user): white on dark, the primary text colour on light.
+        ui::icon("check", size, c("f_text")).flex_none().into_any_element()
     } else {
         div()
             .size(px(size))
@@ -1506,6 +1629,41 @@ mod tests {
         // An older cloud sends no "caught".
         let old: IngestionFeed = serde_json::from_str(r#"{"ingestions": []}"#).unwrap();
         assert!(old.caught.is_empty());
+    }
+
+    /// FEN-410: people see Senses (感知), never "ingestion" or FEN-388's
+    /// "Automation" (自动化), in any language; a catch reads as noticing.
+    #[test]
+    fn senses_vocabulary() {
+        let all: serde_json::Value = serde_json::from_str(include_str!("../../../native/macos/UI/translations.json")).unwrap();
+        let mut checked = 0;
+        for (key, langs) in all["messages"].as_object().unwrap() {
+            let ours = ["desktop.ingestion", "desktop.sense_"].iter().any(|p| key.starts_with(p));
+            if !ours {
+                continue;
+            }
+            for (lang, text) in langs.as_object().unwrap() {
+                let text = text.as_str().unwrap().to_lowercase();
+                for banned in ["ingestion", "automation", "自动化", "自动巡检", "owner agent", "thread"] {
+                    assert!(!text.contains(banned), "{key} ({lang}) says {banned:?}: {text}");
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 300, "only {checked} strings checked");
+        let t = crate::i18n::t;
+        assert!(!t("ingestions").is_empty() && t("ingestions") != "desktop.ingestions");
+        let now = crate::sessions::rfc3339_ms("2026-12-01T07:40:00Z");
+        let feed: IngestionFeed = serde_json::from_str(
+            r#"{"ingestions": [{"name": "board-patrol", "health": "ok"}],
+                "caught": {"board-patrol": {"finding": {"at": "2026-12-01T07:26:00Z", "kind": "finding", "ref": "FEN-362", "code": "stuck"},
+                                            "action": {"at": "2026-12-01T07:26:10Z", "kind": "action", "ref": "FEN-362", "code": "stuck", "verb": "follow_up"}}}}"#,
+        )
+        .unwrap();
+        let (_, line) = card_status(&feed.ingestions[0], feed.caught.get("board-patrol"), now);
+        let noticed = t("ingestion_caught");
+        let lead = noticed.split('{').next().unwrap();
+        assert!(!lead.is_empty() && line.starts_with(lead), "{line}");
     }
 }
 
