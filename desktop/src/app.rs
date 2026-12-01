@@ -907,17 +907,31 @@ impl FennecWindow {
 
     /// Projects and the open project's requests, fetched again the moment the
     /// board on this Mac changes (`board::wait_change`), and every 2 s anyway
-    /// for state that lives outside it. Agents answer on the cloud computer;
-    /// the daemon's sync brings their writes here as they happen (FEN-193).
+    /// for state that lives outside it (the projects' sync status). Agents
+    /// answer on the cloud computer; the daemon's sync brings their writes
+    /// here as they happen (FEN-193).
+    ///
+    /// FEN-464: the requests are read only when the board's stamp moved
+    /// since they were last read: the list is made of nothing but board
+    /// files, and reading and decoding it (~0.5 MB for 460 requests) every
+    /// 2 s was most of the idle window's background CPU.
     fn follow_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let mut quick_refetches = 2;
             // 100 ms looks while the board has no projects yet, for 5 s at most
             // (signed out, the board stays empty).
             let mut empty_looks = 50;
+            // FEN-464: the board, project and stamp the requests were last read at.
+            let mut requests_read: Option<(board::Scope, String, String)> = None;
             loop {
-                let project = this.update(cx, |this, _| this.project_id()).ok().flatten();
-				let selected_scope = this.update(cx, |this, _| this.board_scope.clone()).ok().flatten();
+                let Ok((project, selected_scope, have)) = this.update(cx, |this, _| {
+                    let project = this.project_id();
+                    let have = project.as_ref().is_some_and(|p| this.requests.contains_key(p));
+                    (project, this.board_scope.clone(), have)
+                }) else {
+                    break;
+                };
+                let read_at = requests_read.clone().filter(|_| have && !crate::bench::old_idle());
                 let fetched = cx
                     .background_spawn(async move {
 						let scope = board::Scope::current()?;
@@ -927,13 +941,23 @@ impl FennecWindow {
                         // makes the wait below return at once.
                         let stamp = board::wait_change("", Duration::ZERO);
                         let projects = board::projects();
-                        let requests = project.as_ref().map(|p| (p.clone(), board::requests(p)));
+                        let unchanged = |p: &String| {
+                            matches!((&read_at, &stamp), (Some((s, at_p, at)), Some(now)) if *s == scope && at_p == p && at == now)
+                        };
+                        let requests = project.as_ref().filter(|p| !unchanged(p)).map(|p| (p.clone(), board::requests(p)));
                         (stamp, (projects, requests))
 						});
 						Ok::<_,anyhow::Error>((scope, fetched))
                     })
                     .await;
                 let mut wait_from = None;
+                if let Ok((scope, (stamp, (_, requests)))) = &fetched {
+                    match (stamp, requests) {
+                        (Some(stamp), Some((p, Ok(_)))) => requests_read = Some((scope.clone(), p.clone(), stamp.clone())),
+                        (_, Some(_)) | (None, _) => requests_read = None,
+                        _ => {}
+                    }
+                }
                 let Ok(ready) = this.update_in(cx, |this, window, cx| {
                     if let Ok((scope, (stamp, fetched))) = fetched {
                         wait_from = stamp.map(|stamp| (scope.clone(), stamp));
@@ -997,8 +1021,9 @@ impl FennecWindow {
                     .filter(|p| !self.deleted_projects.contains(&p.id))
                     .collect();
                 if p != self.projects {
+                    // FEN-464: kept, but drawn again only when it shows.
+                    changed |= !same_shown(&p, &self.projects);
                     self.projects = p;
-                    changed = true;
                 }
                 self.check_restored_queue();
             }
@@ -2969,6 +2994,21 @@ fn empty() -> AnyElement {
 /// replica is frozen, so "Running" may be hours out of date (THI-55). A quiet
 /// "Offline · 13m ago" in the header says so; FEN-75 replaced a full-width
 /// explanatory banner that read as noise.
+/// FEN-464: whether two project lists draw the same. `synced_at` moves
+/// with every sync (~4 s) but is drawn only while a project is offline
+/// (`offline_badge`); redrawing the whole window for it cost a frame every
+/// few seconds.
+fn same_shown(a: &[Project], b: &[Project]) -> bool {
+    let online = |p: &Project| p.sync_status != "offline";
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x == y
+                || online(x)
+                    && online(y)
+                    && Project { synced_at: String::new(), ..x.clone() } == Project { synced_at: String::new(), ..y.clone() }
+        })
+}
+
 fn offline_badge(synced_at: &str, now: u64) -> impl IntoElement {
     let since = sessions::rfc3339_ms(synced_at);
     let text = if since == 0 || now.saturating_sub(since) < 60_000 {
