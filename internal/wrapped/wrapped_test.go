@@ -2,11 +2,13 @@ package wrapped
 
 import (
 	"bytes"
+	"compress/gzip"
 	"database/sql"
 	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -115,6 +117,7 @@ func cursorStore(t *testing.T, home string, rows map[string]string) {
 }
 
 func collect(t *testing.T, home string) (Report, []byte) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	r := Collect(home, Options{Year: 2026, Location: loc})
 	data, err := Encode(r)
 	if err != nil {
@@ -437,5 +440,51 @@ func TestPastedLines(t *testing.T) {
 		if ValidateLine(bad) == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func withSession(line, id string) string {
+	return strings.Replace(line, `{"type":`, `{"sessionId":"`+id+`","type":`, 1)
+}
+
+// TestClaudeLocations covers every place Claude Code logs can live, the
+// compressed forms, the copy rule and which user records count.
+func TestClaudeLocations(t *testing.T) {
+	home := t.TempDir()
+	config := t.TempDir()
+	// ~/.claude, nested deeper than one project directory.
+	write(t, filepath.Join(home, ".claude/projects/a/b/c/s1.jsonl"), withSession(claudeUser("u1", "2026-04-01 10:00", "one two three"), "s1"))
+	// A Fennec native home.
+	write(t, filepath.Join(home, ".local/fennec/native/claude/projects/p/s2.jsonl"), withSession(claudeUser("u2", "2026-04-02 10:00", "four"), "s2"))
+	// $CLAUDE_CONFIG_DIR, with tool results, meta, sidechain and compaction
+	// records that arrive as type "user" but are not messages.
+	write(t, filepath.Join(config, "projects/p/s3.jsonl"),
+		withSession(claudeUser("u3", "2026-04-03 10:00", "five six"), "s3"),
+		`{"sessionId":"s3","type":"user","uuid":"t1","timestamp":"`+at("2026-04-03 10:01")+`","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"tool output words"}]}}`,
+		`{"sessionId":"s3","type":"user","uuid":"t2","isMeta":true,"timestamp":"`+at("2026-04-03 10:02")+`","message":{"role":"user","content":"meta words"}}`,
+		`{"sessionId":"s3","type":"user","uuid":"t3","isSidechain":true,"timestamp":"`+at("2026-04-03 10:03")+`","message":{"role":"user","content":"subagent words"}}`,
+		`{"sessionId":"s3","type":"user","uuid":"t4","isCompactSummary":true,"timestamp":"`+at("2026-04-03 10:04")+`","message":{"role":"user","content":"summary words"}}`)
+	// transcripts/, gzip and zstd.
+	var gz bytes.Buffer
+	w := gzip.NewWriter(&gz)
+	w.Write([]byte(withSession(claudeUser("u4", "2026-04-04 10:00", "seven"), "s4") + "\n"))
+	w.Close()
+	write(t, filepath.Join(home, ".claude/transcripts/s4.jsonl.gz"), gz.String())
+	enc, _ := zstd.NewWriter(nil)
+	write(t, filepath.Join(home, ".claude/projects/p/s5.jsonl.zst"), string(enc.EncodeAll([]byte(withSession(claudeUser("u5", "2026-04-05 10:00", "eight"), "s5")+"\n"), nil)))
+	// The same session copied into two homes: the longer copy wins.
+	write(t, filepath.Join(home, ".claude/projects/q/s6.jsonl"), withSession(claudeUser("u6", "2026-04-06 10:00", "nine"), "s6"))
+	write(t, filepath.Join(config, "projects/q/s6.jsonl"), withSession(claudeUser("u6b", "2026-04-06 10:00", "nine"), "s6"),
+		withSession(claudeUser("u7", "2026-04-06 10:05", "ten eleven"), "s6"))
+
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	r := Collect(home, Options{Year: 2026, Location: loc})
+	c := r.Agents["claude"]
+	if c.Sessions != 6 || c.MessagesFromMe != 7 || c.WordsFromMe != 11 || c.ActiveDays != 6 || c.FirstDate != "2026-04-01" || c.LastDate != "2026-04-06" {
+		t.Fatalf("claude %+v", c)
+	}
+	files := claudeFiles(home)
+	if len(files) != 6 || !slices.Contains(files, filepath.Join(config, "projects/q/s6.jsonl")) || slices.Contains(files, filepath.Join(home, ".claude/projects/q/s6.jsonl")) {
+		t.Fatalf("files %v", files)
 	}
 }

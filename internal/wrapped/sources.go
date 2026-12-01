@@ -2,6 +2,7 @@ package wrapped
 
 import (
 	"bufio"
+	"compress/gzip"
 	"database/sql"
 	"encoding/json"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +25,8 @@ import (
 )
 
 // eachLine calls fn with every line of a file, however long. Files ending
-// in .zst (Codex compresses older rollouts) are decompressed as they stream.
+// in .zst (Codex compresses older rollouts) or .gz are decompressed as they
+// stream.
 func eachLine(file string, fn func(line []byte, offset int64)) {
 	f, err := os.Open(file)
 	if err != nil {
@@ -31,6 +34,14 @@ func eachLine(file string, fn func(line []byte, offset int64)) {
 	}
 	defer f.Close()
 	var input io.Reader = f
+	if strings.HasSuffix(file, ".gz") {
+		decoder, err := gzip.NewReader(f)
+		if err != nil {
+			return
+		}
+		defer decoder.Close()
+		input = decoder
+	}
 	if strings.HasSuffix(file, ".zst") {
 		decoder, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
 		if err != nil {
@@ -100,50 +111,108 @@ func timeMS(text string) int64 {
 	return t.UnixMilli()
 }
 
-// collectClaude reads projects/**/*.jsonl. A resumed conversation repeats
-// earlier records, so records and assistant messages count once by ID.
+// claudeConfigDir is $CLAUDE_CONFIG_DIR, where Claude Code keeps its logs
+// instead of ~/.claude when set.
+var claudeConfigDir = func() string { return os.Getenv("CLAUDE_CONFIG_DIR") }
+
+// claudeFiles lists the Claude Code logs under every Claude home: the ones
+// Fennec knows (~/.claude and its own native homes) and $CLAUDE_CONFIG_DIR,
+// projects/ and transcripts/ at any depth, plain, .gz or .zst. A session
+// found more than once (a copied or synced home) is read once, by its
+// sessionId or else its file name: the copy with the most lines wins, then
+// the first path in sorted order.
+func claudeFiles(home string) []string {
+	homes := runtime.AgentHomes(home, "claude")
+	if dir := claudeConfigDir(); dir != "" && !slices.Contains(homes, dir) {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			homes = append(homes, dir)
+		}
+	}
+	name := func(n string) bool {
+		return strings.HasSuffix(n, ".jsonl") || strings.HasSuffix(n, ".jsonl.gz") || strings.HasSuffix(n, ".jsonl.zst")
+	}
+	type copyOf struct {
+		file  string
+		lines int
+	}
+	best := map[string]copyOf{}
+	for _, dir := range homes {
+		for _, root := range []string{"projects", "transcripts"} {
+			for _, file := range logFiles(filepath.Join(dir, root), name) {
+				id, lines := "", 0
+				eachLine(file, func(line []byte, _ int64) {
+					lines++
+					if id == "" {
+						var r struct {
+							SessionID string `json:"sessionId"`
+						}
+						if json.Unmarshal(line, &r) == nil {
+							id = r.SessionID
+						}
+					}
+				})
+				if id == "" {
+					id = "file:" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(file), ".gz"), ".zst")
+				}
+				if old, ok := best[id]; !ok || lines > old.lines || lines == old.lines && file < old.file {
+					best[id] = copyOf{file, lines}
+				}
+			}
+		}
+	}
+	var files []string
+	for _, c := range best {
+		files = append(files, c.file)
+	}
+	sort.Strings(files)
+	return files
+}
+
+// collectClaude reads the logs claudeFiles finds. A resumed conversation
+// repeats earlier records, so records and assistant messages count once by
+// ID. transcript.Parse counts only what the person sent: tool results,
+// meta, sidechain and compaction records come as type "user" but are not
+// messages.
 func collectClaude(home string, inYear func(int64) bool) agentData {
 	var data agentData
 	seenRecord, seenMessage := map[string]bool{}, map[string]bool{}
-	for _, dir := range runtime.AgentHomes(home, "claude") {
-		for _, file := range logFiles(filepath.Join(dir, "projects"), func(n string) bool { return strings.HasSuffix(n, ".jsonl") }) {
-			skip := func(line []byte) bool {
-				var r struct {
-					Type      string `json:"type"`
-					UUID      string `json:"uuid"`
-					Timestamp string `json:"timestamp"`
-					Sidechain bool   `json:"isSidechain"`
-					Message   struct {
-						ID    string `json:"id"`
-						Model string `json:"model"`
-						Usage *struct {
-							Input         int64 `json:"input_tokens"`
-							Output        int64 `json:"output_tokens"`
-							CacheCreation int64 `json:"cache_creation_input_tokens"`
-							CacheRead     int64 `json:"cache_read_input_tokens"`
-						} `json:"usage"`
-					} `json:"message"`
-				}
-				if json.Unmarshal(line, &r) != nil {
+	for _, file := range claudeFiles(home) {
+		skip := func(line []byte) bool {
+			var r struct {
+				Type      string `json:"type"`
+				UUID      string `json:"uuid"`
+				Timestamp string `json:"timestamp"`
+				Sidechain bool   `json:"isSidechain"`
+				Message   struct {
+					ID    string `json:"id"`
+					Model string `json:"model"`
+					Usage *struct {
+						Input         int64 `json:"input_tokens"`
+						Output        int64 `json:"output_tokens"`
+						CacheCreation int64 `json:"cache_creation_input_tokens"`
+						CacheRead     int64 `json:"cache_read_input_tokens"`
+					} `json:"usage"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(line, &r) != nil {
+				return true
+			}
+			if r.UUID != "" {
+				if seenRecord[r.UUID] {
 					return true
 				}
-				if r.UUID != "" {
-					if seenRecord[r.UUID] {
-						return true
-					}
-					seenRecord[r.UUID] = true
-				}
-				u := r.Message.Usage
-				if r.Type == "assistant" && !r.Sidechain && u != nil && r.Message.Model != "<synthetic>" && inYear(timeMS(r.Timestamp)) &&
-					(r.Message.ID == "" || !seenMessage[r.Message.ID]) {
-					seenMessage[r.Message.ID] = r.Message.ID != ""
-					cached := u.CacheCreation + u.CacheRead
-					data.addTokens(r.Message.Model, Tokens{u.Input, cached, u.Output, u.Input + cached + u.Output})
-				}
-				return false
+				seenRecord[r.UUID] = true
 			}
-			data.sessions = append(data.sessions, transcriptSession(file, inYear, skip))
+			u := r.Message.Usage
+			if r.Type == "assistant" && !r.Sidechain && u != nil && r.Message.Model != "<synthetic>" && inYear(timeMS(r.Timestamp)) &&
+				(r.Message.ID == "" || !seenMessage[r.Message.ID]) {
+				seenMessage[r.Message.ID] = r.Message.ID != ""
+				cached := u.CacheCreation + u.CacheRead
+				data.addTokens(r.Message.Model, Tokens{u.Input, cached, u.Output, u.Input + cached + u.Output})
+			}
+			return false
 		}
+		data.sessions = append(data.sessions, transcriptSession(file, inYear, skip))
 	}
 	return data
 }
