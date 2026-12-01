@@ -5,8 +5,9 @@
 //! The glide is FEN-382's `Follow` aimed at the message instead of the
 //! bottom: the target (the message's top `JUMP_TOP` below the view's top,
 //! clamped to the list) is worked out from the last layout every frame, on
-//! Grok Bot's strong ease-out `(.23,1,.32,1)`. A long way off, the list
-//! first jumps to a view's height from the message and glides the rest.
+//! Grok Bot's strong ease-out `(.23,1,.32,1)`; the light fades on
+//! ease-in-out. A long way off, the list first jumps to a view's height
+//! from the message and glides the rest.
 //! Only colour animates (the highlight is an absolute layer under the row),
 //! and frames are asked for only while something moves. Reduce motion:
 //! the list jumps, the highlight shows still and goes.
@@ -161,7 +162,9 @@ impl Seek {
 }
 
 /// The light `since` the list landed: full for `HOLD`, then out over
-/// `FADE` on Grok's ease-out. Reduce motion: full, then gone, no fade.
+/// `FADE` on ease-in-out (on Grok's strong ease-out the band was mostly
+/// gone 200 ms into the fade and read as a blink; this one lingers, then
+/// dissolves). Reduce motion: full, then gone, no fade.
 pub(super) fn light_after(since: Duration, reduce_motion: bool) -> (f32, bool) {
     if since < HOLD {
         return (1.0, true);
@@ -173,7 +176,7 @@ pub(super) fn light_after(since: Duration, reduce_motion: bool) -> (f32, bool) {
     if t >= 1.0 {
         return (0.0, false);
     }
-    (1.0 - motion::OUT_STRONG.at(t), true)
+    (1.0 - motion::EASE_IN_OUT.at(t), true)
 }
 
 /// The offset that puts child `child`'s top `JUMP_TOP` below the view's
@@ -205,7 +208,9 @@ mod tests {
         assert_eq!(light_after(Duration::ZERO, false), (1.0, true));
         assert_eq!(light_after(HOLD - Duration::from_millis(1), false), (1.0, true));
         let (mid, running) = light_after(HOLD + FADE / 2, false);
-        assert!(running && mid > 0.0 && mid < 0.5, "mostly gone halfway: {mid}");
+        assert!(running && (mid - 0.5).abs() < 0.05, "half gone halfway: {mid}");
+        let (early, _) = light_after(HOLD + FADE / 5, false);
+        assert!(early > 0.85, "still bright early in the fade: {early}");
         assert_eq!(light_after(HOLD + FADE, false), (0.0, false));
     }
 
