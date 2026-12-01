@@ -2125,7 +2125,6 @@ impl FennecWindow {
             _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));
-        crate::shot::measure_list_rows(&p.id, &shown);
         let now = sessions::now_ms();
         let glide_scope = format!("{}|{q}", p.id);
         let frame_at = glide::now();
@@ -2135,6 +2134,11 @@ impl FennecWindow {
             .borrow_mut()
             .frame(ui::reduce_motion(), !self.covers_panes());
         let appear = |key: &str| self.queue_glide.borrow_mut().appear(&glide_scope, key, frame_at);
+        if crate::shot::measuring_list() {
+            let visible = sessions && !sliding && project_in >= 0.99
+                && shown.iter().take(3).all(|request| appear(&format!("req-{}", request.number)) >= 0.99);
+            crate::shot::measure_list_rows(&p.id, &shown, visible);
+        }
         let mut live: HashSet<String> = HashSet::new();
         let mut snapshots: HashMap<String, QueueGhost> = HashMap::new();
         let cards = shown.iter().enumerate().map(|(index, r)| {

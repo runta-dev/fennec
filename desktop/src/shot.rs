@@ -46,6 +46,7 @@ struct ListMeasurement {
     started: std::time::Instant,
     ready: bool,
     confirmed: bool,
+    visible: bool,
     output: PathBuf,
 }
 
@@ -57,7 +58,7 @@ pub fn measure_list(project: &str) -> anyhow::Result<()> {
     let expected: ListExpectation = serde_json::from_slice(&std::fs::read(format!("{}.expected.json", shot.display()))?)?;
     anyhow::ensure!(expected.project == project && !expected.items.is_empty(), "Expected project rows are required");
     *LIST_MEASUREMENT.lock().unwrap() = Some(ListMeasurement {
-        expected, started: std::time::Instant::now(), ready: false, confirmed: false,
+        expected, started: std::time::Instant::now(), ready: false, confirmed: false, visible: false,
         output: PathBuf::from(format!("{}.measurement.json", shot.display())),
     });
     LIST_MEASURING.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -72,11 +73,22 @@ pub fn measure_list_confirmed(project: &str, requested_at: std::time::Instant) {
     }
 }
 
-pub fn measure_list_rows(project: &str, shown: &[&crate::board::Request]) {
+pub fn measuring_list() -> bool {
+    LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn measure_list_reveal(id: &str, visible: bool) {
+    if let Some(measurement) = LIST_MEASUREMENT.lock().unwrap().as_mut()
+        && id == format!("sessions-reveal-{}", measurement.expected.project) {
+        measurement.visible = visible;
+    }
+}
+
+pub fn measure_list_rows(project: &str, shown: &[&crate::board::Request], visible: bool) {
     if !LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed) { return; }
     if let Some(measurement) = LIST_MEASUREMENT.lock().unwrap().as_mut() {
         let expected = &measurement.expected;
-        measurement.ready = project == expected.project && shown.len() >= expected.items.len()
+        measurement.ready = visible && project == expected.project && shown.len() >= expected.items.len()
             && shown.iter().zip(&expected.items).all(|(actual, expected)| {
                 actual.number == expected.number && actual.title == expected.title
                     && actual.status == expected.status && actual.updated == expected.updated
@@ -87,12 +99,13 @@ pub fn measure_list_rows(project: &str, shown: &[&crate::board::Request]) {
 pub fn measure_list_painted() {
     if !LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed) { return; }
     let mut pending = LIST_MEASUREMENT.lock().unwrap();
-    if !pending.as_ref().is_some_and(|measurement| measurement.ready && (!measurement.expected.require_remote || measurement.confirmed)) { return; }
+    if !pending.as_ref().is_some_and(|measurement| measurement.ready && measurement.visible && (!measurement.expected.require_remote || measurement.confirmed)) { return; }
     let measurement = pending.take().unwrap();
     LIST_MEASURING.store(false, std::sync::atomic::Ordering::Relaxed);
     let result = serde_json::json!({"project": measurement.expected.project,
         "expected_at": measurement.expected.at, "rows": measurement.expected.items.len(),
         "seconds": measurement.started.elapsed().as_secs_f64(),
+        "visible": true,
         "boundary": if measurement.expected.require_remote { "open_to_cloud_confirmed_rows_painted" } else { "open_to_fresh_rows_painted" }});
     if let Err(error) = std::fs::write(&measurement.output, result.to_string()) {
         tracing::warn!("list measurement: {error}");

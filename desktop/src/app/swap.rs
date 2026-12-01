@@ -244,6 +244,10 @@ impl Element for Swap {
         });
         let root = self.root.take().expect("laid out once");
         let steady = self.steady.take().expect("laid out once");
+        if crate::shot::measuring_list() {
+            let opacity = prev.as_ref().map_or(1.0, |(_, elapsed)| motion().at(*elapsed).1);
+            crate::shot::measure_list_reveal(&id, value.as_ref() == "content" && opacity >= 0.99);
+        }
         let mut element = match prev {
             None => root.child(inner().child(steady)).into_any_element(),
             Some((old, elapsed)) => {
