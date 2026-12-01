@@ -23,7 +23,10 @@ pub(crate) struct Saved {
     /// FEN-296: the tab last picked in the channel page's right column.
     /// FEN-470 (#659): saved under a new key, so everyone opens on Agenda,
     /// the pane's main view, once; the old `side_tab` key is ignored.
-    #[serde(rename = "side_view")]
+    /// FEN-489: Sessions is first again and the default; a new key again,
+    /// so everyone opens on Sessions once (`side_view` is ignored), and the
+    /// pick is remembered from then on.
+    #[serde(rename = "side_pane")]
     pub side_tab: SideTab,
     /// FEN-318: the project details panel (right) is closed.
     pub side_hidden: bool,
@@ -39,11 +42,12 @@ pub(crate) struct Saved {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SideTab {
-    /// FEN-470 (#659): the project's agenda (AGENDA.md), the pane's main
-    /// view: first, and where it opens.
+    /// FEN-489: first, and where the pane opens.
     #[default]
-    Agenda,
     Sessions,
+    /// FEN-470 (#659): the project's agenda (AGENDA.md), right of Sessions
+    /// since FEN-489.
+    Agenda,
     /// What it lists is still to be decided by the user; a placeholder.
     Ingestions,
     /// FEN-472 (#699): what is left of the agents' subscriptions.

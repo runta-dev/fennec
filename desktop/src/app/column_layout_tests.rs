@@ -14,8 +14,9 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     let (app, cx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
-        // FEN-470: the pane opens on Agenda; these look at Sessions.
-        app.side_tab = super::SideTab::Sessions;
+        // FEN-489: the pane opens on Sessions (the default, as on a first
+        // launch); these look at it.
+        app.side_tab = Default::default();
         app.projects = ["fennec", "website"]
             .map(|id| Project { id: id.into(), name: id.into(), key: "FEN".into(), needs_you: 2, ..Default::default() })
             .to_vec();
@@ -273,4 +274,32 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     cx.simulate_click(triggers.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(cx.debug_bounds("usage").is_none());
+}
+
+/// FEN-489: the tabs read Sessions, Agenda, Triggers, Usages, in one row,
+/// and the pane opens on Sessions.
+#[gpui::test]
+fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Sessions));
+    assert!(cx.debug_bounds("session-card-1").is_some(), "the Sessions list shows");
+    assert!(cx.debug_bounds("agenda").is_none(), "not the agenda");
+    let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
+    for pair in tabs.windows(2) {
+        assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
+    }
+}
+
+/// FEN-489: the pick is kept under a new key, so a window saved while
+/// Agenda was the default (`side_view`) opens on Sessions once; after that
+/// the person's pick is remembered.
+#[test]
+fn a_saved_pick_from_before_opens_on_sessions_once() {
+    use super::local_state::Saved;
+    use super::SideTab;
+    let old: Saved = serde_json::from_str(r#"{"side_view": "agenda"}"#).unwrap();
+    assert_eq!(old.side_tab, SideTab::Sessions);
+    let picked = Saved { side_tab: SideTab::Agenda, ..Default::default() };
+    let again: Saved = serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
+    assert_eq!(again.side_tab, SideTab::Agenda);
 }

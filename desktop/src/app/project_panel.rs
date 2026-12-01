@@ -65,10 +65,11 @@ impl FennecWindow {
             .child(self.side_tabs(slide, cx))
     }
 
-    /// FEN-296: Sessions and Ingestions; FEN-470 (#659): Agenda first, the
-    /// pane's main view. The picked one on a faint pill.
+    /// FEN-296: Sessions and Ingestions; FEN-470 (#659): Agenda; FEN-489:
+    /// Sessions first again, then Agenda, Triggers, Usages. The picked one
+    /// on a faint pill.
     /// FEN-418: the pill slides between them and the labels cross-fade
-    /// (`segment_slide`); `slide` is the pill's position (0 = Agenda, 1 = Sessions, 2 = Triggers).
+    /// (`segment_slide`); `slide` is the pill's position (0 = Sessions, 1 = Agenda, 2 = Triggers, 3 = Usages).
     fn side_tabs(&self, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, which: SideTab| {
             let i = side_index(which);
@@ -139,8 +140,8 @@ impl FennecWindow {
                 .absolute()
                 .inset_0(),
             )
-            .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
             .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
+            .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
             .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
             .child(tab("tab-usage", t("usages"), SideTab::Usage))
     }
@@ -162,8 +163,8 @@ impl FennecWindow {
 /// FEN-418: a side tab's place in the segment.
 pub(super) fn side_index(tab: SideTab) -> usize {
     match tab {
-        SideTab::Agenda => 0,
-        SideTab::Sessions => 1,
+        SideTab::Sessions => 0,
+        SideTab::Agenda => 1,
         SideTab::Ingestions => 2,
         SideTab::Usage => 3,
     }

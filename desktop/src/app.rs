@@ -645,7 +645,7 @@ impl FennecWindow {
                 }
             }
             // FEN-418 (preview only): the segment's pill held at a position
-            // between the tabs (0 Agenda, 1 Sessions, 2 Triggers); `side-slide:off` lets go.
+            // between the tabs (0 Sessions, 1 Agenda, 2 Triggers, 3 Usages); `side-slide:off` lets go.
             (Some("side-slide"), Some(pos), _) if crate::preview::active() => {
                 segment_slide::SIDE_PIN.with(|p| p.set(pos.parse().ok()));
             }

@@ -1,6 +1,7 @@
-//! FEN-470: the pane beside the channel opens on Agenda (#659): the
-//! project's AGENDA.md read when the channel shows, and read again when the
-//! channel moves (the agent edits it as it works). Nothing under it (#782).
+//! FEN-470: the pane's Agenda tab (#659): the project's AGENDA.md read when
+//! the channel shows, and read again when the channel moves (the agent edits
+//! it as it works). Nothing under it (#782). Since FEN-489 the pane opens on
+//! Sessions; these tests pick Agenda.
 
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route, SideTab};
@@ -29,7 +30,7 @@ fn window_with<'a>(cx: &'a mut TestAppContext, project: &'static str, doc: serde
     let (app, cx) = cx.add_window_view(move |window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
-        app.side_tab = Default::default();
+        app.side_tab = SideTab::Agenda;
         app.projects = vec![Project { id: project.into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
         let done = |n: u64, updated: &str| Request { number: n, title: format!("Done {n}"), status: "resolved".into(), updated: updated.into(), ..Default::default() };
         app.requests.insert(project.into(), vec![done(5, "2026-12-01T10:00:00Z"), done(6, "2026-12-01T12:00:00Z")]);
@@ -46,9 +47,9 @@ fn window_with<'a>(cx: &'a mut TestAppContext, project: &'static str, doc: serde
 }
 
 #[gpui::test]
-fn the_pane_opens_on_the_agenda_and_follows_the_channel(cx: &mut TestAppContext) {
+fn the_agenda_tab_follows_the_channel(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, SideTab::Agenda, "Agenda is the pane's main view"));
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, SideTab::Agenda));
     assert!(cx.debug_bounds("tab-agenda").is_some());
     assert!(cx.debug_bounds("agenda").is_some(), "the agenda is read when the channel shows");
     // #782: no list of threads done lately and no edit log under it.
