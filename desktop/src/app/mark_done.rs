@@ -1,6 +1,6 @@
 //! FEN-302: Mark done on an In review card in the Sessions list and in the
-//! session modal's header; FEN-316: also on the thread's "→ review" line in
-//! the project's channel. The thread leaves In review at once, but the board
+//! session modal's header; FEN-316: also under the owner agent's reply on a
+//! thread in review, in the project's channel. The thread leaves In review at once, but the board
 //! write waits `UNDO_WINDOW` behind an Undo toast: the board can't move a done
 //! thread back to In review (reopen means "needs you", and done has already
 //! ended its session), so holding the write back is what makes Undo exact.
@@ -98,44 +98,63 @@ impl FennecWindow {
             .into_any_element()
     }
 
-    /// FEN-316: what a thread's newest "→ review" line in the channel ends
-    /// with: Mark done while the thread is still In review, a quiet "Done"
-    /// once it is (marked here, on its card, in its modal or by the owner
-    /// agent), nothing otherwise (reopened, or not loaded).
-    pub(super) fn event_mark_done(
+    /// FEN-316: the Mark done under the owner agent's reply on a thread in
+    /// review, labeled with the thread ("✓ Mark done FEN-316"); a green
+    /// "✓ Done FEN-316" once the thread is done (marked anywhere); nothing
+    /// if it was reopened or isn't loaded. The button has its own hover and
+    /// keeps its press and click to itself: the bubble around it has none.
+    pub(super) fn reply_mark_done(
         &self,
         project: &str,
+        key: &str,
         number: u64,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let status = self
-            .requests
-            .get(project)?
-            .iter()
-            .find(|r| r.number == number)?
-            .status
-            .as_str();
+        let status = self.requests.get(project)?.iter().find(|r| r.number == number)?.status.as_str();
+        let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
         if Self::can_mark_done(status) {
+            let project = project.to_owned();
             return Some(
-                div()
+                h_flex()
+                    .id(SharedString::from(format!("reply-mark-done-{number}")))
+                    .debug_selector(move || format!("reply-mark-done-{number}"))
                     .flex_none()
-                    .debug_selector(move || format!("event-mark-done-{number}"))
-                    .child(self.card_mark_done(project.to_owned(), number, cx))
+                    .h(px(26.0))
+                    .px(px(10.0))
+                    .gap(px(5.0))
+                    .rounded(px(7.0))
+                    .border_1()
+                    .border_color(c("f_field"))
+                    .bg(c("f_card"))
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c("f_expanded")).border_color(c("f_text").opacity(0.3)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.mark_done(project.clone(), number, window, cx);
+                    }))
+                    .child(ui::icon("check", 12.0, c("f_text")))
+                    .child(t("resolve"))
+                    .child(div().text_color(c("f_muted")).child(reference))
                     .into_any_element(),
             );
         }
         (status == "resolved").then(|| {
             h_flex()
-                .debug_selector(move || format!("marked-done-{number}"))
+                .debug_selector(move || format!("reply-marked-done-{number}"))
                 .flex_none()
-                .h(px(19.0))
+                .h(px(26.0))
                 .px(px(2.0))
-                .gap(px(3.0))
-                .text_size(px(11.0))
+                .gap(px(5.0))
+                .text_size(px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c("ok"))
-                .child(ui::icon("check", 11.0, c("ok")))
+                .child(ui::icon("check", 12.0, c("ok")))
                 .child(t("resolved"))
+                .child(div().text_color(c("f_muted")).child(reference))
                 .into_any_element()
         })
     }

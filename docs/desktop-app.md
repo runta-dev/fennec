@@ -66,9 +66,10 @@ between rows. Typography is medium weight (500) throughout.
   shows its agent's terminal in the session modal over the channel; a thread
   whose session ended is resumed first, one that never started says so.
 - *Mark done* (In review threads only): on the Sessions card in place of the
-  status badge, in the session modal's header, and on the thread's newest
-  `→ review` event line in the channel, which turns into *Done* once the
-  thread is done. It is held back 5 s behind an *Undo* toast (FEN-302).
+  status badge, in the session modal's header, and under the owner agent's
+  reply on the thread's newest `→ review` event (one "Mark done FEN-n" per
+  thread the reply covers), which turns into *Done FEN-n* once the thread is
+  done. The event line itself only opens the thread. It is held back 5 s behind an *Undo* toast (FEN-302).
 
 ### Request numbers
 

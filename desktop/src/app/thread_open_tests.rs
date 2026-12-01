@@ -1,11 +1,11 @@
 //! FEN-316: there is no thread page. A thread opens as its agent's screen in
-//! the session modal, and an In review thread is accepted from its "→ review"
-//! line in the project's channel.
+//! the session modal, and an In review thread is accepted from under the
+//! owner agent's reply about it in the project's channel.
 
 use super::{FennecWindow, Route};
 use crate::board::{MainChannel, MainEvent, MainMessage, Project, Request, Run};
 use crate::sessions::{Session, State};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
 
 fn request(number: u64, status: &str, session: &str) -> Request {
     Request {
@@ -20,6 +20,17 @@ fn request(number: u64, status: &str, session: &str) -> Request {
                 ..Default::default()
             }]
         },
+        ..Default::default()
+    }
+}
+
+fn reply(id: u64, body: &str) -> MainMessage {
+    MainMessage {
+        id,
+        agent: true,
+        author: "owner agent".into(),
+        at: "2026-12-01T03:00:00Z".into(),
+        body: body.into(),
         ..Default::default()
     }
 }
@@ -40,8 +51,8 @@ fn event(id: u64, number: u64, status: &str) -> MainMessage {
 }
 
 /// The Fennec project page: request 1 working in session `t1`, request 2 in
-/// review (reviewed twice), request 3 not started; the channel holds their
-/// event lines.
+/// review (reviewed twice, answered each time), request 3 not started; the
+/// channel holds their event lines and the owner agent's replies.
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
     cx.update(gpui_base::init);
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -82,8 +93,10 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
         app.main.channel = MainChannel {
             messages: vec![
                 event(1, 2, "review"),
-                event(2, 1, "you"),
-                event(3, 2, "review"),
+                reply(2, "FEN-2 is ready for review."),
+                event(3, 1, "you"),
+                event(4, 2, "review"),
+                reply(5, "FEN-2 again: fixed. FEN-1 asks which port."),
             ],
             ..Default::default()
         };
@@ -133,19 +146,28 @@ fn a_thread_that_never_started_says_so_instead(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn only_the_newest_review_line_offers_mark_done_until_it_is_done(cx: &mut TestAppContext) {
+fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    // Request 2 was reviewed twice: one button, on the newer line (id 3).
+    // Request 2 went to review twice: one button, under the reply to the
+    // newer event (5), none under the older reply or on any event line.
     let button = cx
-        .debug_bounds("event-mark-done-2")
-        .expect("Mark done on the review line");
-    let newer = cx.debug_bounds("main-event-3").expect("newest review line");
-    assert!(newer.contains(&button.center()));
-    let older = cx.debug_bounds("main-event-1").expect("older review line");
-    assert!(!older.contains(&button.center()));
+        .debug_bounds("reply-mark-done-2")
+        .expect("Mark done under the reply");
+    let actions = cx
+        .debug_bounds("main-actions-5")
+        .expect("action row of reply 5");
+    assert!(actions.contains(&button.center()));
     assert!(
-        cx.debug_bounds("event-mark-done-1").is_none(),
-        "a working thread has none"
+        cx.debug_bounds("main-actions-2").is_none(),
+        "the older reply has none"
+    );
+    for id in ["main-event-1", "main-event-3", "main-event-4"] {
+        let line = cx.debug_bounds(id).expect("event line");
+        assert!(!line.contains(&button.center()), "not on {id}");
+    }
+    assert!(
+        cx.debug_bounds("reply-mark-done-1").is_none(),
+        "a thread not in review has none"
     );
 
     cx.simulate_click(button.center(), Modifiers::default());
@@ -161,9 +183,44 @@ fn only_the_newest_review_line_offers_mark_done_until_it_is_done(cx: &mut TestAp
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("event-mark-done-2").is_none());
+    assert!(cx.debug_bounds("reply-mark-done-2").is_none());
     assert!(
-        cx.debug_bounds("marked-done-2").is_some(),
-        "the line now says Done"
+        cx.debug_bounds("reply-marked-done-2").is_some(),
+        "the reply now says Done"
     );
+}
+
+#[gpui::test]
+fn an_event_line_opens_the_thread_and_has_no_button(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let line = cx.debug_bounds("main-event-3").expect("FEN-1 event line");
+    cx.simulate_click(line.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.session_modal.as_ref().map(|m| m.address.as_str()),
+            Some("t1")
+        );
+    });
+}
+
+#[test]
+fn one_reply_covering_several_threads_gets_a_button_for_each() {
+    use super::main_channel::review_replies;
+    let messages = vec![
+        event(1, 7, "review"),
+        event(2, 8, "review"),
+        reply(3, "FEN-7 and FEN-8 are both done."),
+        event(4, 9, "review"),
+        // Doesn't name FEN-9: the first reply after its event covers it.
+        reply(5, "Ready."),
+        reply(6, "Later remark."),
+        event(10, 11, "review"),
+    ];
+    let map = review_replies(&messages, "FEN");
+    assert_eq!(map.get(&3), Some(&vec![7, 8]));
+    assert_eq!(map.get(&5), Some(&vec![9]));
+    assert!(map.get(&6).is_none());
+    // FEN-11 has no reply yet: no button in the channel.
+    assert_eq!(map.values().flatten().count(), 3);
 }

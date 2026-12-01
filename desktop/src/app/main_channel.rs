@@ -405,15 +405,11 @@ impl FennecWindow {
                 None => cx.open_url(url),
             })
         };
-        // FEN-316: each thread's newest "→ review" line carries its Mark done.
-        let newest_review = newest_review_events(&self.main.channel.messages);
+        // FEN-316: the owner agent's reply on a thread just in review carries
+        // its Mark done, one per thread it covers.
+        let accepts = review_replies(&self.main.channel.messages, &key);
         for m in &self.main.channel.messages {
             if m.system {
-                let accept = m
-                    .event
-                    .as_ref()
-                    .filter(|e| newest_review.get(&e.number) == Some(&m.id))
-                    .and_then(|e| self.event_mark_done(&project, e.number, cx));
                 rows.push(bubbles::Row {
                     key: m.id.to_string(),
                     agent: false,
@@ -421,8 +417,9 @@ impl FennecWindow {
                     body: String::new(),
                     images: None,
                     pending: false,
-                    note: Some(self.event_line(&project, &key, m, accept, cx)),
+                    note: Some(self.event_line(&project, &key, m, cx)),
                     on_link: None,
+                    actions: Vec::new(),
                 });
                 continue;
             }
@@ -438,6 +435,12 @@ impl FennecWindow {
                 pending: false,
                 note: None,
                 on_link: m.agent.then(|| on_link.clone()),
+                actions: accepts
+                    .get(&m.id)
+                    .map(|numbers| {
+                        numbers.iter().filter_map(|&n| self.reply_mark_done(&project, &key, n, cx)).collect()
+                    })
+                    .unwrap_or_default(),
             });
         }
         let now = chrono::Utc::now().to_rfc3339();
@@ -452,6 +455,7 @@ impl FennecWindow {
                 pending: true,
                 note: None,
                 on_link: None,
+                actions: Vec::new(),
             });
         }
         let focus = self
@@ -562,27 +566,50 @@ mod bubbles;
 /// How long a message pointed at stays highlighted.
 const FOCUS_MS: u64 = 2500;
 
-/// The id of each thread's newest "→ review" event line (FEN-316): only that
-/// one offers Mark done, so a thread reviewed twice shows one button.
-fn newest_review_events(messages: &[board::MainMessage]) -> std::collections::HashMap<u64, u64> {
-    messages
-        .iter()
-        .filter(|m| m.system)
-        .filter_map(|m| m.event.as_ref().filter(|e| e.status == "review").map(|e| (e.number, m.id)))
-        .collect()
+/// Whether `body` names thread `number` as `KEY-n`, a whole word.
+fn mentions(body: &str, key: &str, number: u64) -> bool {
+    let reference = format!("{key}-{number}");
+    !key.is_empty()
+        && body.match_indices(&reference).any(|(i, _)| {
+            !body[i + reference.len()..].starts_with(|c: char| c.is_ascii_digit())
+                && !body[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
+
+/// FEN-316: which owner-agent reply carries each thread's Mark done, as
+/// reply id → thread numbers in the order they went to review. For each
+/// thread, its newest "→ review" event decides: the newest reply after it
+/// that names the thread, else the first reply after it. A thread the owner
+/// agent hasn't answered yet has no button in the channel (its card has one).
+pub(super) fn review_replies(
+    messages: &[board::MainMessage],
+    key: &str,
+) -> std::collections::BTreeMap<u64, Vec<u64>> {
+    let mut newest: Vec<(u64, usize)> = Vec::new();
+    for (i, m) in messages.iter().enumerate() {
+        if let Some(e) = m.event.as_ref().filter(|e| m.system && e.status == "review") {
+            newest.retain(|(n, _)| *n != e.number);
+            newest.push((e.number, i));
+        }
+    }
+    let mut out: std::collections::BTreeMap<u64, Vec<u64>> = Default::default();
+    for (number, at) in newest {
+        let after = || messages.iter().skip(at + 1).filter(|m| m.agent);
+        let reply = after()
+            .filter(|m| mentions(&m.body, key, number))
+            .last()
+            .or_else(|| after().next());
+        if let Some(reply) = reply {
+            out.entry(reply.id).or_default().push(number);
+        }
+    }
+    out
 }
 
 /// The newest channel message about a thread: the owner agent's mentioning
 /// it (KEY-n as a whole word), else its event line.
 fn channel_message_about(messages: &[board::MainMessage], key: &str, number: u64) -> Option<u64> {
-    let reference = format!("{key}-{number}");
-    let mentions = |body: &str| {
-        !key.is_empty()
-            && body.match_indices(&reference).any(|(i, _)| {
-                !body[i + reference.len()..].starts_with(|c: char| c.is_ascii_digit())
-                    && !body[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
-            })
-    };
+    let mentions = |body: &str| mentions(body, key, number);
     let event = |m: &board::MainMessage| m.system && m.event.as_ref().is_some_and(|e| e.number == number);
     let last_event = messages.iter().rposition(event);
     // The owner agent's answer to that event (or a later word on the
@@ -595,16 +622,9 @@ fn channel_message_about(messages: &[board::MainMessage], key: &str, number: u64
 
 impl FennecWindow {
     /// FEN-312: a thread event as a centred line: status, reference and
-    /// title; a click opens the thread (FEN-316: its session modal).
-    /// `accept` is the newest review line's Mark done (or Done), last.
-    fn event_line(
-        &self,
-        project: &str,
-        key: &str,
-        m: &board::MainMessage,
-        accept: Option<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// title; a click opens the thread (FEN-316: its session modal). Mark
+    /// done is under the owner agent's reply, not here (one hover per row).
+    fn event_line(&self, project: &str, key: &str, m: &board::MainMessage, cx: &mut Context<Self>) -> AnyElement {
         let Some(e) = &m.event else {
             return div()
                 .text_size(px(12.0))
@@ -644,7 +664,6 @@ impl FennecWindow {
                     .text_color(c("f_muted"))
                     .child(e.title.clone()),
             )
-            .children(accept)
             .into_any_element()
     }
 }

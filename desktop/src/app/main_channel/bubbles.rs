@@ -22,6 +22,8 @@ pub(super) struct Row {
     /// FEN-312: a thread event, drawn centred as it is instead of a bubble.
     pub note: Option<AnyElement>,
     pub on_link: Option<LinkClick>,
+    /// FEN-316: buttons under the message (an owner-agent reply's Mark done).
+    pub actions: Vec<AnyElement>,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
@@ -120,7 +122,18 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                     };
                     d.child(div().debug_selector(move || format!("main-message-{key}")).child(text))
                 })
-                .children(row.images),
+                .children(row.images)
+                .when(!row.actions.is_empty(), |d| {
+                    let key = row.key.clone();
+                    d.child(
+                        h_flex()
+                            .debug_selector(move || format!("main-actions-{key}"))
+                            .flex_wrap()
+                            .gap(px(6.0))
+                            .mt(px(10.0))
+                            .children(row.actions),
+                    )
+                }),
         )
         .into_any_element()
 }
