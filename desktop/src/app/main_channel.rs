@@ -99,6 +99,8 @@ pub(crate) struct MainState {
 /// FEN-358: an earlier page is read when the view's top is this close to
 /// the list's.
 const OLDER_NEAR: f32 = 600.0;
+/// FEN-406: how tall the fade over the bottom of the message list is.
+pub(super) const LIST_FADE: f32 = 20.0;
 
 /// A channel left for another project (FEN-322), as it was shown.
 pub(crate) struct KeptChannel {
@@ -1066,7 +1068,9 @@ impl FennecWindow {
             .px(px(22.0))
             // FEN-318: no title bar above; a little more air at the top.
             .pt(px(20.0))
-            .pb(px(14.0))
+            // FEN-406: at the bottom, the last message sits fully above the
+            // fade drawn over the list's last `LIST_FADE` px.
+            .pb(px(LIST_FADE + 8.0))
             .when(waiting, |d| {
                 d.justify_center().items_center().child(
                     v_flex()
@@ -1109,12 +1113,34 @@ impl FennecWindow {
             .children(items)
             // FEN-318: a typing bubble, not a line of text.
             .when(working, |d| d.child(bubbles::typing(last_rise)));
+        // FEN-406: the list ends above the composer (Grok Bot's input dock is
+        // a block under its transcript too), and its last `LIST_FADE` px fade
+        // into the background, so a message scrolled past the bottom
+        // dissolves instead of being cut flat against the capsule's top edge
+        // and showing beside its rounded corners. The fade is one static
+        // quad with no handlers: wheel and clicks reach the list beneath it,
+        // and it asks for no frames (FEN-392). The scroll-to-bottom button
+        // (FEN-404) comes after it, so it is drawn over the fade, not dimmed.
         div()
             .id("main-list")
             .debug_selector(|| "main-list".to_owned())
             .relative()
             .size_full()
             .child(list)
+            .child(
+                div()
+                    .debug_selector(|| "main-list-fade".into())
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(LIST_FADE))
+                    .bg(linear_gradient(
+                        0.0,
+                        linear_color_stop(c("background"), 0.0),
+                        linear_color_stop(c("background").opacity(0.0), 1.0),
+                    )),
+            )
             .when_some(jump_look, |d, look| d.child(self.main_jump_button(look, cx)))
             // After the list, so it sees the list's offsets as laid out.
             .child(self.main_jump_watch())
