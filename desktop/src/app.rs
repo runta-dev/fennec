@@ -27,6 +27,7 @@ mod tabs;
 mod thread_refs;
 mod rail;
 mod project_panel;
+mod segment_slide;
 mod summary_panel;
 mod ingestions;
 mod main_composer;
@@ -1848,6 +1849,13 @@ impl FennecWindow {
         // FEN-316: there is no thread page any more, so the project page is
         // always the channel and this list; a card opens its session modal.
         let ingestions = self.side_tab == SideTab::Ingestions;
+        // FEN-418: the segment's pill slides and the list fades up from
+        // half opacity; frames only while that runs.
+        let (slide, slide_in, sliding) =
+            segment_slide::side(project_panel::side_index(self.side_tab), std::time::Instant::now());
+        if sliding {
+            window.request_animation_frame();
+        }
         let q = self.query(cx);
         // FEN-398: before the project's first read, a skeleton of the list.
         let unread = !self.requests.contains_key(&p.id);
@@ -2063,7 +2071,13 @@ impl FennecWindow {
                     .pb(px(14.0))
                     // FEN-318: the project's icon, name and the Sessions /
                     // Ingestions segment scroll with the list.
-                    .child(self.side_head(p, now, cx))
+                    .child(self.side_head(p, now, slide, cx))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .when(sliding, |d| {
+                                d.opacity(segment_slide::CONTENT_FROM + (1.0 - segment_slide::CONTENT_FROM) * slide_in)
+                            })
                     // FEN-334: ingestions' health and their feed.
                     .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
                     .when(!ingestions && unread, |d| {
@@ -2091,6 +2105,7 @@ impl FennecWindow {
                         d.child(glide::origin(&self.queue_glide, glide_scope))
                             .children(cards)
                     }),
+                    ),
             )
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.

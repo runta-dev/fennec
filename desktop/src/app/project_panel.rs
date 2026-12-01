@@ -8,7 +8,9 @@
 //! channel's top right opens it again. Whether it is closed is kept with
 //! the window's other local state (`side_hidden`).
 use super::*;
+use super::segment_slide;
 use crate::ui::{self, c};
+use gpui::{canvas, fill};
 
 impl FennecWindow {
     /// The pane's top row. Like the sidebar's, it moves the window; the
@@ -51,7 +53,7 @@ impl FennecWindow {
     /// the board is unreachable (FEN-75). The user had the project's large
     /// icon and name removed from here: the sidebar already shows which
     /// project this is, so the pane starts with the tabs.
-    pub(super) fn side_head(&self, p: &Project, now: u64, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn side_head(&self, p: &Project, now: u64, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("side-head")
             .debug_selector(|| "side-head".into())
@@ -60,28 +62,33 @@ impl FennecWindow {
             .items_center()
             .gap(px(8.0))
             .when(p.sync_status == "offline", |d| d.child(offline_badge(&p.synced_at, now)))
-            .child(self.side_tabs(cx))
+            .child(self.side_tabs(slide, cx))
     }
 
     /// FEN-296: Sessions and Ingestions; the picked one on a faint pill.
-    fn side_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// FEN-418: the pill slides between them and the labels cross-fade
+    /// (`segment_slide`); `slide` is the pill's position (0 = Sessions).
+    fn side_tabs(&self, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, which: SideTab| {
+            let i = side_index(which);
             let on = self.side_tab == which;
+            let lit = segment_slide::emphasis(slide, i);
             div()
                 .id(id)
                 .debug_selector(move || id.into())
+                .relative()
                 .flex_none()
                 .h(px(26.0))
                 .px(px(11.0))
                 .flex()
                 .items_center()
                 .rounded(px(13.0))
-                .when(on, |d| d.bg(c("f_field")))
                 .text_size(px(13.0))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(if on { c("f_text") } else { c("f_muted") })
+                .text_color(c("f_muted").blend(c("f_text").opacity(lit)))
                 .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    segment_slide::side_go(i);
                     this.side_tab = which;
                     // FEN-334: the list shows from what was prefetched, and
                     // is read again at once.
@@ -90,11 +97,44 @@ impl FennecWindow {
                     }
                     cx.notify();
                 }))
+                // Its laid-out bounds, for the pill painted behind the tabs.
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            segment_slide::SIDE_TABS.with(|t| {
+                                let mut t = t.borrow_mut();
+                                if t.len() <= i {
+                                    t.resize(i + 1, None);
+                                }
+                                t[i] = Some(bounds);
+                            })
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
                 .child(label)
         };
         h_flex()
+            .relative()
             .flex_none()
             .gap(px(4.0))
+            // The pill, under the labels, between the two tabs' bounds of
+            // this frame (prepaint runs for the whole tree before paint).
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let pill = segment_slide::SIDE_TABS.with(|t| segment_slide::pill(&t.borrow(), slide));
+                        if let Some(pill) = pill {
+                            window.paint_quad(fill(pill, c("f_field")).corner_radii(px(13.0)));
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
             .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
             .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
     }
@@ -110,5 +150,13 @@ impl FennecWindow {
                 this.side_hidden = false;
                 cx.notify();
             }))
+    }
+}
+
+/// FEN-418: a side tab's place in the segment.
+pub(super) fn side_index(tab: SideTab) -> usize {
+    match tab {
+        SideTab::Sessions => 0,
+        SideTab::Ingestions => 1,
     }
 }
