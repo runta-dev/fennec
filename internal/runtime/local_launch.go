@@ -31,7 +31,20 @@ type LocalLaunch struct {
 	LocalDirectory string                      `json:"local_directory"`
 	Device         string                      `json:"device"`
 	Arguments      []string                    `json:"arguments,omitempty"`
+	// Prompt is the first message, given to the agent on its command line
+	// so its first turn starts as soon as it is up (FEN-332), instead of
+	// being typed into its TUI once that has settled (~1 s later). Only
+	// agents in PromptAgents take it.
+	Prompt string `json:"prompt,omitempty"`
 }
+
+// PromptAgents start their first turn from a prompt after their options
+// (`claude [options] -- <prompt>`, `codex [options] -- <prompt>`).
+var PromptAgents = map[string]bool{"claude": true, "codex": true}
+
+// MaxLaunchPrompt keeps a launch prompt inside one command-line argument
+// (Linux allows 128 KiB per argument); longer prompts are typed instead.
+const MaxLaunchPrompt = 96 << 10
 
 type LocalTerminal struct {
 	Title    string             `json:"title,omitempty"`
@@ -91,6 +104,9 @@ func (request LocalLaunch) Validate() error {
 	}
 	if len(request.Arguments) > 256 || size > 32768 {
 		return fmt.Errorf("oversized arguments")
+	}
+	if request.Prompt != "" && (!PromptAgents[request.Agent] || request.NativeLogin || len(request.Prompt) > MaxLaunchPrompt || strings.ContainsRune(request.Prompt, 0)) {
+		return fmt.Errorf("invalid launch prompt")
 	}
 	return nil
 }
@@ -267,6 +283,10 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 	}
 	command = append(command, inlineArguments(request.Agent, agentArguments)...)
 	command = append(command, agentArguments...)
+	if request.Prompt != "" {
+		// Last, after "--", so a prompt that starts with "-" is not an option.
+		command = append(command, "--", request.Prompt)
+	}
 	if len(request.Hooks) > 0 {
 		if err := hookbridge.SaveBindings(runtime.Home, request.ID, request.Hooks); err != nil {
 			return LocalTerminal{}, err

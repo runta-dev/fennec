@@ -106,7 +106,7 @@ func (s Store) replica() (ReplicaState, error) {
 // next lock does not parse what this process just wrote.
 func (s Store) saveReplica(state ReplicaState) error {
 	path := s.replicaPath()
-	if err := writeJSON(path, state); err != nil {
+	if err := writeCompactJSON(path, state); err != nil {
 		replicas.Delete(path)
 		return err
 	}

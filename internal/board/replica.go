@@ -178,7 +178,11 @@ func (s Store) commit(path string, value any) error {
 	if err = s.saveReplica(state); err != nil {
 		return err
 	}
-	return s.materialize(state)
+	// Every other object is already materialized: the board lock brought
+	// them up to date (recoverReplica), and only this object's events were
+	// added. Replaying all of them for every write took ~50 ms on a board of
+	// 7,000 events, in front of every agent start (FEN-332).
+	return s.materializeObjects(state, map[string]bool{object: true})
 }
 func sameJSON(a, b json.RawMessage) bool {
 	var av, bv any
@@ -203,10 +207,19 @@ func memberID(value json.RawMessage) string {
 	return hex.EncodeToString(sum[:])
 }
 func (s Store) materialize(state ReplicaState) error {
+	return s.materializeObjects(state, nil)
+}
+
+// materializeObjects writes the objects in only (all of them when only is
+// nil) from the journal.
+func (s Store) materializeObjects(state ReplicaState, only map[string]bool) error {
 	objects := map[string]map[string]stampedField{}
 	members := map[string]map[string]map[string]stampedField{}
 	births := map[string]map[string]Version{}
 	for _, event := range state.Events {
+		if only != nil && !only[event.Object] {
+			continue
+		}
 		fields := objects[event.Object]
 		if fields == nil {
 			fields = map[string]stampedField{}

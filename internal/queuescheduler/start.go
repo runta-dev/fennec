@@ -30,7 +30,15 @@ const MissingMessagesFailure = "Its messages did not reach the computer that run
 // StartRun starts the agent session of a run that was just given out (state
 // "starting") and records how it went: running, or failed for the person to
 // retry. Its caller holds the run's start lock.
-func StartRun(ctx context.Context, store board.Store, executor Executor, command string, p board.Project, request board.Request) error {
+func StartRun(ctx context.Context, store board.Store, executor Executor, command string, p board.Project, request board.Request) (err error) {
+	ctx, trace := withTrace(ctx)
+	filed := time.Now()
+	if len(request.Runs) > 0 {
+		filed = request.Runs[len(request.Runs)-1].Started
+		trace.last = filed
+	}
+	defer func() { trace.log(fmt.Sprintf("%s-%d", p.Key, request.Number), time.Since(filed), err) }()
+	mark(ctx, "handoff")
 	if len(request.Messages) == 0 {
 		_, err := store.FailStart(p.ID, request.Number, request.Session, MissingMessagesFailure)
 		return err
@@ -40,13 +48,14 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 		return err
 	}
 	attempt, cancel := context.WithTimeout(ctx, StartTimeout)
-	err := executor.Start(attempt, p, request, board.RunPrompts(p, request, command))
+	err = executor.Start(attempt, p, request, board.RunPrompts(p, request, command))
 	cancel()
 	if err != nil {
 		log.Printf("queue execution: %s-%d did not start: %v", p.Key, request.Number, err)
 		return startFailed(store, p.ID, request.Number, request.Session, err)
 	}
 	_, err = store.Reconcile(p.ID, request.Number, request.Session, "live")
+	mark(ctx, "reconcile")
 	return err
 }
 

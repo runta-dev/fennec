@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Every queue's threads are mirrored as markdown under
@@ -167,7 +168,52 @@ func (s Store) mirrorThreads(objects map[string]map[string]stampedField, changed
 			}
 		}
 	}
+	if len(changed) == 0 {
+		return
+	}
+	mirrorMu.Lock()
+	defer mirrorMu.Unlock()
+	pending := pendingMirrors[s.root()]
+	if pending.projects == nil {
+		pending = pendingMirror{store: s, projects: map[string]bool{}}
+	}
 	for project := range changed {
-		_ = s.MirrorThreads(project)
+		pending.projects[project] = true
+	}
+	pendingMirrors[s.root()] = pending
+}
+
+// pendingMirrors are the projects whose thread mirrors a board lock's writes
+// changed, per board root; the lock's release renders them (flushMirrors).
+var (
+	mirrorMu       sync.Mutex
+	pendingMirrors = map[string]pendingMirror{}
+)
+
+type pendingMirror struct {
+	store    Store
+	projects map[string]bool
+}
+
+func (s Store) flushMirrors() {
+	mirrorMu.Lock()
+	pending, ok := pendingMirrors[s.root()]
+	delete(pendingMirrors, s.root())
+	mirrorMu.Unlock()
+	if !ok {
+		return
+	}
+	// A write also rebuilds any project's missing mirror (the journal
+	// replay used to visit every project.json for that).
+	entries, _ := os.ReadDir(filepath.Join(s.root(), "projects"))
+	for _, entry := range entries {
+		if entry.IsDir() && projectID.MatchString(entry.Name()) {
+			if _, err := os.Stat(s.threadsDir(entry.Name())); errors.Is(err, os.ErrNotExist) {
+				pending.projects[entry.Name()] = true
+			}
+		}
+	}
+	for project := range pending.projects {
+		_ = pending.store.MirrorThreads(project)
 	}
 }

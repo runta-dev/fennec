@@ -38,9 +38,14 @@ func (c CloudExecutor) List(ctx context.Context) ([]Session, error) {
 	return out, nil
 }
 func (c CloudExecutor) Start(ctx context.Context, p board.Project, request board.Request, prompt board.Prompt) error {
-	terminal, continued, err := ContinueThread(ctx, c.Runtime, c.Store, p.ID, request.Number)
+	terminal, continued, delivered, err := continueThread(ctx, c.Runtime, c.Store, p.ID, request.Number, &prompt)
 	if err != nil {
 		return err
+	}
+	if delivered {
+		// The agent got the prompt on its command line (FEN-332).
+		note(ctx, "prompt", "command_line")
+		return nil
 	}
 	return SendRequest(ctx, c.Store, c.Runtime.Query, terminal.Address, request, prompt.For(continued))
 }

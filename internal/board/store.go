@@ -249,7 +249,14 @@ func (s Store) lock() (func(), error) {
 		file.Close()
 		return nil, err
 	}
-	return func() { syscall.Flock(int(file.Fd()), syscall.LOCK_UN); file.Close() }, nil
+	return func() {
+		// Thread mirrors of what this lock changed are rendered once, at
+		// the end, still under the lock (FEN-332: not between a request's
+		// write and its agent's start).
+		s.flushMirrors()
+		syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+		file.Close()
+	}, nil
 }
 
 func writeJSON(path string, value any) error {
@@ -257,6 +264,23 @@ func writeJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
+	return writeFile(path, data)
+}
+
+// writeCompactJSON is writeJSON without indentation, for the multi-megabyte
+// journal: indenting it took most of the ~36 ms every board write spent
+// saving it (FEN-332).
+func writeCompactJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return writeFile(path, data)
+}
+
+// writeFile replaces path with data durably (temp file, fsync, rename).
+func writeFile(path string, data []byte) error {
+	var err error
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -801,14 +825,10 @@ func (s Store) createRequest(project, author, title string, body string, images 
 		}
 		return r, err
 	}
-	if err = s.commit(filepath.Join(s.projectDir(project), "project.json"), p); err != nil {
-		// The request is saved (and the next number is recovered from the
-		// request files), so its agent still starts.
-		s.launch(p, r, release)
-		return r, err
-	}
+	// The agent starts now; the project's next number is saved while it
+	// does (a failed save is recovered from the request files).
 	s.launch(p, r, release)
-	return r, nil
+	return r, s.commit(filepath.Join(s.projectDir(project), "project.json"), p)
 }
 
 // Reply adds a comment without scheduling work. An agent response hands the

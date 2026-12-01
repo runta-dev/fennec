@@ -64,7 +64,12 @@ func TestWaitChangeWakesOnWrite(t *testing.T) {
 		t.Fatal("returned before the wait ran out")
 	}
 
+	written := make(chan struct{})
+	// The writer finishes (thread mirrors render as its lock is released,
+	// after the change is announced) before the test's directory goes.
+	defer func() { <-written }()
 	go func() {
+		defer close(written)
 		time.Sleep(100 * time.Millisecond)
 		if _, err := s.Reply(p.ID, r.Number, "me", "", "Done"); err != nil {
 			t.Error(err)

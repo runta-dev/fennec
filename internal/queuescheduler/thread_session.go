@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -27,14 +28,22 @@ func ThreadSession(ctx context.Context, runtime *r.LocalRuntime, store board.Sto
 // carries the agent's earlier conversation for this thread: a live terminal of
 // an earlier run, or a launch that resumed one. A fresh launch does not.
 func ContinueThread(ctx context.Context, runtime *r.LocalRuntime, store board.Store, project string, number int) (terminal r.LocalTerminal, continued bool, err error) {
+	terminal, continued, _, err = continueThread(ctx, runtime, store, project, number, nil)
+	return terminal, continued, err
+}
+
+// continueThread is ContinueThread that, given the run's prompt, hands it to
+// a freshly launched agent on its command line when it can (launchPrompt).
+// delivered reports that it did: the prompt must not be typed again.
+func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.Store, project string, number int, prompt *board.Prompt) (terminal r.LocalTerminal, continued, delivered bool, err error) {
 	root := filepath.Join(runtime.Home, ".fen/board/session-locks")
 	if err := os.MkdirAll(root, 0700); err != nil {
-		return r.LocalTerminal{}, false, err
+		return r.LocalTerminal{}, false, false, err
 	}
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d", project, number))))
 	lock, err := os.OpenFile(filepath.Join(root, key), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return r.LocalTerminal{}, false, err
+		return r.LocalTerminal{}, false, false, err
 	}
 	defer lock.Close()
 	for {
@@ -43,25 +52,27 @@ func ContinueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 			break
 		}
 		if err != syscall.EWOULDBLOCK {
-			return r.LocalTerminal{}, false, err
+			return r.LocalTerminal{}, false, false, err
 		}
 		select {
 		case <-ctx.Done():
-			return r.LocalTerminal{}, false, ctx.Err()
+			return r.LocalTerminal{}, false, false, ctx.Err()
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	mark(ctx, "thread_lock")
 	request, err := store.Request(project, number)
 	if err != nil {
-		return r.LocalTerminal{}, false, err
+		return r.LocalTerminal{}, false, false, err
 	}
+	mark(ctx, "board_read")
 	if len(request.Runs) == 0 {
-		return r.LocalTerminal{}, false, fmt.Errorf("this thread has not started yet")
+		return r.LocalTerminal{}, false, false, fmt.Errorf("this thread has not started yet")
 	}
 	latest := request.Runs[len(request.Runs)-1]
 	if latest.Location != "cloud" {
-		return r.LocalTerminal{}, false, fmt.Errorf("this thread runs on the Mac")
+		return r.LocalTerminal{}, false, false, fmt.Errorf("this thread runs on the Mac")
 	}
 	agent := latest.Agent
 	if agent == "" {
@@ -77,14 +88,15 @@ func ContinueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 	}
 	raw, err := runtime.Query(ctx, "terminal.list", map[string]any{})
 	if err != nil {
-		return r.LocalTerminal{}, false, err
+		return r.LocalTerminal{}, false, false, err
 	}
 	var list struct {
 		Terminals []r.LocalTerminal `json:"terminals"`
 	}
 	if json.Unmarshal(raw, &list) != nil {
-		return r.LocalTerminal{}, false, fmt.Errorf("invalid session listing")
+		return r.LocalTerminal{}, false, false, fmt.Errorf("invalid session listing")
 	}
+	mark(ctx, "terminal_list")
 	previous := ""
 	for i := len(request.Runs) - 1; i >= 0; i-- {
 		run := request.Runs[i]
@@ -110,7 +122,7 @@ func ContinueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 	if terminal.Address == "" {
 		p, err := store.Project(project)
 		if err != nil {
-			return r.LocalTerminal{}, false, err
+			return r.LocalTerminal{}, false, false, err
 		}
 		args := LaunchArguments(p, request, agent)
 		id := request.Session
@@ -119,19 +131,37 @@ func ContinueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		}
 		continued = previous != ""
 		launch := r.LocalLaunch{ID: id, ResumeFrom: previous, Agent: agent, Device: store.Routing().Device, LocalDirectory: "/", Arguments: args}
+		launch.Prompt = launchPrompt(store, request, agent, prompt, continued)
+		if launch.Prompt != "" {
+			// Journalled like a typed delivery, so nothing types it again.
+			if err = beginDelivery(store, request.Session); err != nil {
+				launch.Prompt = ""
+			}
+		}
 		terminal, err = runtime.Launch(ctx, launch)
 		if errors.Is(err, r.ErrResumeUnavailable) {
 			// The earlier run never got a conversation (FEN-11: its input was
 			// refused). Nothing launched yet, so start fresh with the full
 			// thread instead of failing the follow-up for good.
 			launch.ResumeFrom, continued = "", false
+			if launch.Prompt != "" {
+				launch.Prompt = launchPrompt(store, request, agent, prompt, false)
+			}
 			terminal, err = runtime.Launch(ctx, launch)
 		}
 		if err != nil {
-			return r.LocalTerminal{}, false, err
+			return r.LocalTerminal{}, false, false, err
 		}
+		if launch.Prompt != "" {
+			if err = finishDelivery(store, request.Session); err != nil {
+				return r.LocalTerminal{}, false, false, err
+			}
+			delivered = true
+		}
+		mark(ctx, "launch")
+		noteTimings(ctx, "launch_steps", terminal.Timings)
 		if terminal.State == "finished" {
-			return r.LocalTerminal{}, false, fmt.Errorf("the resumed session has ended")
+			return r.LocalTerminal{}, false, false, fmt.Errorf("the resumed session has ended")
 		}
 		if terminal.Labels == nil {
 			terminal.Labels = map[string]string{}
@@ -141,14 +171,16 @@ func ContinueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 	id := terminal.Labels["fennec.session"]
 	_, err = runtime.Query(ctx, "terminal.label", map[string]any{"terminal": terminal.Address, "labels": map[string]string{"fennec.queue": project, "fennec.request": fmt.Sprint(number)}})
 	if err != nil {
-		return r.LocalTerminal{}, false, err
+		return r.LocalTerminal{}, false, false, err
 	}
+	mark(ctx, "label")
 	if err = store.BindSession(project, number, request.Session, id); err != nil {
-		return r.LocalTerminal{}, false, err
+		return r.LocalTerminal{}, false, false, err
 	}
+	mark(ctx, "bind")
 	terminal.Labels["fennec.queue"] = project
 	terminal.Labels["fennec.request"] = fmt.Sprint(number)
-	return terminal, continued, nil
+	return terminal, continued, delivered, nil
 }
 
 // LaunchArguments are the model and reasoning-effort flags for the agent of a
@@ -182,4 +214,19 @@ func LaunchArguments(p board.Project, request board.Request, agent string) []str
 		}
 	}
 	return args
+}
+
+// launchPrompt is the prompt to give a fresh agent on its command line, or
+// "" to type it once the agent is up: only agents that take one, without
+// images (their paths are pasted, which attaches them), and short enough
+// for one argument.
+func launchPrompt(store board.Store, request board.Request, agent string, prompt *board.Prompt, continued bool) string {
+	if prompt == nil || !r.PromptAgents[agent] || len(board.RequestAttachments(request)) > 0 {
+		return ""
+	}
+	text := prompt.For(continued)
+	if text == "" || len(text) > r.MaxLaunchPrompt || strings.ContainsRune(text, 0) {
+		return ""
+	}
+	return text
 }
