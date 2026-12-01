@@ -61,6 +61,8 @@ pub(crate) struct MainState {
     typing_shown: std::cell::Cell<bool>,
     /// FEN-344: the messages rising into place now (`enter`).
     entering: std::cell::RefCell<enter::Entering>,
+    /// FEN-382: the list gliding down to a new message (`follow`).
+    follow: std::cell::Cell<Option<follow::Follow>>,
     /// FEN-344: this channel has had its first read since it was shown, so
     /// what a read adds is new (it rises) rather than history.
     live: bool,
@@ -184,6 +186,7 @@ impl MainState {
             hold_scroll: false,
             typing_shown: std::cell::Cell::new(false),
             entering: Default::default(),
+            follow: std::cell::Cell::new(None),
             live: false,
             loading_older: false,
             load_failed: false,
@@ -220,6 +223,7 @@ impl MainState {
         // FEN-344: what came in meanwhile shows in place, it doesn't rise.
         self.live = false;
         self.entering.get_mut().clear();
+        self.follow.set(None);
         // FEN-358: a page on its way for the old channel is dropped.
         self.loading_older = false;
         self.older_anchor.set(None);
@@ -335,6 +339,7 @@ impl FennecWindow {
         let Some(id) = id else { return false };
         self.main.focus = Some((id, sessions::now_ms()));
         self.main.focus_scroll.set(true);
+        self.main.follow.set(None);
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(FOCUS_MS + 50)).await;
             let _ = this.update(cx, |_, cx| cx.notify());
@@ -446,6 +451,7 @@ impl FennecWindow {
         self.sync_main(project, window, cx);
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         if again {
+            self.main.follow.set(None);
             self.main.scroll.scroll_to_bottom();
         }
     }
@@ -552,7 +558,11 @@ impl FennecWindow {
         // FEN-344: what this read adds rises into place, as in Grok Bot,
         // when the list goes to it: not a first read (history), and not
         // while a channel shown again keeps where it was scrolled.
-        let rise = self.main.live && !self.main.hold_scroll && !ui::reduce_motion();
+        // FEN-382: only when the list follows the bottom: scrolled up, the
+        // person reads where they are and the list doesn't move.
+        let following = !self.main.hold_scroll
+            && (!self.main.live || self.main.follow.get().is_some() || follow::near_bottom(&self.main.scroll));
+        let rise = self.main.live && following && !ui::reduce_motion();
         let before = self.main.seen;
         let now = std::time::Instant::now();
         let entering = self.main.entering.get_mut();
@@ -578,8 +588,16 @@ impl FennecWindow {
         let newest = channel.messages.last().map_or(0, |m| m.id);
         if newest != self.main.seen {
             self.main.seen = newest;
-            if !std::mem::take(&mut self.main.hold_scroll) {
-                self.main.scroll.scroll_to_bottom();
+            if following {
+                if self.main.live && !ui::reduce_motion() {
+                    // FEN-382: glide down to it from where the list is.
+                    let from = self.main.scroll.offset().y;
+                    self.main.follow.set(Some(follow::Follow::new(from, now)));
+                } else {
+                    // A first read (history), or Reduce motion: at once.
+                    self.main.follow.set(None);
+                    self.main.scroll.scroll_to_bottom();
+                }
             }
         }
         self.main.hold_scroll = false;
@@ -670,6 +688,8 @@ impl FennecWindow {
         self.request_images.by_queue.remove(&key);
         self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
+        // Grok jumps to the bottom on send (`origin: "submit"`).
+        self.main.follow.set(None);
         self.main.scroll.scroll_to_bottom();
         cx.notify();
         self.post_pending(project, token, window, cx);
@@ -944,6 +964,14 @@ impl FennecWindow {
         if self.main.entering.borrow_mut().prune(frame) {
             window.request_animation_frame();
         }
+        // FEN-382: the list gliding down to a new message, a frame at a time.
+        if let Some(f) = self.main.follow.get() {
+            if f.apply(&self.main.scroll, frame) {
+                window.request_animation_frame();
+            } else {
+                self.main.follow.set(None);
+            }
+        }
         let row_count = rows.len();
         let ring_key = self.main.ring.map(|(id, _, _)| id.to_string());
         let (items, focus_ix, ring_ix) = bubbles::bubbles(rows, focus.as_deref(), ring_key.as_deref());
@@ -986,7 +1014,8 @@ impl FennecWindow {
             // The last frame's offset: at the bottom, it stays there with the
             // bubble below the last message in view, not under the box.
             let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0);
-            if at_bottom {
+            // A glide on its way already ends at the bottom, bubble included.
+            if at_bottom && self.main.follow.get().is_none() {
                 self.main.scroll.scroll_to_bottom();
             }
         }
@@ -1001,6 +1030,8 @@ impl FennecWindow {
             .track_scroll(&self.main.scroll)
             // FEN-358: scrolling up near the top reads an earlier page.
             .on_scroll_wheel(cx.listener(|this, _: &ScrollWheelEvent, window, cx| {
+                // FEN-382: the person scrolling takes over from a glide.
+                this.main.follow.set(None);
                 if this.wants_older_main() {
                     this.load_older_main(window, cx);
                 }
@@ -1058,6 +1089,7 @@ impl FennecWindow {
 mod bubbles;
 mod derived;
 mod enter;
+mod follow;
 mod quote;
 #[cfg(test)]
 mod quote_tests;

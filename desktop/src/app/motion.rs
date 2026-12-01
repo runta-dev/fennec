@@ -59,6 +59,13 @@ pub const EASE: Bezier = Bezier(0.25, 0.1, 0.25, 1.0);
 /// CSS `ease-in-out`.
 pub const EASE_IN_OUT: Bezier = Bezier(0.42, 0.0, 0.58, 1.0);
 
+/// Grok's `--ease-drawer`, `(.32,.72,0,1)`: content travelling a long way.
+pub const DRAWER: Bezier = Bezier(0.32, 0.72, 0.0, 1.0);
+/// FEN-382: the channel following a new message down to the bottom glides
+/// for Grok's drawer duration (500 ms) on its drawer curve: most of the way
+/// in the first ~150 ms, then a soft landing. Reduce motion jumps instead.
+pub const FOLLOW: Duration = Duration::from_millis(500);
+
 /// With Reduce motion on, entrances and exits are this long a fade only.
 pub const REDUCED: Duration = Duration::from_millis(120);
 /// A dialog closing.

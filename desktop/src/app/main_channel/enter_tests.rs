@@ -81,22 +81,55 @@ fn the_first_read_shows_in_place(cx: &mut TestAppContext) {
 }
 
 /// The owner agent's reply coming in at the bottom rises like the person's
-/// message (Grok Bot animates every appended row the same way); the list is
-/// at the bottom from the first frame.
+/// message (Grok Bot animates every appended row the same way), and the
+/// list glides down to it (FEN-382) rather than jumping.
 #[gpui::test]
-fn a_reply_rises_into_place_without_moving_the_list(cx: &mut TestAppContext) {
+fn a_reply_rises_into_place_while_the_list_glides_down(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    let before = scroll(&app, cx);
     let delta = MainChannel { messages: vec![message(41, true)], handled: Some(40), next: 42, ..Default::default() };
     cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(delta, true, cx)));
     cx.run_until_parked();
-    let rising = top(cx, "main-message-41");
-    let list = scroll(&app, cx);
-    assert_eq!(list.0, -list.1, "at the bottom at once");
-    settle(&app, cx);
-    let landed = top(cx, "main-message-41");
-    let drop = f32::from(rising - landed);
+    // The frame that first draws it still holds the old bottom; the next
+    // knows the new one and the glide is under way, not done.
+    redraw(&app, cx);
+    let gliding = scroll(&app, cx);
+    assert!(gliding.1 > before.1, "the list grew: {before:?} → {gliding:?}");
+    assert!(gliding.0 > -gliding.1, "not at the new bottom at once: {gliding:?}");
+    app.read_with(cx, |app, _| assert!(app.main.follow.get().is_some(), "gliding"));
+    let rising = top(cx, "main-message-41") + (before.0 - gliding.0);
+    std::thread::sleep(super::super::motion::FOLLOW);
+    redraw(&app, cx);
+    redraw(&app, cx);
+    let landed = scroll(&app, cx);
+    assert_eq!(landed.0, -landed.1, "it lands at the bottom");
+    app.read_with(cx, |app, _| assert!(app.main.follow.get().is_none(), "and stops asking for frames"));
+    // In list coordinates (scroll taken out), the row came up by its rise.
+    let drop = f32::from(rising - (top(cx, "main-message-41") + (before.0 - landed.0)));
     assert!(drop > RISE / 2.0 && drop <= RISE + 0.01, "drawn up to 12 px low at first: {drop}");
-    assert_eq!(scroll(&app, cx), list, "the rise doesn't change layout or scroll");
+}
+
+/// FEN-382: scrolled up reading history, a new message doesn't pull the
+/// list down, and doesn't animate.
+#[gpui::test]
+fn scrolled_up_a_reply_leaves_the_list_alone(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.main.scroll.set_offset(gpui::point(px(0.0), px(-200.0)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let before = scroll(&app, cx);
+    assert!(before.0 > -before.1 + px(100.0), "scrolled up: {before:?}");
+    let delta = MainChannel { messages: vec![message(41, true)], handled: Some(40), next: 42, ..Default::default() };
+    cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(delta, true, cx)));
+    cx.run_until_parked();
+    redraw(&app, cx);
+    app.read_with(cx, |app, _| {
+        assert!(app.main.follow.get().is_none());
+        assert_eq!(app.main.entering.borrow().offset("41", Instant::now()), 0.0);
+    });
+    assert_eq!(scroll(&app, cx).0, before.0, "the list stays where it was read");
 }
 
 /// The person's message rises from Send; the board's copy replacing it

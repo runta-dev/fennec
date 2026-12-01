@@ -155,6 +155,8 @@ impl FennecWindow {
         let n = RINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.main.ring = Some((id, std::time::Instant::now(), n));
         self.main.ring_scroll.set(true);
+        // FEN-382: nor does a glide down to a new message.
+        self.main.follow.set(None);
         // An earlier page's anchor would undo the jump in the same frame.
         self.main.older_anchor.set(None);
         // Drawn once more when it's over, so it goes.
