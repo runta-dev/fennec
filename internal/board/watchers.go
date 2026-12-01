@@ -988,10 +988,10 @@ func (s Store) writeRejectionKnowledge(project string, list []WatcherRejection) 
 		return err
 	}
 	var b strings.Builder
-	b.WriteString("---\ntype: Decision\ntitle: Watcher proposals the person rejected\n")
+	b.WriteString("---\ntype: Decision\ntitle: Trigger proposals the person rejected\n")
 	b.WriteString("description: Watchers the owner agent proposed or started and the person turned down or stopped, with their reasons, so similar proposals are not made again. Written by Fennec (FEN-441) on each rejection.\n")
 	b.WriteString("tags: [owner-agent, watchers]\nsources: [FEN-441]\ngenerated_by: fennec\n---\n\n")
-	b.WriteString("# Watcher proposals the person rejected\n\n")
+	b.WriteString("# Trigger proposals the person rejected\n\n")
 	b.WriteString("Don't propose or start these again, or anything like them, unless the person asks. \"stopped\" ones were started and the person stopped them. Newest first.\n\n")
 	for i := len(list) - 1; i >= 0; i-- {
 		r := list[i]

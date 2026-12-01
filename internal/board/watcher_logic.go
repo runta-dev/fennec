@@ -555,10 +555,10 @@ func (s Store) writeLessonKnowledge(project string, f WatcherLogicFile) error {
 		return err
 	}
 	var b strings.Builder
-	b.WriteString("---\ntype: Decision\ntitle: What the watchers' outcomes taught\n")
+	b.WriteString("---\ntype: Decision\ntitle: What the triggers' outcomes taught\n")
 	b.WriteString("description: Lessons the owner agent drew in watcher reviews from what watchers' actions led to (did a nudge help or interrupt work?), each with its evidence, and the logic versions they led to. Written by Fennec (FEN-442).\n")
 	b.WriteString("tags: [owner-agent, watchers]\nsources: [FEN-442]\ngenerated_by: fennec\n---\n\n")
-	b.WriteString("# What the watchers' outcomes taught\n\nNewest first.\n\n")
+	b.WriteString("# What the triggers' outcomes taught\n\nNewest first.\n\n")
 	for i := len(f.Lessons) - 1; i >= 0; i-- {
 		l := f.Lessons[i]
 		v := ""

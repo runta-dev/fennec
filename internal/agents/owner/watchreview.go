@@ -289,7 +289,7 @@ func (r Runner) reviewIfDue(project string, now time.Time) (time.Time, error) {
 // reviewStatus shows the watcher review among the watchers, as a watcher
 // that is always well: the supervisor doesn't run it, the runner does.
 func (r Runner) reviewStatus(project string, now time.Time, triggers int, ran bool) {
-	st := ingestion.Status{Name: board.WatcherReviewName, Project: project, Title: "Watcher review",
+	st := ingestion.Status{Name: board.WatcherReviewName, Project: project, Title: "Trigger review",
 		Cadence: r.Watch.fallback(), Health: ingestion.OK, Since: now}
 	if ran {
 		st.Last = &ingestion.Heartbeat{Started: now, At: now, OK: true, Items: triggers}

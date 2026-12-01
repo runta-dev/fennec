@@ -7,8 +7,10 @@
 //! reason in the project's knowledge so it doesn't propose the same again.
 //!
 //! #494: creating a watcher needs no approval. Its message is then a
-//! restrained notice (`started_notice`): "Started a watcher" and its title,
-//! why, one muted line of what it watches and how often, and a small Stop.
+//! restrained notice (`started_notice`): "Added a trigger" and its title,
+//! why, one muted line of what it checks and how often, and a small Stop;
+//! once stopped, the head reads "Trigger stopped" (FEN-453: people see
+//! watchers as **Triggers**).
 //! A stop is kept like a rejection and counts against the watcher in the
 //! ledger (FEN-442); "Say why" works as on a rejected card.
 //!
@@ -150,9 +152,10 @@ impl FennecWindow {
                         cx.stop_propagation();
                         this.start_reply(id, window, cx);
                     }))
-                    .child(format!("· {}", t("watcher_say_why")))
+                    .child(t("watcher_say_why"))
             });
-            footer.debug_selector(move || format!("proposal-state-{id}")).child(t("watcher_stopped")).children(say_why)
+            // FEN-453: the head already says "Trigger stopped".
+            footer.debug_selector(move || format!("proposal-state-{id}")).children(say_why)
         } else {
             let project = project.to_owned();
             footer
@@ -186,7 +189,7 @@ impl FennecWindow {
                     .gap(px(6.0))
                     .pb(px(4.0))
                     .items_baseline()
-                    .child(div().flex_none().text_size(px(11.5)).text_color(c("f_muted")).child(t("watcher_started")))
+                    .child(div().flex_none().text_size(px(11.5)).text_color(c("f_muted")).child(t(if stopped { "watcher_stopped" } else { "watcher_started" })))
                     .child(div().min_w_0().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(c("f_text")).child(w.title.clone())),
             )
             .child(div().when(stopped, |d| d.opacity(0.6)).child(why))
@@ -503,16 +506,16 @@ mod tests {
         crate::i18n::set_language("en-US");
         assert_eq!(checks_line(&w), "Every day");
         assert_eq!(watches_line(&w, "FEN"), "FEN-412's status");
-        assert_eq!(stops_line(&w, "FEN"), "After it wakes Fennec once");
+        assert_eq!(stops_line(&w, "FEN"), "After it fires once");
         w.every = "6h".into();
         w.first = "1d".into();
         w.retire.after = "7d".into();
         w.retire.thread_done = true;
         assert_eq!(checks_line(&w), "Every 6 h, first in 1 day");
-        assert_eq!(stops_line(&w, "FEN"), "After it wakes Fennec once, after 7 days or when FEN-412 is done");
+        assert_eq!(stops_line(&w, "FEN"), "After it fires once, after 7 days or when FEN-412 is done");
         crate::i18n::set_language("zh-CN");
         assert_eq!(checks_line(&w), "每 6 小时，首次在 1 天后");
-        assert_eq!(stops_line(&w, "FEN"), "唤醒一次后、7 天后或 FEN-412 完成后");
+        assert_eq!(stops_line(&w, "FEN"), "触发一次后、7 天后或 FEN-412 完成后");
         w.retire = Default::default();
         assert_eq!(stops_line(&w, "FEN"), "一直运行，直到你停用");
         w.what = "看 FEN-412 部署后是否正常".into();

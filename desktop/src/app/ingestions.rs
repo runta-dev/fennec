@@ -263,8 +263,8 @@ impl FennecWindow {
     }
 
     fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, now: u64, cx: &mut Context<Self>) -> AnyElement {
-        // FEN-410: with no watcher, says so; with some, the list is just
-        // their cards (the user had an intro line, an ear on each card and a
+        // FEN-410: with no watcher, says so (FEN-453: one line, no
+        // subtitle); with some, the list is just their cards (the user had an intro line, an ear on each card and a
         // "new sense" placeholder removed as noise).
         if feed.ingestions.is_empty() {
             return v_flex()
@@ -273,7 +273,6 @@ impl FennecWindow {
                 .pt(px(super::SIDE_LIST_TOP + 28.0))
                 .px(px(12.0))
                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(t("ingestions_none")))
-                .child(div().text_center().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(t("ingestions_intro")))
                 .into_any_element();
         }
         let focused = self.watcher_focus.clone();
@@ -358,7 +357,7 @@ impl FennecWindow {
                                         .text_color(c("f_muted"))
                                         .child(what_of(st, face)),
                                 )
-                                // FEN-445 (user: 「右下角放最后一次通知的时间」):
+                                // FEN-445 (user: put the last notification time bottom right):
                                 // when it last woke Fennec, like a Sessions
                                 // card's age ("5m", "2h"); nothing if never.
                                 .children(last_fired(feed.ledger.get(&st.name), now).map(|age| {
@@ -1756,22 +1755,22 @@ mod tests {
         assert!(flash_level(FLASH).is_none());
     }
 
-    /// FEN-410: people see Watchers, never "ingestion", FEN-388's
-    /// "Automation" or the dropped "Senses", in any language; a catch reads
-    /// as noticing.
+    /// FEN-410/FEN-453: people see Triggers (zh-CN translated), never
+    /// "ingestion", FEN-388's "Automation", or the dropped "Senses" and
+    /// "Watchers" (and their zh-CN word), in any language.
     #[test]
     fn senses_vocabulary() {
         let all: serde_json::Value = serde_json::from_str(include_str!("../../../native/macos/UI/translations.json")).unwrap();
         let mut checked = 0;
         for (key, langs) in all["messages"].as_object().unwrap() {
-            let ours = key.starts_with("desktop.ingestion");
+            let ours = key.starts_with("desktop.ingestion") || key.starts_with("desktop.watcher_");
             if !ours {
                 continue;
             }
             for (lang, text) in langs.as_object().unwrap() {
                 let text = text.as_str().unwrap().to_lowercase();
-                // The Chinese for "automation" and FEN-388's "auto patrol".
-                for banned in ["ingestion", "automation", "\u{81ea}\u{52a8}\u{5316}", "\u{81ea}\u{52a8}\u{5de1}\u{68c0}", "owner agent", "thread"] {
+                // The Chinese for "automation", FEN-388's "auto patrol" and FEN-410's "senses".
+                for banned in ["ingestion", "automation", "\u{81ea}\u{52a8}\u{5316}", "\u{81ea}\u{52a8}\u{5de1}\u{68c0}", "\u{611f}\u{77e5}", "owner agent", "thread", "watcher"] {
                     assert!(!text.contains(banned), "{key} ({lang}) says {banned:?}: {text}");
                 }
                 if lang.starts_with("en") {
@@ -1783,8 +1782,8 @@ mod tests {
         assert!(checked > 300, "only {checked} strings checked");
         let t = crate::i18n::t;
         assert!(!t("ingestions").is_empty() && t("ingestions") != "desktop.ingestions");
-        if t("ingestion_line_other").starts_with("Watches") {
-            assert_eq!(t("ingestions"), "Watchers");
+        if t("ingestion_line_other").starts_with("When") {
+            assert_eq!(t("ingestions"), "Triggers");
         }
     }
 }
