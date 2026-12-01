@@ -23,9 +23,12 @@ func TestReadyComputerThatCannotBeReachedIsReportedUnreachable(t *testing.T) {
 	c := &Controller{
 		Account:      manager,
 		Connectivity: connectivity.NewMonitor(func() bool { return online }, time.Hour),
-		CloudUnreachable: func(e uint64) bool {
+		CloudConnection: func(e uint64) string {
 			askedEpoch.Store(e)
-			return down.Load()
+			if down.Load() {
+				return "unreachable"
+			}
+			return "ready"
 		},
 	}
 	c.runtime = RuntimeState{Epoch: epoch, RuntimeID: "owned", Stage: "ready"}
@@ -50,5 +53,16 @@ func TestReadyComputerThatCannotBeReachedIsReportedUnreachable(t *testing.T) {
 	c.runtime.Stage = "preparing"
 	if stage := c.runtimeSnapshot().Stage; stage != "preparing" {
 		t.Fatalf("preparation reported %q", stage)
+	}
+	c.runtime.Stage = "failed"
+	c.runtimeRetry = true
+	state = c.runtimeSnapshot()
+	if state.Stage != "failed" || !state.Retrying || state.Preparation["stage"] != "unreachable" {
+		t.Fatalf("lost connection must not stop setup retries: %+v", state)
+	}
+	down.Store(false)
+	state = c.runtimeSnapshot()
+	if state.Preparation["stage"] != "setup_retrying" || state.Connection != "ready" {
+		t.Fatalf("recovery retained a connection error: %+v", state)
 	}
 }

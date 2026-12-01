@@ -21,16 +21,18 @@ import (
 )
 
 type RuntimeState struct {
-	Epoch      uint64 `json:"epoch"`
-	Generation uint64 `json:"generation"`
-	Pending    bool   `json:"pending"`
-	Running    bool   `json:"running"`
-	Offline    bool   `json:"offline,omitempty"`
-	Stage      string `json:"stage"`
-	RuntimeID  string `json:"runtime_id,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Epoch       uint64            `json:"epoch"`
+	Generation  uint64            `json:"generation"`
+	Pending     bool              `json:"pending"`
+	Running     bool              `json:"running"`
+	Offline     bool              `json:"offline,omitempty"`
+	Stage       string            `json:"stage"`
+	RuntimeID   string            `json:"runtime_id,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Connection  string            `json:"connection,omitempty"`
+	Preparation map[string]string `json:"preparation,omitempty"`
 	// Retrying marks a failed preparation that the daemon retries on its own,
-	// so the UI can say "reconnecting" instead of asking for a Retry click.
+	// so the UI can show automatic setup retry without claiming a lost connection.
 	Retrying bool                         `json:"retrying,omitempty"`
 	Events   map[string]map[string]string `json:"events,omitempty"`
 }
@@ -56,7 +58,10 @@ func (c *Controller) runtimeSnapshot() RuntimeState {
 	account := c.Account.Snapshot()
 	online := c.Connectivity == nil || c.Connectivity.Online()
 	// Asked before taking c.mu: the services take their own lock.
-	unreachable := online && c.CloudUnreachable != nil && c.CloudUnreachable(account.Epoch)
+	connection := ""
+	if online && c.CloudConnection != nil {
+		connection = c.CloudConnection(account.Epoch)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.runtime.Epoch != account.Epoch {
@@ -66,6 +71,7 @@ func (c *Controller) runtimeSnapshot() RuntimeState {
 		return RuntimeState{Epoch: account.Epoch, Stage: "idle"}
 	}
 	result := c.runtime
+	result.Connection = connection
 	result.Pending = c.runtimeAgain
 	result.Retrying = result.Stage == "failed" && c.runtimeRetry
 	result.Events = make(map[string]map[string]string, len(c.runtime.Events))
@@ -85,9 +91,10 @@ func (c *Controller) runtimeSnapshot() RuntimeState {
 	// A prepared computer this online Mac cannot reach is not ready. Only the
 	// reported stage changes: the resident channel keeps reconnecting, and the
 	// stage returns to ready as soon as it does.
-	if unreachable && account.Active() && result.Stage == "ready" {
+	if connection == "unreachable" && account.Active() && result.Stage == "ready" {
 		result.Stage = "unreachable"
 	}
+	result.Preparation = runtimePreparation(result)
 	return result
 }
 func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, error) {

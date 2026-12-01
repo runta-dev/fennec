@@ -897,10 +897,10 @@ window.renderPreparation = state => {
   const row = document.createElement('div'); row.className = 'preparation-row';
   const title = document.createElement('span'); title.className = 'preparation-title';
   const reasons = {network_offline:"[[i18n:ui.offline_waiting_for_network]]", cloud_unreachable:"[[i18n:ui.cant_reach_cloud_computer]]", server_unreachable:"[[i18n:ui.cant_reach_your_server]]", native_credentials_need_attention:"[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]",model_routes_need_attention:"[[i18n:ui.some_agent_models_need_configuration]]", routes_configured_inference_pending:"[[i18n:ui.models_configured_verification_pending]]", no_local_model_credentials:"[[i18n:ui.no_local_model_credentials_configured]]", no_model_providers:"[[i18n:ui.no_model_providers_configured]]", no_compatible_model_providers:"[[i18n:ui.no_compatible_model_configuration]]", provider_catalog_unavailable:"[[i18n:ui.unable_to_load_model_configuration]]", provider_selection_required:"[[i18n:ui.waiting_for_model_provider_selection]]", billing_restricted:"[[i18n:ui.choose_plan_or_add_credits_to_create_cloud_computer]]"};
-  title.textContent = reasons[state.status] || titles[state.stage] || "[[i18n:ui.preparing_2]]";
+  title.textContent = state.stage === 'setup_retrying' ? "[[i18n:ui.retrying_setup]]" : state.stage === 'session_unavailable' ? "[[i18n:ui.sessions_connection_unavailable]]" : reasons[state.status] || titles[state.stage] || "[[i18n:ui.preparing_2]]";
   const indicator = document.createElement('span'); indicator.className = 'preparation-indicator';
   // Unreachable reads like offline: nothing to do but wait, and no progress.
-  const isUnreachable = state.stage === 'unreachable';
+  const isUnreachable = state.stage === 'unreachable' || state.stage === 'session_unavailable';
   const isOffline = state.stage === 'offline' || isUnreachable;
   const needsAction = ['failed', 'credentials_required', 'agents_installed'].includes(state.stage);
   panel.setAttribute('aria-busy', String(!needsAction && !isOffline));

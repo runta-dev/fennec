@@ -1028,25 +1028,22 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         let runtime = state["runtime"] as? [String:Any] ?? [:]
         let events = runtime["events"] as? [String:[String:String]] ?? [:]
-        preparationState = events["runtime_progress"] ?? [:]
+        preparationState = runtime["preparation"] as? [String:String] ?? events["runtime_progress"] ?? [:]
         if let id = runtime["runtime_id"] as? String { preparationState["runtime_id"] = id }
-        if runtime["stage"] as? String == "failed" {
+        if runtime["preparation"] == nil, runtime["stage"] as? String == "failed" {
             preparationState["stage"] = "failed"
             // Keep the specific reason the UI can act on (out of credits: add
             // credits); anything else is the generic preparation failure.
             if preparationState["status"] != "billing_restricted" { preparationState["status"] = "runtime_preparation_failed" }
-            // The daemon retries this failure on its own (FEN-97): show it
-            // reconnecting, like an unreachable computer, not a Retry prompt.
             if runtime["retrying"] as? Bool == true {
-                preparationState["stage"] = "unreachable"
-                preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
+                preparationState["stage"] = "setup_retrying"
             }
         }
         if runtime["stage"] as? String == "offline" || runtime["offline"] as? Bool == true || (!online && authorized && runtime["stage"] as? String != "disabled") {
             preparationState["stage"] = "offline"
             preparationState["status"] = "network_offline"
         }
-        if online, runtime["stage"] as? String == "unreachable" {
+        if online, preparationState["stage"] == "unreachable" || runtime["stage"] as? String == "unreachable" {
             preparationState["stage"] = "unreachable"
             preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
         }
@@ -1385,7 +1382,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         if action.hasPrefix("update-open-url:"),let data=String(action.dropFirst(16)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let text=params["url"] as? String,let url=URL(string:text),url.scheme=="https",(url.host=="github.com" || url.host=="runta.com" || url.host?.hasSuffix(".runta.com")==true || url.host=="runta.xyz" || url.host?.hasSuffix(".runta.xyz")==true) {NSWorkspace.shared.open(url);return}
-        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; renderRefreshActivity(); return }
+        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
         if action.hasPrefix("toggle-takeover:") { let agent = String(action.dropFirst(16)); mutate("takeover.set",["agent":agent,"enabled":!takeoverAgents.contains(agent)]); return }
         if action.hasPrefix("approve:") || action.hasPrefix("deny:") { let id = String(action.split(separator:":",maxSplits:1).last ?? ""); mutate("approvals.decide",["id":id,"allow":action.hasPrefix("approve:")]); return }

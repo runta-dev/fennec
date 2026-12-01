@@ -3073,6 +3073,20 @@
       "zh-CN": "无法连接到你的服务器",
       "zh-TW": "無法連線到你的伺服器"
     },
+    "ui.retrying_setup": {
+      "en-US": "Setup incomplete · Retrying automatically",
+      "ja": "設定が未完了です · 自動的に再試行します",
+      "ko": "설정 미완료 · 자동으로 다시 시도합니다",
+      "zh-CN": "设置尚未完成 · 正在自动重试",
+      "zh-TW": "設定尚未完成 · 正在自動重試"
+    },
+    "ui.sessions_connection_unavailable": {
+      "en-US": "Can't connect to sessions",
+      "ja": "セッションに接続できません",
+      "ko": "세션에 연결할 수 없습니다",
+      "zh-CN": "无法连接会话服务",
+      "zh-TW": "無法連線到工作階段服務"
+    },
     "ui.reconnects_automatically": {
       "en-US": "Fennec keeps trying and reconnects automatically",
       "ja": "Fennec は自動的に再接続を試み続けます",
