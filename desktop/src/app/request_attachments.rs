@@ -106,8 +106,9 @@ impl PasteSource {
     }
 }
 
-/// The draft key of the main channel's box (FEN-294); project drafts are
-/// keyed by project ID and replies by `reply:<project>:<n>`.
+/// The draft key of the main channel's box (FEN-294; `MainState::key`, one
+/// channel today); project drafts are keyed by project ID and replies by
+/// `reply:<project>:<n>`.
 pub(super) const MAIN_DRAFT: &str = "main:";
 
 fn is_image_path(path: &std::path::Path) -> bool {
@@ -230,7 +231,7 @@ impl FennecWindow {
             return false;
         }
         let key = if self.main.input.read(cx).focus_handle(cx).is_focused(window) {
-            MAIN_DRAFT.to_owned()
+            self.main.key.clone()
         } else {
             let reply = self.reply.read(cx).focus_handle(cx).is_focused(window);
             if !reply && !self.composer.read(cx).focus_handle(cx).is_focused(window) {
@@ -414,7 +415,7 @@ impl FennecWindow {
         if drafts.is_pending(&key) || !drafts.send_when_ready.remove(&key) {
             return;
         }
-        if key == MAIN_DRAFT {
+        if key == self.main.key {
             if self.route == Some(Route::Main) {
                 self.send_main(window, cx);
             }

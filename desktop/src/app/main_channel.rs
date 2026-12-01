@@ -3,7 +3,6 @@
 //! message (or burst of them) wakes a fresh owner agent there, which answers
 //! in the channel and files or steers Fennec threads. Messages posted while
 //! it works interrupt it. The page long-polls the channel while it is shown.
-use super::request_attachments::MAIN_DRAFT;
 use super::*;
 
 pub(crate) struct MainState {
@@ -17,6 +16,13 @@ pub(crate) struct MainState {
     scroll: ScrollHandle,
     /// The newest message id the list was scrolled to.
     seen: u64,
+    /// The channel shown, as the key of its draft (FEN-294): its unsent text
+    /// here and in the saved state, its images in `Drafts` under the same key.
+    /// One channel today (`MAIN_DRAFT`); FEN-298 gives each project its own,
+    /// and switching calls `switch_channel` so each keeps its draft.
+    pub(super) key: String,
+    /// Unsent text of the channels not shown, by key.
+    drafts: std::collections::BTreeMap<String, String>,
 }
 
 /// A message on its way, with the images pasted into it (FEN-294).
@@ -49,7 +55,42 @@ impl MainState {
             polling: false,
             scroll: ScrollHandle::new(),
             seen: 0,
+            key: super::request_attachments::MAIN_DRAFT.to_owned(),
+            drafts: Default::default(),
         }
+    }
+
+    /// Every channel's unsent text, the shown one's from its box.
+    pub(super) fn drafts_with_current(&self, cx: &App) -> std::collections::BTreeMap<String, String> {
+        let mut all = self.drafts.clone();
+        all.insert(self.key.clone(), self.input.read(cx).value().to_string());
+        all.retain(|_, v| !v.trim().is_empty());
+        all
+    }
+
+    /// Puts saved drafts back (a restart, or another cloud computer's).
+    pub(super) fn restore_drafts(
+        &mut self,
+        mut saved: std::collections::BTreeMap<String, String>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let text = saved.remove(&self.key).unwrap_or_default();
+        self.input.update(cx, |s, cx| s.set_value(text, window, cx));
+        self.drafts = saved;
+    }
+
+    /// Shows another channel's box: the text typed here is kept for when
+    /// this channel comes back.
+    #[allow(dead_code)]
+    pub(super) fn switch_channel(&mut self, key: String, window: &mut Window, cx: &mut App) {
+        if key == self.key {
+            return;
+        }
+        let text = self.input.read(cx).value().to_string();
+        self.drafts.insert(std::mem::replace(&mut self.key, key), text);
+        let next = self.drafts.remove(&self.key).unwrap_or_default();
+        self.input.update(cx, |s, cx| s.set_value(next, window, cx));
     }
 }
 
@@ -126,20 +167,21 @@ impl FennecWindow {
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.main.input.read(cx).value().trim().to_owned();
+        let key = self.main.key.clone();
         // FEN-294: images still importing; it goes out once they're in.
-        if self.request_images.is_pending(MAIN_DRAFT) {
-            self.request_images.send_when_ready.insert(MAIN_DRAFT.to_owned());
+        if self.request_images.is_pending(&key) {
+            self.request_images.send_when_ready.insert(key);
             cx.notify();
             return;
         }
-        let images = self.request_images.by_queue.get(MAIN_DRAFT).cloned().unwrap_or_default();
+        let images = self.request_images.by_queue.get(&key).cloned().unwrap_or_default();
         if text.is_empty() && images.is_empty() {
             return;
         }
         let Some(scope) = self.board_scope.clone() else { return };
         self.main.pending.push(PendingMain { body: text.clone(), images: images.clone() });
-        self.request_images.by_queue.remove(MAIN_DRAFT);
-        self.request_images.errors.remove(MAIN_DRAFT);
+        self.request_images.by_queue.remove(&key);
+        self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.main.scroll.scroll_to_bottom();
         cx.notify();
@@ -148,15 +190,21 @@ impl FennecWindow {
         // The board needs only the IDs; the thumbnails stay here.
         let ids: Vec<board::Attachment> =
             images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
+        let submitted = text.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let sent = cx
                 .background_spawn(async move { worker_scope.run(|| board::post_main(&me, &text, &ids)) })
                 .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 if let Err(e) = sent {
                     this.main.pending.clear();
+                    // The text too, unless something new was typed (or another
+                    // channel is shown) meanwhile.
+                    if this.main.key == key && this.main.input.read(cx).value().trim().is_empty() {
+                        this.main.input.update(cx, |s, cx| s.set_value(submitted, window, cx));
+                    }
                     // Put the images back in the box, so they aren't lost.
-                    let draft = this.request_images.by_queue.entry(MAIN_DRAFT.to_owned()).or_default();
+                    let draft = this.request_images.by_queue.entry(key).or_default();
                     for image in images {
                         if !draft.iter().any(|a| a.id == image.id) {
                             draft.push(image);
@@ -183,7 +231,8 @@ impl FennecWindow {
         let working = self.main.channel.working || !self.main.pending.is_empty();
         let empty = self.main.loaded && items.is_empty();
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
-            || self.request_images.has_images(MAIN_DRAFT);
+            || self.request_images.has_images(&self.main.key);
+        let key = self.main.key.clone();
         let focused = self.main.input.read(cx).focus_handle(cx).is_focused(window);
         v_flex()
             .flex_1()
@@ -261,11 +310,11 @@ impl FennecWindow {
                         // FEN-294: image files dropped here join the draft, like a paste.
                         .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
                         .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                            this.drop_draft_images(MAIN_DRAFT.to_owned(), paths, window, cx)
+                            this.drop_draft_images(this.main.key.clone(), paths, window, cx)
                         }))
                         .child(div().w_full().flex_none().debug_selector(|| "main-input".into()).child(Textarea::new(&self.main.input)))
-                        .when_some(self.draft_images(MAIN_DRAFT, cx), |d, images| d.child(images))
-                        .when_some(self.request_image_status(MAIN_DRAFT), |d, status| {
+                        .when_some(self.draft_images(&key, cx), |d, images| d.child(images))
+                        .when_some(self.request_image_status(&key), |d, status| {
                             d.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t(status)))
                         })
                         .when(!has_text, |d| d.child(send_newline_hints()))

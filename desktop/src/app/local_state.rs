@@ -23,6 +23,10 @@ pub(crate) struct Saved {
     pub choice: crate::board::Choice,
     /// FEN-285: the pick of each queue (project id).
     pub choices: BTreeMap<String, crate::board::Choice>,
+    /// FEN-294: the main channel box's unsent text, by channel key (see
+    /// `MainState::key`); empty ones left out. Its images are in `images`
+    /// under the same key.
+    pub main: BTreeMap<String, String>,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -80,6 +84,7 @@ impl FennecWindow {
                 .collect(),
             choice: self.agent_choice.clone(),
             choices: self.agent_choices.clone(),
+            main: self.main.drafts_with_current(cx),
         }
     }
 
@@ -146,6 +151,7 @@ impl FennecWindow {
         self.tag = None;
         self.resolved = false;
         self.reply.update(cx, |s, cx| s.set_value("", window, cx));
+        self.main.restore_drafts(saved.main.clone(), window, cx);
         self.composer
             .update(cx, |s, cx| s.set_value(saved.composer.clone(), window, cx));
         if matches!(self.route, Some(Route::Project(_) | Route::Settings(_, _) | Route::Knowledge(_))) {
