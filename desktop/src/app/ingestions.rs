@@ -20,6 +20,15 @@ use gpui::{ImageSource, ObjectFit, RenderImage};
 
 /// Rows shown in the Events tab at most.
 const SHOWN: usize = 120;
+/// Events table columns (FEN-374).
+const COL_TIME: f32 = 84.0;
+const COL_KIND: f32 = 76.0;
+const COL_THREAD: f32 = 68.0;
+const COL_ACTION: f32 = 170.0;
+const COL_GAP: f32 = 12.0;
+/// An owner agent action at most this long after a finding about the same
+/// thread is shown on the finding's row.
+const MERGE_MS: u64 = 30 * 60_000;
 /// Log lines shown in the Health tab.
 const LOG_LINES: usize = 15;
 
@@ -41,6 +50,8 @@ pub(crate) struct IngestionModal {
     /// list never carries it.
     pub detail: Option<IngestionDetail>,
     pub loading_older: bool,
+    /// FEN-374: the Events row opened to its full text (`EventRow::key`).
+    pub expanded: Option<String>,
 }
 
 impl FennecWindow {
@@ -238,6 +249,7 @@ impl FennecWindow {
             asked: None,
             detail: None,
             loading_older: false,
+            expanded: None,
         });
         self.fetch_ingestion_detail(cx);
         if let Some(frame) = frame {
@@ -261,6 +273,23 @@ impl FennecWindow {
         };
         self.leave(super::leaving::Ghost::Ingestion(modal), cx);
         true
+    }
+
+    /// FEN-374: a click on an Events row opens or closes its full text.
+    fn toggle_ingestion_event(&mut self, key: String, cx: &mut Context<Self>) {
+        if let Some(m) = self.ingestion_modal.as_mut() {
+            m.expanded = if m.expanded.as_deref() == Some(key.as_str()) { None } else { Some(key) };
+            cx.notify();
+        }
+    }
+
+    /// FEN-374: the Thread cell of an Events row opens that thread.
+    fn open_event_thread(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.ingestion_modal.as_ref().map(|m| m.project.clone()) else {
+            return;
+        };
+        self.close_ingestion_modal(cx);
+        self.open_thread(project, number, window, cx);
     }
 
     fn pick_ingestion_tab(&mut self, tab: IngestionTab, cx: &mut Context<Self>) {
@@ -318,6 +347,7 @@ impl FennecWindow {
     pub(super) fn ingestion_modal_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let m = self.ingestion_modal.as_ref()?;
         let (tab, backdrop, asked, older) = (m.tab, m.backdrop.clone(), m.asked, m.loading_older);
+        let expanded = m.expanded.clone();
         let detail = m.detail.clone();
         // The header shows at once from the tab's list; the body waits for
         // the details (logs, runs, events).
@@ -330,7 +360,7 @@ impl FennecWindow {
         let body = match (&detail, tab) {
             (None, _) => muted_note(t("ingestions_loading")),
             (Some(d), IngestionTab::Overview) => self.ingestion_overview(&d.status, &d.events, now),
-            (Some(d), IngestionTab::Events) => self.ingestion_events(d, older, now, cx),
+            (Some(d), IngestionTab::Events) => self.ingestion_events(d, older, expanded.as_deref(), now, cx),
             (Some(d), IngestionTab::Health) => self.ingestion_health(&d.status, now, asked, cx),
         };
         let (title, health) = st
@@ -384,7 +414,7 @@ impl FennecWindow {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(div().max_w(px(820.0)).mx_auto().px(px(24.0)).py(px(20.0)).child(body)),
+                    .child(div().max_w(px(if tab == IngestionTab::Events { 1040.0 } else { 820.0 })).mx_auto().px(px(24.0)).py(px(20.0)).child(body)),
             );
         Some(
             div()
@@ -460,32 +490,46 @@ impl FennecWindow {
             .into_any_element()
     }
 
-    /// Events tab: runs and events, newest first; "Older" reads the page
-    /// before the oldest event shown.
-    fn ingestion_events(&self, d: &IngestionDetail, loading: bool, now: u64, cx: &mut Context<Self>) -> AnyElement {
-        let st = &d.status;
-        let mut rows: Vec<(u64, AnyElement)> = Vec::new();
-        for b in &st.runs {
-            let dot = if b.ok { c("f_muted") } else { c("orange") };
-            rows.push((sessions::rfc3339_ms(&b.at), row(dot, run_text(st, b), ago(&b.at, now))));
-        }
-        for e in &d.events {
-            rows.push((sessions::rfc3339_ms(&e.at), row(event_dot(e), event_text(e), ago(&e.at, now))));
-        }
+    /// Events tab (FEN-374): a table, newest first, one line per row
+    /// (Time | Kind | Thread | What happened | Action taken). A click opens a
+    /// row's full text; the Thread cell opens the thread. "Older" reads the
+    /// page before the oldest event shown.
+    fn ingestion_events(
+        &self,
+        d: &IngestionDetail,
+        loading: bool,
+        expanded: Option<&str>,
+        now: u64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rows = event_rows(&d.status, &d.events);
         if rows.is_empty() {
             return para(t("ingestion_no_events"));
         }
-        rows.sort_by(|a, b| b.0.cmp(&a.0));
+        let header = h_flex()
+            .h(px(30.0))
+            .px(px(12.0))
+            .gap(px(COL_GAP))
+            .sep_b()
+            .text_size(px(11.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(c("f_muted"))
+            .child(div().w(px(COL_TIME)).flex_none().truncate().child(t("ingestion_col_time")))
+            .child(div().w(px(COL_KIND)).flex_none().truncate().child(t("ingestion_col_kind")))
+            .child(div().w(px(COL_THREAD)).flex_none().truncate().child(t("ingestion_col_thread")))
+            .child(div().flex_1().min_w_0().truncate().child(t("ingestion_col_what")))
+            .child(div().w(px(COL_ACTION)).flex_none().truncate().child(t("ingestion_col_action")));
+        let shown: Vec<EventRow> = rows.into_iter().take(SHOWN).collect();
+        let last = shown.len().saturating_sub(1);
+        let mut table = v_flex().rounded(px(10.0)).overflow_hidden().bg(c("f_card")).child(header);
+        for (i, r) in shown.into_iter().enumerate() {
+            let open = expanded == Some(r.key.as_str());
+            table = table.child(self.event_row_view(i, r, open, i == last, now, cx));
+        }
         v_flex()
             .gap(px(10.0))
             .child(para(t("ingestion_events_explained")))
-            .child(
-                v_flex()
-                    .rounded(px(10.0))
-                    .bg(c("f_card"))
-                    .py(px(4.0))
-                    .children(rows.into_iter().take(SHOWN).map(|(_, r)| r)),
-            )
+            .child(table)
             .when(d.more, |el| {
                 el.child(
                     h_flex().justify_center().child(
@@ -495,6 +539,87 @@ impl FennecWindow {
                 )
             })
             .into_any_element()
+    }
+
+    fn event_row_view(&self, i: usize, r: EventRow, open: bool, last: bool, now: u64, cx: &mut Context<Self>) -> AnyElement {
+        let key = r.key.clone();
+        let no_action = r.action.is_empty();
+        let thread = match &r.thread {
+            Some((reference, number)) => {
+                let number = *number;
+                div()
+                    .id(("ingestion-event-thread", i))
+                    .w(px(COL_THREAD))
+                    .flex_none()
+                    .truncate()
+                    .text_color(c("f_text"))
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_event_thread(number, window, cx);
+                    }))
+                    .child(reference.clone())
+                    .into_any_element()
+            }
+            None => div().w(px(COL_THREAD)).flex_none().text_color(c("f_muted")).child("—").into_any_element(),
+        };
+        let line = div()
+            .id(("ingestion-event", i))
+            .h(px(34.0))
+            .px(px(12.0))
+            .flex()
+            .items_center()
+            .gap(px(COL_GAP))
+            .text_size(px(12.5))
+            .cursor_pointer()
+            .when(open, |d| d.bg(c("f_expanded")))
+            .hover(|s| s.bg(c("f_expanded")))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_ingestion_event(key.clone(), cx)))
+            .child(div().w(px(COL_TIME)).flex_none().truncate().text_size(px(12.0)).text_color(c("f_muted")).child(ago(&r.at, now)))
+            .child(
+                h_flex()
+                    .w(px(COL_KIND))
+                    .flex_none()
+                    .gap(px(7.0))
+                    .child(div().size(px(6.0)).flex_none().rounded_full().bg(c(r.tone)))
+                    .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(c("f_text")).child(r.kind.clone())),
+            )
+            .child(thread)
+            .child(div().flex_1().min_w_0().truncate().text_color(c("f_text")).child(r.what.clone()))
+            .child(
+                div()
+                    .w(px(COL_ACTION))
+                    .flex_none()
+                    .truncate()
+                    .text_size(px(12.0))
+                    .text_color(if no_action { c("f_muted") } else { c("f_text") })
+                    .child(if no_action { "—".to_owned() } else { r.action.clone() }),
+            );
+        let mut out = v_flex().when(!last || open, |d| d.sep_b()).child(line);
+        if open {
+            let mut facts = vec![(t("ingestion_x_time"), crate::local_time::stamp(&r.at))];
+            if !r.acted_at.is_empty() {
+                facts.push((t("ingestion_x_acted"), crate::local_time::stamp(&r.acted_at)));
+            }
+            facts.push((t("ingestion_x_what"), r.what.clone()));
+            facts.extend(r.more.iter().cloned());
+            out = out.child(
+                v_flex()
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .gap(px(6.0))
+                    .bg(c("f_expanded"))
+                    .children(facts.into_iter().map(|(k, v)| {
+                        h_flex()
+                            .items_start()
+                            .gap(px(12.0))
+                            .child(div().w(px(COL_TIME + COL_GAP + COL_KIND)).flex_none().text_size(px(12.0)).text_color(c("f_muted")).child(k))
+                            .child(div().flex_1().min_w_0().text_size(px(12.5)).line_height(relative(1.5)).text_color(c("f_text")).child(v))
+                    })),
+            );
+        }
+        out.into_any_element()
     }
 
     fn ingestion_health(&self, st: &IngestionStatus, now: u64, asked: Option<&'static str>, cx: &mut Context<Self>) -> AnyElement {
@@ -597,12 +722,7 @@ fn muted_note(text: String) -> AnyElement {
 }
 
 fn health_color(health: &str) -> Hsla {
-    match health {
-        "ok" => c("ok"),
-        "down" => c("blocked"),
-        "degraded" | "suspicious" => c("orange"),
-        _ => c("f_muted"),
-    }
+    c(health_tone(health))
 }
 
 fn health_word(health: &str) -> String {
@@ -728,10 +848,7 @@ fn event_words(e: &IngestionEvent) -> String {
         "finding" => finding_text(e).unwrap_or_else(|| e.text.clone()),
         "review" if e.code == "review_list" => tf("ingestion_review_list", &[("n", &e.count.to_string())]),
         "health" => {
-            let mut s = tf(
-                "ingestion_health_change",
-                &[("from", &health_word(&e.from)), ("to", &health_word(&e.health))],
-            );
+            let mut s = health_what(e);
             if !e.detail.is_empty() {
                 s = format!("{s} — {}", e.detail);
             }
@@ -757,6 +874,234 @@ fn event_words(e: &IngestionEvent) -> String {
             }
         }
         _ => e.text.clone(),
+    }
+}
+
+/// "Health: Starting → OK", or "Health → OK" when the event doesn't say
+/// what it was before (FEN-374: events stored before `from` existed showed
+/// "Health changed from  to OK"). Older events keep it only in their
+/// English text, "Board patrol starting → ok".
+fn health_what(e: &IngestionEvent) -> String {
+    let from = if !e.from.trim().is_empty() {
+        e.from.trim().to_owned()
+    } else {
+        e.text
+            .split_once(" → ")
+            .and_then(|(before, _)| before.split_whitespace().last())
+            .map(str::to_lowercase)
+            .filter(|w| matches!(w.as_str(), "ok" | "down" | "degraded" | "suspicious" | "starting"))
+            .unwrap_or_default()
+    };
+    let to = if e.health.trim().is_empty() { t("ingestion_event_unknown") } else { health_word(&e.health) };
+    if from.is_empty() || from == e.health {
+        tf("ingestion_health_to", &[("to", &to)])
+    } else {
+        tf("ingestion_health_change", &[("from", &health_word(&from)), ("to", &to)])
+    }
+}
+
+/// One line of the Events table (FEN-374).
+#[derive(Clone, Debug)]
+struct EventRow {
+    /// Stable across reads, for the opened row.
+    key: String,
+    at: String,
+    /// When the owner agent acted on it, if its action is on this row.
+    acted_at: String,
+    kind: String,
+    /// A palette key for the dot.
+    tone: &'static str,
+    /// e.g. ("FEN-334", 334).
+    thread: Option<(String, u64)>,
+    /// One line in the table; whole when opened.
+    what: String,
+    /// Empty: nothing was done ("—").
+    action: String,
+    /// Shown only when the row is opened: (label, full text).
+    more: Vec<(String, String)>,
+}
+
+/// Runs and events as table rows, newest first. An owner agent action
+/// about a thread goes on the row of the finding it answers (same thread
+/// and finding, within `MERGE_MS`) instead of a second row saying the same.
+fn event_rows(st: &IngestionStatus, events: &[IngestionEvent]) -> Vec<EventRow> {
+    let mut rows: Vec<(u64, EventRow)> = st.runs.iter().map(|b| (sessions::rfc3339_ms(&b.at), run_row(st, b))).collect();
+    let mut sorted: Vec<&IngestionEvent> = events.iter().collect();
+    sorted.sort_by_key(|e| (sessions::rfc3339_ms(&e.at), e.id));
+    // Findings an action may still land on: (row index, ref, code, at).
+    let mut findings: Vec<(usize, &str, &str, u64)> = Vec::new();
+    for e in sorted {
+        let at = sessions::rfc3339_ms(&e.at);
+        if e.kind == "action" && !e.reference.is_empty() {
+            let found = findings
+                .iter()
+                .rev()
+                .find(|(_, r, code, f)| *r == e.reference && *code == e.code && at >= *f && at - f <= MERGE_MS)
+                .map(|f| f.0);
+            if let (Some(i), Some(did)) = (found, action_word(e)) {
+                let row = &mut rows[i].1;
+                row.action = if row.action.is_empty() || row.action == t("ingestion_a_woken") {
+                    did
+                } else {
+                    format!("{}, {did}", row.action)
+                };
+                row.acted_at = e.at.clone();
+                row.more.extend(action_more(e));
+                continue;
+            }
+        }
+        if e.kind == "finding" && !e.reference.is_empty() {
+            findings.push((rows.len(), e.reference.as_str(), e.code.as_str(), at));
+        }
+        rows.push((at, event_row(e)));
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.into_iter().map(|(_, r)| r).collect()
+}
+
+fn run_row(st: &IngestionStatus, b: &IngestionBeat) -> EventRow {
+    EventRow {
+        key: format!("run-{}", b.at),
+        at: b.at.clone(),
+        acted_at: String::new(),
+        kind: t("ingestion_k_run"),
+        tone: if b.ok { "f_muted" } else { "orange" },
+        thread: None,
+        what: run_text(st, b),
+        action: String::new(),
+        more: Vec::new(),
+    }
+}
+
+fn event_row(e: &IngestionEvent) -> EventRow {
+    let mut row = EventRow {
+        key: format!("event-{}", e.id),
+        at: e.at.clone(),
+        acted_at: String::new(),
+        kind: if e.kind.trim().is_empty() { t("ingestion_event_unknown") } else { e.kind.clone() },
+        tone: "f_muted",
+        thread: thread_of(e),
+        what: event_text(e),
+        action: String::new(),
+        more: Vec::new(),
+    };
+    match e.kind.as_str() {
+        "finding" => {
+            row.kind = t("ingestion_k_finding");
+            row.tone = "orange";
+            if let Some(w) = finding_what(e) {
+                row.what = w;
+            }
+            row.action = t("ingestion_a_woken");
+        }
+        "review" => {
+            row.kind = t("ingestion_k_review");
+            row.tone = "accent";
+            if let Some(n) = review_count(e) {
+                row.what = tf("ingestion_w_review", &[("n", &n.to_string())]);
+                row.action = t("ingestion_a_review");
+            }
+        }
+        "health" => {
+            row.kind = t("ingestion_k_health");
+            row.tone = health_tone(&e.health);
+            row.what = health_what(e);
+            if matches!(e.health.as_str(), "down" | "suspicious") {
+                row.action = t("ingestion_a_woken");
+            }
+            if !e.detail.trim().is_empty() {
+                row.more.push((t("ingestion_x_reason"), e.detail.clone()));
+            }
+        }
+        "action" if matches!(e.verb.as_str(), "restart" | "probe") => {
+            row.kind = t("ingestion_k_you");
+            row.tone = "ok";
+        }
+        "action" => {
+            row.kind = t("ingestion_k_action");
+            row.tone = "ok";
+            if let Some(did) = action_word(e) {
+                row.action = did;
+                if let Some(w) = finding_what(e) {
+                    row.what = w;
+                }
+                row.more.extend(action_more(e));
+            }
+        }
+        _ => {}
+    }
+    if row.what.trim().is_empty() {
+        row.what = event_text(e);
+    }
+    row
+}
+
+/// "FEN-334" → ("FEN-334", 334); None when the event names no thread.
+fn thread_of(e: &IngestionEvent) -> Option<(String, u64)> {
+    let r = e.reference.trim();
+    let n = r.rsplit('-').next()?.parse::<u64>().ok()?;
+    Some((r.to_owned(), n))
+}
+
+/// A finding without its thread (that is the Thread column), e.g. "No
+/// output for 21 min".
+fn finding_what(e: &IngestionEvent) -> Option<String> {
+    let key = match e.code.as_str() {
+        "stuck" => "ingestion_w_stuck",
+        "gone" => "ingestion_w_gone",
+        "permission" => "ingestion_w_permission",
+        "looping" => "ingestion_w_looping",
+        "conflict" => "ingestion_w_conflict",
+        _ => return None,
+    };
+    Some(tf(key, &[("n", &e.minutes.to_string()), ("count", &e.count.to_string()), ("other", &e.other)]))
+}
+
+/// How many threads a review event was about; older events only say it in
+/// their text ("6 threads in review (cap 5) → list for the person").
+fn review_count(e: &IngestionEvent) -> Option<u64> {
+    if e.code == "review_list" && e.count > 0 {
+        return Some(e.count);
+    }
+    if !e.text.contains("review") {
+        return None;
+    }
+    let digits: String = e.text.trim_start().chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// The owner agent's action in a few words, for the Action column.
+fn action_word(e: &IngestionEvent) -> Option<String> {
+    let key = match e.verb.as_str() {
+        "follow_up" => "ingestion_a_follow_up",
+        "retry" => "ingestion_a_retry",
+        "done" => "ingestion_a_done",
+        "reopen" => "ingestion_a_reopen",
+        "answer" => "ingestion_a_answer",
+        "note" => "ingestion_a_note",
+        _ => return None,
+    };
+    Some(t(key))
+}
+
+/// What an opened row shows of an action: the whole follow-up or note.
+fn action_more(e: &IngestionEvent) -> Option<(String, String)> {
+    if e.detail.trim().is_empty() {
+        return None;
+    }
+    match e.verb.as_str() {
+        "follow_up" => Some((t("ingestion_x_sent"), e.detail.clone())),
+        "note" => Some((t("ingestion_x_note"), e.detail.clone())),
+        _ => Some((t("ingestion_x_detail"), e.detail.clone())),
+    }
+}
+
+fn health_tone(health: &str) -> &'static str {
+    match health {
+        "ok" => "ok",
+        "down" => "blocked",
+        "degraded" | "suspicious" => "orange",
+        _ => "f_muted",
     }
 }
 
@@ -812,7 +1157,7 @@ fn health_checks(st: &IngestionStatus, now: u64) -> Vec<(bool, String, String)> 
 mod tests {
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
     // (FEN-304).
-    use super::{event_text, health_checks, run_text};
+    use super::{event_rows, event_text, health_checks, run_text};
     use crate::board::IngestionDetail;
 
     /// FEN-334: the Events tab with the board's real data: events stored
@@ -856,5 +1201,56 @@ mod tests {
         // A status with nothing in it either.
         let empty: IngestionDetail = serde_json::from_str("{}").unwrap();
         assert_eq!(health_checks(&empty.status, now).len(), 4);
+    }
+
+    /// FEN-374: the Events table from the board's real events of
+    /// 2026-12-01: a finding and the owner agent's follow-up about it are
+    /// one row; old health events without `from` don't read "from  to";
+    /// old review events still get their count; every cell has words.
+    #[test]
+    fn events_table_rows() {
+        let raw = r#"{
+          "status": {"name": "board-patrol", "health": "ok", "running": "0001-01-01T00:00:00Z", "runs": []},
+          "events": [
+            {"id": 1, "at": "2026-12-01T06:09:01Z", "ingestion": "board-patrol", "kind": "health", "text": "Board patrol starting → ok", "health": "ok"},
+            {"id": 2, "at": "2026-12-01T06:10:02Z", "kind": "review", "text": "6 threads in review (cap 5) → list for the person"},
+            {"id": 3, "at": "2026-12-01T06:42:09Z", "kind": "review", "code": "review_list", "count": 3},
+            {"id": 4, "at": "2026-12-01T06:56:45Z", "kind": "finding", "ref": "FEN-354", "code": "stuck", "minutes": 21},
+            {"id": 5, "at": "2026-12-01T06:56:53Z", "ingestion": "owner-agent", "kind": "action", "ref": "FEN-354", "code": "stuck", "minutes": 21, "verb": "follow_up", "detail": "Where are you?"},
+            {"id": 6, "at": "2026-12-01T07:09:15Z", "kind": "action", "text": "board-patrol probed by the person: ok", "verb": "probe", "detail": "ok"},
+            {"id": 7, "at": "2026-12-01T07:10:00Z", "kind": "health", "health": "down", "from": "ok", "detail": "no run for 11 min"},
+            {"id": 8, "at": "2026-12-01T07:11:00Z", "kind": "action", "ref": "FEN-9", "verb": "retry"},
+            {"id": 9, "kind": "mystery", "text": "something new"},
+            {"id": 10}
+          ]
+        }"#;
+        let d: IngestionDetail = serde_json::from_str(raw).unwrap();
+        let rows = event_rows(&d.status, &d.events);
+        // 10 events, the follow-up merged into its finding.
+        assert_eq!(rows.len(), 9);
+        let stuck = rows.iter().find(|r| r.key == "event-4").unwrap();
+        assert_eq!(stuck.thread, Some(("FEN-354".into(), 354)));
+        assert!(!stuck.what.contains("FEN-354") && stuck.what.contains("21"));
+        assert_eq!(stuck.action, crate::i18n::t("ingestion_a_follow_up"));
+        assert!(stuck.more.iter().any(|(_, v)| v == "Where are you?"));
+        assert!(rows.iter().all(|r| r.key != "event-5"));
+        // Old health event: "Health: Starting → OK", never "from  to".
+        let health = &rows.iter().find(|r| r.key == "event-1").unwrap().what;
+        assert!(health.contains(&crate::i18n::t("ingestion_starting")), "{health}");
+        assert!(!health.contains("  "), "{health}");
+        let down = rows.iter().find(|r| r.key == "event-7").unwrap();
+        assert_eq!(down.action, crate::i18n::t("ingestion_a_woken"));
+        assert!(rows.iter().find(|r| r.key == "event-2").unwrap().what.contains('6'));
+        assert!(rows.iter().find(|r| r.key == "event-3").unwrap().what.contains('3'));
+        // An action with no finding before it keeps its own row.
+        let retry = rows.iter().find(|r| r.key == "event-8").unwrap();
+        assert_eq!(retry.thread, Some(("FEN-9".into(), 9)));
+        assert_eq!(retry.action, crate::i18n::t("ingestion_a_retry"));
+        assert_eq!(rows.iter().find(|r| r.key == "event-9").unwrap().what, "something new");
+        for r in &rows {
+            assert!(!r.what.trim().is_empty() && !r.kind.trim().is_empty(), "{r:?}");
+        }
+        // Newest first; events without a time last.
+        assert_eq!(rows[0].key, "event-8");
     }
 }
