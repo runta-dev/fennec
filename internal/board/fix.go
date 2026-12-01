@@ -235,6 +235,17 @@ func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, erro
 			threads[r.Sig] = append(threads[r.Sig], r.Number)
 		}
 	}
+	// The one-off request it was learned from still being worked on covers
+	// everything: the trigger takes over once that thread is done.
+	if p, err := s.Project(project); err == nil && w.From != "" {
+		n, ok := refNumberOf(w.From, p.Key)
+		if req, err := s.Request(project, n); ok && err == nil && req.Status != Resolved {
+			for _, x := range failures {
+				res.Covered[x.Line] = n
+			}
+			return res, nil
+		}
+	}
 	for _, x := range failures {
 		r, ok := latest[x.Sig]
 		if ok {

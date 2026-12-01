@@ -205,7 +205,7 @@ func TestWatchersRegisterWithTheSupervisor(t *testing.T) {
 // owner agent, and files nothing for a failure its thread still works on.
 func TestFixWatcherFilesAThreadInsteadOfWaking(t *testing.T) {
 	s, p, _ := watcherBoard(t)
-	declare(t, s, p.ID, board.Watcher{Name: "ci-main", Title: "CI on main", From: "FEN-1",
+	declare(t, s, p.ID, board.Watcher{Name: "ci-main", Title: "CI on main", From: "FEN-257",
 		Watch: board.WatchSource{Kind: board.WatchCommand, Run: "printf 'make check: gofmt\\thttps://ci/runs/1\\n1\\n'"},
 		Every: board.Span(30 * time.Minute), Fix: &board.FixRule{Title: "Fix CI on main"}})
 	check(t, s, p.ID, "ci-main")

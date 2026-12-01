@@ -17,6 +17,7 @@ func ciFix() Watcher {
 
 func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 	s, p := watcherProject(t)
+	doneFirst(t, s, p.ID) // the one-off FEN-1 is done: the trigger takes over
 	if _, err := s.ProposeWatcher(p.ID, ProposeCreate, ciFix(), "You had me fix CI (FEN-1): from now on I file the fix myself.", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -209,5 +210,40 @@ func TestDemandCardsPerDay(t *testing.T) {
 	idea := DemandIdea{Key: "one-more", Title: "Another unrelated idea", Evidence: []DemandEvidence{{Ref: "FEN-1", Text: "x"}}}
 	if _, err := s.ProposeDemand(p.ID, idea, "Do it.", 0); !errors.Is(err, ErrDemandDay) {
 		t.Fatalf("over the day's share: %v", err)
+	}
+}
+
+// While the one-off thread it was learned from is open, a fix trigger files
+// nothing: that thread works on it.
+func TestFixWaitsForTheThreadItWasLearnedFrom(t *testing.T) {
+	s, p := watcherProject(t)
+	w := ciFix() // From FEN-1, still working
+	w.Fix.Known = nil
+	if _, err := s.ProposeWatcher(p.ID, ProposeCreate, w, "why", 0); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.FileFix(p.ID, "ci-main", "make check: gofmt\t\n1\n")
+	if err != nil || res.Filed != 0 || res.Covered["make check: gofmt"] != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	r, _ := s.Request(p.ID, 1)
+	r.Status = Review
+	writeJSON(s.requestPath(p.ID, 1), r)
+	s.Change(p.ID, 1, Resolved)
+	if res, _ := s.FileFix(p.ID, "ci-main", "make check: gofmt\t\n1\n"); res.Filed == 0 {
+		t.Fatalf("after FEN-1 is done: %+v", res)
+	}
+}
+
+// doneFirst marks FEN-1 done (through review, as its agent would).
+func doneFirst(t *testing.T, s Store, project string) {
+	t.Helper()
+	r, _ := s.Request(project, 1)
+	r.Status = Review
+	if err := writeJSON(s.requestPath(project, 1), r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Change(project, 1, Resolved); err != nil {
+		t.Fatal(err)
 	}
 }
