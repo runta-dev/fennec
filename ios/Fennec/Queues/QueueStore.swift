@@ -101,6 +101,7 @@ final class QueueStore {
 
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private var refreshingFor: String?
+    @ObservationIgnored private var reportingTimeZone = false
 
     private func readRequests(_ project: String?) async throws -> [BoardRequest]? {
         guard let project else { return nil }
@@ -137,7 +138,9 @@ final class QueueStore {
     private func reportTimeZone() async {
         let zone = TimeZone.autoupdatingCurrent.identifier
         let key = "queues.timeZone"
-        guard !zone.isEmpty, defaults.string(forKey: key) != zone else { return }
+        guard !reportingTimeZone, !zone.isEmpty, defaults.string(forKey: key) != zone else { return }
+        reportingTimeZone = true
+        defer { reportingTimeZone = false }
         if (try? await call("POST", "/v1/time_zone", ["time_zone": zone])) != nil {
             defaults.set(zone, forKey: key)
         }
