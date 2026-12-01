@@ -179,7 +179,7 @@ func TestLiveOwnerOnItsModel(t *testing.T) {
 	pic := ask("image", func() (board.MainMessage, error) {
 		return s.PostMainWith(p.ID, "shiqimei", "What color is this image? One word.", false, []board.Attachment{{ID: shot.ID}})
 	}, "post")
-	if !strings.Contains(strings.ToLower(pic.Body), "red") && !strings.Contains(pic.Body, "红") {
+	if !strings.Contains(strings.ToLower(pic.Body), "red") && !strings.Contains(pic.Body, "\u7ea2") { // "\u7ea2" is Chinese for red
 		t.Errorf("image not seen: %q", pic.Body)
 	}
 
