@@ -41,6 +41,15 @@ func (s *daemonServices) cachedRuntimeMetrics(runtimeID string) map[string]any {
 	return copyMetricsMap(s.metricsCache)
 }
 
+// metricsDemandWindow is how long after the UI's last metrics call it counts
+// as watching (1 s samples); metricsIdleRefresh is how often the cache is
+// refreshed while nobody watches (FEN-468: every 2 s, the idle daemon's most
+// frequent cloud call).
+const (
+	metricsDemandWindow = 8 * time.Second
+	metricsIdleRefresh  = 10 * time.Second
+)
+
 // runMetricsCollector keeps recent CPU/Memory/Network samples warm in the
 // control plane whenever the resident channel is connected, so opening the UI
 // or switching to Account renders a complete curve immediately without delay.
@@ -71,12 +80,12 @@ func (s *daemonServices) runMetricsCollector(ctx context.Context, epoch uint64) 
 				continue
 			}
 			s.metricsAPIMu.Lock()
-			activeUI := !s.metricsDemandAt.IsZero() && time.Since(s.metricsDemandAt) <= 8*time.Second
+			activeUI := !s.metricsDemandAt.IsZero() && time.Since(s.metricsDemandAt) <= metricsDemandWindow
 			hasCache := s.metricsCache != nil && s.metricsCache["runtime_id"] == runtimeID
 			s.metricsAPIMu.Unlock()
 			if !activeUI && hasCache {
 				idleTicks++
-				if idleTicks%2 != 0 {
+				if idleTicks%int(metricsIdleRefresh/time.Second) != 0 {
 					continue
 				}
 			} else {
@@ -189,6 +198,11 @@ func (s *daemonServices) runtimeMetrics(ctx context.Context, _ json.RawMessage, 
 		return nil, &control.Fault{Code: "login_required", Message: "Sign in to Runta first"}
 	}
 	s.metricsAPIMu.Lock()
+	// The first call after a quiet spell may answer from the idle refresh's
+	// copy (the cloud sends its whole recent history with each sample), so
+	// opening the UI never waits for the cloud; from then on the collector
+	// samples every second again.
+	wasIdle := s.metricsDemandAt.IsZero() || time.Since(s.metricsDemandAt) > metricsDemandWindow
 	s.metricsDemandAt = time.Now()
 	s.metricsAPIMu.Unlock()
 	offline := s.network != nil && !s.network.Online()
@@ -241,7 +255,7 @@ func (s *daemonServices) runtimeMetrics(ctx context.Context, _ json.RawMessage, 
 		return notReady(), nil
 	}
 	s.metricsAPIMu.Lock()
-	if s.metricsCache != nil && s.metricsCache["runtime_id"] == runtimeID && time.Since(s.metricsCacheAt) <= 950*time.Millisecond {
+	if age := time.Since(s.metricsCacheAt); s.metricsCache != nil && s.metricsCache["runtime_id"] == runtimeID && (age <= 950*time.Millisecond || wasIdle && age <= metricsIdleRefresh+2*time.Second) {
 		fresh := copyMetricsMap(s.metricsCache)
 		s.metricsAPIMu.Unlock()
 		return fresh, nil
