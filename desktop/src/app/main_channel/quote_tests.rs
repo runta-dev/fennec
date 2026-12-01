@@ -62,6 +62,10 @@ fn reply_quotes_the_message_above_the_box_and_esc_drops_it(cx: &mut TestAppConte
     let replying = app.read_with(cx, |app, _| app.main.replying.clone());
     assert_eq!(replying.map(|q| (q.id, q.body)), Some((39, "Message 39".to_owned())));
     assert!(cx.debug_bounds("main-reply-quote").is_some(), "the quote shows above the box");
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let (offset, max) = app.read_with(cx, |app, _| (app.main.scroll.offset().y, app.main.scroll.max_offset().y));
+    assert_eq!(offset, -max, "the list stays at the bottom as the box grows");
     let focused = app.update_in(cx, |app, window, cx| app.main.input.read(cx).focus_handle(cx).is_focused(window));
     assert!(focused, "the cursor goes to the box");
     cx.simulate_keystrokes("escape");

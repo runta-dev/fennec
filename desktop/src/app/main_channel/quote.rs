@@ -41,18 +41,31 @@ impl FennecWindow {
     /// into the box.
     pub(crate) fn start_reply(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.main.channel.messages.iter().find(|m| m.id == id && !m.system) else { return };
-        self.main.replying = Some(board::MainQuote::of(m));
+        let quote = board::MainQuote::of(m);
+        self.keep_bottom();
+        self.main.replying = Some(quote);
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
     /// The × on the box's quote, or Esc in the box.
     pub(crate) fn cancel_reply(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.main.replying.take().is_none() {
+        if self.main.replying.is_none() {
             return false;
         }
+        self.keep_bottom();
+        self.main.replying = None;
         cx.notify();
         true
+    }
+
+    /// The box grows or shrinks by the quote's height: a list at the bottom
+    /// stays there, so the last message doesn't slip under the box.
+    fn keep_bottom(&self) {
+        let scroll = &self.main.scroll;
+        if scroll.offset().y <= -scroll.max_offset().y + px(2.0) {
+            scroll.scroll_to_bottom();
+        }
     }
 
     /// A click on a quote: scrolls to the quoted message and rings it. One
