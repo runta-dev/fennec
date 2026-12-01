@@ -416,6 +416,8 @@
       "en-US": "Mark done",
       "zh-CN": "标记完成"
     },
+    "desktop.marked_done": {"en-US": "Marked done", "zh-CN": "已标记完成"},
+    "desktop.undo": {"en-US": "Undo", "zh-CN": "撤销"},
     "desktop.resolved": {
       "en-GB": "Done",
       "en-US": "Done",

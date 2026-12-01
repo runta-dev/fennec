@@ -1,0 +1,155 @@
+//! FEN-302: Mark done on an In review card in the Sessions list and in the
+//! session modal's header. The thread leaves In review at once, but the board
+//! write waits `UNDO_WINDOW` behind an Undo toast: the board can't move a done
+//! thread back to In review (reopen means "needs you", and done has already
+//! ended its session), so holding the write back is what makes Undo exact.
+//! It is the same `PATCH status=resolved` as the thread header's Mark done
+//! and the owner agent's `status: done`.
+use super::*;
+
+const UNDO_WINDOW: Duration = Duration::from_secs(5);
+
+pub(super) struct PendingDone {
+    project: String,
+    number: u64,
+    /// "FEN-294", for the toast.
+    reference: String,
+    scope: Option<board::Scope>,
+    generation: u64,
+}
+
+impl FennecWindow {
+    /// Whether request `n` shows a Mark done button outside its thread:
+    /// only In review threads do.
+    pub(super) fn can_mark_done(status: &str) -> bool {
+        status == "review"
+    }
+
+    pub(super) fn mark_done(
+        &mut self,
+        project: String,
+        number: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // One toast at a time: a second Mark done commits the first now.
+        self.commit_pending_done(window, cx);
+        let reference = self
+            .projects
+            .iter()
+            .find(|p| p.id == project)
+            .map(|p| format!("{}-{number}", p.key))
+            .unwrap_or_else(|| format!("#{number}"));
+        self.status_override
+            .insert((project.clone(), number), "resolved".to_owned());
+        self.show_status(&project, number, "resolved");
+        self.done_generation += 1;
+        let generation = self.done_generation;
+        self.pending_done = Some(PendingDone {
+            project,
+            number,
+            reference,
+            scope: self.board_scope.clone(),
+            generation,
+        });
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(UNDO_WINDOW).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.pending_done.as_ref().is_some_and(|p| p.generation == generation) {
+                    this.commit_pending_done(window, cx);
+                }
+            });
+        }));
+    }
+
+    /// Writes the held-back Mark done to the board now.
+    fn commit_pending_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.pending_done.take() else {
+            return;
+        };
+        cx.notify();
+        // Signed into another account meanwhile: that board has no such thread.
+        if p.scope != self.board_scope {
+            self.status_override.remove(&(p.project, p.number));
+            return;
+        }
+        self.write_status(
+            p.project,
+            p.number,
+            "resolved",
+            Some("review".to_owned()),
+            window,
+            cx,
+        );
+    }
+
+    fn undo_mark_done(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.pending_done.take() else {
+            return;
+        };
+        self.status_override.remove(&(p.project.clone(), p.number));
+        self.show_status(&p.project, p.number, "review");
+        cx.notify();
+    }
+
+    /// "FEN-294 marked done · Undo", bottom centre, above the session modal.
+    pub(super) fn mark_done_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.pending_done.as_ref()?;
+        Some(
+            h_flex()
+                .absolute()
+                .bottom(px(22.0))
+                .left_0()
+                .right_0()
+                .justify_center()
+                .child(
+                    h_flex()
+                        .id("mark-done-toast")
+                        .debug_selector(|| "mark-done-toast".into())
+                        .occlude()
+                        .h(px(36.0))
+                        .pl(px(12.0))
+                        .pr(px(5.0))
+                        .gap(px(8.0))
+                        .rounded(px(10.0))
+                        .bg(c("popover"))
+                        .border_1()
+                        .border_color(c("border"))
+                        .shadow_md()
+                        .text_size(px(12.5))
+                        .text_color(c("foreground"))
+                        .child(ui::icon("check", 14.0, c("ok")))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(c("f_muted"))
+                                .child(p.reference.clone()),
+                        )
+                        .child(div().flex_none().child(t("marked_done")))
+                        .child(
+                            secondary_button("mark-done-undo", t("undo"), false).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.undo_mark_done(cx);
+                                }),
+                            ),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_in_review_threads_get_the_button() {
+        assert!(FennecWindow::can_mark_done("review"));
+        for status in ["working", "queued", "you", "failed", "unknown", "resolved"] {
+            assert!(!FennecWindow::can_mark_done(status), "{status}");
+        }
+    }
+}

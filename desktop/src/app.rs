@@ -20,6 +20,7 @@ mod row_motion;
 mod segment_slide;
 mod skill_complete;
 mod session_modal;
+mod mark_done;
 mod request_attachments;
 mod tab_close;
 mod tabs;
@@ -216,6 +217,10 @@ pub struct FennecWindow {
     local_state: local_state::Saved,
     /// FEN-296: the tab shown in the column beside a channel (saved).
     side_tab: local_state::SideTab,
+    /// FEN-302: a Mark done from the Sessions list or the session modal,
+    /// held back a few seconds so Undo can take it back.
+    pending_done: Option<mark_done::PendingDone>,
+    done_generation: u64,
 	local_profiles: std::collections::BTreeMap<String, local_state::Saved>,
 	local_profiles_dirty: bool,
     /// The queue reopened from the last run, until the board confirms it exists.
@@ -436,6 +441,8 @@ impl FennecWindow {
             reply_drafts: HashMap::new(),
             local_state: Default::default(),
             side_tab: Default::default(),
+            pending_done: None,
+            done_generation: 0,
 			local_profiles: Default::default(),
 			local_profiles_dirty: false,
             restored_queue: None,
@@ -1525,15 +1532,29 @@ impl FennecWindow {
         };
         // THI-101: show the new status right away; the board write and the
         // refresh after it take a moment.
-        let key = (project.clone(), n);
         let previous = self
             .thread
             .as_ref()
             .filter(|t| t.number == n)
             .map(|t| t.status.clone());
-        self.status_override.insert(key.clone(), status.to_owned());
+        self.status_override.insert((project.clone(), n), status.to_owned());
         self.show_status(&project, n, status);
         cx.notify();
+        self.write_status(project, n, status, previous, window, cx);
+    }
+
+    /// Writes a status already shown (`status_override`) to the board, and
+    /// puts `previous` back if the board refuses it.
+    pub(super) fn write_status(
+        &mut self,
+        project: String,
+        n: u64,
+        status: &'static str,
+        previous: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = (project.clone(), n);
         let Some(scope) = self.board_scope.clone() else { return; };
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -2585,6 +2606,25 @@ impl FennecWindow {
                                 .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
                         ),
                 )
+                // FEN-302: an In review session can be closed from its card,
+                // without opening the modal.
+                .when(on_main && !standin && Self::can_mark_done(&r.status), |d| {
+                    let project = p.id.clone();
+                    d.child(
+                        h_flex().mt(px(4.0)).child(
+                            secondary_button(
+                                SharedString::from(format!("mark-done-{n}")),
+                                t("resolve"),
+                                true,
+                            )
+                            .debug_selector(move || format!("mark-done-{n}"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.mark_done(project.clone(), n, window, cx);
+                            })),
+                        ),
+                    )
+                })
                 // THI-176: a question the thread can answer.
                 .when(r.answerable().is_some(), |d| {
                     d.child(
@@ -3642,6 +3682,7 @@ impl Render for FennecWindow {
         let dialog = self.new_project_dialog(cx);
         let image_viewer = self.image_viewer_view(cx);
         let session_modal = self.session_modal_view(window, cx);
+        let mark_done_toast = self.mark_done_toast(cx);
         let archive = self.archive_dialog(cx);
         h_flex()
             .relative()
@@ -3789,6 +3830,7 @@ impl Render for FennecWindow {
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
+            .when_some(mark_done_toast, |d, m| d.child(m))
             .when_some(archive, |d, m| d.child(m))
             .when_some(image_viewer, |d, m| d.child(m))
             .when(self.prefix, |d| {

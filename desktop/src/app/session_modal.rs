@@ -108,10 +108,16 @@ impl FennecWindow {
         let session = self.sessions.iter().find(|s| s.address == address).cloned();
         let cloud_failed = self.cloud_attach_failed.contains(&address);
         let connecting = view.is_none() && !cloud_failed;
-        let title = session
-            .as_ref()
-            .and_then(|s| self.session_request(s))
-            .map(|(_, _, title)| title);
+        let request = session.as_ref().and_then(|s| self.session_request(s));
+        // FEN-302: Mark done, only while the session's thread is In review.
+        let done_target = request.as_ref().and_then(|(project, n, _)| {
+            self.requests
+                .get(project)
+                .and_then(|list| list.iter().find(|r| r.number == *n))
+                .filter(|r| Self::can_mark_done(&r.status))
+                .map(|_| (project.clone(), *n))
+        });
+        let title = request.map(|(_, _, title)| title);
         let agent = session.as_ref().map(|s| s.agent.clone()).unwrap_or_default();
         let activity = session
             .as_ref()
@@ -183,6 +189,15 @@ impl FennecWindow {
                         activity
                     }),
             )
+            .when_some(done_target, |d, (project, n)| {
+                d.child(
+                    secondary_button("session-modal-done", t("resolve"), true)
+                        .debug_selector(|| "session-modal-done".into())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.mark_done(project.clone(), n, window, cx)
+                        })),
+                )
+            })
             .child(
                 ui::icon_button("session-modal-close", "close").on_click(
                     cx.listener(|this, _, window, cx| this.close_session_modal(window, cx)),
