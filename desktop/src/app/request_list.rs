@@ -1,6 +1,6 @@
 use super::FennecWindow;
 use crate::board::{self, Request};
-use gpui::Context;
+use gpui::{AppContext, Context};
 
 #[derive(Default)]
 pub(super) struct State {
