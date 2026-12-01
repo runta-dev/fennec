@@ -283,9 +283,11 @@ impl FennecWindow {
     }
 
     /// FEN-330: what was asked (the person's own words and images, else the
-    /// thread's first message), then the agent's latest report as Markdown.
+    /// thread's first message) and the agent's latest report as Markdown.
     /// Agents are asked for no format: the report is their last message.
-    fn thread_overview(&self, n: u64, agent: &str, cx: &mut Context<Self>) -> AnyElement {
+    /// `wide`: side by side, each column scrolling on its own, so both show
+    /// without scrolling (the user asked for two columns); else stacked.
+    fn thread_overview(&self, n: u64, agent: &str, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let detail = self.session_modal.as_ref().and_then(|m| m.detail.as_ref());
         let label = |text: String| {
             div()
@@ -300,89 +302,113 @@ impl FennecWindow {
                 .text_size(px(13.5))
                 .text_color(c("f_text"))
         };
-        let content = match detail {
-            None => v_flex().child(
-                div()
-                    .py(px(24.0))
-                    .text_size(px(12.5))
-                    .text_color(c("f_muted"))
-                    .child(t("loading")),
-            ),
-            Some(r) => {
-                let (asked, images) = r.asked();
-                let summary = r.agent_summary();
-                let who = summary
-                    .map(|m| m.agent.as_str())
-                    .filter(|a| !a.is_empty())
-                    .unwrap_or(agent);
-                v_flex()
-                    .gap(px(24.0))
-                    .child(
-                        v_flex()
-                            .debug_selector(|| "modal-request".into())
-                            .gap(px(6.0))
-                            .child(label(t("thread_request")))
-                            .when(!asked.trim().is_empty(), |d| {
-                                d.child(markdown(format!("overview-asked-{n}"), asked))
-                            })
-                            .when(!images.is_empty(), |d| d.child(self.stored_images(&images, n, cx))),
-                    )
-                    .child(div().h(px(ui::HAIRLINE)).bg(c("f_sep")))
-                    .child(
-                        v_flex()
-                            .debug_selector(|| "modal-summary".into())
-                            .gap(px(6.0))
-                            .child(
-                                h_flex()
-                                    .gap(px(6.0))
-                                    .child(label(t("thread_summary")))
-                                    .when_some(summary, |d, m| {
-                                        d.child(
-                                            h_flex()
-                                                .gap(px(5.0))
-                                                .text_size(px(11.5))
-                                                .text_color(c("f_muted"))
-                                                .when(!who.is_empty(), |d| {
-                                                    d.child(ui::agent_icon(who, 12.0))
-                                                        .child(sessions::agent_name(who).to_owned())
-                                                })
-                                                .child("·")
-                                                .child(crate::local_time::chat_divider(&m.at)),
-                                        )
-                                    }),
-                            )
-                            .child(match summary {
-                                Some(m) => markdown(format!("overview-summary-{n}-{}", m.id), m.body.clone())
-                                    .into_any_element(),
-                                None => div()
-                                    .text_size(px(13.0))
-                                    .text_color(c("f_muted"))
-                                    .child(t("thread_no_summary"))
-                                    .into_any_element(),
-                            }),
-                    )
-            }
+        let Some(r) = detail else {
+            return div()
+                .id("session-modal-overview")
+                .debug_selector(|| "session-modal-overview".into())
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_b(px(INNER_RADIUS))
+                .bg(c("background"))
+                .text_size(px(12.5))
+                .text_color(c("f_muted"))
+                .child(t("loading"))
+                .into_any_element();
         };
-        div()
+        let (asked, images) = r.asked();
+        let summary = r.agent_summary();
+        let who = summary
+            .map(|m| m.agent.as_str())
+            .filter(|a| !a.is_empty())
+            .unwrap_or(agent);
+        let request = v_flex()
+            .debug_selector(|| "modal-request".into())
+            .gap(px(6.0))
+            .child(label(t("thread_request")))
+            .when(!asked.trim().is_empty(), |d| {
+                d.child(markdown(format!("overview-asked-{n}"), asked))
+            })
+            .when(!images.is_empty(), |d| d.child(self.stored_images(&images, n, cx)));
+        let report = v_flex()
+            .debug_selector(|| "modal-summary".into())
+            .gap(px(6.0))
+            .child(
+                h_flex()
+                    .gap(px(6.0))
+                    .child(label(t("thread_summary")))
+                    .when_some(summary, |d, m| {
+                        d.child(
+                            h_flex()
+                                .gap(px(5.0))
+                                .text_size(px(11.5))
+                                .text_color(c("f_muted"))
+                                .when(!who.is_empty(), |d| {
+                                    d.child(ui::agent_icon(who, 12.0))
+                                        .child(sessions::agent_name(who).to_owned())
+                                })
+                                .child("·")
+                                .child(crate::local_time::chat_divider(&m.at)),
+                        )
+                    }),
+            )
+            .child(match summary {
+                Some(m) => markdown(format!("overview-summary-{n}-{}", m.id), m.body.clone())
+                    .into_any_element(),
+                None => div()
+                    .text_size(px(13.0))
+                    .text_color(c("f_muted"))
+                    .child(t("thread_no_summary"))
+                    .into_any_element(),
+            });
+        let root = h_flex()
             .id("session-modal-overview")
             .debug_selector(|| "session-modal-overview".into())
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
             .rounded_b(px(INNER_RADIUS))
-            .bg(c("background"))
-            .child(
-                h_flex().w_full().justify_center().child(
-                    v_flex()
-                        .w_full()
-                        .max_w(px(760.0))
-                        .px(px(28.0))
-                        .pt(px(22.0))
-                        .pb(px(32.0))
-                        .child(content),
-                ),
+            .bg(c("background"));
+        if wide {
+            let column = |id: &'static str, content: AnyElement| {
+                div()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .px(px(26.0))
+                    .pt(px(20.0))
+                    .pb(px(28.0))
+                    .child(content)
+            };
+            root.items_start()
+                .child(column("overview-request-column", request.into_any_element()))
+                .child(div().w(px(ui::HAIRLINE)).h_full().bg(c("f_sep")))
+                .child(column("overview-summary-column", report.into_any_element()))
+                .into_any_element()
+        } else {
+            root.child(
+                div()
+                    .id("overview-stacked")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .px(px(22.0))
+                            .pt(px(20.0))
+                            .pb(px(28.0))
+                            .gap(px(24.0))
+                            .child(request)
+                            .child(div().h(px(ui::HAIRLINE)).bg(c("f_sep")))
+                            .child(report),
+                    ),
             )
             .into_any_element()
+        }
     }
 
     pub(super) fn session_modal_view(
@@ -469,7 +495,10 @@ impl FennecWindow {
             .unwrap_or_default();
         let body = if !on_session {
             let n = request.as_ref().map(|(_, n, _)| *n).unwrap_or_default();
-            self.thread_overview(n, &agent, cx)
+            // The panel is 88% of the window (at most 1360 pt); below about
+            // 780 pt two columns would be too narrow to read.
+            let panel = (f32::from(window.viewport_size().width) * 0.88).min(1360.0);
+            self.thread_overview(n, &agent, panel >= 780.0, cx)
         } else {
             let not_started = (address.is_none() && !resuming).then(|| {
                 if started {
