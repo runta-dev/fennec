@@ -223,154 +223,7 @@ func messageAxes(sessions []session, loc *time.Location) PersonaInput {
 	return in
 }
 
-// Badges are at most MaxBadges achievements, from data the axes do not
-// use, earned only on their own thresholds (never lowered to fill the
-// slots) and ranked by BadgeRarity, rarest first. The rarity order is a
-// fixed guess to tune later. The first six are rare by design; Crew
-// Captain, Marathoner and Model Collector mark ordinary regular use, so a
-// typical year earns two or three in all.
-const MaxBadges = 3
-
-// Badge thresholds. Busiest hours are local hours of all timestamped
-// activity: Witching Hour Club is 00:00 up to 05:00, Early Bird 05:00 up
-// to 09:00, so no hour earns both.
-const (
-	WitchingFrom, WitchingTo = 0, 5
-	EarlyFrom, EarlyTo       = 5, 9
-	LongSpanDays             = 60 // Perfect Attendance needs this many days from first to last
-	AttendancePercent        = 80 // active on this share of those days
-	BadgeMinSpanDays         = 14 // Weekend Warrior and Binge Builder need this span
-	BingeMaxActivePercent    = 40 // active on at most this share of the span
-	BingeMessagesPerDay      = 50 // and this many messages a day when active
-	HeavyLifterTokensPerWord = 20000
-	CaptainSessions          = 3   // Crew Captain: this many sessions running at once, at least once
-	MarathonerMinutes        = 120 // Marathoner: one focused stretch this long
-	CollectorModels          = 3   // Model Collector: this many distinct models answered
-)
-
-// BadgeRarity is the ranking, rarest first.
-var BadgeRarity = []string{"perfect_attendance", "witching_hour", "heavy_lifter", "weekend_warrior", "binge_builder", "early_bird",
-	"crew_captain", "marathoner", "model_collector"}
-
-var badgeNames = map[string]string{"perfect_attendance": "Perfect Attendance", "witching_hour": "Witching Hour Club", "heavy_lifter": "Heavy Lifter",
-	"weekend_warrior": "Weekend Warrior", "binge_builder": "Binge Builder", "early_bird": "Early Bird",
-	"crew_captain": "Crew Captain", "marathoner": "Marathoner", "model_collector": "Model Collector"}
-
-// badgePerks are the achievement lines, like an RPG starting perk.
-var badgePerks = map[string]string{
-	"perfect_attendance": "Showed up nearly every single day.",
-	"witching_hour":      "Your power peaks after midnight.",
-	"heavy_lifter":       "Every word you type moves mountains.",
-	"weekend_warrior":    "Weekends are your power-up.",
-	"binge_builder":      "When you build, you go all in.",
-	"early_bird":         "Shipping before the world wakes up.",
-	"crew_captain":       "Commands several sessions at once.",
-	"marathoner":         "Hours of unbroken focus.",
-	"model_collector":    "Has a whole roster of models.",
-}
-
-// BadgeCheck is one candidate's raw value against its rule.
-type BadgeCheck struct {
-	Earned    bool    `json:"earned"`
-	Value     float64 `json:"value"`
-	Rule      string  `json:"rule"`
-	Available bool    `json:"available"`
-}
-
-// Badge is an earned badge.
-type Badge struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Perk string `json:"perk"`
-}
-
-// Badges is the earned list and every candidate's check.
-type Badges struct {
-	Earned []Badge               `json:"earned"`
-	Checks map[string]BadgeCheck `json:"checks"`
-}
-
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
-
-// computeBadges reads the combined stats; the span counts calendar days
-// from the first to the last active date, both included.
-func computeBadges(r Report) *Badges {
-	t := r.Total
-	b := &Badges{Earned: []Badge{}, Checks: map[string]BadgeCheck{}}
-	check := func(id string, available, earned bool, value float64, rule string) {
-		b.Checks[id] = BadgeCheck{available && earned, round1(value), rule, available}
-	}
-	timed := t.Events > 0
-	hour := float64(t.BusiestHour)
-	check("witching_hour", timed, t.BusiestHour >= WitchingFrom && t.BusiestHour < WitchingTo, hour, "busiest hour 00:00-04:59")
-	check("early_bird", timed, t.BusiestHour >= EarlyFrom && t.BusiestHour < EarlyTo, hour, "busiest hour 05:00-08:59")
-	var span, weekendDays int
-	first, err1 := time.Parse(time.DateOnly, t.FirstDate)
-	last, err2 := time.Parse(time.DateOnly, t.LastDate)
-	if err1 == nil && err2 == nil {
-		for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-			span++
-			if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
-				weekendDays++
-			}
-		}
-	}
-	weekdayDays := span - weekendDays
-	weekend := t.weekday[0] + t.weekday[6]
-	weekdayEvents := t.Events - weekend
-	// Weekend events per weekend day against weekday events per weekday,
-	// compared in integers; the value is the weekend average over the weekday one.
-	ratio := 0.0
-	if weekdayDays > 0 && weekendDays > 0 && weekdayEvents > 0 {
-		ratio = float64(weekend*weekdayDays) / float64(weekdayEvents*weekendDays)
-	}
-	check("weekend_warrior", span >= BadgeMinSpanDays && weekendDays > 0 && weekdayDays > 0,
-		weekend*weekdayDays > weekdayEvents*weekendDays, ratio, "weekend daily average > weekday daily average, span >= 14 days")
-	attendance := pct(t.ActiveDays, span)
-	check("perfect_attendance", span >= LongSpanDays, t.ActiveDays*100 >= AttendancePercent*span, attendance, "active days >= 80 percent of span, span >= 60 days")
-	perDay := 0.0
-	if t.ActiveDays > 0 {
-		perDay = float64(t.MessagesFromMe) / float64(t.ActiveDays)
-	}
-	check("binge_builder", span >= BadgeMinSpanDays && t.ActiveDays > 0,
-		t.ActiveDays*100 <= BingeMaxActivePercent*span && t.MessagesFromMe >= BingeMessagesPerDay*t.ActiveDays, perDay,
-		"active days <= 40 percent of span, >= 50 messages per active day, span >= 14 days")
-	// Tokens per word typed to the agents that record tokens.
-	var tokens int64
-	words := 0
-	for _, s := range r.Agents {
-		if s.Tokens != nil {
-			tokens += s.Tokens.Total
-			words += s.WordsFromMe
-		}
-	}
-	perWord := 0.0
-	if words > 0 {
-		perWord = float64(tokens) / float64(words)
-	}
-	check("heavy_lifter", tokens > 0 && words > 0, tokens >= HeavyLifterTokensPerWord*int64(words), perWord, "tokens per word typed to agents with token records >= 20000")
-	maxSessions := 0
-	if r.Overlap != nil {
-		maxSessions = r.Overlap.MaxSessions
-	}
-	check("crew_captain", r.Overlap != nil, maxSessions >= CaptainSessions, float64(maxSessions), "sessions running at once >= 3")
-	check("marathoner", timed, t.LongestFocusMinutes >= MarathonerMinutes, float64(t.LongestFocusMinutes), "longest focused stretch >= 120 minutes")
-	models := 0
-	if t.Models != nil {
-		for model := range t.Models.ByModel {
-			if !isAuto(model) {
-				models++
-			}
-		}
-	}
-	check("model_collector", t.Models != nil, models >= CollectorModels, float64(models), "distinct models >= 3")
-	for _, id := range BadgeRarity {
-		if b.Checks[id].Earned && len(b.Earned) < MaxBadges {
-			b.Earned = append(b.Earned, Badge{id, badgeNames[id], badgePerks[id]})
-		}
-	}
-	return b
-}
 
 // StatBar is one axis as an RPG stat: the trait that won and how strongly,
 // Fill from 50 (right at the cutoff) to 100, with a level word.
@@ -379,7 +232,14 @@ type StatBar struct {
 	Trait string `json:"trait"`
 	Fill  int    `json:"fill"`
 	Level string `json:"level"`
+	// Marker is where the value sits on the axis spectrum, 0 at the left
+	// end (Night, Solo, Brief) to 100 at the right (Day, Team, Chatty),
+	// with the persona cutoff at 50 and clamped to the ends.
+	Marker int `json:"marker"`
 }
+
+// SpectrumEnds are each axis's left and right end labels.
+var SpectrumEnds = map[string][2]string{"time": {"Night", "Day"}, "crew": {"Solo", "Team"}, "talk": {"Brief", "Chatty"}}
 
 // Strength cutoffs for the level words.
 const (
@@ -436,7 +296,11 @@ func StatBars(a *Axes, night, team, chatty bool) []StatBar {
 	var bars []StatBar
 	for i, axis := range []string{"time", "crew", "talk"} {
 		fill := 50 + int(math.Round(50*clamp01(strength[i])))
-		bars = append(bars, StatBar{axis, traits[i], fill, level(fill)})
+		marker := fill
+		if traits[i] == SpectrumEnds[axis][0] {
+			marker = 100 - fill
+		}
+		bars = append(bars, StatBar{axis, traits[i], fill, level(fill), marker})
 	}
 	return bars
 }

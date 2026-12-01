@@ -102,7 +102,7 @@ func TestEveryPersonaMapping(t *testing.T) {
 		}
 		r := Report{Persona: got, Agents: map[string]Stats{}}
 		c := cardByIDIn(buildCards(r), "persona")
-		if c.Lines[0] != "You're the "+names[id] || c.Lines[1] != persona(id).Praise {
+		if c.Lines[0] != "You're the "+names[id] || c.Vars["callsign"] != "They gave you a callsign." || c.Lines[1] != persona(id).Praise {
 			t.Errorf("%s card %q", id, c.Lines)
 		}
 		if ValidateChoice(PersonaChoice{id, persona(id).Praise}) != nil || regexp.MustCompile(`[0-9]|\bAI\b`).MatchString(persona(id).Praise+persona(id).Title) {
@@ -120,119 +120,32 @@ func cardByIDIn(cards []Card, id string) Card {
 	return Card{}
 }
 
-// badgeReport is a year with every badge earned: busiest hour 2 AM, every
-// day active over ninety days, weekends heavier, dense days and many tokens.
-func badgeReport(hour int) Report {
-	r := Report{Agents: map[string]Stats{"codex": {Tokens: &Tokens{Total: 30000 * 100}, WordsFromMe: 100}}}
-	r.Total = Stats{Events: 900, BusiestHour: hour, FirstDate: "2026-06-01", LastDate: "2026-08-29", ActiveDays: 90, MessagesFromMe: 90 * 60}
-	r.Total.weekday = [7]int{200, 100, 100, 100, 100, 100, 200}
-	return r
-}
-
-func TestBadges(t *testing.T) {
-	b := computeBadges(badgeReport(2))
-	for _, id := range []string{"perfect_attendance", "witching_hour", "heavy_lifter", "weekend_warrior"} {
-		if !b.Checks[id].Earned {
-			t.Errorf("%s not earned: %+v", id, b.Checks[id])
-		}
-	}
-	// Binge Builder needs few active days; this year is active every day.
-	if b.Checks["binge_builder"].Earned || b.Checks["early_bird"].Earned {
-		t.Error("binge or early earned")
-	}
-	// At most three, rarest first.
-	if len(b.Earned) != MaxBadges || b.Earned[0] != (Badge{"perfect_attendance", "Perfect Attendance", "Showed up nearly every single day."}) ||
-		b.Earned[1].ID != "witching_hour" || b.Earned[2].ID != "heavy_lifter" {
-		t.Fatalf("earned %+v", b.Earned)
-	}
-	if !slices.Equal(BadgeRarity, []string{"perfect_attendance", "witching_hour", "heavy_lifter", "weekend_warrior", "binge_builder", "early_bird",
-		"crew_captain", "marathoner", "model_collector"}) {
-		t.Fatal("rarity order changed")
-	}
-	for _, id := range BadgeRarity {
-		if badgeNames[id] == "" || ValidateLine(badgePerks[id]) != nil {
-			t.Errorf("%s has no name or a bad perk", id)
-		}
-	}
-	// Without overlap, focus or model records the common badges are unavailable.
-	for _, id := range []string{"crew_captain", "marathoner", "model_collector"} {
-		if c := b.Checks[id]; c.Earned || id != "marathoner" && c.Available {
-			t.Errorf("%s %+v", id, c)
-		}
-	}
-	// The hour windows do not overlap: 4 AM is witching, 5 AM early, 9 AM neither.
-	for hour, want := range map[int][2]bool{4: {true, false}, 5: {false, true}, 8: {false, true}, 9: {false, false}, 0: {true, false}} {
-		c := computeBadges(badgeReport(hour)).Checks
-		if c["witching_hour"].Earned != want[0] || c["early_bird"].Earned != want[1] {
-			t.Errorf("hour %d: %v %v", hour, c["witching_hour"].Earned, c["early_bird"].Earned)
-		}
-	}
-	// A binge year: twenty active days of a ninety-day span, dense.
-	r := badgeReport(14)
-	r.Total.ActiveDays, r.Total.MessagesFromMe = 20, 20*BingeMessagesPerDay
-	r.Total.weekday = [7]int{50, 160, 160, 160, 160, 160, 50}
-	r.Agents["codex"] = Stats{Tokens: &Tokens{Total: 100}, WordsFromMe: 100}
-	if b := computeBadges(r); len(b.Earned) != 1 || b.Earned[0].ID != "binge_builder" {
-		t.Fatalf("binge %+v", b.Earned)
-	}
-	// Zero badges is fine: no thresholds are lowered to fill the slots.
-	r.Total.MessagesFromMe = 20*BingeMessagesPerDay - 1
-	if b := computeBadges(r); len(b.Earned) != 0 {
-		t.Fatalf("zero %+v", b.Earned)
-	}
-	// Heavy Lifter needs token records.
-	r.Agents["codex"] = Stats{WordsFromMe: 100}
-	if c := computeBadges(r).Checks["heavy_lifter"]; c.Available || c.Earned {
-		t.Fatalf("heavy lifter without tokens %+v", c)
-	}
-	if b := computeBadges(Report{}); len(b.Earned) != 0 {
-		t.Fatal("badges from nothing")
-	}
-}
-
-// TestCommonBadges: a regular year (three sessions at once, a two-hour
-// stretch, three models) earns the three common badges at their exact
-// thresholds and not one below; Auto is not a model.
-func TestCommonBadges(t *testing.T) {
-	r := badgeReport(14)
-	r.Total.ActiveDays, r.Total.MessagesFromMe, r.Total.weekday = 30, 300, [7]int{0, 180, 180, 180, 180, 180, 0}
-	r.Agents["codex"] = Stats{WordsFromMe: 100}
-	r.Overlap = &Overlap{MaxSessions: CaptainSessions}
-	r.Total.LongestFocusMinutes = MarathonerMinutes
-	r.Total.Models = &ModelStats{ByModel: map[string]int{"a": 1, "b": 1, "c": 1, "default": 9}}
-	b := computeBadges(r)
-	var ids []string
-	for _, x := range b.Earned {
-		ids = append(ids, x.ID)
-	}
-	if !slices.Equal(ids, []string{"crew_captain", "marathoner", "model_collector"}) || b.Checks["model_collector"].Value != 3 {
-		t.Fatalf("earned %v %+v", ids, b.Checks)
-	}
-	r.Overlap.MaxSessions, r.Total.LongestFocusMinutes = CaptainSessions-1, MarathonerMinutes-1
-	delete(r.Total.Models.ByModel, "c")
-	if b := computeBadges(r); len(b.Earned) != 0 {
-		t.Fatalf("below thresholds %+v", b.Earned)
-	}
-}
-
 func TestStatBars(t *testing.T) {
 	a := &Axes{}
 	a.Time.NightPercent, a.Time.Cutoff = 4.3, NightShareCutoff
 	a.Crew.OverlapPercent, a.Crew.OverlapCutoff, a.Crew.OtherPercent, a.Crew.MixCutoff = 36.9, TeamOverlapCutoff, 44.7, TeamMixCutoff
 	a.Talk.MedianUnits, a.Talk.Cutoff = 21, ChattyMedianUnits
 	got := StatBars(a, false, true, true)
-	want := []StatBar{{"time", "Day", 93, "Legendary"}, {"crew", "Team", 63, "Strong"}, {"talk", "Chatty", 51, "Rising"}}
+	want := []StatBar{{"time", "Day", 93, "Legendary", 93}, {"crew", "Team", 63, "Strong", 63}, {"talk", "Chatty", 51, "Rising", 51}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("bars %+v", got)
 	}
 	// Night at the cutoff is half full; full Night, Solo and Brief cap at a hundred.
 	a.Time.NightPercent, a.Crew.OverlapPercent, a.Crew.OtherPercent, a.Talk.MedianUnits = 100, 0, 0, 0
-	if got := StatBars(a, true, false, false); got[0].Fill != 100 || got[1].Fill != 100 || got[2].Fill != 100 || got[2].Trait != "Brief" || got[0].Level != "Legendary" {
+	// Left-end traits put the marker left of center, clamped to the end.
+	if got := StatBars(a, true, false, false); got[0].Fill != 100 || got[1].Fill != 100 || got[2].Fill != 100 || got[2].Trait != "Brief" || got[0].Level != "Legendary" ||
+		got[0].Marker != 0 || got[1].Marker != 0 || got[2].Marker != 0 {
 		t.Fatalf("full %+v", got)
 	}
+	// The cutoff sits exactly at the center.
 	a.Time.NightPercent = NightShareCutoff
-	if got := StatBars(a, true, false, false); got[0].Fill != 50 {
+	if got := StatBars(a, true, false, false); got[0].Fill != 50 || got[0].Marker != 50 {
 		t.Fatalf("cutoff %+v", got[0])
+	}
+	// Night just past the cutoff sits just left of center; a huge median clamps Chatty to the right end.
+	a.Time.NightPercent, a.Talk.MedianUnits = 37, 500
+	if got := StatBars(a, true, false, true); got[0].Marker != 45 || got[2].Marker != 100 {
+		t.Fatalf("sides %+v", got)
 	}
 	if got := StatBars(nil, true, true, true); got[0].Fill != 75 || got[0].Level != "Epic" {
 		t.Fatalf("no axes %+v", got)
@@ -340,16 +253,12 @@ func TestCardOrder(t *testing.T) {
 		t.Fatalf("order %v", ids)
 	}
 	o := cardByIDIn(buildCards(r), "opening")
-	if len(o.Lines) != 3 || !strings.Contains(o.Lines[2], "how you worked with your agents") || !strings.HasSuffix(o.Lines[2], "Tap to find out.") || anyDigit.MatchString(strings.Join(o.Lines, " ")) {
+	if !slices.Equal(o.Lines, []string{"Your agents have", "been talking.", "About you.", "All year.", "It's all good things."}) || o.Vars["title_lines"] != 2 || anyDigit.MatchString(strings.Join(o.Lines, " ")) {
 		t.Fatalf("opening %q", o.Lines)
 	}
-	// The advice card collects every takeaway in deck order.
+	// Nothing fired for an empty year: the advice card has only its fallback line.
 	adv := cardByIDIn(buildCards(r), "advice")
-	var want []string
-	for _, id := range []string{"tokens", "words", "crew", "rhythm"} {
-		want = append(want, cardByIDIn(buildCards(r), id).Beat.Takeaway)
-	}
-	if adv.Lines[0] != "Your playbook for next year" || !slices.Equal(adv.Lines[1:], want) {
+	if !slices.Equal(adv.Lines, []string{"Your playbook for next year", AdviceFallback}) || len(adv.Vars["tips"].([]map[string]any)) != 0 {
 		t.Fatalf("advice %q", adv.Lines)
 	}
 	for _, id := range []string{"tokens", "words", "crew", "rhythm"} {
@@ -376,5 +285,55 @@ func TestParsePasted(t *testing.T) {
 		if got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
 		}
+	}
+}
+
+// tipsFor is the IDs of the tips that fire for r.
+func tipsFor(r Report) []string {
+	var ids []string
+	for _, m := range adviceCard(r).Vars["tips"].([]map[string]any) {
+		ids = append(ids, m["id"].(string))
+	}
+	return ids
+}
+
+// TestTips: each tip shows only when its own trigger fires, at the exact
+// threshold, with a digit-free because line; none firing gives the fallback.
+func TestTips(t *testing.T) {
+	for _, tip := range Tips {
+		if anyDigit.MatchString(tip.Text) || tip.Rule == "" || tip.Card != "tokens" && tip.Card != "words" {
+			t.Errorf("%s: bad tip", tip.ID)
+		}
+	}
+	at := Report{TokenSpread: &TokenSpread{WithCache: Spread{Sessions: MarathonMinSessions, Top10Percent: MarathonTopTenPercent, DayNight: DayNight{NightPercent: NightTokenPercent,
+		Total: 100}, ByAgent: map[string]DayNight{"codex": {Total: DominantAgentPercent}, "claude": {Total: 100 - DominantAgentPercent}}}},
+		Habits: &Habits{Reexplain: &Reexplain{Continuations: ReexplainMinSessions, ContinuationLongOpening: 2}}}
+	at.personaIn.Messages, at.personaIn.MedianUnits = 10, ChattyMedianUnits
+	if got := tipsFor(at); !slices.Equal(got, []string{"marathon_sessions", "night_tokens", "one_agent_tokens", "reexplaining", "rich_context"}) {
+		t.Fatalf("at thresholds %v", got)
+	}
+	for _, m := range adviceCard(at).Vars["tips"].([]map[string]any) {
+		if b := m["because"].(string); !strings.HasPrefix(b, "Because ") || anyDigit.MatchString(b) {
+			t.Errorf("because %q", b)
+		}
+	}
+	if b := adviceCard(at).Vars["tips"].([]map[string]any)[2]["because"]; b != "Because Codex burned most of the tokens your logs recorded." {
+		t.Fatalf("one agent because %q", b)
+	}
+	if b := adviceCard(at).Vars["tips"].([]map[string]any)[4]["because"]; b != "Because your typical message runs past twenty words." {
+		t.Fatalf("rich because %q", b)
+	}
+	// One below every threshold: nothing fires, and the fallback shows.
+	below := at
+	below.TokenSpread = &TokenSpread{WithCache: Spread{Sessions: MarathonMinSessions, Top10Percent: MarathonTopTenPercent - 1, DayNight: DayNight{NightPercent: NightTokenPercent - 1,
+		Total: 100}, ByAgent: map[string]DayNight{"codex": {Total: DominantAgentPercent - 1}, "claude": {Total: 101 - DominantAgentPercent}}}}
+	below.Habits = &Habits{Reexplain: &Reexplain{Continuations: ReexplainMinSessions, ContinuationLongOpening: 1}}
+	below.personaIn.MedianUnits = ChattyMedianUnits - 1
+	if got := tipsFor(below); len(got) != 0 || adviceCard(below).Lines[1] != AdviceFallback {
+		t.Fatalf("below %v", got)
+	}
+	below.personaIn.MedianUnits = BriefMedianUnits - 1
+	if got := tipsFor(below); !slices.Equal(got, []string{"short_asks"}) || adviceCard(below).Vars["tips"].([]map[string]any)[0]["because"] != "Because your typical message is under eight words." {
+		t.Fatalf("short %v", got)
 	}
 }

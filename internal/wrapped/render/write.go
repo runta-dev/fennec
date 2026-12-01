@@ -32,6 +32,16 @@ func CheckOutputDir(dir string) error {
 	}
 }
 
+// personaCard is the persona card's 1-based place, or 0.
+func personaCard(r wrapped.Report) int {
+	for i, c := range r.Cards {
+		if c.ID == "persona" {
+			return i + 1
+		}
+	}
+	return 0
+}
+
 // Write puts index.html and, when chrome is set, card-1.png .. card-N.png, one per card
 // into dir. music, when set, is copied to dir/music.mp3; an existing
 // dir/music.mp3 is used as is. Notes go to log.
@@ -74,7 +84,11 @@ func Write(r wrapped.Report, dir, chrome, music, name string, log io.Writer) err
 		}
 		fmt.Fprintf(log, "wrote %s\n", png)
 	}
-	deck, err := Deck(r, Options{PNG: pngs, Music: hasMusic, Name: name})
+	opt := Options{PNG: pngs, Music: hasMusic, Name: name}
+	if n := personaCard(r); pngs && n > 0 {
+		opt.SharePNG, _ = os.ReadFile(filepath.Join(dir, fmt.Sprintf("card-%d.png", n)))
+	}
+	deck, err := Deck(r, opt)
 	if err != nil {
 		return err
 	}

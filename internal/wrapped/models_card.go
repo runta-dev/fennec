@@ -61,7 +61,7 @@ type AgentModels struct {
 // "Others".
 const MaxModelRows = 4
 
-// isAuto is a router name, not a model, so it never wins favorite.
+// isAuto is a router name, not a model, so it is never the most-used model.
 func isAuto(model string) bool { return model == "default" || model == "auto" }
 
 // agentModels splits one agent's records by model.
@@ -119,8 +119,8 @@ func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool) 
 	return a, shares, true
 }
 
-// modelsCard shows which models answered: the favorite, how many there
-// were, and each agent's split. The favorite weighs each agent's split by
+// modelsCard shows which models answered: the most-used model, how many there
+// were, and each agent's split. The most-used model weighs each agent's split by
 // the messages the person sent it, so the agent they talk to most counts
 // most; a tie goes to the name first in sort order. Agents whose local
 // records hold no model are named in the footnote, never guessed.
@@ -158,14 +158,14 @@ func modelsCard(r Report) (Card, bool) {
 	if len(agents) == 0 {
 		return Card{}, false
 	}
-	fav := ""
+	mostUsed := ""
 	for model, v := range score {
-		if fav == "" || v > score[fav] || v == score[fav] && model < fav {
-			fav = model
+		if mostUsed == "" || v > score[mostUsed] || v == score[mostUsed] && model < mostUsed {
+			mostUsed = model
 		}
 	}
-	if fav == "" {
-		fav = "default"
+	if mostUsed == "" {
+		mostUsed = "default"
 	}
 	n := len(distinct)
 	tried := "You stuck with one model all year."
@@ -186,7 +186,7 @@ func modelsCard(r Report) (Card, bool) {
 		}
 		return models[i] < models[j]
 	})
-	return Card{ID: "models", Speaker: "crew", TemplateID: "models_v1", Lines: []string{"Your favorite model", ModelLabel(fav), tried},
+	return Card{ID: "models", Speaker: "crew", TemplateID: "models_v1", Lines: []string{"Your most-used model", ModelLabel(mostUsed), tried},
 		Footnote: foot,
-		Vars:     map[string]any{"favorite": fav, "models": models, "agents": agents, "unavailable": missing}}, true
+		Vars:     map[string]any{"most_used": mostUsed, "models": models, "agents": agents, "unavailable": missing}}, true
 }

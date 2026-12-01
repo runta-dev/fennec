@@ -1,6 +1,7 @@
 package render
 
 import (
+	"encoding/base64"
 	"errors"
 	"html"
 	"html/template"
@@ -44,9 +45,11 @@ func TestDeckIsLocalStory(t *testing.T) {
 	if network.MatchString(html) {
 		t.Fatalf("network reference: %q", network.FindString(html))
 	}
-	// The X post URL appears once, inside the Share click handler, never as an attribute.
+	// The X post URL appears once, in intent(), never as an attribute; intent()
+	// runs only from the Share click handler and its copyAndPost fallback.
 	if strings.Count(html, "https://") != 1 || !strings.Contains(html, "share.addEventListener('click'") ||
-		!regexp.MustCompile(`share\.addEventListener\('click',function\(e\)\{e\.stopPropagation\(\);[^{}]*window\.open\('https://x\.com/intent/post\?text=`).MatchString(html) {
+		!strings.Contains(html, "function intent(text){window.open('https://x.com/intent/post?text=") || strings.Count(html, "intent(") != 3 ||
+		!strings.Contains(html, "if(!blob){intent(text);return;}") || !strings.Contains(html, "download(blob);intent(text);") {
 		t.Fatal("share intent must be behind the click handler only")
 	}
 	for _, want := range []string{`class="bars"`, `class="seg"`, "ArrowRight", "ArrowLeft", "touchstart", "touchend", "prefers-reduced-motion",
@@ -79,8 +82,10 @@ func TestCardOneHasNoNumbers(t *testing.T) {
 	}
 	section := regexp.MustCompile(`(?s)<section.*</section>`).FindString(string(page))
 	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(section, " "))
-	if section == "" || regexp.MustCompile(`[0-9]`).MatchString(visible) || !strings.Contains(visible, "Meet your") || !strings.Contains(visible, "agent persona.") ||
-		!strings.Contains(visible, "We read how you worked with your agents") || !strings.Contains(visible, "Solo or squad?") || !strings.Contains(visible, "Tap to find out.") {
+	if section == "" || regexp.MustCompile(`[0-9]`).MatchString(visible) || !strings.Contains(visible, "Your agents have") || !strings.Contains(visible, "been talking.") ||
+		!strings.Contains(visible, "About you.") || !strings.Contains(visible, "All year.") || !strings.Contains(visible, "It's all good things.") ||
+		!strings.Contains(section, `<div class="subs"><div>About you.</div><div>All year.</div><div>It&#39;s all good things.</div></div>`) ||
+		strings.Contains(strings.ToLower(string(page)), "agent persona") {
 		t.Fatalf("card 1 text %q", visible)
 	}
 	r := report(t)
@@ -100,7 +105,7 @@ func TestCardCopyAndArt(t *testing.T) {
 	}
 	p, _ = Card(r, pos(r, "persona"))
 	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), "Your crew agrees.") || !strings.Contains(string(p), `<div class="stats">`) ||
-		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
+		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `<div class="frame">They gave you a callsign.</div><div class="lede">You&#39;re the</div>`) || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
 	}
 	// Three RPG stat bars with a word level each, no numbers shown; no stats row.
@@ -221,7 +226,7 @@ func TestTokensCard(t *testing.T) {
 	}
 	html := string(page)
 	for _, want := range []string{`id="card-2"><div class="wrap">`, `<b>02</b> / Your tokens`, `<b>03</b> / Your words`, `<b>06</b> / Your models`, `<b>07</b> / Your persona`, `<b>08</b> / Your playbook`,
-		`href="card-7.png"`, ">903 million<", "That&#39;s about 1,153 copies of War and Peace.", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
+		`href="card-7.png"`, ">903 million<", `902,500,000 tokens</span> <span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.", "Printed out, that&#39;s a stack about 36 giraffes tall.", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
 		if !strings.Contains(html, want) {
 			t.Errorf("deck lacks %q", want)
 		}
@@ -310,7 +315,7 @@ func TestPersonaArtSlots(t *testing.T) {
 }
 
 // Each stat card shows its insight, with no digits in it; crew and rhythm
-// keep their takeaway, and the advice card collects every takeaway.
+// keep their takeaway, and the advice card collects the tokens and words ones.
 func TestStatCardsShowBeats(t *testing.T) {
 	r := report(t)
 	advice, _ := Card(r, pos(r, "advice"))
@@ -320,8 +325,9 @@ func TestStatCardsShowBeats(t *testing.T) {
 		beats := regexp.MustCompile(`(?s)<div class="beats">.*?</div></div>`).FindString(string(p))
 		if b := r.Cards[n-1].Beat; b != nil {
 			keeps := id == "crew" || id == "rhythm"
-			if !strings.Contains(string(advice), html.EscapeString(b.Takeaway)) {
-				t.Errorf("advice lacks the %s takeaway", id)
+			// The advice card holds exactly the takeaways moved off their cards.
+			if strings.Contains(string(advice), html.EscapeString(b.Takeaway)) == keeps {
+				t.Errorf("advice and the %s takeaway: keeps=%v", id, keeps)
 			}
 			if !strings.Contains(beats, html.EscapeString(b.Insight)) || strings.Contains(beats, html.EscapeString(b.Takeaway)) != keeps ||
 				regexp.MustCompile(`[0-9]`).MatchString(html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(beats, " "))) {
@@ -358,7 +364,7 @@ func pos(r wrapped.Report, id string) int {
 	return 0
 }
 
-// The models card names the favorite and splits each agent with bars; no
+// The models card names the most-used model and splits each agent with bars; no
 // percentages are printed.
 func TestModelsCardRender(t *testing.T) {
 	r := report(t, `{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}}`)
@@ -367,8 +373,154 @@ func TestModelsCardRender(t *testing.T) {
 		t.Fatalf("models card at %d", n)
 	}
 	p, _ := Card(r, n)
-	if !strings.Contains(string(p), "Your favorite model") || !strings.Contains(string(p), ">Claude Fixture 1<") || !strings.Contains(string(p), `<div class="sbar"><i style="width:100%;background:#f07818">`) ||
+	if !strings.Contains(string(p), "Your most-used model") || !strings.Contains(string(p), ">Claude Fixture 1<") || !strings.Contains(string(p), `<div class="sbar"><i style="width:100%;background:#f07818">`) ||
 		strings.Contains(stripTags(string(p)), "%") {
 		t.Fatal("models card")
+	}
+}
+
+// The story page has a pause control; a card PNG never does.
+func TestPauseControl(t *testing.T) {
+	r := report(t)
+	deck, _ := Deck(r, Options{PNG: true})
+	page := string(deck)
+	if !strings.Contains(page, `<button type="button" id="pause" aria-pressed="false" aria-label="Pause">`) ||
+		!strings.Contains(page, ".paused .seg.now i{animation-play-state:paused}") || !strings.Contains(page, "e.key===' '") ||
+		!strings.Contains(page, "pointerdown") {
+		t.Fatal("deck lacks the pause control")
+	}
+	for n := 1; n <= Cards(r); n++ {
+		if p, _ := Card(r, n); strings.Contains(string(p), `id="pause"`) {
+			t.Fatalf("card %d PNG has the pause control", n)
+		}
+	}
+}
+
+// A lower-bound tokens card says "at least" over the headline, explains it
+// from local records, and lists the untracked agent with no number.
+func TestTokensLowerBound(t *testing.T) {
+	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "tokens", Lines: []string{"Your crew went through", "at least 307 million tokens.",
+		"At least 306,825,216 tokens, as their own logs counted them.", "\u2265 306,825,216 tokens \u2248 Apollo 11 flight software \u00d7 205", "One small prompt for you, one giant leap for your agents."},
+		Vars: map[string]any{"compare_eq": wrapped.Equation{Left: "\u2265 306,825,216 tokens", Sign: "\u2248", Right: "Apollo 11 flight software \u00d7 205"}, "stack_line": wrapped.StackLine(306825216), "bound_note": "At least, from your local records. Cursor doesn't keep token counts on this computer.",
+			"rows": []map[string]any{{"agent": "codex", "line": "306,511,690 tokens"}, {"agent": "cursor", "untracked": true, "line": "not tracked locally"}}}}}}
+	p, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(p)
+	for _, want := range []string{`<div class="atl">at least</div>`, `<span class="o">307 million</span>`, "At least, from your local records. Cursor doesn&#39;t keep token counts on this computer.",
+		`<span class="ut">not tracked locally</span>`, `<span class="l">≥ 306,825,216 tokens</span> <span class="sg">≈</span> <span class="r">Apollo 11 flight software × 205</span>`, "Printed out, that&#39;s a stack about 12 giraffes tall.", `<div class="tg">One small prompt for you, one giant leap for your agents.</div>`, "<b>306,511,690</b> tokens"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("lower-bound card lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "not tracked locally</span> tokens") {
+		t.Error("untracked row shows a token unit")
+	}
+}
+
+func TestOpeningSaysLocal(t *testing.T) {
+	if p, _ := Card(report(t), 1); !strings.Contains(string(p), "Counted from your local agent history.") {
+		t.Fatal("opening lacks the local-records line")
+	}
+}
+
+// Share to X embeds the persona PNG for the share sheet or the clipboard,
+// with a toast for the result; without a PNG it stays text-only.
+func TestShareWithImage(t *testing.T) {
+	r := report(t)
+	png := []byte("\x89PNG fixture")
+	deck, _ := Deck(r, Options{PNG: true, SharePNG: png})
+	page := string(deck)
+	for _, want := range []string{`data-png="data:image/png;base64,` + base64.StdEncoding.EncodeToString(png) + `"`, `<div id="toast" class="toast" role="status"`,
+		"navigator.canShare({files:[file]})", "err.name===&#39;AbortError&#39;", "new ClipboardItem({&#39;image/png&#39;:Promise.resolve(blob)})",
+		"Image copied: paste it into your post (Cmd+V)", "Image saved: attach it to your post", "a.download=&#39;agents-wrapped.png&#39;"} {
+		if !strings.Contains(page, want) && !strings.Contains(html.UnescapeString(page), html.UnescapeString(want)) {
+			t.Errorf("deck lacks %q", want)
+		}
+	}
+	if plain, _ := Deck(r, Options{PNG: true}); strings.Contains(string(plain), "data-png=") {
+		t.Fatal("data-png without a PNG")
+	}
+	for n := 1; n <= Cards(r); n++ {
+		if p, _ := Card(r, n); strings.Contains(string(p), `id="toast"`) || strings.Contains(string(p), "data-png=") {
+			t.Fatalf("card %d PNG has share internals", n)
+		}
+	}
+}
+
+// Achievement tiles carry their tier; only the story page animates the
+// Legendary sheen, and reduced motion turns it off.
+func TestBadgeTierCSS(t *testing.T) {
+	css, _ := assets.ReadFile("assets/style.css")
+	s := string(css)
+	for _, want := range []string{".c5 .t-legendary:after{", ".story .c5 .t-legendary:after{animation:shimmer", ".c5 .t-epic{", ".c5 .t-common{",
+		"@media (prefers-reduced-motion:reduce){.story .c5 .t-legendary:after{animation:none}}"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("style.css lacks %q", want)
+		}
+	}
+	if regexp.MustCompile(`(?m)^\.c5 \.t-legendary:after\{[^}]*animation`).MatchString(s) {
+		t.Fatal("the PNG card animates the sheen")
+	}
+	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "x"},
+		Vars: map[string]any{"persona": "conductor", "badges": []wrapped.Badge{{ID: "heavy_lifter", Name: "Heavy Lifter", Perk: "p", Tier: wrapped.Legendary},
+			{ID: "early_bird", Name: "Early Bird", Perk: "p", Tier: wrapped.Epic}, {ID: "marathoner", Name: "Marathoner", Perk: "p", Tier: wrapped.Common}}}}}}
+	p, _ := Card(r, 1)
+	for _, want := range []string{`class="a a-heavy_lifter t-legendary"><div class="tier">legendary</div>`, `t-epic"><div class="tier">epic</div>`, `t-common"><div class="tier">common</div>`} {
+		if !strings.Contains(string(p), want) {
+			t.Errorf("persona card lacks %q", want)
+		}
+	}
+}
+
+// The persona axes are spectrums: end labels, a center cutoff tick and a
+// marker at the person's place.
+func TestSpectrums(t *testing.T) {
+	r := report(t)
+	p, _ := Card(r, pos(r, "persona"))
+	page := string(p)
+	for _, want := range []string{`<div class="sp sp-time"><span class="tick"></span><span class="mk" style="left:`, `<div class="sp sp-crew">`, `<div class="sp sp-talk">`,
+		`<div class="ends"><span>Night</span><span>Day</span></div>`, `<div class="ends"><span>Solo</span><span>Team</span></div>`,
+		`<div class="ends"><span>Brief</span><span>Chatty</span></div>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("persona card lacks %q", want)
+		}
+	}
+	if strings.Count(page, `<span class="tick"></span>`) != 3 || strings.Count(page, `class="mk"`) != 3 {
+		t.Fatal("ticks or markers")
+	}
+}
+
+// The advice card shows each fired tip with its because line.
+func TestAdviceRender(t *testing.T) {
+	r := report(t)
+	p, _ := Card(r, pos(r, "advice"))
+	tips, _ := r.Cards[pos(r, "advice")-1].Vars["tips"].([]map[string]any)
+	if len(tips) == 0 {
+		if !strings.Contains(string(p), html.EscapeString(wrapped.AdviceFallback)) {
+			t.Fatal("no tips and no fallback")
+		}
+		return
+	}
+	for _, tp := range tips {
+		if !strings.Contains(string(p), `<div class="bc">`+html.EscapeString(tp["because"].(string))+`</div>`) {
+			t.Errorf("advice lacks because for %v", tp["id"])
+		}
+	}
+}
+
+// Digits on the words and tokens cards appear only in the whitelisted
+// places: the card label, the headline count, the exact count, the token
+// rows, the footnote, and the equivalence lines.
+func TestDigitWhitelist(t *testing.T) {
+	r := report(t, `{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1200000,"output_tokens":300000,"cache_read_input_tokens":900000000,"cache_creation_input_tokens":1000000}}}`)
+	allowed := regexp.MustCompile(`(?s)<div class="label">.*?</div>|<div class="n">.*?</div>|<div class="big[^"]*">.*?</div>|<div class="bk eq[^"]*">.*?</div></div>|<div class="bk eq[^"]*">.*?</div>|<div class="stk">.*?</div>|<div class="panel">.*?</div>\s*</div>\s*</div>\s*</div>|<div class="note">.*?</div>|<div class="top">.*?</div></div>`)
+	for _, id := range []string{"words", "tokens"} {
+		p, _ := Card(r, pos(r, id))
+		rest := stripTags(allowed.ReplaceAllString(string(p), ""))
+		if regexp.MustCompile(`[0-9]`).MatchString(rest) {
+			t.Errorf("%s card has digits outside the whitelist: %q", id, rest)
+		}
 	}
 }

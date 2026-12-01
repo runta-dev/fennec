@@ -117,6 +117,7 @@ type Report struct {
 	Badges *Badges `json:"badges,omitempty"`
 	// personaIn holds the message-time and length inputs, never output.
 	personaIn PersonaInput
+	badgeIn   badgeInput
 	Cards     []Card `json:"cards"`
 	// AgentVotes is set only by --ask-agents; its latencies vary per run.
 	AgentVotes []AgentVote `json:"agent_votes,omitempty"`
@@ -251,6 +252,7 @@ func Collect(home string, opt Options) Report {
 	report.TokenSpread = computeTokenSpread(tagged, opt.Location)
 	report.Story = computeStory(tagged, report.Total.Models, opt.Location)
 	report.personaIn = messageAxes(all.sessions, opt.Location)
+	report.badgeIn = badgeInputs(tagged, opt.Location)
 	report.Badges = computeBadges(report)
 	report.Persona = Choose(nil, PersonaInputFrom(report))
 	report.Cards = buildCards(report)

@@ -160,12 +160,25 @@ func TestAgentsParsed(t *testing.T) {
 	if r.Total.Tokens == nil || *r.Total.Tokens != (Tokens{Input: 117, Output: 38, CacheRead: 53, CacheWrite: 2, Total: 210}) {
 		t.Fatalf("total tokens %+v", r.Total.Tokens)
 	}
-	if f := cardByID(r, "tokens").Footnote; f != "Input, output and cached tokens from the Claude, Codex and Grok Bot logs on this computer. Not counted: Cursor, which keeps no token counts locally." {
+	if f := cardByID(r, "tokens").Footnote; f != "Input, output and cached tokens from the Claude, Codex and Grok Bot logs on this computer. Not counted: Cursor, which keeps no token counts locally. Comparisons are rough estimates." {
 		t.Fatalf("footnote %q", f)
+	}
+	// Cursor has sessions but no token counts: the headline, exact line and
+	// book line are lower bounds, and Cursor is a row marked not tracked.
+	tc := cardByID(r, "tokens")
+	rows := tc.Vars["rows"].([]map[string]any)
+	last := rows[len(rows)-1]
+	if tc.Lines[1] != "at least 210 tokens." || !strings.HasPrefix(tc.Lines[2], "At least 210 tokens") || tc.Vars["at_least"] != true ||
+		last["agent"] != "cursor" || last["untracked"] != true || last["line"] != "not tracked locally" || len(rows) != 4 ||
+		tc.Vars["bound_note"] != "At least, from your local records. Cursor doesn't keep token counts on this computer." {
+		t.Fatalf("lower bound %q %+v", tc.Lines, tc.Vars)
+	}
+	if o := cardByID(r, "opening"); o.Footnote != "Counted from your local agent history." {
+		t.Fatalf("opening note %q", o.Footnote)
 	}
 	// Models: split by tokens per model; Cursor's fixture records none and is named.
 	mc := cardByID(r, "models")
-	if mc.Lines[0] != "Your favorite model" || mc.Lines[1] != "Claude Fixture 1" || mc.Lines[2] != "You tried four models this year." ||
+	if mc.Lines[0] != "Your most-used model" || mc.Lines[1] != "Claude Fixture 1" || mc.Lines[2] != "You tried four models this year." ||
 		!strings.HasSuffix(mc.Footnote, "No model records: Cursor.") || len(mc.Vars["agents"].([]AgentModels)) != 3 {
 		t.Fatalf("models card %+v", mc)
 	}
@@ -228,7 +241,7 @@ func TestSpeakersAndTies(t *testing.T) {
 		t.Fatalf("speakers %v %v %v %v", cards[1].Speaker, cards[2].Speaker, cards[3].Speaker, cards[4].Speaker)
 	}
 	// The speaker quotes its own words, not the total.
-	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "5 words to me. That's a short story already, and counting." || cards[1].Vars["words"] != 5 {
+	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "5 words to me." || cards[1].Lines[2] != "5 words = the start of a great short story \U0001F4D6" || cards[1].Vars["words"] != 5 {
 		t.Fatalf("words lines %q", cards[1].Lines)
 	}
 	if cards[2].Lines[0] != `Grok Bot says... "You run a whole crew."` {
@@ -283,21 +296,66 @@ func TestPiKimiAgy(t *testing.T) {
 }
 
 func TestBookLines(t *testing.T) {
-	for words, want := range map[int]string{0: "That's a short story already, and counting.", 16535: "You out-wrote The Little Prince.",
-		106232: "You out-wrote The Hobbit.", 190712: "You out-wrote The Hobbit, twice over.", 587287 * 3: "You out-wrote War and Peace, three times over.", 94188: "You out-wrote The Great Gatsby, twice over.",
-		587287: "You out-wrote War and Peace.", 587287 * 30: "You out-wrote War and Peace, more than twenty times over."} {
-		if got := WordBookLine(words); got != want {
-			t.Errorf("WordBookLine(%d) = %q, want %q", words, got, want)
+	book := " \U0001F4D6"
+	for words, want := range map[int]string{16535: "16,535 words = more than The Little Prince" + book,
+		106232: "106,232 words = more than The Hobbit" + book, 190712: "190,712 words = more than twice The Hobbit" + book,
+		587287 * 3: "1,761,861 words = more than three times War and Peace" + book, 94188: "94,188 words = more than twice The Great Gatsby" + book,
+		587287 * 30: "17,618,610 words = more than 30 times War and Peace" + book} {
+		if got := WordEquation(words).String(); got != want {
+			t.Errorf("WordEquation(%d) = %q, want %q", words, got, want)
 		}
 	}
-	if BookTokens(Book{"War and Peace", 587287}) != 783049 {
-		t.Fatal("book tokens")
+}
+
+func TestTokenEquivalences(t *testing.T) {
+	// Ke's 306.8 million: Apollo about 205 times; a stack about 61 m, about 12 giraffes.
+	ke := int64(306825216)
+	if got, ref, _ := TokenEquation(ke, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "Apollo 11 flight software \u00d7 205"}) ||
+		ref.Tagline != "One small prompt for you, one giant leap for your agents." {
+		t.Fatalf("apollo %+v", got)
 	}
-	for tokens, want := range map[int64]string{306825216: "That's about 392 copies of War and Peace.", 1174574: "That's about 2 copies of War and Peace.",
-		1174573: "That's about 4 copies of Moby-Dick.", 22047: "That's about the length of The Little Prince.", 22046: ""} {
-		if got := TokenBookLine(tokens); got != want {
-			t.Errorf("TokenBookLine(%d) = %q, want %q", tokens, got, want)
+	if got, _, _ := TokenEquation(ke, false); got.Left != "306,825,216 tokens" {
+		t.Fatalf("plain %q", got.Left)
+	}
+	if m := StackMeters(ke); m < 61.3 || m > 61.4 || StackLine(ke) != "Printed out, that's a stack about 12 giraffes tall." {
+		t.Fatalf("stack %v %q", m, StackLine(ke))
+	}
+	for k, want := range map[float64]string{0.2: "0.2", 1: "1", 2.46: "2.5", 9.94: "9.9", 9.96: "10", 204.55: "205", 12345.6: "12,346"} {
+		if got := Multiple(k); got != want {
+			t.Errorf("Multiple(%v) = %q, want %q", k, got, want)
 		}
+	}
+	// Selection at synthetic totals: the largest reference at two times or more, Apollo whenever it fits.
+	for tokens, want := range map[int64]string{1_000: "left-pad \u00d7 10", 50_000: "the Bee Movie script \u00d7 4.2", 1_000_000: "a floppy disk \u00d7 2.8",
+		50_000_000: "Apollo 11 flight software \u00d7 33", 2_000_000_000: "Apollo 11 flight software \u00d7 1,333", 3_000_000: "Apollo 11 flight software \u00d7 2",
+		2_999_999: "all seven Harry Potter books \u00d7 2.1", 199: "left-pad \u00d7 2", 150: "left-pad \u00d7 1.5"} {
+		if got, _, ok := TokenEquation(tokens, false); !ok || got.Right != want {
+			t.Errorf("%d tokens: %q, want %q", tokens, got.Right, want)
+		}
+	}
+	if _, _, ok := TokenEquation(9, false); ok {
+		t.Fatal("nine tokens got a comparison")
+	}
+	// Landmarks: the tallest reached at least twice; under two coffee mugs, no line.
+	for tokens, want := range map[int64]string{1_000: "", 999_999: "", 1_000_000: "Printed out, that's a stack about 2 coffee mugs tall.",
+		50_000_000: "Printed out, that's a stack about 2 giraffes tall.", 2_000_000_000: "Printed out, that's a stack about 4.3 Statues of Liberty tall.",
+		17_000_000: "Printed out, that's a stack about 2 people tall.", 8_280_000_000: "Printed out, that's a stack about 2 Burj Khalifas tall."} {
+		if got := StackLine(tokens); got != want {
+			t.Errorf("StackLine(%d) = %q, want %q", tokens, got, want)
+		}
+	}
+	for _, r := range TokenRefs {
+		if r.Tagline == "" || r.Tokens <= 0 {
+			t.Errorf("%s incomplete", r.ID)
+		}
+	}
+	// Tiny totals show no comparison and no stack.
+	if c, _ := tokensCard(Report{Agents: map[string]Stats{"codex": {Tokens: &Tokens{Total: 9}}}, Total: Stats{Tokens: &Tokens{Total: 9}}}); len(c.Lines) != 3 {
+		t.Fatalf("tiny %q", c.Lines)
+	}
+	c, _ := tokensCard(Report{Agents: map[string]Stats{"codex": {Tokens: &Tokens{Total: 50000}}}, Total: Stats{Tokens: &Tokens{Total: 50000}}})
+	if len(c.Lines) != 5 || c.Lines[3] != "50,000 tokens \u2248 the Bee Movie script \u00d7 4.2" || c.Vars["stack_line"] != "" || c.Vars["compare_ref"] != "bee_movie" {
+		t.Fatalf("small %q", c.Lines)
 	}
 }
 
@@ -355,7 +413,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 0 || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 1 || r.Badges.Earned[0].ID != "fresh_recruit" || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }
@@ -568,7 +626,7 @@ func TestTokenCounting(t *testing.T) {
 		t.Fatalf("order %v", ids)
 	}
 	tc := cardByID(r, "tokens")
-	if tc.Lines[1] != "2,740 tokens." || tc.Vars["total"] != int64(2740) || tc.Footnote != "Input, output and cached tokens from the Claude, Codex and Pi logs on this computer." {
+	if tc.Lines[1] != "2,740 tokens." || tc.Vars["total"] != int64(2740) || tc.Footnote != "Input, output and cached tokens from the Claude, Codex and Pi logs on this computer. Comparisons are rough estimates." || tc.Lines[3] != "2,740 tokens \u2248 left-pad \u00d7 27" {
 		t.Fatalf("tokens card %+v", tc)
 	}
 	_, again := collect(t, home)
@@ -613,7 +671,7 @@ func TestModelLabel(t *testing.T) {
 }
 
 // TestModelsCard: an agent without per-model tokens splits by turns, the
-// favorite weighs each split by the messages sent, Auto never wins, and
+// most-used model weighs each split by the messages sent, Auto never wins, and
 // past MaxModelRows the rest are Others.
 func TestModelsCard(t *testing.T) {
 	r := Report{Agents: map[string]Stats{
@@ -633,8 +691,8 @@ func TestModelsCard(t *testing.T) {
 		t.Fatalf("cursor %+v", a)
 	}
 	// m1 scores 30*0.2 = 6 against gpt-a's 10*0.6 = 6: the tie goes to the name first in order.
-	if c.Vars["favorite"] != "gpt-a" || c.Lines[2] != "You tried seven models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions. No model records: Kimi." {
-		t.Fatalf("card %q %q %v", c.Lines, c.Footnote, c.Vars["favorite"])
+	if c.Vars["most_used"] != "gpt-a" || c.Lines[2] != "You tried seven models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions. No model records: Kimi." {
+		t.Fatalf("card %q %q %v", c.Lines, c.Footnote, c.Vars["most_used"])
 	}
 	if anyDigit.MatchString(c.Lines[0] + c.Lines[2] + c.Footnote) {
 		t.Fatal("digits in models copy")

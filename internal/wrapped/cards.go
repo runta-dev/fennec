@@ -140,6 +140,7 @@ func tokensCard(r Report) (Card, bool) {
 	}
 	var rows []map[string]any
 	var counted, missing []string
+	var untracked []map[string]any // agents with sessions but no local token counts, after the counted rows
 	for _, agent := range Agents {
 		s, ok := r.Agents[agent]
 		if !ok {
@@ -147,6 +148,9 @@ func tokensCard(r Report) (Card, bool) {
 		}
 		if s.Tokens == nil {
 			missing = append(missing, displayNames[agent])
+			if s.Sessions > 0 {
+				untracked = append(untracked, map[string]any{"agent": agent, "untracked": true, "line": "not tracked locally"})
+			}
 			continue
 		}
 		counted = append(counted, displayNames[agent])
@@ -155,7 +159,10 @@ func tokensCard(r Report) (Card, bool) {
 			"cache_read": t.CacheRead, "cache_write": t.CacheWrite, "line": grouped(int(t.Total)) + " tokens"})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["total"].(int64) > rows[j]["total"].(int64) })
+	rows = append(rows, untracked...)
 	total := r.Total.Tokens.Total
+	// With an agent's tokens untracked, the total is a lower bound.
+	atLeast := len(missing) > 0
 	foot := "Input, output and cached tokens from the " + joinAnd(counted) + " logs on this computer."
 	if len(missing) > 0 {
 		foot += " Not counted: " + joinAnd(missing) + ", which keeps no token counts locally."
@@ -165,17 +172,30 @@ func tokensCard(r Report) (Card, bool) {
 	}
 	t := *r.Total.Tokens
 	beat := tokensBeat(r)
-	book, copies, hasBook := TokenBook(total)
 	lines := []string{"Your crew went through", Compact(total) + " tokens.", grouped(int(total)) + " tokens, as their own logs counted them."}
-	if hasBook {
-		lines = append(lines, TokenBookLine(total))
-		foot += " Books at about three quarters of a word per token."
+	bound := ""
+	if atLeast {
+		lines[1], lines[2] = "at least "+lines[1], "At least "+lines[2]
+		bound = "At least, from your local records. " + joinAnd(missing) + " doesn't keep token counts on this computer."
+		if len(missing) > 1 {
+			bound = strings.Replace(bound, " doesn't keep ", " don't keep ", 1)
+		}
+	}
+	// The comparison is picked by size; tiny totals get none.
+	eq, ref, hasRef := TokenEquation(total, atLeast)
+	stack := StackLine(total)
+	if hasRef {
+		lines = append(lines, eq.String(), ref.Tagline)
+		foot += " Comparisons are rough estimates."
+		if stack != "" {
+			lines = append(lines, stack)
+		}
 	}
 	return Card{ID: "tokens", Speaker: "crew", TemplateID: "tokens_v2", Beat: &beat,
 		Lines:    lines,
 		Footnote: foot,
-		Vars: map[string]any{"total": total, "book": book.Title, "book_tokens": BookTokens(book), "book_copies": copies, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
-			"rows": rows, "unavailable": missing}}, true
+		Vars: map[string]any{"total": total, "compare_eq": eq, "compare_ref": ref.ID, "stack_meters": round1(StackMeters(total)), "stack_line": stack, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
+			"rows": rows, "unavailable": missing, "at_least": atLeast, "bound_note": bound}}, true
 }
 
 // joinAnd lists names as "A", "A and B" or "A, B and C".
@@ -186,17 +206,21 @@ func joinAnd(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
+// CallsignLine frames the persona reveal.
+const CallsignLine = "They gave you a callsign."
+
 func buildCards(r Report) []Card {
-	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v9", Vars: map[string]any{"art": "persona_silhouette"},
-		Lines: []string{"Meet your", "agent persona.", "We read how you worked with your agents this year to find it. Sun or moon? Solo or squad? A few words or a whole saga? Tap to find out."}}
+	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v9", Vars: map[string]any{"art": "persona_silhouette", "title_lines": 2},
+		Footnote: "Counted from your local agent history.",
+		Lines:    []string{"Your agents have", "been talking.", "About you.", "All year.", "It's all good things."}}
 
 	// The speaker quotes its own count, never the total.
 	writer := pick(r, func(s Stats) int { return s.WordsFromMe })
 	w := r.Agents[writer].WordsFromMe
 	wordsCard := Card{ID: "words", Speaker: writer, TemplateID: "words_v8",
-		Lines:    []string{says(writer, "You never stop typing."), fmt.Sprintf("%s words to me. %s", grouped(w), WordBookLine(w))},
+		Lines:    []string{says(writer, "You never stop typing."), grouped(w) + " words to me.", WordEquation(w).String()},
 		Footnote: "Book lengths are their published word counts.",
-		Vars:     map[string]any{"words": w}}
+		Vars:     map[string]any{"words": w, "book_eq": WordEquation(w)}}
 	if b, times, ok := WordBook(w); ok {
 		wordsCard.Vars["book"], wordsCard.Vars["book_words"], wordsCard.Vars["book_times"] = b.Title, b.Words, times
 	}
@@ -274,7 +298,7 @@ func buildCards(r Report) []Card {
 	}
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: verdict,
-		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "badges": badges, "agents_with_data": CrewSize(r)}}
+		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "badges": badges, "agents_with_data": CrewSize(r), "callsign": CallsignLine}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b
@@ -286,7 +310,7 @@ func buildCards(r Report) []Card {
 	if models, ok := modelsCard(r); ok {
 		byID["models"] = models
 	}
-	byID["advice"] = adviceCard(byID)
+	byID["advice"] = adviceCard(r)
 	var cards []Card
 	for _, id := range CardOrder {
 		if c, ok := byID[id]; ok {
@@ -444,19 +468,4 @@ func Choose(picker PersonaPicker, in PersonaInput) PersonaResult {
 	}
 	p := persona(c.Persona)
 	return PersonaResult{p.ID, axesOf(in), p.Title, p.ID, strings.TrimSpace(c.Praise), source, det.Persona, p.ID != det.Persona, source == "fallback"}
-}
-
-// adviceCard collects every stat card's takeaway, in deck order, so the
-// tokens and words cards can end on their insight alone.
-func adviceCard(byID map[string]Card) Card {
-	var tips []map[string]any
-	lines := []string{"Your playbook for next year"}
-	for _, id := range CardOrder {
-		if c, ok := byID[id]; ok && c.Beat != nil && c.Beat.Takeaway != "" {
-			tips = append(tips, map[string]any{"card": id, "beat": c.Beat.ID, "takeaway": c.Beat.Takeaway})
-			lines = append(lines, c.Beat.Takeaway)
-		}
-	}
-	return Card{ID: "advice", Speaker: "fennec", TemplateID: "advice_v1", Lines: lines, Footnote: "From your own year with your agents.",
-		Vars: map[string]any{"tips": tips}}
 }

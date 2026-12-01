@@ -177,3 +177,83 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .cv .ti{flex:none;width:88px;height:88px;border-radius:22px;background:#fff4e8;border:2px solid #f6c9a0;display:flex;align-items:center;justify-content:center;font-size:44px}
 .cv .tl2{font-size:24px;letter-spacing:3px;text-transform:uppercase;color:var(--primary);font-weight:600}
 .cv .tx{margin-top:8px;font-size:40px;line-height:1.28;font-weight:500;letter-spacing:-.5px}
+/* v11: pause control (story page only, never on a card PNG). */
+#pause{position:fixed;top:24px;left:14px;z-index:4;font:600 13px -apple-system,BlinkMacSystemFont,sans-serif;color:#fff;background:rgba(255,255,255,.15);border:0;border-radius:14px;padding:6px 12px;cursor:pointer}
+.paused #pause{background:#f07818}
+.paused .seg.now i{animation-play-state:paused}
+/* v11: local-records lines, token lower bound. */
+.c1 .src{margin-top:34px;display:inline-block;font-size:30px;color:var(--muted);background:var(--soft);border:1px solid var(--border);border-radius:24px;padding:14px 26px}
+.ct .atl{margin-top:50px;font-size:56px;font-weight:600;letter-spacing:-1px;color:var(--primary)}
+.ct .big.lb{margin-top:0}
+.ct .bnd{margin-top:14px;font-size:30px;line-height:1.3;color:var(--muted)}
+.ct .ut{color:var(--faint);font-style:italic}
+.ct .panel{margin-top:44px}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);z-index:6;max-width:90vw;font:600 14px -apple-system,BlinkMacSystemFont,sans-serif;color:#fff;background:#202020;border:1px solid #444;border-radius:12px;padding:12px 18px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.cv .bc{margin-top:12px;font-size:28px;line-height:1.3;color:var(--muted);font-style:italic}
+/* v11: achievement tiers. Legendary is gold with a sheen (animated only on
+   the story page, never in a PNG or with reduced motion), Epic a purple
+   border, Common plain. */
+.c5 .a{position:relative;overflow:hidden;padding-top:14px}
+.c5 .tier{display:inline-block;font-size:17px;font-weight:700;letter-spacing:2px;text-transform:uppercase;border-radius:8px;padding:3px 10px;margin-bottom:10px}
+.c5 .t-legendary{background:linear-gradient(160deg,#fff6d6,#ffd96a 55%,#f5b83a);border-color:#d99a12;box-shadow:0 6px 0 #c78a0c,0 0 22px rgba(255,190,40,.45)}
+.c5 .t-legendary .tier{background:#b7791f;color:#fff8e1}
+.c5 .t-legendary:after{content:"";position:absolute;inset:-40% -60%;background:linear-gradient(115deg,transparent 40%,rgba(255,255,255,.75) 50%,transparent 60%);transform:translateX(-18%);pointer-events:none}
+.story .c5 .t-legendary:after{animation:shimmer 2.6s ease-in-out infinite}
+@keyframes shimmer{0%{transform:translateX(-45%)}60%,100%{transform:translateX(45%)}}
+.c5 .t-epic{background:linear-gradient(160deg,#f6f1ff,#e6dcff);border-color:#7b4dff;box-shadow:0 6px 0 #5b34d6}
+.c5 .t-epic .tier{background:#7b4dff;color:#fff}
+.c5 .t-epic .ai{background:radial-gradient(circle at 35% 30%,#fff,#cdb8ff 60%,#8f6bff);border-color:#5b34d6}
+.c5 .t-epic .ap{color:#4b3a7a}
+.c5 .t-common{background:#fafafa;border-color:#d9d9d9;box-shadow:none}
+.c5 .t-common .tier{background:#ececec;color:#6b6b6b}
+.c5 .t-common .ai{background:#fff;border-color:#cfcfcf}
+.c5 .t-common .ap{color:#6b6b6b}
+@media (prefers-reduced-motion:reduce){.story .c5 .t-legendary:after{animation:none}}
+.ct .q{margin-top:30px}
+.ct .atl{margin-top:24px}
+.ct .big{font-size:140px;letter-spacing:-6px}
+.ct .t{font-size:64px}
+.ct .bk{margin-top:22px;padding:16px 26px;font-size:38px}
+.ct .panel{margin-top:30px}
+.ct .m{padding:16px 0}
+/* v11: book equations: the real number, a big accent sign, the book. */
+.c2 .bk,.ct .bk{display:block}
+.bk.eq{font-size:38px;line-height:1.25}
+.bk.eq .l{white-space:nowrap}
+.bk.eq .sg{display:inline-block;font-size:76px;font-weight:700;color:var(--primary);line-height:.6;vertical-align:-6px;margin:0 8px}
+.bk.eq .r{white-space:nowrap}
+.ct .apollo .tg{margin-top:8px;font-size:28px;font-weight:500;font-style:italic;color:var(--muted)}
+.ct .stk{margin-top:16px;font-size:32px;font-weight:500;color:#3a3a3a}
+/* spectrum stat bars: two ended gradient, center tick at the cutoff, marker clamped to the ends */
+.c5 .sb .sp{margin-top:12px;height:30px;border-radius:15px;border:3px solid #202020;position:relative}
+.c5 .sb .sp-time{background:linear-gradient(90deg,#0d1147,#3b4fb5 35%,#ffd23f 70%,#fffbe6)}
+.c5 .sb .sp-crew{background:linear-gradient(90deg,#c62f2f,#ff9a6b 45%,#8fe3b8 55%,#0f9d6e)}
+.c5 .sb .sp-talk{background:linear-gradient(90deg,#0a84c6,#7fd8ff 45%,#ff9fdc 55%,#c2188b)}
+.c5 .sb .sp .tick{position:absolute;left:50%;top:-9px;bottom:-9px;width:4px;margin-left:-2px;background:#202020;border-radius:2px}
+.c5 .sb .sp .mk{position:absolute;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;background:#fff;border:5px solid #202020;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.c5 .sb .ends{display:flex;justify-content:space-between;margin-top:8px;font-size:20px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#777}
+/* tokens card: agents side by side so the insight never overlaps */
+.ct .panel{display:flex;gap:18px;padding:22px 26px}
+.ct .m{flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:12px;padding:6px 0;border-top:0}
+.ct .m+.m{border-left:1px solid var(--border);padding-left:18px}
+.ct .m .ic{width:64px;height:64px;border-radius:16px}
+.ct .m .ic img{width:40px;height:40px}
+.ct .mn{font-size:32px}
+.ct .sig{font-size:26px;line-height:1.25}
+/* opening: the agents have been talking */
+.c1 .qs{font-size:104px;letter-spacing:-4.5px;line-height:1.04}
+.c1 .subs{margin-top:46px;font-size:54px;font-weight:500;letter-spacing:-1px;line-height:1.5;color:var(--faint)}
+.c5 .frame{margin-top:22px;font-size:40px;font-weight:500;letter-spacing:-.5px;color:var(--muted)}
+.c5 .frame+.lede{margin-top:8px}
+/* persona: room for the spectrums, badges and share buttons */
+.c5 .art{width:340px;height:340px}
+.c5 .frame{margin-top:10px;font-size:34px}
+.c5 .pl{margin-top:12px;font-size:38px}
+.c5 .stats{margin-top:22px;gap:6px}
+.c5 .sb .sl{font-size:26px}
+.c5 .sb .lv{font-size:20px;padding:4px 14px}
+.c5 .sb .sp{margin-top:8px;height:26px}
+.c5 .sb .sp .mk{width:34px;height:34px;margin:-17px 0 0 -17px}
+.c5 .sb .ends{margin-top:4px;font-size:18px}
+.c5 .ach{margin-top:20px}

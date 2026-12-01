@@ -4,13 +4,27 @@
   var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var music=document.getElementById('music'), mute=document.getElementById('mute');
   var at=0, timer=null, started=false, AUTO=7000;
+  // Pause: the button, the space bar, or holding a finger or the mouse on
+  // the card. Paused, the segment freezes and nothing advances; prev and
+  // next still move and stay paused. left is the time the card has left.
+  var paused=false, held=false, left=AUTO, since=0, holdT=null, wasHold=false;
+  var pb=document.getElementById('pause');
+  function arm(){clearTimeout(timer);timer=null;
+    if(started&&!still&&!paused&&!held&&at<cards.length-1){since=Date.now();timer=setTimeout(function(){show(at+1);},left);}}
+  function frozen(){return paused||held;}
+  function freeze(){
+    if(timer){clearTimeout(timer);timer=null;left=Math.max(0,left-(Date.now()-since));}
+    document.body.classList.toggle('paused',frozen());
+    if(pb){pb.setAttribute('aria-pressed',paused?'true':'false');pb.setAttribute('aria-label',paused?'Play':'Pause');pb.innerHTML=paused?'&#x25B6;&#xFE0E; Play':'&#x275A;&#x275A; Pause';}
+    if(!frozen())arm();
+  }
+  function toggle(){paused=!paused;freeze();}
   function fit(){var s=Math.min(innerWidth/1080,innerHeight/1920);document.documentElement.style.setProperty('--s',s);}
   function show(n){
     at=Math.max(0,Math.min(cards.length-1,n));
     cards.forEach(function(c,i){c.classList.toggle('on',i===at);});
     segs.forEach(function(s,i){s.classList.toggle('done',i<at);s.classList.remove('now');if(i===at){void s.offsetWidth;s.classList.add('now');}});
-    clearTimeout(timer);
-    if(started&&!still&&at<cards.length-1){timer=setTimeout(function(){show(at+1);},AUTO);}
+    left=AUTO;arm();
   }
   function muted(){return localStorage.getItem('fenWrappedMuted')==='1';}
   function sound(){
@@ -41,17 +55,60 @@
   if(mute)mute.addEventListener('click',function(e){e.stopPropagation();localStorage.setItem('fenWrappedMuted',muted()?'0':'1');sound();if(music&&music.paused)music.play().catch(function(){});});
   // The only network action: opening the X post page, and only on this click.
   var share=document.getElementById('share');
+  // Share: with the persona PNG embedded, hand it to the system share sheet
+  // when the browser can share files (Safari, mobile); else copy it to the
+  // clipboard, download it and open the X post page. The clipboard write
+  // starts synchronously in the click, with a Promise blob, so Safari's
+  // user-activation rule passes.
+  var toastT=null;
+  function toast(msg){var t=document.getElementById('toast');if(!t)return;t.textContent=msg;t.classList.add('on');
+    clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');},6000);}
+  function pngBlob(){
+    var u=share.getAttribute('data-png');if(!u)return null;
+    try{var b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);
+      return new Blob([a],{type:'image/png'});}catch(x){return null;}
+  }
+  function intent(text){window.open('https://x.com/intent/post?text='+encodeURIComponent(text),'_blank','noopener');}
+  function download(blob){
+    var u=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=u;a.download='agents-wrapped.png';a.style.display='none';document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(u);a.remove();},60000);
+  }
+  function copyAndPost(blob,text){
+    var copied=Promise.resolve(false);
+    try{if(navigator.clipboard&&navigator.clipboard.write&&window.ClipboardItem)
+      copied=navigator.clipboard.write([new ClipboardItem({'image/png':Promise.resolve(blob)})]).then(function(){return true;},function(){return false;});}catch(x){}
+    download(blob);intent(text);
+    copied.then(function(ok){toast(ok?'Image copied: paste it into your post (Cmd+V)':'Image saved: attach it to your post');});
+  }
   if(share)share.addEventListener('click',function(e){e.stopPropagation();
     var text=share.getAttribute('data-share'), who=name();
     if(who)text=text.replace(/^My Agents Wrapped/,who+'\u2019s Agents Wrapped');
-    window.open('https://x.com/intent/post?text='+encodeURIComponent(text),'_blank','noopener');});
+    var blob=pngBlob();
+    if(!blob){intent(text);return;}
+    var file=null;try{file=new File([blob],'agents-wrapped.png',{type:'image/png'});}catch(x){}
+    if(file&&navigator.canShare&&navigator.share){
+      var can=false;try{can=navigator.canShare({files:[file]});}catch(x){}
+      if(can){navigator.share({files:[file],text:text}).catch(function(err){if(err&&err.name==='AbortError')return;copyAndPost(blob,text);});return;}
+    }
+    copyAndPost(blob,text);});
   var edit=document.getElementById('edit');
   if(edit)edit.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     document.getElementById('start').style.display='';if(nm)nm.focus();});
   var save=document.getElementById('save');
   if(save)save.addEventListener('click',function(e){e.stopPropagation();});
-  document.getElementById('stage').addEventListener('click',function(e){
+  if(pb)pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});
+  var stage=document.getElementById('stage');
+  stage.addEventListener('pointerdown',function(e){
+    if(!started||e.target.closest('button,a,input,textarea,select'))return;
+    wasHold=false;clearTimeout(holdT);
+    holdT=setTimeout(function(){wasHold=true;held=true;freeze();},250);
+  });
+  function release(){clearTimeout(holdT);if(held){held=false;freeze();}}
+  addEventListener('pointerup',release);addEventListener('pointercancel',release);
+  stage.addEventListener('click',function(e){
     if(!started)return;
+    if(wasHold){wasHold=false;return;} // a hold pauses; letting go is not a tap
     if(e.clientX<innerWidth/3)show(at-1);else show(at+1);
   });
   var x0=null;
@@ -62,7 +119,8 @@
     if(Math.abs(dx)>40){e.preventDefault();show(dx<0?at+1:at-1);}
   });
   addEventListener('keydown',function(e){
-    if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();started?show(at+1):start();}
+    if(e.key===' '){e.preventDefault();started?toggle():start();}
+    else if(e.key==='ArrowRight'){e.preventDefault();started?show(at+1):start();}
     else if(e.key==='ArrowLeft'){e.preventDefault();show(at-1);}
     else if(e.key==='Enter'&&!started){start();}
   });
