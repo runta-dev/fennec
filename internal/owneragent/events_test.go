@@ -184,7 +184,7 @@ func TestAnswerTool(t *testing.T) {
 	}
 	s.Ask(p.ID, r.Number, "calm-fox")
 	s.SetQuestion(p.ID, r.Number, "calm-fox", board.Question{ID: "toolu_1", App: "claude-code", Kind: "question", Items: []board.QuestionItem{
-		{Question: "Pool size?", Options: []board.QuestionOption{{Label: "1"}, {Label: "2"}}},
+		{Question: "Pool size?", Options: []board.QuestionOption{{Label: "1"}, {Label: "2 (Recommended)"}}},
 		{Question: "Where?", Options: []board.QuestionOption{{Label: "cloud"}}},
 	}})
 	out, err := tools.Call("thread", json.RawMessage(`{"action":"answer","ref":"`+ref+`","answers":["2","on the Mac, please"]}`))
@@ -194,5 +194,88 @@ func TestAnswerTool(t *testing.T) {
 	got, _ := s.Request(p.ID, r.Number)
 	if a := got.Answer; a == nil || len(a.Picks) < 1 || len(a.Picks[0]) != 1 || a.Picks[0][0] != 1 || a.Text != "on the Mac, please" || a.Author != "shiqimei" {
 		t.Fatalf("%s: answer = %+v", out, got.Answer)
+	}
+}
+
+// TestLiveNeedsYou (real Claude): a thread's agent asks a question in its
+// session; the owner agent puts it to the person in the channel, and the
+// person's answer there reaches the session as an Answer. FENNEC_LIVE_DUMP
+// names a file to write the channel to (for a screenshot fixture).
+func TestLiveNeedsYou(t *testing.T) {
+	terminal := os.Getenv("FENNEC_LIVE_OWNER")
+	if terminal == "" {
+		t.Skip("set FENNEC_LIVE_OWNER to a built fennec-terminal")
+	}
+	s, p := setup(t)
+	r := Runner{Store: s, Terminal: terminal, Command: func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error) {
+		if trace := os.Getenv("FENNEC_LIVE_TRACE"); trace != "" {
+			// Keep the agent's stream for debugging.
+			cmd := exec.CommandContext(ctx, "bash", append([]string{"-c", `"$0" "$@" | tee -a "$FENNEC_LIVE_TRACE"`, agent}, args...)...)
+			cmd.Env = append(os.Environ(), "IS_SANDBOX=1")
+			return cmd, nil
+		}
+		cmd := exec.CommandContext(ctx, agent, args...)
+		cmd.Env = append(os.Environ(), "IS_SANDBOX=1")
+		return cmd, nil
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Earlier talk, so the agent knows the person's language.
+	s.PostMain(p.ID, "shiqimei", "给 owner agent 加一个预热池，减少冷启动", false)
+	s.PostMain(p.ID, "owner", "已建 thread，开始做预热池。", true)
+	req, _ := s.CreateRequest(p.ID, "shiqimei", "owner agent warm pool", "", "Keep warm owner agents ready.")
+	c, _ := s.Main(p.ID)
+	s.TakeMain(p.ID)
+	s.SetMainWorking(p.ID, false)
+	_ = c
+	go r.Run(ctx)
+	time.Sleep(1500 * time.Millisecond) // the runner's first look baselines
+	s.Claim(p.ID, req.Number, "calm-fox", "claude")
+	s.Reconcile(p.ID, req.Number, "calm-fox", "live")
+	s.Ask(p.ID, req.Number, "calm-fox")
+	s.SetQuestion(p.ID, req.Number, "calm-fox", board.Question{ID: "toolu_live", App: "claude-code", Kind: "question", Items: []board.QuestionItem{{
+		Header: "Pool size", Question: "How many warm owner agents should each project keep ready? I recommend 1: it removes the cold start for the usual one-message-at-a-time use, and costs one idle process per project.",
+		Options: []board.QuestionOption{{Label: "1 (Recommended)", Description: "one idle Claude per project, ~150 MB each"}, {Label: "2", Description: "covers two messages in quick succession"}, {Label: "0", Description: "no pool; keep today's cold start"}},
+	}}})
+	agentReplies := func() int {
+		c, _ := s.Main(p.ID)
+		n := 0
+		for _, m := range c.Messages {
+			if m.Agent {
+				n++
+			}
+		}
+		return n
+	}
+	dump := func() {
+		c, _ := s.Main(p.ID)
+		for _, m := range c.Messages {
+			t.Logf("%d %s agent=%v system=%v working=%v: %s", m.ID, m.Author, m.Agent, m.System, c.Working, m.Body)
+		}
+	}
+	defer func() {
+		if t.Failed() {
+			dump()
+		}
+	}()
+	waitFor(t, 3*time.Minute, func() bool { c, _ := s.Main(p.ID); return agentReplies() >= 2 && !c.Working })
+	s.PostMain(p.ID, "shiqimei", "就按推荐的来，1 个", false)
+	waitFor(t, 3*time.Minute, func() bool {
+		got, _ := s.Request(p.ID, req.Number)
+		c, _ := s.Main(p.ID)
+		return got.Answer != nil && !c.Working && len(c.MainPending()) == 0
+	})
+	got, _ := s.Request(p.ID, req.Number)
+	c, _ = s.Main(p.ID)
+	for _, m := range c.Messages {
+		t.Logf("%d %s agent=%v system=%v: %s", m.ID, m.Author, m.Agent, m.System, m.Body)
+	}
+	t.Logf("answer: %+v", got.Answer)
+	if got.Answer.Picks == nil || len(got.Answer.Picks[0]) != 1 || got.Answer.Picks[0][0] != 0 {
+		t.Fatalf("answer = %+v", got.Answer)
+	}
+	if out := os.Getenv("FENNEC_LIVE_DUMP"); out != "" {
+		b, _ := json.MarshalIndent(c, "", "  ")
+		os.WriteFile(out, b, 0600)
 	}
 }

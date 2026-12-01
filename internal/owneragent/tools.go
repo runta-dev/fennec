@@ -241,7 +241,7 @@ func pickOptions(item board.QuestionItem, answer string) ([]int, string) {
 	for _, part := range parts {
 		found := -1
 		for k, o := range item.Options {
-			if strings.EqualFold(strings.TrimSpace(part), strings.TrimSpace(o.Label)) {
+			if sameLabel(part, o.Label) {
 				found = k
 				break
 			}
@@ -326,4 +326,17 @@ func (t Tools) ServeMCP(in io.Reader, out io.Writer) error {
 		}
 	}
 	return sc.Err()
+}
+
+// sameLabel compares an answer with an option label, ignoring case and a
+// trailing note in parentheses ("1 (Recommended)" matches "1").
+func sameLabel(answer, label string) bool {
+	answer, label = strings.TrimSpace(answer), strings.TrimSpace(label)
+	if strings.EqualFold(answer, label) {
+		return true
+	}
+	if i := strings.LastIndex(label, " ("); i > 0 && strings.HasSuffix(label, ")") {
+		return strings.EqualFold(answer, strings.TrimSpace(label[:i]))
+	}
+	return false
 }
