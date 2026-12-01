@@ -133,6 +133,22 @@ pub struct Concept {
     pub status: String,
     pub generated_by: String,
     pub generated_at: String,
+    /// TASTE or GOAL, which every project has (FEN-449): listed first.
+    pub fixed: bool,
+    /// The newest logged edits, newest first, each with its reason.
+    pub changes: Vec<KnowledgeChange>,
+}
+
+/// One logged edit of a knowledge note (FEN-449).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct KnowledgeChange {
+    pub at: String,
+    pub by: String,
+    pub action: String,
+    pub section: String,
+    pub summary: String,
+    pub why: String,
 }
 
 /// The project colors new projects take in turn (the mockup's).

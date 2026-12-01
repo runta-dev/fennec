@@ -27,8 +27,10 @@ type ownerSession struct {
 	last     time.Time // end of its last model call
 	context  int       // its last call's prompt tokens plus its answer
 	board    string    // the board it was last given
-	seen     int       // newest channel message it was given
-	turns    int
+	// knowledge is TASTE.md and GOAL.md as of its last turn (FEN-449).
+	knowledge string
+	seen      int // newest channel message it was given
+	turns     int
 }
 
 // estimates are a project's running estimates for the reuse decision.

@@ -193,8 +193,13 @@ func TestRejectionIsKeptInKnowledge(t *testing.T) {
 		t.Fatalf("knowledge %q, %v", data, err)
 	}
 	concepts, err := s.Knowledge(p.ID)
-	if err != nil || len(concepts) != 1 || concepts[0].Title != "Watcher proposals the person rejected" {
+	if err != nil || len(concepts) != 3 || concepts[2].Title != "Watcher proposals the person rejected" {
 		t.Fatalf("concepts %+v, %v", concepts, err)
+	}
+	// FEN-449: the reason also lands in TASTE.md, once.
+	if taste := concepts[0]; taste.ID != TasteDoc || !strings.Contains(taste.Body, "## Rejected proposals\n\n- Rejected the watcher \"Recheck FEN-1 tomorrow\": 部署后我自己会看，不用提醒") ||
+		strings.Count(taste.Body, "部署后") != 1 || len(taste.Changes) != 1 {
+		t.Fatalf("TASTE %+v", taste)
 	}
 	f, _ = s.Watchers(p.ID)
 	like := recheck("another-name")

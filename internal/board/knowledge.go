@@ -3,6 +3,7 @@ package board
 import (
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,7 +26,16 @@ type Concept struct {
 	GeneratedBy string   `json:"generated_by,omitempty"`
 	GeneratedAt string   `json:"generated_at,omitempty"`
 	Body        string   `json:"body"`
+	// Fixed: TASTE or GOAL, which every project has and nobody deletes
+	// (FEN-449); listed first.
+	Fixed bool `json:"fixed,omitempty"`
+	// Changes are the newest logged edits of this document, newest first
+	// (FEN-449: the owner agent's edits, each with its reason).
+	Changes []KnowledgeChange `json:"changes,omitempty"`
 }
+
+// conceptChanges is how many logged edits a listed concept carries.
+const conceptChanges = 10
 
 var conceptID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}(?:/[a-z0-9][a-z0-9_-]{0,63}){0,3}$`)
 
@@ -42,6 +52,9 @@ func (s Store) Knowledge(project string) ([]Concept, error) {
 	if _, err := s.Project(project); err != nil {
 		return nil, err
 	}
+	if err := s.EnsureFixedKnowledge(project); err != nil {
+		log.Printf("knowledge %s: fixed documents: %v", project, err)
+	}
 	root := s.knowledgeDir(project)
 	concepts := []Concept{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -51,12 +64,15 @@ func (s Store) Knowledge(project string) ([]Concept, error) {
 			}
 			return err
 		}
+		if entry.IsDir() && path != root && strings.HasPrefix(entry.Name(), ".") {
+			return fs.SkipDir // .history: snapshots of edited documents
+		}
 		if entry.Type()&fs.ModeSymlink != 0 || entry.IsDir() || !strings.HasSuffix(path, ".md") {
 			return nil
 		}
 		relative, _ := filepath.Rel(root, path)
 		id := filepath.ToSlash(strings.TrimSuffix(relative, ".md"))
-		if !conceptID.MatchString(id) {
+		if !ValidKnowledgeID(id) {
 			return nil
 		}
 		info, err := entry.Info()
@@ -68,11 +84,37 @@ func (s Store) Knowledge(project string) ([]Concept, error) {
 			return nil
 		}
 		if c, ok := parseConcept(id, string(data)); ok {
+			c.Fixed = IsFixedKnowledge(id)
 			concepts = append(concepts, c)
 		}
 		return nil
 	})
-	sort.Slice(concepts, func(i, j int) bool { return concepts[i].ID < concepts[j].ID })
+	// The fixed documents first, in their order; then by id.
+	rank := func(c Concept) int {
+		for i, id := range FixedKnowledge {
+			if c.ID == id {
+				return i
+			}
+		}
+		return len(FixedKnowledge)
+	}
+	sort.Slice(concepts, func(i, j int) bool {
+		if a, b := rank(concepts[i]), rank(concepts[j]); a != b {
+			return a < b
+		}
+		return concepts[i].ID < concepts[j].ID
+	})
+	if changes, cerr := readChanges(root, ""); cerr == nil && len(changes) > 0 {
+		byID := map[string][]KnowledgeChange{}
+		for i := len(changes) - 1; i >= 0; i-- {
+			if c := changes[i]; len(byID[c.ID]) < conceptChanges {
+				byID[c.ID] = append(byID[c.ID], c)
+			}
+		}
+		for i := range concepts {
+			concepts[i].Changes = byID[concepts[i].ID]
+		}
+	}
 	return concepts, err
 }
 

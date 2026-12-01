@@ -355,6 +355,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.ingestion(raw)
 	case "watcher":
 		return t.watcher(raw)
+	case "knowledge":
+		return t.knowledge(raw)
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string

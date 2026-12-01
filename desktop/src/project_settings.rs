@@ -560,20 +560,31 @@ impl FennecWindow {
                 .child(label)
                 .child(div().text_color(c("f_muted")).child(count.to_string()))
         });
-        // Known folders first in a fixed order, the rest by name; newest
-        // entries first inside a folder.
+        // TASTE and GOAL first (FEN-449), then known folders in a fixed
+        // order, the rest by name; newest entries first inside a folder.
         let mut sections: Vec<(String, Vec<&Concept>)> = Vec::new();
         for k in s.knowledge.iter().filter(|k| show(k)) {
-            let folder = k.id.split('/').next().unwrap_or_default().to_owned();
+            let folder = if k.fixed {
+                FIXED_SECTION.to_owned()
+            } else {
+                k.id.split('/').next().unwrap_or_default().to_owned()
+            };
             match sections.iter_mut().find(|(f, _)| *f == folder) {
                 Some((_, list)) => list.push(k),
                 None => sections.push((folder, vec![k])),
             }
         }
         const ORDER: [&str; 4] = ["architecture", "decisions", "runbooks", "glossary"];
-        let rank = |f: &str| ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len());
+        let rank = |f: &str| {
+            if f == FIXED_SECTION {
+                0
+            } else {
+                1 + ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len())
+            }
+        };
         sections.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
-        for (_, list) in &mut sections {
+        // The fixed notes keep the board's order: TASTE, then GOAL.
+        for (_, list) in sections.iter_mut().filter(|(f, _)| f != FIXED_SECTION) {
             list.sort_by(|a, b| {
                 b.generated_at
                     .cmp(&a.generated_at)
@@ -581,6 +592,7 @@ impl FennecWindow {
             });
         }
         let section_name = |folder: &str| match folder {
+            FIXED_SECTION => t("k_fixed"),
             "architecture" | "runbooks" | "decisions" | "glossary" => {
                 t(&format!("section_{folder}"))
             }
@@ -732,6 +744,7 @@ impl FennecWindow {
                         .text_color(c("f_text")),
                     )
                 })
+                .when(!k.changes.is_empty(), |d| d.child(knowledge_changes(&k.changes)))
         };
         v_flex()
             .flex_1()
@@ -804,7 +817,49 @@ impl FennecWindow {
     }
 }
 
+/// The section the fixed notes (TASTE, GOAL) are listed under.
+const FIXED_SECTION: &str = "\u{0}fixed";
+
+/// A note's logged edits under its text (FEN-449): when, what changed and
+/// why, newest first, in the muted small type of the facts above.
+fn knowledge_changes(changes: &[board::KnowledgeChange]) -> impl IntoElement {
+    v_flex()
+        .pt(px(14.0))
+        .gap(px(8.0))
+        .sep_t()
+        .child(
+            div()
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c("f_muted"))
+                .child(t("k_changes")),
+        )
+        .children(changes.iter().map(|ch| {
+            let head = [
+                crate::local_time::stamp(&ch.at),
+                sessions_actor(&ch.by),
+                ch.section.clone(),
+            ]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+            v_flex()
+                .gap(px(2.0))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .child(div().text_color(c("f_muted")).child(head))
+                .child(div().text_color(c("f_text")).child(ch.summary.clone()))
+                .when(!ch.why.is_empty(), |d| {
+                    d.child(div().text_color(c("f_muted")).child(ch.why.clone()))
+                })
+        }))
+}
+
 fn sessions_actor(value: &str) -> String {
+    if value == "owner agent" {
+        return t("main_owner_agent").to_string();
+    }
     if let Some(person) = value.strip_prefix("human:") {
         return person.to_owned();
     }

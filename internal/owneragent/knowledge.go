@@ -1,0 +1,238 @@
+package owneragent
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"fennec/internal/board"
+)
+
+// Knowledge (FEN-449): the owner agent reads and keeps up the project's
+// knowledge bundle, above all its two fixed documents, TASTE.md (how the
+// person likes things done) and GOAL.md (what the project is for and what
+// matters now). Both are in every first prompt (knowledgeContext), so they
+// shape what it does; a kept conversation is given them again only when
+// they changed. Edits are targeted (board.EditKnowledge): nothing rewrites a
+// whole document, each edit is logged with its reason, and the text before
+// it is kept.
+
+var knowledgeTool = map[string]any{
+	"name": "knowledge",
+	"description": "The project's knowledge: notes the person reads in Fennec, which you and the coding agents keep. Two are fixed: TASTE (how the person likes things: design, wording, how work is done) and GOAL (what the project is for, current priorities, what is not wanted now); you were given both at the start. " +
+		"action=list lists the notes (id, title), optionally only those matching query. action=read gives one note's whole text and its recent changes. action=history lists recent edits (all, or one note's), each with its reason. " +
+		"Edits are targeted and need why (one line: what the person said, with its message #N or thread): " +
+		"action=append adds text (usually one \"- \" line) to a section of a note (section: its heading, e.g. Design; a missing section is added); action=replace swaps an exact passage (old) for text, or removes it with empty text; action=replace_section rewrites one section; " +
+		"action=set changes a note's title, description, status (deprecated retires it), tags or sources; action=create makes a new note (id, title, text, optional type, description, tags, sources). " +
+		"Every edit is logged and shown to the person; an entry that is already there is refused, so edit it with replace instead of adding it again. Notes can't be deleted; TASTE and GOAL can't be renamed.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"action":      map[string]any{"type": "string", "enum": []string{"list", "read", "history", "append", "replace", "replace_section", "set", "create"}},
+			"id":          map[string]any{"type": "string", "description": "The note: TASTE, GOAL, or a note's id from list (lowercase words with dashes, optionally in a folder, e.g. decisions/no-toasts)."},
+			"query":       map[string]any{"type": "string", "description": "list: only notes whose title, description or text contain all these words."},
+			"section":     map[string]any{"type": "string", "description": "append, replace_section: the heading of the section, without the #s."},
+			"text":        map[string]any{"type": "string", "description": "append: what to add, Markdown, concise (one line per entry, in the person's language or their own words). replace: the new passage. replace_section: the section's new content. create: the note's body."},
+			"old":         map[string]any{"type": "string", "description": "replace: the exact passage to replace, copied from read; it must occur once."},
+			"why":         map[string]any{"type": "string", "description": "Edits: why, in one line, with where it came from (e.g. \"#512: the person said …\", \"FEN-445 review\")."},
+			"title":       map[string]any{"type": "string", "description": "create, set: the note's title."},
+			"description": map[string]any{"type": "string", "description": "create, set: one line saying what the note holds."},
+			"type":        map[string]any{"type": "string", "description": "create, set: the kind of note, e.g. Decision, Playbook, Note."},
+			"status":      map[string]any{"type": "string", "description": "set: deprecated retires a note that turned out wrong; empty leaves it."},
+			"tags":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"sources":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, set: threads or messages it comes from, e.g. FEN-12."},
+		},
+		"required":             []string{"action"},
+		"additionalProperties": false,
+	},
+}
+
+// ownerBy is who the owner agent's knowledge edits are by.
+const ownerBy = "owner agent"
+
+type knowledgeInput struct {
+	Action, ID, Query, Section, Text, Old, Why string
+	Title, Description, Type, Status           string
+	Tags, Sources                              []string
+}
+
+func (t Tools) knowledge(raw json.RawMessage) (string, error) {
+	var in knowledgeInput
+	if json.Unmarshal(raw, &in) != nil {
+		return "", errors.New("invalid arguments")
+	}
+	switch in.Action {
+	case "list":
+		list, err := t.Store.Knowledge(t.Project)
+		if err != nil {
+			return "", err
+		}
+		return listKnowledge(list, in.Query), nil
+	case "read":
+		if strings.TrimSpace(in.ID) == "" {
+			return "", errors.New("read needs id")
+		}
+		c, text, err := t.Store.KnowledgeDoc(t.Project, in.ID)
+		if errors.Is(err, board.ErrNotFound) {
+			return "", fmt.Errorf("no note %q; action=list shows them", in.ID)
+		}
+		if err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		b.WriteString(text)
+		if changes, err := t.Store.KnowledgeChanges(t.Project, c.ID); err == nil && len(changes) > 0 {
+			b.WriteString("\n\n# Recent changes\n")
+			writeChanges(&b, changes, 5)
+		}
+		return b.String(), nil
+	case "history":
+		changes, err := t.Store.KnowledgeChanges(t.Project, in.ID)
+		if err != nil {
+			return "", err
+		}
+		if len(changes) == 0 {
+			return "No edits logged yet.", nil
+		}
+		var b strings.Builder
+		writeChanges(&b, changes, 20)
+		return b.String(), nil
+	case board.KnowledgeAppend, board.KnowledgeReplace, board.KnowledgeReplaceSection, board.KnowledgeSet, board.KnowledgeCreate:
+		if strings.TrimSpace(in.ID) == "" {
+			return "", errors.New(in.Action + " needs id")
+		}
+		if strings.TrimSpace(in.Why) == "" {
+			return "", errors.New(in.Action + " needs why: what the person said or did that this records, and where (message #N or thread)")
+		}
+		e := board.KnowledgeEdit{ID: in.ID, Action: in.Action, Section: in.Section, Text: in.Text, Old: in.Old,
+			Type: in.Type, Title: in.Title, Description: in.Description, Status: in.Status, Why: in.Why, By: ownerBy}
+		var probe struct{ Tags, Sources *[]string }
+		json.Unmarshal(raw, &probe)
+		if probe.Tags != nil {
+			e.Tags = append([]string{}, in.Tags...)
+		}
+		if probe.Sources != nil {
+			e.Sources = append([]string{}, in.Sources...)
+		}
+		c, change, err := t.Store.EditKnowledge(t.Project, e)
+		if err != nil {
+			return "", err
+		}
+		where := docName(c.ID)
+		if change.Section != "" {
+			where += " › " + change.Section
+		}
+		verb := map[string]string{board.KnowledgeAppend: "Added to", board.KnowledgeReplace: "Edited", board.KnowledgeReplaceSection: "Rewrote",
+			board.KnowledgeSet: "Updated", board.KnowledgeCreate: "Created"}[in.Action]
+		return fmt.Sprintf("%s %s (%s). Logged with your reason; the person sees the change in Knowledge.", verb, where, change.Summary), nil
+	}
+	return "", errors.New("action is list, read, history, append, replace, replace_section, set or create")
+}
+
+// docName is how a note is named to the agent: TASTE.md, or its id.
+func docName(id string) string {
+	if board.IsFixedKnowledge(id) {
+		return id + ".md"
+	}
+	return id
+}
+
+func listKnowledge(list []board.Concept, query string) string {
+	words := strings.Fields(strings.ToLower(query))
+	var b strings.Builder
+	n := 0
+	for _, c := range list {
+		hay := strings.ToLower(c.ID + " " + c.Title + " " + c.Description + " " + c.Body)
+		match := true
+		for _, w := range words {
+			match = match && strings.Contains(hay, w)
+		}
+		if !match {
+			continue
+		}
+		n++
+		fmt.Fprintf(&b, "- %s — %s", docName(c.ID), oneLine(c.Title, 100))
+		if c.Fixed {
+			b.WriteString(" (fixed)")
+		}
+		if c.Status == "deprecated" {
+			b.WriteString(" (deprecated)")
+		}
+		b.WriteString("\n")
+	}
+	if n == 0 {
+		if query != "" {
+			return fmt.Sprintf("No note matches %q.", query)
+		}
+		return "No notes yet."
+	}
+	return b.String()
+}
+
+// writeChanges writes the newest max of changes, newest first.
+func writeChanges(b *strings.Builder, changes []board.KnowledgeChange, max int) {
+	for i := len(changes) - 1; i >= 0 && i >= len(changes)-max; i-- {
+		c := changes[i]
+		where := docName(c.ID)
+		if c.Section != "" {
+			where += " › " + c.Section
+		}
+		fmt.Fprintf(b, "- %s %s %s by %s: %s", c.At.UTC().Format("2006-01-02 15:04"), c.Action, where, c.By, c.Summary)
+		if c.Why != "" {
+			fmt.Fprintf(b, " — why: %s", c.Why)
+		}
+		b.WriteString("\n")
+	}
+}
+
+// maxDocPrompt caps each fixed document in the prompt; the agent reads the
+// rest with the knowledge tool.
+const maxDocPrompt = 6000
+
+// knowledgeContext is TASTE.md and GOAL.md for the prompt: their bodies
+// without front matter or blank lines, each capped. Reading them costs two
+// small file reads per run.
+func (r Runner) knowledgeContext(project string) string {
+	var b strings.Builder
+	for _, id := range board.FixedKnowledge {
+		c, _, err := r.Store.KnowledgeDoc(project, id)
+		if err != nil {
+			continue
+		}
+		var lines []string
+		entries := 0
+		for _, l := range strings.Split(c.Body, "\n") {
+			t := strings.TrimRight(l, " \t")
+			if strings.TrimSpace(t) == "" {
+				continue
+			}
+			if !strings.HasPrefix(t, "#") {
+				entries++
+			}
+			lines = append(lines, t)
+		}
+		fmt.Fprintf(&b, "## %s.md\n", id)
+		if entries == 0 {
+			b.WriteString("(empty so far)\n")
+			continue
+		}
+		text := strings.Join(lines, "\n")
+		if len(text) > maxDocPrompt {
+			cut := strings.LastIndexByte(text[:maxDocPrompt], '\n')
+			if cut < 0 {
+				cut = maxDocPrompt
+			}
+			text = strings.ToValidUTF8(text[:cut], "") + fmt.Sprintf("\n… (cut; knowledge action=read id=%s has the rest)", id)
+		}
+		b.WriteString(text + "\n")
+	}
+	return b.String()
+}
+
+func init() {
+	toolList = append(toolList, knowledgeTool)
+	ownerTools = append(ownerTools, map[string]any{"type": "function", "function": map[string]any{
+		"name": knowledgeTool["name"], "description": knowledgeTool["description"], "parameters": knowledgeTool["inputSchema"],
+	}})
+}

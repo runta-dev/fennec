@@ -114,10 +114,12 @@ func TestKnowledge(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "no-type.md"), []byte("---\ntitle: x\n---\n"), 0600)
 	os.WriteFile(filepath.Join(s.KnowledgePath("fennec"), "INDEX.md"), []byte("# Index\n"), 0600)
 	list, err := s.Knowledge("fennec")
-	if err != nil || len(list) != 2 || list[1].ID != "runbooks/no-type" || list[1].Title != "x" {
+	// FEN-449: the fixed TASTE and GOAL come first, created when missing.
+	if err != nil || len(list) != 4 || list[0].ID != "TASTE" || !list[0].Fixed || list[1].ID != "GOAL" || !list[1].Fixed ||
+		list[3].ID != "runbooks/no-type" || list[3].Title != "x" || list[3].Fixed {
 		t.Fatal(list, err)
 	}
-	c := list[0]
+	c := list[2]
 	if c.ID != "runbooks/attach-eof" || c.Title != "fen attach stuck at handshake: EOF" || c.Status != "draft" || c.GeneratedBy != "claude-code" ||
 		strings.Join(c.Tags, ",") != "ssh,attach" || strings.Join(c.Sources, ",") != "FEN-40" || c.Body != "1. Check the relay.\n" {
 		t.Fatalf("%+v", c)

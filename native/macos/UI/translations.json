@@ -317,6 +317,8 @@
     "desktop.in_progress": {"en-US": "{n} in progress", "zh-CN": "{n} 个进行中"},
     "desktop.k_current": {"en-US": "Current", "zh-CN": "当前"},
     "desktop.k_deprecated": {"en-US": "Deprecated", "zh-CN": "已弃用"},
+    "desktop.k_fixed": {"en-US": "Pinned", "zh-CN": "固定"},
+    "desktop.k_changes": {"en-US": "Changes", "zh-CN": "修改记录"},
     "desktop.key": {"en-US": "Key", "zh-CN": "编号前缀"},
     "desktop.key_hint": {"en-US": "Requests are numbered {key}-1, {key}-2, …", "zh-CN": "请求编号为 {key}-1、{key}-2…"},
     "desktop.knowledge": {"en-US": "Knowledge", "zh-CN": "知识库"},

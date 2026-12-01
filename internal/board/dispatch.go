@@ -157,7 +157,7 @@ func RunPrompt(p Project, r Request, command string) string {
 }
 
 func knowledgeNote(p Project) string {
-	return fmt.Sprintf("Queue knowledge: ~/.fen/board/projects/%s/knowledge/ is this queue's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md); people read it in Fennec. Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this queue should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates.", p.ID)
+	return fmt.Sprintf("Queue knowledge: ~/.fen/board/projects/%s/knowledge/ is this queue's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md); people read it in Fennec. Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this queue should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates. Two of its notes are fixed: TASTE.md (how the person likes things: design, wording, how work is done) and GOAL.md (what the project is for and its current priorities). Read both before UI, copy or product decisions and follow them; when the person states a lasting preference or goal in this thread, add it there as one short line with its source (the thread), unless an entry already says it. Never delete or rename them.", p.ID)
 }
 
 // threadsNote points the agent at the queue's mirrored threads (THI-103) and

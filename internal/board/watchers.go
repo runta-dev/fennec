@@ -847,8 +847,28 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 		if err := s.writeRejectionKnowledge(project, rejections); err != nil {
 			return out, fmt.Errorf("rejection kept, but its knowledge entry failed: %w", err)
 		}
+		if reason != "" {
+			s.tasteFromRejection(project, id, rejections, by)
+		}
 	}
 	return out, nil
+}
+
+// tasteFromRejection records a rejected proposal's reason in TASTE.md
+// (FEN-449): the person's reason says how they like things, beyond this
+// one watcher. Best effort: the rejection itself is already kept.
+func (s Store) tasteFromRejection(project string, id int, list []WatcherRejection, by string) {
+	for _, r := range list {
+		if r.Proposal != id || r.Reason == "" {
+			continue
+		}
+		line := fmt.Sprintf("- Rejected the watcher \"%s\": %s (%s)", oneLine(r.Title, 120), oneLine(r.Reason, 400), r.At.UTC().Format("2006-01-02"))
+		_, _, err := s.EditKnowledge(project, KnowledgeEdit{ID: TasteDoc, Action: KnowledgeAppend, Section: "Rejected proposals",
+			Text: line, Why: fmt.Sprintf("%s rejected watcher proposal #%d with this reason", by, id), By: "fennec"})
+		if err != nil && !errors.Is(err, ErrConflict) {
+			log.Printf("knowledge %s: taste from rejection #%d: %v", project, id, err)
+		}
+	}
 }
 
 // applyProposal carries out an approved proposal.

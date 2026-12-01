@@ -1,0 +1,684 @@
+package board
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// FEN-449: every project's knowledge bundle has two fixed documents,
+// TASTE.md (how the person likes things done) and GOAL.md (what the project
+// is for and what matters now). They are created from a template when
+// missing, can't be deleted or renamed through Fennec, and are listed first.
+// The owner agent edits them, and any other note, with targeted edits
+// (EditKnowledge); each edit is logged with its reason, and the text before
+// it is kept, so the person can see what changed and why.
+
+// Fixed knowledge documents, in the order they are listed.
+const (
+	TasteDoc = "TASTE"
+	GoalDoc  = "GOAL"
+)
+
+// FixedKnowledge lists the fixed documents' IDs in display order.
+var FixedKnowledge = []string{TasteDoc, GoalDoc}
+
+// IsFixedKnowledge reports whether id is one of the fixed documents.
+func IsFixedKnowledge(id string) bool { return id == TasteDoc || id == GoalDoc }
+
+var fixedTemplates = map[string]struct {
+	description, heading string
+	sections             []string
+}{
+	TasteDoc: {
+		description: "How the person likes things done: design, wording, and the way work is done. Agents read it before UI or copy work; the owner agent keeps it up to date from what the person says and rejects.",
+		heading:     "Taste",
+		sections:    []string{"Design", "Wording", "How work is done", "Rejected proposals"},
+	},
+	GoalDoc: {
+		description: "What the project is for and what matters now. The owner agent keeps it up to date when the person states goals or changes direction.",
+		heading:     "Goal",
+		sections:    []string{"What the project is for", "Current priorities", "Not now"},
+	},
+}
+
+// knowledgeMu serialises Fennec's own writes to knowledge bundles (agents in
+// threads write files directly; an edit reads the file fresh each time).
+var knowledgeMu sync.Mutex
+
+func fixedTemplate(id string, now time.Time) string {
+	t := fixedTemplates[id]
+	var b strings.Builder
+	fmt.Fprintf(&b, "---\ntype: %s\ntitle: %s.md\ndescription: %s\ntags: [fixed]\ngenerated: {by: fennec, at: %s}\n---\n\n# %s\n",
+		map[string]string{TasteDoc: "Taste", GoalDoc: "Goal"}[id], id, quoteYAML(t.description), now.UTC().Format(time.RFC3339), t.heading)
+	for _, s := range t.sections {
+		fmt.Fprintf(&b, "\n## %s\n", s)
+	}
+	return b.String()
+}
+
+// EnsureFixedKnowledge creates the project's fixed documents that are
+// missing (or were deleted) and lists them in the bundle's INDEX.md when it
+// has one. It costs two stats when they exist.
+func (s Store) EnsureFixedKnowledge(project string) error {
+	dir := s.knowledgeDir(project)
+	var missing []string
+	for _, id := range FixedKnowledge {
+		if _, err := os.Lstat(filepath.Join(dir, id+".md")); errors.Is(err, os.ErrNotExist) {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	knowledgeMu.Lock()
+	defer knowledgeMu.Unlock()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	now := s.now()
+	for _, id := range missing {
+		path := filepath.Join(dir, id+".md")
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(fixedTemplate(id, now))
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return indexFixed(dir)
+}
+
+// indexFixed puts the fixed documents at the top of an existing INDEX.md.
+func indexFixed(dir string) error {
+	path := filepath.Join(dir, "INDEX.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	text := string(data)
+	var add []string
+	for _, id := range FixedKnowledge {
+		if !strings.Contains(text, "("+id+".md)") {
+			add = append(add, fmt.Sprintf("- [%s.md](%s.md) — %s", id, id, fixedTemplates[id].description))
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	at := 0
+	for i, l := range lines {
+		if strings.HasPrefix(l, "- ") {
+			at = i
+			break
+		}
+		at = i + 1
+	}
+	out := append(append(append([]string{}, lines[:at]...), add...), lines[at:]...)
+	return writeAtomic(path, []byte(strings.Join(out, "\n")))
+}
+
+// A KnowledgeChange is one logged edit of a knowledge document.
+type KnowledgeChange struct {
+	At      time.Time `json:"at"`
+	By      string    `json:"by"`
+	ID      string    `json:"id"`
+	Action  string    `json:"action"`
+	Section string    `json:"section,omitempty"`
+	// Summary is what changed, short: the added line, or old → new.
+	Summary string `json:"summary"`
+	Why     string `json:"why,omitempty"`
+	// Before names the snapshot of the document before the edit, under
+	// .history/<id>/ in the bundle ("" for a created document).
+	Before string `json:"before,omitempty"`
+}
+
+// Knowledge edit actions.
+const (
+	KnowledgeCreate         = "create"
+	KnowledgeAppend         = "append"
+	KnowledgeReplace        = "replace"
+	KnowledgeReplaceSection = "replace_section"
+	KnowledgeSet            = "set"
+)
+
+// A KnowledgeEdit is a targeted change to one knowledge document. Nothing
+// rewrites a whole existing document: append adds to a section, replace
+// swaps one exact passage, replace_section rewrites one section, set changes
+// front matter fields, and create only makes a new document.
+type KnowledgeEdit struct {
+	ID     string
+	Action string
+	// Section is a "## " heading of the document (append, replace_section).
+	Section string
+	// Text is what to add or put in (append, replace, replace_section) or
+	// the body of a new document (create).
+	Text string
+	// Old is the exact passage replace swaps for Text.
+	Old string
+	// Front matter fields for create and set; nil/empty leaves them.
+	Type, Title, Description, Status string
+	Tags, Sources                    []string
+	Why                              string
+	By                               string
+}
+
+var errKnowledgeID = fmt.Errorf("%w: a knowledge id is TASTE, GOAL, or lowercase words with dashes, optionally in folders (e.g. decisions/no-toasts)", ErrInvalid)
+
+// ValidKnowledgeID reports whether id names a document Fennec lists.
+func ValidKnowledgeID(id string) bool { return IsFixedKnowledge(id) || conceptID.MatchString(id) }
+
+// KnowledgeDoc reads one document of a project's bundle: the concept, and
+// its whole text (front matter included).
+func (s Store) KnowledgeDoc(project, id string) (Concept, string, error) {
+	if _, err := s.Project(project); err != nil {
+		return Concept{}, "", err
+	}
+	id = normalizeKnowledgeID(id)
+	if !ValidKnowledgeID(id) {
+		return Concept{}, "", errKnowledgeID
+	}
+	if IsFixedKnowledge(id) {
+		if err := s.EnsureFixedKnowledge(project); err != nil {
+			return Concept{}, "", err
+		}
+	}
+	path := filepath.Join(s.knowledgeDir(project), filepath.FromSlash(id)+".md")
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return Concept{}, "", ErrNotFound
+	} else if info.Size() > maxConcept {
+		return Concept{}, "", fmt.Errorf("%w: %s is larger than %d KB", ErrInvalid, id, maxConcept>>10)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Concept{}, "", err
+	}
+	c, ok := parseConcept(id, string(data))
+	if !ok {
+		c = Concept{ID: id, Title: id, Body: string(data), Tags: []string{}, Sources: []string{}}
+	}
+	c.Fixed = IsFixedKnowledge(id)
+	return c, string(data), nil
+}
+
+// normalizeKnowledgeID accepts "TASTE.md", "taste", "decisions/x.md".
+func normalizeKnowledgeID(id string) string {
+	id = strings.TrimSuffix(strings.TrimSpace(id), ".md")
+	if up := strings.ToUpper(id); IsFixedKnowledge(up) {
+		return up
+	}
+	return id
+}
+
+const (
+	maxKnowledgeText = 16 << 10
+	maxSnapshots     = 50
+	changeLog        = ".changes.jsonl"
+	historyDir       = ".history"
+)
+
+// EditKnowledge applies one targeted edit, logs it and keeps the document's
+// text from before it. Edits that would only add what is already there are
+// refused with ErrConflict, so entries aren't duplicated.
+func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, KnowledgeChange, error) {
+	if _, err := s.Project(project); err != nil {
+		return Concept{}, KnowledgeChange{}, err
+	}
+	e.ID = normalizeKnowledgeID(e.ID)
+	if !ValidKnowledgeID(e.ID) {
+		return Concept{}, KnowledgeChange{}, errKnowledgeID
+	}
+	e.Why, e.Section = oneLine(e.Why, 500), strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(e.Section), "#"))
+	e.Text = strings.TrimRight(strings.ReplaceAll(e.Text, "\r\n", "\n"), " \n\t")
+	e.Text = strings.TrimLeft(e.Text, "\n")
+	if len(e.Text) > maxKnowledgeText || len(e.Old) > maxKnowledgeText {
+		return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: text is longer than %d KB; keep entries short", ErrInvalid, maxKnowledgeText>>10)
+	}
+	if e.By == "" {
+		e.By = "fennec"
+	}
+	if IsFixedKnowledge(e.ID) {
+		if err := s.EnsureFixedKnowledge(project); err != nil {
+			return Concept{}, KnowledgeChange{}, err
+		}
+	}
+	knowledgeMu.Lock()
+	defer knowledgeMu.Unlock()
+	dir := s.knowledgeDir(project)
+	path := filepath.Join(dir, filepath.FromSlash(e.ID)+".md")
+	old, err := os.ReadFile(path)
+	exists := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Concept{}, KnowledgeChange{}, err
+	}
+	now := s.now()
+	change := KnowledgeChange{At: now, By: e.By, ID: e.ID, Action: e.Action, Section: e.Section, Why: e.Why}
+	var text string
+	switch e.Action {
+	case KnowledgeCreate:
+		if exists {
+			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: %s exists; edit it with append, replace, replace_section or set", ErrConflict, e.ID)
+		}
+		title := oneLine(e.Title, 200)
+		if title == "" || strings.TrimSpace(e.Text) == "" {
+			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: create needs a title and text", ErrInvalid)
+		}
+		kind := oneLine(e.Type, 40)
+		if kind == "" {
+			kind = "Note"
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "---\ntype: %s\ntitle: %s\n", quoteYAML(kind), quoteYAML(title))
+		if d := oneLine(e.Description, 400); d != "" {
+			fmt.Fprintf(&b, "description: %s\n", quoteYAML(d))
+		}
+		fmt.Fprintf(&b, "tags: %s\nsources: %s\n---\n\n", flowList(e.Tags), flowList(e.Sources))
+		body := e.Text
+		if !strings.HasPrefix(body, "# ") {
+			body = "# " + title + "\n\n" + body
+		}
+		text = setGenerated(b.String()+body+"\n", e.By, now)
+		change.Summary = oneLine(title, 160)
+	case KnowledgeAppend, KnowledgeReplace, KnowledgeReplaceSection, KnowledgeSet:
+		if !exists {
+			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: no knowledge document %s; create it first", ErrNotFound, e.ID)
+		}
+		cur := strings.ReplaceAll(string(old), "\r\n", "\n")
+		var summary string
+		text, summary, err = applyKnowledgeEdit(cur, e)
+		if err != nil {
+			return Concept{}, KnowledgeChange{}, err
+		}
+		if text == cur {
+			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: that changes nothing in %s", ErrConflict, e.ID)
+		}
+		text = setGenerated(text, e.By, now)
+		change.Summary = summary
+	default:
+		return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: action is create, append, replace, replace_section or set", ErrInvalid)
+	}
+	if exists {
+		snap, err := snapshotKnowledge(dir, e.ID, old, now)
+		if err != nil {
+			return Concept{}, KnowledgeChange{}, err
+		}
+		change.Before = snap
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return Concept{}, KnowledgeChange{}, err
+	}
+	if err := writeAtomic(path, []byte(text)); err != nil {
+		return Concept{}, KnowledgeChange{}, err
+	}
+	if err := appendChange(dir, change); err != nil {
+		return Concept{}, change, fmt.Errorf("edited, but its log entry failed: %w", err)
+	}
+	if !exists {
+		addToIndex(dir, e.ID, oneLine(e.Title, 200), oneLine(e.Description, 300))
+	}
+	c, _ := parseConcept(e.ID, text)
+	c.Fixed = IsFixedKnowledge(e.ID)
+	return c, change, nil
+}
+
+// applyKnowledgeEdit applies an edit to an existing document's text and
+// says what changed.
+func applyKnowledgeEdit(text string, e KnowledgeEdit) (string, string, error) {
+	front, body, ok := splitFrontMatter(text)
+	if !ok {
+		front, body = "", text
+	}
+	join := func(front, body string) string {
+		if !ok && front == "" {
+			return body
+		}
+		return "---\n" + strings.TrimRight(front, "\n") + "\n---\n\n" + strings.TrimLeft(body, "\n")
+	}
+	switch e.Action {
+	case KnowledgeAppend:
+		if strings.TrimSpace(e.Text) == "" {
+			return "", "", fmt.Errorf("%w: append needs text", ErrInvalid)
+		}
+		if dup := duplicateLine(body, e.Text); dup != "" {
+			return "", "", fmt.Errorf("%w: already there: %q; edit that entry with replace instead of adding it again", ErrConflict, dup)
+		}
+		if e.Section == "" {
+			return join(front, strings.TrimRight(body, "\n")+"\n\n"+e.Text+"\n"), oneLine(e.Text, 200), nil
+		}
+		start, end, found := findSection(body, e.Section)
+		if !found {
+			return join(front, strings.TrimRight(body, "\n")+"\n\n## "+e.Section+"\n\n"+e.Text+"\n"), oneLine(e.Text, 200), nil
+		}
+		content := strings.TrimRight(body[start:end], "\n")
+		sep := "\n"
+		if strings.TrimSpace(content) == "" {
+			content = ""
+			sep = "\n"
+		} else if !isListItem(lastLine(content)) || !isListItem(firstLine(e.Text)) {
+			sep = "\n\n"
+		}
+		rest := body[end:]
+		mid := content + sep + e.Text + "\n"
+		if rest != "" {
+			mid += "\n"
+		}
+		return join(front, body[:start]+mid+rest), oneLine(e.Text, 200), nil
+	case KnowledgeReplace:
+		if e.Old == "" {
+			return "", "", fmt.Errorf("%w: replace needs old: the exact text to replace", ErrInvalid)
+		}
+		switch n := strings.Count(body, e.Old); {
+		case n == 0:
+			return "", "", fmt.Errorf("%w: old text not found in %s; read it again and copy the passage exactly", ErrNotFound, e.ID)
+		case n > 1:
+			return "", "", fmt.Errorf("%w: old text occurs %d times in %s; give more of it so it is unique", ErrConflict, n, e.ID)
+		}
+		repl := e.Text
+		if repl == "" {
+			// Removing a whole line takes its newline with it.
+			if i := strings.Index(body, e.Old+"\n"); i >= 0 && (i == 0 || body[i-1] == '\n') {
+				return join(front, strings.Replace(body, e.Old+"\n", "", 1)), "removed: " + oneLine(e.Old, 200), nil
+			}
+		}
+		summary := oneLine(e.Old, 100) + " → " + oneLine(e.Text, 100)
+		if repl == "" {
+			summary = "removed: " + oneLine(e.Old, 200)
+		}
+		return join(front, strings.Replace(body, e.Old, repl, 1)), summary, nil
+	case KnowledgeReplaceSection:
+		if e.Section == "" {
+			return "", "", fmt.Errorf("%w: replace_section needs section", ErrInvalid)
+		}
+		start, end, found := findSection(body, e.Section)
+		if !found {
+			return "", "", fmt.Errorf("%w: no section %q in %s (sections: %s); use append to add one", ErrNotFound, e.Section, e.ID, strings.Join(sectionNames(body), ", "))
+		}
+		mid := ""
+		if e.Text != "" {
+			mid = "\n" + e.Text + "\n"
+		}
+		if end < len(body) {
+			mid += "\n"
+		}
+		return join(front, body[:start]+mid+body[end:]), "section rewritten: " + oneLine(e.Text, 160), nil
+	case KnowledgeSet:
+		var parts []string
+		set := func(key, value string) {
+			front = setFrontKey(front, key, value)
+			parts = append(parts, key)
+		}
+		if IsFixedKnowledge(e.ID) && (e.Title != "" || e.Status != "" || e.Type != "") {
+			return "", "", fmt.Errorf("%w: %s.md is fixed: its title, type and status can't change", ErrInvalid, e.ID)
+		}
+		if v := oneLine(e.Type, 40); v != "" {
+			set("type", quoteYAML(v))
+		}
+		if v := oneLine(e.Title, 200); v != "" {
+			set("title", quoteYAML(v))
+		}
+		if v := oneLine(e.Description, 400); v != "" {
+			set("description", quoteYAML(v))
+		}
+		if v := oneLine(e.Status, 40); v != "" {
+			set("status", quoteYAML(v))
+		}
+		if e.Tags != nil {
+			set("tags", flowList(e.Tags))
+		}
+		if e.Sources != nil {
+			set("sources", flowList(e.Sources))
+		}
+		if len(parts) == 0 {
+			return "", "", fmt.Errorf("%w: set needs a field: type, title, description, status, tags or sources", ErrInvalid)
+		}
+		ok = true
+		return join(front, body), "set " + strings.Join(parts, ", "), nil
+	}
+	return "", "", fmt.Errorf("%w: unknown action %q", ErrInvalid, e.Action)
+}
+
+var headingRE = regexp.MustCompile(`(?m)^(#{1,6})[ \t]+(.+?)[ \t#]*$`)
+
+// findSection finds the content of the "## name" section (any heading
+// level, matched case-insensitively): from after its heading line to the
+// next heading of the same or a higher level.
+func findSection(body, name string) (start, end int, ok bool) {
+	matches := headingRE.FindAllStringSubmatchIndex(body, -1)
+	for i, m := range matches {
+		if inFence(body, m[0]) {
+			continue
+		}
+		level := m[3] - m[2]
+		if !strings.EqualFold(strings.TrimSpace(body[m[4]:m[5]]), name) {
+			continue
+		}
+		start = m[1]
+		if start < len(body) && body[start] == '\n' {
+			start++
+		}
+		end = len(body)
+		for _, n := range matches[i+1:] {
+			if !inFence(body, n[0]) && n[3]-n[2] <= level {
+				end = n[0]
+				break
+			}
+		}
+		return start, end, true
+	}
+	return 0, 0, false
+}
+
+// inFence reports whether offset at lies inside a ``` code block.
+func inFence(body string, at int) bool {
+	n := 0
+	for _, l := range strings.Split(body[:at], "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			n++
+		}
+	}
+	return n%2 == 1
+}
+
+func sectionNames(body string) []string {
+	var out []string
+	for _, m := range headingRE.FindAllStringSubmatch(body, -1) {
+		if len(m[1]) >= 2 {
+			out = append(out, m[2])
+		}
+	}
+	return out
+}
+
+func isListItem(line string) bool {
+	t := strings.TrimSpace(line)
+	return strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || len(t) > 2 && t[0] >= '0' && t[0] <= '9' && strings.Contains(t[:min(4, len(t))], ". ")
+}
+
+func lastLine(s string) string { return s[strings.LastIndexByte(s, '\n')+1:] }
+
+// duplicateLine returns a line of text that is already in body (compared
+// without list marks, case and spacing), or "".
+func duplicateLine(body, text string) string {
+	have := map[string]bool{}
+	for _, l := range strings.Split(body, "\n") {
+		if k := lineKey(l); k != "" {
+			have[k] = true
+		}
+	}
+	for _, l := range strings.Split(text, "\n") {
+		if k := lineKey(l); k != "" && have[k] {
+			return strings.TrimSpace(l)
+		}
+	}
+	return ""
+}
+
+func lineKey(l string) string {
+	t := strings.TrimSpace(l)
+	t = strings.TrimLeft(t, "-*+ ")
+	if strings.HasPrefix(t, "#") || utf8.RuneCountInString(t) < 6 {
+		return ""
+	}
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(t, "。.;；")), " "))
+}
+
+// setFrontKey replaces a top-level key of front matter, or adds it.
+func setFrontKey(front, key, value string) string {
+	entries := topLevel(front)
+	line := key + ": " + value
+	var out []string
+	done := false
+	for _, e := range entries {
+		if e.key == key {
+			if !done {
+				out = append(out, line)
+				done = true
+			}
+			continue
+		}
+		out = append(out, e.lines...)
+	}
+	if !done {
+		out = append(out, line)
+	}
+	return strings.Trim(strings.Join(out, "\n"), "\n")
+}
+
+// setGenerated records who last wrote the document and when.
+func setGenerated(text, by string, now time.Time) string {
+	front, body, ok := splitFrontMatter(text)
+	if !ok {
+		return text
+	}
+	front = setFrontKey(front, "generated", fmt.Sprintf("{by: %s, at: %s}", quoteYAML(by), now.UTC().Format(time.RFC3339)))
+	// An agent's older generated_by/generated_at keys would contradict it.
+	front = removeFrontKey(removeFrontKey(front, "generated_by"), "generated_at")
+	return "---\n" + front + "\n---\n\n" + strings.TrimLeft(body, "\n")
+}
+
+func removeFrontKey(front, key string) string {
+	var out []string
+	for _, e := range topLevel(front) {
+		if e.key != key {
+			out = append(out, e.lines...)
+		}
+	}
+	return strings.Trim(strings.Join(out, "\n"), "\n")
+}
+
+var plainYAML = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} _./()&+'’,-]*$`)
+
+// quoteYAML writes a one-line scalar, quoted unless plainly safe.
+func quoteYAML(v string) string {
+	v = oneLine(v, 1000)
+	if plainYAML.MatchString(v) && !strings.Contains(v, " #") && !strings.HasSuffix(v, ":") {
+		return v
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
+}
+
+func flowList(items []string) string {
+	var out []string
+	for _, it := range items {
+		if it = oneLine(strings.NewReplacer(",", " ", "[", "", "]", "").Replace(it), 80); it != "" {
+			out = append(out, quoteYAML(it))
+		}
+	}
+	return "[" + strings.Join(out, ", ") + "]"
+}
+
+// snapshotKnowledge keeps a document's text from before an edit under
+// .history/<id>/, the newest maxSnapshots per document.
+func snapshotKnowledge(dir, id string, data []byte, now time.Time) (string, error) {
+	hdir := filepath.Join(dir, historyDir, filepath.FromSlash(id))
+	if err := os.MkdirAll(hdir, 0700); err != nil {
+		return "", err
+	}
+	name := now.UTC().Format("20060102T150405.000000000Z") + ".md"
+	if err := writeAtomic(filepath.Join(hdir, name), data); err != nil {
+		return "", err
+	}
+	if entries, err := os.ReadDir(hdir); err == nil && len(entries) > maxSnapshots {
+		for _, old := range entries[:len(entries)-maxSnapshots] {
+			os.Remove(filepath.Join(hdir, old.Name()))
+		}
+	}
+	return historyDir + "/" + id + "/" + name, nil
+}
+
+func appendChange(dir string, c KnowledgeChange) error {
+	data, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, changeLog), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(data, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// KnowledgeChanges reads a project's knowledge change log, oldest first;
+// id filters it to one document ("" for all).
+func (s Store) KnowledgeChanges(project, id string) ([]KnowledgeChange, error) {
+	if _, err := s.Project(project); err != nil {
+		return nil, err
+	}
+	return readChanges(s.knowledgeDir(project), normalizeKnowledgeID(id))
+}
+
+func readChanges(dir, id string) ([]KnowledgeChange, error) {
+	f, err := os.Open(filepath.Join(dir, changeLog))
+	if errors.Is(err, os.ErrNotExist) {
+		return []KnowledgeChange{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	out := []KnowledgeChange{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var c KnowledgeChange
+		if json.Unmarshal(sc.Bytes(), &c) == nil && (id == "" || c.ID == id) {
+			out = append(out, c)
+		}
+	}
+	return out, sc.Err()
+}
+
+// addToIndex lists a new document in the bundle's INDEX.md, if it has one.
+func addToIndex(dir, id, title, description string) {
+	path := filepath.Join(dir, "INDEX.md")
+	data, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(data), "("+id+".md)") {
+		return
+	}
+	line := fmt.Sprintf("- [%s](%s.md)", title, id)
+	if description != "" {
+		line += " — " + description
+	}
+	writeAtomic(path, []byte(strings.TrimRight(string(data), "\n")+"\n"+line+"\n"))
+}

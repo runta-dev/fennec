@@ -239,6 +239,8 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var generated_by: String?
     var generated_at: String?
     var body: String?
+    /// TASTE or GOAL, which every project has (FEN-449); listed first.
+    var fixed: Bool?
 }
 
 /// RFC 3339 with or without fractional seconds (the board writes nanoseconds).

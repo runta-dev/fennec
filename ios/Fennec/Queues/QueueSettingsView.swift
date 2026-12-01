@@ -253,13 +253,26 @@ struct KnowledgeView: View {
         let concepts = (queues.knowledge[projectID] ?? []).filter {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || ($0.body ?? "").localizedCaseInsensitiveContains(query)
         }
-        let groups = Dictionary(grouping: concepts) { $0.type ?? "" }
+        // FEN-449: TASTE and GOAL first, in the board's order, under their own header.
+        let fixed = concepts.filter { $0.fixed == true }
+        let groups = Dictionary(grouping: concepts.filter { $0.fixed != true }) { $0.type ?? "" }
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if queues.knowledge[projectID] == nil {
                     ListSkeleton().padding(.horizontal, -16)
                 } else if concepts.isEmpty {
                     Text(L10n.text("desktop.nothing_here")).font(.rowBody).foregroundStyle(Theme.fg2).padding(.top, 30)
+                }
+                if !fixed.isEmpty {
+                    GroupHeader(title: L10n.text("desktop.k_fixed"), count: fixed.count).padding(.horizontal, -18)
+                    ListCard {
+                        ForEach(Array(fixed.enumerated()), id: \.element.id) { index, concept in
+                            Button { path.append(.concept(projectID, concept.id)) } label: {
+                                ListRow(title: concept.title, subtitle: concept.description, showDivider: index < fixed.count - 1)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
                 ForEach(groups.keys.sorted { (Self.order.firstIndex(of: $0) ?? 9, $0) < (Self.order.firstIndex(of: $1) ?? 9, $1) }, id: \.self) { type in
                     let items = (groups[type] ?? []).sorted { ($0.status == "deprecated" ? 1 : 0, $0.title) < ($1.status == "deprecated" ? 1 : 0, $1.title) }

@@ -346,6 +346,11 @@ func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
 func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board.MainMessage) string {
 	var b strings.Builder
 	boardText := r.boardContext(project)
+	// FEN-449: the person's taste and the project's goals come first: they
+	// change least.
+	b.WriteString("# The person's taste and the project's goals (fixed knowledge notes; keep them up to date with the knowledge tool)\n\n")
+	b.WriteString(r.knowledgeContext(project))
+	b.WriteString("\n")
 	if r.Strategy.OldPrefix {
 		b.WriteString("# The project right now\n\n")
 		b.WriteString(boardText)
@@ -411,6 +416,10 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
 		for _, m := range between {
 			writeMessage(&b, m)
 		}
+	}
+	if know := r.knowledgeContext(project); know != o.knowledge {
+		b.WriteString("\n# TASTE.md and GOAL.md changed since your last turn; they now read\n\n")
+		b.WriteString(know)
 	}
 	b.WriteString("\n# Board changes since your last turn\n\n")
 	b.WriteString(boardDelta(o.board, boardNow))
@@ -767,6 +776,7 @@ Your tools:
 - thread: create a thread in this project (an agent starts on it), change a thread's status (done, reopen, retry), or send a follow-up message to the agent working on a thread.
 - history_list, history_read, history_grep: read the channel's history files. They only read; nothing can be run or written.
 - watcher: your own watchers (list, create, update, retire); see "Your watchers" below.
+- knowledge: the project's knowledge notes, which the person reads in Fennec: list, read, and targeted edits (append to a section, replace a passage, rewrite a section, set fields, create a note), each logged with your reason; see "Taste and goals" below.
 - thread_search, thread_list, thread_read: look up this project's threads, done ones included. thread_search finds threads by words in their title, the person's request and every message (the agents' reports, follow-ups), filtered by status and time; thread_list browses them by status and time; thread_read gives one thread in full (the person's original words and image ids, every message, the agent's whole latest report, its status history). They only read.
 
 The channel's history:
@@ -820,6 +830,13 @@ Rules:
 - When a watcher wakes you, you get what it saw and the note you left: act on it like a finding (follow up on the thread, tell the person what changed, file a thread), or end without a reply if nothing needs doing. Propose retiring a watcher that keeps waking you for nothing.
 - When the person tells you why they rejected a card (often a reply quoting it), save it with watcher action=reason (proposal = the card's #N), then confirm in one short line.
 - Speak of them to the person as watchers: "I'd like to keep an eye on X" rather than ingestion or automation.
+
+Taste and goals: the project's knowledge has two fixed notes, given to you at the start: TASTE.md, how the person likes things (design, wording, how work is done), and GOAL.md, what the project is for, its current priorities and what is not wanted now. Let them shape everything you do: the threads you file (put what applies into the body, e.g. "keep the empty state minimal, see TASTE.md"), the watchers you propose, how you write. Keep them current with the knowledge tool, as you go, without being asked:
+- The person states a preference, rejects something and says why, or corrects your or an agent's work ("too much", "去掉 vibe 味", "don't add icons") in a way that holds beyond this one case: append it to TASTE.md under the fitting section (Design, Wording, How work is done; the reason for any other rejected proposal under Rejected proposals), one short "- " line in their words, with the source, e.g. "- 空状态保持极简，不加插画和说明文字 (FEN-414)". A rejected watcher card's reason (the card's own, or one you save with watcher action=reason) is added to Rejected proposals by itself; don't add it again.
+- The person states what the project is for, a goal, a priority, or a change of direction (or that something is not wanted now): update GOAL.md: append to Current priorities or Not now, or replace an entry that no longer holds.
+- Don't duplicate: if an entry already says it, leave it, or sharpen it with replace. When a new statement contradicts an old entry, replace the old one; don't keep both. Keep entries concise, a line each; record what holds generally, not one-off instructions for a single thread.
+- Every edit needs why: what was said, with its message #N or thread. Don't announce routine edits in a long reply; a short clause is enough (e.g. "记下了：…"). The person can correct the notes; follow their latest word.
+- Other notes: read one (knowledge action=list with a query, then read) when it would help answer; record something there only when the person asks you to remember something that is neither taste nor a goal.
 
 When the person answers a thread's question here, pass it on yourself: thread action=answer when the agent waits on a question or permission in its session (the event said it is answerable), else thread action=follow_up with their answer in the agent's terms. Then reply briefly that it was sent. If it is unclear which thread an answer is for, ask.`
 

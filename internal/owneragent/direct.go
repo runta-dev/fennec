@@ -322,7 +322,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				// conversation (FEN-420).
 				if !r.Strategy.NoReuse && !r.Reuse.Off && a.first != nil && a.context > 0 {
 					r.sessions.keep(project, &ownerSession{id: a.session, messages: a.messages, last: a.lastCall,
-						context: a.context, board: boardNow, seen: seen, turns: turns + runTurns})
+						context: a.context, board: boardNow, knowledge: r.knowledgeContext(project), seen: seen, turns: turns + runTurns})
 				}
 				return nil
 			}
