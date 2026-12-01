@@ -117,8 +117,13 @@ fn a_sessions_card_opens_its_thread_in_the_session_modal(cx: &mut TestAppContext
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
         assert_eq!(
-            app.session_modal.as_ref().map(|m| m.address.as_str()),
+            app.session_modal.as_ref().and_then(|m| m.address.as_deref()),
             Some("t1")
+        );
+        // FEN-330: on the overview first, the terminal one tab away.
+        assert_eq!(
+            app.session_modal.as_ref().map(|m| m.tab),
+            Some(super::session_modal::ModalTab::Overview)
         );
         assert!(
             app.route == Some(Route::Project("fennec".into())),
@@ -135,21 +140,28 @@ fn a_sessions_card_opens_its_thread_in_the_session_modal(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn a_thread_that_never_started_says_so_instead(cx: &mut TestAppContext) {
+fn a_thread_that_never_started_opens_its_overview(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    // Read at once: a failing board call of the test window can replace the
-    // notice later.
+    // FEN-330: the modal opens on what was asked, even before any run; its
+    // Session tab says there is no session yet.
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.open_thread("fennec".into(), 3, window, cx);
-            assert!(app.session_modal.is_none());
-            assert!(
-                app.notice.as_deref().is_some_and(|n| n.contains("FEN-3")),
-                "{:?}",
-                app.notice
-            );
+            let m = app.session_modal.as_ref().expect("the modal opens");
+            assert_eq!(m.thread, Some(("fennec".to_owned(), 3)));
+            assert!(m.address.is_none());
+            assert_eq!(m.tab, super::session_modal::ModalTab::Overview);
         })
     });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-modal-overview").is_some());
+    let tab = cx.debug_bounds("modal-tab-session").expect("Session tab");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("session-modal-not-started").is_some(),
+        "the Session tab says FEN-3 hasn't started"
+    );
 }
 
 #[gpui::test]
@@ -236,7 +248,7 @@ fn an_event_line_opens_the_thread_and_has_no_button(cx: &mut TestAppContext) {
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
         assert_eq!(
-            app.session_modal.as_ref().map(|m| m.address.as_str()),
+            app.session_modal.as_ref().and_then(|m| m.address.as_deref()),
             Some("t1")
         );
     });

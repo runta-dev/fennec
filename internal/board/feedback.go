@@ -93,7 +93,7 @@ func (s Store) PostFeedback(project string, from External, title, body string) (
 	if !from.Valid() {
 		return Request{}, ErrInvalid
 	}
-	return s.createRequest(project, from.Name, title, body, nil, Choice{}, &from)
+	return s.createRequest(project, from.Name, title, body, nil, Choice{}, &from, nil)
 }
 
 // AddFeedback adds Feedback to an existing request's thread, e.g. a second

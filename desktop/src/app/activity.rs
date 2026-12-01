@@ -68,7 +68,12 @@ impl FennecWindow {
             // modal, which counts as looking at that agent, the same as its
             // session's page: a finished agent goes done → idle.
             match (&self.session_modal, &self.route) {
-                (Some(m), _) => m.address.trim_start_matches("local:").to_owned(),
+                (Some(m), _) => m
+                    .address
+                    .as_deref()
+                    .unwrap_or_default()
+                    .trim_start_matches("local:")
+                    .to_owned(),
                 (None, Some(Route::Session(a))) => {
                     self.shown_tab(a).trim_start_matches("local:").to_owned()
                 }

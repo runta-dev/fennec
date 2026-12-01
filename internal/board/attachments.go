@@ -329,6 +329,14 @@ func (s Store) RequestForUI(r Request) Request {
 			a.Thumbnail = s.RefreshThumbnail(*a)
 		}
 	}
+	if r.Origin != nil {
+		o := *r.Origin
+		o.Attachments = append([]Attachment(nil), o.Attachments...)
+		for j := range o.Attachments {
+			o.Attachments[j].Thumbnail = s.RefreshThumbnail(o.Attachments[j])
+		}
+		r.Origin = &o
+	}
 	return r
 }
 
@@ -373,13 +381,20 @@ func (s Store) validateAttachments(images []Attachment) ([]Attachment, error) {
 func RequestAttachments(r Request) []Attachment {
 	out := []Attachment{}
 	seen := map[string]bool{}
-	for _, m := range r.Messages {
-		for _, a := range m.Attachments {
+	add := func(list []Attachment) {
+		for _, a := range list {
 			if !seen[a.ID] {
 				out = append(out, a)
 				seen[a.ID] = true
 			}
 		}
+	}
+	for _, m := range r.Messages {
+		add(m.Attachments)
+	}
+	// FEN-330: the person's images in the thread's origin replicate too.
+	if r.Origin != nil {
+		add(r.Origin.Attachments)
 	}
 	return out
 }
@@ -393,6 +408,14 @@ func RequestForAgent(r Request) Request {
 		for j := range r.Messages[i].Attachments {
 			r.Messages[i].Attachments[j].Thumbnail = ""
 		}
+	}
+	if r.Origin != nil {
+		o := *r.Origin
+		o.Attachments = append([]Attachment(nil), o.Attachments...)
+		for j := range o.Attachments {
+			o.Attachments[j].Thumbnail = ""
+		}
+		r.Origin = &o
 	}
 	return r
 }

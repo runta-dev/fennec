@@ -884,19 +884,21 @@ impl FennecWindow {
 
     /// Ask the board for a request's session (resuming it when it ended) and
     /// show it in the modal, if its thread (or the Main page) is still shown.
-    fn open_request_session(
+    /// Resumes (or finds) thread `number`'s session for the modal's Session
+    /// tab (FEN-330). False when nothing was started.
+    pub(super) fn open_request_session(
         &mut self,
         project: String,
         number: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if self.opening_thread_session {
-            return;
+            return false;
         }
+        let Some(scope) = self.board_scope.clone() else { return false; };
         self.opening_thread_session = true;
         let origin = project.clone();
-        let Some(scope) = self.board_scope.clone() else { return; };
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let result = cx
@@ -909,6 +911,7 @@ impl FennecWindow {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
                 this.opening_thread_session = false;
+                let mut opened = None;
                 match result {
                     Ok(result) => {
                         let mut record = result["terminal"].clone();
@@ -921,19 +924,18 @@ impl FennecWindow {
                                 };
                             record["address"] = serde_json::json!(address);
                             this.adopt_local_terminal(record, false, cx);
-                            // FEN-316: unless another project (or a session's
-                            // page) was opened meanwhile.
-                            if this.channel_project() == Some(origin.as_str()) {
-                                this.open_session_modal(address, window, cx);
-                            }
+                            opened = Some(address);
                             this.refresh_now(window, cx);
                         }
                     }
                     Err(e) => this.say(format!("{e:#}"), cx),
                 }
+                // FEN-316/330: into the modal, if it still shows the thread.
+                this.session_modal_resumed(&origin, number, opened, cx);
                 cx.notify();
             });
         }));
+        true
     }
 
     /// Writes a status already shown (`status_override`) to the board, and
@@ -1717,7 +1719,11 @@ impl FennecWindow {
         let mut shown: Vec<&Request> = all
             .iter()
             .filter(|r| !r.resolved())
-            .filter(|r| q.is_empty() || r.title.to_lowercase().contains(&q))
+            .filter(|r| {
+                q.is_empty()
+                    || r.title.to_lowercase().contains(&q)
+                    || r.snippet.to_lowercase().contains(&q)
+            })
             .collect();
         let group = |status: &str| match status {
             "you" => 0,
@@ -1817,6 +1823,19 @@ impl FennecWindow {
                             ui::status_pill(&r.status).into_any_element()
                         }),
                 )
+                // FEN-330: one line of what was asked, in the person's own
+                // words, so the card says what the thread is about.
+                .when(!r.snippet.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .debug_selector(move || format!("session-card-snippet-{n}"))
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.0))
+                            .text_color(c("f_muted"))
+                            .child(r.snippet.clone()),
+                    )
+                })
                 // One quiet line: the key, then the agent's icon and the age
                 // at the right. No tags (FEN-326 removes them) and no reply
                 // count (the user doesn't care about it).

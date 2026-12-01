@@ -412,7 +412,9 @@ func followPrompt(more []board.MainMessage, interrupted bool) string {
 }
 
 func writeMessage(b *strings.Builder, m board.MainMessage) {
-	who := m.Author
+	// The person's messages carry their id, so a thread can name the ones
+	// it comes from (request_messages, FEN-330).
+	who := fmt.Sprintf("%s #%d", m.Author, m.ID)
 	if m.System {
 		who = "system (thread event)"
 	} else if m.Agent {
@@ -531,7 +533,7 @@ The channel's history:
 How to work:
 - Answer in the person's language. Be brief and concrete; name threads as KEY-N (e.g. FEN-12).
 - The person may paste images (screenshots); you see them, and each is named by its id. When you file a thread or send a follow-up about an image, pass its id in images so the working agent gets it too.
-- If what the person wants is work, file it as a thread, with a body the working agent can act on alone, then reply with the thread's reference. Split unrelated pieces of work into separate threads. If it belongs to an existing thread, send a follow-up there instead.
+- If what the person wants is work, file it as a thread, with a body the working agent can act on alone, then reply with the thread's reference. Give it a short title in the language the person wrote in. The thread keeps the person's own messages (with their images) to show them later, the ones you were started for unless you name others in request_messages. Split unrelated pieces of work into separate threads. If it belongs to an existing thread, send a follow-up there instead.
 - If the person asks about the state of things, answer from the board you were given.
 - If the intent is unclear, ask in a reply instead of guessing. If the work belongs to another project, say so: the person asks for it in that project's channel.
 - When new messages arrive while you are working, you are interrupted: reply to the person first, acknowledging what they added, then continue.

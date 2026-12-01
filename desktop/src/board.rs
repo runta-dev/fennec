@@ -247,6 +247,47 @@ pub struct Request {
     /// Set when the agent closed the request itself with a reason
     /// (board.Closure, FEN-220); the thread ends with it while resolved.
     pub closed: Option<Closure>,
+    /// FEN-330: one line of what was asked, for the Sessions card (lists
+    /// only): the person's own words, else the first message.
+    pub snippet: String,
+    /// FEN-330: the person's own words from the project's channel, when the
+    /// owner agent filed the thread (single-request fetch only).
+    pub origin: Option<Origin>,
+}
+
+/// What the person said in the project's channel that a thread was filed
+/// from (board.Origin, FEN-330).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Origin {
+    pub author: String,
+    pub body: String,
+    pub attachments: Vec<Attachment>,
+    pub at: String,
+}
+
+impl Request {
+    /// FEN-330: what was asked, in the person's words: the origin the owner
+    /// agent kept, else the thread's first message (threads filed before it
+    /// kept one, or typed straight into a queue). Text and images.
+    pub fn asked(&self) -> (String, Vec<Attachment>) {
+        match &self.origin {
+            Some(o) if !o.body.trim().is_empty() || !o.attachments.is_empty() => {
+                (o.body.clone(), o.attachments.clone())
+            }
+            _ => self
+                .messages
+                .first()
+                .map(|m| (m.body.clone(), m.attachments.clone()))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// FEN-330: the agent's latest report (its last message), as it wrote it:
+    /// no format is asked of agents.
+    pub fn agent_summary(&self) -> Option<&Message> {
+        self.messages.iter().rev().find(|m| !m.agent.is_empty())
+    }
 }
 
 /// An agent closing its request with a reason (board.Closure).
@@ -633,6 +674,15 @@ pub fn move_request(project: &str, n: u64, before: u64) -> Result<Value> {
 /// FEN-5: deletes request `n` from its queue on every device.
 pub fn delete_request(project: &str, n: u64) -> Result<Value> {
     call("DELETE", &format!("/v1/projects/{project}/requests/{n}"), None)
+}
+
+/// FEN-330: one request with its whole thread (the modal's overview).
+pub fn request(project: &str, n: u64) -> Result<Request> {
+    Ok(serde_json::from_value(call(
+        "GET",
+        &format!("/v1/projects/{project}/requests/{n}"),
+        None,
+    )?)?)
 }
 
 pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {

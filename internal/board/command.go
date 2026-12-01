@@ -84,8 +84,12 @@ func Thread(p Project, r Request) string {
 		fmt.Fprintf(&b, " (github.com/%s)", p.Repository)
 	}
 	fmt.Fprintf(&b, "\nStatus: %s\n", r.Status)
-	for _, m := range r.Messages {
+	for i, m := range r.Messages {
 		fmt.Fprintf(&b, "\n--- %s, %s\n%s\n", m.Who(), m.At.Format("2006-01-02 15:04 UTC"), m.Body)
+		if i == 0 && r.Origin != nil && strings.TrimSpace(r.Origin.Body) != "" {
+			// FEN-330: what the person said in the channel, in their words.
+			fmt.Fprintf(&b, "\n--- %s in the project's channel (their own words), %s\n%s\n", r.Origin.Author, r.Origin.At.Format("2006-01-02 15:04 UTC"), r.Origin.Body)
+		}
 	}
 	return b.String()
 }

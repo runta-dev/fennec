@@ -167,6 +167,10 @@ type Request struct {
 	// Messages up to this ID have reached Session.
 	Delivered int       `json:"delivered,omitempty"`
 	Messages  []Message `json:"messages,omitempty"`
+	// Origin is the person's own words from the project's channel when the
+	// owner agent filed it (FEN-330); Messages[0] is what it wrote for the
+	// working agent.
+	Origin *Origin `json:"origin,omitempty"`
 }
 
 // Summary is a request without its thread, for lists.
@@ -174,6 +178,9 @@ type Summary struct {
 	Request
 	Replies int      `json:"replies"`
 	Latest  *Message `json:"latest,omitempty"`
+	// Snippet is one line of what was asked (FEN-330): the origin's words,
+	// else the first message; empty when that is only the title.
+	Snippet string `json:"snippet,omitempty"`
 }
 
 type Store struct {
@@ -642,7 +649,9 @@ func (s Store) Requests(project string) ([]Summary, error) {
 }
 
 func summarize(r Request) Summary {
-	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1)}
+	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r)}
+	// Lists carry the snippet; the whole origin comes with the request.
+	sum.Origin = nil
 	if len(r.Messages) > 0 {
 		latest := r.Messages[len(r.Messages)-1]
 		if utf8.RuneCountInString(latest.Body) > 240 {
@@ -711,12 +720,18 @@ func (c Choice) Valid() bool {
 
 // CreateRequestWith posts a request for the chosen agent, model and effort.
 func (s Store) CreateRequestWith(project, author, title string, body string, images []Attachment, choice Choice) (Request, error) {
-	return s.createRequest(project, author, title, body, images, choice, nil)
+	return s.createRequest(project, author, title, body, images, choice, nil, nil)
+}
+
+// CreateRequestFrom is CreateRequestWith for a thread the owner agent files
+// from the channel, keeping the person's own words (FEN-330).
+func (s Store) CreateRequestFrom(project, author, title string, body string, images []Attachment, choice Choice, origin *Origin) (Request, error) {
+	return s.createRequest(project, author, title, body, images, choice, nil, origin)
 }
 
 // createRequest posts a request; from, when set, is the external author of
 // Feedback (FEN-222).
-func (s Store) createRequest(project, author, title string, body string, images []Attachment, choice Choice, from *External) (Request, error) {
+func (s Store) createRequest(project, author, title string, body string, images []Attachment, choice Choice, from *External, origin *Origin) (Request, error) {
 	agent := choice.Agent
 	if !choice.Valid() {
 		return Request{}, ErrInvalid
@@ -729,6 +744,19 @@ func (s Store) createRequest(project, author, title string, body string, images 
 	attachments, err := s.validateAttachments(images)
 	if err != nil {
 		return Request{}, err
+	}
+	if origin != nil {
+		o := *origin
+		if o.Attachments, err = s.validateAttachments(o.Attachments); err != nil {
+			return Request{}, err
+		}
+		if (o.Author != "" && !validText(o.Author, 80)) || (o.Body != "" && !validText(o.Body, maxBody)) {
+			return Request{}, ErrInvalid
+		}
+		if len(o.Attachments) == 0 {
+			o.Attachments = nil
+		}
+		origin = &o
 	}
 	p, err := s.Project(project)
 	if err != nil {
@@ -762,7 +790,7 @@ func (s Store) createRequest(project, author, title string, body string, images 
 		}
 	}
 	r := Request{Number: p.Next, Title: title, Status: Queued, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now, Updated: now, QueuedAt: now,
-		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}}
+		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}, Origin: origin}
 	p.Next++
 	if err = s.commit(s.requestPath(project, r.Number), r); err != nil {
 		return r, err

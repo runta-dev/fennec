@@ -11,7 +11,7 @@ import (
 // placeholder title; the whole text is its first message. Once the agent
 // working on it names its session (its OSC terminal title), the scheduler
 // copies that name onto the request, so the thread and the session share one
-// title.
+// title. A thread the owner agent filed keeps the title it gave (FEN-330).
 
 var (
 	// Spinners and status marks agents put before their title ("✳ Fix login").
@@ -82,7 +82,11 @@ func (s Store) Retitle(project string, n int, session, title string) error {
 	if session == "" || r.ExecutionSession() != session {
 		return ErrConflict
 	}
-	if r.Title == title {
+	// FEN-330: the owner agent titled a thread it filed from the channel in
+	// the person's language; the agent's own session name (often English)
+	// doesn't replace it. Only a placeholder title (a typed request's first
+	// line) is renamed.
+	if r.Title == title || r.Origin != nil {
 		return nil
 	}
 	r.Title = title

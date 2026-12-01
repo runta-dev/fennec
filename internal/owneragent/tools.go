@@ -25,6 +25,21 @@ type Tools struct {
 	Store   board.Store
 	Author  string
 	Project string
+	// Given are the IDs of the person's channel messages handed to this run
+	// so far: a thread it files keeps them as its origin, the person's own
+	// words (FEN-330), unless it names others in request_messages.
+	Given *[]int
+}
+
+// personIDs lists the IDs of the person's messages among messages.
+func personIDs(messages []board.MainMessage) []int {
+	var out []int
+	for _, m := range messages {
+		if !m.Agent && !m.System {
+			out = append(out, m.ID)
+		}
+	}
+	return out
 }
 
 var toolList = []map[string]any{
@@ -50,13 +65,15 @@ var toolList = []map[string]any{
 				"action":  map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer"}},
 				"answers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer: per question of the agent's question, in order: the chosen option's label (several labels joined with \" + \" for a multi-select), or the person's own words."},
 				"allow":   map[string]any{"type": "boolean", "description": "answer, permission prompt: true allows it, false denies it."},
-				"title":   map[string]any{"type": "string", "description": "create: a short title."},
-				"body":    map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"agent":   map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...); empty uses the project's."},
-				"ref":     map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
-				"status":  map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
-				"text":    map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
-				"images":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the channel, to give the thread's agent."},
+				"title":   map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
+				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
+					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
+				"body":   map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
+				"agent":  map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...); empty uses the project's."},
+				"ref":    map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
+				"status": map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
+				"text":   map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
+				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the channel, to give the thread's agent."},
 			},
 			"required":             []string{"action"},
 			"additionalProperties": false,
@@ -84,6 +101,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Project         string
 			Images, Answers []string
 			Allow           *bool
+			RequestMessages []int `json:"request_messages"`
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -107,12 +125,29 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		if len(images) > board.MaxAttachments {
 			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
 		}
-		return t.thread(in.Action, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, images)
+		var origin *board.Origin
+		if in.Action == "create" {
+			ids := in.RequestMessages
+			if len(ids) == 0 && t.Given != nil {
+				ids = *t.Given
+			}
+			if len(ids) > 0 {
+				o, err := t.Store.MainOrigin(t.Project, ids)
+				if err != nil {
+					if len(in.RequestMessages) > 0 {
+						return "", fmt.Errorf("request_messages: %w", err)
+					}
+				} else {
+					origin = o
+				}
+			}
+		}
+		return t.thread(in.Action, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, images, origin)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-func (t Tools) thread(action, title, body, agent, ref, status, text string, images []board.Attachment) (string, error) {
+func (t Tools) thread(action, title, body, agent, ref, status, text string, images []board.Attachment, origin *board.Origin) (string, error) {
 	switch action {
 	case "create":
 		p, err := t.Store.Project(t.Project)
@@ -126,7 +161,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if agent != "" && !board.Agents[agent] {
 			return "", fmt.Errorf("unknown agent %q", agent)
 		}
-		r, err := t.Store.CreateRequestWith(p.ID, t.Author, title, body, images, board.Choice{Agent: agent})
+		r, err := t.Store.CreateRequestFrom(p.ID, t.Author, title, body, images, board.Choice{Agent: agent}, origin)
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
 		}
