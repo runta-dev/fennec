@@ -86,3 +86,30 @@ func TestMainChannelHTTP(t *testing.T) {
 		t.Fatalf("get: %d %s", w.Code, w.Body)
 	}
 }
+
+// FEN-294: the person can paste images into the main channel. They must be
+// on the cloud computer first, and a message may be only images.
+func TestMainChannelImages(t *testing.T) {
+	s := testStore(t)
+	image, err := s.SaveAttachment(attachmentFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.PostMainWith("shiqimei", "", false, []Attachment{{ID: image.ID}})
+	if err != nil || len(m.Attachments) != 1 || m.Attachments[0].Width != 384 || m.Attachments[0].Thumbnail == "" {
+		t.Fatalf("image message = %+v, %v", m, err)
+	}
+	if got, err := s.MainAttachment(image.ID); err != nil || got.ID != image.ID {
+		t.Fatalf("main attachment = %+v, %v", got, err)
+	}
+	other := testStore(t)
+	if _, err := other.PostMainWith("shiqimei", "look", false, []Attachment{image}); err == nil {
+		t.Fatal("an image this computer lacks was accepted")
+	}
+	if _, err := other.MainAttachment(image.ID); err == nil {
+		t.Fatal("found an image the channel does not have")
+	}
+	if c, _ := s.Main(); len(c.MainPending()) != 1 {
+		t.Fatalf("an image-only message does not wake the owner agent: %+v", c)
+	}
+}

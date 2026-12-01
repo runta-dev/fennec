@@ -330,7 +330,18 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 					return nil, board.ErrInvalid
 				}
 			}
-			return service.forPath(params.Path).call(ctx, params.Method, params.Path, body)
+			remote := service.forPath(params.Path)
+			// FEN-294: images pasted into the main channel were imported
+			// into this Mac's board; the channel and its owner agent are on
+			// the cloud computer, so send the files there first.
+			if params.Method == "POST" && params.Path == "/v1/main/messages" && !remote.local && body != nil {
+				if local, err := s.scopedBoard(params.Scope); err == nil {
+					if err := pushMainAttachments(ctx, remote, local, params.Body); err != nil {
+						return nil, err
+					}
+				}
+			}
+			return remote.call(ctx, params.Method, params.Path, body)
 		}
 	}
 	c.Additional["account.organizations"] = func(ctx context.Context, _ json.RawMessage) (any, error) {

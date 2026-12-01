@@ -106,6 +106,19 @@ impl PasteSource {
     }
 }
 
+/// The draft key of the main channel's box (FEN-294); project drafts are
+/// keyed by project ID and replies by `reply:<project>:<n>`.
+pub(super) const MAIN_DRAFT: &str = "main:";
+
+fn is_image_path(path: &std::path::Path) -> bool {
+    path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+        matches!(
+            s.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp"
+        )
+    })
+}
+
 /// The side of the local preview: draft tiles are 80 pt squares on 2x displays.
 const PREVIEW_SIDE: u32 = 160;
 
@@ -216,19 +229,25 @@ impl FennecWindow {
         if crate::preview::active() {
             return false;
         }
-        let reply = self.reply.read(cx).focus_handle(cx).is_focused(window);
-        if !reply && !self.composer.read(cx).focus_handle(cx).is_focused(window) {
-            return false;
-        }
-        let Some(mut project) = self.project_id() else {
-            return false;
-        };
-        if reply {
-            let Some(number) = self.open else {
+        let key = if self.main.input.read(cx).focus_handle(cx).is_focused(window) {
+            MAIN_DRAFT.to_owned()
+        } else {
+            let reply = self.reply.read(cx).focus_handle(cx).is_focused(window);
+            if !reply && !self.composer.read(cx).focus_handle(cx).is_focused(window) {
+                return false;
+            }
+            let Some(project) = self.project_id() else {
                 return false;
             };
-            project = format!("reply:{project}:{number}");
-        }
+            if reply {
+                let Some(number) = self.open else {
+                    return false;
+                };
+                format!("reply:{project}:{number}")
+            } else {
+                project
+            }
+        };
         let Some(clipboard) = cx.read_from_clipboard() else {
             return false;
         };
@@ -240,15 +259,7 @@ impl FennecWindow {
                     break;
                 }
                 ClipboardEntry::ExternalPaths(files)
-                    if !files.paths().is_empty()
-                        && files.paths().iter().all(|p| {
-                            p.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-                                matches!(
-                                    s.to_ascii_lowercase().as_str(),
-                                    "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp"
-                                )
-                            })
-                        }) =>
+                    if !files.paths().is_empty() && files.paths().iter().all(|p| is_image_path(p)) =>
                 {
                     sources = files
                         .paths()
@@ -263,17 +274,52 @@ impl FennecWindow {
         if sources.is_empty() {
             return false;
         }
+        self.add_draft_images(key, sources, window, cx);
+        true
+    }
+
+    /// Image files dropped on a message box (FEN-294) join its draft, as if
+    /// pasted. Other files are left out.
+    pub(super) fn drop_draft_images(
+        &mut self,
+        key: String,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if crate::preview::active() {
+            return;
+        }
+        let sources: Vec<PasteSource> = paths
+            .paths()
+            .iter()
+            .filter(|p| is_image_path(p))
+            .cloned()
+            .map(PasteSource::File)
+            .collect();
+        if !sources.is_empty() {
+            self.add_draft_images(key, sources, window, cx);
+        }
+    }
+
+    fn add_draft_images(
+        &mut self,
+        project: String,
+        sources: Vec<PasteSource>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let drafts = &mut self.request_images;
         let held = drafts.by_queue.get(&project).map_or(0, Vec::len)
             + drafts.pending.get(&project).map_or(0, Vec::len);
         if held + sources.len() > 8 {
             drafts.errors.insert(project, "request_image_limit");
             cx.notify();
-            return true;
+            return;
         }
         drafts.errors.remove(&project);
         let Some(scope) = self.board_scope.clone() else {
-            return true;
+            return;
         };
         // FEN-191: every image shows as a tile now; reading, previewing and
         // the daemon's import (WebP encode, thumbnail) run in the background.
@@ -327,7 +373,6 @@ impl FennecWindow {
             }));
         }
         cx.notify();
-        true
     }
 
     /// Moves an imported image from pending into the draft, and sends the
@@ -367,6 +412,12 @@ impl FennecWindow {
         }
         cx.notify();
         if drafts.is_pending(&key) || !drafts.send_when_ready.remove(&key) {
+            return;
+        }
+        if key == MAIN_DRAFT {
+            if self.route == Some(Route::Main) {
+                self.send_main(window, cx);
+            }
             return;
         }
         let here = self.project_id();

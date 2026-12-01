@@ -918,6 +918,8 @@ pub struct MainMessage {
     pub author: String,
     pub agent: bool,
     pub body: String,
+    /// Images pasted with the message (FEN-294).
+    pub attachments: Vec<Attachment>,
     pub at: String,
 }
 
@@ -951,10 +953,12 @@ pub fn main_channel(since: Option<&str>) -> Result<MainChannel> {
 }
 
 /// Posts the person's message to the main channel, which wakes an owner agent.
-pub fn post_main(author: &str, body: &str) -> Result<MainMessage> {
+/// Images go as their attachment records; the daemon uploads their files to
+/// the cloud computer before it forwards the post (FEN-294).
+pub fn post_main(author: &str, body: &str, images: &[Attachment]) -> Result<MainMessage> {
     Ok(serde_json::from_value(call(
         "POST",
         "/v1/main/messages",
-        Some(json!({"author": author, "body": body.trim()})),
+        Some(json!({"author": author, "body": body.trim(), "attachments": images})),
     )?)?)
 }

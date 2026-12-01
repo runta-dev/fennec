@@ -2633,6 +2633,14 @@ impl FennecWindow {
                             .w_full()
                             .relative()
                             .debug_selector(|| "new-request".into())
+                            // FEN-294: image files dropped on a message box join its draft.
+                            .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
+                            .on_drop({
+                                let key = p.id.clone();
+                                cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                                    this.drop_draft_images(key.clone(), paths, window, cx)
+                                })
+                            })
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, window, cx| {
@@ -3179,6 +3187,13 @@ impl FennecWindow {
                                 this.reply.read(cx).focus_handle(cx).focus(window, cx)
                             }),
                         )
+                        .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
+                        .on_drop({
+                            let key = reply_key.clone();
+                            cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                                this.drop_draft_images(key.clone(), paths, window, cx)
+                            })
+                        })
                         .rounded(px(10.0))
                         .bg(c("f_card"))
                         .border_1()
@@ -3430,6 +3445,10 @@ impl FennecWindow {
         self.composer
             .update(cx, |s, _| s.set_editor_style(style.clone()));
         self.reply
+            .update(cx, |s, _| s.set_editor_style(style.clone()));
+        // FEN-294: the main channel's box too, or its caret stays black.
+        self.main
+            .input
             .update(cx, |s, _| s.set_editor_style(style.clone()));
         self.settings.sync_input_styles(&style, cx);
         if let Some(project) = &self.new_project {

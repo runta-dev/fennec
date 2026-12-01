@@ -400,9 +400,12 @@ func (s Store) Handler() http.Handler {
 		reply(w, c, err)
 	})
 	mux.HandleFunc("POST /v1/main/messages", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Author, Body string }
+		var body struct {
+			Author, Body string
+			Attachments  []Attachment
+		}
 		if decode(w, r, &body) {
-			m, err := s.PostMain(body.Author, body.Body, false)
+			m, err := s.PostMainWith(body.Author, body.Body, false, body.Attachments)
 			reply(w, m, err)
 		}
 	})

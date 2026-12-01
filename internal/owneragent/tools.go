@@ -55,6 +55,7 @@ var toolList = []map[string]any{
 				"ref":     map[string]any{"type": "string", "description": "status, follow_up: the thread, e.g. FEN-12."},
 				"status":  map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
 				"text":    map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent."},
+				"images":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the main channel, to give the thread's agent."},
 			},
 			"required":             []string{"action"},
 			"additionalProperties": false,
@@ -77,17 +78,28 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	case "thread":
 		var in struct {
 			Action, Project, Title, Body, Agent, Ref, Status, Text string
-			Tags                                                   []string
+			Tags, Images                                           []string
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
 		}
-		return t.thread(in.Action, in.Project, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, in.Tags)
+		var images []board.Attachment
+		for _, id := range in.Images {
+			a, err := t.Store.MainAttachment(strings.TrimSpace(id))
+			if err != nil {
+				return "", fmt.Errorf("no image %q in the main channel", id)
+			}
+			images = append(images, a)
+		}
+		if len(images) > board.MaxAttachments {
+			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+		}
+		return t.thread(in.Action, in.Project, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, in.Tags, images)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-func (t Tools) thread(action, project, title, body, agent, ref, status, text string, tags []string) (string, error) {
+func (t Tools) thread(action, project, title, body, agent, ref, status, text string, tags []string, images []board.Attachment) (string, error) {
 	switch action {
 	case "create":
 		p, err := t.findProject(project)
@@ -101,7 +113,7 @@ func (t Tools) thread(action, project, title, body, agent, ref, status, text str
 		if agent != "" && !board.Agents[agent] {
 			return "", fmt.Errorf("unknown agent %q", agent)
 		}
-		r, err := t.Store.CreateRequestWith(p.ID, t.Author, title, tags, body, nil, board.Choice{Agent: agent})
+		r, err := t.Store.CreateRequestWith(p.ID, t.Author, title, tags, body, images, board.Choice{Agent: agent})
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
 		}
@@ -137,7 +149,7 @@ func (t Tools) thread(action, project, title, body, agent, ref, status, text str
 		if strings.TrimSpace(text) == "" {
 			return "", errors.New("follow_up needs text")
 		}
-		r, err := t.Store.FollowUp(p.ID, n, t.Author, strings.TrimSpace(text), nil)
+		r, err := t.Store.FollowUp(p.ID, n, t.Author, strings.TrimSpace(text), images)
 		if err != nil {
 			return "", err
 		}

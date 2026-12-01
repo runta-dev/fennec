@@ -3,6 +3,7 @@
 //! message (or burst of them) wakes a fresh owner agent there, which answers
 //! in the channel and files or steers Fennec threads. Messages posted while
 //! it works interrupt it. The page long-polls the channel while it is shown.
+use super::request_attachments::MAIN_DRAFT;
 use super::*;
 
 pub(crate) struct MainState {
@@ -10,12 +11,26 @@ pub(crate) struct MainState {
     pub(super) loaded: bool,
     pub(super) input: Entity<TextareaState>,
     /// Messages on their way to the board, shown faded until it has them.
-    pending: Vec<String>,
+    pending: Vec<PendingMain>,
     /// A poll loop is running (it ends when the page is left).
     polling: bool,
     scroll: ScrollHandle,
     /// The newest message id the list was scrolled to.
     seen: u64,
+}
+
+/// A message on its way, with the images pasted into it (FEN-294).
+struct PendingMain {
+    body: String,
+    images: Vec<board::Attachment>,
+}
+
+impl PendingMain {
+    fn is(&self, m: &board::MainMessage) -> bool {
+        self.body.trim() == m.body.trim()
+            && self.images.len() == m.attachments.len()
+            && self.images.iter().zip(&m.attachments).all(|(a, b)| a.id == b.id)
+    }
 }
 
 impl MainState {
@@ -95,7 +110,7 @@ impl FennecWindow {
     fn show_main(&mut self, channel: board::MainChannel, cx: &mut Context<Self>) {
         // A message on its way shows until the board has it.
         for m in channel.messages.iter().filter(|m| !m.agent) {
-            if let Some(i) = self.main.pending.iter().position(|p| p.trim() == m.body.trim()) {
+            if let Some(i) = self.main.pending.iter().position(|p| p.is(m)) {
                 self.main.pending.remove(i);
             }
         }
@@ -111,23 +126,42 @@ impl FennecWindow {
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.main.input.read(cx).value().trim().to_owned();
-        if text.is_empty() {
+        // FEN-294: images still importing; it goes out once they're in.
+        if self.request_images.is_pending(MAIN_DRAFT) {
+            self.request_images.send_when_ready.insert(MAIN_DRAFT.to_owned());
+            cx.notify();
+            return;
+        }
+        let images = self.request_images.by_queue.get(MAIN_DRAFT).cloned().unwrap_or_default();
+        if text.is_empty() && images.is_empty() {
             return;
         }
         let Some(scope) = self.board_scope.clone() else { return };
-        self.main.pending.push(text.clone());
+        self.main.pending.push(PendingMain { body: text.clone(), images: images.clone() });
+        self.request_images.by_queue.remove(MAIN_DRAFT);
+        self.request_images.errors.remove(MAIN_DRAFT);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.main.scroll.scroll_to_bottom();
         cx.notify();
         let me = self.me.clone();
         let worker_scope = scope.clone();
+        // The board needs only the IDs; the thumbnails stay here.
+        let ids: Vec<board::Attachment> =
+            images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let sent = cx
-                .background_spawn(async move { worker_scope.run(|| board::post_main(&me, &text)) })
+                .background_spawn(async move { worker_scope.run(|| board::post_main(&me, &text, &ids)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Err(e) = sent {
                     this.main.pending.clear();
+                    // Put the images back in the box, so they aren't lost.
+                    let draft = this.request_images.by_queue.entry(MAIN_DRAFT.to_owned()).or_default();
+                    for image in images {
+                        if !draft.iter().any(|a| a.id == image.id) {
+                            draft.push(image);
+                        }
+                    }
                     this.say(format!("{e:#}"), cx);
                 }
                 cx.notify();
@@ -139,14 +173,17 @@ impl FennecWindow {
         let mut items: Vec<AnyElement> = Vec::new();
         for m in &self.main.channel.messages {
             let name = if m.agent { t("main_owner_agent") } else { m.author.clone() };
-            items.push(main_message(m.id.to_string(), m.agent, name, crate::local_time::clock(&m.at), &m.body, false));
+            let images = (!m.attachments.is_empty()).then(|| self.stored_images(&m.attachments, m.id, cx));
+            items.push(main_message(m.id.to_string(), m.agent, name, crate::local_time::clock(&m.at), &m.body, images, false));
         }
-        for (i, body) in self.main.pending.iter().enumerate() {
-            items.push(main_message(format!("pending-{i}"), false, self.me.clone(), String::new(), body, true));
+        for (i, p) in self.main.pending.iter().enumerate() {
+            let images = (!p.images.is_empty()).then(|| self.stored_images(&p.images, u64::MAX - i as u64, cx));
+            items.push(main_message(format!("pending-{i}"), false, self.me.clone(), String::new(), &p.body, images, true));
         }
         let working = self.main.channel.working || !self.main.pending.is_empty();
         let empty = self.main.loaded && items.is_empty();
-        let has_text = !self.main.input.read(cx).value().trim().is_empty();
+        let has_text = !self.main.input.read(cx).value().trim().is_empty()
+            || self.request_images.has_images(MAIN_DRAFT);
         let focused = self.main.input.read(cx).focus_handle(cx).is_focused(window);
         v_flex()
             .flex_1()
@@ -221,7 +258,16 @@ impl FennecWindow {
                         .text_size(px(13.5))
                         .line_height(relative(1.6))
                         .pb(px(38.0))
+                        // FEN-294: image files dropped here join the draft, like a paste.
+                        .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
+                        .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                            this.drop_draft_images(MAIN_DRAFT.to_owned(), paths, window, cx)
+                        }))
                         .child(div().w_full().flex_none().debug_selector(|| "main-input".into()).child(Textarea::new(&self.main.input)))
+                        .when_some(self.draft_images(MAIN_DRAFT, cx), |d, images| d.child(images))
+                        .when_some(self.request_image_status(MAIN_DRAFT), |d, status| {
+                            d.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t(status)))
+                        })
                         .when(!has_text, |d| d.child(send_newline_hints()))
                         .child(
                             h_flex()
@@ -243,7 +289,15 @@ impl FennecWindow {
 
 /// One message: the owner agent's with the channel icon, the person's with
 /// their initial, like a thread's messages.
-fn main_message(key: String, agent: bool, name: String, time: String, body: &str, pending: bool) -> AnyElement {
+fn main_message(
+    key: String,
+    agent: bool,
+    name: String,
+    time: String,
+    body: &str,
+    images: Option<AnyElement>,
+    pending: bool,
+) -> AnyElement {
     let avatar = if agent {
         div()
             .size(px(32.0))
@@ -287,12 +341,15 @@ fn main_message(key: String, agent: bool, name: String, time: String, body: &str
                         .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(name))
                         .child(div().text_size(px(11.0)).text_color(c("f_muted")).child(time)),
                 )
-                .child(
-                    gpui_base::text::TextView::markdown(SharedString::from(format!("main:{key}")), body.to_owned())
-                        .style(ui::markdown_style())
-                        .text_size(px(13.5))
-                        .text_color(c("f_text")),
-                ),
+                .when(!body.is_empty(), |d| {
+                    d.child(
+                        gpui_base::text::TextView::markdown(SharedString::from(format!("main:{key}")), body.to_owned())
+                            .style(ui::markdown_style())
+                            .text_size(px(13.5))
+                            .text_color(c("f_text")),
+                    )
+                })
+                .children(images),
         )
         .into_any_element()
 }

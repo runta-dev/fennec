@@ -25,9 +25,13 @@ type MainMessage struct {
 	Author string `json:"author"`
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
-	Agent bool      `json:"agent,omitempty"`
-	Body  string    `json:"body"`
-	At    time.Time `json:"at"`
+	Agent bool   `json:"agent,omitempty"`
+	Body  string `json:"body"`
+	// Attachments are the images the person pasted with the message
+	// (FEN-294). Their files are on the cloud computer before the message
+	// is: the Mac's daemon uploads them first.
+	Attachments []Attachment `json:"attachments,omitempty"`
+	At          time.Time    `json:"at"`
 }
 
 // MainChannel is the channel as clients read it.
@@ -110,10 +114,24 @@ func (s Store) changeMain(change func(*MainChannel) error) (MainChannel, error) 
 // PostMain adds a message to the main channel: the person's (agent false),
 // which wakes an owner agent, or the owner agent's answer.
 func (s Store) PostMain(author, body string, agent bool) (MainMessage, error) {
+	return s.PostMainWith(author, body, agent, nil)
+}
+
+// PostMainWith is PostMain with images (FEN-294). Each must already be on
+// this computer; a message may be only images.
+func (s Store) PostMainWith(author, body string, agent bool, images []Attachment) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
-	if body == "" || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 {
+	if (body == "" && len(images) == 0) || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 {
 		return MainMessage{}, ErrInvalid
+	}
+	var attachments []Attachment
+	if len(images) > 0 {
+		valid, err := s.validateAttachments(images)
+		if err != nil {
+			return MainMessage{}, err
+		}
+		attachments = valid
 	}
 	if author == "" {
 		author = "you"
@@ -123,12 +141,29 @@ func (s Store) PostMain(author, body string, agent bool) (MainMessage, error) {
 	}
 	var m MainMessage
 	_, err := s.changeMain(func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, At: s.now()}
+		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
 		c.Next++
 		c.Messages = append(c.Messages, m)
 		return nil
 	})
 	return m, err
+}
+
+// MainAttachment finds an image posted in the main channel, for the owner
+// agent to pass on to a thread.
+func (s Store) MainAttachment(id string) (Attachment, error) {
+	c, err := s.Main()
+	if err != nil {
+		return Attachment{}, err
+	}
+	for _, m := range c.Messages {
+		for _, a := range m.Attachments {
+			if a.ID == id && s.HasAttachment(a) {
+				return a, nil
+			}
+		}
+	}
+	return Attachment{}, ErrNotFound
 }
 
 // MainPending lists the person's messages no owner agent was given yet.

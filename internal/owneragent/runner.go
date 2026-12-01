@@ -3,6 +3,7 @@ package owneragent
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -117,10 +118,10 @@ func (r Runner) session(parent context.Context) error {
 		_, err := stdin.Write(append(b, '\n'))
 		return err
 	}
-	user := func(text string) error {
-		return send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
+	user := func(text string, messages []board.MainMessage) error {
+		return send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": r.content(text, messages)}})
 	}
-	if err := user(r.firstPrompt(taken)); err != nil {
+	if err := user(r.firstPrompt(taken), taken); err != nil {
 		stdin.Close()
 		for range events {
 		}
@@ -186,7 +187,7 @@ func (r Runner) session(parent context.Context) error {
 				}
 			}
 		}
-		if err := user(followPrompt(more)); err != nil {
+		if err := user(followPrompt(more), more); err != nil {
 			continue
 		}
 		busy = true
@@ -293,7 +294,49 @@ func writeMessage(b *strings.Builder, m board.MainMessage) {
 	if m.Agent {
 		who = "you (owner agent)"
 	}
-	fmt.Fprintf(b, "[%s] %s:\n%s\n\n", m.At.Format("2006-01-02 15:04 UTC"), who, m.Body)
+	fmt.Fprintf(b, "[%s] %s:\n%s\n", m.At.Format("2006-01-02 15:04 UTC"), who, m.Body)
+	for _, a := range m.Attachments {
+		fmt.Fprintf(b, "[image %s, %d×%d]\n", a.ID, a.Width, a.Height)
+	}
+	b.WriteString("\n")
+}
+
+// maxImageBytes and maxImageSide are what the model accepts per image.
+const (
+	maxImageBytes = 5 << 20
+	maxImageSide  = 8000
+)
+
+// content is a user message for the agent: text, then the images of the
+// person's new messages (FEN-294), so the agent sees them. An image it
+// can't be shown is named in the text instead.
+func (r Runner) content(text string, messages []board.MainMessage) any {
+	var blocks []map[string]any
+	var notes []string
+	for _, m := range messages {
+		for _, a := range m.Attachments {
+			data, err := os.ReadFile(r.Store.AttachmentPath(a))
+			switch {
+			case err != nil:
+				notes = append(notes, fmt.Sprintf("image %s could not be read here", a.ID))
+			case len(data) > maxImageBytes || a.Width > maxImageSide || a.Height > maxImageSide:
+				notes = append(notes, fmt.Sprintf("image %s is too large to show you", a.ID))
+			default:
+				blocks = append(blocks,
+					map[string]any{"type": "text", "text": fmt.Sprintf("image %s:", a.ID)},
+					map[string]any{"type": "image", "source": map[string]any{
+						"type": "base64", "media_type": a.MediaType, "data": base64.StdEncoding.EncodeToString(data),
+					}})
+			}
+		}
+	}
+	if len(blocks) == 0 && len(notes) == 0 {
+		return text
+	}
+	if len(notes) > 0 {
+		text += "\n\n(" + strings.Join(notes, "; ") + ")"
+	}
+	return append([]map[string]any{{"type": "text", "text": text}}, blocks...)
 }
 
 // boardContext lists the projects and their threads that are not done (and
@@ -367,6 +410,7 @@ Your tools:
 
 How to work:
 - Answer in the person's language. Be brief and concrete; name threads as KEY-N (e.g. FEN-12).
+- The person may paste images (screenshots); you see them, and each is named by its id. When you file a thread or send a follow-up about an image, pass its id in images so the working agent gets it too.
 - If what the person wants is work, file it as a thread in the right project, with a body the working agent can act on alone, then reply with the thread's reference. Split unrelated pieces of work into separate threads. If it belongs to an existing thread, send a follow-up there instead.
 - If the person asks about the state of things, answer from the board you were given.
 - If the project or the intent is unclear, ask in a reply instead of guessing.
