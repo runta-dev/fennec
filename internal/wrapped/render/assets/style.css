@@ -95,3 +95,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .ct .mn{font-size:36px;font-weight:600;letter-spacing:-.8px}
 .ct .sig{font-size:30px;margin-top:4px}
 .ct .sig b{color:var(--primary);font-weight:600}
+.start .nmf{display:block;margin:0 auto 22px;font-size:15px;color:#bbb}
+.start .nmf input{display:block;margin:8px auto 0;width:260px;font:18px -apple-system,BlinkMacSystemFont,sans-serif;text-align:center;border-radius:10px;border:1px solid #444;background:#1c1c1c;color:#fff;padding:10px}
+.actions .as{width:100%;font-size:24px;color:var(--muted);margin:4px 0}
+.actions .as a{color:var(--primary)}

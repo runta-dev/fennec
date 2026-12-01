@@ -39,7 +39,7 @@
  <div class="lede">{{.Persona.Verdict}}</div>
  <div class="hero h">{{.Persona.Lead}}<br>{{.Persona.Rest}} <span class="o">{{.Persona.Last}}</span></div>
  <div class="row">{{range .Persona.Stats}}<div><b>{{.Value}}</b>{{.Label}}</div>{{end}}</div>
- {{if .Story}}<div class="actions"><button type="button" id="share" data-share="{{.ShareText}}">Share to X</button>{{if .HasPNG}}<a class="btn" id="save" href="card-{{index .Pos "persona"}}.png" download="agents-wrapped.png">Save image</a>{{end}}<div class="hint">{{if .HasPNG}}Save the image, then attach the image you saved to your post.{{else}}Run fen wrapped with a local Chrome to get a shareable image.{{end}}</div></div>{{end}}</div>
+ {{if .Story}}<div class="actions"><button type="button" id="share" data-share="{{.ShareText}}">Share to X</button><div class="as" id="as">Sharing as <b id="asn">You</b> &middot; <a href="#" id="edit">edit</a></div>{{if .HasPNG}}<a class="btn" id="save" href="card-{{index .Pos "persona"}}.png" download="agents-wrapped.png">Save image</a>{{end}}<div class="hint">{{if .HasPNG}}Save the image, then attach the image you saved to your post.{{else}}Run fen wrapped with a local Chrome to get a shareable image.{{end}}</div></div>{{end}}</div>
  <div class="foot"><span>{{.Tag}}</span><span>fennec.runta.com</span></div></section>{{end}}
 {{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{end}}{{end}}{{end}}
 {{define "tokens"}}<section class="card ct" id="card-{{index .Pos "tokens"}}"><div class="wrap">{{template "brand" .Brand}}
@@ -56,7 +56,7 @@
 <div class="bars" aria-hidden="true">{{range .Segments}}<span class="seg"><i></i></span>{{end}}</div>
 {{if .HasMusic}}<audio id="music" loop preload="none" src="music.mp3"></audio><button type="button" id="mute" aria-label="Mute music">Sound on</button>{{end}}
 <div class="stage" id="stage">{{range .Order}}{{template "slot" (slot $ .)}}{{end}}</div>
-<div id="start" class="start"><div><div class="st">Agents Wrapped</div><div class="ss">Your agents had a lot to say about you.</div><button type="button" id="go">Start</button><div class="sh">Tap or use the arrow keys</div>
+<div id="start" class="start"><div><div class="st">Agents Wrapped</div><div class="ss">Your agents had a lot to say about you.</div><label class="nmf">Share as <input id="nm" value="{{.Name}}" maxlength="60" placeholder="You" autocomplete="off"></label><button type="button" id="go">Start</button><div class="sh">Tap or use the arrow keys</div>
 <details class="paste"><summary>Add a line from an agent without local logs (optional)</summary>
 <label>Agent <select id="pa">{{range .Pasteable}}<option value="{{.ID}}"{{if eq .ID "grok"}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <div class="pt">How to ask your <span id="pn">Grok Bot</span>: copy this and send it to the agent.</div>

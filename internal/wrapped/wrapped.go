@@ -84,6 +84,14 @@ type Stats struct {
 	// never estimated from words.
 	Tokens        *Tokens           `json:"tokens,omitempty"`
 	TokensByModel map[string]Tokens `json:"tokens_by_model,omitempty"`
+	// Models is which model answered, from the agent's own records; agents
+	// that record none list "models" in Unavailable.
+	Models *ModelStats `json:"models,omitempty"`
+	// Signals counts the pain signals this agent's log can supply (see
+	// signals.go); the rest are listed in Unavailable as "signals.<name>".
+	Signals map[string]int `json:"signals,omitempty"`
+	// Attention is turn timing and the person's returns (see signals.go).
+	Attention *Attention `json:"attention,omitempty"`
 	// Unavailable names fields this agent's local data cannot supply.
 	Unavailable []string `json:"unavailable,omitempty"`
 	weekday     [7]int
@@ -95,7 +103,12 @@ type Report struct {
 	Agents  map[string]Stats `json:"agents"`
 	Total   Stats            `json:"total"`
 	Persona PersonaResult    `json:"persona"`
-	Cards   []Card           `json:"cards"`
+	// Overlap compares the sessions' active windows across every agent.
+	Overlap *Overlap `json:"overlap,omitempty"`
+	// Habits are the cross-agent timing signals: folders that kept coming
+	// back, stops before going offline, and long first messages.
+	Habits *Habits `json:"habits,omitempty"`
+	Cards  []Card  `json:"cards"`
 	// AgentVotes is set only by --ask-agents; its latencies vary per run.
 	AgentVotes []AgentVote `json:"agent_votes,omitempty"`
 	// Pasted is set only by --agent-line.
@@ -108,6 +121,11 @@ type Report struct {
 type session struct {
 	times                []int64
 	user, words, replies int
+	models               []modelUse
+	pain                 pain
+	events               []event
+	userWords            []int
+	project              string // hash of the working folder, in memory only
 }
 
 type agentData struct {
@@ -158,6 +176,9 @@ func Collect(home string, opt Options) Report {
 	}
 	report := Report{Year: opt.Year, Agents: map[string]Stats{}}
 	var all agentData
+	var allUses []modelUse
+	var totalSignals map[string]int
+	var tagged []taggedSession
 	for _, agent := range Agents {
 		data := sources[agent](home, inYear)
 		stats := summarize(data.sessions, opt.Location)
@@ -170,6 +191,35 @@ func Collect(home string, opt Options) Report {
 		if stats.Tokens == nil && !slices.Contains(stats.Unavailable, "tokens") {
 			stats.Unavailable = append(slices.Clone(stats.Unavailable), "tokens")
 		}
+		var uses []modelUse
+		for _, s := range data.sessions {
+			uses = append(uses, s.models...)
+		}
+		allUses = append(allUses, uses...)
+		if stats.Models = summarizeModels(uses, opt.Location); stats.Models != nil {
+			stats.Models.CountedPer = modelsPer[agent]
+		} else {
+			stats.Unavailable = append(slices.Clone(stats.Unavailable), "models")
+		}
+		stats.Signals = summarizeSignals(agent, data.sessions)
+		if stats.Attention = summarizeAttention(agent, data.sessions); stats.Attention == nil {
+			stats.Unavailable = append(slices.Clone(stats.Unavailable), "attention")
+		} else if stats.Attention.Steered == nil {
+			stats.Unavailable = append(slices.Clone(stats.Unavailable), "attention.steered_messages")
+		}
+		if !slices.ContainsFunc(data.sessions, func(s session) bool { return s.project != "" }) {
+			stats.Unavailable = append(slices.Clone(stats.Unavailable), "folder")
+		}
+		stats.Unavailable = append(slices.Clone(stats.Unavailable), unavailableSignals(agent)...)
+		for name, n := range stats.Signals {
+			if totalSignals == nil {
+				totalSignals = map[string]int{}
+			}
+			totalSignals[name] += n
+		}
+		for _, s := range data.sessions {
+			tagged = append(tagged, taggedSession{agent, s})
+		}
 		report.Agents[agent] = stats
 		all.sessions = append(all.sessions, data.sessions...)
 		for model, t := range data.tokens {
@@ -179,6 +229,10 @@ func Collect(home string, opt Options) Report {
 	report.Total = summarize(all.sessions, opt.Location)
 	report.Total.TokensByModel = all.tokens
 	report.Total.Tokens = sumTokens(all.tokens)
+	report.Total.Models = summarizeModels(allUses, opt.Location)
+	report.Total.Signals = totalSignals
+	report.Overlap = computeOverlap(tagged)
+	report.Habits = computeHabits(tagged, opt.Location)
 	report.Persona = Choose(nil, PersonaInputFrom(report))
 	report.Cards = buildCards(report)
 	return report

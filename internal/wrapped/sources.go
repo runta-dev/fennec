@@ -80,8 +80,13 @@ func logFiles(root string, match func(name string) bool) []string {
 // transcriptSession reads one Claude Code or Codex log through
 // transcript.Parse. The logs cannot tell pasted text from typed text once
 // the terminal's paste markers are gone, so every user message counts.
+//
+// It also reads the signals transcript.Parse reports as record kinds:
+// interrupted and error ends, tool calls, and whether the last item is the
+// person's message or a tool call with nothing after it (unfinished).
 func transcriptSession(file string, inYear func(int64) bool, skip func(line []byte) bool) session {
 	var s session
+	last := ""
 	eachLine(file, func(line []byte, offset int64) {
 		if skip != nil && skip(line) {
 			return
@@ -91,15 +96,31 @@ func transcriptSession(file string, inYear func(int64) bool, skip func(line []by
 				continue
 			}
 			s.times = append(s.times, item.Time)
+			last = item.Kind
 			switch item.Kind {
 			case "user":
 				s.user++
 				s.words += words(item.Text)
+				s.userWords = append(s.userWords, words(item.Text))
+				s.events = append(s.events, event{item.Time, 'u', item.Steer})
 			case "agent":
 				s.replies++
+				s.events = append(s.events, event{item.Time, 'a', false})
+			case "tool":
+				s.pain.toolCalls++
+				s.events = append(s.events, event{item.Time, 't', false})
+			case "end":
+				s.events = append(s.events, event{item.Time, 'e', false})
+				switch item.Reason {
+				case "interrupted":
+					s.pain.interrupted++
+				case "error":
+					s.pain.errorTurns++
+				}
 			}
 		}
 	})
+	s.pain.unfinished = last == "user" || last == "tool"
 	return s
 }
 
@@ -176,18 +197,23 @@ func claudeFiles(home string) []string {
 func collectClaude(home string, inYear func(int64) bool) agentData {
 	var data agentData
 	seenRecord, seenMessage, seenRequest := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	seenModel := map[string]bool{}
 	for _, file := range claudeFiles(home) {
+		var uses []modelUse
+		toolErrors, folder := 0, ""
 		skip := func(line []byte) bool {
 			var r struct {
+				Cwd       string `json:"cwd"`
 				Type      string `json:"type"`
 				UUID      string `json:"uuid"`
 				RequestID string `json:"requestId"`
 				Timestamp string `json:"timestamp"`
 				Sidechain bool   `json:"isSidechain"`
 				Message   struct {
-					ID    string `json:"id"`
-					Model string `json:"model"`
-					Usage *struct {
+					ID      string          `json:"id"`
+					Model   string          `json:"model"`
+					Content json.RawMessage `json:"content"`
+					Usage   *struct {
 						Input         int64 `json:"input_tokens"`
 						Output        int64 `json:"output_tokens"`
 						CacheCreation int64 `json:"cache_creation_input_tokens"`
@@ -204,6 +230,33 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 				}
 				seenRecord[r.UUID] = true
 			}
+			if folder == "" && r.Cwd != "" {
+				folder = projectKey("folder", r.Cwd)
+			}
+			if r.Type == "assistant" && !r.Sidechain && r.Message.Model != "" && r.Message.Model != "<synthetic>" && inYear(timeMS(r.Timestamp)) {
+				key := r.Message.ID
+				if key == "" {
+					key = "request:" + r.RequestID
+				}
+				if key == "request:" || !seenModel[key] {
+					seenModel[key] = true
+					uses = append(uses, modelUse{timeMS(r.Timestamp), r.Message.Model})
+				}
+			}
+			if r.Type == "user" && !r.Sidechain && inYear(timeMS(r.Timestamp)) {
+				// Only the is_error flag of tool results is read.
+				var blocks []struct {
+					Type    string `json:"type"`
+					IsError bool   `json:"is_error"`
+				}
+				if json.Unmarshal(r.Message.Content, &blocks) == nil {
+					for _, b := range blocks {
+						if b.Type == "tool_result" && b.IsError {
+							toolErrors++
+						}
+					}
+				}
+			}
 			// Streaming writes one record per content block, all with the
 			// same usage, and a resume repeats them: count each message and
 			// each request once.
@@ -217,7 +270,9 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 			}
 			return false
 		}
-		data.sessions = append(data.sessions, transcriptSession(file, inYear, skip))
+		s := transcriptSession(file, inYear, skip)
+		s.models, s.pain.toolErrors, s.project = uses, toolErrors, folder
+		data.sessions = append(data.sessions, s)
 	}
 	return data
 }
@@ -248,6 +303,9 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 		for _, root := range []string{"sessions", "archived_sessions"} {
 			for _, file := range logFiles(filepath.Join(dir, root), rolloutName) {
 				model, id := "", ""
+				var uses []modelUse
+				seenTurn := map[string]bool{}
+				errorTurns, toolErrors, folder := 0, 0, ""
 				var last usage
 				var tokens agentData
 				skip := func(line []byte) bool {
@@ -255,10 +313,20 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 						Type      string `json:"type"`
 						Timestamp string `json:"timestamp"`
 						Payload   struct {
-							ID    string `json:"id"`
-							Type  string `json:"type"`
-							Model string `json:"model"`
-							Info  *struct {
+							ID     string          `json:"id"`
+							Type   string          `json:"type"`
+							Model  string          `json:"model"`
+							TurnID string          `json:"turn_id"`
+							Cwd    string          `json:"cwd"`
+							Error  json.RawMessage `json:"error"`
+							Item   *struct {
+								Type   string `json:"type"`
+								Status string `json:"status"`
+								Result *struct {
+									IsError bool `json:"isError"`
+								} `json:"result"`
+							} `json:"item"`
+							Info *struct {
 								Total usage `json:"total_token_usage"`
 							} `json:"info"`
 						} `json:"payload"`
@@ -269,8 +337,22 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 					switch {
 					case r.Type == "session_meta" && id == "":
 						id = r.Payload.ID
+						folder = projectKey("folder", r.Payload.Cwd)
 					case r.Type == "turn_context" && r.Payload.Model != "":
 						model = r.Payload.Model
+						if inYear(timeMS(r.Timestamp)) && (r.Payload.TurnID == "" || !seenTurn[r.Payload.TurnID]) {
+							seenTurn[r.Payload.TurnID] = r.Payload.TurnID != ""
+							uses = append(uses, modelUse{timeMS(r.Timestamp), model})
+						}
+					case r.Type == "event_msg" && r.Payload.Type == "task_complete" && len(r.Payload.Error) > 0 && string(r.Payload.Error) != "null":
+						if inYear(timeMS(r.Timestamp)) {
+							errorTurns++
+						}
+					case r.Type == "event_msg" && r.Payload.Type == "item_completed" && r.Payload.Item != nil:
+						it := r.Payload.Item
+						if inYear(timeMS(r.Timestamp)) && (it.Type == "CommandExecution" && it.Status == "failed" || it.Type == "McpToolCall" && it.Result != nil && it.Result.IsError) {
+							toolErrors++
+						}
 					case r.Type == "event_msg" && r.Payload.Type == "token_count" && r.Payload.Info != nil:
 						now := r.Payload.Info.Total
 						d := usage{now.Input - last.Input, now.Cached - last.Cached, now.Output - last.Output, now.Total - last.Total}
@@ -287,6 +369,10 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 					return false
 				}
 				s := transcriptSession(file, inYear, skip)
+				s.models = uses
+				s.pain.errorTurns += errorTurns
+				s.pain.toolErrors = toolErrors
+				s.project = folder
 				key := id
 				if key == "" {
 					key = file
@@ -337,6 +423,9 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 				continue
 			}
 			s := session{times: []int64{created}}
+			if meta.Model != "" {
+				s.models = []modelUse{{created, meta.Model}}
+			}
 			if updated := timeMS(meta.Updated); updated > created && inYear(updated) {
 				s.times = append(s.times, updated)
 			}
@@ -352,6 +441,7 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 				case "user":
 					s.user++
 					s.words += words(contentText(m.Content))
+					s.userWords = append(s.userWords, words(contentText(m.Content)))
 				case "assistant":
 					s.replies++
 				}
@@ -467,7 +557,22 @@ func collectCursor(home string, inYear func(int64) bool) agentData {
 
 func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 	created := map[string]int64{}
-	subagent := map[string]bool{}
+	subagent, aborted := map[string]bool{}, map[string]bool{}
+	space := map[string]string{}
+	type cursorEvent struct {
+		event
+		key   string
+		words int
+	}
+	timeline := map[string][]cursorEvent{}
+	// last is each conversation's latest bubble: time, then key, so ties
+	// resolve the same way every run.
+	type lastBubble struct {
+		ms              int64
+		key             string
+		user, toolStill bool
+	}
+	last := map[string]lastBubble{}
 	rows, err := db.Query("SELECT key, value FROM cursorDiskKV WHERE key LIKE 'composerData:%'")
 	if err != nil {
 		return nil
@@ -481,11 +586,19 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 		var c struct {
 			Created  int64           `json:"createdAt"`
 			Subagent json.RawMessage `json:"subagentInfo"`
+			Status   string          `json:"status"`
+			Space    *struct {
+				ID string `json:"id"`
+			} `json:"workspaceIdentifier"`
 		}
 		id := strings.TrimPrefix(key, "composerData:")
 		if json.Unmarshal(value, &c) == nil {
 			created[id] = c.Created
 			subagent[id] = len(c.Subagent) > 0 && string(c.Subagent) != "null"
+			aborted[id] = c.Status == "aborted"
+			if c.Space != nil {
+				space[id] = projectKey("cursor-workspace", c.Space.ID)
+			}
 		}
 	}
 	rows.Close()
@@ -506,9 +619,16 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 			continue
 		}
 		var b struct {
-			Type    int    `json:"type"`
-			Created string `json:"createdAt"`
-			Text    string `json:"text"`
+			Type      int    `json:"type"`
+			Created   string `json:"createdAt"`
+			Text      string `json:"text"`
+			ModelInfo *struct {
+				ModelName string `json:"modelName"`
+			} `json:"modelInfo"`
+			Tool *struct {
+				Status string `json:"status"`
+			} `json:"toolFormerData"`
+			Steer bool `json:"isSteer"`
 		}
 		if json.Unmarshal(raw, &b) != nil || b.Type != 1 && b.Type != 2 {
 			continue
@@ -526,6 +646,29 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 			byComposer[parts[1]] = s
 		}
 		s.times = append(s.times, when)
+		if b.Type == 1 && b.ModelInfo != nil && b.ModelInfo.ModelName != "" {
+			s.models = append(s.models, modelUse{when, b.ModelInfo.ModelName})
+		}
+		if b.Tool != nil {
+			s.pain.toolCalls++
+			switch b.Tool.Status {
+			case "error":
+				s.pain.toolErrors++
+			case "cancelled":
+				s.pain.cancelled++
+			}
+		}
+		e := cursorEvent{event{when, 'a', b.Steer}, key, 0}
+		switch {
+		case b.Type == 1:
+			e.kind, e.words = 'u', words(b.Text)
+		case b.Tool != nil:
+			e.kind = 't'
+		}
+		timeline[parts[1]] = append(timeline[parts[1]], e)
+		if l, ok := last[parts[1]]; !ok || when > l.ms || when == l.ms && key > l.key {
+			last[parts[1]] = lastBubble{when, key, b.Type == 1, b.Tool != nil && b.Tool.Status == "loading"}
+		}
 		if b.Type == 1 {
 			s.user++
 			s.words += words(b.Text)
@@ -540,7 +683,26 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 	sort.Strings(ids)
 	sessions := make([]session, 0, len(ids))
 	for _, id := range ids {
-		sessions = append(sessions, *byComposer[id])
+		s := *byComposer[id]
+		if aborted[id] {
+			s.pain.interrupted = 1
+		}
+		s.pain.unfinished = last[id].user || last[id].toolStill
+		s.project = space[id]
+		events := timeline[id]
+		sort.Slice(events, func(i, j int) bool {
+			if events[i].ms != events[j].ms {
+				return events[i].ms < events[j].ms
+			}
+			return events[i].key < events[j].key
+		})
+		for _, e := range events {
+			s.events = append(s.events, e.event)
+			if e.kind == 'u' {
+				s.userWords = append(s.userWords, e.words)
+			}
+		}
+		sessions = append(sessions, s)
 	}
 	return sessions
 }
@@ -564,18 +726,22 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 	// Pi keeps each reply's usage on its assistant message, with fresh
 	// input, output, cache reads and cache writes apart. Entries count once
 	// by ID, since a branched session repeats them.
-	var data agentData
+	data := agentData{}
 	seen := map[string]bool{}
 	for _, file := range files {
+		var uses []modelUse
+		toolErrors, folder := 0, ""
 		skip := func(line []byte) bool {
 			var r struct {
 				Type      string `json:"type"`
 				ID        string `json:"id"`
+				Cwd       string `json:"cwd"`
 				Timestamp string `json:"timestamp"`
 				Message   struct {
-					Role  string `json:"role"`
-					Model string `json:"model"`
-					Usage *struct {
+					Role    string `json:"role"`
+					Model   string `json:"model"`
+					IsError bool   `json:"isError"`
+					Usage   *struct {
 						Input      int64 `json:"input"`
 						Output     int64 `json:"output"`
 						CacheRead  int64 `json:"cacheRead"`
@@ -592,13 +758,26 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 				}
 				seen[r.ID] = true
 			}
+			if r.Type == "session" && folder == "" {
+				folder = projectKey("folder", r.Cwd)
+			}
+			if r.Type == "message" && inYear(timeMS(r.Timestamp)) {
+				if r.Message.Role == "assistant" && r.Message.Model != "" {
+					uses = append(uses, modelUse{timeMS(r.Timestamp), r.Message.Model})
+				}
+				if r.Message.Role == "toolResult" && r.Message.IsError {
+					toolErrors++
+				}
+			}
 			if u := r.Message.Usage; r.Type == "message" && r.Message.Role == "assistant" && u != nil && inYear(timeMS(r.Timestamp)) {
 				data.addTokens(r.Message.Model, Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
 					Total: u.Input + u.Output + u.CacheRead + u.CacheWrite})
 			}
 			return false
 		}
-		data.sessions = append(data.sessions, transcriptSession(file, inYear, skip))
+		s := transcriptSession(file, inYear, skip)
+		s.models, s.pain.toolErrors, s.project = uses, toolErrors, folder
+		data.sessions = append(data.sessions, s)
 	}
 	return data
 }

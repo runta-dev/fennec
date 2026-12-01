@@ -139,11 +139,17 @@ type view struct {
 	JS        template.JS
 	Prompt    string
 	Pasteable []pasteAgent
+	Name      string
 }
 
 // Options shape the story page: whether card PNGs and music.mp3 sit beside
 // index.html.
-type Options struct{ PNG, Music bool }
+type Options struct {
+	PNG, Music bool
+	// Name prefills the story page's "Sharing as" field; it stays in the
+	// local page and never reaches the JSON report.
+	Name string
+}
 
 // quote takes the quoted part of `X says... "..."`.
 func quote(line string) string {
@@ -295,6 +301,7 @@ func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	js, _ := assets.ReadFile("assets/story.js")
 	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, len(v.Order)), template.JS(js)
 	v.Prompt = PastePrompt()
+	v.Name = opt.Name
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "deck", v)
 	return b.Bytes(), err

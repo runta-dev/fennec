@@ -35,7 +35,7 @@ func CheckOutputDir(dir string) error {
 // Write puts index.html and, when chrome is set, card-1.png .. card-N.png, one per card
 // into dir. music, when set, is copied to dir/music.mp3; an existing
 // dir/music.mp3 is used as is. Notes go to log.
-func Write(r wrapped.Report, dir, chrome, music string, log io.Writer) error {
+func Write(r wrapped.Report, dir, chrome, music, name string, log io.Writer) error {
 	if err := CheckOutputDir(dir); err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func Write(r wrapped.Report, dir, chrome, music string, log io.Writer) error {
 		}
 		fmt.Fprintf(log, "wrote %s\n", png)
 	}
-	deck, err := Deck(r, Options{PNG: pngs, Music: hasMusic})
+	deck, err := Deck(r, Options{PNG: pngs, Music: hasMusic, Name: name})
 	if err != nil {
 		return err
 	}

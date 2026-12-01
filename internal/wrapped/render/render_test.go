@@ -1,7 +1,9 @@
 package render
 
 import (
+	"errors"
 	"html"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +45,7 @@ func TestDeckIsLocalStory(t *testing.T) {
 	}
 	// The X post URL appears once, inside the Share click handler, never as an attribute.
 	if strings.Count(html, "https://") != 1 || !strings.Contains(html, "share.addEventListener('click'") ||
-		!regexp.MustCompile(`addEventListener\('click',function\(e\)\{e\.stopPropagation\(\);\s*window\.open\('https://x\.com/intent/post\?text=`).MatchString(html) {
+		!regexp.MustCompile(`share\.addEventListener\('click',function\(e\)\{e\.stopPropagation\(\);[^{}]*window\.open\('https://x\.com/intent/post\?text=`).MatchString(html) {
 		t.Fatal("share intent must be behind the click handler only")
 	}
 	for _, want := range []string{`class="bars"`, `class="seg"`, "ArrowRight", "ArrowLeft", "touchstart", "touchend", "prefers-reduced-motion",
@@ -119,7 +121,7 @@ func TestOutputDirMustBeIgnored(t *testing.T) {
 func TestWriteHTMLWithoutChrome(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	var log strings.Builder
-	if err := Write(report(t), dir, "", "", &log); err != nil {
+	if err := Write(report(t), dir, "", "", "", &log); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || !strings.Contains(log.String(), "no local Chrome") || !strings.Contains(log.String(), "music.mp3") {
@@ -197,4 +199,57 @@ func TestTokensCard(t *testing.T) {
 func stripTags(page string) string {
 	section := regexp.MustCompile(`(?s)<section.*</section>`).FindString(page)
 	return html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(section, " "))
+}
+
+func TestDisplayNameFallbacks(t *testing.T) {
+	fake := func(outputs map[string]string) Runner {
+		return func(name string, args ...string) (string, error) {
+			key := strings.Join(append([]string{name}, args...), " ")
+			if out, ok := outputs[key]; ok {
+				return out, nil
+			}
+			return "", errors.New("not found")
+		}
+	}
+	cases := []struct {
+		outputs    map[string]string
+		goos, want string
+	}{
+		{map[string]string{"git config user.name": "Fixture Person\n", "id -F": "Other"}, "darwin", "Fixture Person"},
+		{map[string]string{"git config user.name": "  \n", "id -F": "Fixture Mac\n"}, "darwin", "Fixture Mac"},
+		{map[string]string{"dscl . -read /Users/fixture RealName": "RealName:\n Fixture Dscl\n"}, "darwin", "Fixture Dscl"},
+		{map[string]string{"dscl . -read /Users/fixture RealName": "RealName: Fixture One Line\n"}, "darwin", "Fixture One Line"},
+		{map[string]string{"id -F": "Not Used On Linux"}, "linux", "Fixture Account"},
+		{map[string]string{}, "darwin", "Fixture Account"},
+	}
+	for _, c := range cases {
+		if got := displayName(fake(c.outputs), c.goos, "fixture", " Fixture Account "); got != c.want {
+			t.Errorf("%v on %s: %q, want %q", c.outputs, c.goos, got, c.want)
+		}
+	}
+}
+
+// The name goes only into the local page: the JSON report and the share
+// text the page starts from never hold it.
+func TestNameStaysOutOfJSON(t *testing.T) {
+	r := report(t)
+	dir := filepath.Join(t.TempDir(), "out")
+	if err := Write(r, dir, "", "", "Fixture Sharer", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := os.ReadFile(filepath.Join(dir, "index.html"))
+	html := string(page)
+	if !strings.Contains(html, `id="nm" value="Fixture Sharer"`) || !strings.Contains(html, `id="asn"`) || !strings.Contains(html, "fenWrappedName") {
+		t.Fatal("name field missing from the page")
+	}
+	if share := regexp.MustCompile(`data-share="[^"]*"`).FindString(html); share == "" || strings.Contains(share, "Fixture") || !strings.Contains(share, "My Agents Wrapped") {
+		t.Fatalf("share text %q", share)
+	}
+	data, err := wrapped.Encode(r)
+	if err != nil || strings.Contains(string(data), "Fixture Sharer") || strings.Contains(string(data), `"name"`) {
+		t.Fatal("name in the JSON report")
+	}
+	if p, _ := Card(r, len(r.Cards)); strings.Contains(string(p), "Fixture Sharer") {
+		t.Fatal("name on a PNG card")
+	}
 }

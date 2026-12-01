@@ -153,7 +153,7 @@ func TestAgentsParsed(t *testing.T) {
 	if u.Sessions != 1 || u.MessagesFromMe != 1 || u.WordsFromMe != 4 || u.Events != 3 || u.LongestBackAndForth != 2 || u.BusiestWeekday != "Wednesday" {
 		t.Fatalf("cursor %+v", u)
 	}
-	if len(u.Unavailable) != 1 || u.Unavailable[0] != "tokens" || u.TokensByModel != nil || u.Tokens != nil {
+	if !slices.Equal(u.Unavailable, []string{"tokens", "models", "folder", "signals.error_turns", "signals.tool_timeouts"}) || u.TokensByModel != nil || u.Tokens != nil {
 		t.Fatalf("cursor unavailable %+v", u)
 	}
 	// Cursor records no tokens, so the total is Claude, Codex and Grok only.

@@ -101,7 +101,7 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 	}
 	if htmlDir != "" {
 		// The cards render from the same report; PNGs need a local Chrome.
-		if err := render.Write(report, htmlDir, render.FindChrome(home, chrome), music, os.Stderr); err != nil {
+		if err := render.Write(report, htmlDir, render.FindChrome(home, chrome), music, render.DisplayName(), os.Stderr); err != nil {
 			return err
 		}
 	}

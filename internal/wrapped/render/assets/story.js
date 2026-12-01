@@ -18,9 +18,22 @@
     music.muted=muted();
     if(mute)mute.textContent=music.muted?'Sound off':'Sound on';
   }
+  // The name to share as: the page's prefill, or what the person typed and
+  // kept in this browser's localStorage. Empty means "You".
+  var nm=document.getElementById('nm');
+  function name(){return nm?nm.value.trim():'';}
+  function showName(){var b=document.getElementById('asn');if(b)b.textContent=name()||'You';}
+  if(nm){
+    var kept=null;try{kept=localStorage.getItem('fenWrappedName');}catch(x){}
+    if(kept!==null)nm.value=kept;
+    nm.addEventListener('input',function(){try{localStorage.setItem('fenWrappedName',nm.value.trim());}catch(x){}showName();});
+    nm.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Enter')start();});
+    nm.addEventListener('click',function(e){e.stopPropagation();});
+  }
+  showName();
   function start(){
-    if(started)return; started=true;
     document.getElementById('start').style.display='none';
+    if(started)return; started=true;
     if(music){sound();music.play().catch(function(){});}
     show(0);
   }
@@ -29,7 +42,12 @@
   // The only network action: opening the X post page, and only on this click.
   var share=document.getElementById('share');
   if(share)share.addEventListener('click',function(e){e.stopPropagation();
-    window.open('https://x.com/intent/post?text='+encodeURIComponent(share.getAttribute('data-share')),'_blank','noopener');});
+    var text=share.getAttribute('data-share'), who=name();
+    if(who)text=text.replace(/^My Agents Wrapped/,who+'\u2019s Agents Wrapped');
+    window.open('https://x.com/intent/post?text='+encodeURIComponent(text),'_blank','noopener');});
+  var edit=document.getElementById('edit');
+  if(edit)edit.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
+    document.getElementById('start').style.display='';if(nm)nm.focus();});
   var save=document.getElementById('save');
   if(save)save.addEventListener('click',function(e){e.stopPropagation();});
   document.getElementById('stage').addEventListener('click',function(e){
