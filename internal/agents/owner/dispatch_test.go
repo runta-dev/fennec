@@ -27,6 +27,7 @@ func TestPickAgent(t *testing.T) {
 	both := []board.Worker{{Agent: "claude", On: true}, {Agent: "codex", On: true}}
 	multi := board.Project{Workers: both}
 	single := board.Project{Workers: both, Dispatch: board.DispatchSingle, Agent: "claude"}
+	chosen := board.Project{Workers: both, Dispatch: board.DispatchMultiple, Agents: []string{"kimi", "codex"}}
 	cases := []struct {
 		name  string
 		p     board.Project
@@ -34,7 +35,7 @@ func TestPickAgent(t *testing.T) {
 		u     *Usage
 		want  string
 	}{
-		{"no reading keeps today's choice", multi, "", nil, ""},
+		{"no reading takes the first agent", multi, "", nil, "claude"},
 		{"no reading keeps the asked agent", multi, "claude", nil, "claude"},
 		{"equal room goes to Codex first", multi, "", dispatchUsage(map[string]float64{"claude": 90, "codex": 90}), "codex"},
 		{"more room wins over the order", multi, "", dispatchUsage(map[string]float64{"claude": 90, "codex": 10}), "claude"},
@@ -47,6 +48,13 @@ func TestPickAgent(t *testing.T) {
 		{"single ignores room", single, "", dispatchUsage(map[string]float64{"claude": 5, "codex": 95}), "claude"},
 		{"single ignores the asked agent", single, "codex", nil, "claude"},
 		{"single without an agent uses the first worker", board.Project{Workers: both, Dispatch: board.DispatchSingle}, "codex", nil, "claude"},
+		{"older projects keep an asked agent outside the workers", multi, "kimi", nil, "kimi"},
+		{"chosen agents: room decides within them", chosen, "", dispatchUsage(map[string]float64{"claude": 95, "codex": 95, "kimi-code": 95}), "codex"},
+		{"chosen agents: an asked agent outside them is not used", chosen, "claude", dispatchUsage(map[string]float64{"claude": 95, "codex": 95, "kimi-code": 50}), "codex"},
+		{"chosen agents: no reading stays inside", chosen, "claude", nil, "kimi"},
+		{"chosen agents: all tight stays inside", chosen, "claude", dispatchUsage(map[string]float64{"claude": 95, "codex": 5, "kimi-code": 5}), "codex"},
+		{"chosen agents: unreadable stays inside", chosen, "", dispatchUsage(map[string]float64{"claude": 95}), "kimi"},
+		{"chosen agents may be turned-off workers", board.Project{Workers: both, Agents: []string{"pi"}}, "", nil, "pi"},
 	}
 	for _, c := range cases {
 		if got := pickAgent(c.p, c.asked, c.u, now); got != c.want {

@@ -217,4 +217,25 @@ func TestProjectDispatch(t *testing.T) {
 	if r.Agent != "claude" {
 		t.Fatalf("multiple request agent %q", r.Agent)
 	}
+	// #896: the agents to pick among, saved in order, never none, no
+	// repeats or unknown agents.
+	for _, bad := range []string{`{"agents":[]}`, `{"agents":["kimi","kimi"]}`, `{"agents":["nobody"]}`} {
+		if _, err := s.UpdateProject(p.ID, json.RawMessage(bad)); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
+	p, err = s.UpdateProject(p.ID, json.RawMessage(`{"agents":["kimi","codex"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = s.Project(p.ID); len(p.Agents) != 2 || p.Agents[0] != "kimi" || p.DefaultAgent() != "kimi" {
+		t.Fatalf("reloaded agents %v, default %q", p.Agents, p.DefaultAgent())
+	}
+	r, _ = s.CreateRequest(p.ID, "shiqimei", "First chosen", "b")
+	if r.Agent != "kimi" {
+		t.Fatalf("chosen request agent %q", r.Agent)
+	}
+	if p, err = s.UpdateProject(p.ID, json.RawMessage(`{"name":"Renamed"}`)); err != nil || len(p.Agents) != 2 {
+		t.Fatalf("other change dropped agents: %v, %v", p.Agents, err)
+	}
 }

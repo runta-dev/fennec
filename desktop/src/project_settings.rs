@@ -47,6 +47,9 @@ pub struct State {
     pub(crate) adding_channel: bool,
     /// Settings › Channels: the connect / edit form that is open.
     pub(crate) channel_form: Option<crate::project_channels::ChannelForm>,
+    /// FEN-491: the agents that can start on the cloud computer, read when
+    /// Settings opens; None until read (the project's own agents show).
+    pub(crate) ready_agents: Option<Vec<String>>,
 }
 
 /// A fixed note (the shared TASTE, the project's TASTE or AGENDA) open for
@@ -108,9 +111,11 @@ impl FennecWindow {
                 })
             };
             let kept = std::mem::take(&mut self.settings.kept);
+            let ready_agents = self.settings.ready_agents.take();
             self.settings = State {
                 project: id.clone(),
                 kept,
+                ready_agents,
                 name: Some(input(&p.display_name(), window, cx)),
                 key: Some(input(&p.key, window, cx)),
                 description: Some(input(&p.display_description(), window, cx)),
@@ -138,7 +143,28 @@ impl FennecWindow {
             }
         }
         self.load_knowledge(window, cx);
+        self.load_ready_agents(window, cx);
     }
+
+    /// FEN-491: which agents a project can schedule (`/v1/agents`). Read
+    /// each time Settings opens; a failed read keeps the last list.
+    fn load_ready_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let read = cx.background_spawn(async move { worker_scope.run(board::ready_agents) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                if let Ok(agents) = read {
+                    this.settings.ready_agents = Some(agents);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
 
     /// FEN-483: brings the open project's knowledge list up to date. A list
     /// read in full before shows at once and asks only for what changed;
@@ -722,7 +748,8 @@ impl FennecWindow {
     }
 
     /// FEN-491: one agent for every thread, or several picked by what is
-    /// left of each plan. Same segmented control as the app's Settings.
+    /// left of each plan, among the ones the person ticks (#896). The
+    /// choices are every agent that can start on the cloud computer.
     fn dispatch_card(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
         let choice = |id: SharedString, label: String, on: bool, change: serde_json::Value| {
             div()
@@ -743,38 +770,104 @@ impl FennecWindow {
                 }))
                 .child(label)
         };
-        let segments = |children: Vec<Stateful<Div>>| {
-            h_flex().p(px(2.0)).gap(px(2.0)).rounded(px(8.0)).bg(c("f_line")).children(children)
-        };
-        let row = |label: String, control: Div| {
+        let row = |label: AnyElement, control: AnyElement| {
             h_flex()
                 .min_h(px(48.0))
-                .gap(px(14.0))
-                .child(div().flex_1().text_size(px(13.0)).child(label))
+                .gap(px(10.0))
+                .child(h_flex().flex_1().min_w_0().gap(px(10.0)).text_size(px(13.0)).child(label))
                 .child(control)
         };
         let single = p.single_agent();
+        let pool = p.pool();
+        // Every agent that can start, then any saved one that no longer can.
+        let mut agents = self.settings.ready_agents.clone().unwrap_or_else(|| p.agents_on());
+        for a in pool.iter().chain(single.iter()) {
+            if !a.is_empty() && !agents.contains(a) {
+                agents.push(a.clone());
+            }
+        }
         let mut rows = vec![row(
-            t("dispatch"),
-            segments(vec![
-                choice("dispatch-single".into(), t("dispatch_single"), single.is_some(), json!({"dispatch": "single"})),
-                choice("dispatch-multiple".into(), t("dispatch_multiple"), single.is_none(), json!({"dispatch": "multiple"})),
-            ]),
+            t("dispatch").into_any_element(),
+            h_flex()
+                .p(px(2.0))
+                .gap(px(2.0))
+                .rounded(px(8.0))
+                .bg(c("f_line"))
+                .child(choice("dispatch-single".into(), t("dispatch_single"), single.is_some(), json!({"dispatch": "single"})))
+                .child(choice("dispatch-multiple".into(), t("dispatch_multiple"), single.is_none(), json!({"dispatch": "multiple"})))
+                .into_any_element(),
         )];
         if let Some(picked) = single {
-            let mut agents = p.agents_on();
-            if !picked.is_empty() && !agents.contains(&picked) {
-                agents.push(picked.clone());
+            let project = p.id.clone();
+            let menu_agents = agents.clone();
+            let current = picked.clone();
+            let picker = h_flex()
+                .id("dispatch-agent")
+                .h(px(28.0))
+                .pl(px(9.0))
+                .pr(px(7.0))
+                .gap(px(7.0))
+                .rounded(px(7.0))
+                .border_1()
+                .border_color(c("f_field"))
+                .bg(c("f_card"))
+                .text_size(px(12.5))
+                .text_color(c("f_text"))
+                .hover(|s| s.bg(ui::secondary_fill(1.0)))
+                .active(|s| s.bg(ui::secondary_press()))
+                .child(ui::agent_icon(&picked, 14.0))
+                .child(crate::sessions::agent_name(&picked).to_string())
+                .child(ui::icon("chevron", 13.0, c("f_muted")))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_agent_menu(project.clone(), current.clone(), menu_agents.clone(), event.position, window, cx);
+                    }),
+                );
+            rows.push(row(t("agent").into_any_element(), picker.into_any_element()));
+        } else {
+            for agent in agents {
+                let on = pool.contains(&agent);
+                // #896: never none; the last ticked one stays.
+                let locked = on && pool.len() == 1;
+                let change = {
+                    let mut next: Vec<String> = pool.iter().filter(|a| **a != agent).cloned().collect();
+                    if !on {
+                        next.push(agent.clone());
+                    }
+                    json!({"dispatch": "multiple", "agents": next})
+                };
+                let mark = div()
+                    .size(px(15.0))
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(if on { c("orange") } else { c("f_field") })
+                    .when(on, |d| d.bg(c("orange")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(on, |d| d.child(ui::icon("check", 11.0, gpui::white())));
+                let toggle = div()
+                    .id(SharedString::from(format!("dispatch-pool-{agent}")))
+                    .p(px(6.0))
+                    .rounded_full()
+                    .opacity(if locked { 0.45 } else { 1.0 })
+                    .when(!locked, |d| {
+                        d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())).on_click(cx.listener(
+                            move |this, _, window, cx| this.patch_project(change.clone(), window, cx),
+                        ))
+                    })
+                    .child(mark);
+                rows.push(row(
+                    h_flex()
+                        .gap(px(9.0))
+                        .child(ui::agent_icon(&agent, 16.0))
+                        .child(crate::sessions::agent_name(&agent).to_string())
+                        .into_any_element(),
+                    toggle.into_any_element(),
+                ));
             }
-            let options = agents
-                .into_iter()
-                .map(|a| {
-                    let on = a == picked;
-                    let name = crate::sessions::agent_name(&a).to_string();
-                    choice(format!("dispatch-agent-{a}").into(), name, on, json!({"dispatch": "single", "agent": a}))
-                })
-                .collect();
-            rows.push(row(t("agent"), segments(options)).sep_t());
         }
         v_flex()
             .bg(c("f_card"))
@@ -783,7 +876,7 @@ impl FennecWindow {
             .rounded(px(11.0))
             .px(px(14.0))
             .py(px(4.0))
-            .children(rows)
+            .children(rows.into_iter().enumerate().map(|(i, r)| r.when(i > 0, |r| r.sep_t())))
     }
 
     fn knowledge(&self, cx: &mut Context<Self>) -> AnyElement {

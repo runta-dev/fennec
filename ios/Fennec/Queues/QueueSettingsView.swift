@@ -3,6 +3,7 @@ import SwiftUI
 /// 34 Queue settings: the desktop's settings as a grouped list.
 struct QueueSettingsView: View {
     @Environment(QueueStore.self) private var queues
+    @Environment(SessionStore.self) private var sessions
     @Environment(\.dismiss) private var dismiss
     var projectID: String
     @Binding var path: [QueueRoute]
@@ -53,6 +54,7 @@ struct QueueSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .onAppear { name = project.name; summary = project.description ?? ""; repository = project.repository ?? "" }
+            .task { await sessions.loadCloudAgentsIfStale() }
             .alert(L10n.text("desktop.delete_queue_title", values: ["name": project.name]), isPresented: $confirmDelete) {
                 Button(L10n.text("desktop.delete_queue"), role: .destructive) {
                     Task { if await queues.delete(project.id) { path.removeAll() } }
@@ -64,10 +66,13 @@ struct QueueSettingsView: View {
     }
 
     /// FEN-491: one agent for every thread, or several picked by what is
-    /// left of each plan.
+    /// left of each plan among the ones turned on here (#896). The choices
+    /// are every agent that can start on the cloud computer.
     @ViewBuilder private func dispatchRows(_ project: BoardProject) -> some View {
         let single = project.singleAgent
-        ListRow(title: L10n.text("desktop.dispatch"), showDivider: single != nil) {
+        let pool = project.pool
+        let agents = sessions.readyAgents + (pool + [single].compactMap { $0 }).filter { !sessions.readyAgents.contains($0) }
+        ListRow(title: L10n.text("desktop.dispatch")) {
             Picker("", selection: Binding(
                 get: { single != nil },
                 set: { one in save(project, ["dispatch": one ? "single" : "multiple"]) }
@@ -82,8 +87,24 @@ struct QueueSettingsView: View {
                     get: { single },
                     set: { kind in save(project, ["dispatch": "single", "agent": kind.launcherID]) }
                 )) {
-                    ForEach(project.agentsOn.contains(single) ? project.agentsOn : project.agentsOn + [single]) { Text($0.displayName).tag($0) }
+                    ForEach(agents) { Text($0.displayName).tag($0) }
                 }.labelsHidden().tint(Theme.fg2)
+            }
+        } else {
+            ForEach(Array(agents.enumerated()), id: \.element) { index, kind in
+                let on = pool.contains(kind)
+                ListRow(title: kind.displayName, showDivider: index < agents.count - 1) {
+                    Toggle("", isOn: Binding(
+                        get: { on },
+                        set: { now in
+                            let next = now ? pool + [kind] : pool.filter { $0 != kind }
+                            guard !next.isEmpty else { return }
+                            save(project, ["dispatch": "multiple", "agents": next.map(\.launcherID)])
+                        }
+                    )).labelsHidden().tint(Theme.accent)
+                    // #896: never none; the last one stays on.
+                    .disabled(on && pool.count == 1)
+                }
             }
         }
     }

@@ -89,6 +89,9 @@ pub struct Project {
     /// `agent`; empty or "multiple" picks by what is left of each plan.
     pub dispatch: String,
     pub agent: String,
+    /// The agents "multiple" picks among (#896); empty (projects from
+    /// before) picks among the turned-on workers.
+    pub agents: Vec<String>,
     pub channels: Vec<Channel>,
     pub open: usize,
     pub needs_you: usize,
@@ -104,6 +107,12 @@ impl Project {
             }
         }
         out
+    }
+
+    /// What "multiple" picks among: the chosen agents, else the turned-on
+    /// ones (#896, as the board's `Project.Pool`).
+    pub fn pool(&self) -> Vec<String> {
+        if self.agents.is_empty() { self.agents_on() } else { self.agents.clone() }
     }
 
     /// The agent every thread goes to when set to one (FEN-491): `agent`,
@@ -1512,4 +1521,15 @@ pub fn stop_watcher(project: &str, name: &str, author: &str) -> Result<()> {
 pub fn ingestion_request(project: &str, name: &str, action: &str) -> Result<()> {
     call("POST", &format!("/v1/projects/{project}/ingestions/{name}/{action}"), Some(serde_json::json!({})))?;
     Ok(())
+}
+
+/// The agents that can start on the cloud computer (`/v1/agents`, the
+/// composer's list, FEN-145), in the board's order: what a project can
+/// pick from (FEN-491).
+pub fn ready_agents() -> Result<Vec<String>> {
+    let value = call("GET", "/v1/agents", None)?;
+    Ok(value["agents"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x["agent"].as_str().map(str::to_owned)).collect())
+        .unwrap_or_default())
 }

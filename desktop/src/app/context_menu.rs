@@ -12,6 +12,8 @@ pub(super) enum Target {
     Text(String),
     /// FEN-366: a channel message (right-click, or its tray's "…").
     Message { id: u64, text: String },
+    /// FEN-491: Settings' Agent button: the agents to pick from.
+    Agents { project: String, current: String, agents: Vec<String> },
 }
 #[derive(Clone)]
 enum Action {
@@ -27,6 +29,8 @@ enum Action {
     CopyText(String),
     /// FEN-366: quote-reply to a channel message.
     Reply(u64),
+    /// FEN-491: the project's single agent, picked in Settings.
+    ProjectAgent(String, String),
 }
 impl Action {
     fn destructive(&self) -> bool {
@@ -149,7 +153,15 @@ impl FennecWindow {
             Target::Message { id, .. } => Some(*id),
             _ => None,
         };
+        let selected = match &target {
+            Target::Agents { current, agents, .. } => agents.iter().position(|a| a == current),
+            _ => None,
+        };
         let items = match target {
+            Target::Agents { project, agents, .. } => agents
+                .into_iter()
+                .map(|a| Item { label: "", icon: "", action: Action::ProjectAgent(project.clone(), a) })
+                .collect(),
             Target::Message { id, text } => vec![
                 Item { label: "main_reply", icon: "reply", action: Action::Reply(id) },
                 Item { label: "context_copy", icon: "copy", action: Action::CopyText(text) },
@@ -236,12 +248,26 @@ impl FennecWindow {
         self.context_menu = Some(ContextMenu {
             position,
             items,
-            selected: None,
+            selected,
             opened: next_menu_key(),
             message,
         });
         self.focus.focus(window, cx);
         cx.notify();
+    }
+
+    /// FEN-491: Settings' Agent button opens the agents to pick from, the
+    /// current one marked, under the pointer.
+    pub(crate) fn open_agent_menu(
+        &mut self,
+        project: String,
+        current: String,
+        agents: Vec<String>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_context_menu(Target::Agents { project, current, agents }, position, window, cx);
     }
 
     fn dismiss_context_menu(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
@@ -299,6 +325,11 @@ impl FennecWindow {
                 self.close_tab_key(key, window, cx)
             }
             Some(Action::Reply(id)) => self.start_reply(id, window, cx),
+            Some(Action::ProjectAgent(project, agent)) => {
+                if self.settings.project == project {
+                    self.patch_project(serde_json::json!({"dispatch": "single", "agent": agent}), window, cx);
+                }
+            }
             Some(Action::SplitTab(key)) => {
                 let drag=self.drag_tab(&key);
                 self.move_tab(&drag,String::new(),String::new(),cx);
@@ -510,16 +541,19 @@ impl FennecWindow {
                                             }),
                                         )
                                 })
-                                .child(ui::icon(
-                                    item.icon,
-                                    14.0,
-                                    c(if item.action.destructive() {
-                                        "blocked"
-                                    } else {
-                                        "muted"
-                                    }),
-                                ))
-                                .child(t(item.label)),
+                                .map(|d| match &item.action {
+                                    // FEN-491: an agent shows its own icon and name.
+                                    Action::ProjectAgent(_, agent) => d
+                                        .child(ui::agent_icon(agent, 14.0))
+                                        .child(crate::sessions::agent_name(agent).to_string()),
+                                    _ => d
+                                        .child(ui::icon(
+                                            item.icon,
+                                            14.0,
+                                            c(if item.action.destructive() { "blocked" } else { "muted" }),
+                                        ))
+                                        .child(t(item.label)),
+                                }),
                         )
                 }));
         if !live {

@@ -74,6 +74,33 @@ func (p Project) FixedAgent() string {
 	return p.FirstWorker()
 }
 
+// Pool is what Dispatch "multiple" picks among: the chosen Agents, else
+// (projects from before #896) the turned-on workers.
+func (p Project) Pool() []string {
+	if len(p.Agents) > 0 {
+		return slices.Clone(p.Agents)
+	}
+	var out []string
+	for _, w := range p.Workers {
+		if w.On && Agents[w.Agent] && !slices.Contains(out, w.Agent) {
+			out = append(out, w.Agent)
+		}
+	}
+	return out
+}
+
+// DefaultAgent is the agent of a request that asked for none: the single
+// agent, else the first of the pool.
+func (p Project) DefaultAgent() string {
+	if fixed := p.FixedAgent(); fixed != "" {
+		return fixed
+	}
+	if pool := p.Pool(); len(pool) > 0 {
+		return pool[0]
+	}
+	return ""
+}
+
 // FirstWorker is the first turned-on worker, the agent of a request that
 // asked for none.
 func (p Project) FirstWorker() string {
@@ -123,6 +150,10 @@ type Project struct {
 	// Agent is the single agent of Dispatch "single"; empty or not a
 	// launchable agent uses the first turned-on worker.
 	Agent string `json:"agent,omitempty"`
+	// Agents are the agents Dispatch "multiple" picks among, in the order
+	// the person chose them (FEN-491, #896): threads never go outside
+	// them. Empty (projects from before) picks among the turned-on workers.
+	Agents []string `json:"agents,omitempty"`
 	// Channels are where outside messages become this project's requests
 	// (FEN-228, Settings › Channels).
 	Channels []Channel `json:"channels,omitempty"`
@@ -473,13 +504,13 @@ var projectFiles sync.Map // project.json path -> cachedProject
 // projectFile reads a project.json, parsing it only when the file changed
 // since the last read (FEN-468: the scheduler, sync and every request list
 // read each project's file several times a step). The caller gets its own
-// copy: Workers and Channels hold flat structs, so cloning them is enough.
+// copy: Workers, Channels and Agents hold flat values, so cloning them is enough.
 func (s Store) projectFile(path string) (Project, error) {
 	key, err := statKey(path)
 	if err == nil {
 		if v, ok := projectFiles.Load(path); ok && v.(cachedProject).key == key {
 			p := v.(cachedProject).p
-			p.Workers, p.Channels = slices.Clone(p.Workers), slices.Clone(p.Channels)
+			p.Workers, p.Channels, p.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
 			return p, nil
 		}
 	}
@@ -490,7 +521,7 @@ func (s Store) projectFile(path string) (Project, error) {
 	}
 	if key != (fileKey{}) {
 		c := p
-		c.Workers, c.Channels = slices.Clone(p.Workers), slices.Clone(p.Channels)
+		c.Workers, c.Channels, c.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
 		projectFiles.Store(path, cachedProject{key: key, p: c})
 	}
 	return p, nil
@@ -585,9 +616,15 @@ func validProject(p Project) error {
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
 		(p.IconDark == "" || (p.Icon != "" && len(p.IconDark) <= maxIcon && iconData.MatchString(p.IconDark))) &&
 		len(p.Workers) >= 1 && len(p.Workers) <= 12 && (p.TimeZone == "" || ValidTimeZone(p.TimeZone)) &&
-		(p.Dispatch == "" || p.Dispatch == DispatchSingle || p.Dispatch == DispatchMultiple) && (p.Agent == "" || Agents[p.Agent])
+		(p.Dispatch == "" || p.Dispatch == DispatchSingle || p.Dispatch == DispatchMultiple) && (p.Agent == "" || Agents[p.Agent]) &&
+		len(p.Agents) <= len(Agents)
 	if !ok {
 		return ErrInvalid
+	}
+	for i, a := range p.Agents {
+		if !Agents[a] || slices.Contains(p.Agents[:i], a) {
+			return ErrInvalid
+		}
 	}
 	on := 0
 	for _, w := range p.Workers {
@@ -727,6 +764,11 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	// Settings) shows in both appearances (FEN-474).
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(change, &keys) == nil {
+		// #896: the multiple agents can't be none; leaving the key out
+		// keeps them.
+		if raw, set := keys["agents"]; set && len(next.Agents) == 0 && string(raw) != "null" {
+			return p, ErrInvalid
+		}
 		if _, icon := keys["icon"]; icon {
 			if _, dark := keys["icon_dark"]; !dark {
 				next.IconDark = ""
