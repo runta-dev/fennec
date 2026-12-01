@@ -2,6 +2,7 @@ package diagnose
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,92 +27,150 @@ func ms(text string) int64 {
 // hash is a fake 64-hex folder hash starting with prefix.
 func hash(prefix string) string { return prefix + strings.Repeat("0", 64-len(prefix)) }
 
-// span is a session active every 5 minutes from start for minutes.
+var ids int
+
+// span is a folder-backed session active every 5 minutes from start.
 func span(agent, project, start string, minutes int) wrapped.SessionMeta {
-	m := wrapped.SessionMeta{Agent: agent, Project: project, UserWords: []int{8, 5}}
+	ids++
+	m := wrapped.SessionMeta{Agent: agent, ID: fmt.Sprintf("sess-%03d", ids), Project: project, FolderBacked: true, UserWords: []int{8, 5}}
 	for i := 0; i <= minutes; i += 5 {
 		m.Times = append(m.Times, ms(start)+int64(i)*time.Minute.Milliseconds())
 	}
 	return m
 }
 
-// stalledFixture: one folder coming back over many days, one session at a
-// time, with few quick returns and short openings.
+func find(r Result, id string) Pain {
+	for _, p := range r.Pains {
+		if p.ID == id {
+			return p
+		}
+	}
+	return Pain{}
+}
+
+// stalledFixture: one folder restarted on many days, plus a bare Cursor
+// workspace that is interrupted even more but is not a real folder.
 func stalledFixture() []wrapped.SessionMeta {
 	var out []wrapped.SessionMeta
 	p := hash("3f2a9c1e")
-	for d := 0; d < 12; d++ {
-		day := time.Date(2026, 3, 1+d*5, 10, 0, 0, 0, loc).Format("2006-01-02 15:04")
-		s := span("codex", p, day, 60)
-		s.Turns, s.QuickReturns = 10, 1
-		s.FolderName = "clientproj"
-		out = append(out, s)
+	for d := 0; d < 6; d++ {
+		for _, h := range []string{"09:00", "14:00"} {
+			s := span("codex", p, fmt.Sprintf("2026-03-%02d %s", 1+d*2, h), 20)
+			s.Turns, s.QuickReturns, s.FolderName = 10, 1, "clientproj"
+			s.Unfinished = h == "14:00" && d < 2
+			out = append(out, s)
+		}
 	}
-	out = append(out, span("claude", hash("aa11"), "2026-03-03 12:00", 30))
+	for d := 0; d < 4; d++ {
+		for _, h := range []string{"08:00", "11:00", "15:00", "19:00"} {
+			s := span("cursor", hash("ee99"), fmt.Sprintf("2026-04-%02d %s", 1+d, h), 10)
+			s.FolderBacked = false
+			out = append(out, s)
+		}
+	}
 	return out
 }
 
-func TestStalledWinsWithEvidence(t *testing.T) {
+func TestStalledCountsInterruptionsAndPrefersFolders(t *testing.T) {
 	r := Diagnose(stalledFixture(), Options{Location: loc})
 	if r.Top == nil || r.Top.ID != PainStalled {
 		t.Fatalf("top = %+v", r.Top)
 	}
-	want := "Project 3f2a9c1e spanned 56 days across 12 sessions on 12 active days, restarted 11 times."
+	// 11 restarts (each after 2h+) and 2 unfinished over 6 days = 2.17 a day.
+	want := "Project 3f2a9c1e was interrupted 13 times over 6 active days (2.2 a day): 11 restarts after a 2h+ break, 0 pauses of 2h+ inside a session, 2 sessions left unfinished."
 	if r.Top.Evidence != want {
-		t.Fatalf("evidence = %q, want %q", r.Top.Evidence, want)
+		t.Fatalf("evidence = %q\nwant      %q", r.Top.Evidence, want)
 	}
-	// sqrt(56/30 * 12/6) = 1.93
-	if r.Top.Score != 1.93 {
-		t.Fatalf("score = %v", r.Top.Score)
-	}
-	rec := r.Recommendation
-	if rec == nil || rec.Project != "3f2a9c1e" || rec.Agent != "codex" || rec.Agents != MinAgents || rec.ProjectName != "" {
-		t.Fatalf("recommendation = %+v", rec)
-	}
-	if !strings.Contains(strings.Join(rec.Steps, "\n"), "fen launch codex") {
-		t.Fatalf("steps = %v", rec.Steps)
+	if r.Top.Value != 2.17 || r.Top.Threshold != StallPerDay || r.Top.Score != 1.08 || r.Top.Rank != 1 {
+		t.Fatalf("top = %+v", *r.Top)
 	}
 }
 
-func TestBabysittingOutranksWhenQuickReturnsDominate(t *testing.T) {
+func TestDefaultOutputIsAdviceAndFennecIsOptIn(t *testing.T) {
+	r := Diagnose(stalledFixture(), Options{Location: loc})
+	text := Text(r)
+	for _, want := range []string{"What it means:", "What you can change:", "Rules-file line", "NOTES.md", "Did the top pain hit? yes / partly / no", "Your real biggest pain, in one line:", fennecLines[PainStalled]} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q:\n%s", want, text)
+		}
+	}
+	if r.Fennec != nil || strings.Contains(text, "fen launch") || strings.Count(text, "Fennec") != 1 {
+		t.Fatalf("default output is selling:\n%s", text)
+	}
+	f := Diagnose(stalledFixture(), Options{Location: loc, Fennec: true})
+	if f.Fennec == nil || f.Fennec.Agent != "codex" || f.Fennec.Project != "3f2a9c1e" || !strings.Contains(Text(f), "fen launch codex") {
+		t.Fatalf("fennec = %+v\n%s", f.Fennec, Text(f))
+	}
+}
+
+func TestWatchingTheAgentAndItsDetector(t *testing.T) {
 	var in []wrapped.SessionMeta
 	for d := 0; d < 3; d++ {
 		s := span("claude", hash("bb22"), fmt.Sprintf("2026-04-0%d 10:00", d+1), 600)
 		s.Turns, s.QuickReturns = 40, 38
+		base := ms(fmt.Sprintf("2026-04-0%d 10:00", d+1))
+		minute := time.Minute.Milliseconds()
+		s.Messages = []wrapped.MessageMeta{
+			{Index: 0, At: base, AgentDone: base + 5*minute, NextAt: base + 6*minute}, // back in 1 minute
+			{Index: 1, At: base + 6*minute, AgentDone: base + 10*minute, NextAt: base + 40*minute},
+			{Index: 2, At: base + 40*minute},
+		}
 		in = append(in, s)
 	}
-	r := Diagnose(in, Options{Location: loc})
-	if r.Top == nil || r.Top.ID != PainBabysitting {
-		t.Fatalf("top = %+v, pains = %+v", r.Top, r.Pains)
+	r := Diagnose(in, Options{Location: loc, Fennec: true})
+	if r.Top == nil || r.Top.ID != PainBabysitting || r.Top.Score != 1.9 || r.Top.Value != 0.95 {
+		t.Fatalf("top = %+v", r.Top)
 	}
-	// 114/120 = 0.95, over 0.50 = 1.90.
-	if r.Top.Score != 1.9 || !strings.Contains(r.Top.Evidence, "114 of 120 measured turns (95%); project bb220000 had the most, 114.") {
-		t.Fatalf("babysitting = %+v", *r.Top)
+	if r.FlaggedTurns[PainBabysitting] != 3 || !strings.Contains(r.Fennec.Why, "does not send a notification") {
+		t.Fatalf("flags = %v, fennec = %+v", r.FlaggedTurns, r.Fennec)
+	}
+	prompt := AgentPrompt(r)
+	if !strings.Contains(prompt, "claude sess-") || !strings.Contains(prompt, " turn 0 "+PainBabysitting) || strings.Contains(prompt, " turn 1 ") {
+		t.Fatal(prompt)
 	}
 }
 
-func TestIneligiblePainsRankLastAndNoTopWithoutData(t *testing.T) {
+func TestEmptyAndRanks(t *testing.T) {
 	r := Diagnose(nil, Options{Location: loc})
-	if r.Top != nil || r.Recommendation != nil || len(r.Pains) != len(painOrder) {
+	if r.Top != nil || r.Fennec != nil || r.FennecLine != "" || len(r.Pains) != len(painOrder) {
 		t.Fatalf("empty = %+v", r)
 	}
 	for i, p := range r.Pains {
-		if p.Eligible || p.Score != 0 || p.ID != painOrder[i] {
+		if p.Eligible || p.Score != 0 || p.Rank != i+1 || p.Threshold == 0 {
 			t.Fatalf("pain %d = %+v", i, p)
 		}
 	}
-	if !strings.Contains(Text(r), "Not enough local history") {
-		t.Fatal(Text(r))
+	data, _ := json.Marshal(r)
+	for _, key := range []string{`"value":`, `"threshold":`, `"score":`, `"rank":`, `"accuracy_check":["Did the top pain hit?`} {
+		if !strings.Contains(string(data), key) {
+			t.Fatalf("json lacks %s: %s", key, data)
+		}
 	}
 }
 
-func TestRankingIsDeterministic(t *testing.T) {
+func TestReexplainHasNoFennecLine(t *testing.T) {
+	var in []wrapped.SessionMeta
+	for d := 1; d <= 6; d++ {
+		s := span("pi", hash("cc33"), fmt.Sprintf("2026-05-%02d 10:00", d), 20)
+		s.UserWords = []int{80, 4, 4, 4}
+		in = append(in, s)
+	}
+	r := Diagnose(in, Options{Location: loc})
+	if r.Top == nil || r.Top.ID != PainReexplain || r.FennecLine != "" || strings.Contains(Text(r), "Fennec") {
+		t.Fatalf("top = %+v\n%s", r.Top, Text(r))
+	}
+	if r.FlaggedTurns[PainReexplain] != 5 {
+		t.Fatalf("flags = %v", r.FlaggedTurns)
+	}
+}
+
+func TestDeterministic(t *testing.T) {
 	in := stalledFixture()
 	first, _ := json.Marshal(Diagnose(in, Options{Location: loc}))
 	for i := 0; i < 5; i++ {
 		rev := make([]wrapped.SessionMeta, len(in))
 		for j := range in {
-			rev[(j*7+i)%len(in)] = in[j]
+			rev[(len(in)-1-j+i)%len(in)] = in[j]
 		}
 		again, _ := json.Marshal(Diagnose(rev, Options{Location: loc}))
 		if string(again) != string(first) {
@@ -121,18 +180,64 @@ func TestRankingIsDeterministic(t *testing.T) {
 }
 
 func TestNamesOnlyWithOptIn(t *testing.T) {
-	in := stalledFixture()
-	hidden := Diagnose(in, Options{Location: loc})
+	hidden := Diagnose(stalledFixture(), Options{Location: loc, Fennec: true})
 	data, _ := json.Marshal(hidden)
 	if strings.Contains(string(data)+Text(hidden), "clientproj") {
 		t.Fatal("folder name shown without --show-names")
 	}
-	shown := Diagnose(in, Options{Location: loc, ShowNames: true})
-	if shown.Recommendation.ProjectName != "clientproj" || !strings.Contains(shown.Top.Evidence, "Project clientproj (3f2a9c1e) spanned") {
-		t.Fatalf("names = %+v / %q", shown.Recommendation, shown.Top.Evidence)
+	shown := Diagnose(stalledFixture(), Options{Location: loc, ShowNames: true, Fennec: true})
+	if shown.Fennec.ProjectName != "clientproj" || !strings.HasPrefix(shown.Top.Evidence, "Project clientproj was interrupted") {
+		t.Fatalf("names = %+v / %q", shown.Fennec, shown.Top.Evidence)
 	}
-	if !strings.Contains(Text(shown), "project clientproj (3f2a9c1e)") {
-		t.Fatal(Text(shown))
+}
+
+const goodPaste = `BEGIN FEN-DIAGNOSE v1
+category: rerun the tests
+count: 12
+example: Asks the agent to run the test suite again after every small edit.
+rule: After each change, run the tests and fix failures before reporting back.
+
+category: restate project conventions
+count: 5
+example: Reminds the agent which formatting and naming style the project uses.
+rule: Follow the conventions in this file without being reminded.
+END FEN-DIAGNOSE`
+
+func TestPasteStrict(t *testing.T) {
+	cats, err := ParsePaste("\n" + goodPaste + "\n")
+	if err != nil || len(cats) != 2 || cats[0].Count != 12 || cats[1].Name != "restate project conventions" {
+		t.Fatalf("cats = %+v, err = %v", cats, err)
+	}
+	plain := MapPaste(cats, false, "codex")
+	if !strings.Contains(plain[0].Advice, "verify this itself") || !strings.Contains(plain[1].Advice, "Write it down once") || strings.Contains(plain[0].Advice+plain[1].Advice, "fen ") {
+		t.Fatalf("plain = %+v", plain)
+	}
+	fennec := MapPaste(cats, true, "codex")
+	if !strings.Contains(fennec[0].Advice, "fen launch codex") || !strings.Contains(fennec[1].Advice, "fen attach") {
+		t.Fatalf("fennec = %+v", fennec)
+	}
+	if text := PasteText(plain); !strings.Contains(text, "Did the top pain hit?") {
+		t.Fatal(text)
+	}
+	bad := map[string]string{
+		"chatter before":   "Sure! Here it is:\n" + goodPaste,
+		"chatter after":    goodPaste + "\nHope this helps",
+		"quote":            strings.Replace(goodPaste, "Asks the agent", `Says "run it again"`, 1),
+		"path":             strings.Replace(goodPaste, "small edit", "edit in /Users/me/src", 1),
+		"relative path":    strings.Replace(goodPaste, "small edit", "edit in src/app/main.go", 1),
+		"url":              strings.Replace(goodPaste, "small edit", "edit https://example.com", 1),
+		"key":              strings.Replace(goodPaste, "small edit", "edit with sk-abcdef123456", 1),
+		"missing field":    strings.Replace(goodPaste, "count: 12\n", "", 1),
+		"bad count":        strings.Replace(goodPaste, "count: 12", "count: many", 1),
+		"extra field":      strings.Replace(goodPaste, "count: 5\n", "count: 5\nnote: hi\n", 1),
+		"capital category": strings.Replace(goodPaste, "rerun the tests", "Rerun Tests", 1),
+		"long example":     strings.Replace(goodPaste, "small edit.", "small edit"+strings.Repeat(" word", 20)+".", 1),
+		"empty":            "",
+	}
+	for name, text := range bad {
+		if _, err := ParsePaste(text); !errors.Is(err, ErrPaste) {
+			t.Errorf("%s: accepted (err %v)", name, err)
+		}
 	}
 }
 
@@ -143,8 +248,8 @@ func claudeRecord(uuid, kind, when, cwd, text string) string {
 }
 
 // TestNoPathInOutput reads real-format logs whose folder sits under a home
-// path, and checks neither output mode prints any part of the path except
-// the base name, and that only with the opt-in.
+// path, and checks no output mode prints any part of the path or message
+// text, and the base name only with the opt-in.
 func TestNoPathInOutput(t *testing.T) {
 	home := t.TempDir()
 	cwd := "/Users/fixture-person/secret-area/clientproj"
@@ -155,6 +260,7 @@ func TestNoPathInOutput(t *testing.T) {
 			claudeRecord(fmt.Sprintf("a%d", d), "assistant", day+" 09:01", cwd, "zebra reply"),
 			claudeRecord(fmt.Sprintf("v%d", d), "user", day+" 09:02", cwd, "delta echo"),
 			claudeRecord(fmt.Sprintf("b%d", d), "assistant", day+" 09:40", cwd, "zebra reply"),
+			claudeRecord(fmt.Sprintf("w%d", d), "user", day+" 13:00", cwd, "foxtrot"),
 		}
 		file := filepath.Join(home, ".claude/projects/p1", fmt.Sprintf("sess-%d.jsonl", d))
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
@@ -169,13 +275,13 @@ func TestNoPathInOutput(t *testing.T) {
 		if len(sessions) != 9 || sessions[0].Project == "" {
 			t.Fatalf("sessions = %+v", sessions)
 		}
-		r := Diagnose(sessions, Options{Location: loc, ShowNames: names})
-		if r.Top == nil || r.Top.ID != PainStalled {
-			t.Fatalf("top = %+v", r.Top)
+		r := Diagnose(sessions, Options{Location: loc, ShowNames: names, Fennec: true})
+		if r.Top == nil {
+			t.Fatalf("no top: %+v", r.Pains)
 		}
 		data, _ := json.Marshal(r)
-		out := string(data) + Text(r)
-		for _, bad := range []string{"/Users/", "fixture-person", "secret-area", cwd, home, "alpha", "zebra", "delta"} {
+		out := string(data) + Text(r) + AgentPrompt(r)
+		for _, bad := range []string{"/Users/", "fixture-person", "secret-area", cwd, home, "alpha", "zebra", "delta", "foxtrot"} {
 			if strings.Contains(out, bad) {
 				t.Fatalf("names=%v: output contains %q:\n%s", names, bad, out)
 			}
@@ -183,58 +289,5 @@ func TestNoPathInOutput(t *testing.T) {
 		if strings.Contains(out, "clientproj") != names {
 			t.Fatalf("names=%v: base name shown = %v", names, !names)
 		}
-	}
-}
-
-func TestOfflineCountsOnlyMidTurnStops(t *testing.T) {
-	var in []wrapped.SessionMeta
-	p := hash("cc33")
-	for d := 1; d <= 6; d++ {
-		s := span("pi", p, fmt.Sprintf("2026-05-%02d 22:00", d), 30)
-		s.Unfinished = d%2 == 0 // three of six were cut off
-		in = append(in, s)
-	}
-	r := Diagnose(in, Options{Location: loc})
-	var off Pain
-	for _, x := range r.Pains {
-		if x.ID == PainOffline {
-			off = x
-		}
-	}
-	// The newest session has nothing after it: 5 stops, 2 cut mid-turn
-	// (the sixth was cut but is the newest), below the minimum of 3.
-	if off.Eligible || off.Counts["stops_before_offline"] != 5 || off.Counts["cut_mid_turn"] != 2 {
-		t.Fatalf("offline = %+v", off)
-	}
-	in = append(in, span("pi", p, "2026-05-08 22:00", 30))
-	r = Diagnose(in, Options{Location: loc})
-	if r.Top == nil || r.Top.ID != PainOffline || r.Top.Score != 2.5 {
-		t.Fatalf("top = %+v", r.Top)
-	}
-	if !strings.Contains(r.Top.Evidence, "3 of 6 sessions that ended before 6+ hours with no agent activity stopped mid-turn (50%") {
-		t.Fatal(r.Top.Evidence)
-	}
-}
-
-func TestSerialShareAndAgentCount(t *testing.T) {
-	p := hash("dd44")
-	in := []wrapped.SessionMeta{
-		span("codex", p, "2026-06-01 09:00", 300),
-		span("codex", p, "2026-06-01 09:00", 300), // two at once: peak 2
-		span("codex", p, "2026-06-02 09:00", 600),
-	}
-	r := Diagnose(in, Options{Location: loc})
-	var serial Pain
-	for _, x := range r.Pains {
-		if x.ID == PainSerial {
-			serial = x
-		}
-	}
-	// Active 900 minutes, 600 of them solo: 67% / 80% = 0.83.
-	if !serial.Eligible || serial.Counts["active_minutes"] != 900 || serial.Counts["solo_minutes"] != 600 || serial.Score != 0.83 {
-		t.Fatalf("serial = %+v", serial)
-	}
-	if r.Recommendation == nil || r.Recommendation.Agents != 3 {
-		t.Fatalf("recommendation = %+v", r.Recommendation)
 	}
 }

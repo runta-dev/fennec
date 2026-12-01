@@ -310,7 +310,7 @@ Usage: fen [attach [session-id]]
   fen login-item status|on|off|settings
   fen predict-stats [--json] [--all] [--since <24h|date>]  (local predictive echo statistics per agent version)
   fen wrapped [--year <yyyy>] [--ask-agents [--yes]] [--html [dir] [--chrome <path>] [--music <mp3>]] [--agent-line <agent>=<line>] [--grok-line <line>]  (local year in review JSON for Claude Code, Codex, Cursor, Grok, Pi, Kimi Code and Antigravity; agents without local logs are omitted; --ask-agents asks installed agent CLIs to vote on the persona, off by default; --html writes a story page and share cards to wrapped-out, with PNGs when a local Chrome is found and music from --music or wrapped-out/music.mp3; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
-  fen diagnose [--year <yyyy>] [--json] [--show-names]  (local onboarding diagnosis from the same agent logs as fen wrapped, metadata only: ranks the biggest pain and proposes one project to hand to Fennec with fen launch; folders show as short hashes unless --show-names; calls no network service or agent CLI)
+  fen diagnose [--year <yyyy>] [--json] [--show-names] [--fennec] [--agent-prompt | --paste]  (local diagnosis from the same agent logs as fen wrapped, metadata only: the biggest pain, its evidence and what you can change; --fennec adds a Fennec hand-off; --agent-prompt prints a prompt for your own agent to read flagged turns locally; --paste reads its answer block from stdin; folders show as short hashes unless --show-names; calls no network service or agent CLI)
 
 Picker: ↑/↓ j/k select · enter attach · x kill · r refresh · esc quit
 Control commands return JSON; --json is accepted explicitly.

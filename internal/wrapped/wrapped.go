@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"fennec/internal/wordcount"
 )
 
 // Agents is the stable order used for output and for every tie-break.
@@ -133,6 +135,7 @@ type session struct {
 	project              string       // hash of the working folder, in memory only
 	userTimes            []int64      // when each userWords message was sent
 	tokens               []tokenEvent // this session's share of the token total
+	id                   string       // the agent's own session ID, for fen diagnose
 }
 
 type agentData struct {
@@ -169,7 +172,7 @@ func modelName(model string) string {
 	return model
 }
 
-func words(text string) int { return len(strings.Fields(text)) }
+func words(text string) int { return wordcount.Count(text) }
 
 // Collect reads every agent's local logs under home for the year.
 func Collect(home string, opt Options) Report {

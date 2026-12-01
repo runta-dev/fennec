@@ -85,7 +85,7 @@ func logFiles(root string, match func(name string) bool) []string {
 // interrupted and error ends, tool calls, and whether the last item is the
 // person's message or a tool call with nothing after it (unfinished).
 func transcriptSession(file string, inYear func(int64) bool, skip func(line []byte) bool) session {
-	var s session
+	s := session{id: sessionID(file)}
 	last := ""
 	eachLine(file, func(line []byte, offset int64) {
 		if skip != nil && skip(line) {
@@ -385,6 +385,9 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 				s.pain.toolErrors = toolErrors
 				s.project = folder
 				s.tokens = toks
+				if id != "" {
+					s.id = id
+				}
 				key := id
 				if key == "" {
 					key = file
@@ -434,7 +437,7 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 			if !inYear(created) {
 				continue
 			}
-			s := session{times: []int64{created}}
+			s := session{times: []int64{created}, id: sessionID(file)}
 			if meta.Model != "" {
 				s.models = []modelUse{{created, meta.Model}}
 			}
@@ -561,13 +564,58 @@ func collectCursor(home string, inYear func(int64) bool) agentData {
 		if err != nil {
 			continue
 		}
-		data.sessions = append(data.sessions, cursorSessions(db, inYear)...)
+		data.sessions = append(data.sessions, cursorSessions(db, inYear, cursorFolders(filepath.Join(filepath.Dir(filepath.Dir(file)), "workspaceStorage")))...)
 		db.Close()
 	}
 	return data
 }
 
-func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
+// cursorFolders maps each Cursor workspace ID to its folder, read only from
+// the "folder" field of workspaceStorage/<id>/workspace.json. The folder is
+// kept in memory to be hashed like other agents' working folders.
+func cursorFolders(dir string) map[string]string {
+	out := map[string]string{}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name(), "workspace.json"))
+		if err != nil {
+			continue
+		}
+		var w struct {
+			Folder string `json:"folder"`
+		}
+		if json.Unmarshal(raw, &w) != nil || w.Folder == "" {
+			continue
+		}
+		if u, err := url.Parse(w.Folder); err == nil && u.Scheme == "file" && u.Path != "" {
+			out[e.Name()] = u.Path
+		}
+	}
+	return out
+}
+
+// sessionID is the agent's session ID from its log file: the file name
+// without extensions, or the session folder for agents whose file name is
+// fixed (Kimi Code's sessions/<id>/agents/main/wire.jsonl, Antigravity's
+// brain/<id>/transcript_full.jsonl).
+func sessionID(file string) string {
+	name := filepath.Base(file)
+	if i := strings.Index(name, "."); i > 0 {
+		name = name[:i]
+	}
+	switch name {
+	case "wire":
+		return filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(file))))
+	case "transcript_full", "summary":
+		return filepath.Base(filepath.Dir(file))
+	}
+	return name
+}
+
+func cursorSessions(db *sql.DB, inYear func(int64) bool, folders map[string]string) []session {
 	created := map[string]int64{}
 	subagent, aborted := map[string]bool{}, map[string]bool{}
 	space := map[string]string{}
@@ -609,7 +657,11 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 			subagent[id] = len(c.Subagent) > 0 && string(c.Subagent) != "null"
 			aborted[id] = c.Status == "aborted"
 			if c.Space != nil {
-				space[id] = projectKey("cursor-workspace", c.Space.ID)
+				if folder := folders[c.Space.ID]; folder != "" {
+					space[id] = projectKey("folder", folder)
+				} else {
+					space[id] = projectKey("cursor-workspace", c.Space.ID)
+				}
 			}
 		}
 	}
@@ -696,6 +748,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 	sessions := make([]session, 0, len(ids))
 	for _, id := range ids {
 		s := *byComposer[id]
+		s.id = id
 		if aborted[id] {
 			s.pain.interrupted = 1
 		}
