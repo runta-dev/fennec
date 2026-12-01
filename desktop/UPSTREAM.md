@@ -63,16 +63,15 @@ in both appearances; their LobeHub license is in `licenses/LobeHub-icons.txt`.
 
 The Ink Dark palette and derived chrome tokens match the pinned upstream.
 `assets/programs/` copies its `defaults/icons/` and workspace spinner. The program
-catalog and bundled notification audio are copied into `internal/desktopactivity/assets/`.
+catalog is copied into `internal/desktopactivity/assets/`.
 The Go adapter follows upstream `programs.rs` resolution and `model.rs` attention
 rules, with native event delivery, shared `herdr.seen` acknowledgements and clickable
 notifications. Shell titles never determine agent identity. The daemon is local;
 recognition does not require cloud availability or model inference.
 
-Desktop notification sounds have their own switch in desktop settings. Optional
-custom files are configured by `~/.config/fennec/desktop-sounds.json` (`done`,
-`blocked`, paths relative to the Fennec configuration directory or absolute).
-Missing or unplayable custom files fall back to the bundled Herdr sounds.
+Desktop plays no notification sounds and shows no finish toasts: Herdr's bundled
+audio was removed in FEN-312, when the project's owner agent took over telling the
+person that a thread finished.
 
 The context menus use Herdr's 31 px rows, 14 px icons, 5 px padding and theme
 roles. `assets/icons/context-rename.svg` is its workspace-chrome `square-pen.svg`.

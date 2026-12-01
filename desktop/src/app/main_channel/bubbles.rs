@@ -15,12 +15,15 @@ pub(super) struct Row {
     pub body: String,
     pub images: Option<AnyElement>,
     pub pending: bool,
+    /// FEN-312: a thread event, drawn centred as it is instead of a bubble.
+    pub note: Option<AnyElement>,
 }
 
 /// The rows as bubbles, with the times between them.
 pub(super) fn bubbles(rows: Vec<Row>) -> Vec<AnyElement> {
     let mut items = Vec::with_capacity(rows.len());
-    let mut last: Option<(bool, String)> = None;
+    // The side of the last bubble (None after an event line) and its time.
+    let mut last: Option<(Option<bool>, String)> = None;
     for row in rows {
         let divider = match &last {
             None => !row.at.is_empty(),
@@ -30,11 +33,17 @@ pub(super) fn bubbles(rows: Vec<Row>) -> Vec<AnyElement> {
             items.push(time_divider(&row.at));
         }
         // A message right after another from the same side sits closer to it.
-        let follows = !divider && last.as_ref().is_some_and(|(agent, _)| *agent == row.agent);
+        let follows = !divider && last.as_ref().is_some_and(|(agent, _)| *agent == Some(row.agent));
+        let side = row.note.is_none().then_some(row.agent);
         if !row.at.is_empty() {
-            last = Some((row.agent, row.at.clone()));
+            last = Some((side, row.at.clone()));
         }
-        items.push(bubble(row, follows));
+        match row.note {
+            Some(note) => items.push(
+                h_flex().w_full().justify_center().pt(px(10.0)).child(note).into_any_element(),
+            ),
+            None => items.push(bubble(row, follows)),
+        }
     }
     items
 }

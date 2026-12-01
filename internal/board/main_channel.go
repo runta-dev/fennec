@@ -28,8 +28,13 @@ type MainMessage struct {
 	Author string `json:"author"`
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
-	Agent bool   `json:"agent,omitempty"`
-	Body  string `json:"body"`
+	Agent bool `json:"agent,omitempty"`
+	// System marks a thread event (FEN-312, see main_events.go): neither the
+	// person's nor the owner agent's. Like a person's message it starts an
+	// owner agent; Event says what happened.
+	System bool       `json:"system,omitempty"`
+	Event  *MainEvent `json:"event,omitempty"`
+	Body   string     `json:"body"`
 	// Attachments are the images the person pasted with the message
 	// (FEN-294). Their files are on the cloud computer before the message
 	// is: the Mac's daemon uploads them first.
@@ -46,6 +51,10 @@ type MainChannel struct {
 	Handled int `json:"handled"`
 	// Next numbers the next message.
 	Next int `json:"next"`
+	// Ends is where each thread's latest run ended when events were last
+	// noted (request number → runEnd), so each end is posted once (FEN-312).
+	// Null until the first look; an empty map after it (so no omitempty).
+	Ends map[string]string `json:"ends"`
 }
 
 // MainKeep is how many messages the channel keeps.
@@ -184,6 +193,27 @@ func (s Store) PostMainWith(project, author, body string, agent bool, images []A
 	return m, err
 }
 
+// MainHead is what clients poll to tell that a channel has news without
+// reading all of it (FEN-312: the desktop's unread dot).
+type MainHead struct {
+	Next    int  `json:"next"`
+	Working bool `json:"working"`
+	// Agent is the id of the owner agent's newest message; 0 before one.
+	Agent int `json:"agent"`
+}
+
+// Head summarizes a channel for MainHead.
+func (c MainChannel) Head() MainHead {
+	h := MainHead{Next: c.Next, Working: c.Working}
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		if c.Messages[i].Agent {
+			h.Agent = c.Messages[i].ID
+			break
+		}
+	}
+	return h
+}
+
 // MainAttachment finds an image posted in a project's channel, for its
 // owner agent to pass on to a thread.
 func (s Store) MainAttachment(project, id string) (Attachment, error) {
@@ -201,7 +231,8 @@ func (s Store) MainAttachment(project, id string) (Attachment, error) {
 	return Attachment{}, ErrNotFound
 }
 
-// MainPending lists the person's messages no owner agent was given yet.
+// MainPending lists the messages no owner agent was given yet: the
+// person's, and thread events.
 func (c MainChannel) MainPending() []MainMessage {
 	var out []MainMessage
 	for _, m := range c.Messages {
@@ -212,7 +243,18 @@ func (c MainChannel) MainPending() []MainMessage {
 	return out
 }
 
-// TakeMain hands the person's pending messages to the owner agent: they
+// HasPersonMessage reports whether any of messages is the person's (not a
+// thread event).
+func HasPersonMessage(messages []MainMessage) bool {
+	for _, m := range messages {
+		if !m.Agent && !m.System {
+			return true
+		}
+	}
+	return false
+}
+
+// TakeMain hands the pending messages to the owner agent: they
 // count as handled, and the channel shows it working.
 func (s Store) TakeMain(project string) ([]MainMessage, error) {
 	var taken []MainMessage

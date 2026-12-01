@@ -117,9 +117,6 @@ pub struct FennecWindow {
     /// replaces `activity` whole, and one that briefly lacks a terminal would
     /// flash its icon back to the plain terminal glyph (FEN-161).
     programs_seen: HashMap<String, serde_json::Value>,
-    thread_notices: Vec<activity::ThreadNotice>,
-    /// Whether the window was active at the last activity tick (every 200 ms).
-    window_active: bool,
     cloud_listing: serde_json::Value,
     cloud_generation: u64,
     cloud_views: HashMap<String, String>,
@@ -385,8 +382,6 @@ impl FennecWindow {
             activity_input: serde_json::Value::Null,
             activity: serde_json::Value::Null,
             programs_seen: HashMap::new(),
-            thread_notices: Vec::new(),
-            window_active: false,
             cloud_listing: serde_json::Value::Null,
             cloud_generation: 0,
             cloud_views: HashMap::new(),
@@ -491,6 +486,7 @@ impl FennecWindow {
             this.restore_local_state(window, cx);
             this.start_local_state(window, cx);
             this.start_activity(window, cx);
+            this.follow_main_heads(window, cx);
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
@@ -893,8 +889,6 @@ impl FennecWindow {
             for r in &mut list {
                 self.apply_status_override(&id, r);
             }
-            let before = self.requests.remove(&id);
-            self.notice_thread_changes(&id, before.as_deref(), &list, self.window_active);
             self.requests.insert(id, list);
             self.prefetch_peeks(cx);
         }
@@ -3790,7 +3784,6 @@ impl Render for FennecWindow {
                         )
                     }),
             )))
-            .child(self.notification_stack(cx))
             .when_some(menu, |d, m| d.child(m))
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))

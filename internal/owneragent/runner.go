@@ -38,6 +38,11 @@ const interruptWait = 15 * time.Second
 // process (the board API); its own writes wake it at once.
 const mainPoll = time.Second
 
+// eventSettle is how long thread events wait for more before an owner agent
+// starts on them alone, so threads that finish together get one answer
+// (FEN-312). A person's message never waits.
+var eventSettle = 3 * time.Second
+
 // Run answers every project's channel until ctx ends: each project has its
 // own owner agent (FEN-298), and the projects' agents run side by side.
 func (r Runner) Run(ctx context.Context) {
@@ -60,8 +65,13 @@ func (r Runner) Run(ctx context.Context) {
 	}
 	running := map[string]bool{}
 	done := make(chan string)
+	stamp := ""
 	for ctx.Err() == nil {
 		signal := board.MainChanged()
+		if now := r.Store.ChangeStamp(); now != stamp || now == "" {
+			stamp = now
+			r.noteEvents()
+		}
 		projects, err := r.Store.MainProjects()
 		if err != nil {
 			log.Printf("main channel: %v", err)
@@ -70,7 +80,7 @@ func (r Runner) Run(ctx context.Context) {
 			if running[p] {
 				continue
 			}
-			if c, err := r.Store.Main(p); err != nil || len(c.MainPending()) == 0 {
+			if c, err := r.Store.Main(p); err != nil || !ready(c.MainPending(), time.Now()) {
 				continue
 			}
 			running[p] = true
@@ -92,6 +102,33 @@ func (r Runner) Run(ctx context.Context) {
 	for len(running) > 0 {
 		delete(running, <-done)
 	}
+}
+
+// noteEvents posts every project's finished threads to its channel.
+func (r Runner) noteEvents() {
+	projects, err := r.Store.Projects()
+	if err != nil {
+		return
+	}
+	for _, p := range projects {
+		if n, err := r.Store.NoteMainEvents(p.ID); err != nil {
+			log.Printf("main channel %s: thread events: %v", p.ID, err)
+		} else if n > 0 {
+			log.Printf("main channel %s: %d thread event(s)", p.ID, n)
+		}
+	}
+}
+
+// ready reports whether pending messages should start an owner agent now:
+// at once for a person's message, else once the events have settled.
+func ready(pending []board.MainMessage, now time.Time) bool {
+	if len(pending) == 0 {
+		return false
+	}
+	if board.HasPersonMessage(pending) {
+		return true
+	}
+	return now.Sub(pending[len(pending)-1].At) >= eventSettle
 }
 
 type event struct {
@@ -117,7 +154,8 @@ func (r Runner) session(parent context.Context, project string) error {
 	ctx, cancel := context.WithTimeout(parent, MaxRun)
 	defer cancel()
 
-	author := taken[len(taken)-1].Author
+	author := r.author(project, taken)
+	person := board.HasPersonMessage(taken)
 	// The agent works in its channel's history directory (FEN-310), so
 	// ls, grep and cat reach the daily files directly.
 	dir := r.Store.MainHistoryDir(project)
@@ -176,7 +214,9 @@ func (r Runner) session(parent context.Context, project string) error {
 		if e.err != nil && stderr.Len() > 0 {
 			e.err = fmt.Errorf("%w: %s", e.err, strings.TrimSpace(stderr.String()))
 		}
-		r.fail(project, start, last, e.err)
+		if person || e.err != nil {
+			r.fail(project, start, last, e.err)
+		}
 		return e.err
 	}
 	for {
@@ -192,7 +232,14 @@ func (r Runner) session(parent context.Context, project string) error {
 		if err != nil {
 			continue
 		}
-		if len(c.MainPending()) == 0 {
+		pending := c.MainPending()
+		if busy && len(pending) > 0 && !board.HasPersonMessage(pending) {
+			// Thread events don't interrupt: they wait for the turn to end
+			// and then go in as the next message, so one answer is never
+			// cut in two.
+			continue
+		}
+		if len(pending) == 0 {
 			if !busy {
 				// Everything answered: this agent's job is over. The next
 				// message starts a fresh one.
@@ -228,7 +275,8 @@ func (r Runner) session(parent context.Context, project string) error {
 				}
 			}
 		}
-		if err := user(followPrompt(more), more); err != nil {
+		person = person || board.HasPersonMessage(more)
+		if err := user(followPrompt(more, busy), more); err != nil {
 			continue
 		}
 		busy = true
@@ -294,8 +342,33 @@ func (l *limited) Write(p []byte) (int, error) {
 // prompt holds; the history files have the rest (FEN-310).
 const recentMessages = 20
 
+// author is who the agent acts for when it files or follows up a thread:
+// the person behind the newest message, else the last person who wrote in
+// the channel, else the author of the thread an event is about.
+func (r Runner) author(project string, taken []board.MainMessage) string {
+	for i := len(taken) - 1; i >= 0; i-- {
+		if m := taken[i]; !m.System && !m.Agent {
+			return m.Author
+		}
+	}
+	c, _ := r.Store.Main(project)
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		if m := c.Messages[i]; !m.System && !m.Agent {
+			return m.Author
+		}
+	}
+	for _, m := range taken {
+		if m.Event != nil {
+			if req, err := r.Store.Request(project, m.Event.Number); err == nil && req.Author != "" {
+				return req.Author
+			}
+		}
+	}
+	return "you"
+}
+
 // firstPrompt hands a fresh agent its project's board, the recent channel
-// and the person's new messages.
+// and the new messages: the person's, and thread events.
 func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
 	var b strings.Builder
 	b.WriteString("# The project right now\n\n")
@@ -317,26 +390,84 @@ func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
 	for _, m := range earlier {
 		writeMessage(&b, m)
 	}
-	b.WriteString("\n# New messages from the person\n\n")
-	for _, m := range taken {
-		writeMessage(&b, m)
+	writeNew(&b, taken)
+	if board.HasPersonMessage(taken) {
+		b.WriteString("\nHandle them, answering with the reply tool.")
+	} else {
+		b.WriteString("\nNo message from the person: you were started because these threads finished. Tell the person about them with one reply, as the system prompt says, or end without a reply if there is nothing worth telling.")
 	}
-	b.WriteString("\nHandle them, answering with the reply tool.")
 	return b.String()
 }
 
-func followPrompt(more []board.MainMessage) string {
-	var b strings.Builder
-	b.WriteString("# The person posted more while you were working\n\nYou were interrupted. First, call reply to tell the person you saw this and what you will do now. Then carry on, taking it into account.\n\n")
-	for _, m := range more {
-		writeMessage(&b, m)
+// writeNew lists new messages: the person's first, then thread events with
+// what their agents said.
+func writeNew(b *strings.Builder, messages []board.MainMessage) {
+	var person, events []board.MainMessage
+	for _, m := range messages {
+		if m.System {
+			events = append(events, m)
+		} else {
+			person = append(person, m)
+		}
 	}
+	if len(person) > 0 {
+		b.WriteString("\n# New messages from the person\n\n")
+		for _, m := range person {
+			writeMessage(b, m)
+		}
+	}
+	if len(events) > 0 {
+		b.WriteString("\n# Threads that just finished a run\n\n")
+		for _, m := range events {
+			writeEvent(b, m)
+		}
+	}
+}
+
+func writeEvent(b *strings.Builder, m board.MainMessage) {
+	e := m.Event
+	if e == nil {
+		writeMessage(b, m)
+		return
+	}
+	fmt.Fprintf(b, "## %s → %s (%s)\n", e.Ref, board.EventStatusWord(e.Status), m.At.Format("2006-01-02 15:04 UTC"))
+	fmt.Fprintf(b, "Title: %s\n", e.Title)
+	if e.Agent != "" {
+		fmt.Fprintf(b, "Agent: %s\n", e.Agent)
+	}
+	if e.Failure != "" {
+		fmt.Fprintf(b, "Failure: %s\n", e.Failure)
+	}
+	if e.Reason != "" {
+		fmt.Fprintf(b, "Closed by its agent, reason: %s\n", e.Reason)
+	}
+	if e.Summary != "" {
+		fmt.Fprintf(b, "The agent's last message:\n%s\n", e.Summary)
+	} else {
+		b.WriteString("The agent left no message.\n")
+	}
+	b.WriteString("\n")
+}
+
+func followPrompt(more []board.MainMessage, interrupted bool) string {
+	var b strings.Builder
+	switch {
+	case board.HasPersonMessage(more) && interrupted:
+		b.WriteString("# The person posted more while you were working\n\nYou were interrupted. First, call reply to tell the person you saw this and what you will do now. Then carry on, taking it into account. Any thread events below still need their own mention, as the system prompt says.\n")
+	case board.HasPersonMessage(more):
+		b.WriteString("# The person posted more\n\nAnswer it with the reply tool.\n")
+	default:
+		b.WriteString("# More threads finished while you were working\n\nTell the person about them with one reply, or end without one if there is nothing worth telling.\n")
+	}
+	writeNew(&b, more)
 	return b.String()
 }
 
 func writeMessage(b *strings.Builder, m board.MainMessage) {
 	who := m.Author
-	if m.Agent {
+	if m.System {
+		who = "system (thread event)"
+	} else if m.Agent {
 		who = "you (owner agent)"
 	}
 	board.FormatMainMessage(b, m, who)
@@ -479,7 +610,7 @@ Your tools:
 - Bash (only ls, cat, grep, rg, head, tail, wc), Read, Grep and Glob: read the channel's history files. Nothing else can be run, and nothing can be written.
 
 The channel's history:
-- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD.txt (e.g. %s). Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", and an image shows as a line "[image <id>, W×H]".
+- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD.txt (e.g. %s). Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", thread events by "system", and an image shows as a line "[image <id>, W×H]".
 - When the person refers to something said earlier that is not in your prompt ("what I said last week", "that idea about X"), look it up before answering: ls to see the days, grep -n -i (or rg) for words across *.txt, then cat or Read the day or the lines around a match. Don't guess at earlier conversations.
 
 How to work:
@@ -489,7 +620,13 @@ How to work:
 - If the person asks about the state of things, answer from the board you were given.
 - If the intent is unclear, ask in a reply instead of guessing. If the work belongs to another project, say so: the person asks for it in that project's channel.
 - When new messages arrive while you are working, you are interrupted: reply to the person first, acknowledging what they added, then continue.
-- Always end with a reply; never end your turn without having answered the person.`
+- Always end with a reply when the person wrote; never end your turn without having answered them.
+
+Thread events: you are also started, without a message from the person, when threads of this project finish a run (they go to review, done, needs you or failed). The channel shows each as a line "system: KEY-N → status · title"; you get the thread's title, status and its agent's last message. Then post one short reply in the person's language (the language of their recent messages) covering all the threads you were given:
+- what was done, in a sentence or two;
+- where to verify it: the commit, the version or build that was installed, the link, as the agent reported them; don't invent any;
+- anything the person must decide or do (a question the agent asked, an approval, a failure to look at).
+Skip a thread that is a no-op for the person (an intermediate status, nothing new since the last event of that thread); if none is worth telling, end without a reply. Don't change a finished thread's status yourself unless the person asked you to.`
 
 func (r Runner) systemPrompt(project string) string {
 	name, key := project, ""

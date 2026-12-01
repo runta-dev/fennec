@@ -29,6 +29,9 @@ pub(crate) struct Saved {
     pub main: BTreeMap<String, String>,
     /// FEN-296: the tab last picked in the channel page's right column.
     pub side_tab: SideTab,
+    /// FEN-312: per project, the newest owner-agent message the person saw
+    /// in its channel (the sidebar's unread dot).
+    pub main_read: BTreeMap<String, u64>,
 }
 
 /// FEN-296: the tabs of the column beside a project's channel.
@@ -98,6 +101,7 @@ impl FennecWindow {
             choices: self.agent_choices.clone(),
             main: self.main.drafts_with_current(cx),
             side_tab: self.side_tab,
+            main_read: self.main.read.clone(),
         }
     }
 
@@ -129,6 +133,7 @@ impl FennecWindow {
             .unwrap_or_default();
         self.board_scope = Some(scope);
         self.side_tab = saved.side_tab;
+        self.main.reset_unread(saved.main_read.clone());
         self.projects.clear();
         self.deleted_projects.clear();
         self.requests.clear();

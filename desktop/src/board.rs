@@ -920,6 +920,32 @@ pub struct MainMessage {
     /// Images pasted with the message (FEN-294).
     pub attachments: Vec<Attachment>,
     pub at: String,
+    /// FEN-312: a thread event ("FEN-302 → review · title"), neither the
+    /// person's nor the owner agent's.
+    pub system: bool,
+    pub event: Option<MainEvent>,
+}
+
+/// The thread a system line is about (FEN-312).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainEvent {
+    pub number: u64,
+    /// The request status: review, resolved, you or failed.
+    pub status: String,
+    pub title: String,
+}
+
+/// A channel's newest state, cheap to poll: the id of the owner agent's
+/// newest message drives the sidebar's unread dot (FEN-312).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainHead {
+    pub agent: u64,
+}
+
+pub fn main_head(project: &str) -> Result<MainHead> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/main/head"), None)?)?)
 }
 
 /// The main channel as the cloud board keeps it; `working` while an owner

@@ -32,6 +32,12 @@ pub(crate) struct MainState {
     /// One per project since FEN-298 (`main_draft`); switching calls
     /// `switch_channel` so each keeps its draft.
     pub(super) key: String,
+    /// FEN-312: each project's newest owner-agent message as last polled,
+    /// and the newest one the person has seen (saved). A project whose head
+    /// is past what was seen shows the unread dot in the sidebar; it
+    /// replaced the "thread finished" toast.
+    heads: std::collections::HashMap<String, u64>,
+    pub(super) read: std::collections::BTreeMap<String, u64>,
     /// Unsent text of the channels not shown, by key.
     drafts: std::collections::BTreeMap<String, String>,
 }
@@ -70,7 +76,15 @@ impl MainState {
             seen: 0,
             key: super::request_attachments::MAIN_DRAFT.to_owned(),
             drafts: Default::default(),
+            heads: Default::default(),
+            read: Default::default(),
         }
+    }
+
+    /// A board switch: the other board's heads and what was read there.
+    pub(super) fn reset_unread(&mut self, read: std::collections::BTreeMap<String, u64>) {
+        self.heads.clear();
+        self.read = read;
     }
 
     /// Every channel's unsent text, the shown one's from its box.
@@ -126,6 +140,66 @@ impl FennecWindow {
     /// The project whose channel the window shows: the project page's,
     /// with no thread open there. A thread on its way keeps the channel
     /// until it is in, so the middle never flashes empty.
+    /// FEN-312: whether a project's owner agent wrote since the person last
+    /// looked at its channel.
+    pub(super) fn main_unread(&self, project: &str) -> bool {
+        if self.channel_project() == Some(project) {
+            return false;
+        }
+        match (self.main.heads.get(project), self.main.read.get(project)) {
+            (Some(head), Some(read)) => head > read,
+            _ => false,
+        }
+    }
+
+    /// FEN-312: polls every project's channel head, for the unread dots.
+    pub(super) fn follow_main_heads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(Some((scope, projects))) = this.update(cx, |this, _| {
+                    this.board_scope.clone().map(|s| (s, this.projects.iter().map(|p| p.id.clone()).collect::<Vec<_>>()))
+                }) else {
+                    if this.update(cx, |_, _| ()).is_err() {
+                        return;
+                    }
+                    cx.background_executor().timer(Duration::from_secs(10)).await;
+                    continue;
+                };
+                let heads = cx
+                    .background_spawn(async move {
+                        scope.run(|| {
+                            projects
+                                .into_iter()
+                                .filter_map(|p| board::main_head(&p).ok().map(|h| (p, h.agent)))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .await;
+                let alive = this.update(cx, |this, cx| {
+                    let mut changed = false;
+                    let shown = this.channel_project().map(str::to_owned);
+                    for (p, agent) in heads {
+                        // A project seen for the first time starts read.
+                        let read = this.main.read.entry(p.clone()).or_insert(agent);
+                        if shown.as_deref() == Some(p.as_str()) && *read < agent {
+                            *read = agent;
+                        }
+                        if this.main.heads.insert(p, agent) != Some(agent) {
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(Duration::from_secs(10)).await;
+            }
+        }));
+    }
+
     pub(super) fn channel_project(&self) -> Option<&str> {
         match &self.route {
             Some(Route::Project(id)) if self.open.is_none() => Some(id),
@@ -223,6 +297,10 @@ impl FennecWindow {
                 self.main.pending.remove(i);
             }
         }
+        if let (Some(p), Some(agent)) = (&self.main.project, channel.messages.iter().rev().find(|m| m.agent)) {
+            let read = self.main.read.entry(p.clone()).or_default();
+            *read = (*read).max(agent.id);
+        }
         let newest = channel.messages.last().map_or(0, |m| m.id);
         if newest != self.main.seen {
             self.main.seen = newest;
@@ -289,7 +367,21 @@ impl FennecWindow {
     pub(super) fn main_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // FEN-300: chat bubbles, with a time between messages far apart.
         let mut rows: Vec<bubbles::Row> = Vec::new();
+        let project = self.main.project.clone().unwrap_or_default();
+        let key = self.projects.iter().find(|p| p.id == project).map(|p| p.key.clone()).unwrap_or_default();
         for m in &self.main.channel.messages {
+            if m.system {
+                rows.push(bubbles::Row {
+                    key: m.id.to_string(),
+                    agent: false,
+                    at: m.at.clone(),
+                    body: String::new(),
+                    images: None,
+                    pending: false,
+                    note: Some(self.event_line(&project, &key, m, cx)),
+                });
+                continue;
+            }
             let images = (!m.attachments.is_empty()).then(|| self.stored_images(&m.attachments, m.id, cx));
             rows.push(bubbles::Row {
                 key: m.id.to_string(),
@@ -298,6 +390,7 @@ impl FennecWindow {
                 body: m.body.clone(),
                 images,
                 pending: false,
+                note: None,
             });
         }
         let now = chrono::Utc::now().to_rfc3339();
@@ -310,6 +403,7 @@ impl FennecWindow {
                 body: p.body.clone(),
                 images,
                 pending: true,
+                note: None,
             });
         }
         let items = bubbles::bubbles(rows);
@@ -406,3 +500,46 @@ impl FennecWindow {
 }
 
 mod bubbles;
+
+impl FennecWindow {
+    /// FEN-312: a thread event as a centred line: status, reference and
+    /// title; a click opens the thread.
+    fn event_line(&self, project: &str, key: &str, m: &board::MainMessage, cx: &mut Context<Self>) -> AnyElement {
+        let Some(e) = &m.event else {
+            return div()
+                .text_size(px(12.0))
+                .text_color(c("f_muted"))
+                .child(m.body.clone())
+                .into_any_element();
+        };
+        let project = project.to_owned();
+        let number = e.number;
+        let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
+        h_flex()
+            .id(SharedString::from(format!("main-event-{}", m.id)))
+            .max_w(relative(0.9))
+            .min_w_0()
+            .gap(px(8.0))
+            .px(px(10.0))
+            .py(px(4.0))
+            .rounded(px(10.0))
+            .cursor_pointer()
+            .hover(|s| s.bg(c("f_line")))
+            .text_size(px(12.0))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.go_request(project.clone(), number, window, cx);
+            }))
+            .child(ui::status_pill(&e.status).flex_none())
+            .child(div().flex_none().text_color(c("f_muted")).child(reference))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .text_color(c("f_muted"))
+                    .child(e.title.clone()),
+            )
+            .into_any_element()
+    }
+}

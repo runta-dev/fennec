@@ -593,6 +593,7 @@ impl FennecWindow {
                 let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) if id == &p.id);
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
+                let unread = self.main_unread(&p.id);
                 let icon = move |scale: f32, _hovered: bool| {
                     let size = RAIL_ICON * scale;
                     let radius = px(7.0);
@@ -635,6 +636,21 @@ impl FennecWindow {
                                             .size(px(10.0))
                                             .rounded_full()
                                             .bg(c("orange"))
+                                            .border_2()
+                                            .border_color(c("f_bg")),
+                                    )
+                                })
+                            // FEN-312: the owner agent wrote since the person
+                            // last looked at the channel; Needs you wins.
+                            .when(unread && needs_you == 0, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .top(px(-3.0))
+                                            .right(px(-3.0))
+                                            .size(px(10.0))
+                                            .rounded_full()
+                                            .bg(c("ok"))
                                             .border_2()
                                             .border_color(c("f_bg")),
                                     )

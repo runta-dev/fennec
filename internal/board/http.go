@@ -396,6 +396,15 @@ func (s Store) Handler() http.Handler {
 		c, err := s.Main(r.PathValue("id"))
 		reply(w, c, err)
 	})
+	mux.HandleFunc("GET /v1/projects/{id}/main/head", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		c, err := s.Main(project)
+		reply(w, c.Head(), err)
+	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
 		c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
 		reply(w, c, err)
