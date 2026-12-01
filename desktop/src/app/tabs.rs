@@ -295,6 +295,8 @@ impl FennecWindow {
     }
     pub(super) fn start_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            // FEN-392: the terminals as of the last snapshot taken here.
+            let mut seen = u64::MAX;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(100))
@@ -303,6 +305,19 @@ impl FennecWindow {
                     if this.layout.busy {
                         return None;
                     }
+                    // FEN-392: the snapshot (every terminal's record copied,
+                    // a session built from each) was taken 10 times a second
+                    // to find out nothing changed. It only depends on the
+                    // terminals, which change through `update_terminals`.
+                    if this.terminals_gen == seen
+                        && this.layout.pending.is_none()
+                        && this.layout.selection.is_none()
+                        && !this.layout.snapshot.is_null()
+                        && !crate::bench::old_idle()
+                    {
+                        return None;
+                    }
+                    seen = this.terminals_gen;
                     let snapshot = this.layout_snapshot();
                     if snapshot == this.layout.snapshot
                         && this.layout.pending.is_none()

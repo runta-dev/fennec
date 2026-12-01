@@ -104,6 +104,8 @@ pub struct FennecWindow {
     _observe_activation: Option<Subscription>,
     /// FEN-392: `terminals_shown` when the window was last notified of them.
     terminals_shown: u64,
+    /// FEN-392: counts `update_terminals` calls (`start_layout` looks again only after one).
+    terminals_gen: u64,
     cloud_generation: u64,
     cloud_views: HashMap<String, String>,
     cloud_attach_pending: std::collections::HashSet<String>,
@@ -282,6 +284,7 @@ impl FennecWindow {
             cloud_listing: serde_json::Value::Null,
             _observe_activation: None,
             terminals_shown: 0,
+            terminals_gen: 0,
             cloud_generation: 0,
             cloud_views: HashMap::new(),
             cloud_attach_pending: Default::default(),
@@ -709,10 +712,11 @@ impl FennecWindow {
 
     /// What the window shows of the terminals, as a hash: their records
     /// without the turn count and the size.
-    fn terminals_shown(&self) -> u64 {
+    fn terminals_shown(records: &[serde_json::Value]) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        for mut t in self.terminal_records() {
+        for t in records {
+            let mut t = t.clone();
             if let Some(o) = t.as_object_mut() {
                 for key in ["turn", "cols", "rows"] {
                     o.remove(key);
@@ -724,9 +728,18 @@ impl FennecWindow {
     }
 
     fn update_terminals(&mut self, always: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let records = self.terminal_records();
+        let shown = Self::terminals_shown(&records);
+        // FEN-392: nothing shown changed (a 2 s cloud listing with only
+        // turn counts moved): what follows would rebuild the same sessions.
+        if !always && !crate::bench::old_idle() && shown == self.terminals_shown {
+            self.queue_activity(window);
+            return;
+        }
+        self.terminals_gen += 1;
         let route_before = self.route.clone();
         let previously_shown = match &self.route {Some(Route::Session(root))=>Some(self.shown_tab(root)),_=>None};
-        let live = serde_json::json!({"terminals": self.terminal_records()});
+        let live = serde_json::json!({"terminals": records});
         if !crate::core_bin::cloud() {
             self.shells.clear();
         }
@@ -786,7 +799,6 @@ impl FennecWindow {
             self.pending_focus = Some(s.address.clone());
             self.route = Some(Route::Session(s.address.clone()));
         }
-        let shown = self.terminals_shown();
         if always || crate::bench::old_idle() || shown != self.terminals_shown || self.route != route_before {
             self.terminals_shown = shown;
             cx.notify();
