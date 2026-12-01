@@ -91,6 +91,8 @@ pub(crate) struct MainState {
     rows_drawn: std::cell::Cell<usize>,
     /// FEN-368: each message's links and review items as last worked out.
     derived: std::cell::RefCell<derived::DerivedCache>,
+    /// FEN-452: which messages are far from the view (built as spacers).
+    cull: std::cell::RefCell<cull::Cull>,
     /// FEN-366: the message the next one replies to (a quote reply, like
     /// Grok Bot's): shown above the box until it is sent or cancelled.
     pub(super) replying: Option<board::MainQuote>,
@@ -219,6 +221,7 @@ impl MainState {
             older_anchor: std::cell::Cell::new(None),
             rows_drawn: std::cell::Cell::new(0),
             derived: Default::default(),
+            cull: Default::default(),
             replying: None,
             seek: std::cell::Cell::new(None),
             seeking: None,
@@ -944,6 +947,17 @@ impl FennecWindow {
 
     /// The channel's messages, drawn by its cached pane (FEN-368).
     pub(super) fn main_list(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let _timed = crate::bench::timed(&crate::bench::CHANNEL_US);
+        // FEN-452: messages far from the view are spacers this frame, but
+        // not those on the way of a glide (it moves the list after this).
+        // An earlier page put back in place builds everything.
+        let toward = match (self.main.seek.get(), self.main.follow.get()) {
+            (Some(s), _) => cull::Toward::Item(s.id.to_string()),
+            (None, Some(_)) => cull::Toward::Bottom,
+            (None, None) => cull::Toward::Here,
+        };
+        let allowed = self.main.older_anchor.get().is_none() && !crate::bench::no_cull();
+        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, allowed, toward);
         // FEN-300: chat bubbles, with a time between messages far apart.
         let mut rows: Vec<bubbles::Row> = Vec::new();
         let project = self.main.project.clone().unwrap_or_default();
@@ -972,6 +986,23 @@ impl FennecWindow {
         cache.prune(&self.main.channel.messages);
         let accepts = cache.accepts(&self.main.channel.messages);
         for m in &self.main.channel.messages {
+            let row_key = m.id.to_string();
+            if let Some(h) = plan.spacer(&row_key) {
+                // Only what the list's items depend on: the time and the
+                // side (an event line has none), for the dividers.
+                rows.push(bubbles::Row {
+                    agent: m.agent,
+                    at: m.at.clone(),
+                    note: m.system.then(|| div().into_any_element()),
+                    spacer: Some(h),
+                    divider_spacer: plan.spacer(&cull::divider_key(&row_key)),
+                    key: row_key,
+                    ..Default::default()
+                });
+                continue;
+            }
+            crate::bench::count(&crate::bench::CHANNEL_ROWS);
+            let divider_spacer = plan.spacer(&cull::divider_key(&row_key));
             if m.system {
                 rows.push(bubbles::Row {
                     key: m.id.to_string(),
@@ -981,6 +1012,7 @@ impl FennecWindow {
                     images: None,
                     pending: false,
                     note: Some(self.event_line(&project, &key, m, cx)),
+                    divider_spacer,
                     ..Default::default()
                 });
                 continue;
@@ -988,7 +1020,7 @@ impl FennecWindow {
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
             // FEN-441: a watcher proposal is a card, with its why inside.
             if let Some(p) = m.proposal.as_ref().filter(|_| m.agent) {
-                let row_key = m.id.to_string();
+                let row_key = row_key.clone();
                 rows.push(bubbles::Row {
                     key: row_key,
                     agent: true,
@@ -997,6 +1029,7 @@ impl FennecWindow {
                     card: Some(self.proposal_card(&project, &key, m, p, on_link.clone(), cx)),
                     tray: Some(self.message_tray(m.id, m.agent, &m.body, cx)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
+                    divider_spacer,
                     ..Default::default()
                 });
                 continue;
@@ -1012,7 +1045,6 @@ impl FennecWindow {
                 .collect();
             let body = d.body.clone();
             // FEN-366: the quote it replies to, and its hover tray and menu.
-            let row_key = m.id.to_string();
             let quote = m.quote.as_ref().map(|q| self.message_quote(&row_key, q, cx));
             // FEN-410: a reply a watcher caused carries its tag where a
             // quote would be (agent replies never quote).
@@ -1040,6 +1072,8 @@ impl FennecWindow {
                 on_menu,
                 card: None,
                 caption: None,
+                spacer: None,
+                divider_spacer,
             });
         }
         drop(cache);
@@ -1110,7 +1144,7 @@ impl FennecWindow {
         let reduce = ui::reduce_motion();
         let mut seek = self.main.seek.get().filter(|s| !s.done(s.clock(frame), reduce));
         let lit = seek.map(|s| (s.id.to_string(), s.light(s.clock(frame), reduce)));
-        let (items, lit_ix) = bubbles::bubbles(rows, lit.as_ref().map(|(key, (light, _))| (key.as_str(), *light)));
+        let (items, lit_ix, built) = bubbles::bubbles_built(rows, lit.as_ref().map(|(key, (light, _))| (key.as_str(), *light)));
         if lit.as_ref().is_some_and(|(_, (_, changing))| *changing) && !reduce {
             window.request_animation_frame();
         }
@@ -1164,6 +1198,12 @@ impl FennecWindow {
             }
         }
         self.main.typing_shown.set(working);
+        // FEN-452: what this frame built, measured at the next one; off
+        // plan (the items changed with no notify of the window), the next
+        // frame builds everything.
+        if self.main.cull.borrow_mut().built(&plan, built.keys, built.full, working) {
+            window.request_animation_frame();
+        }
         let empty = self.main.loaded && items.is_empty();
         // FEN-364: no first read yet: say so rather than a blank page
         // (FEN-384: the onboarding's fox, over the list, `waiting.rs`).
@@ -1391,11 +1431,14 @@ mod quote_tests;
 pub(super) mod scrollbar;
 mod seek;
 pub(super) mod sweep;
+pub(in crate::app) mod cull;
 pub(crate) use seek::set_preview_clock as set_seek_clock;
 #[cfg(test)]
 mod seek_tests;
 #[cfg(test)]
 mod scrollbar_tests;
+#[cfg(test)]
+mod cull_tests;
 #[cfg(test)]
 mod enter_tests;
 mod images;

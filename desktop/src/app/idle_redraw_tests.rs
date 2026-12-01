@@ -5,8 +5,7 @@
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route};
 use crate::board::{MainChannel, MainMessage, Project};
-use gpui::{point, px, size, Entity, TestAppContext, VisualTestContext};
-use std::sync::atomic::Ordering::Relaxed;
+use gpui::{px, size, Entity, TestAppContext, VisualTestContext};
 
 fn message(id: u64, agent: bool) -> MainMessage {
     MainMessage {
@@ -61,7 +60,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
 
 
 fn list_builds() -> u64 {
-    crate::bench::CHANNEL.load(Relaxed)
+    crate::bench::channel_builds_here()
 }
 
 #[gpui::test]

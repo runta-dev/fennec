@@ -30,7 +30,7 @@ impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let id = self.id;
         if id == PaneId::Channel {
-            crate::bench::count(&crate::bench::CHANNEL);
+            crate::bench::channel_built();
         }
         motion_layer::building(cached().then_some(id));
         let element = self.root.upgrade().map(|root| root.update(cx, |w, cx| w.pane_contents(id, window, cx)));
@@ -66,6 +66,8 @@ impl FennecWindow {
                         if id == PaneId::Channel {
                             // FEN-392: every notify of the window, once.
                             crate::bench::cause("window");
+                            // FEN-452: what shapes a message may have changed.
+                            super::main_channel::cull::window_notified();
                         }
                         cx.notify()
                     }),

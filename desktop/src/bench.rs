@@ -24,6 +24,10 @@ pub static FRAME_MAX_US: AtomicU64 = AtomicU64::new(0);
 /// FEN-368: times the channel's message list was built again (the rest of
 /// the frames reused it).
 pub static CHANNEL: AtomicU64 = AtomicU64::new(0);
+/// FEN-452: messages built in full for the list (the rest were spacers),
+/// and microseconds spent building the list.
+pub static CHANNEL_ROWS: AtomicU64 = AtomicU64::new(0);
+pub static CHANNEL_US: AtomicU64 = AtomicU64::new(0);
 
 /// FEN-392: why the window was notified, per second: `cause("board")` at
 /// each notify site that runs without user input, and "window" for every
@@ -76,6 +80,15 @@ pub static NO_NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 pub fn no_native() -> bool {
     NO_NATIVE.load(Relaxed)
 }
+
+/// FEN-452: while `/tmp/fennec-desktop-nocull` exists, the channel builds
+/// every message on every frame it draws, as before (no spacers for the
+/// ones far from the view), to compare both ways in the same running app.
+pub static NO_CULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn no_cull() -> bool {
+    NO_CULL.load(Relaxed)
+}
 static FRAME_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub fn frame_start() {
@@ -123,6 +136,23 @@ impl Drop for Timed {
     }
 }
 
+thread_local! {
+    /// FEN-452: list builds on this thread, for tests (the global counter
+    /// also counts other tests' windows built in parallel).
+    static CHANNEL_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The channel's message list was built.
+pub fn channel_built() {
+    count(&CHANNEL);
+    CHANNEL_HERE.with(|c| c.set(c.get() + 1));
+}
+
+/// List builds so far on this thread.
+pub fn channel_builds_here() -> u64 {
+    CHANNEL_HERE.with(|c| c.get())
+}
+
 pub fn count(c: &AtomicU64) {
     c.fetch_add(1, Relaxed);
 }
@@ -138,13 +168,14 @@ pub fn start() {
             NO_CACHE.store(std::path::Path::new("/tmp/fennec-desktop-nocache").exists(), Relaxed);
             OLD_IDLE.store(std::path::Path::new("/tmp/fennec-desktop-fen392-off").exists(), Relaxed);
             NO_NATIVE.store(std::path::Path::new("/tmp/fennec-desktop-nonative").exists(), Relaxed);
+            NO_CULL.store(std::path::Path::new("/tmp/fennec-desktop-nocull").exists(), Relaxed);
             let path = match &env {
                 Some(p) => p.clone(),
                 None if toggle.exists() => toggle.with_extension("jsonl"),
                 None => {
                     gpui::frame_requests::set_counting(false);
                     // Not measuring: start the next second from zero.
-                    for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US, &CHANNEL] {
+                    for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US, &CHANNEL, &CHANNEL_ROWS, &CHANNEL_US] {
                         c.store(0, Relaxed);
                     }
                     take_causes();
@@ -161,16 +192,19 @@ pub fn start() {
             let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
+                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"channel_rows":{},"channel_ms":{:.2},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
                 !no_cache(),
                 !old_idle(),
                 !no_native(),
+                !no_cull(),
                 frame_us as f64 / 1000.0,
                 if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
                 FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,
                 SLOW.swap(0, Relaxed),
                 WINDOW_US.swap(0, Relaxed) as f64 / 1000.0,
                 CHANNEL.swap(0, Relaxed),
+                CHANNEL_ROWS.swap(0, Relaxed),
+                CHANNEL_US.swap(0, Relaxed) as f64 / 1000.0,
                 TERMINAL.swap(0, Relaxed),
                 GRID.swap(0, Relaxed),
                 ROWS.swap(0, Relaxed),

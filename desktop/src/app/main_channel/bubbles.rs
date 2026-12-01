@@ -47,14 +47,33 @@ pub(in crate::app) struct Row {
     /// FEN-440: a line above the bubble, on its side (the thread modal's
     /// author and time).
     pub caption: Option<AnyElement>,
+    /// FEN-452: far from the view, drawn as an empty box this tall (its
+    /// height when last built), and the time divider before it too.
+    pub spacer: Option<f32>,
+    pub divider_spacer: Option<f32>,
+}
+
+/// FEN-452: the list's items as built: each one's key (a row's own, a
+/// time divider's `cull::divider_key`) and whether it was built in full.
+#[derive(Default)]
+pub(in crate::app) struct Built {
+    pub keys: Vec<String>,
+    pub full: Vec<bool>,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
 /// them) of the row `lit` names: a message jumped to (FEN-432), drawn on
 /// the accent at that strength (0..=1).
 pub(in crate::app) fn bubbles(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<AnyElement>, Option<usize>) {
+    let (items, lit_ix, _) = bubbles_built(rows, lit);
+    (items, lit_ix)
+}
+
+/// `bubbles`, with what was built (FEN-452).
+pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<AnyElement>, Option<usize>, Built) {
     let mut lit_ix = None;
     let mut items = Vec::with_capacity(rows.len());
+    let mut built = Built::default();
     // The side of the last bubble (None after an event line) and its time.
     let mut last: Option<(Option<bool>, String)> = None;
     for row in rows {
@@ -63,7 +82,12 @@ pub(in crate::app) fn bubbles(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<
             Some((_, prev)) => crate::local_time::chat_gap(prev, &row.at),
         };
         if divider {
-            items.push(time_divider(&row.at));
+            built.keys.push(super::cull::divider_key(&row.key));
+            built.full.push(row.divider_spacer.is_none());
+            items.push(match row.divider_spacer {
+                Some(h) => spacer(h),
+                None => time_divider(&row.at),
+            });
         }
         // A message right after another from the same side sits closer to it.
         let follows = !divider && last.as_ref().is_some_and(|(agent, _)| *agent == Some(row.agent));
@@ -77,6 +101,12 @@ pub(in crate::app) fn bubbles(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<
         }
         // The row's own top padding: the band starts 6 px above its content.
         let pad = if row.note.is_some() || !follows { 10.0 } else { 4.0 };
+        built.keys.push(row.key.clone());
+        built.full.push(row.spacer.is_none());
+        if let Some(h) = row.spacer {
+            items.push(spacer(h));
+            continue;
+        }
         let item = match row.note {
             Some(note) => h_flex()
                 .w_full()
@@ -91,7 +121,12 @@ pub(in crate::app) fn bubbles(rows: Vec<Row>, lit: Option<(&str, f32)>) -> (Vec<
             None => item,
         });
     }
-    (items, lit_ix)
+    (items, lit_ix, built)
+}
+
+/// FEN-452: an item far from the view: nothing but its height.
+fn spacer(h: f32) -> AnyElement {
+    div().w_full().flex_none().h(px(h)).into_any_element()
 }
 
 /// FEN-432: a row jumped to, on a band of the accent colour that fades
