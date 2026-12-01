@@ -554,6 +554,11 @@ impl FennecWindow {
                     self.ingestions_tab_opened(cx);
                 }
             }
+            // FEN-418 (preview only): the segment's pill held at a position
+            // between Sessions (0) and Ingestions (1); `side-slide:off` lets go.
+            (Some("side-slide"), Some(pos), _) if crate::preview::active() => {
+                segment_slide::SIDE_PIN.with(|p| p.set(pos.parse().ok()));
+            }
             // FEN-318: the project details panel open or closed.
             (Some("side-panel"), Some(which), _) => {
                 self.side_hidden = which == "closed";

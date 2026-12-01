@@ -92,11 +92,17 @@ thread_local! {
     pub(super) static SIDE: Cell<Slide> = const { Cell::new(Slide::resting(0)) };
     /// Its tabs' bounds from this frame's prepaint.
     pub(super) static SIDE_TABS: RefCell<Vec<Option<Bounds<Pixels>>>> = const { RefCell::new(Vec::new()) };
+    /// Preview only (shot hook `side-slide:<pos>`): the pill held still at
+    /// a position, to shoot frames of the slide.
+    pub(super) static SIDE_PIN: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
 /// The side segment now: `selected` is the tab picked (a switch made
 /// elsewhere, e.g. restoring the last tab, lands without sliding).
 pub(super) fn side(selected: usize, now: Instant) -> (f32, f32, bool) {
+    if let Some(pos) = SIDE_PIN.with(Cell::get) {
+        return (pos, 1.0, false);
+    }
     SIDE.with(|s| {
         let mut slide = s.get();
         if slide.to != selected {
