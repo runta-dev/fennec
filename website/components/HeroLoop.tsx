@@ -26,8 +26,7 @@ function LanePeriod({ offset }: { offset: number }) {
 
 export default function HeroLoop() {
   return (
-    <svg className="hero-loop" viewBox="0 0 760 210" role="img" aria-labelledby="hero-loop-title">
-      <title id="hero-loop-title">A coding session started on your Mac moves to the cloud and keeps running while the laptop sleeps, then reopens on the same session.</title>
+    <svg className="hero-loop" viewBox="0 0 760 210" role="img" aria-label="A coding session started on your Mac moves to the cloud and keeps running while the laptop sleeps, then reopens on the same session.">
       <defs>
         <clipPath id="hl-term-clip"><rect x="40" y="34" width="160" height="104" rx="5"/></clipPath>
         <clipPath id="hl-lane-clip"><rect x="482" y="92" width={LANE_WIDTH} height="44"/></clipPath>
