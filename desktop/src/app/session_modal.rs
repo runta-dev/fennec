@@ -29,6 +29,9 @@ pub(crate) struct SessionModal {
     pub tab: ModalTab,
     /// The thread with its messages, for the overview.
     detail: Option<board::Request>,
+    /// FEN-398: the first read of `detail` failed (it is read again in 3 s);
+    /// the overview says so instead of showing its skeleton.
+    load_failed: bool,
     /// `updated` of the thread when it was last fetched (or is being).
     fetched: Option<String>,
     /// The Session tab is resuming the thread's ended session.
@@ -113,6 +116,7 @@ impl FennecWindow {
             thread: thread.clone(),
             tab,
             detail: None,
+            load_failed: false,
             fetched: None,
             resuming: false,
             backdrop: None,
@@ -221,10 +225,30 @@ impl FennecWindow {
                     Ok(request) => {
                         if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread) {
                             m.detail = Some(request);
+                            m.load_failed = false;
                             cx.notify();
                         }
                     }
-                    Err(e) => tracing::warn!("thread {n}: {e:#}"),
+                    Err(e) => {
+                        tracing::warn!("thread {n}: {e:#}");
+                        // FEN-398: no skeleton forever; say so and read again
+                        // in 3 s (the list may not change to trigger it).
+                        let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread && m.detail.is_none())
+                        else {
+                            return;
+                        };
+                        m.load_failed = true;
+                        cx.notify();
+                        this._tasks.push(cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(Duration::from_secs(3)).await;
+                            let _ = this.update(cx, |this, cx| {
+                                if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread && m.detail.is_none()) {
+                                    m.fetched = None;
+                                    cx.notify();
+                                }
+                            });
+                        }));
+                    }
                 }
             });
         }));
@@ -310,19 +334,23 @@ impl FennecWindow {
                 .text_color(c("f_text"))
         };
         let Some(r) = detail else {
+            // FEN-398: the overview's skeleton until the thread is read.
+            let failed = self.session_modal.as_ref().is_some_and(|m| m.load_failed);
             return div()
                 .id("session-modal-overview")
                 .debug_selector(|| "session-modal-overview".into())
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .items_center()
-                .justify_center()
                 .rounded_b(px(INNER_RADIUS))
                 .bg(c("background"))
-                .text_size(px(12.5))
-                .text_color(c("f_muted"))
-                .child(t("loading"))
+                .child(if failed {
+                    div().flex_1().child(super::skeleton::failed()).into_any_element()
+                } else {
+                    super::skeleton::pulse("session-overview-skeleton", "background", super::skeleton::session_overview(wide))
+                        .flex_1()
+                        .into_any_element()
+                })
                 .into_any_element();
         };
         let (asked, images) = r.asked();

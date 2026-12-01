@@ -17,6 +17,9 @@ final class QueueStore {
     var requests: [String: [BoardRequest]] = [:]
     /// Full threads (messages, links), by "project/number".
     var threads: [String: BoardRequest] = [:]
+    /// Threads whose first read failed (FEN-398): their page says so instead
+    /// of showing its skeleton until a read succeeds.
+    var threadLoadFailed: Set<String> = []
     var knowledge: [String: [KnowledgeConcept]] = [:]
     var loaded = false
     /// The last read failed; the list shows what it had (38, 38b).
@@ -332,8 +335,12 @@ final class QueueStore {
     func loadThread(_ project: String, _ number: Int) async {
         let number = boardNumber(project, number)
         guard core != nil, number > 0 else { return }
+        let key = "\(project)/\(number)"
         if let request = try? await get("/v1/projects/\(project)/requests/\(number)", as: BoardRequest.self) {
+            threadLoadFailed.remove(key)
             applyThread(project, number, request)
+        } else if threads[key] == nil {
+            threadLoadFailed.insert(key)
         }
     }
 

@@ -272,6 +272,7 @@
     "desktop.key_hint": {"en-US": "Requests are numbered {key}-1, {key}-2, …", "zh-CN": "请求编号为 {key}-1、{key}-2…"},
     "desktop.knowledge": {"en-US": "Knowledge", "zh-CN": "知识库"},
     "desktop.loading": {"en-US": "Loading…", "zh-CN": "加载中…"},
+    "desktop.load_failed": {"en-US": "Couldn't load. Retrying…", "zh-CN": "加载失败，正在重试…"},
     "desktop.minutes": {"en-US": "{n}m", "zh-CN": "{n} 分钟"},
     "desktop.more": {"en-US": "More", "zh-CN": "增加"},
     "desktop.name": {"en-US": "Name", "zh-CN": "名称"},

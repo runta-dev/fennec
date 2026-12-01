@@ -115,7 +115,14 @@ impl FennecWindow {
                         if cached { 0 } else { clicked.elapsed().as_millis() }
                     );
                 }
-                let Ok(feed) = feed else { return };
+                // FEN-398: a failed first read stops the skeleton.
+                let Ok(feed) = feed else {
+                    if !this.ingestion_feeds.contains_key(&project) && this.load_failed.insert(format!("ingestions:{project}")) {
+                        cx.notify();
+                    }
+                    return;
+                };
+                this.load_failed.remove(&format!("ingestions:{project}"));
                 if this.ingestion_feeds.get(&project) != Some(&feed) {
                     this.ingestion_feeds.insert(project, feed);
                     cx.notify();
@@ -140,7 +147,14 @@ impl FennecWindow {
                 let Some(m) = this.ingestion_modal.as_mut().filter(|m| m.project == project && m.name == name) else {
                     return;
                 };
-                let Ok(mut d) = got else { return };
+                // FEN-398: a failed first read stops the skeleton.
+                let Ok(mut d) = got else {
+                    if m.detail.is_none() && this.load_failed.insert(format!("ingestion:{project}/{name}")) {
+                        cx.notify();
+                    }
+                    return;
+                };
+                this.load_failed.remove(&format!("ingestion:{project}/{name}"));
                 if m.detail.is_none() {
                     eprintln!("ingestions: {name} details read in {} ms", took.as_millis());
                 }
@@ -195,7 +209,7 @@ impl FennecWindow {
     /// The tab's content: one card per ingestion.
     pub(super) fn ingestions_view(&self, project: &str, now: u64, cx: &mut Context<Self>) -> AnyElement {
         let Some(feed) = self.ingestion_feeds.get(project) else {
-            return muted_note(t("ingestions_loading"));
+            return self.ingestions_skeleton(project);
         };
         if feed.ingestions.is_empty() {
             return muted_note(t("ingestions_none"));
@@ -360,7 +374,7 @@ impl FennecWindow {
         let st = detail.as_ref().map(|d| d.status.clone()).or(listed);
         let now = sessions::now_ms();
         let body = match (&detail, tab) {
-            (None, _) => muted_note(t("ingestions_loading")),
+            (None, _) => self.ingestion_body_skeleton(&m.project, &m.name, tab),
             (Some(d), IngestionTab::Overview) => self.ingestion_overview(&d.status, &d.events, now),
             (Some(d), IngestionTab::Events) => self.ingestion_events(d, older, expanded.as_deref(), now, cx),
             (Some(d), IngestionTab::Health) => self.ingestion_health(&d.status, now, asked, cx),
@@ -1254,5 +1268,40 @@ mod tests {
         }
         // Newest first; events without a time last.
         assert_eq!(rows[0].key, "event-8");
+    }
+}
+
+/// FEN-398: the Ingestions list and the modal's body before their first
+/// read (`skeleton.rs`).
+impl FennecWindow {
+    fn ingestions_skeleton(&self, project: &str) -> AnyElement {
+        if self.load_failed.contains(&format!("ingestions:{project}")) {
+            return super::skeleton::failed();
+        }
+        super::skeleton::pulse("ingestions-skeleton", "background", super::skeleton::ingestions()).into_any_element()
+    }
+
+    fn ingestion_body_skeleton(&self, project: &str, name: &str, tab: IngestionTab) -> AnyElement {
+        use super::skeleton;
+        if self.load_failed.contains(&format!("ingestion:{project}/{name}")) {
+            return skeleton::failed();
+        }
+        match tab {
+            IngestionTab::Events => v_flex()
+                .gap(px(10.0))
+                .child(skeleton::pulse("ingestion-skeleton", "background", skeleton::line(13.0, relative(0.62))))
+                .child(skeleton::pulse_rounded(
+                    "ingestion-table-skeleton",
+                    "f_card",
+                    10.0,
+                    skeleton::table(
+                        &[Some(COL_TIME), Some(COL_KIND), Some(COL_THREAD), None, Some(COL_ACTION)],
+                        COL_GAP,
+                        8,
+                    ),
+                ))
+                .into_any_element(),
+            _ => skeleton::pulse("ingestion-skeleton", "background", skeleton::sections()).into_any_element(),
+        }
     }
 }

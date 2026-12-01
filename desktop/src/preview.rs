@@ -47,6 +47,13 @@ pub fn shells() -> std::collections::HashMap<String, Vec<String>> {
 }
 pub fn call(method: &str, path: &str) -> Option<anyhow::Result<Value>> {
     let fixture = FIXTURE.as_ref()?;
+    // FEN-398: `"delays": {"<path prefix>": <ms>}` holds matching reads that
+    // long (board reads run off the main thread), to show loading states.
+    if let Some(delays) = fixture["delays"].as_object() {
+        if let Some(ms) = delays.iter().find(|(prefix, _)| path.starts_with(prefix.as_str())).and_then(|(_, ms)| ms.as_u64()) {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+    }
     Some(if method != "GET" {
         // FEN-342: a fixture may let a write succeed, to show its result
         // (`"writes": {"PATCH /v1/projects/p/requests/1": {}}`).

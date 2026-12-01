@@ -86,8 +86,13 @@ struct RequestThreadView: View {
                         .presentationDetents([.medium])
                 }
                 .sheet(isPresented: $linking) { LinkSheet(project: project, request: request) }
+            } else if queues.threadLoadFailed.contains("\(projectID)/\(queues.boardNumber(projectID, number))") {
+                // FEN-398: no skeleton forever; the page keeps reading it.
+                Text(L10n.text("desktop.load_failed"))
+                    .font(.system(size: 14)).foregroundStyle(Theme.fg2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ThreadSkeleton()
             }
         }
         .pageBackground()

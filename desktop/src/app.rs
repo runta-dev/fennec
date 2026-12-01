@@ -17,6 +17,7 @@ mod motion_layer;
 mod panes;
 mod row_motion;
 mod session_modal;
+pub(crate) mod skeleton;
 mod mark_done;
 mod request_attachments;
 mod tab_close;
@@ -110,6 +111,10 @@ pub struct FennecWindow {
 	pub(crate) board_scope: Option<board::Scope>,
     deleted_projects: std::collections::HashSet<String>,
     pub(crate) requests: HashMap<String, Vec<Request>>,
+    /// FEN-398: lists whose first read failed (`"requests:<project>"`,
+    /// `"ingestions:<project>"`, `"ingestion:<project>/<name>"`): they show
+    /// `skeleton::failed` instead of a skeleton until a read succeeds.
+    pub(crate) load_failed: std::collections::HashSet<String>,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
     /// once while the board write runs. Board fetches still report the old
     /// status until the write lands, so it is applied over them until a
@@ -281,6 +286,7 @@ impl FennecWindow {
 			board_scope: if connect && !crate::preview::active() { None } else { Some(board::Scope::default()) },
             deleted_projects: Default::default(),
             requests: HashMap::new(),
+            load_failed: Default::default(),
             route: None,
             terms: HashMap::new(),
             search,
@@ -791,11 +797,20 @@ impl FennecWindow {
             Err(e) if self.projects.is_empty() => tracing::debug!("board unavailable: {e:#}"),
             Err(_) => {}
         }
-        if let Some((id, Ok(mut list))) = requests {
-            for r in &mut list {
-                self.apply_status_override(&id, r);
+        match requests {
+            Some((id, Ok(mut list))) => {
+                for r in &mut list {
+                    self.apply_status_override(&id, r);
+                }
+                self.load_failed.remove(&format!("requests:{id}"));
+                self.requests.insert(id, list);
             }
-            self.requests.insert(id, list);
+            // FEN-398: a first read that failed stops the skeleton.
+            Some((id, Err(e))) if !self.requests.contains_key(&id) => {
+                tracing::debug!("requests of {id}: {e:#}");
+                self.load_failed.insert(format!("requests:{id}"));
+            }
+            _ => {}
         }
         if self.route.is_none() {
             self.route = self
@@ -1736,6 +1751,8 @@ impl FennecWindow {
         // always the channel and this list; a card opens its session modal.
         let ingestions = self.side_tab == SideTab::Ingestions;
         let q = self.query(cx);
+        // FEN-398: before the project's first read, a skeleton of the list.
+        let unread = !self.requests.contains_key(&p.id);
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
         // FEN-338: a card just marked done stays where it was, as In review,
         // for a moment (its "✓ Done" row), then leaves. FEN-342: no Undo.
@@ -1951,7 +1968,14 @@ impl FennecWindow {
                     .child(self.side_head(p, now, cx))
                     // FEN-334: ingestions' health and their feed.
                     .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
-                    .when(!ingestions && shown.is_empty(), |d| {
+                    .when(!ingestions && unread, |d| {
+                        d.child(if self.load_failed.contains(&format!("requests:{}", p.id)) {
+                            skeleton::failed()
+                        } else {
+                            skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element()
+                        })
+                    })
+                    .when(!ingestions && !unread && shown.is_empty(), |d| {
                         d.child(
                             div()
                                 .py(px(40.0))

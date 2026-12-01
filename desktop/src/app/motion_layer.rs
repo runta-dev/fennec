@@ -13,8 +13,11 @@
 //! paints the moving part into each slot and asks for the next frame. Such
 //! a frame renders only the window's own view and this layer; the panes are
 //! replayed.
+//!
+//! FEN-398: skeletons' veils (`skeleton.rs`) are painted here too, but they
+//! ask for their next frame on a ~30 fps timer, not every display frame.
 use super::*;
-use gpui::{ContentMask, Hsla, TransformationMatrix};
+use gpui::{fill, ContentMask, Hsla, TransformationMatrix, WeakEntity};
 use std::cell::RefCell;
 
 /// Which cached pane a slot belongs to.
@@ -29,6 +32,8 @@ pub(crate) enum PaneId {
 enum Kind {
     Spinner(Hsla),
     Painted(fn(Bounds<Pixels>, &mut Window)),
+    /// FEN-398: a skeleton's veil: the surface colour and corner radius.
+    Veil(Hsla, f32),
 }
 
 struct Slot {
@@ -51,6 +56,13 @@ struct Slots {
 
 thread_local! {
     static SLOTS: RefCell<Slots> = RefCell::default();
+    /// The layer, for skeletons' pulse timer to notify (`handle`).
+    static LAYER: RefCell<Option<WeakEntity<MotionLayer>>> = const { RefCell::new(None) };
+}
+
+/// The layer drawn in the window, to notify for a frame of it alone.
+pub(crate) fn handle() -> Option<WeakEntity<MotionLayer>> {
+    LAYER.with(|l| l.borrow().clone())
 }
 
 /// The window starts a frame: no pane is drawn yet.
@@ -83,6 +95,11 @@ pub(crate) fn building(pane: Option<PaneId>) {
 /// is drawn in place (`fallback`), as before.
 fn slot(size: Size<Pixels>, kind: Kind, fallback: impl FnOnce() -> AnyElement) -> AnyElement {
     let Some(pane) = SLOTS.with(|s| s.borrow().building) else { return fallback() };
+    slot_canvas(pane, kind).w(size.width).h(size.height).flex_none().into_any_element()
+}
+
+/// An empty element that, once laid out, hands its place to the layer.
+fn slot_canvas(pane: PaneId, kind: Kind) -> impl Styled + IntoElement {
     canvas(
         move |bounds, window, _| {
             let mask = window.content_mask();
@@ -90,10 +107,15 @@ fn slot(size: Size<Pixels>, kind: Kind, fallback: impl FnOnce() -> AnyElement) -
         },
         |_, _, _, _| {},
     )
-    .w(size.width)
-    .h(size.height)
-    .flex_none()
-    .into_any_element()
+}
+
+/// FEN-398: a skeleton's veil over the whole of its parent (`skeleton::pulse`),
+/// painted by the layer in a cached pane, in place elsewhere.
+pub(crate) fn veil(surface: Hsla, radius: f32) -> AnyElement {
+    let Some(pane) = SLOTS.with(|s| s.borrow().building) else {
+        return super::skeleton::veil_in_place(surface, radius);
+    };
+    slot_canvas(pane, Kind::Veil(surface, radius)).absolute().inset_0().into_any_element()
 }
 
 /// `ui::activity_spinner`, for a cached pane.
@@ -118,7 +140,9 @@ pub(crate) fn painted(
 pub(crate) struct MotionLayer;
 
 impl Render for MotionLayer {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let me = cx.entity().downgrade();
+        LAYER.with(|l| *l.borrow_mut() = Some(me));
         canvas(|_, _, _| {}, |_, _, window, cx| paint(window, cx)).absolute().size_full()
     }
 }
@@ -126,6 +150,7 @@ impl Render for MotionLayer {
 fn paint(window: &mut Window, cx: &mut App) {
     let still = ui::reduce_motion();
     let mut moving = false;
+    let mut veiled = false;
     SLOTS.with(|s| {
         let s = s.borrow();
         for slot in s.slots.iter().filter(|slot| s.present.contains(&slot.pane)) {
@@ -150,10 +175,18 @@ fn paint(window: &mut Window, cx: &mut App) {
                     );
                 }
                 Kind::Painted(paint) => paint(slot.bounds, window),
+                Kind::Veil(color, radius) => {
+                    veiled = true;
+                    let alpha = super::skeleton::veil_alpha();
+                    window.paint_quad(fill(slot.bounds, color.opacity(alpha)).corner_radii(px(radius)));
+                }
             });
         }
     });
     if moving {
         window.request_animation_frame();
+    } else if veiled {
+        // FEN-398: a skeleton breathes at ~30 fps, not the display's rate.
+        super::skeleton::rearm(cx);
     }
 }

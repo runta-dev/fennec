@@ -812,11 +812,14 @@ fn sessions_actor(value: &str) -> String {
 
 
 /// What the Knowledge page shows until its first load finishes: the filters,
-/// the list and the reader in the same places as the real page, breathing.
+/// the list and the reader in the same places as the real page, breathing
+/// (FEN-398: the shared `skeleton` pulse, ~30 fps, not a per-frame
+/// animation of the whole window).
 fn knowledge_skeleton() -> impl IntoElement {
-    let bar = |w: DefiniteLength, h: f32| div().w(w).h(px(h)).flex_none().rounded(px(h / 2.0)).bg(c("f_line"));
+    use crate::app::skeleton;
+    let bar = |w: DefiniteLength, h: f32| skeleton::bar(w, h);
     const TITLES: [f32; 6] = [0.78, 0.62, 0.86, 0.54, 0.7, 0.6];
-    v_flex()
+    let page = v_flex()
         .flex_1()
         .min_h_0()
         .gap(px(12.0))
@@ -863,12 +866,6 @@ fn knowledge_skeleton() -> impl IntoElement {
                             div().w_full().max_w(px(760.0)).child(bar(relative(w), 10.0))
                         })),
                 ),
-        )
-        .with_animation(
-            "knowledge-skeleton",
-            Animation::new(std::time::Duration::from_millis(1600))
-                .repeat()
-                .with_easing(pulsating_between(0.45, 1.0)),
-            |el, delta| el.opacity(delta),
-        )
+        );
+    skeleton::pulse("knowledge-skeleton", "background", page).flex_1().min_h_0()
 }
