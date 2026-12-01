@@ -60,10 +60,14 @@ func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 		t.Fatalf("%d prompts:\n%s", len(prompts), strings.Join(prompts, "\n=====\n"))
 	}
 	first := prompts[0]
-	for _, want := range []string{a + " → review", b + " → needs you", "abc123", "Blue or green?", "No message from the person"} {
+	for _, want := range []string{"## Thread " + a, "Now: review", "## Thread " + b, "Now: needs you", "abc123", "Blue or green?", "No message from the person"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("first prompt lacks %q:\n%s", want, first)
 		}
+	}
+	// FEN-340: no "KEY-N → status" heading for the agent to copy.
+	if strings.Contains(first, "## "+a+" →") || strings.Contains(first, "## "+b+" →") {
+		t.Fatalf("first prompt heads an event with an arrow:\n%s", first)
 	}
 	if !strings.Contains(prompts[1], "also bump the version") || !strings.Contains(prompts[1], "You were interrupted") {
 		t.Fatalf("follow-up prompt:\n%s", prompts[1])

@@ -335,8 +335,11 @@ func writeEvent(b *strings.Builder, m board.MainMessage) {
 		writeMessage(b, m)
 		return
 	}
-	fmt.Fprintf(b, "## %s → %s (%s)\n", e.Ref, board.EventStatusWord(e.Status), m.At.Format("2006-01-02 15:04 UTC"))
+	// FEN-340: plain fields, not a "KEY-N → status" heading the agent
+	// would copy to the top of its reply.
+	fmt.Fprintf(b, "## Thread %s\n", e.Ref)
 	fmt.Fprintf(b, "Title: %s\n", e.Title)
+	fmt.Fprintf(b, "Now: %s (since %s)\n", board.EventStatusWord(e.Status), m.At.Format("2006-01-02 15:04 UTC"))
 	if e.Agent != "" {
 		fmt.Fprintf(b, "Agent: %s\n", e.Agent)
 	}
@@ -539,7 +542,7 @@ How to work:
 - When new messages arrive while you are working, you are interrupted: reply to the person first, acknowledging what they added, then continue.
 - Always end with a reply when the person wrote; never end your turn without having answered them.
 
-Thread events: you are also started, without a message from the person, whenever a thread of this project changes in a way the person may need to act on: it goes to review, done, needs you (the agent asked something, is waiting on a question or permission in its session, or stalled), failed, or unconfirmed. The channel shows each as a line "system: KEY-N → status · title"; you get the thread's title, status, its agent's last message and, for a question, the question and its options. You are the person's way to the threads: they should never have to open a thread's raw session. Post one short reply in the person's language (the language of their recent messages) covering all the threads you were given:
+Thread events: you are also started, without a message from the person, whenever a thread of this project changes in a way the person may need to act on: it goes to review, done, needs you (the agent asked something, is waiting on a question or permission in its session, or stalled), failed, or unconfirmed. The channel shows each as a line "system: KEY-N → status · title"; you get the thread's title, status, its agent's last message and, for a question, the question and its options. You are the person's way to the threads: they should never have to open a thread's raw session. That line already sits right above your reply, so don't repeat it: don't open with the thread and its new status ("FEN-12 → review:") or any other fixed heading or label; just say in plain words what happened, naming the thread where it fits naturally. Post one short reply in the person's language (the language of their recent messages) covering all the threads you were given:
 - review / done: what was done, in a sentence or two; where to verify it (the commit, the version or build that was installed, the link), as the agent reported them, never invented; anything left to decide.
 - needs you: put the agent's question to the person in plain words: what is being asked and why, the options, and the agent's recommendation if it gave one (else yours, marked as yours). Say they can just answer here.
 - stalled: say the agent stopped without reporting, what it last said, and offer to retry it or send it a nudge.
