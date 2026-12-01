@@ -128,12 +128,17 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 	if err = change(&c); err != nil {
 		return c, err
 	}
+	all := c.Messages
 	if len(c.Messages) > MainKeep {
 		c.Messages = append([]MainMessage(nil), c.Messages[len(c.Messages)-MainKeep:]...)
 	}
 	if err = writeJSON(s.mainPath(project), c); err != nil {
 		return c, err
 	}
+	// The daily history files (FEN-310) follow the channel. A failure there
+	// never loses the post: the next change, or the runner's start, writes
+	// what is missing.
+	logHistory(project, s.syncHistory(project, all))
 	notifyChanged()
 	return c, nil
 }

@@ -139,6 +139,55 @@ func TestLiveOwnerAgent(t *testing.T) {
 	}
 }
 
+// TestLiveOwnerHistory checks a real owner agent finds, in the daily
+// history files (FEN-310), a message older than its prompt's recent part:
+// FENNEC_LIVE_OWNER=<path to a built fennec-terminal>.
+func TestLiveOwnerHistory(t *testing.T) {
+	terminal := os.Getenv("FENNEC_LIVE_OWNER")
+	if terminal == "" {
+		t.Skip("set FENNEC_LIVE_OWNER to a built fennec-terminal")
+	}
+	s, p := setup(t)
+	day := time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { day = day.Add(time.Minute); return day }
+	s.PostMain(p.ID, "shiqimei", "For the record: the codename of the iPad redesign is Marmalade Heron.", false)
+	s.PostMain(p.ID, "owner", "Noted.", true)
+	for i := 0; i < 2*recentMessages; i++ {
+		s.PostMain(p.ID, "shiqimei", fmt.Sprintf("unrelated note %d", i), i%2 == 1)
+	}
+	s.TakeMain(p.ID)
+	s.SetMainWorking(p.ID, false)
+	s.Now = nil
+	r := Runner{Store: s, Terminal: terminal, Command: func(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error) {
+		cmd := exec.CommandContext(ctx, agent, args...)
+		cmd.Env = append(os.Environ(), "IS_SANDBOX=1")
+		return cmd, nil
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx)
+	asked, _ := s.PostMain(p.ID, "shiqimei", "What codename did I give the iPad redesign at the start of November? Just the name.", false)
+	today := board.MainHistoryFile(asked.At.Format("2006-01-02"))
+	waitFor(t, 4*time.Minute, func() bool {
+		c, _ := s.Main(p.ID)
+		return !c.Working && len(c.MainPending()) == 0 && c.Messages[len(c.Messages)-1].Agent
+	})
+	c, _ := s.Main(p.ID)
+	answer := c.Messages[len(c.Messages)-1].Body
+	t.Logf("answer: %s", answer)
+	if !strings.Contains(answer, "Marmalade Heron") {
+		t.Fatalf("the agent did not find it: %q", answer)
+	}
+	data, err := os.ReadFile(s.MainHistoryDir(p.ID) + "/" + today)
+	if err != nil || !strings.Contains(string(data), "What codename did I give") || !strings.Contains(string(data), "] owner agent:\n") {
+		t.Fatalf("today's file %s: %q, %v", today, data, err)
+	}
+	entries, _ := os.ReadDir(s.MainHistoryDir(p.ID))
+	for _, e := range entries {
+		t.Logf("history: %s", e.Name())
+	}
+}
+
 func waitFor(t *testing.T, d time.Duration, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(d)

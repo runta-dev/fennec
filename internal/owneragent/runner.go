@@ -10,7 +10,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -52,6 +51,11 @@ func (r Runner) Run(ctx context.Context) {
 	for _, p := range projects {
 		if err := r.Store.SetMainWorking(p, false); err != nil {
 			log.Printf("main channel %s: %v", p, err)
+		}
+		// Writes the daily history files of channels from before FEN-310,
+		// and whatever an earlier failure left out.
+		if err := r.Store.SyncMainHistory(p); err != nil {
+			log.Printf("main channel %s: history files: %v", p, err)
 		}
 	}
 	running := map[string]bool{}
@@ -114,7 +118,9 @@ func (r Runner) session(parent context.Context, project string) error {
 	defer cancel()
 
 	author := taken[len(taken)-1].Author
-	dir := filepath.Join(r.Store.MainDir(project), "work")
+	// The agent works in its channel's history directory (FEN-310), so
+	// ls, grep and cat reach the daily files directly.
+	dir := r.Store.MainHistoryDir(project)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -123,9 +129,9 @@ func (r Runner) session(parent context.Context, project string) error {
 		"env": map[string]string{"FENNEC_MAIN_AUTHOR": author, "FENNEC_MAIN_HOME": r.Store.Home, "FENNEC_MAIN_PROJECT": project},
 	}}})
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", string(mcp),
-		"--allowedTools", "mcp__" + serverName + "__reply,mcp__" + serverName + "__thread",
-		"--permission-mode", "bypassPermissions", "--append-system-prompt", r.systemPrompt(project)}
+		"--no-session-persistence", "--tools", strings.Join(readTools, ","), "--strict-mcp-config", "--mcp-config", string(mcp),
+		"--allowedTools", strings.Join(allowedTools(), ","),
+		"--permission-mode", "dontAsk", "--append-system-prompt", r.systemPrompt(project)}
 	cmd, err := r.Command(ctx, r.Store.Home, "claude", args)
 	if err != nil {
 		r.fail(project, start, "", err)
@@ -284,13 +290,17 @@ func (l *limited) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// recentMessages is how many earlier channel messages a fresh agent's
+// prompt holds; the history files have the rest (FEN-310).
+const recentMessages = 20
+
 // firstPrompt hands a fresh agent its project's board, the recent channel
 // and the person's new messages.
 func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
 	var b strings.Builder
 	b.WriteString("# The project right now\n\n")
 	b.WriteString(r.boardContext(project))
-	b.WriteString("\n# Earlier in the project's channel\n\n")
+	b.WriteString("\n# Earlier in the project's channel (recent only; older messages are in the history files)\n\n")
 	c, _ := r.Store.Main(project)
 	var earlier []board.MainMessage
 	for _, m := range c.Messages {
@@ -298,8 +308,8 @@ func (r Runner) firstPrompt(project string, taken []board.MainMessage) string {
 			earlier = append(earlier, m)
 		}
 	}
-	if len(earlier) > 20 {
-		earlier = earlier[len(earlier)-20:]
+	if len(earlier) > recentMessages {
+		earlier = earlier[len(earlier)-recentMessages:]
 	}
 	if len(earlier) == 0 {
 		b.WriteString("(nothing)\n")
@@ -329,11 +339,26 @@ func writeMessage(b *strings.Builder, m board.MainMessage) {
 	if m.Agent {
 		who = "you (owner agent)"
 	}
-	fmt.Fprintf(b, "[%s] %s:\n%s\n", m.At.Format("2006-01-02 15:04 UTC"), who, m.Body)
-	for _, a := range m.Attachments {
-		fmt.Fprintf(b, "[image %s, %d×%d]\n", a.ID, a.Width, a.Height)
+	board.FormatMainMessage(b, m, who)
+}
+
+// readTools are the built-in tools the owner agent has besides reply and
+// thread (FEN-310): enough to look through its channel's history files.
+var readTools = []string{"Bash", "Read", "Grep", "Glob"}
+
+// readCommands are the shell commands it may run. The agent runs in
+// dontAsk mode: anything not allowed here is refused rather than asked
+// about, so it can't write files (no redirects, no rm, no touch), and Claude
+// Code only lets these commands, and Read, Grep and Glob, read inside its
+// working directory, the channel's history.
+var readCommands = []string{"ls", "cat", "grep", "rg", "head", "tail", "wc"}
+
+func allowedTools() []string {
+	out := []string{"mcp__" + serverName + "__reply", "mcp__" + serverName + "__thread"}
+	for _, c := range readCommands {
+		out = append(out, "Bash("+c+":*)")
 	}
-	b.WriteString("\n")
+	return out
 }
 
 // maxImageBytes and maxImageSide are what the model accepts per image.
@@ -446,11 +471,16 @@ func oneLine(s string, n int) string {
 
 const systemPrompt = `You are the owner agent of the Fennec project %s (key %s).
 
-The project's channel is the person's asynchronous line to this project, not a coding session. Every project has its own owner agent and channel; you look after this one only. Each time the person posts, a fresh owner agent (you) is started with the project's threads and the recent channel; when you have answered, you end, and the next message starts a new one. You do not write code or run commands yourself. Coding agents do the work in Fennec threads (requests), one per piece of work.
+The project's channel is the person's asynchronous line to this project, not a coding session. Every project has its own owner agent and channel; you look after this one only. Each time the person posts, a fresh owner agent (you) is started with the project's threads and the recent channel; when you have answered, you end, and the next message starts a new one. You do not write code or change files yourself. Coding agents do the work in Fennec threads (requests), one per piece of work.
 
 Your tools:
 - reply: post to the person in the project's channel. The person never sees your plain text output, only what you post with reply.
 - thread: create a thread in this project (an agent starts on it), change a thread's status (done, reopen, retry), or send a follow-up message to the agent working on a thread.
+- Bash (only ls, cat, grep, rg, head, tail, wc), Read, Grep and Glob: read the channel's history files. Nothing else can be run, and nothing can be written.
+
+The channel's history:
+- Your prompt holds only the last %d messages of the channel. The whole history is in plain-text files in your working directory, %s, one per UTC day, named YYYY-MM-DD.txt (e.g. %s). Each message is a line "[YYYY-MM-DD HH:MM UTC] author:" followed by its text and a blank line; the owner agent's messages are by "owner agent", and an image shows as a line "[image <id>, W×H]".
+- When the person refers to something said earlier that is not in your prompt ("what I said last week", "that idea about X"), look it up before answering: ls to see the days, grep -n -i (or rg) for words across *.txt, then cat or Read the day or the lines around a match. Don't guess at earlier conversations.
 
 How to work:
 - Answer in the person's language. Be brief and concrete; name threads as KEY-N (e.g. FEN-12).
@@ -466,5 +496,7 @@ func (r Runner) systemPrompt(project string) string {
 	if p, err := r.Store.Project(project); err == nil {
 		name, key = p.Name, p.Key
 	}
-	return fmt.Sprintf(systemPrompt, name, key)
+	dir := r.Store.MainHistoryDir(project)
+	example := board.MainHistoryFile(time.Now().UTC().Format("2006-01-02"))
+	return fmt.Sprintf(systemPrompt, name, key, recentMessages, dir, example)
 }
