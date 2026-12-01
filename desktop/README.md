@@ -58,6 +58,14 @@ that view. Fixtures prove visual layout only, not live runtime behavior.
 
 ## Keyboard preferences
 
+For live screenshot checks without taking focus from the person's window, launch
+a separate desktop process with `FENNEC_DESKTOP_SHOT_BACKGROUND=1` and its own
+`FENNEC_DESKTOP_SHOT` path. It uses the real daemon and board. The window opens
+behind existing windows; `hover:`, `press:` and `click:` operate only in that
+process, and `theme:` changes only its in-memory palette. `agenda-update:<id>`
+opens an event's agenda changes through the same handler as its click. Stop the
+test process by its recorded PID after capturing the result.
+
 `~/.config/fennec/desktop-keys.json` accepts Herdr's `global` and `terminal`
 key-to-action maps. The map is read when the native window starts; it does not
 change Herdr's configuration. Supported actions include new/close/previous/next

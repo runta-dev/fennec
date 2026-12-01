@@ -36,6 +36,10 @@ pub fn path() -> Option<PathBuf> {
     std::env::var_os("FENNEC_DESKTOP_SHOT").map(PathBuf::from)
 }
 
+pub fn background() -> bool {
+    path().is_some() && std::env::var("FENNEC_DESKTOP_SHOT_BACKGROUND").as_deref() == Ok("1")
+}
+
 pub fn request(shot: &Path) -> Option<String> {
     let request = PathBuf::from(format!("{}.request", shot.display()));
     let text = std::fs::read_to_string(&request).ok()?;

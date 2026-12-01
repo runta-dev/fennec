@@ -93,6 +93,10 @@ fn agenda_event_opens_its_changed_child_and_clears_highlight(cx: &mut TestAppCon
     assert!(cx.debug_bounds("main-event-5").is_some(), "intervening message separates groups");
     cx.simulate_click(event.center(), Modifiers::default());
     cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update(|window, cx| { window.simulate_next_frame(cx); });
+        cx.run_until_parked();
+    }
     cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, SideTab::Agenda));
     assert!(cx.debug_bounds("agenda-change-2").is_some(), "changed child expanded and highlighted");
     assert!(cx.debug_bounds("agenda-change-3").is_some(), "both updates contribute their changes");
@@ -113,6 +117,10 @@ fn agenda_event_scrolls_to_changed_content_and_legacy_does_not_guess(cx: &mut Te
     let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": after}));
     cx.update(|window, cx| app.update(cx, |app, cx| app.open_agenda_update(project.into(), 2, window, cx)));
     cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update(|window, cx| { window.simulate_next_frame(cx); });
+        cx.run_until_parked();
+    }
     let changed = cx.debug_bounds("agenda-change-41").expect("changed child rendered");
     let viewport = cx.debug_bounds("side-scroll").expect("agenda viewport");
     assert!(changed.origin.y >= viewport.origin.y && changed.bottom() <= viewport.bottom(), "changed child must be visible: {changed:?}, {viewport:?}");

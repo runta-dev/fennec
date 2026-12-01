@@ -556,7 +556,7 @@ impl FennecWindow {
             }
             // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
             // shot shows hover states. Preview only.
-            (Some("hover"), Some(xy), _) if crate::preview::active() => {
+            (Some("hover"), Some(xy), _) if crate::preview::active() || crate::shot::background() => {
                 if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
                     self._tasks.push(cx.spawn_in(window, async move |_, cx| {
                         let _ = cx.update(|window, cx| {
@@ -575,7 +575,7 @@ impl FennecWindow {
             }
             // FEN-402: the left button held down at (x, y) and not let go, so a
             // shot shows press states (nothing is clicked). Preview only.
-            (Some(kind @ ("press" | "click")), Some(xy), _) if crate::preview::active() => {
+            (Some(kind @ ("press" | "click")), Some(xy), _) if crate::preview::active() || crate::shot::background() => {
                 if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
                     let release = kind == "click";
                     self._tasks.push(cx.spawn_in(window, async move |_, cx| {
@@ -692,7 +692,7 @@ impl FennecWindow {
                 screen_motion::pin(t.parse().ok());
             }
             // FEN-436 (preview only): the dark/light switch, as Settings makes it.
-            (Some("theme"), Some(which), _) if crate::preview::active() => {
+            (Some("theme"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
                 crate::settings::set_dark(which == "dark");
             }
             // FEN-33: the Settings theme buttons, for live shots of a theme

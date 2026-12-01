@@ -133,6 +133,7 @@ fn main() {
                 window_min_size: Some(size(px(900.0), px(560.0))),
                 // On macOS the window is shown by `show_after_first_frame`.
                 show: !cfg!(target_os = "macos"),
+                focus: !shot::background(),
                 ..Default::default()
             };
             let handle = cx
@@ -156,7 +157,9 @@ fn main() {
             show_after_first_frame(handle, cx);
             #[cfg(not(target_os = "macos"))]
             let _ = handle;
-            cx.activate(true);
+            if !shot::background() {
+                cx.activate(true);
+            }
             // The window is the program: closing it ends it (the menu bar app starts it again).
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
@@ -232,7 +235,11 @@ fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
         draw();
         unsafe {
             let window: *mut AnyObject = msg_send![view as *mut AnyObject, window];
-            let _: () = msg_send![window, makeKeyAndOrderFront: std::ptr::null_mut::<AnyObject>()];
+            if shot::background() {
+                let _: () = msg_send![window, orderBack: std::ptr::null_mut::<AnyObject>()];
+            } else {
+                let _: () = msg_send![window, makeKeyAndOrderFront: std::ptr::null_mut::<AnyObject>()];
+            }
         }
     })
     .detach();
