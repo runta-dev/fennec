@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // Every fixture below is synthetic.
@@ -307,5 +309,54 @@ func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
 	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "steady_builder" || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
+	}
+}
+
+func zstWrite(t *testing.T, file string, lines ...string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(file), 0700)
+	enc, _ := zstd.NewWriter(nil)
+	data := enc.EncodeAll([]byte(strings.Join(lines, "\n")+"\n"), nil)
+	enc.Close()
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodexArchivedCompressedAndDeduped(t *testing.T) {
+	home := t.TempDir()
+	meta := func(id string) string {
+		return codexLine("session_meta", "2026-09-01 10:00", `{"id":"`+id+`","cwd":"/fixture"}`)
+	}
+	one := []string{meta("conv-one"), codexUser("2026-09-01 10:00", "one two"), codexTokens("2026-09-01 10:01", 10, 0, 5)}
+	// Live copy (nested year/month/day, plain) and an archived .zst copy of the same conversation with one more message.
+	write(t, filepath.Join(home, ".codex/sessions/2026/09/01/rollout-one.jsonl"), one...)
+	zstWrite(t, filepath.Join(home, ".codex/archived_sessions/rollout-one.jsonl.zst"), append(one, codexUser("2026-09-01 10:05", "three"))...)
+	// A compressed rollout nested in sessions, and one without session_meta.
+	zstWrite(t, filepath.Join(home, ".codex/sessions/2026/10/02/rollout-two.jsonl.zst"), meta("conv-two"), codexUser("2026-10-02 11:00", "four five six"))
+	write(t, filepath.Join(home, ".codex/archived_sessions/2026/11/rollout-three.jsonl"), codexUser("2026-11-03 12:00", "seven"))
+	r, data := collect(t, home)
+	c := r.Agents["codex"]
+	if c.Sessions != 3 || c.MessagesFromMe != 4 || c.WordsFromMe != 7 || c.FirstDate != "2026-09-01" || c.LastDate != "2026-11-03" || c.ActiveDays != 3 {
+		t.Fatalf("codex %+v", c)
+	}
+	if got := c.TokensByModel["unknown"]; got.Total != 15 {
+		t.Fatalf("tokens counted once: %+v", c.TokensByModel)
+	}
+	if strings.Contains(string(data), "conv-") {
+		t.Fatal("session id in output")
+	}
+}
+
+func TestPersonaOverrideVisible(t *testing.T) {
+	got := Choose(fakePicker{c: PersonaChoice{"deep_diver", "Patience is your superpower."}}, PersonaInput{Agents: 3})
+	if got.Persona != "deep_diver" || got.Deterministic != "studio_head" || !got.Overridden || got.Source != "agents" {
+		t.Fatalf("override %+v", got)
+	}
+	if d := Choose(nil, PersonaInput{Agents: 3}); d.Overridden || d.Source != "deterministic" || d.Deterministic != "studio_head" {
+		t.Fatalf("deterministic %+v", d)
+	}
+	if f := Choose(fakePicker{c: PersonaChoice{"wizard", "x"}}, PersonaInput{Agents: 3}); f.Overridden || f.Source != "fallback" {
+		t.Fatalf("fallback %+v", f)
 	}
 }

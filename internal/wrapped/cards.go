@@ -262,32 +262,37 @@ func ValidateChoice(c PersonaChoice) error {
 	return nil
 }
 
-// PersonaResult is the chosen persona as output.
+// PersonaResult is the chosen persona as output. Source is
+// "deterministic" (no picker), "agents" (a valid picker answer) or
+// "fallback" (the picker failed). Deterministic is always the rule's pick;
+// Overridden is set when the final persona differs from it.
 type PersonaResult struct {
-	Persona  string `json:"persona"`
-	Title    string `json:"title"`
-	Art      string `json:"art"`
-	Praise   string `json:"praise"`
-	Fallback bool   `json:"fallback"`
+	Persona       string `json:"persona"`
+	Title         string `json:"title"`
+	Art           string `json:"art"`
+	Praise        string `json:"praise"`
+	Source        string `json:"source"`
+	Deterministic string `json:"deterministic"`
+	Overridden    bool   `json:"overridden"`
+	Fallback      bool   `json:"fallback"`
 }
 
 // Choose asks picker (nil means deterministic) and falls back to the
 // deterministic pick and its fixed praise on any error or invalid answer.
 func Choose(picker PersonaPicker, in PersonaInput) PersonaResult {
-	fallback := picker != nil
-	var c PersonaChoice
-	var err error
+	det, _ := DeterministicPicker{}.Pick(in)
+	c, source := det, "deterministic"
 	if picker != nil {
-		c, err = picker.Pick(in)
+		answer, err := picker.Pick(in)
 		if err == nil {
-			err = ValidateChoice(c)
+			err = ValidateChoice(answer)
+		}
+		if err == nil {
+			c, source = answer, "agents"
+		} else {
+			source = "fallback"
 		}
 	}
-	if picker == nil || err != nil {
-		c, _ = DeterministicPicker{}.Pick(in)
-	} else {
-		fallback = false
-	}
 	p := persona(c.Persona)
-	return PersonaResult{p.ID, p.Title, p.ID, strings.TrimSpace(c.Praise), fallback}
+	return PersonaResult{p.ID, p.Title, p.ID, strings.TrimSpace(c.Praise), source, det.Persona, p.ID != det.Persona, source == "fallback"}
 }

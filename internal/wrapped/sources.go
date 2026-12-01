@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -12,20 +13,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
+
 	"fennec/internal/runtime"
 	"fennec/internal/transcript"
 
 	_ "modernc.org/sqlite"
 )
 
-// eachLine calls fn with every line of a file, however long.
+// eachLine calls fn with every line of a file, however long. Files ending
+// in .zst (Codex compresses older rollouts) are decompressed as they stream.
 func eachLine(file string, fn func(line []byte, offset int64)) {
 	f, err := os.Open(file)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 1<<20)
+	var input io.Reader = f
+	if strings.HasSuffix(file, ".zst") {
+		decoder, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			return
+		}
+		defer decoder.Close()
+		input = decoder
+	}
+	r := bufio.NewReaderSize(input, 1<<20)
 	var offset int64
 	for {
 		line, err := r.ReadBytes('\n')
@@ -134,27 +147,40 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 	return data
 }
 
-// collectCodex reads sessions/ and archived_sessions/ rollouts. token_count
-// events carry running totals; each event adds its increase to the model of
-// the latest turn_context.
+// collectCodex reads rollouts under sessions/ and archived_sessions/, at
+// any depth, plain or .zst. token_count events carry running totals; each
+// event adds its increase to the model of the latest turn_context. A
+// conversation found twice (live and archived) counts once, by its
+// session_meta ID or else its path: the copy with more records wins, then
+// the first path in sorted order.
 func collectCodex(home string, inYear func(int64) bool) agentData {
-	var data agentData
 	type usage struct {
 		Input  int64 `json:"input_tokens"`
 		Cached int64 `json:"cached_input_tokens"`
 		Output int64 `json:"output_tokens"`
 		Total  int64 `json:"total_tokens"`
 	}
+	type rollout struct {
+		s      session
+		tokens agentData
+	}
+	byID := map[string]rollout{}
+	var order []string
+	rolloutName := func(n string) bool {
+		return strings.HasPrefix(n, "rollout-") && (strings.HasSuffix(n, ".jsonl") || strings.HasSuffix(n, ".jsonl.zst"))
+	}
 	for _, dir := range runtime.AgentHomes(home, "codex") {
 		for _, root := range []string{"sessions", "archived_sessions"} {
-			for _, file := range logFiles(filepath.Join(dir, root), func(n string) bool { return strings.HasPrefix(n, "rollout-") && strings.HasSuffix(n, ".jsonl") }) {
-				model := ""
+			for _, file := range logFiles(filepath.Join(dir, root), rolloutName) {
+				model, id := "", ""
 				var last usage
+				var tokens agentData
 				skip := func(line []byte) bool {
 					var r struct {
 						Type      string `json:"type"`
 						Timestamp string `json:"timestamp"`
 						Payload   struct {
+							ID    string `json:"id"`
 							Type  string `json:"type"`
 							Model string `json:"model"`
 							Info  *struct {
@@ -166,6 +192,8 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 						return true
 					}
 					switch {
+					case r.Type == "session_meta" && id == "":
+						id = r.Payload.ID
 					case r.Type == "turn_context" && r.Payload.Model != "":
 						model = r.Payload.Model
 					case r.Type == "event_msg" && r.Payload.Type == "token_count" && r.Payload.Info != nil:
@@ -177,13 +205,32 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 						last = now
 						if inYear(timeMS(r.Timestamp)) {
 							// Codex counts cached input inside input_tokens.
-							data.addTokens(model, Tokens{d.Input - d.Cached, d.Cached, d.Output, d.Total})
+							tokens.addTokens(model, Tokens{d.Input - d.Cached, d.Cached, d.Output, d.Total})
 						}
 					}
 					return false
 				}
-				data.sessions = append(data.sessions, transcriptSession(file, inYear, skip))
+				s := transcriptSession(file, inYear, skip)
+				key := id
+				if key == "" {
+					key = file
+				}
+				prev, seen := byID[key]
+				if !seen {
+					order = append(order, key)
+				}
+				if !seen || len(s.times) > len(prev.s.times) {
+					byID[key] = rollout{s, tokens}
+				}
 			}
+		}
+	}
+	var data agentData
+	for _, key := range order {
+		r := byID[key]
+		data.sessions = append(data.sessions, r.s)
+		for model, t := range r.tokens.tokens {
+			data.addTokens(model, t)
 		}
 	}
 	return data
