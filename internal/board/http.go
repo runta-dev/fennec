@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -366,48 +367,81 @@ func (s Store) Handler() http.Handler {
 	// it; /wait/{stamp} answers once it differs from that stamp (or after
 	// 20 s); POST adds the person's message, which wakes the project's owner
 	// agent.
-	mux.HandleFunc("GET /v1/projects/{id}/main", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.Main(r.PathValue("id"))
-		reply(w, c.Visible(), err)
-	})
-	// FEN-322: only the messages newer than {after}, for a client that
-	// keeps the channel it read (switching projects shows it at once).
-	mux.HandleFunc("GET /v1/projects/{id}/main/after/{after}", func(w http.ResponseWriter, r *http.Request) {
-		after, err := strconv.Atoi(r.PathValue("after"))
-		if err != nil {
-			reply(w, nil, ErrInvalid)
-			return
+	// FEN-376: each read also comes bare, under /main/bare/..., without
+	// the images' thumbnails (MainChannel.Bare); a client reads those
+	// separately from /main/thumbnails/{ids}. The plain routes still carry
+	// them, for clients that predate it.
+	for _, prefix := range []string{"/v1/projects/{id}/main", "/v1/projects/{id}/main/bare"} {
+		bare := strings.HasSuffix(prefix, "/bare")
+		send := func(w http.ResponseWriter, c MainChannel, err error) {
+			if bare && err == nil {
+				c = c.Bare()
+			}
+			reply(w, c, err)
 		}
-		c, err := s.Main(r.PathValue("id"))
-		reply(w, c.Visible().After(after), err)
-	})
-	// FEN-358: one page of the channel, the newest {limit} messages (before
-	// message {before}, for the page above the one shown); "older" says
-	// whether there is more history before it.
-	mainPage := func(w http.ResponseWriter, r *http.Request, before string) {
-		limit, err := strconv.Atoi(r.PathValue("limit"))
-		b, berr := strconv.Atoi(before)
-		if err != nil || berr != nil || limit < 1 || b < 0 {
-			reply(w, nil, ErrInvalid)
-			return
+		mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {
+			c, err := s.Main(r.PathValue("id"))
+			send(w, c.Visible(), err)
+		})
+		// FEN-322: only the messages newer than {after}, for a client that
+		// keeps the channel it read (switching projects shows it at once).
+		mux.HandleFunc("GET "+prefix+"/after/{after}", func(w http.ResponseWriter, r *http.Request) {
+			after, err := strconv.Atoi(r.PathValue("after"))
+			if err != nil {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			c, err := s.Main(r.PathValue("id"))
+			send(w, c.Visible().After(after), err)
+		})
+		// FEN-358: one page of the channel, the newest {limit} messages
+		// (before message {before}, for the page above the one shown);
+		// "older" says whether there is more history before it.
+		mainPage := func(w http.ResponseWriter, r *http.Request, before string) {
+			limit, err := strconv.Atoi(r.PathValue("limit"))
+			b, berr := strconv.Atoi(before)
+			if err != nil || berr != nil || limit < 1 || b < 0 {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			c, err := s.Main(r.PathValue("id"))
+			send(w, c.Visible().Page(b, limit), err)
 		}
-		c, err := s.Main(r.PathValue("id"))
-		reply(w, c.Visible().Page(b, limit), err)
+		mux.HandleFunc("GET "+prefix+"/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
+			mainPage(w, r, "0")
+		})
+		mux.HandleFunc("GET "+prefix+"/before/{before}/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
+			mainPage(w, r, r.PathValue("before"))
+		})
+		mux.HandleFunc("GET "+prefix+"/wait/{stamp}/after/{after}", func(w http.ResponseWriter, r *http.Request) {
+			after, err := strconv.Atoi(r.PathValue("after"))
+			if err != nil {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
+			send(w, c.Visible().After(after), err)
+		})
+		mux.HandleFunc("GET "+prefix+"/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
+			c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
+			send(w, c.Visible(), err)
+		})
 	}
-	mux.HandleFunc("GET /v1/projects/{id}/main/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
-		mainPage(w, r, "0")
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/main/before/{before}/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
-		mainPage(w, r, r.PathValue("before"))
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}/after/{after}", func(w http.ResponseWriter, r *http.Request) {
-		after, err := strconv.Atoi(r.PathValue("after"))
-		if err != nil {
-			reply(w, nil, ErrInvalid)
-			return
+	// FEN-376: the thumbnails of some messages' images, by attachment ID.
+	// {ids} are message ids joined by "." (the daemon's board paths allow
+	// no "," or "?").
+	mux.HandleFunc("GET /v1/projects/{id}/main/thumbnails/{ids}", func(w http.ResponseWriter, r *http.Request) {
+		var ids []int
+		for _, part := range strings.Split(r.PathValue("ids"), ".") {
+			id, err := strconv.Atoi(part)
+			if err != nil || id < 1 {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			ids = append(ids, id)
 		}
-		c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
-		reply(w, c.Visible().After(after), err)
+		thumbnails, err := s.MainThumbnails(r.PathValue("id"), ids)
+		reply(w, map[string]any{"thumbnails": thumbnails}, err)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/main/head", func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
@@ -417,10 +451,6 @@ func (s Store) Handler() http.Handler {
 		}
 		c, err := s.Main(project)
 		reply(w, c.Head(), err)
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
-		reply(w, c.Visible(), err)
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/main/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

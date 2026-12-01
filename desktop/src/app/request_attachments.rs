@@ -25,6 +25,8 @@ pub(super) struct Drafts {
     pub files: HashMap<String, PathBuf>,
     /// Attachment IDs whose file is being resolved (or waits to retry).
     pub resolving: HashSet<String>,
+    /// FEN-376: channel grids' thumbnails, read apart from the messages.
+    pub thumbs: super::main_channel::thumbs::Thumbs,
     next_token: u64,
 }
 

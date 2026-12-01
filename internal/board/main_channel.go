@@ -412,6 +412,61 @@ func (c MainChannel) After(id int) MainChannel {
 	return c
 }
 
+// Bare is c without its images' thumbnails (FEN-376): each attachment keeps
+// its ID and size, so a client reserves the image's place, and reads the
+// thumbnails it draws separately (MainThumbnails). Inline, they were most
+// of a page's bytes (~500 KB of an 864 KB channel), while the desktop draws
+// only a grid's tiles from them; a lone image comes from its file.
+func (c MainChannel) Bare() MainChannel {
+	messages := make([]MainMessage, len(c.Messages))
+	copy(messages, c.Messages)
+	for i := range messages {
+		if len(messages[i].Attachments) == 0 {
+			continue
+		}
+		list := make([]Attachment, len(messages[i].Attachments))
+		copy(list, messages[i].Attachments)
+		for j := range list {
+			list[j].Thumbnail = ""
+		}
+		messages[i].Attachments = list
+	}
+	c.Messages = messages
+	return c
+}
+
+// MainThumbnailsMax caps how many messages one thumbnail read names.
+const MainThumbnailsMax = 50
+
+// MainThumbnails returns the thumbnails of the images of the channel's
+// messages ids, by attachment ID (FEN-376), brought up to date like a
+// thread's (RefreshThumbnail). Ids the channel no longer has are skipped.
+func (s Store) MainThumbnails(project string, ids []int) (map[string]string, error) {
+	if len(ids) == 0 || len(ids) > MainThumbnailsMax {
+		return nil, ErrInvalid
+	}
+	c, err := s.Main(project)
+	if err != nil {
+		return nil, err
+	}
+	want := map[int]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	out := map[string]string{}
+	for _, m := range c.Messages {
+		if !want[m.ID] {
+			continue
+		}
+		for _, a := range m.Attachments {
+			if _, done := out[a.ID]; !done {
+				out[a.ID] = s.RefreshThumbnail(a)
+			}
+		}
+	}
+	return out, nil
+}
+
 // MainPageMax caps a page read (FEN-358).
 const MainPageMax = 200
 

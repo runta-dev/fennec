@@ -556,6 +556,10 @@ impl FennecWindow {
             }
         }
         self.main.hold_scroll = false;
+        if !self.main.loaded {
+            // FEN-376: when the text first shows, to time a launch against.
+            tracing::info!("main channel: first read shown, {} messages", channel.messages.len());
+        }
         self.main.channel = channel;
         self.main.loaded = true;
         self.main.load_failed = false;
@@ -992,6 +996,7 @@ mod enter;
 #[cfg(test)]
 mod enter_tests;
 mod images;
+pub(super) mod thumbs;
 
 /// How long a message pointed at stays highlighted.
 const FOCUS_MS: u64 = 2500;

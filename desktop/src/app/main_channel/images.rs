@@ -9,7 +9,7 @@
 //! gpui's `ObjectFit::Cover` paints past the element's bounds (it isn't
 //! clipped, and `overflow_hidden` would square the rounded corners), so every
 //! image here is drawn with `Fill` into a box of its own shape.
-use super::super::request_attachments::{file_url_path, thumbnail_image};
+use super::super::request_attachments::file_url_path;
 use super::*;
 
 /// The largest box a lone image is fitted into, in points.
@@ -131,26 +131,31 @@ impl FennecWindow {
         }
         let (columns, side) = grid(images.len());
         let width = columns as f32 * side + (columns - 1) as f32 * GAP;
+        // FEN-376: thumbnails come apart from the messages; a tile shows
+        // its card color until its thumbnail is here.
+        let thumbs: Vec<Option<Arc<Image>>> = images.iter().map(|a| self.request_images.thumbs.get(a)).collect();
+        // Rows on their way have keys counting down from u64::MAX, and
+        // their images carry thumbnails.
+        let watch = (key < u64::MAX / 2 && thumbs.iter().any(Option::is_none))
+            .then(|| self.thumbs_watch(key, cx))
+            .flatten();
         h_flex()
+            .relative()
             .w(px(width))
             .flex_wrap()
             .when(!agent, |d| d.justify_end())
             .gap(px(GAP))
-            .children(
-                images
-                    .iter()
-                    .enumerate()
-                    .map(|(i, image)| {
-                        let body = match thumbnail_image(image) {
-                            Some(thumb) => {
-                                fill(format!("chat-thumb:{}", image.id), thumb.into(), (side, side), TILE_RADIUS, window, cx)
-                                    .into_any_element()
-                            }
-                            None => div().into_any_element(),
-                        };
-                        tile(i, image, (side, side), TILE_RADIUS, body, cx)
-                    }),
-            )
+            .children(images.iter().zip(thumbs).enumerate().map(|(i, (image, thumb))| {
+                let body = match thumb {
+                    Some(thumb) => {
+                        fill(format!("chat-thumb:{}", image.id), thumb.into(), (side, side), TILE_RADIUS, window, cx)
+                            .into_any_element()
+                    }
+                    None => div().into_any_element(),
+                };
+                tile(i, image, (side, side), TILE_RADIUS, body, cx)
+            }))
+            .children(watch)
             .into_any_element()
     }
 

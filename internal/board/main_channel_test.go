@@ -324,3 +324,75 @@ func TestMainChannelPage(t *testing.T) {
 		t.Fatal("stored older")
 	}
 }
+
+// FEN-376: the bare reads carry each image's ID and size but not its
+// thumbnail, which /main/thumbnails/{ids} serves for the messages named;
+// the plain reads still carry it, for clients that predate it.
+func TestMainChannelBareAndThumbnails(t *testing.T) {
+	s := testStore(t)
+	one, err := s.SaveAttachment(attachmentFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PostMain("p1", "shiqimei", "text only", false); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.PostMainWith("p1", "shiqimei", "look", false, []Attachment{{ID: one.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	get := func(path string) (int, []byte) {
+		r := httptest.NewRequest("GET", "/v1/projects/p1"+path, nil)
+		r.Host = "board.fennec"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.Bytes()
+	}
+	channel := func(path string) MainChannel {
+		code, body := get(path)
+		var c MainChannel
+		if code != http.StatusOK || json.Unmarshal(body, &c) != nil {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+		return c
+	}
+	image := func(c MainChannel) Attachment {
+		for _, m := range c.Messages {
+			if len(m.Attachments) > 0 {
+				return m.Attachments[0]
+			}
+		}
+		t.Fatalf("no image in %+v", c)
+		return Attachment{}
+	}
+	for _, path := range []string{"/main", "/main/last/30", "/main/after/1", "/main/wait/1-0/after/1", "/main/wait/1-0", "/main/before/99/last/30"} {
+		if a := image(channel(path)); a.Thumbnail == "" {
+			t.Fatalf("%s lost the thumbnail", path)
+		}
+		bare := image(channel("/main/bare" + strings.TrimPrefix(path, "/main")))
+		if bare.Thumbnail != "" || bare.ID != one.ID || bare.Width != one.Width || bare.Height != one.Height {
+			t.Fatalf("bare %s: %+v", path, bare)
+		}
+	}
+	if c := channel("/main/bare/last/1"); len(c.Messages) != 1 || !c.Older || c.Stamp() != "3-0" {
+		t.Fatalf("bare page: %+v", c)
+	}
+	// Reading bare never strips the stored channel.
+	if stored, _ := s.Main("p1"); image(stored).Thumbnail == "" {
+		t.Fatal("stored thumbnail stripped")
+	}
+	code, body := get(fmt.Sprintf("/main/thumbnails/1.%d.99", m.ID))
+	var got struct{ Thumbnails map[string]string }
+	if code != http.StatusOK || json.Unmarshal(body, &got) != nil || len(got.Thumbnails) != 1 || !strings.HasPrefix(got.Thumbnails[one.ID], "data:image/jpeg;base64,") {
+		t.Fatalf("thumbnails: %d %s", code, body)
+	}
+	for _, bad := range []string{"/main/thumbnails/x", "/main/thumbnails/0", "/main/thumbnails/1..2", "/main/thumbnails/" + strings.Repeat("1.", MainThumbnailsMax) + "1"} {
+		if code, _ := get(bad); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+	if code, _ := get("/main/bare/last/0"); code == http.StatusOK {
+		t.Fatal("bare page accepted limit 0")
+	}
+}

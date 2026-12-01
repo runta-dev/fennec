@@ -880,18 +880,90 @@ const MAIN_KEEP: usize = 500;
 /// doesn't know the delta routes yet gets the plain read.
 pub fn main_channel(project: &str, since: Option<&str>, after: u64) -> Result<MainChannel> {
     let wait = since.filter(|stamp| stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
-    let path = match wait {
-        Some(stamp) => format!("/v1/projects/{project}/main/wait/{stamp}"),
-        None => format!("/v1/projects/{project}/main"),
+    let rest = match wait {
+        Some(stamp) => format!("/wait/{stamp}"),
+        None => String::new(),
     };
     if after > 0 {
-        let delta = format!("{path}/after/{after}");
-        match call("GET", &delta, None).and_then(|v| Ok(serde_json::from_value(v)?)) {
+        match main_read(project, &format!("{rest}/after/{after}")) {
             Ok(c) => return Ok(c),
             Err(e) => tracing::debug!("main channel delta: {e:#}"),
         }
     }
-    Ok(serde_json::from_value(call("GET", &path, None)?)?)
+    main_read(project, &rest)
+}
+
+/// FEN-376: when a cloud board last turned a bare read down as unknown (an
+/// older cloud computer), in Unix seconds; 0 when none did. Reads use the
+/// plain routes, with the thumbnails inline as before, for `BARE_RETRY`
+/// after that, then try bare again (the cloud computer may have updated).
+static BARE_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const BARE_RETRY: u64 = 600;
+
+/// FEN-376: `~/.config/fennec/channel-inline-thumbnails` (opt-in, for
+/// measuring) makes the channel read the plain routes, thumbnails inline,
+/// as before.
+fn inline_thumbnails_forced() -> bool {
+    std::env::var_os("HOME")
+        .is_some_and(|home| std::path::Path::new(&home).join(".config/fennec/channel-inline-thumbnails").exists())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// FEN-376: reads `/v1/projects/{project}/main{rest}`, bare: each image's
+/// ID and size without its thumbnail (most of a page's bytes, and the
+/// channel draws only a grid's tiles from them), which `main_thumbnails`
+/// reads for the messages in view. An older cloud board doesn't know the
+/// bare routes ("Not found" while the plain read works): the plain read's
+/// thumbnails are used as before.
+fn main_read(project: &str, rest: &str) -> Result<MainChannel> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let read = |path: &str| -> Result<MainChannel> {
+        let started = std::time::Instant::now();
+        let value = call("GET", path, None)?;
+        // The page a channel opens on: what it weighs, for FEN-376's numbers.
+        if rest.starts_with("/last/") {
+            let bytes = serde_json::to_vec(&value).map_or(0, |v| v.len());
+            tracing::info!("main channel page {path}: {bytes} bytes in {} ms", started.elapsed().as_millis());
+        }
+        Ok(serde_json::from_value(value)?)
+    };
+    let plain = format!("/v1/projects/{project}/main{rest}");
+    let refused = BARE_REFUSED.load(Relaxed);
+    if refused != 0 && unix_now().saturating_sub(refused) < BARE_RETRY || inline_thumbnails_forced() {
+        return read(&plain);
+    }
+    let bare = format!("/v1/projects/{project}/main/bare{rest}");
+    let error = match read(&bare) {
+        Ok(c) => return Ok(c),
+        Err(e) => format!("{e:#}"),
+    };
+    let channel = read(&plain)?;
+    if error.contains("Not found") {
+        tracing::info!("main channel: the cloud board has no bare reads; thumbnails come inline");
+        BARE_REFUSED.store(unix_now().max(1), Relaxed);
+    }
+    Ok(channel)
+}
+
+/// FEN-376: how many messages one thumbnail read names (the board's cap is
+/// 50; the daemon's board paths are at most ~200 characters).
+pub const MAIN_THUMBNAILS: usize = 16;
+
+/// FEN-376: the thumbnails (`data:image/jpeg;base64,` URLs) of the images of
+/// some of a channel's messages, by attachment ID.
+pub fn main_thumbnails(project: &str, ids: &[u64]) -> Result<std::collections::HashMap<String, String>> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Reply {
+        thumbnails: std::collections::HashMap<String, String>,
+    }
+    let list: Vec<String> = ids.iter().map(u64::to_string).collect();
+    let path = format!("/v1/projects/{project}/main/thumbnails/{}", list.join("."));
+    let reply: Reply = serde_json::from_value(call("GET", &path, None)?)?;
+    Ok(reply.thumbnails)
 }
 
 /// FEN-358: how many messages the channel shows on opening, and reads per
@@ -904,15 +976,15 @@ pub const MAIN_PAGE: u64 = 30;
 /// there is more before it. A board without the page routes (an older
 /// cloud) gets the whole channel for the first page and nothing more.
 pub fn main_page(project: &str, before: u64, limit: u64) -> Result<MainChannel> {
-    let path = match before {
-        0 => format!("/v1/projects/{project}/main/last/{limit}"),
-        _ => format!("/v1/projects/{project}/main/before/{before}/last/{limit}"),
+    let rest = match before {
+        0 => format!("/last/{limit}"),
+        _ => format!("/before/{before}/last/{limit}"),
     };
-    match call("GET", &path, None).and_then(|v| Ok(serde_json::from_value(v)?)) {
+    match main_read(project, &rest) {
         Ok(c) => Ok(c),
         Err(e) if before == 0 => {
             tracing::debug!("main channel page: {e:#}");
-            Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/main"), None)?)?)
+            main_read(project, "")
         }
         Err(e) => Err(e),
     }
