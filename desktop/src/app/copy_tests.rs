@@ -104,9 +104,14 @@ fn right_click_on_selected_text_offers_copy(cx: &mut TestAppContext) {
     let start = point(bounds.left() + px(1.), y);
     let end = point(bounds.right() - px(1.), y);
 
-    // Nothing selected: a right-click opens no menu.
+    // Nothing selected: a right-click opens the message's own menu (FEN-366:
+    // Reply, Copy); Esc closes it.
     cx.simulate_mouse_down(start, MouseButton::Right, Modifiers::default());
     cx.simulate_mouse_up(start, MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(app.read_with(cx, |app, _| app.message_menu_open()), Some(1));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
     assert!(app.read_with(cx, |app, _| app.context_menu.is_none()));
 
     cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
@@ -118,7 +123,8 @@ fn right_click_on_selected_text_offers_copy(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
     cx.run_until_parked();
-    assert!(app.read_with(cx, |app, _| app.context_menu.is_some()));
+    // Selected text keeps the plain Copy menu, not the message's.
+    assert!(app.read_with(cx, |app, _| app.context_menu.is_some() && app.message_menu_open().is_none()));
 
     // The menu opens at the click; its first item sits just below it.
     let item = point(at.x + px(30.), at.y + px(18.));
