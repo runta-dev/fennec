@@ -1,7 +1,7 @@
 //! Isolated visual fixtures for comparing the native renderer with the design.
 //! No account, daemon, terminal process or production board is used in this mode.
 use serde_json::Value;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
 static FIXTURE: LazyLock<Option<Value>> = LazyLock::new(|| {
     let path = std::env::var_os("FENNEC_DESKTOP_PREVIEW")?;
@@ -10,6 +10,30 @@ static FIXTURE: LazyLock<Option<Value>> = LazyLock::new(|| {
 });
 pub fn active() -> bool {
     FIXTURE.is_some()
+}
+
+/// FEN-430: request statuses changed by the shot hook
+/// `queue-status:<n>:<status>`, served over the fixture's so polls keep them.
+static STATUS: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+
+pub fn set_status(number: u64, status: &str) {
+    let mut changed = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    changed.retain(|(n, _)| *n != number);
+    changed.push((number, status.to_owned()));
+}
+
+fn with_statuses(path: &str, mut value: Value) -> Value {
+    if path.ends_with("/requests")
+        && let Some(items) = value.as_array_mut()
+    {
+        let changed = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+        for item in items {
+            if let Some((_, status)) = changed.iter().find(|(n, _)| item["number"].as_u64() == Some(*n)) {
+                item["status"] = Value::String(status.clone());
+            }
+        }
+    }
+    value
 }
 
 pub fn request_images() -> std::collections::HashMap<String, Vec<crate::board::Attachment>> {
@@ -65,6 +89,7 @@ pub fn call(method: &str, path: &str) -> Option<anyhow::Result<Value>> {
         fixture["responses"]
             .get(path)
             .cloned()
+            .map(|value| with_statuses(path, value))
             .ok_or_else(|| anyhow::anyhow!("No preview fixture for {path}"))
     })
 }

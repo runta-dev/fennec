@@ -158,15 +158,16 @@ impl FennecWindow {
         })
     }
 
-    /// FEN-338: a Sessions card the moment it is marked done (from the
-    /// card, the channel or the modal): one line, its title and "✓ Done
-    /// FEN-n", over a flash that fades (FEN-342: white, no Undo). Being shorter
-    /// than the card, the cards below glide up into place right away.
-    pub(super) fn done_card(&self, key: &str, r: &board::Request) -> AnyElement {
+    /// FEN-430: the "✓ Done" row as it rests after its flash, for its copy
+    /// fading out once the thread leaves the list.
+    pub(super) fn done_row(&self, key: &str, r: &board::Request) -> gpui::Div {
+        self.done_row_base(key, r).bg(c("f_text").opacity(0.08))
+    }
+
+    fn done_row_base(&self, key: &str, r: &board::Request) -> gpui::Div {
         let n = r.number;
         let reference = if key.is_empty() { format!("#{n}") } else { format!("{key}-{n}") };
-        let row = h_flex()
-            .id(SharedString::from(format!("req-{n}")))
+        h_flex()
             .debug_selector(move || format!("session-card-done-{n}"))
             .w_full()
             .h(px(34.0))
@@ -182,7 +183,16 @@ impl FennecWindow {
                     .text_color(c("f_muted"))
                     .child(r.title.clone()),
             )
-            .child(self.done_badge(Some(reference), 11.5));
+            .child(self.done_badge(Some(reference), 11.5))
+    }
+
+    /// FEN-338: a Sessions card the moment it is marked done (from the
+    /// card, the channel or the modal): one line, its title and "✓ Done
+    /// FEN-n", over a flash that fades (FEN-342: white, no Undo). Being shorter
+    /// than the card, the cards below glide up into place right away.
+    pub(super) fn done_card(&self, key: &str, r: &board::Request) -> AnyElement {
+        let n = r.number;
+        let row = self.done_row_base(key, r).id(SharedString::from(format!("req-{n}")));
         if ui::reduce_motion() {
             return row.bg(c("f_text").opacity(0.08)).into_any_element();
         }

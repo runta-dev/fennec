@@ -248,6 +248,10 @@ fn mark_done_sits_under_every_reply_that_reports_it_and_turns_into_done(cx: &mut
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+    // FEN-430: it fades out where it was (240 ms, on the real clock).
+    std::thread::sleep(std::time::Duration::from_secs_f32(super::glide::LEAVE_SECONDS + 0.05));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
     assert!(cx.debug_bounds("session-card-done-2").is_none(), "the Done row leaves");
     assert!(cx.debug_bounds("session-card-2").is_none(), "a done thread is off the list");
     assert!(

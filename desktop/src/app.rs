@@ -51,6 +51,8 @@ mod typing_bubble_tests;
 #[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
+mod queue_motion_tests;
+#[cfg(test)]
 mod queue_resize_tests;
 #[cfg(test)]
 mod rail_resize_tests;
@@ -66,7 +68,7 @@ use gpui::*;
 use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState, TextareaState};
 use gpui_base::{Textarea, h_flex, v_flex};
 use gpui_shell::action::ShellAction;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -180,6 +182,9 @@ pub struct FennecWindow {
     history: nav_history::History,
     /// Queue cards easing to a new place after their status moved them.
     queue_glide: glide::Shared,
+    /// FEN-430: what each Sessions card and group label showed when last
+    /// rendered, so one that leaves can fade out as it was.
+    queue_ghosts: std::cell::RefCell<HashMap<String, QueueGhost>>,
     /// The queue's request list, scrolled back to its top by ⌘N (FEN-106).
     queue_scroll: ScrollHandle,
     pub(crate) queue_resize: queue_resize::State,
@@ -336,6 +341,7 @@ impl FennecWindow {
             rail_drag: Default::default(),
             history: Default::default(),
             queue_glide: Default::default(),
+            queue_ghosts: Default::default(),
             queue_scroll: ScrollHandle::new(),
             queue_resize: Default::default(),
             queue_resize_from_auto: false,
@@ -599,6 +605,23 @@ impl FennecWindow {
             // between Sessions (0) and Ingestions (1); `side-slide:off` lets go.
             (Some("side-slide"), Some(pos), _) if crate::preview::active() => {
                 segment_slide::SIDE_PIN.with(|p| p.set(pos.parse().ok()));
+            }
+            // FEN-430 (preview only): a Sessions card's status changed, as the
+            // board would (`queue-status:<n>:<status>`, kept across polls), and
+            // the list's clock held for frames of its motion
+            // (`queue-clock:freeze`, then `queue-clock:<seconds>`, `off`).
+            (Some("queue-status"), Some(n), Some(status)) if crate::preview::active() => {
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
+                    crate::preview::set_status(n, status);
+                    if let Some(r) = self.requests.get_mut(&project).and_then(|all| all.iter_mut().find(|r| r.number == n)) {
+                        r.status = status.to_owned();
+                    }
+                    cx.notify();
+                }
+            }
+            (Some("queue-clock"), Some(arg), _) if crate::preview::active() => {
+                glide::hold_clock(arg);
+                cx.notify();
             }
             // FEN-318: the project details panel open or closed.
             (Some("side-panel"), Some(which), _) => {
@@ -1955,161 +1978,48 @@ impl FennecWindow {
         shown.sort_by_key(|r| group(&r.status));
         let now = sessions::now_ms();
         let glide_scope = format!("{}|{q}", p.id);
-        let frame_at = std::time::Instant::now();
+        let frame_at = glide::now();
+        // FEN-430: Reduce motion switches at once; a card changing group is
+        // lifted over the others unless something covers the list.
+        self.queue_glide
+            .borrow_mut()
+            .frame(ui::reduce_motion(), !self.covers_panes());
         let appear = |key: &str| self.queue_glide.borrow_mut().appear(&glide_scope, key, frame_at);
+        let mut live: HashSet<String> = HashSet::new();
+        let mut snapshots: HashMap<String, QueueGhost> = HashMap::new();
         let cards = shown.iter().enumerate().map(|(index, r)| {
             let n = r.number;
-            let open_project = p.id.clone();
-            let menu_project = p.id.clone();
             let card_key = format!("req-{n}");
             let just_done = self.is_just_done(&p.id, n);
+            let card = self.session_card(p, r, appear(&card_key), just_done, true, now, cx);
+            // FEN-430: the hairline under a card travels with it.
+            let last = shown.get(index + 1).is_none_or(|next| next.status != r.status);
             let card = v_flex()
-                .id(SharedString::from(card_key.clone()))
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.card_hover(n, *hovered, cx)))
-                .child(self.summary.tracker(n))
-                .relative()
-                .debug_selector(move || format!("session-card-{n}"))
-                .opacity(appear(&card_key))
                 .w_full()
-                .px(px(11.0))
-                .py(px(8.0))
-                .gap(px(3.0))
-                .rounded(px(9.0))
-                .border_1()
-                .border_color(transparent_black())
-                .hover(|s| s.bg(c("f_line")))
-                .active(|s| s.bg(ui::press_bg()))
-                .cursor_pointer()
-                // FEN-316: a card opens its thread's session in the modal.
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_thread(open_project.clone(), n, window, cx)
-                }))
-                // FEN-318 (user): the title leads, on one line; at its right
-                // the status badge, or In review's Mark done (FEN-302). No
-                // summary line: hovering shows the whole one beside the column.
-                .child(
-                    h_flex()
-                        .h(px(22.0))
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(c("f_text"))
-                                .child(r.title.clone()),
-                        )
-                        // FEN-434: a status change (Running → In review)
-                        // fades the old badge out and the new one in.
-                        .child(
-                            swap::swap(
-                                format!("card-status-{n}"),
-                                r.status.clone(),
-                                if Self::can_mark_done(&r.status) {
-                                    self.card_mark_done(p.id.clone(), n, cx)
-                                } else if ui::is_running(&r.status) {
-                                    // FEN-352 (user): Running is the old orange-yellow
-                                    // spinner, not the green pill; same row height.
-                                    h_flex()
-                                        .flex_none()
-                                        .h(px(19.0))
-                                        .pr(px(2.0))
-                                        .debug_selector(move || format!("session-card-running-{n}"))
-                                        .child(motion_layer::spinner(SharedString::from(format!("card-spinner-{n}"))))
-                                        .into_any_element()
-                                } else {
-                                    ui::status_pill(&r.status).into_any_element()
-                                },
-                                move |status| Self::card_status_face(n, status),
-                            )
-                            .enter_ghost()
-                            .end()
-                            .flex_none(),
-                        ),
-                )
-                // FEN-330: one line of what was asked, in the person's own
-                // words, so the card says what the thread is about.
-                .when(!r.snippet.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .debug_selector(move || format!("session-card-snippet-{n}"))
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.0))
-                            .text_color(c("f_muted"))
-                            .child(r.snippet.clone()),
-                    )
-                })
-                // One quiet line: the key, then the agent's icon and the age
-                // at the right. No tags (FEN-326 removes them) and no reply
-                // count (the user doesn't care about it).
-                .child(
-                    h_flex()
-                        .gap(px(8.0))
-                        .text_size(px(11.5))
-                        .text_color(c("f_muted"))
-                        .child(format!("{}-{}", p.key, r.number))
-                        .child(div().flex_1())
-                        .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
-                        .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
-                        // FEN-434: "5m" → "6m" swaps like a status (only
-                        // when the words change, never per tick).
-                        .child(
-                            swap::swap_text(format!("card-age-{n}"), sessions::age(sessions::rfc3339_ms(&r.updated), now), |d| d)
-                                .end()
-                                .flex_none(),
-                        ),
-                );
-            // FEN-5: right-click (or Control-click) a card to delete its request.
-            // FEN-338: marked done → at once a one-line "✓ Done" row in its
-            // place (the cards under it glide up), then it leaves.
-            let card = if just_done {
-                self.done_card(&p.key, r)
-            } else {
-                self.context_row(card, context_menu::Target::Request { project: menu_project, number: n }, cx)
-                    .into_any_element()
-            };
+                .child(card)
+                .when(!last, |d| d.child(Self::card_hairline()));
+            live.insert(card_key.clone());
+            snapshots.insert(card_key.clone(), QueueGhost::Card { request: (*r).clone(), done: just_done });
             let first = index == 0 || shown[index - 1].status != r.status;
             let header = first.then(|| {
                 let header_key = format!("group-{}", r.status);
                 // FEN-422: the group's size after its label ("Running 9"),
                 // one step quieter than the label. Counted from `shown` in
                 // this render, so it follows threads starting and stopping
-                // with no state or redraw of its own.
+                // with no state or redraw of its own. FEN-430: a new number
+                // rolls in over the old one.
                 let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
-                let (head_sel, count_sel) = (format!("side-{header_key}"), format!("side-{header_key}-count"));
+                let roll = self.queue_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
+                live.insert(header_key.clone());
+                snapshots.insert(header_key.clone(), QueueGhost::Label { status: r.status.clone(), count });
                 glide::glided(
                     &self.queue_glide,
                     header_key.clone(),
-                    h_flex()
-                        .debug_selector(move || head_sel)
-                        .opacity(appear(&header_key))
-                        .gap(px(6.0))
-                        .px(px(14.0))
-                        .pt(px(SIDE_LIST_TOP))
-                        .pb(px(7.0))
-                        .text_size(px(12.0))
-                        .text_color(c("f_muted"))
-                        .child(t(match r.status.as_str() {
-                            "you" => "needs_you",
-                            "review" => "review",
-                            "working" => "working",
-                            "failed" => "failed",
-                            "unknown" => "unknown",
-                            _ => "resolved",
-                        }))
-                        .child(
-                            div()
-                                .debug_selector(move || count_sel)
-                                .text_color(c("f_muted").opacity(0.6))
-                                .child(count.to_string()),
-                        ),
+                    Self::group_label(&r.status, count, roll).opacity(appear(&header_key)),
                 )
                 .into_any_element()
             });
-            (header, glide::glided(&self.queue_glide, card_key, card).into_any_element())
+            (header, glide::glided(&self.queue_glide, card_key, card).group(r.status.clone()).into_any_element())
         })
         .collect::<Vec<_>>();
         // FEN-318: each group (Needs you, In review, Running, ...) is a block
@@ -2124,18 +2034,7 @@ impl FennecWindow {
             if rows.is_empty() {
                 return;
             }
-            let count = rows.len();
-            groups.push(
-                v_flex()
-                    .w_full()
-                    .p(px(4.0))
-                    .children(rows.drain(..).enumerate().flat_map(|(i, row)| {
-                        let line = (i + 1 < count)
-                            .then(|| div().mx(px(11.0)).h(px(ui::HAIRLINE)).bg(c("f_sep")).into_any_element());
-                        std::iter::once(row).chain(line)
-                    }))
-                    .into_any_element(),
-            );
+            groups.push(v_flex().w_full().p(px(CARD_INSET)).children(rows.drain(..)).into_any_element());
         };
         for (header, card) in cards {
             if let Some(header) = header {
@@ -2146,6 +2045,40 @@ impl FennecWindow {
         }
         flush(&mut rows, &mut groups);
         let cards = groups;
+        // FEN-430: what left the list (a thread done or gone, a group
+        // emptied) fades out where it was, under the cards gliding into its
+        // slot.
+        let leaving = self.queue_glide.borrow_mut().leaving(&glide_scope, &live, frame_at);
+        let ghosts = {
+            let mut kept = self.queue_ghosts.borrow_mut();
+            let ghosts: Vec<AnyElement> = leaving
+                .iter()
+                .filter_map(|l| {
+                    let ghost = kept.get(&l.key)?;
+                    let inset = if matches!(ghost, QueueGhost::Card { .. }) { CARD_INSET } else { 0.0 };
+                    let content = match ghost {
+                        QueueGhost::Card { request, done: true } => self.done_row(&p.key, request).into_any_element(),
+                        QueueGhost::Card { request, done: false } => {
+                            self.session_card(p, request, 1.0, false, false, now, cx)
+                        }
+                        QueueGhost::Label { status, count } => Self::group_label(status, *count, None).into_any_element(),
+                    };
+                    Some(
+                        div()
+                            .absolute()
+                            .left(px(inset))
+                            .right(px(inset))
+                            .top(px(l.y - glide::LEAVE_RISE * l.progress))
+                            .opacity(1.0 - l.progress)
+                            .child(content)
+                            .into_any_element(),
+                    )
+                })
+                .collect();
+            kept.retain(|key, _| leaving.iter().any(|l| &l.key == key));
+            kept.extend(snapshots);
+            ghosts
+        };
         if self.queue_glide.borrow().fading() {
             window.request_animation_frame();
         }
@@ -2207,8 +2140,16 @@ impl FennecWindow {
                                             .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("no_sessions"))),
                                     )
                                 })
-                                .child(glide::origin(&self.queue_glide, glide_scope))
-                                .children(cards)
+                                // FEN-430: the fading copies are placed from
+                                // the list's top (the origin marker), under the cards.
+                                .child(
+                                    v_flex()
+                                        .relative()
+                                        .w_full()
+                                        .children(ghosts)
+                                        .child(glide::origin(&self.queue_glide, glide_scope))
+                                        .children(cards),
+                                )
                                 .into_any_element()
                         });
                         d.child(
@@ -2227,6 +2168,206 @@ impl FennecWindow {
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
             .when(!ingestions, |d| d.children(self.summary_panel(p, window)))
+    }
+
+    /// One Sessions card. `live: false` is the copy fading out after the
+    /// card left the list (FEN-430): the same look, but nothing to click,
+    /// hover or right-click, and no spinner (native spinners don't fade).
+    #[allow(clippy::too_many_arguments)]
+    fn session_card(
+        &self,
+        p: &Project,
+        r: &Request,
+        opacity: f32,
+        just_done: bool,
+        live: bool,
+        now: u64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let n = r.number;
+        if just_done {
+            // FEN-338: marked done → at once a one-line "✓ Done" row in its
+            // place (the cards under it glide up), then it leaves.
+            return self.done_card(&p.key, r);
+        }
+        let age = sessions::age(sessions::rfc3339_ms(&r.updated), now);
+        let (trailing, age) = if live {
+            let badge = if Self::can_mark_done(&r.status) {
+                self.card_mark_done(p.id.clone(), n, cx)
+            } else if ui::is_running(&r.status) {
+                // FEN-352 (user): Running is the old orange-yellow
+                // spinner, not the green pill; same row height.
+                h_flex()
+                    .flex_none()
+                    .h(px(19.0))
+                    .pr(px(2.0))
+                    .debug_selector(move || format!("session-card-running-{n}"))
+                    .child(motion_layer::spinner(SharedString::from(format!("card-spinner-{n}"))))
+                    .into_any_element()
+            } else {
+                ui::status_pill(&r.status).into_any_element()
+            };
+            (
+                // FEN-434: a status change (Running → In review) fades the
+                // old badge out and the new one in.
+                swap::swap(format!("card-status-{n}"), r.status.clone(), badge, move |status| {
+                    Self::card_status_face(n, status)
+                })
+                .enter_ghost()
+                .end()
+                .flex_none()
+                .into_any_element(),
+                // FEN-434: "5m" → "6m" swaps like a status (only when the
+                // words change, never per tick).
+                swap::swap_text(format!("card-age-{n}"), age, |d| d).end().flex_none().into_any_element(),
+            )
+        } else if ui::is_running(&r.status) {
+            // The copy fading out: an empty spinner slot (a native spinner
+            // wouldn't fade, a gpui one would ask for frames).
+            (
+                h_flex().flex_none().h(px(19.0)).pr(px(2.0)).child(div().size(px(ui::SPINNER_SIZE))).into_any_element(),
+                div().child(age).into_any_element(),
+            )
+        } else {
+            (Self::card_status_face(n, &r.status), div().child(age).into_any_element())
+        };
+        let body = v_flex()
+            .relative()
+            .debug_selector(move || format!("session-card-{n}"))
+            .opacity(opacity)
+            .w_full()
+            .px(px(11.0))
+            .py(px(8.0))
+            .gap(px(3.0))
+            .rounded(px(9.0))
+            .border_1()
+            .border_color(transparent_black())
+            // FEN-430: the pane's own color, so a card sliding to another
+            // group covers what it passes (looks the same at rest, FEN-394).
+            .bg(c("background"))
+            // FEN-318 (user): the title leads, on one line; at its right
+            // the status badge, or In review's Mark done (FEN-302). No
+            // summary line: hovering shows the whole one beside the column.
+            .child(
+                h_flex()
+                    .h(px(22.0))
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c("f_text"))
+                            .child(r.title.clone()),
+                    )
+                    .child(trailing),
+            )
+            // FEN-330: one line of what was asked, in the person's own
+            // words, so the card says what the thread is about.
+            .when(!r.snippet.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(move || format!("session-card-snippet-{n}"))
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.0))
+                        .text_color(c("f_muted"))
+                        .child(r.snippet.clone()),
+                )
+            })
+            // One quiet line: the key, then the agent's icon and the age
+            // at the right. No tags (FEN-326 removes them) and no reply
+            // count (the user doesn't care about it).
+            .child(
+                h_flex()
+                    .gap(px(8.0))
+                    .text_size(px(11.5))
+                    .text_color(c("f_muted"))
+                    .child(format!("{}-{}", p.key, r.number))
+                    .child(div().flex_1())
+                    .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
+                    .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
+                    .child(age),
+            );
+        if !live {
+            return body.into_any_element();
+        }
+        let open_project = p.id.clone();
+        let card = body
+            .id(SharedString::from(format!("req-{n}")))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.card_hover(n, *hovered, cx)))
+            .child(self.summary.tracker(n))
+            .hover(|s| s.bg(c("f_line")))
+            .active(|s| s.bg(ui::press_bg()))
+            .cursor_pointer()
+            // FEN-316: a card opens its thread's session in the modal.
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_thread(open_project.clone(), n, window, cx)
+            }));
+        // FEN-5: right-click (or Control-click) a card to delete its request.
+        self.context_row(card, context_menu::Target::Request { project: p.id.clone(), number: n }, cx)
+            .into_any_element()
+    }
+
+    /// The hairline under a Sessions card that has another under it.
+    fn card_hairline() -> AnyElement {
+        div().mx(px(11.0)).h(px(ui::HAIRLINE)).bg(c("f_sep")).into_any_element()
+    }
+
+    /// A Sessions group's label and its count ("Running 9", FEN-422). While
+    /// `roll` runs, the old number leaves upward (downward when the count
+    /// fell) as the new one comes in from the other side, both fading
+    /// (FEN-430). Only paint offsets and opacity move.
+    fn group_label(status: &str, count: usize, roll: Option<glide::Roll>) -> Div {
+        let header_key = format!("group-{status}");
+        let (head_sel, count_sel) = (format!("side-{header_key}"), format!("side-{header_key}-count"));
+        let number = div()
+            .relative()
+            .debug_selector(move || count_sel)
+            .text_color(c("f_muted").opacity(0.6));
+        let number = match roll {
+            None => number.child(count.to_string()),
+            Some(roll) => {
+                // Up when the count rose, as an odometer.
+                let dir = if count > roll.from { 1.0 } else { -1.0 };
+                let travel = glide::ROLL_TRAVEL * dir;
+                number
+                    .child(
+                        div()
+                            .relative()
+                            .top(px(travel * (1.0 - roll.progress)))
+                            .opacity(roll.progress)
+                            .child(count.to_string()),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(-travel * roll.progress))
+                            .opacity(1.0 - roll.progress)
+                            .child(roll.from.to_string()),
+                    )
+            }
+        };
+        h_flex()
+            .debug_selector(move || head_sel)
+            .gap(px(6.0))
+            .px(px(14.0))
+            .pt(px(SIDE_LIST_TOP))
+            .pb(px(7.0))
+            .text_size(px(12.0))
+            .text_color(c("f_muted"))
+            .child(t(match status {
+                "you" => "needs_you",
+                "review" => "review",
+                "working" => "working",
+                "failed" => "failed",
+                "unknown" => "unknown",
+                _ => "resolved",
+            }))
+            .child(number)
     }
 
     /// FEN-434: a card's status badge with nothing live in it (the spinner
@@ -2727,6 +2868,17 @@ impl Render for FennecWindow {
 /// under them (Sessions' first group label, Ingestions' first card), so
 /// switching tabs doesn't move the content.
 const SIDE_LIST_TOP: f32 = 18.0;
+/// The Sessions group's inset around its cards (keeps their hover fill in place).
+const CARD_INSET: f32 = 4.0;
+
+/// FEN-430: a Sessions list item as last rendered, drawn fading out once it
+/// leaves the list.
+enum QueueGhost {
+    /// A card; `done` is the one-line "✓ Done" row (FEN-338).
+    Card { request: Request, done: bool },
+    /// A group's label and its count.
+    Label { status: String, count: usize },
+}
 
 const TAB_ROW_HEIGHT: f32 = 46.0;
 

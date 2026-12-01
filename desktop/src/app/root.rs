@@ -67,6 +67,15 @@ impl FennecWindow {
     /// fading out, the ⌘ prefix hint, a card's summary): the motion layer goes under it, in
     /// the window's own tree.
     pub(crate) fn overlay_open(&self) -> bool {
+        self.covers_panes()
+            // The Sessions card's summary, over the channel.
+            || self.summary.shown.is_some()
+    }
+
+    /// Whether a menu, dialog or modal (or one fading out) may be drawn over
+    /// the panes. The Sessions summary doesn't count: it sits beside the
+    /// list, over the channel. FEN-430 lifts a sliding card only when false.
+    pub(crate) fn covers_panes(&self) -> bool {
         self.prefix
             || !self.leaving.is_empty()
             || self.context_menu.is_some()
@@ -75,8 +84,6 @@ impl FennecWindow {
             || self.ingestion_modal.is_some()
             || self.archive.is_some()
             || self.image_viewer.is_some()
-            // The Sessions card's summary, over the channel.
-            || self.summary.shown.is_some()
     }
 
     pub(crate) fn motion_entity(&mut self, cx: &mut Context<Self>) -> Entity<MotionLayer> {
