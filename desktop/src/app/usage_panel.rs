@@ -301,12 +301,26 @@ const BAR_H: f32 = 2.5;
 /// Row inset, as the Sessions cards'.
 const PAD: f32 = 11.0;
 
-/// The account's logo (the agents' icons), or an empty slot.
+/// The account's logo: the agents' icons, and the marks of plans that are
+/// no agent (Z.ai, #751: its row had an empty slot). One-colour marks take
+/// the text colour, so they show in both themes. Anything else: an empty
+/// slot, so the names still line up.
 fn logo(provider: &str) -> AnyElement {
+    if let Some(mark) = plan_mark(provider) {
+        return svg().path(SharedString::from(mark)).size(px(ICON)).flex_none().text_color(c("f_text")).into_any_element();
+    }
     if crate::sessions::agent_icon(provider).is_some() {
         div().size(px(ICON)).flex_none().child(ui::agent_icon(provider, ICON)).into_any_element()
     } else {
         div().size(px(ICON)).flex_none().into_any_element()
+    }
+}
+
+/// The mark of a provider that isn't an agent, by Magpie's provider id.
+fn plan_mark(provider: &str) -> Option<&'static str> {
+    match provider {
+        "zai" => Some("agents/zai.svg"),
+        _ => None,
     }
 }
 
@@ -468,6 +482,19 @@ mod tests {
         assert_eq!(window_label_in("7 days · Fable", "zh-CN"), zh("usage_days").replace("{n}", "7") + " · Fable");
         assert_eq!(window_label_in("Other Models", "zh-CN"), zh("usage_other_models"));
         assert_eq!(window_label_in("MCP · Month", "zh-CN"), "MCP · Month");
+    }
+
+    /// #751: every provider Magpie reports today has a logo (an agent icon
+    /// or a plan's mark), and each mark is embedded.
+    #[test]
+    fn every_provider_has_a_logo() {
+        for provider in ["claude", "codex", "cursor", "kimi-code", "grok", "zai"] {
+            let mark = super::plan_mark(provider);
+            assert!(mark.is_some() || crate::sessions::agent_icon(provider).is_some(), "{provider} has no logo");
+            if let Some(mark) = mark {
+                assert!(crate::ui::FILES.iter().any(|(path, _)| *path == mark), "{mark} isn't embedded");
+            }
+        }
     }
 
     #[test]

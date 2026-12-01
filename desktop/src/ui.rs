@@ -57,7 +57,7 @@ pub fn markdown_style() -> gpui_base::text::TextViewStyle {
 
 pub struct Assets;
 
-const FILES: &[(&str, &[u8])] = &[
+pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/context-rename.svg", include_bytes!("../assets/icons/context-rename.svg")),
     ("icons/key-return.svg", include_bytes!("../assets/icons/key-return.svg")),
     ("icons/key-shift.svg", include_bytes!("../assets/icons/key-shift.svg")),
@@ -196,6 +196,8 @@ const FILES: &[(&str, &[u8])] = &[
 
     ("agents/xai.svg", include_bytes!("../assets/agents/xai.svg")),
     ("agents/cursor.svg", include_bytes!("../assets/agents/cursor.svg")),
+    // FEN-472: Z.ai's mark for Usages (a plan, not an agent; the menu bar's).
+    ("agents/zai.svg", include_bytes!("../assets/agents/zai.svg")),
     ("agents/opencode.svg", include_bytes!("../assets/agents/opencode.svg")),
     ("agents/pi.svg", include_bytes!("../assets/agents/pi.svg")),
     ("agents/inkwell.svg", include_bytes!("../assets/agents/inkwell.svg")),
