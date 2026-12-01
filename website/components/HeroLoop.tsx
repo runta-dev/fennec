@@ -4,8 +4,15 @@ import './hero-loop.css';
 // Five-second seamless loop for the landing hero: Codex, Claude Code and
 // Antigravity are launched on the Mac as usual, each session hands off to the
 // cloud over one shared connection, the lid closes while every agent's lane
-// keeps streaming toward a fading horizon, and the lid reopens on the same
-// sessions. Pure SVG + CSS keyframes, so every element shares one clock.
+// keeps streaming toward a fading horizon, an iPhone follows the same sessions,
+// and the lid reopens on them. Pure SVG + CSS keyframes, so every element
+// shares one clock.
+//
+// The scene is drawn twice from the same parts: a wide layout (Mac, iPhone and
+// Cloud side by side) and a tall one for phones (Mac and iPhone above the
+// Cloud), so text stays near its design size on a narrow screen. The tall
+// layout moves whole groups with CSS (hero-loop.css, `.is-tall`) and only swaps
+// the connection paths and the capsule flight.
 
 // Each row's work stream advances exactly one period (LANE_WIDTH) per loop.
 // The orange checkpoint is placed so it enters the lane as that agent's
@@ -14,15 +21,23 @@ const LANE_X = 582;
 const LANE_WIDTH = 120;
 type Block = [x: number, w: number, accent?: boolean];
 
-type Agent = { name: string; cmd: string; icon: string; y: number; dy: number; blocks: Block[] };
+// dy: where each capsule ends relative to its start in the wide layout;
+// dyTall: the same for the tall layout, where the Cloud sits below the Mac.
+type Agent = { name: string; cmd: string; icon: string; y: number; dy: number; dyTall: number; blocks: Block[] };
 const agents: Agent[] = [
-  { name: 'Codex', cmd: 'codex', icon: '/icons/codex-color.svg', y: 78, dy: -14,
+  { name: 'Codex', cmd: 'codex', icon: '/icons/codex-color.svg', y: 78, dy: -14, dyTall: 182,
     blocks: [[0, 20], [26, 26], [58, 10], [72, 8], [86, 12, true], [104, 10]] },
-  { name: 'Claude Code', cmd: 'claude', icon: '/icons/claudecode-color.svg', y: 102, dy: 10,
+  { name: 'Claude Code', cmd: 'claude', icon: '/icons/claudecode-color.svg', y: 102, dy: 10, dyTall: 206,
     blocks: [[0, 14], [20, 30], [56, 14], [76, 12, true], [94, 18]] },
-  { name: 'Antigravity', cmd: 'agy', icon: '/icons/antigravity.svg', y: 126, dy: 34,
+  { name: 'Antigravity', cmd: 'agy', icon: '/icons/antigravity.svg', y: 126, dy: 34, dyTall: 230,
     blocks: [[0, 24], [30, 12], [48, 11], [65, 12, true], [83, 30]] },
 ];
+
+const layouts = {
+  wide: { viewBox: '0 0 760 210', arc: 'M214 92Q354 0 489 102', phoneLink: 'M452 150C430 150 414 132 393 132' },
+  tall: { viewBox: '0 0 380 392', arc: 'M204 82C270 110 290 250 82 288', phoneLink: 'M321 200L321 153' },
+};
+type Layout = keyof typeof layouts;
 
 function LanePeriod({ offset, blocks }: { offset: number; blocks: Block[] }) {
   return (
@@ -34,13 +49,15 @@ function LanePeriod({ offset, blocks }: { offset: number; blocks: Block[] }) {
   );
 }
 
-export default function HeroLoop() {
+function Scene({ layout }: { layout: Layout }) {
+  const { viewBox, arc, phoneLink } = layouts[layout];
+  const id = (name: string) => `hl-${name}-${layout}`;
   return (
-    <svg className="hero-loop" viewBox="0 0 760 210" role="img" aria-label="Codex, Claude Code and Antigravity sessions started on your Mac move to the cloud and keep running while the laptop sleeps; your iPhone follows them, and the Mac reopens on the same sessions.">
+    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Codex, Claude Code and Antigravity sessions started on your Mac move to the cloud and keep running while the laptop sleeps; your iPhone follows them, and the Mac reopens on the same sessions.">
       <defs>
-        <clipPath id="hl-term-clip"><rect x="40" y="34" width="160" height="104" rx="5"/></clipPath>
-        <clipPath id="hl-lane-clip"><rect x={LANE_X} y="66" width={LANE_WIDTH} height="72"/></clipPath>
-        <linearGradient id="hl-horizon" x1="0" x2="1">
+        <clipPath id={id('term-clip')}><rect x="40" y="34" width="160" height="104" rx="5"/></clipPath>
+        <clipPath id={id('lane-clip')}><rect x={LANE_X} y="66" width={LANE_WIDTH} height="72"/></clipPath>
+        <linearGradient id={id('horizon')} x1="0" x2="1">
           <stop className="hl-horizon-stop" offset="0" stopOpacity="0"/>
           <stop className="hl-horizon-stop" offset="1"/>
         </linearGradient>
@@ -50,7 +67,7 @@ export default function HeroLoop() {
       <g className="hl-mac">
         <g className="hl-lid">
           <rect className="hl-bezel" x="30" y="24" width="180" height="124" rx="9"/>
-          <g clipPath="url(#hl-term-clip)">
+          <g clipPath={`url(#${id('term-clip')})`}>
             <rect className="hl-term" x="40" y="34" width="160" height="104"/>
             <circle className="hl-dot" cx="52" cy="46" r="3"/>
             <circle className="hl-dot" cx="62" cy="46" r="3"/>
@@ -75,11 +92,17 @@ export default function HeroLoop() {
       </g>
 
       {/* Your iPhone: wakes while the Mac sleeps and follows the same cloud sessions. */}
+      <path className="hl-phone-link" d={phoneLink}/>
+      <path className="hl-phone-pulse" d={phoneLink} pathLength={100}/>
       <g className="hl-phone">
-        <path className="hl-phone-link" d="M452 150C430 150 414 132 393 132"/>
-        <path className="hl-phone-pulse" d="M452 150C430 150 414 132 393 132" pathLength={100}/>
         <rect className="hl-phone-body" x="330" y="76" width="62" height="110" rx="12"/>
         <rect className="hl-phone-screen" x="334" y="80" width="54" height="102" rx="9"/>
+        {/* Asleep: a quiet lock screen, never a black panel. */}
+        <g className="hl-phone-lock">
+          <text className="hl-phone-clock" x="361" y="117" textAnchor="middle">9:41</text>
+          <text className="hl-phone-date" x="361" y="127" textAnchor="middle">Tuesday 1 December</text>
+          <rect className="hl-phone-home" x="350" y="175" width="22" height="2" rx="1"/>
+        </g>
         <g className="hl-phone-on">
           <rect className="hl-phone-lit" x="334" y="80" width="54" height="102" rx="9"/>
           <image href="/fennec.svg" x="339" y="91" width="9" height="9"/>
@@ -101,8 +124,8 @@ export default function HeroLoop() {
       </g>
 
       {/* One shared connection carries every session. */}
-      <path className="hl-arc" d="M214 92Q354 0 489 102"/>
-      <path className="hl-arc-trail" d="M214 92Q354 0 489 102" pathLength={1}/>
+      <path className="hl-arc" d={arc}/>
+      <path className="hl-arc-trail" d={arc} pathLength={1}/>
 
       {/* Cloud */}
       <g className="hl-cloud">
@@ -123,7 +146,7 @@ export default function HeroLoop() {
             <circle className="hl-running-dot" cx="714" cy={a.y} r="2.5"/>
           </g>
         ))}
-        <g clipPath="url(#hl-lane-clip)">
+        <g clipPath={`url(#${id('lane-clip')})`}>
           {agents.map(a => (
             <g key={a.cmd} transform={`translate(${LANE_X} ${a.y})`}>
               <g className="hl-stream">
@@ -132,7 +155,7 @@ export default function HeroLoop() {
               </g>
             </g>
           ))}
-          <rect x={LANE_X + LANE_WIDTH - 44} y="66" width="44" height="72" fill="url(#hl-horizon)"/>
+          <rect x={LANE_X + LANE_WIDTH - 44} y="66" width="44" height="72" fill={`url(#${id('horizon')})`}/>
         </g>
 
         <text className="hl-caption hl-caption-live" x="482" y="152">Attached to your terminal</text>
@@ -142,18 +165,24 @@ export default function HeroLoop() {
 
       {/* Session capsules: outer group moves along x, inner along y, so together
           they trace the arc; each lands on its agent's row. */}
-      {agents.map((a, i) => (
-        <g key={a.cmd} transform="translate(214 92)">
-          <g className={`hl-fly-x hl-fly-${i + 1}`}>
-            <g className={`hl-fly-y hl-fly-${i + 1}`} style={{ '--hl-dy': `${a.dy}px` } as CSSProperties}>
-              <g className={`hl-capsule hl-fly-${i + 1}`}>
-                <rect x="-14" y="-14" width="28" height="28" rx="8"/>
-                <image href={a.icon} x="-9" y="-9" width="18" height="18"/>
+      <g className="hl-flights">
+        {agents.map((a, i) => (
+          <g key={a.cmd} transform="translate(214 92)">
+            <g className={`hl-fly-x hl-fly-${i + 1}`}>
+              <g className={`hl-fly-y hl-fly-${i + 1}`} style={{ '--hl-dy': `${a.dy}px`, '--hl-dy-tall': `${a.dyTall}px` } as CSSProperties}>
+                <g className={`hl-capsule hl-fly-${i + 1}`}>
+                  <rect x="-14" y="-14" width="28" height="28" rx="8"/>
+                  <image href={a.icon} x="-9" y="-9" width="18" height="18"/>
+                </g>
               </g>
             </g>
           </g>
-        </g>
-      ))}
+        ))}
+      </g>
     </svg>
   );
+}
+
+export default function HeroLoop() {
+  return <><Scene layout="wide"/><Scene layout="tall"/></>;
 }

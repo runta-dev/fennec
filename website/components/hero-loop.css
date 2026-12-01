@@ -155,14 +155,17 @@
 @keyframes hl-caption-live { 0%, 50% { opacity:1; } 53%, 86% { opacity:0; } 90%, 100% { opacity:1; } }
 @keyframes hl-caption-away { 0%, 53% { opacity:0; } 56%, 83% { opacity:1; } 86%, 100% { opacity:0; } }
 
-/* iPhone: dark until the Mac sleeps (57%), then wakes on the cloud link,
+/* iPhone: asleep on a light lock screen until the Mac sleeps (57%), then wakes on the cloud link,
    shows the three running agents and a finished-check notice (64%), and
    sleeps again as the Mac reopens (84%). */
 .hero-loop :is(.hl-phone-body,.hl-phone-link) { vector-effect:non-scaling-stroke; }
 .hero-loop .hl-phone-body { fill:var(--surface); stroke:var(--border); }
-.hero-loop .hl-phone-screen { fill:#1b1c21; }
+.hero-loop .hl-phone-screen { fill:var(--bg); }
+.hero-loop .hl-phone-clock { font-size:15px; font-weight:300; fill:var(--muted); letter-spacing:-.02em; }
+.hero-loop .hl-phone-date { font-size:5.5px; fill:var(--faint); }
+.hero-loop .hl-phone-home { fill:var(--border-strong, #d4d4da); }
 .hero-loop .hl-phone-island { fill:#0b0b0d; }
-.hero-loop .hl-phone-lit { fill:var(--bg); }
+.hero-loop .hl-phone-lit { fill:var(--surface); }
 .hero-loop .hl-phone-on { opacity:0; animation:hl-phone-on 5s infinite; }
 .hero-loop .hl-phone-head { font-size:7.5px; font-weight:500; fill:var(--muted); }
 .hero-loop .hl-phone-bar { fill:var(--border); }
@@ -182,7 +185,33 @@
   84%, 100% { opacity:0; stroke-dashoffset:0; }
 }
 
+/* Tall layout for phones (HeroLoop.tsx, layouts.tall): the Mac and iPhone sit
+   above the Cloud, so the 380-wide scene renders near its design size. Whole
+   groups move here; capsules curve down into the Cloud rows instead. */
+.hero-loop.is-tall { display:none; max-width:400px; }
+.hero-loop.is-tall :is(.hl-mac,.hl-flights) { transform:translate(-10px, -10px); }
+.hero-loop.is-tall .hl-phone { transform:translate(-40px, -50px); }
+.hero-loop.is-tall .hl-cloud { transform:translate(-407px, 186px); }
+.hero-loop.is-tall .hl-fly-x { animation-name:hl-fly-x-tall; }
+.hero-loop.is-tall .hl-fly-y { animation-name:hl-fly-y-tall; }
+@keyframes hl-fly-x-tall {
+  0%, 7% { transform:translateX(0); animation-timing-function:cubic-bezier(.3,.6,.5,1); }
+  15% { transform:translateX(58px); animation-timing-function:cubic-bezier(.5,0,.5,1); }
+  23%, 26% { transform:translateX(-122px); }
+  27%, 100% { transform:translateX(0); }
+}
+@keyframes hl-fly-y-tall {
+  0%, 7% { transform:translateY(0); animation-timing-function:cubic-bezier(.4,0,.6,1); }
+  15% { transform:translateY(80px); animation-timing-function:cubic-bezier(.4,0,.6,1); }
+  23%, 26% { transform:translateY(var(--hl-dy-tall, 0px)); }
+  27%, 100% { transform:translateY(0); }
+}
+
 @media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
+@media (max-width:560px) {
+  .hero-loop.is-wide { display:none; }
+  .hero-loop.is-tall { display:block; }
+}
 @media (prefers-reduced-motion: reduce) {
   .hero-loop *, .hero-loop { animation:none !important; }
   .hero-loop :is(.hl-type-cover,.hl-cursor-move) { display:none; }
