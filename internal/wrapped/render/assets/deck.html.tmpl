@@ -71,8 +71,8 @@
  <div class="t">{{.Models.Tried}}</div>
  <div class="panel">{{range .Models.Agents}}
   <div class="m"><div class="mh">{{template "icon" .Who}}<span class="mn">{{.Who.Name}}</span><span class="per">{{.Per}}</span></div>
-   <div class="sbar">{{range .Segs}}<i style="width:{{.Pct}}%;background:{{.Color}}"></i>{{end}}</div>
-   <div class="lg">{{range .Segs}}<span><i style="background:{{.Color}}"></i>{{.Label}}</span>{{end}}</div></div>{{end}}
+   {{if .Untracked}}<div class="ut">{{.Untracked}}</div>{{else}}<div class="sbar">{{range .Segs}}<i style="width:{{.Pct}}%;background:{{.Color}}"></i>{{end}}</div>
+   <div class="lg">{{range .Segs}}<span><i style="background:{{.Color}}"></i>{{.Label}}</span>{{end}}</div>{{end}}</div>{{end}}
  </div>
  <div class="note">{{.Models.Footnote}}</div></div>
  <div class="foot"><span>From the agents' own records</span><span>fennec.runta.com</span></div></section>{{end}}

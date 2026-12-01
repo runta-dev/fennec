@@ -1,6 +1,7 @@
 package wrapped
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -126,7 +127,7 @@ func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool) 
 // records hold no model are named in the footnote, never guessed.
 func modelsCard(r Report) (Card, bool) {
 	var agents []AgentModels
-	var missing []string
+	var missing, untracked []string
 	score := map[string]float64{}
 	distinct := map[string]bool{}
 	for _, agent := range Agents {
@@ -135,8 +136,8 @@ func modelsCard(r Report) (Card, bool) {
 			continue
 		}
 		a, shares, has := agentModels(agent, s)
-		if !has {
-			missing = append(missing, displayNames[agent])
+		if !has || slices.Contains(s.Unavailable, "models") {
+			missing, untracked = append(missing, displayNames[agent]), append(untracked, agent)
 			continue
 		}
 		agents = append(agents, a)
@@ -188,5 +189,5 @@ func modelsCard(r Report) (Card, bool) {
 	})
 	return Card{ID: "models", Speaker: "crew", TemplateID: "models_v1", Lines: []string{"Your most-used model", ModelLabel(mostUsed), tried},
 		Footnote: foot,
-		Vars:     map[string]any{"most_used": mostUsed, "models": models, "agents": agents, "unavailable": missing}}, true
+		Vars:     map[string]any{"most_used": mostUsed, "models": models, "agents": agents, "unavailable": missing, "untracked": untracked}}, true
 }

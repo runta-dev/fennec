@@ -142,16 +142,15 @@ func tokensCard(r Report) (Card, bool) {
 	var rows []map[string]any
 	var counted, missing []string
 	var untracked []map[string]any // agents with sessions but no local token counts, after the counted rows
+	gone := map[string]bool{}
+	for _, agent := range Untracked(r, "tokens") {
+		gone[agent] = true
+		missing = append(missing, displayNames[agent])
+		untracked = append(untracked, map[string]any{"agent": agent, "untracked": true, "line": NotTracked})
+	}
 	for _, agent := range Agents {
 		s, ok := r.Agents[agent]
-		if !ok {
-			continue
-		}
-		if s.Tokens == nil {
-			missing = append(missing, displayNames[agent])
-			if s.Sessions > 0 {
-				untracked = append(untracked, map[string]any{"agent": agent, "untracked": true, "line": "not tracked locally"})
-			}
+		if !ok || gone[agent] || s.Tokens == nil {
 			continue
 		}
 		counted = append(counted, displayNames[agent])
@@ -166,10 +165,7 @@ func tokensCard(r Report) (Card, bool) {
 	atLeast := len(missing) > 0
 	foot := "Input, output and cached tokens from the " + joinAnd(counted) + " logs on this computer."
 	if len(missing) > 0 {
-		foot += " Not counted: " + joinAnd(missing) + ", which keeps no token counts locally."
-		if len(missing) > 1 {
-			foot = strings.TrimSuffix(foot, "which keeps no token counts locally.") + "which keep no token counts locally."
-		}
+		foot += " Not counted: " + joinAnd(missing) + ", which " + verb(missing, "keeps", "keep") + " no token counts locally."
 	}
 	t := *r.Total.Tokens
 	beat := tokensBeat(r)
@@ -177,10 +173,7 @@ func tokensCard(r Report) (Card, bool) {
 	bound := ""
 	if atLeast {
 		lines[1], lines[2] = "at least "+lines[1], "At least "+lines[2]
-		bound = "At least, from your local records. " + joinAnd(missing) + " doesn't keep token counts on this computer."
-		if len(missing) > 1 {
-			bound = strings.Replace(bound, " doesn't keep ", " don't keep ", 1)
-		}
+		bound = "At least, from your local records. " + joinAnd(missing) + " " + verb(missing, "doesn't", "don't") + " keep token counts on this computer."
 	}
 	// The comparison is picked by size; tiny totals get none.
 	eq, ref, hasRef := TokenEquation(total, atLeast)
@@ -209,6 +202,31 @@ func joinAnd(names []string) string {
 
 // CallsignLine frames the persona reveal.
 const CallsignLine = "They gave you a callsign."
+
+// NotTracked is the row line for an agent whose local data cannot supply
+// a metric.
+const NotTracked = "not tracked locally"
+
+// Untracked lists, in Agents order, the detected agents whose local data
+// cannot supply metric ("tokens", "models", ...), from the coverage the
+// readers record in Stats.Unavailable, never from agent names.
+func Untracked(r Report, metric string) []string {
+	var out []string
+	for _, agent := range Agents {
+		if s, ok := r.Agents[agent]; ok && slices.Contains(s.Unavailable, metric) {
+			out = append(out, agent)
+		}
+	}
+	return out
+}
+
+// verb picks the singular or plural form for a list of names.
+func verb(names []string, one, many string) string {
+	if len(names) > 1 {
+		return many
+	}
+	return one
+}
 
 func buildCards(r Report) []Card {
 	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v9", Vars: map[string]any{"art": "persona_silhouette", "title_lines": 2},
@@ -412,3 +430,6 @@ func Choose(in PersonaInput) PersonaResult {
 	p := persona(rule(in))
 	return PersonaResult{p.ID, axesOf(in), p.Title, p.ID, strings.TrimSpace(p.Praise)}
 }
+
+// JoinAnd joins names as "A, B and C".
+func JoinAnd(names []string) string { return joinAnd(names) }

@@ -240,7 +240,7 @@ func wrappedNotes(r wrapped.Report, found []string) []string {
 	}
 	for _, agent := range wrapped.Agents {
 		name := wrapped.AgentNames[agent]
-		s, active := r.Agents[agent]
+		_, active := r.Agents[agent]
 		if n := r.Unreadable[agent]; n > 0 {
 			files := "files"
 			if n == 1 {
@@ -254,20 +254,28 @@ func wrappedNotes(r wrapped.Report, found []string) []string {
 			}
 			continue
 		}
-		if s.Tokens == nil {
-			if withTokens > 0 {
-				notes = append(notes, name+" keeps no token counts locally, so token cards use your other agents.")
-			} else {
-				notes = append(notes, name+" keeps no token counts locally.")
-			}
+	}
+	// One line per metric, naming every agent whose local data lacks it.
+	for _, m := range []struct{ metric, what, some, none string }{
+		{"tokens", "token counts", "so token totals are a lower bound", ""},
+		{"models", "model names", "so the models card uses your other agents", ""},
+	} {
+		var names []string
+		for _, agent := range wrapped.Untracked(r, m.metric) {
+			names = append(names, wrapped.AgentNames[agent])
 		}
-		if s.Models == nil {
-			if withModels > 0 {
-				notes = append(notes, name+" keeps no model names locally, so the models card uses your other agents.")
-			} else {
-				notes = append(notes, name+" keeps no model names locally.")
-			}
+		if len(names) == 0 {
+			continue
 		}
+		keep := "keeps"
+		if len(names) > 1 {
+			keep = "keep"
+		}
+		line := wrapped.JoinAnd(names) + " " + keep + " no " + m.what + " locally"
+		if (m.metric == "tokens" && withTokens > 0) || (m.metric == "models" && withModels > 0) {
+			line += ", " + m.some
+		}
+		notes = append(notes, line+".")
 	}
 	return notes
 }

@@ -116,9 +116,10 @@ type modelSeg struct {
 }
 
 type modelAgent struct {
-	Who  who
-	Per  string
-	Segs []modelSeg
+	Who       who
+	Per       string
+	Segs      []modelSeg
+	Untracked string
 }
 
 type tip struct {
@@ -412,6 +413,11 @@ func build(r wrapped.Report) view {
 					m.Segs = append(m.Segs, modelSeg{sh.Label, color, sh.Percent})
 				}
 				v.Models.Agents = append(v.Models.Agents, m)
+			}
+			if ids, ok := c.Vars["untracked"].([]string); ok {
+				for _, id := range ids {
+					v.Models.Agents = append(v.Models.Agents, modelAgent{Who: agent(id), Untracked: wrapped.NotTracked})
+				}
 			}
 		case "advice":
 			v.Advice.Head, v.Advice.Footnote = line(c, 0), c.Footnote

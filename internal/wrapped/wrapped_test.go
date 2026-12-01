@@ -664,3 +664,35 @@ func TestModelsCard(t *testing.T) {
 		t.Fatal("card without models")
 	}
 }
+
+// Two agents without local token counts both get a row and the total is a
+// lower bound; with none missing there is no row, no note and no ">=".
+func TestUntrackedIsGeneric(t *testing.T) {
+	r := Report{Year: 2026, Agents: map[string]Stats{
+		"claude": {Sessions: 4, Tokens: &Tokens{Total: 5000000}},
+		"codex":  {Sessions: 3, Unavailable: []string{"tokens"}},
+		"cursor": {Sessions: 2, Unavailable: []string{"tokens"}},
+	}, Total: Stats{Tokens: &Tokens{Total: 5000000}}}
+	c, _ := tokensCard(r)
+	rows := c.Vars["rows"].([]map[string]any)
+	if len(rows) != 3 || rows[1]["agent"] != "codex" || rows[1]["line"] != NotTracked || rows[2]["agent"] != "cursor" || rows[2]["untracked"] != true ||
+		c.Vars["at_least"] != true || c.Lines[1] != "at least 5 million tokens." || !strings.HasPrefix(c.Lines[3], "\u2265 ") ||
+		c.Vars["bound_note"] != "At least, from your local records. Codex and Cursor don't keep token counts on this computer." ||
+		!strings.Contains(c.Footnote, "Not counted: Codex and Cursor, which keep no token counts locally.") {
+		t.Fatalf("two untracked %q %+v", c.Lines, c.Vars)
+	}
+	r.Agents["codex"], r.Agents["cursor"] = Stats{Sessions: 3, Tokens: &Tokens{Total: 1}}, Stats{Sessions: 2, Tokens: &Tokens{Total: 1}}
+	c, _ = tokensCard(r)
+	if c.Vars["at_least"] != false || c.Vars["bound_note"] != "" || strings.Contains(strings.Join(c.Lines, " "), "\u2265") || strings.Contains(strings.Join(c.Lines, " "), "least") ||
+		strings.Contains(c.Footnote, "Not counted") || len(c.Vars["rows"].([]map[string]any)) != 3 {
+		t.Fatalf("none untracked %q %+v", c.Lines, c.Vars)
+	}
+	for _, r := range c.Vars["rows"].([]map[string]any) {
+		if r["untracked"] == true {
+			t.Fatal("untracked row without a gap")
+		}
+	}
+	if got := Untracked(Report{Agents: map[string]Stats{"pi": {Unavailable: []string{"models"}}}}, "models"); len(got) != 1 || got[0] != "pi" {
+		t.Fatalf("models untracked %v", got)
+	}
+}

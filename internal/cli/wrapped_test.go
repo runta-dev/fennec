@@ -43,7 +43,7 @@ func newWrappedFake(t *testing.T, found []string, input string, tty bool) *wrapp
 			f.collected++
 			return wrapped.Report{Year: 2026, Agents: map[string]wrapped.Stats{
 				"claude": {Tokens: &wrapped.Tokens{Total: 1}, Models: &wrapped.ModelStats{}},
-				"cursor": {},
+				"cursor": {Unavailable: []string{"tokens", "models"}},
 			}}
 		},
 		detect:      func(string) []string { return found },
@@ -98,7 +98,7 @@ func TestWrappedYesOpensCachePageAndRebuilds(t *testing.T) {
 		t.Fatalf("opened %v stdout %q", f.opened, f.stdout.String())
 	}
 	got := f.stderr.String()
-	for _, want := range []string{"Continue? [Y/n] ", "Codex: no activity in 2026.\n", "Cursor keeps no token counts locally, so token cards use your other agents.\n",
+	for _, want := range []string{"Continue? [Y/n] ", "Codex: no activity in 2026.\n", "Cursor keeps no token counts locally, so token totals are a lower bound.\n",
 		"Cursor keeps no model names locally, so the models card uses your other agents.\n", "No local Chrome found", "Opened your 2026 Wrapped in your browser.\n"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("stderr %q lacks %q", got, want)
@@ -273,5 +273,22 @@ func TestQuietLog(t *testing.T) {
 	io.WriteString(quietLog{&b}, "wrote /x/card-1.png\nPNG cards skipped: boom\nno music: hint\n")
 	if b.String() != "PNG cards skipped: boom\n" {
 		t.Fatalf("%q", b.String())
+	}
+}
+
+// The notes come from each agent's recorded coverage, one line per metric.
+func TestWrappedNotesGeneric(t *testing.T) {
+	r := wrapped.Report{Year: 2026, Agents: map[string]wrapped.Stats{
+		"claude": {Tokens: &wrapped.Tokens{Total: 1}, Models: &wrapped.ModelStats{}},
+		"codex":  {Models: &wrapped.ModelStats{}, Unavailable: []string{"tokens"}},
+		"cursor": {Models: &wrapped.ModelStats{}, Unavailable: []string{"tokens"}},
+	}}
+	got := strings.Join(wrappedNotes(r, nil), "\n")
+	if got != "Codex and Cursor keep no token counts locally, so token totals are a lower bound." {
+		t.Fatalf("notes %q", got)
+	}
+	r.Agents = map[string]wrapped.Stats{"claude": {Tokens: &wrapped.Tokens{Total: 1}, Models: &wrapped.ModelStats{}}, "codex": {Tokens: &wrapped.Tokens{Total: 2}, Models: &wrapped.ModelStats{}}}
+	if notes := wrappedNotes(r, nil); len(notes) != 0 {
+		t.Fatalf("notes without gaps %q", notes)
 	}
 }
