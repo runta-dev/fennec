@@ -1,0 +1,311 @@
+package wrapped
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Every fixture below is synthetic.
+var loc = time.FixedZone("fixture", -8*3600)
+
+func at(text string) string {
+	t, err := time.ParseInLocation("2006-01-02 15:04", text, loc)
+	if err != nil {
+		panic(err)
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func write(t *testing.T, file string, lines ...string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func claudeUser(uuid, when, text string) string {
+	return `{"type":"user","uuid":"` + uuid + `","timestamp":"` + at(when) + `","message":{"role":"user","content":"` + text + `"}}`
+}
+
+func claudeReply(uuid, id, when string) string {
+	return `{"type":"assistant","uuid":"` + uuid + `","timestamp":"` + at(when) + `","message":{"id":"` + id + `","model":"claude-fixture-1","content":[{"type":"text","text":"zebra reply"}],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":3,"cache_creation_input_tokens":2}}}`
+}
+
+func codexLine(kind, when, payload string) string {
+	return `{"type":"` + kind + `","timestamp":"` + at(when) + `","payload":` + payload + `}`
+}
+
+func codexUser(when, text string) string {
+	return codexLine("response_item", when, `{"type":"message","role":"user","content":[{"type":"input_text","text":"`+text+`"}]}`)
+}
+
+func codexTokens(when string, input, cached, output int) string {
+	b, _ := json.Marshal(map[string]any{"type": "token_count", "info": map[string]any{"total_token_usage": map[string]int{
+		"input_tokens": input, "cached_input_tokens": cached, "output_tokens": output, "total_tokens": input + output}}})
+	return codexLine("event_msg", when, string(b))
+}
+
+// fixtureHome writes one home with all four agents.
+func fixtureHome(t *testing.T) string {
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".claude/projects/secretproject/sess-aaaa.jsonl"),
+		claudeUser("u1", "2026-03-02 09:00", "alpha bravo charlie"),
+		claudeReply("a1", "msg_1", "2026-03-02 09:10"),
+		claudeReply("a2", "msg_1", "2026-03-02 09:10"), // same message, another block
+		claudeUser("u2", "2026-03-02 09:50", "delta echo"),
+		claudeUser("u3", "2025-12-31 23:59", "last year words"),
+	)
+	// A resumed conversation repeats an earlier record.
+	write(t, filepath.Join(home, ".claude/projects/secretproject/sess-bbbb.jsonl"), claudeUser("u1", "2026-03-02 09:00", "alpha bravo charlie"))
+	write(t, filepath.Join(home, ".codex/sessions/2026/05/06/rollout-cccc.jsonl"),
+		codexLine("turn_context", "2026-05-06 14:00", `{"model":"gpt-fixture"}`),
+		codexUser("2026-05-06 14:00", "foxtrot golf hotel india"),
+		codexTokens("2026-05-06 14:05", 100, 40, 20),
+		codexTokens("2026-05-06 14:06", 100, 40, 20), // repeated total adds nothing
+		codexLine("turn_context", "2026-05-06 14:10", `{"model":"gpt-fixture-mini"}`),
+		codexTokens("2026-05-06 14:20", 150, 50, 30),
+	)
+	grok := filepath.Join(home, ".grok/sessions/%2Fhidden%2Fpath/grok-dddd")
+	write(t, filepath.Join(grok, "summary.json"), `{"info":{"id":"grok-dddd","cwd":"/hidden/path"},"session_summary":"secret title","created_at":"`+at("2026-07-04 22:00")+`","updated_at":"`+at("2026-07-04 22:20")+`","current_model_id":"grok-fixture"}`)
+	write(t, filepath.Join(grok, "chat_history.jsonl"), `{"role":"user","content":"juliet kilo"}`, `{"role":"assistant","content":"lima reply"}`)
+	write(t, filepath.Join(grok, "usage.json"), `{"input_tokens":7,"output_tokens":3}`)
+	sub := filepath.Join(home, ".grok/sessions/x/grok-eeee")
+	write(t, filepath.Join(sub, "summary.json"), `{"created_at":"`+at("2026-07-04 22:00")+`","session_kind":"subagent"}`)
+	cursorStore(t, home, map[string]string{
+		"composerData:comp-1":          `{"composerId":"comp-1","createdAt":1}`,
+		"composerData:comp-sub":        `{"composerId":"comp-sub","createdAt":1,"subagentInfo":{"parent":"comp-1"}}`,
+		"bubbleId:comp-1:b1":           `{"type":1,"createdAt":"` + at("2026-11-04 16:00") + `","text":"mike november oscar papa"}`,
+		"bubbleId:comp-1:b2":           `{"type":2,"createdAt":"` + at("2026-11-04 16:05") + `","text":"quebec reply"}`,
+		"bubbleId:comp-1:b3":           `{"type":2,"createdAt":"` + at("2026-11-04 16:06") + `"}`,
+		"bubbleId:comp-sub:b4":         `{"type":1,"createdAt":"` + at("2026-11-04 16:07") + `","text":"subagent task"}`,
+		"secret:fixture-should-ignore": `{"value":"nope"}`,
+	})
+	return home
+}
+
+func cursorStore(t *testing.T, home string, rows map[string]string) {
+	file := filepath.Join(home, cursorStores[0])
+	os.MkdirAll(filepath.Dir(file), 0700)
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: file}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("CREATE TABLE cursorDiskKV (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)"); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range rows {
+		if _, err = db.Exec("INSERT INTO cursorDiskKV VALUES (?, ?)", k, []byte(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func collect(t *testing.T, home string) (Report, []byte) {
+	r := Collect(home, Options{Year: 2026, Location: loc})
+	data, err := Encode(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, data
+}
+
+func TestAgentsParsed(t *testing.T) {
+	r, _ := collect(t, fixtureHome(t))
+	c := r.Agents["claude"]
+	if c.Sessions != 1 || c.MessagesFromMe != 2 || c.WordsFromMe != 5 || c.FirstDate != "2026-03-02" || c.BusiestMonth != "March" {
+		t.Fatalf("claude %+v", c)
+	}
+	if got := c.TokensByModel["claude-fixture-1"]; got != (Tokens{10, 5, 5, 20}) {
+		t.Fatalf("claude tokens %+v", got)
+	}
+	x := r.Agents["codex"]
+	if x.MessagesFromMe != 1 || x.WordsFromMe != 4 || x.BusiestHour != 14 {
+		t.Fatalf("codex %+v", x)
+	}
+	if got := x.TokensByModel["gpt-fixture"]; got != (Tokens{60, 40, 20, 120}) {
+		t.Fatalf("codex tokens %+v", got)
+	}
+	if got := x.TokensByModel["gpt-fixture-mini"]; got != (Tokens{40, 10, 10, 60}) {
+		t.Fatalf("codex delta tokens %+v", got)
+	}
+	g := r.Agents["grok"]
+	if g.Sessions != 1 || g.MessagesFromMe != 1 || g.WordsFromMe != 2 || g.Events != 2 || g.LongestFocusMinutes != 20 || g.TokensByModel["grok-fixture"].Total != 10 {
+		t.Fatalf("grok %+v", g)
+	}
+	u := r.Agents["cursor"]
+	if u.Sessions != 1 || u.MessagesFromMe != 1 || u.WordsFromMe != 4 || u.Events != 3 || u.LongestBackAndForth != 2 || u.BusiestWeekday != "Wednesday" {
+		t.Fatalf("cursor %+v", u)
+	}
+	if len(u.Unavailable) != 1 || u.Unavailable[0] != "tokens_by_model" || u.TokensByModel != nil {
+		t.Fatalf("cursor unavailable %+v", u)
+	}
+	if r.Total.WordsFromMe != 15 || r.Total.Sessions != 4 || r.Total.ActiveDays != 4 {
+		t.Fatalf("total %+v", r.Total)
+	}
+}
+
+func TestYearFilterUsesLocalZone(t *testing.T) {
+	home := t.TempDir()
+	// 2025-12-31 23:30 local is already 2026 in UTC.
+	write(t, filepath.Join(home, ".claude/projects/p/s.jsonl"), claudeUser("u1", "2025-12-31 23:30", "one two"), claudeUser("u2", "2026-01-01 00:30", "three"))
+	r := Collect(home, Options{Year: 2025, Location: loc})
+	if r.Agents["claude"].WordsFromMe != 2 {
+		t.Fatalf("2025 %+v", r.Agents["claude"])
+	}
+	r = Collect(home, Options{Year: 2026, Location: loc})
+	if r.Agents["claude"].WordsFromMe != 1 || r.Agents["claude"].FirstDate != "2026-01-01" {
+		t.Fatalf("2026 %+v", r.Agents["claude"])
+	}
+}
+
+func ms(text string) int64 { t, _ := time.Parse(time.RFC3339Nano, at(text)); return t.UnixMilli() }
+
+func TestFocusGapRule(t *testing.T) {
+	s := summarize([]session{{times: []int64{ms("2026-02-02 10:00"), ms("2026-02-02 10:30"), ms("2026-02-02 11:00"), ms("2026-02-02 11:31"), ms("2026-02-02 11:41")}}}, loc)
+	// 10:00-11:00 is one stretch (gaps of exactly 30 minutes keep it); 11:31 starts another.
+	if s.LongestFocusMinutes != 60 || s.TotalRunMinutes != 70 {
+		t.Fatalf("focus %d total %d", s.LongestFocusMinutes, s.TotalRunMinutes)
+	}
+}
+
+func TestBusiestTiesGoEarliest(t *testing.T) {
+	s := summarize([]session{{times: []int64{ms("2026-03-07 15:00"), ms("2026-01-04 09:00")}}}, loc)
+	if s.BusiestHour != 9 || s.BusiestWeekday != "Sunday" || s.BusiestMonth != "January" {
+		t.Fatalf("ties %+v", s)
+	}
+}
+
+func TestSpeakersAndTies(t *testing.T) {
+	r := Report{Agents: map[string]Stats{"codex": {WordsFromMe: 5, Events: 9}, "grok": {WordsFromMe: 5, Events: 9}, "claude": {WordsFromMe: 1, Events: 1}}}
+	r.Total.WordsFromMe = 11
+	cards := buildCards(r)
+	ids := []string{"opening", "words", "crew", "rhythm", "persona"}
+	for i, c := range cards {
+		if c.ID != ids[i] {
+			t.Fatalf("card %d is %s", i, c.ID)
+		}
+	}
+	if cards[0].Speaker != "fennec" || len(cards[0].Vars) != 0 || cards[1].Speaker != "codex" || cards[2].Speaker != "grok" || cards[3].Speaker != "codex" || cards[4].Speaker != "crew" {
+		t.Fatalf("speakers %v %v %v %v", cards[0].Speaker, cards[1].Speaker, cards[3].Speaker, cards[4].Speaker)
+	}
+	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "11 words. That's about 0 tweets." {
+		t.Fatalf("words lines %q", cards[1].Lines)
+	}
+	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[1].Speaker != "fennec" || empty[3].Speaker != "fennec" {
+		t.Fatal("empty speakers")
+	}
+}
+
+func TestCrewSignature(t *testing.T) {
+	r := Report{Agents: map[string]Stats{"codex": {Events: 3, BusiestHour: 14, Sessions: 2}, "claude": {Sessions: 1}}}
+	rows := buildCards(r)[2].Vars["rows"].([]map[string]any)
+	if len(rows) != 2 || rows[0]["agent"] != "claude" || rows[0]["stat"] != "sessions" || rows[1]["stat"] != "busiest_hour_local" || rows[1]["line"] != "Your 2 PM partner" {
+		t.Fatalf("rows %v", rows)
+	}
+}
+
+func TestTweetsRounding(t *testing.T) {
+	for words, want := range map[int]int{0: 0, 14460: 299, 24: 0, 25: 1, 72: 1, 73: 2} {
+		if got := Tweets(words); got != want {
+			t.Errorf("Tweets(%d) = %d, want %d", words, got, want)
+		}
+	}
+}
+
+func TestDaypartEdges(t *testing.T) {
+	for hour, want := range map[int]string{4: "night", 5: "morning", 11: "morning", 12: "afternoon", 16: "afternoon", 17: "evening", 20: "evening", 21: "night", 0: "night"} {
+		if got := Daypart(hour); got != want {
+			t.Errorf("Daypart(%d) = %s, want %s", hour, got, want)
+		}
+	}
+}
+
+func TestEveryPersonaReachable(t *testing.T) {
+	inputs := map[string]PersonaInput{
+		"studio_head":     {Agents: 3},
+		"night_owl":       {Agents: 2, Events: 10, NightEvents: 4},
+		"early_bird":      {Agents: 2, Events: 10, MorningEvents: 4},
+		"weekend_warrior": {Agents: 2, Events: 100, WeekendEvents: 35},
+		"deep_diver":      {Agents: 2, Sessions: 2, Messages: 40, LongestFocusMinutes: 240},
+		"rapid_iterator":  {Agents: 2, Sessions: 50, Messages: 100},
+		"storyteller":     {Agents: 2, Sessions: 1, Messages: 2, Words: 120},
+		"marathoner":      {Agents: 2, Sessions: 1, Messages: 10, ActiveDays: 100},
+		"loyal_maestro":   {Agents: 1},
+		"steady_builder":  {Agents: 2},
+	}
+	if len(inputs) != len(Personas) {
+		t.Fatal("persona list changed")
+	}
+	for want, in := range inputs {
+		if got := Choose(nil, in); got.Persona != want || got.Art != want || got.Fallback {
+			t.Errorf("%s: got %+v", want, got)
+		}
+	}
+	for _, p := range Personas {
+		if ValidateChoice(PersonaChoice{p.ID, p.Praise}) != nil {
+			t.Errorf("%s template praise is invalid", p.ID)
+		}
+	}
+}
+
+type fakePicker struct {
+	c   PersonaChoice
+	err error
+}
+
+func (f fakePicker) Pick(PersonaInput) (PersonaChoice, error) { return f.c, f.err }
+
+func TestValidatorFallsBack(t *testing.T) {
+	in := PersonaInput{Agents: 1}
+	if got := Choose(fakePicker{c: PersonaChoice{"night_owl", "Moonlight suits you."}}, in); got.Persona != "night_owl" || got.Fallback || got.Praise != "Moonlight suits you." {
+		t.Fatalf("valid choice %+v", got)
+	}
+	for _, bad := range []PersonaChoice{{"night_owl", "You wrote 3 times."}, {"night_owl", strings.Repeat("a", 121)}, {"wizard", "Magic."}, {"night_owl", "two\nlines"}, {"night_owl", ""}} {
+		got := Choose(fakePicker{c: bad}, in)
+		if got.Persona != "loyal_maestro" || !got.Fallback || got.Praise != persona("loyal_maestro").Praise {
+			t.Errorf("%q: %+v", bad, got)
+		}
+	}
+	if got := Choose(fakePicker{err: os.ErrNotExist}, in); !got.Fallback || got.Persona != "loyal_maestro" {
+		t.Fatalf("error %+v", got)
+	}
+}
+
+func TestDeterministicAndPrivate(t *testing.T) {
+	home := fixtureHome(t)
+	_, first := collect(t, home)
+	_, second := collect(t, home)
+	if !bytes.Equal(first, second) {
+		t.Fatal("output differs between runs")
+	}
+	if !json.Valid(first) {
+		t.Fatal("invalid JSON")
+	}
+	out := string(first)
+	for _, leak := range []string{"alpha", "bravo", "juliet", "mike", "zebra", "quebec", "secret", "hidden", "sess-", "rollout-", "grok-dddd", "comp-1", "msg_1", "subagent task", home, "%", "pull_request", "share"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("output contains %q", leak)
+		}
+	}
+	if strings.Contains(out, "/") {
+		t.Error("output contains a path separator")
+	}
+}
+
+func TestMissingHomes(t *testing.T) {
+	r, data := collect(t, t.TempDir())
+	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "steady_builder" || !json.Valid(data) {
+		t.Fatalf("empty report %s", data)
+	}
+}

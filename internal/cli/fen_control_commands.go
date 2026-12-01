@@ -309,6 +309,7 @@ Usage: fen [attach [session-id]]
   fen settings [theme|language <value> | magpie on|off | auto-update on|off]
   fen login-item status|on|off|settings
   fen predict-stats [--json] [--all] [--since <24h|date>]  (local predictive echo statistics per agent version)
+  fen wrapped [--year <yyyy>] [--ask-agents [--yes]]  (local year in review JSON for Claude Code, Codex, Cursor and Grok; agents without local logs are omitted; --ask-agents asks installed agent CLIs to vote on the persona, off by default)
 
 Picker: ↑/↓ j/k select · enter attach · x kill · r refresh · esc quit
 Control commands return JSON; --json is accepted explicitly.
