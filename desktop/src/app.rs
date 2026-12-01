@@ -499,6 +499,15 @@ impl FennecWindow {
         match (parts.next(), parts.next(), parts.next()) {
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
+            (Some("measure-list"), Some(id), _) => {
+                if let Err(error) = crate::shot::measure_list(id) {
+                    tracing::warn!("list measurement: {error}");
+                } else {
+                    self.side_tab = SideTab::Sessions;
+                    self.go(Route::Project(id.into()), window, cx);
+                    self.refresh_now(window, cx);
+                }
+            }
             // FEN-294: a project's channel (FEN-298: the project page with no
             // thread open). `main` alone is the home project's.
             (Some("main"), id, _) => {
@@ -2092,6 +2101,7 @@ impl FennecWindow {
             _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));
+        crate::shot::measure_list_rows(&p.id, &shown);
         let now = sessions::now_ms();
         let glide_scope = format!("{}|{q}", p.id);
         let frame_at = glide::now();

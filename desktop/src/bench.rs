@@ -257,6 +257,7 @@ pub fn frame_start() {
 /// Put last in the window: painted last, it ends the frame's clock.
 pub fn frame_end() -> impl gpui::IntoElement {
     gpui::canvas(|_, _, _| {}, |_, _, _, _| {
+        crate::shot::measure_list_painted();
         if let Some(t) = FRAME_START.lock().unwrap().take() {
             let us = t.elapsed().as_micros() as u64;
             FRAME_US.fetch_add(us, Relaxed);

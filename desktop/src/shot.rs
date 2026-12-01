@@ -32,6 +32,61 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+#[derive(serde::Deserialize)]
+struct ListExpectation {
+    project: String,
+    at: String,
+    items: Vec<crate::board::Request>,
+}
+
+struct ListMeasurement {
+    expected: ListExpectation,
+    started: std::time::Instant,
+    ready: bool,
+    output: PathBuf,
+}
+
+static LIST_MEASUREMENT: std::sync::Mutex<Option<ListMeasurement>> = std::sync::Mutex::new(None);
+static LIST_MEASURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn measure_list(project: &str) -> anyhow::Result<()> {
+    let shot = path().ok_or_else(|| anyhow::anyhow!("Screenshot mode is required"))?;
+    let expected: ListExpectation = serde_json::from_slice(&std::fs::read(format!("{}.expected.json", shot.display()))?)?;
+    anyhow::ensure!(expected.project == project && !expected.items.is_empty(), "Expected project rows are required");
+    *LIST_MEASUREMENT.lock().unwrap() = Some(ListMeasurement {
+        expected, started: std::time::Instant::now(), ready: false,
+        output: PathBuf::from(format!("{}.measurement.json", shot.display())),
+    });
+    LIST_MEASURING.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+pub fn measure_list_rows(project: &str, shown: &[&crate::board::Request]) {
+    if !LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    if let Some(measurement) = LIST_MEASUREMENT.lock().unwrap().as_mut() {
+        let expected = &measurement.expected;
+        measurement.ready = project == expected.project && shown.len() >= expected.items.len()
+            && shown.iter().zip(&expected.items).all(|(actual, expected)| {
+                actual.number == expected.number && actual.title == expected.title
+                    && actual.status == expected.status && actual.updated == expected.updated
+            });
+    }
+}
+
+pub fn measure_list_painted() {
+    if !LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    let mut pending = LIST_MEASUREMENT.lock().unwrap();
+    if !pending.as_ref().is_some_and(|measurement| measurement.ready) { return; }
+    let measurement = pending.take().unwrap();
+    LIST_MEASURING.store(false, std::sync::atomic::Ordering::Relaxed);
+    let result = serde_json::json!({"project": measurement.expected.project,
+        "expected_at": measurement.expected.at, "rows": measurement.expected.items.len(),
+        "seconds": measurement.started.elapsed().as_secs_f64(), "boundary": "open_to_fresh_rows_painted"});
+    if let Err(error) = std::fs::write(&measurement.output, result.to_string()) {
+        tracing::warn!("list measurement: {error}");
+    }
+}
+
 pub fn path() -> Option<PathBuf> {
     std::env::var_os("FENNEC_DESKTOP_SHOT").map(PathBuf::from)
 }
