@@ -143,6 +143,8 @@ pub struct Concept {
     pub global: bool,
     /// The newest logged edits, newest first, each with its reason.
     pub changes: Vec<KnowledgeChange>,
+    /// FEN-483: the note's version, on a single note's read.
+    pub v: String,
 }
 
 /// One logged edit of a knowledge note (FEN-449).
@@ -549,6 +551,10 @@ pub fn call(method: &str, path: &str, body: Option<Value>) -> Result<Value> {
     }
     #[cfg(test)]
     if let Some(value) = test_board::get(path) {
+        // A test's failing read (FEN-483): {"test_error": "<message>"}.
+        if let Some(message) = value.get("test_error").and_then(Value::as_str) {
+            bail!("{message}");
+        }
         return Ok(value);
     }
     if crate::control::available() {
@@ -731,6 +737,62 @@ pub fn knowledge(id: &str) -> Result<Vec<Concept>> {
         &format!("/v1/projects/{id}/knowledge"),
         None,
     )?)?)
+}
+
+/// FEN-483: one row of the Knowledge list (board.KnowledgeEntry): a note
+/// without its text or history. `v` changes whenever the note does.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct KnowledgeEntry {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub status: String,
+    pub generated_at: String,
+    pub sources: Vec<String>,
+    pub fixed: bool,
+    pub global: bool,
+    pub v: String,
+}
+
+/// FEN-483: a page of the Knowledge list (board.KnowledgePage). `at` is
+/// when the read started, for `knowledge_since`; `next` the next page's
+/// offset (0: the last page); `ids`, on a since read, every note there is.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct KnowledgePage {
+    pub at: i64,
+    pub total: usize,
+    pub deprecated: usize,
+    pub items: Vec<KnowledgeEntry>,
+    pub next: usize,
+    pub ids: Option<Vec<String>>,
+}
+
+/// FEN-483: the page of the Knowledge list from `offset`.
+pub fn knowledge_index(project: &str, offset: usize) -> Result<KnowledgePage> {
+    let path = match offset {
+        0 => format!("/v1/projects/{project}/knowledge/index"),
+        n => format!("/v1/projects/{project}/knowledge/index/{n}"),
+    };
+    Ok(serde_json::from_value(call("GET", &path, None)?)?)
+}
+
+/// FEN-483: what changed in the Knowledge list after the read stamped `at`.
+pub fn knowledge_since(project: &str, at: i64) -> Result<KnowledgePage> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/knowledge/since/{at}"), None)?)?)
+}
+
+/// FEN-483: one note with its text and newest edits.
+pub fn knowledge_note(project: &str, id: &str) -> Result<Concept> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/knowledge/doc/{id}"), None)?)?)
+}
+
+/// A board that predates the paged routes (FEN-483) says "Not found";
+/// the page then reads the whole list the old way.
+pub fn is_missing_route(e: &anyhow::Error) -> bool {
+    let m = e.to_string();
+    m == "Not found" || m.starts_with("No preview fixture")
 }
 
 /// FEN-470: the knowledge note the Agenda tab shows (board.AgendaDoc).

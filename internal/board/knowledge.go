@@ -35,6 +35,9 @@ type Concept struct {
 	// Changes are the newest logged edits of this document, newest first
 	// (FEN-449: the owner agent's edits, each with its reason).
 	Changes []KnowledgeChange `json:"changes,omitempty"`
+	// Version is the file's (KnowledgeEntry.Version), on a single note's
+	// read (FEN-483).
+	Version string `json:"v,omitempty"`
 }
 
 // conceptChanges is how many logged edits a listed concept carries.

@@ -5,7 +5,9 @@
 //! search; its state still lives here.
 
 use crate::app::{FennecWindow, Route, primary_button, secondary_button};
-use crate::board::{self, Concept, Project};
+use crate::board::{self, KnowledgeEntry, Project};
+use crate::knowledge_kept::{Kept, Note};
+use std::collections::HashMap;
 use crate::i18n::{t, tf};
 use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
@@ -34,11 +36,11 @@ pub struct State {
     key: Option<Entity<InputState>>,
     description: Option<Entity<InputState>>,
     repository: Option<Entity<InputState>>,
-    knowledge: Vec<Concept>,
-    /// The first load finished; until then the page shows a skeleton.
-    knowledge_loaded: bool,
+    /// FEN-483: each project's knowledge read this app session (the list,
+    /// and the notes opened), kept across project switches.
+    pub(crate) kept: HashMap<String, Kept>,
     filter: KnowledgeFilter,
-    concept: String,
+    pub(crate) concept: String,
     /// FEN-454: the fixed note the person is editing on the Knowledge page.
     editing: Option<Editing>,
     /// Settings › Channels: the kind picker under "Add channel" is open.
@@ -105,8 +107,10 @@ impl FennecWindow {
                     s
                 })
             };
+            let kept = std::mem::take(&mut self.settings.kept);
             self.settings = State {
                 project: id.clone(),
+                kept,
                 name: Some(input(&p.display_name(), window, cx)),
                 key: Some(input(&p.key, window, cx)),
                 description: Some(input(&p.display_description(), window, cx)),
@@ -133,18 +137,134 @@ impl FennecWindow {
                 ));
             }
         }
-        let Some(scope) = self.board_scope.clone() else { return; };
+        self.load_knowledge(window, cx);
+    }
+
+    /// FEN-483: brings the open project's knowledge list up to date. A list
+    /// read in full before shows at once and asks only for what changed;
+    /// otherwise it reads the first page (the page leaves its skeleton) and
+    /// the rest after it. Runs when the page opens; nothing polls.
+    pub(crate) fn load_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let project = self.settings.project.clone();
+        let kept = self.settings.kept.entry(project.clone()).or_default();
+        if kept.busy {
+            return;
+        }
+        if !kept.complete() {
+            return self.load_knowledge_page(0, window, cx);
+        }
+        let Some(scope) = self.board_scope.clone() else { return };
+        kept.busy = true;
+        let at = kept.at;
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let knowledge = cx
-                .background_spawn(async move { worker_scope.run(|| board::knowledge(&id)) })
+            let read = cx
+                .background_spawn({
+                    let project = project.clone();
+                    async move { worker_scope.run(|| board::knowledge_since(&project, at)) }
+                })
                 .await;
-            let _ = this.update(cx, |this, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                if let Ok(k) = knowledge {
-                    this.settings.knowledge = k;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
                 }
-                this.settings.knowledge_loaded = true;
+                let Some(kept) = this.settings.kept.get_mut(&project) else { return };
+                kept.busy = false;
+                match read.map(|page| kept.since(page)) {
+                    Ok(true) => {}
+                    // Something it can't place, or an older board: read it all.
+                    Ok(false) => return this.load_knowledge_page(0, window, cx),
+                    Err(e) if board::is_missing_route(&e) => return this.load_knowledge_page(0, window, cx),
+                    // Keep showing what was read; the next open tries again.
+                    Err(_) => {}
+                }
+                this.open_current_note(window, cx);
                 cx.notify();
+            });
+        }));
+    }
+
+    /// Reads the list's page from `offset`, then the next one, until the
+    /// last. A board without pages gets the whole list the old way.
+    fn load_knowledge_page(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let project = self.settings.project.clone();
+        let Some(kept) = self.settings.kept.get_mut(&project) else { return };
+        kept.busy = true;
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_spawn({
+                    let project = project.clone();
+                    async move {
+                        worker_scope.run(|| match board::knowledge_index(&project, offset) {
+                            Err(e) if offset == 0 && board::is_missing_route(&e) => {
+                                board::knowledge(&project).map(Err)
+                            }
+                            other => other.map(Ok),
+                        })
+                    }
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                let Some(kept) = this.settings.kept.get_mut(&project) else { return };
+                kept.busy = false;
+                match read {
+                    Ok(Ok(page)) => {
+                        let next = page.next;
+                        kept.page(offset, page);
+                        if next != 0 {
+                            this.load_knowledge_page(next, window, cx);
+                        }
+                    }
+                    Ok(Err(list)) => kept.whole(list),
+                    // The list stays as far as it got; with nothing to show,
+                    // the page says so instead of a skeleton.
+                    Err(_) => kept.failed = !kept.listed,
+                }
+                if offset == 0 {
+                    this.open_current_note(window, cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Reads the note the reader shows, unless it is kept or on its way.
+    pub(crate) fn open_current_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let s = &self.settings;
+        let Some(kept) = s.kept.get(&s.project) else { return };
+        let Some(id) = current_note(kept, s.filter, &s.concept) else { return };
+        if kept.wants(&id) {
+            self.open_note(id, window, cx);
+        }
+    }
+
+    /// Reads one note's text and history; a failure stays with that note.
+    fn open_note(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let project = self.settings.project.clone();
+        let Some(kept) = self.settings.kept.get_mut(&project) else { return };
+        kept.notes.insert(id.clone(), Note::Loading);
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_spawn({
+                    let (project, id) = (project.clone(), id.clone());
+                    async move { worker_scope.run(|| board::knowledge_note(&project, &id)) }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                if let Some(kept) = this.settings.kept.get_mut(&project) {
+                    kept.notes.insert(id, read.map_or(Note::Failed, Note::Ready));
+                    cx.notify();
+                }
             });
         }));
     }
@@ -297,19 +417,19 @@ impl FennecWindow {
     }
 
     /// FEN-454: opens a fixed note's text for editing.
-    fn edit_knowledge(&mut self, k: &Concept, window: &mut Window, cx: &mut Context<Self>) {
-        let body = k.body.trim_end().to_owned();
+    fn edit_knowledge(&mut self, id: String, body: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let body = body.trim_end().to_owned();
         let input = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(12, 400);
             s.set_value(body, window, cx);
             s
         });
         input.read(cx).focus_handle(cx).focus(window, cx);
-        self.settings.editing = Some(Editing { id: k.id.clone(), input, saving: false, failed: false });
+        self.settings.editing = Some(Editing { id, input, saving: false, failed: false });
         cx.notify();
     }
 
-    /// Saves the note being edited, then reloads the page's knowledge.
+    /// Saves the note being edited, then reads it and what changed.
     fn save_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         let project = self.settings.project.clone();
@@ -318,7 +438,10 @@ impl FennecWindow {
         if e.saving {
             return;
         }
-        let unchanged = self.settings.knowledge.iter().any(|k| k.id == e.id && k.body.trim_end() == e.input.read(cx).value().trim_end());
+        let unchanged = matches!(
+            self.settings.kept.get(&project).and_then(|k| k.notes.get(&e.id)),
+            Some(Note::Ready(k)) if k.body.trim_end() == e.input.read(cx).value().trim_end()
+        );
         if unchanged {
             self.settings.editing = None;
             cx.notify();
@@ -332,14 +455,18 @@ impl FennecWindow {
             let saved = cx
                 .background_spawn(async move {
                     scope.run(|| board::rewrite_knowledge(&project, &id, &body, &by, &t("k_edited_why")))?;
-                    scope.run(|| board::knowledge(&project))
+                    scope.run(|| board::knowledge_note(&project, &id))
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 match saved {
-                    Ok(list) => {
-                        this.settings.knowledge = list;
+                    Ok(note) => {
+                        let project = this.settings.project.clone();
+                        if let Some(kept) = this.settings.kept.get_mut(&project) {
+                            kept.notes.insert(note.id.clone(), Note::Ready(note));
+                        }
                         this.settings.editing = None;
+                        this.load_knowledge(window, cx);
                     }
                     Err(_) => {
                         if let Some(e) = this.settings.editing.as_mut() {
@@ -587,7 +714,10 @@ impl FennecWindow {
 
     fn knowledge(&self, cx: &mut Context<Self>) -> AnyElement {
         // FEN-434: the skeleton crossfades into the page when it loads.
-        let content = self.settings.knowledge_loaded.then(|| self.knowledge_page_content(cx));
+        // FEN-483: it leaves the skeleton with the list's first page, or
+        // when the list can't be read.
+        let shown = self.settings.kept.get(&self.settings.project).is_some_and(|k| k.listed || k.failed);
+        let content = shown.then(|| self.knowledge_page_content(cx));
         crate::app::skeleton::reveal(
             "knowledge-reveal",
             content,
@@ -602,14 +732,19 @@ impl FennecWindow {
 
     fn knowledge_page_content(&self, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.settings;
-        let show = |k: &Concept| match s.filter {
-            KnowledgeFilter::All => true,
-            KnowledgeFilter::Deprecated => k.status == "deprecated",
-        };
-        let deprecated = s.knowledge.iter().filter(|k| k.status == "deprecated").count();
+        let empty = Kept::default();
+        let kept = s.kept.get(&s.project).unwrap_or(&empty);
+        if kept.failed && kept.entries.is_empty() {
+            return load_failed("knowledge-list-retry", t("k_list_failed"), cx, |this, window, cx| {
+                this.load_knowledge(window, cx);
+                cx.notify();
+            });
+        }
+        let has_global = kept.entries.iter().any(|k| k.global);
+        // FEN-483: the counts are the whole list's, while later pages load.
         let filters = [
-            (KnowledgeFilter::All, t("all"), s.knowledge.len()),
-            (KnowledgeFilter::Deprecated, t("k_deprecated"), deprecated),
+            (KnowledgeFilter::All, t("all"), kept.total.max(kept.entries.len())),
+            (KnowledgeFilter::Deprecated, t("k_deprecated"), kept.deprecated),
         ]
         .map(|(f, label, count)| {
             let on = s.filter == f;
@@ -624,52 +759,19 @@ impl FennecWindow {
                 .text_color(if on { c("f_text") } else { c("f_muted") })
                 .when(on, |d| d.bg(c("f_line")))
                 .when(!on, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.settings.filter = f;
+                    this.open_current_note(window, cx);
                     cx.notify();
                 }))
                 .child(label)
                 .child(div().text_color(c("f_muted")).child(count.to_string()))
         });
-        // TASTE and AGENDA first (FEN-449), then known folders in a fixed
-        // order, the rest by name; newest entries first inside a folder.
-        let mut sections: Vec<(String, Vec<&Concept>)> = Vec::new();
-        for k in s.knowledge.iter().filter(|k| show(k)) {
-            let folder = if k.global {
-                GLOBAL_SECTION.to_owned()
-            } else if k.fixed {
-                FIXED_SECTION.to_owned()
-            } else {
-                k.id.split('/').next().unwrap_or_default().to_owned()
-            };
-            match sections.iter_mut().find(|(f, _)| *f == folder) {
-                Some((_, list)) => list.push(k),
-                None => sections.push((folder, vec![k])),
-            }
-        }
-        const ORDER: [&str; 4] = ["architecture", "decisions", "runbooks", "glossary"];
-        let rank = |f: &str| {
-            if f == GLOBAL_SECTION {
-                0
-            } else if f == FIXED_SECTION {
-                1
-            } else {
-                2 + ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len())
-            }
-        };
-        sections.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
-        // The fixed notes keep the board's order: TASTE, then AGENDA.
-        for (_, list) in sections.iter_mut().filter(|(f, _)| f != FIXED_SECTION && f != GLOBAL_SECTION) {
-            list.sort_by(|a, b| {
-                b.generated_at
-                    .cmp(&a.generated_at)
-                    .then_with(|| a.title.cmp(&b.title))
-            });
-        }
+        let sections = knowledge_sections(&kept.entries, s.filter);
         let section_name = |folder: &str| match folder {
             // FEN-454: the shared taste above, then this project's own.
             GLOBAL_SECTION => t("k_global"),
-            FIXED_SECTION if s.knowledge.iter().any(|k| k.global) => t("k_project_fixed"),
+            FIXED_SECTION if has_global => t("k_project_fixed"),
             FIXED_SECTION => t("k_fixed"),
             "architecture" | "runbooks" | "decisions" | "glossary" => {
                 t(&format!("section_{folder}"))
@@ -683,13 +785,8 @@ impl FennecWindow {
                     .unwrap_or_default()
             }
         };
-        let visible: Vec<&Concept> = sections.iter().flat_map(|(_, l)| l.iter().copied()).collect();
-        let current = visible
-            .iter()
-            .copied()
-            .find(|k| k.id == s.concept)
-            .or_else(|| visible.first().copied());
-        let row = |k: &Concept| {
+        let current = current_entry(&sections, &s.concept);
+        let row = |k: &KnowledgeEntry| {
             let id = k.id.clone();
             let selected = current.is_some_and(|c| c.id == k.id);
             let gone = k.status == "deprecated";
@@ -706,11 +803,12 @@ impl FennecWindow {
                 .rounded(px(8.0))
                 .when(selected, |d| d.bg(c("f_card")).shadow(ui::selection_shadow()))
                 .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     if this.settings.concept != id {
                         this.settings.editing = None;
                     }
                     this.settings.concept = id.clone();
+                    this.open_current_note(window, cx);
                     cx.notify();
                 }))
                 // FEN-463: two lines ending in "…" when too long; `line_clamp`
@@ -736,13 +834,18 @@ impl FennecWindow {
                 })
         };
         let editing = s.editing.as_ref();
-        let concept = |k: &Concept| {
+        let concept = |k: &KnowledgeEntry| {
             let edit = editing.filter(|e| e.id == k.id);
+            let note = match kept.notes.get(&k.id) {
+                Some(Note::Ready(n)) => Some(Ok(n)),
+                Some(Note::Failed) => Some(Err(())),
+                _ => None,
+            };
             // FEN-454: say where a taste note applies, in plain words,
             // instead of its stored description.
             let description = if k.global {
                 t("k_global_note").to_string()
-            } else if k.fixed && k.id == "TASTE" && s.knowledge.iter().any(|k| k.global) {
+            } else if k.fixed && k.id == "TASTE" && has_global {
                 t("k_project_taste_note").to_string()
             } else {
                 k.description.clone()
@@ -750,69 +853,85 @@ impl FennecWindow {
             // Agents keep the status and there is no review step, so only a
             // retired entry is marked; everything else is simply live.
             let gone = k.status == "deprecated";
-            let written = [sessions_actor(&k.generated_by), crate::local_time::stamp(&k.generated_at)]
+            let head = v_flex()
+                .gap(px(6.0))
+                .child(
+                    h_flex()
+                        .gap(px(10.0))
+                        .items_start()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(18.0))
+                                .line_height(px(25.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(k.title.clone()),
+                        )
+                        // FEN-470 (#669): the agenda is the agent's to keep.
+                        .when_some(
+                            note.and_then(Result::ok).filter(|_| k.fixed && k.id != board::AGENDA_DOC && edit.is_none()),
+                            |d, n| {
+                                let (id, body) = (n.id.clone(), n.body.clone());
+                                d.child(secondary_button("knowledge-edit", t("k_edit"), false).flex_none().on_click(
+                                    cx.listener(move |this, _, window, cx| this.edit_knowledge(id.clone(), &body, window, cx)),
+                                ))
+                            },
+                        )
+                        .when(gone, |d| {
+                            d.child(
+                                div()
+                                    .mt(px(3.0))
+                                    .px(px(8.0))
+                                    .py(px(2.0))
+                                    .rounded(px(10.0))
+                                    .bg(c("f_line"))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c("f_muted"))
+                                    .child(t("k_deprecated")),
+                            )
+                        }),
+                )
+                .when(!description.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(13.0))
+                            .line_height(px(19.0))
+                            .text_color(c("f_muted"))
+                            .child(description),
+                    )
+                });
+            let page = v_flex().w_full().max_w(px(760.0)).gap(px(14.0)).child(head);
+            // FEN-483: the text and history come when the note is opened;
+            // until then bars where they will be, and a note that can't be
+            // read says so here alone.
+            let n = match note {
+                None => return page.child(note_skeleton()),
+                Some(Err(())) => {
+                    let id = k.id.clone();
+                    return page.child(load_failed("knowledge-note-retry", t("k_open_failed"), cx, move |this, window, cx| {
+                        let project = this.settings.project.clone();
+                        if let Some(kept) = this.settings.kept.get_mut(&project) {
+                            kept.notes.remove(&id);
+                        }
+                        this.open_note(id.clone(), window, cx);
+                        cx.notify();
+                    }));
+                }
+                Some(Ok(n)) => n,
+            };
+            let written = [sessions_actor(&n.generated_by), crate::local_time::stamp(&n.generated_at)]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
             let facts = [
                 (t("written_by"), written),
-                (t("based_on"), k.sources.join(" · ")),
-                (t("tags"), k.tags.join(" · ")),
+                (t("based_on"), n.sources.join(" · ")),
+                (t("tags"), n.tags.join(" · ")),
             ];
-            v_flex()
-                .w_full()
-                .max_w(px(760.0))
-                .gap(px(14.0))
-                .child(
-                    v_flex()
-                        .gap(px(6.0))
-                        .child(
-                            h_flex()
-                                .gap(px(10.0))
-                                .items_start()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(18.0))
-                                        .line_height(px(25.0))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(k.title.clone()),
-                                )
-                                // FEN-470 (#669): the agenda is the agent's to keep.
-                                .when(k.fixed && k.id != board::AGENDA_DOC && edit.is_none(), |d| {
-                                    let k = k.clone();
-                                    d.child(secondary_button("knowledge-edit", t("k_edit"), false).flex_none().on_click(
-                                        cx.listener(move |this, _, window, cx| this.edit_knowledge(&k, window, cx)),
-                                    ))
-                                })
-                                .when(gone, |d| {
-                                    d.child(
-                                        div()
-                                            .mt(px(3.0))
-                                            .px(px(8.0))
-                                            .py(px(2.0))
-                                            .rounded(px(10.0))
-                                            .bg(c("f_line"))
-                                            .text_size(px(11.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(c("f_muted"))
-                                            .child(t("k_deprecated")),
-                                    )
-                                }),
-                        )
-                        .when(!description.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .line_height(px(19.0))
-                                    .text_color(c("f_muted"))
-                                    .child(description),
-                            )
-                        }),
-                )
-                .child(
+            page.child(
                     v_flex()
                         .pb(px(14.0))
                         .gap(px(6.0))
@@ -869,11 +988,11 @@ impl FennecWindow {
                             ),
                     )
                 })
-                .when(edit.is_none() && !k.body.is_empty(), |d| {
+                .when(edit.is_none() && !n.body.is_empty(), |d| {
                     d.child(
                         gpui_base::text::TextView::markdown(
-                            SharedString::from(format!("knowledge-{}", k.id)),
-                            k.body.clone(),
+                            SharedString::from(format!("knowledge-{}", n.id)),
+                            n.body.clone(),
                         )
                         .plugin(crate::mermaid::MermaidPlugin)
                         .style(ui::markdown_style())
@@ -881,7 +1000,7 @@ impl FennecWindow {
                         .text_color(c("f_text")),
                     )
                 })
-                .when(!k.changes.is_empty(), |d| d.child(knowledge_changes(&k.changes)))
+                .when(!n.changes.is_empty(), |d| d.child(knowledge_changes(&n.changes)))
         };
         v_flex()
             .flex_1()
@@ -911,6 +1030,7 @@ impl FennecWindow {
                         .child(
                             div()
                                 .id("knowledge-list")
+                                .debug_selector(|| "knowledge-list".into())
                                 .w(px(300.0))
                                 .flex_none()
                                 .h_full()
@@ -952,6 +1072,91 @@ impl FennecWindow {
             })
             .into_any_element()
     }
+}
+
+/// The list as the page shows it (FEN-449): the shared TASTE, the project's
+/// fixed notes, the known folders in a fixed order, the rest by name;
+/// newest first inside a folder. The board pages it in the same order.
+fn knowledge_sections(entries: &[KnowledgeEntry], filter: KnowledgeFilter) -> Vec<(String, Vec<&KnowledgeEntry>)> {
+    let mut sections: Vec<(String, Vec<&KnowledgeEntry>)> = Vec::new();
+    let show = |k: &KnowledgeEntry| match filter {
+        KnowledgeFilter::All => true,
+        KnowledgeFilter::Deprecated => k.status == "deprecated",
+    };
+    for k in entries.iter().filter(|k| show(k)) {
+        let folder = if k.global {
+            GLOBAL_SECTION.to_owned()
+        } else if k.fixed {
+            FIXED_SECTION.to_owned()
+        } else {
+            k.id.split('/').next().unwrap_or_default().to_owned()
+        };
+        match sections.iter_mut().find(|(f, _)| *f == folder) {
+            Some((_, list)) => list.push(k),
+            None => sections.push((folder, vec![k])),
+        }
+    }
+    const ORDER: [&str; 4] = ["architecture", "decisions", "runbooks", "glossary"];
+    let rank = |f: &str| {
+        if f == GLOBAL_SECTION {
+            0
+        } else if f == FIXED_SECTION {
+            1
+        } else {
+            2 + ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len())
+        }
+    };
+    sections.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    // The fixed notes keep the board's order: TASTE, then AGENDA.
+    for (_, list) in sections.iter_mut().filter(|(f, _)| f != FIXED_SECTION && f != GLOBAL_SECTION) {
+        list.sort_by(|a, b| b.generated_at.cmp(&a.generated_at).then_with(|| a.title.cmp(&b.title)));
+    }
+    sections
+}
+
+/// The note the reader shows: the one picked, else the first listed.
+fn current_entry<'a>(sections: &[(String, Vec<&'a KnowledgeEntry>)], picked: &str) -> Option<&'a KnowledgeEntry> {
+    let mut visible = sections.iter().flat_map(|(_, l)| l.iter().copied());
+    visible.clone().find(|k| k.id == picked).or_else(|| visible.next())
+}
+
+fn current_note(kept: &Kept, filter: KnowledgeFilter, picked: &str) -> Option<String> {
+    current_entry(&knowledge_sections(&kept.entries, filter), picked).map(|k| k.id.clone())
+}
+
+/// FEN-483: a short muted line and a Retry, where something couldn't be
+/// read (the whole list, or one note in the reader).
+fn load_failed(
+    id: &'static str,
+    text: String,
+    cx: &Context<FennecWindow>,
+    retry: impl Fn(&mut FennecWindow, &mut Window, &mut Context<FennecWindow>) + 'static,
+) -> AnyElement {
+    h_flex()
+        .debug_selector(move || id.into())
+        .py(px(18.0))
+        .gap(px(10.0))
+        .text_size(px(12.5))
+        .text_color(c("f_muted"))
+        .child(text)
+        .child(secondary_button(id, t("k_retry"), false).on_click(cx.listener(move |this, _, window, cx| retry(this, window, cx))))
+        .into_any_element()
+}
+
+/// FEN-483: where an opened note's facts and text will be, breathing until
+/// they arrive (the same bars as the page's skeleton reader).
+fn note_skeleton() -> impl IntoElement {
+    use crate::app::skeleton;
+    crate::app::skeleton::pulse(
+        "knowledge-note-skeleton",
+        "background",
+        v_flex()
+            .gap(px(12.0))
+            .pt(px(4.0))
+            .child(skeleton::bar(px(260.0), 10.0))
+            .child(div().h(px(6.0)))
+            .children([0.92, 0.86, 0.95, 0.7, 0.88, 0.5].map(|w| div().w_full().child(skeleton::bar(relative(w), 10.0)))),
+    )
 }
 
 /// The section the fixed notes (TASTE, AGENDA) are listed under.

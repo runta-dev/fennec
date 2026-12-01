@@ -52,6 +52,7 @@ mod dispatch_env;
 mod fullscreen_log;
 mod i18n;
 mod inertia;
+mod knowledge_kept;
 mod local_time;
 mod mermaid;
 mod panic_log;

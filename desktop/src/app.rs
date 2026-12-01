@@ -57,6 +57,8 @@ mod triggers_live_tests;
 #[cfg(test)]
 mod agenda_live_tests;
 #[cfg(test)]
+mod knowledge_load_tests;
+#[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
 mod queue_motion_tests;
