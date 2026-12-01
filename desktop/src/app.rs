@@ -600,6 +600,13 @@ impl FennecWindow {
                 }
                 self.show_channel(window, cx);
             }
+            // FEN-296: the right column's width, to check the title bar's tabs
+            // follow it. Preview only; nothing is saved.
+            (Some("column-width"), Some(w), _) if crate::preview::active() => {
+                if let Ok(w) = w.parse() {
+                    self.app_preferences.value.queue_width = w;
+                }
+            }
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = if which == "ingestions" { SideTab::Ingestions } else { SideTab::Sessions };
@@ -2716,47 +2723,6 @@ impl FennecWindow {
                         .child(offline_badge(&p.synced_at, now)),
                 )
             })
-            // FEN-296: beside a channel the column's header, the height of the
-            // channel's so the two line up, is its tab bar: Sessions and
-            // Ingestions, the picked one drawn like the Active/Done segment.
-            .when(on_main, |d| {
-                let tab = |id: &'static str, label: String, which: SideTab| {
-                    let on = self.side_tab == which;
-                    div()
-                        .id(id)
-                        .h(px(26.0))
-                        .px(px(10.0))
-                        .flex()
-                        .items_center()
-                        .rounded(px(6.0))
-                        .border_1()
-                        .border_color(if on { c("f_field") } else { transparent_black() })
-                        .when(on, |d| d.bg(c("f_card")))
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if on { c("f_text") } else { c("f_muted") })
-                        .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))))
-                        // A click on a tab isn't a drag of the window.
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.side_tab = which;
-                            cx.notify();
-                        }))
-                        .child(label)
-                };
-                d.child(
-                    h_flex()
-                        .id("sessions-head")
-                        .h(px(58.0))
-                        .flex_none()
-                        .px(px(9.0))
-                        .gap(px(2.0))
-                        .sep_b()
-                        .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-                        .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
-                        .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions)),
-                )
-            })
             // FEN-155: the New Request box and the Active/Done row stay put;
             // only the request list below them scrolls.
             .when(!on_main, |d| d.child(
@@ -3779,7 +3745,7 @@ impl Render for FennecWindow {
                     .min_w_0()
                     .h_full()
                     .bg(c("f_bg"))
-                    .child(self.titlebar(cx))
+                    .child(self.titlebar(window, cx))
                     .child(
                         h_flex()
                             .flex_1()

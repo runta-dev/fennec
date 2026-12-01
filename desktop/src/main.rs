@@ -102,6 +102,16 @@ fn main() {
                 .primary_display()
                 .map(|display| display.visible_bounds())
                 .unwrap_or_else(|| Bounds::centered(None, size(px(1280.0), px(820.0)), cx));
+            // FEN-296: FENNEC_PREVIEW_SIZE=<w>x<h> opens the preview that size,
+            // to check narrow layouts.
+            let screen = std::env::var("FENNEC_PREVIEW_SIZE")
+                .ok()
+                .filter(|_| preview::active())
+                .and_then(|s| {
+                    let (w, h) = s.split_once('x')?;
+                    Some(Bounds::centered(None, size(px(w.parse().ok()?), px(h.parse().ok()?)), cx))
+                })
+                .unwrap_or(screen);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(screen)),
                 titlebar: Some(TitlebarOptions {

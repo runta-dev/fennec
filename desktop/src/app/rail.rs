@@ -314,17 +314,17 @@ impl FennecWindow {
     /// traffic lights at its left and search (⌘K) in its middle, with
     /// knowledge to its right. It has no
     /// background or line of its own: it is the chrome the rail is on too.
-    pub(super) fn titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .id("titlebar")
-            .debug_selector(|| "titlebar".into())
-            .w_full()
-            .h(px(TITLEBAR_HEIGHT))
-            .flex_none()
-            // FEN-287: search is centred over the content, right of the sidebar.
-            .pl(px(RAIL_WIDTH + 12.0))
-            .pr(px(12.0))
-            .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
+    pub(super) fn titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // FEN-296: on a project page the bar splits at the right column's
+        // edge: history, search and knowledge over the middle, and over the
+        // column its tabs (beside a channel) and the plan chip. The column
+        // has no header row of its own. Search is centred over the middle
+        // there, so it never runs under the tabs, however wide the column.
+        let column = matches!(&self.route, Some(Route::Project(id)) if self.projects.iter().any(|p| &p.id == id))
+            .then(|| self.queue_width(window));
+        let middle = h_flex()
+            .flex_1()
+            .min_w_0()
             // FEN-203: back and forward sit just left of search, which stays centred.
             .child(
                 h_flex()
@@ -343,10 +343,70 @@ impl FennecWindow {
                     .pl(px(8.0))
                     .gap(px(8.0))
                     .child(self.knowledge_button(cx))
-                    // FEN-246: the Fennec plan, at the title bar's right end.
-                    .child(div().flex_1())
-                    .children(self.plan_chip(cx)),
-            )
+                    .when(column.is_none(), |d| d.child(div().flex_1()).children(self.plan_chip(cx))),
+            );
+        h_flex()
+            .id("titlebar")
+            .debug_selector(|| "titlebar".into())
+            .w_full()
+            .h(px(TITLEBAR_HEIGHT))
+            .flex_none()
+            // FEN-287: search is centred over the content, right of the sidebar.
+            .pl(px(RAIL_WIDTH + 12.0))
+            .pr(px(12.0))
+            .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
+            .child(middle)
+            .when_some(column, |d, width| {
+                // Its left edge is the column's: the bar's right padding is
+                // wider than the panel's inset by the difference.
+                d.child(
+                    h_flex()
+                        .flex_none()
+                        .w(px(width - (12.0 - PANEL_INSET)))
+                        .h_full()
+                        .pl(px(9.0))
+                        .gap(px(8.0))
+                        .children(self.channel_project().is_some().then(|| self.side_tabs(cx)))
+                        .child(div().flex_1())
+                        // FEN-246: the Fennec plan, at the title bar's right end.
+                        .children(self.plan_chip(cx)),
+                )
+            })
+    }
+
+    /// FEN-296: Sessions and Ingestions, the tabs of the column beside a
+    /// channel, drawn in the title bar; the picked one like the Active/Done
+    /// segment. Clicks on them never move the window.
+    fn side_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = |id: &'static str, label: String, which: SideTab| {
+            let on = self.side_tab == which;
+            div()
+                .id(id)
+                .flex_none()
+                .h(px(26.0))
+                .px(px(10.0))
+                .flex()
+                .items_center()
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(if on { c("f_field") } else { transparent_black() })
+                .when(on, |d| d.bg(c("f_card")))
+                .text_size(px(13.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if on { c("f_text") } else { c("f_muted") })
+                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.side_tab = which;
+                    cx.notify();
+                }))
+                .child(label)
+        };
+        h_flex()
+            .flex_none()
+            .gap(px(2.0))
+            .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
+            .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
     }
 
     /// The project whose knowledge the book (and ⌘⇧K) opens: the current
