@@ -2326,7 +2326,10 @@ impl Window {
     }
 
     /// Mark the window as dirty, scheduling it to be redrawn on the next frame.
+    #[track_caller]
     pub fn refresh(&mut self) {
+        // HERDR (FEN-392): who redraws everything, while an app measures it.
+        frame_requests::note_as("refresh", std::panic::Location::caller());
         if self.invalidator.not_drawing() {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
@@ -2683,7 +2686,7 @@ impl Window {
     #[track_caller]
     pub fn request_animation_frame(&self) {
         // HERDR (FEN-392): who asks for frames, for the app's bench line.
-        frame_requests::note(std::panic::Location::caller());
+        frame_requests::note_as("raf", std::panic::Location::caller());
         let entity = self.current_view();
         self.on_next_frame(move |_, cx| cx.notify(entity));
     }
@@ -9763,11 +9766,22 @@ pub mod frame_requests {
     use std::panic::Location;
     use std::sync::Mutex;
 
-    static COUNTS: Mutex<Option<HashMap<&'static Location<'static>, u64>>> = Mutex::new(None);
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-    pub(crate) fn note(at: &'static Location<'static>) {
+    static COUNTS: Mutex<Option<HashMap<(&'static str, &'static Location<'static>), u64>>> = Mutex::new(None);
+    static ON: AtomicBool = AtomicBool::new(false);
+
+    /// Counting is off until an app turns it on (it costs a lock per call).
+    pub fn set_counting(on: bool) {
+        ON.store(on, Relaxed);
+    }
+
+    pub(crate) fn note_as(kind: &'static str, at: &'static Location<'static>) {
+        if !ON.load(Relaxed) {
+            return;
+        }
         if let Ok(mut counts) = COUNTS.lock() {
-            *counts.get_or_insert_with(HashMap::new).entry(at).or_default() += 1;
+            *counts.get_or_insert_with(HashMap::new).entry((kind, at)).or_default() += 1;
         }
     }
 
@@ -9778,7 +9792,7 @@ pub mod frame_requests {
             .take()
             .unwrap_or_default()
             .into_iter()
-            .map(|(at, n)| (format!("{}:{}", at.file().rsplit('/').next().unwrap_or(""), at.line()), n))
+            .map(|((kind, at), n)| (format!("{kind} {}:{}", at.file().rsplit('/').next().unwrap_or(""), at.line()), n))
             .collect();
         list.sort_by(|a, b| b.1.cmp(&a.1));
         list

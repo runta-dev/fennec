@@ -41,6 +41,8 @@ mod rail_resize;
 #[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
+mod idle_redraw_tests;
+#[cfg(test)]
 mod thread_open_tests;
 #[cfg(test)]
 mod board_scope_tests;

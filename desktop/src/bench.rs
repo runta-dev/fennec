@@ -44,7 +44,7 @@ fn take_causes() -> String {
     let mut s: String = causes.iter().map(|(n, c)| format!(r#","n_{n}":{c}"#)).collect();
     causes.iter_mut().for_each(|(_, c)| *c = 0);
     // Which source lines asked for animation frames (gpui's counter).
-    let raf: Vec<String> = gpui::frame_requests::take().into_iter().take(6).map(|(at, n)| format!(r#""{at}":{n}"#)).collect();
+    let raf: Vec<String> = gpui::frame_requests::take().into_iter().take(10).map(|(at, n)| format!(r#""{at}":{n}"#)).collect();
     s.push_str(&format!(r#","raf":{{{}}}"#, raf.join(",")));
     s
 }
@@ -142,6 +142,7 @@ pub fn start() {
                 Some(p) => p.clone(),
                 None if toggle.exists() => toggle.with_extension("jsonl"),
                 None => {
+                    gpui::frame_requests::set_counting(false);
                     // Not measuring: start the next second from zero.
                     for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US, &CHANNEL] {
                         c.store(0, Relaxed);
@@ -150,6 +151,7 @@ pub fn start() {
                     continue;
                 }
             };
+            gpui::frame_requests::set_counting(true);
             let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { continue };
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let now = [SCRIPT_RENDERS.load(Relaxed), SCRIPT_US.load(Relaxed), MATERIALIZE.load(Relaxed), MATERIALIZE_US.load(Relaxed)];
