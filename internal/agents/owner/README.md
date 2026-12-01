@@ -27,7 +27,7 @@ supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store,
 - **Out:** `HealthBody`, the text of an ingestion health wake, which the queue
   service's sink posts.
 - Settings come from the environment (`FENNEC_OWNER_REUSE`, `FENNEC_WATCHER_REVIEW*`,
-  `FENNEC_OWNER_CACHE_TTL`, `FENNEC_OWNER_MAX_CONTEXT`, `FENNEC_OWNER_PRICES`;
+  `FENNEC_OWNER_CACHE_TTL`, `FENNEC_AGENDA*`, `FENNEC_OWNER_MAX_CONTEXT`, `FENNEC_OWNER_PRICES`;
   see `cost.go`).
 
 `boundary_test.go` keeps it that way. This package imports only the board and
@@ -51,6 +51,8 @@ package. A new board call means a new method on `Board`.
 | `watchers.go` | `watcher` tool: watchers it declares, proposal cards (FEN-441) |
 | `watchreview.go` | watcher ledger and the event-driven watcher review (FEN-442) |
 | `knowledge.go` | `knowledge` tool: the project knowledge, the shared GLOBAL_TASTE (all projects), TASTE.md, AGENDA.md |
+| `agenda.go` | work sessions on AGENDA.md paced by quota, Focus triggers, agenda cards (`agenda` tool) (FEN-471) |
+| `usage.go` | the subscriptions' quota from Magpie `GET /v1/usage` (FEN-471, FEN-472) |
 | `watch_*.go` | channel file watch |
 
 ## Checks
