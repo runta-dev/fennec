@@ -362,28 +362,6 @@ pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
 }
 
 /// Request status pill: Needs you (tint), Running, Failed (red) and Queued (outline), Resolved.
-/// FEN-318: a thread's status as a 6 pt dot, for lists grouped by status
-/// (the group header already names it). Running pulses gently, unless
-/// Reduce motion is on.
-pub fn status_dot(status: &str, key: u64) -> AnyElement {
-    let color = match status {
-        "failed" => c("bug"),
-        "needs_you" | "you" | "stalled" | "review" => c("orange"),
-        "working" => c("ok"),
-        _ => c("f_muted"),
-    };
-    let dot = div().size(px(6.0)).flex_none().rounded_full().bg(color);
-    if status != "working" || reduce_motion() {
-        return dot.into_any_element();
-    }
-    dot.with_animation(
-        SharedString::from(format!("status-dot-{key}")),
-        Animation::new(std::time::Duration::from_millis(1600)).repeat(),
-        |d, delta| d.opacity(0.45 + 0.55 * (0.5 + 0.5 * (delta * std::f32::consts::TAU).cos())),
-    )
-    .into_any_element()
-}
-
 pub fn status_pill(status: &str) -> Div {
     let (label, fg, bg, border) = match status {
         "failed" => (

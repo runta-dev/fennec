@@ -1727,13 +1727,6 @@ impl FennecWindow {
             _ => 6,
         };
         shown.sort_by_key(|r| group(&r.status));
-        let tag_label = |id: &str| {
-            p.tags
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| t.label.clone())
-                .unwrap_or_else(|| id.to_owned())
-        };
         let now = sessions::now_ms();
         let glide_scope = format!("{}|{q}", p.id);
         let frame_at = std::time::Instant::now();
@@ -1799,15 +1792,13 @@ impl FennecWindow {
                         },
                     ))
                 })
-                // FEN-318 (user): the title leads; the group header already
-                // says the status, so a small dot (pulsing while running)
-                // stands in for the pill; In review keeps Mark done (FEN-302).
-                // No summary line: it shows on hover, as a popover.
+                // FEN-318 (user): the title leads, on one line; at its right
+                // the status badge, or In review's Mark done (FEN-302). No
+                // summary line: it shows on hover, as a popover.
                 .child(
                     h_flex()
-                        .h(px(20.0))
+                        .h(px(22.0))
                         .gap(px(8.0))
-                        .child(ui::status_dot(&r.status, n))
                         .child(
                             div()
                                 .flex_1()
@@ -1818,43 +1809,26 @@ impl FennecWindow {
                                 .text_color(c("f_text"))
                                 .child(r.title.clone()),
                         )
-                        .map(|d| {
-                            if self.is_pending_done(&p.id, n) {
-                                d.child(self.done_badge(&p.id, n, None, 11.0, cx))
-                            } else if Self::can_mark_done(&r.status) {
-                                d.child(self.card_mark_done(p.id.clone(), n, cx))
-                            } else {
-                                d
-                            }
+                        .child(if Self::can_mark_done(&r.status) {
+                            self.card_mark_done(p.id.clone(), n, cx)
+                        } else {
+                            ui::status_pill(&r.status).into_any_element()
                         }),
                 )
-                // One quiet line: key, tags, agent, replies, age.
-                .child({
-                    let mut meta: Vec<String> = vec![format!("{}-{}", p.key, r.number)];
-                    meta.extend(r.tag_list().iter().map(|id| tag_label(id)));
-                    if !r.agent.is_empty() {
-                        meta.push(sessions::agent_name(&r.agent).to_owned());
-                    }
+                // One quiet line: the key, then the agent's icon and the age
+                // at the right. No tags (FEN-326 removes them) and no reply
+                // count (the user doesn't care about it).
+                .child(
                     h_flex()
-                        .pl(px(14.0))
                         .gap(px(8.0))
                         .text_size(px(11.5))
                         .text_color(c("f_muted"))
-                        .child(div().flex_1().min_w_0().truncate().child(meta.join(" · ")))
-                        .child(
-                            h_flex()
-                                .flex_none()
-                                .gap(px(8.0))
-                                .child(
-                                    h_flex()
-                                        .gap(px(3.0))
-                                        .child(ui::icon("chat", 11.0, c("f_muted")))
-                                        .child(r.replies.to_string()),
-                                )
-                                .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
-                                .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
-                        )
-                })
+                        .child(format!("{}-{}", p.key, r.number))
+                        .child(div().flex_1())
+                        .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
+                        .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
+                        .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
+                )
                 .when(!latest.text.is_empty(), |d| d.child(summary_popover(latest, card_group.clone())))
                 .when(r.status == "queued", |d| {
                     d.child(
