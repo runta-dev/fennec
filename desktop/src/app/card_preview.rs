@@ -23,52 +23,6 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    /// Text that is not markdown, like a stalled request's reason.
-    pub fn plain(text: String) -> Self {
-        Self { text, marks: Vec::new() }
-    }
-
-    /// The line as a text element; color and size come from the parent.
-    pub fn styled(self) -> gpui::StyledText {
-        use crate::ui::c;
-        use gpui::{FontStyle, FontWeight, HighlightStyle, StrikethroughStyle, px};
-        let style = |mark: Mark| match mark {
-            // Weight only: bold keeps the line's muted color (THI-171).
-            Mark::Bold => HighlightStyle {
-                font_weight: Some(FontWeight::SEMIBOLD),
-                ..Default::default()
-            },
-            Mark::Italic => HighlightStyle {
-                font_style: Some(FontStyle::Italic),
-                ..Default::default()
-            },
-            // Same chip as inline code in thread messages (ui::markdown_style).
-            Mark::Code => HighlightStyle {
-                color: Some(c("f_text")),
-                background_color: Some(c("f_line")),
-                ..Default::default()
-            },
-            Mark::Strike => HighlightStyle {
-                strikethrough: Some(StrikethroughStyle {
-                    thickness: px(1.0),
-                    color: None,
-                }),
-                ..Default::default()
-            },
-        };
-        let highlights = self
-            .flat_marks()
-            .into_iter()
-            .map(|(range, marks)| {
-                let merged = marks
-                    .into_iter()
-                    .fold(HighlightStyle::default(), |acc, mark| acc.highlight(style(mark)));
-                (range, merged)
-            })
-            .collect::<Vec<_>>();
-        gpui::StyledText::new(self.text).with_highlights(highlights)
-    }
-
     /// The marks as sorted, non-overlapping ranges on character boundaries,
     /// each with every mark that covers it.
     ///
@@ -77,6 +31,7 @@ impl Preview {
     /// by the code span's length. After `**…`$`…**，` the shifted run ended one
     /// byte into the three-byte `，`, CoreText panicked slicing it, and the
     /// queue card drawn at launch crashed the desktop app on every start.
+    #[cfg(test)]
     fn flat_marks(&self) -> Vec<(Range<usize>, Vec<Mark>)> {
         let text = &self.text;
         let marks: Vec<&(Range<usize>, Mark)> = self

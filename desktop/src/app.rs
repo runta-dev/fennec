@@ -21,6 +21,7 @@ mod tabs;
 mod thread_refs;
 mod rail;
 mod project_panel;
+mod summary_panel;
 mod ingestions;
 mod main_composer;
 mod nav_history;
@@ -127,9 +128,9 @@ pub struct FennecWindow {
     /// FEN-318: the sidebar shows its search field (focused or holding a
     /// query), as of the last frame.
     search_shown: std::cell::Cell<bool>,
-    /// FEN-318: the Sessions card under the pointer, whose summary shows
-    /// in a popover (`group_hover` doesn't reach a deferred element).
-    hovered_card: Option<u64>,
+    /// FEN-318: the Sessions card under the pointer and the full-summary
+    /// panel shown for it, left of the right column (summary_panel.rs).
+    summary: summary_panel::SummaryHover,
     /// FEN-302: a Mark done from the Sessions list or the session modal,
     /// held back a few seconds so Undo can take it back.
     pending_done: Option<mark_done::PendingDone>,
@@ -280,7 +281,7 @@ impl FennecWindow {
             ingestion_feeds: HashMap::new(),
             side_hidden: false,
             search_shown: Default::default(),
-            hovered_card: None,
+            summary: Default::default(),
             pending_done: None,
             done_generation: 0,
 			local_profiles: Default::default(),
@@ -1712,35 +1713,14 @@ impl FennecWindow {
         let appear = |key: &str| self.queue_glide.borrow_mut().appear(&glide_scope, key, frame_at);
         let cards = shown.iter().enumerate().map(|(index, r)| {
             let n = r.number;
-            let latest = r
-                .latest
-                .as_ref()
-                .map(|m| card_preview::preview(&m.body))
-                .unwrap_or_default();
-            // Why an open request is not progressing (stalled agent,
-            // unconfirmed delivery) says more than its last message.
-            let latest = match r.failure.as_str() {
-                _ if r.resolved() => latest,
-                "" => latest,
-                board::STALLED_FAILURE => card_preview::Preview::plain(t("stalled")),
-                board::ASKING_FAILURE => {
-                    card_preview::Preview::plain(card_preview::question_preview(r.asking()))
-                }
-                failure => card_preview::Preview::plain(failure.to_owned()),
-            };
             let open_project = p.id.clone();
             let menu_project = p.id.clone();
             let card_key = format!("req-{n}");
             let pending_done = self.is_pending_done(&p.id, n);
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    let next = if *hovered { Some(n) } else { this.hovered_card.filter(|h| *h != n) };
-                    if this.hovered_card != next {
-                        this.hovered_card = next;
-                        cx.notify();
-                    }
-                }))
+                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| this.card_hover(n, *hovered, window, cx)))
+                .child(self.summary.tracker(n))
                 .relative()
                 .debug_selector(move || format!("session-card-{n}"))
                 .opacity(appear(&card_key))
@@ -1759,7 +1739,7 @@ impl FennecWindow {
                 }))
                 // FEN-318 (user): the title leads, on one line; at its right
                 // the status badge, or In review's Mark done (FEN-302). No
-                // summary line: it shows on hover, as a popover.
+                // summary line: hovering shows the whole one beside the column.
                 .child(
                     h_flex()
                         .h(px(22.0))
@@ -1806,8 +1786,7 @@ impl FennecWindow {
                         .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
                         .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
                         .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
-                )
-                .when(!latest.text.is_empty() && self.hovered_card == Some(n), |d| d.child(summary_popover(latest)));
+                );
             // FEN-5: right-click (or Control-click) a card to delete its request.
             // FEN-338: marked done → at once a one-line green "Done" row in
             // its place (the cards under it glide up), until the Undo window
@@ -1924,6 +1903,8 @@ impl FennecWindow {
                     }),
             )
             .child(self.queue_resize_handle(cx))
+            // FEN-318: the hovered card's whole summary, left of the column.
+            .when(!ingestions, |d| d.children(self.summary_panel(p, window, cx)))
     }
 
     // ---------- session ----------
@@ -2336,38 +2317,6 @@ fn offline_badge(synced_at: &str, now: u64) -> impl IntoElement {
         .text_color(c("f_muted"))
         .child(div().size(px(6.0)).rounded_full().bg(c("blocked")))
         .child(text)
-}
-
-/// FEN-318: a Sessions card's latest message (or why it's stuck), shown on
-/// hover just under the card instead of as a line of its own. Deferred, so
-/// it draws over the cards below without moving them.
-fn summary_popover(latest: card_preview::Preview) -> impl IntoElement {
-    let dark = crate::settings::get().dark;
-    deferred(
-        div()
-            .debug_selector(|| "session-card-summary".into())
-            .absolute()
-            .top_full()
-            .left(px(8.0))
-            .right(px(8.0))
-            .mt(px(2.0))
-            .child(
-                div()
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .rounded(px(8.0))
-                    .bg(if dark { gpui::rgb(0x111214).into() } else { c("f_card") })
-                    .border_1()
-                    .border_color(c("f_field"))
-                    .shadow_lg()
-                    .text_size(px(12.0))
-                    .line_height(relative(1.45))
-                    .text_color(c("f_text"))
-                    .line_clamp(3)
-                    .child(latest.styled()),
-            ),
-    )
-    .with_priority(1)
 }
 
 /// ⌘C copies the text selected in the window's text views (thread messages, knowledge);

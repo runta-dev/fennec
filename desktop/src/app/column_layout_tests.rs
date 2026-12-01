@@ -180,15 +180,29 @@ fn a_typing_bubble_shows_while_the_owner_agent_works(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("main-typing").is_none());
 }
 
-/// FEN-318: a Sessions card's latest message isn't on the card; it shows in
-/// a popover while the pointer is over the card.
+/// FEN-318: hovering a Sessions card shows its whole latest message in a
+/// panel left of the right column; it stays while the pointer moves onto
+/// the panel, and goes once the pointer has left both.
 #[gpui::test]
-fn a_cards_summary_shows_on_hover(cx: &mut TestAppContext) {
+fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx);
     assert!(cx.debug_bounds("session-card-summary").is_none());
     let card = cx.debug_bounds("session-card-1").expect("card");
+    let column = cx.debug_bounds("queue-column").unwrap();
     cx.simulate_mouse_move(card.center(), None, Modifiers::default());
     cx.run_until_parked();
-    let summary = cx.debug_bounds("session-card-summary").expect("summary popover");
-    assert!(summary.top() >= card.bottom());
+    let panel = cx.debug_bounds("session-card-summary").expect("summary panel");
+    assert!(panel.right() <= column.left(), "nothing of the column is covered");
+    assert!(panel.left() >= px(RAIL_WIDTH), "inside the channel area");
+    assert!(panel.top() <= card.center().y && card.center().y <= panel.bottom());
+    // Onto the panel: it stays, even after the close delay.
+    cx.simulate_mouse_move(panel.center(), None, Modifiers::default());
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_some(), "stays while the pointer is on it");
+    // Away from both: it goes.
+    cx.simulate_mouse_move(gpui::point(px(RAIL_WIDTH + 20.0), px(780.0)), None, Modifiers::default());
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_none());
 }
