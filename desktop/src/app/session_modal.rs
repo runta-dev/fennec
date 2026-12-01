@@ -319,6 +319,51 @@ impl FennecWindow {
     /// `wide`: side by side, each column scrolling on its own, so both show
     /// without scrolling (the user asked for two columns); else stacked.
     fn thread_overview(&self, n: u64, agent: &str, wide: bool, cx: &mut Context<Self>) -> AnyElement {
+        use super::skeleton;
+        let failed = self.session_modal.as_ref().is_some_and(|m| m.load_failed);
+        let content = self.thread_overview_content(n, agent, wide, cx);
+        if content.is_none() && failed {
+            return div()
+                .id("session-modal-overview")
+                .debug_selector(|| "session-modal-overview".into())
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .rounded_b(px(INNER_RADIUS))
+                .bg(c("background"))
+                .child(div().flex_1().child(skeleton::failed()))
+                .into_any_element();
+        }
+        // FEN-398: the overview's skeleton until the thread is read; FEN-434:
+        // it crossfades into the overview.
+        skeleton::reveal(
+            format!("session-overview-reveal-{n}"),
+            content,
+            false,
+            move || {
+                div()
+                    .id("session-modal-overview")
+                    .debug_selector(|| "session-modal-overview".into())
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .rounded_b(px(INNER_RADIUS))
+                    .bg(c("background"))
+                    .child(
+                        skeleton::pulse("session-overview-skeleton", "background", skeleton::session_overview(wide))
+                            .flex_1(),
+                    )
+                    .into_any_element()
+            },
+            move || div().flex().child(skeleton::session_overview(wide)).into_any_element(),
+        )
+        .flex_1()
+        .min_h_0()
+        .into_any_element()
+    }
+
+    /// The overview, once the thread is read.
+    fn thread_overview_content(&self, n: u64, agent: &str, wide: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let detail = self.session_modal.as_ref().and_then(|m| m.detail.as_ref());
         let label = |text: String| {
             div()
@@ -335,26 +380,7 @@ impl FennecWindow {
                 // FEN-396: the thread page that drew diagrams went with FEN-316.
                 .plugin(crate::mermaid::MermaidPlugin)
         };
-        let Some(r) = detail else {
-            // FEN-398: the overview's skeleton until the thread is read.
-            let failed = self.session_modal.as_ref().is_some_and(|m| m.load_failed);
-            return div()
-                .id("session-modal-overview")
-                .debug_selector(|| "session-modal-overview".into())
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .rounded_b(px(INNER_RADIUS))
-                .bg(c("background"))
-                .child(if failed {
-                    div().flex_1().child(super::skeleton::failed()).into_any_element()
-                } else {
-                    super::skeleton::pulse("session-overview-skeleton", "background", super::skeleton::session_overview(wide))
-                        .flex_1()
-                        .into_any_element()
-                })
-                .into_any_element();
-        };
+        let r = detail?;
         let (asked, images) = r.asked();
         let summary = r.agent_summary();
         let who = summary
@@ -407,7 +433,7 @@ impl FennecWindow {
             .min_h_0()
             .rounded_b(px(INNER_RADIUS))
             .bg(c("background"));
-        if wide {
+        Some(if wide {
             let column = |id: &'static str, content: AnyElement| {
                 div()
                     .id(id)
@@ -445,7 +471,7 @@ impl FennecWindow {
                     ),
             )
             .into_any_element()
-        }
+        })
     }
 
     pub(super) fn session_modal_view(

@@ -89,6 +89,34 @@ pub(crate) fn pulse_rounded(selector: &'static str, surface: &str, radius: f32, 
         .child(motion_layer::veil(c(surface), radius))
 }
 
+/// FEN-434: `content` once it is read, until then the skeleton (or
+/// `failed()` when the first read failed). Bars giving way to content
+/// crossfade for 150 ms (`swap::REVEAL`) instead of cutting: the content
+/// fades in while the bars, held at the strength the veil had, fade out
+/// over it. Only a swap seen happening fades; content drawn again later
+/// (another tab and back) shows at once. Style the result like the box it
+/// stands in (`w_full()`, `flex_1()`...).
+pub(crate) fn reveal(
+    id: impl Into<SharedString>,
+    content: Option<AnyElement>,
+    load_failed: bool,
+    skeleton: impl FnOnce() -> AnyElement,
+    bars: impl Fn() -> AnyElement + 'static,
+) -> super::swap::Swap {
+    let (value, steady) = match content {
+        Some(content) => ("content", content),
+        None if load_failed => ("failed", failed()),
+        None => ("skeleton", skeleton()),
+    };
+    super::swap::swap(id, value, steady, move |value| match value {
+        // The bars without their veil, as strong as the veil left them.
+        "skeleton" => div().opacity(1.0 - veil_alpha()).child(bars()).into_any_element(),
+        "failed" => failed(),
+        _ => div().into_any_element(),
+    })
+    .motion(super::swap::REVEAL)
+}
+
 /// A gray bar, fully rounded.
 pub(crate) fn bar(width: impl Into<DefiniteLength>, height: f32) -> Div {
     div().w(width.into()).h(px(height)).flex_none().rounded(px(height / 2.0)).bg(c("f_line"))

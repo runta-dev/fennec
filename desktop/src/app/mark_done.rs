@@ -61,9 +61,25 @@ impl FennecWindow {
         number: u64,
         cx: &Context<Self>,
     ) -> AnyElement {
-        h_flex()
+        Self::mark_done_face()
             .id(SharedString::from(format!("mark-done-{number}")))
             .debug_selector(move || format!("mark-done-{number}"))
+            .cursor_pointer()
+            .hover(|s| s.bg(ui::secondary_fill(1.0)))
+            .active(|s| s.bg(ui::secondary_press()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.mark_done(project.clone(), number, window, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// The card's Mark done as it looks, with nothing to click: the button
+    /// above, and its copy fading in or out when the card's status changes
+    /// (FEN-434).
+    pub(super) fn mark_done_face() -> Div {
+        h_flex()
             .flex_none()
             .h(px(19.0))
             .px(px(6.0))
@@ -75,17 +91,8 @@ impl FennecWindow {
             .text_size(px(11.0))
             .font_weight(FontWeight::MEDIUM)
             .text_color(c("f_text"))
-            .cursor_pointer()
-            .hover(|s| s.bg(ui::secondary_fill(1.0)))
-            .active(|s| s.bg(ui::secondary_press()))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(ui::icon("check", 11.0, c("f_text")))
             .child(t("resolve"))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.mark_done(project.clone(), number, window, cx);
-            }))
-            .into_any_element()
     }
 
     /// FEN-316: the Mark done under the owner agent's reply on a thread in

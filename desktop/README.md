@@ -51,6 +51,7 @@ For isolated rendering, set `FENNEC_DESKTOP_PREVIEW` to the absolute path of
 `fixtures/design.json` and `FENNEC_DESKTOP_SHOT` to an output PNG. This mode
 reads fixture responses and never connects to the daemon or creates terminals.
 Set `FENNEC_PREVIEW_THEME=light|dark` and `FENNEC_LANGUAGE=en-US|zh-CN` as needed.
+A fixture's `"swap_pin": 0.3` holds every in-place swap (status text, skeleton crossfade; `app/swap.rs`) at that point of its transition, and `"swap_from": {"card-status-40": "working"}` starts that swap as if its value had just changed from the given one (ids: `card-status-<n>`, `card-age-<n>`, `sense-status-<name>`, `sense-hero-sub`, `session-request-status`).
 Write `project:fennec`, `request:42`, `settings:fennec:general` (or `queue`, `channels`), `channel-form:fennec:discord` (or `widget`),
 `knowledge:fennec`, `main`, `main-session:41` (Main with a Sessions card's modal open), `side-tab:ingestions` (or `sessions`: the tab of the column beside a channel), `side-slide:0.5` (preview only: the segment pill held halfway; `off` lets go), `ingestion:board-patrol` (or `ingestion:board-patrol:events` / `:health`: an ingestion's modal on a tab), or `column-width:300` (preview only; `FENNEC_PREVIEW_SIZE=900x600` sets the window size) to `<output.png>.request` to capture
 that view. Fixtures prove visual layout only, not live runtime behavior.

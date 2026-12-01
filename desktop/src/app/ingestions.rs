@@ -230,11 +230,23 @@ impl FennecWindow {
         }));
     }
 
-    /// The tab's content: one card per ingestion.
+    /// The tab's content: one card per ingestion; before the first read its
+    /// skeleton, crossfading into the cards (FEN-434).
     pub(super) fn ingestions_view(&self, project: &str, now: u64, cx: &mut Context<Self>) -> AnyElement {
-        let Some(feed) = self.ingestion_feeds.get(project) else {
-            return self.ingestions_skeleton(project);
-        };
+        use super::skeleton;
+        let content = self.ingestion_feeds.get(project).map(|feed| self.ingestions_list(project, feed, now, cx));
+        skeleton::reveal(
+            format!("senses-reveal-{project}"),
+            content,
+            self.load_failed.contains(&format!("ingestions:{project}")),
+            || skeleton::pulse("ingestions-skeleton", "background", skeleton::ingestions()).into_any_element(),
+            || skeleton::ingestions().into_any_element(),
+        )
+        .w_full()
+        .into_any_element()
+    }
+
+    fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, now: u64, cx: &mut Context<Self>) -> AnyElement {
         // FEN-410: the list says what it is first ("What Fennec keeps an ear
         // on here…"), or, with no sense at all, an ear and that it has none.
         let head = if feed.ingestions.is_empty() {
@@ -271,7 +283,6 @@ impl FennecWindow {
             let name = st.name.clone();
             // FEN-388: how it is doing in a sentence, not a dot and "OK".
             let (fine, status) = card_status(st, feed.caught.get(&st.name), now);
-            let tone = if fine { c("f_muted") } else { c("orange") };
             h_flex()
                 .id(SharedString::from(format!("ingestion-{}", st.name)))
                 .debug_selector({
@@ -307,7 +318,18 @@ impl FennecWindow {
                                 .gap(px(6.0))
                                 .items_start()
                                 .child(on_line(12.0, status_mark(fine, 13.0)))
-                                .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(relative(1.45)).text_color(if fine { c("f_text") } else { tone }).child(status)),
+                                // FEN-434: when the line's words change ("checked
+                                // 2 min ago" → "3 min ago", a new catch), the old
+                                // words fade out and the new ones rise in.
+                                .child(
+                                    super::swap::swap_text(
+                                        format!("sense-status-{}", st.name),
+                                        status,
+                                        if fine { status_text_fine } else { status_text_trouble },
+                                    )
+                                    .flex_1()
+                                    .min_w_0(),
+                                ),
                         ),
                 )
         });
@@ -460,11 +482,18 @@ impl FennecWindow {
             .and_then(|f| f.ingestions.iter().find(|s| s.name == m.name).cloned());
         let st = detail.as_ref().map(|d| d.status.clone()).or(listed);
         let now = sessions::now_ms();
-        let body = match (&detail, tab) {
-            (None, _) => self.ingestion_body_skeleton(&m.project, &m.name, tab),
-            (Some(d), IngestionTab::Overview) => self.ingestion_overview(d, advanced, asked, now, cx),
-            (Some(d), IngestionTab::Events) => self.ingestion_events(d, older, expanded.as_deref(), show_all, now, cx),
-        };
+        // FEN-434: the skeleton crossfades into the body when it is read.
+        let body = super::skeleton::reveal(
+            format!("sense-body-{}", m.name),
+            match (&detail, tab) {
+                (None, _) => None,
+                (Some(d), IngestionTab::Overview) => Some(self.ingestion_overview(d, advanced, asked, now, cx)),
+                (Some(d), IngestionTab::Events) => Some(self.ingestion_events(d, older, expanded.as_deref(), show_all, now, cx)),
+            },
+            self.load_failed.contains(&format!("ingestion:{}/{}", m.project, m.name)),
+            || ingestion_body_bars(tab, true),
+            move || ingestion_body_bars(tab, false),
+        );
         // FEN-388: the header names it; how it is doing is the Overview's
         // first line, in words.
         let title = st.as_ref().map(title_of).unwrap_or_else(|| m.name.clone());
@@ -585,7 +614,10 @@ impl FennecWindow {
                     // The headline's line is as tall as the mark, so the two
                     // share a centre.
                     .child(div().text_size(px(15.0)).line_height(px(HERO_MARK)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(headline))
-                    .child(div().text_size(px(12.5)).line_height(relative(1.5)).text_color(c("f_muted")).child(sub)),
+                    // FEN-434: "2 min ago · …" changes like a status.
+                    .child(super::swap::swap_text("sense-hero-sub", sub, |d| {
+                        d.text_size(px(12.5)).line_height(relative(1.5)).text_color(c("f_muted"))
+                    })),
             );
         let rows = event_rows(st, &d.events);
         let caught: Vec<&EventRow> = rows.iter().filter(|r| r.thread.is_some() && !r.routine).take(RECENT).collect();
@@ -1158,6 +1190,15 @@ fn on_line(font: f32, mark: impl IntoElement) -> Div {
     h_flex().h(px(font * 1.45)).flex_none().items_center().child(mark)
 }
 
+/// A card's status words (FEN-388), when all is well and when not.
+fn status_text_fine(d: Div) -> Div {
+    d.text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_text"))
+}
+
+fn status_text_trouble(d: Div) -> Div {
+    d.text_size(px(12.0)).line_height(relative(1.45)).text_color(c("orange"))
+}
+
 /// FEN-388: a check mark when all is well, else an exclamation mark, in the
 /// card's status line and the Overview's first line.
 fn status_mark(fine: bool, size: f32) -> AnyElement {
@@ -1667,37 +1708,24 @@ mod tests {
     }
 }
 
-/// FEN-398: the Ingestions list and the modal's body before their first
-/// read (`skeleton.rs`).
-impl FennecWindow {
-    fn ingestions_skeleton(&self, project: &str) -> AnyElement {
-        if self.load_failed.contains(&format!("ingestions:{project}")) {
-            return super::skeleton::failed();
-        }
-        super::skeleton::pulse("ingestions-skeleton", "background", super::skeleton::ingestions()).into_any_element()
-    }
-
-    fn ingestion_body_skeleton(&self, project: &str, name: &str, tab: IngestionTab) -> AnyElement {
-        use super::skeleton;
-        if self.load_failed.contains(&format!("ingestion:{project}/{name}")) {
-            return skeleton::failed();
-        }
-        match tab {
-            IngestionTab::Events => v_flex()
-                .gap(px(10.0))
-                .child(skeleton::pulse("ingestion-skeleton", "background", skeleton::line(13.0, relative(0.62))))
-                .child(skeleton::pulse_rounded(
-                    "ingestion-table-skeleton",
-                    "f_card",
-                    10.0,
-                    skeleton::table(
-                        &[Some(COL_TIME), Some(COL_KIND), Some(COL_THREAD), None, Some(COL_ACTION)],
-                        COL_GAP,
-                        8,
-                    ),
-                ))
-                .into_any_element(),
-            _ => skeleton::pulse("ingestion-skeleton", "background", skeleton::sections()).into_any_element(),
-        }
+/// FEN-398: the modal's body before its first read (`skeleton.rs`):
+/// breathing when `live`, else the bars alone (FEN-434's crossfade).
+fn ingestion_body_bars(tab: IngestionTab, live: bool) -> AnyElement {
+    use super::skeleton;
+    let pulse = |selector: &'static str, surface: &str, radius: f32, bars: Div| {
+        if live { skeleton::pulse_rounded(selector, surface, radius, bars) } else { bars }
+    };
+    match tab {
+        IngestionTab::Events => v_flex()
+            .gap(px(10.0))
+            .child(pulse("ingestion-skeleton", "background", 0.0, skeleton::line(13.0, relative(0.62))))
+            .child(pulse(
+                "ingestion-table-skeleton",
+                "f_card",
+                10.0,
+                skeleton::table(&[Some(COL_TIME), Some(COL_KIND), Some(COL_THREAD), None, Some(COL_ACTION)], COL_GAP, 8),
+            ))
+            .into_any_element(),
+        _ => pulse("ingestion-skeleton", "background", 0.0, skeleton::sections()).into_any_element(),
     }
 }

@@ -50,6 +50,9 @@ impl Bezier {
 
 /// Grok's strong ease-out for dialog content, `(.22,1,.36,1)`.
 pub const DIALOG_CURVE: Bezier = Bezier(0.22, 1.0, 0.36, 1.0);
+/// Grok Bot's strong ease-out, `(.23,1,.32,1)`: a new message's rise, and
+/// FEN-434's status text swaps and skeleton crossfades (`swap.rs`).
+pub const STRONG: Bezier = Bezier(0.23, 1.0, 0.32, 1.0);
 /// Grok's "ease-sharp", `(.165,.84,.44,1)`: backdrops, menus, popovers.
 pub const SHARP: Bezier = Bezier(0.165, 0.84, 0.44, 1.0);
 /// Grok's exit curve, `(.4,0,1,1)`.
@@ -207,12 +210,12 @@ pub fn image_file(key: &str, path: std::path::PathBuf, window: &mut Window, cx: 
 
 #[cfg(test)]
 mod tests {
-    use super::{Bezier, DIALOG_CURVE, EXIT, SHARP, leaving_opacity};
+    use super::{Bezier, DIALOG_CURVE, EXIT, SHARP, STRONG, leaving_opacity};
     use std::time::Duration;
 
     #[test]
     fn curves_start_and_end_in_place_without_overshoot() {
-        for curve in [DIALOG_CURVE, SHARP, EXIT] {
+        for curve in [DIALOG_CURVE, SHARP, EXIT, STRONG] {
             assert_eq!(curve.at(0.0), 0.0);
             assert_eq!(curve.at(1.0), 1.0);
             let mut last = 0.0;

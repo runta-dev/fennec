@@ -515,10 +515,22 @@ impl FennecWindow {
     }
 
     fn knowledge(&self, cx: &mut Context<Self>) -> AnyElement {
+        // FEN-434: the skeleton crossfades into the page when it loads.
+        let content = self.settings.knowledge_loaded.then(|| self.knowledge_page_content(cx));
+        crate::app::skeleton::reveal(
+            "knowledge-reveal",
+            content,
+            false,
+            || knowledge_skeleton().into_any_element(),
+            || knowledge_bars().into_any_element(),
+        )
+        .flex_1()
+        .min_h_0()
+        .into_any_element()
+    }
+
+    fn knowledge_page_content(&self, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.settings;
-        if !s.knowledge_loaded {
-            return knowledge_skeleton().into_any_element();
-        }
         let show = |k: &Concept| match s.filter {
             KnowledgeFilter::All => true,
             KnowledgeFilter::Deprecated => k.status == "deprecated",
@@ -805,6 +817,12 @@ fn sessions_actor(value: &str) -> String {
 /// (FEN-398: the shared `skeleton` pulse, ~30 fps, not a per-frame
 /// animation of the whole window).
 fn knowledge_skeleton() -> impl IntoElement {
+    crate::app::skeleton::pulse("knowledge-skeleton", "background", knowledge_bars()).flex_1().min_h_0()
+}
+
+/// The Knowledge page's bars, laid out as the page (`knowledge_skeleton`
+/// makes them breathe).
+fn knowledge_bars() -> Div {
     use crate::app::skeleton;
     let bar = |w: DefiniteLength, h: f32| skeleton::bar(w, h);
     const TITLES: [f32; 6] = [0.78, 0.62, 0.86, 0.54, 0.7, 0.6];
@@ -856,5 +874,5 @@ fn knowledge_skeleton() -> impl IntoElement {
                         })),
                 ),
         );
-    skeleton::pulse("knowledge-skeleton", "background", page).flex_1().min_h_0()
+    page
 }

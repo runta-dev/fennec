@@ -68,6 +68,16 @@ pub fn call(method: &str, path: &str) -> Option<anyhow::Result<Value>> {
             .ok_or_else(|| anyhow::anyhow!("No preview fixture for {path}"))
     })
 }
+/// FEN-434: `"swap_pin": 0.5` holds every `Swap` transition (status text,
+/// skeleton crossfade) at that point, for screenshots of the motion.
+pub fn swap_pin() -> Option<f32> {
+    FIXTURE.as_ref().and_then(|f| f["swap_pin"].as_f64()).map(|t| t as f32)
+}
+/// FEN-434: `"swap_from": {"<swap id>": "<old value>"}`: that swap starts as
+/// if its value had just changed from the old one.
+pub fn swap_from(id: &str) -> Option<String> {
+    FIXTURE.as_ref().and_then(|f| f["swap_from"][id].as_str().map(str::to_owned))
+}
 /// Optional `account.billing` reply for the plan label and Settings › Billing & plan.
 pub fn billing() -> Option<Value> {
     FIXTURE.as_ref().map(|f| f["billing"].clone()).filter(|v| !v.is_null())

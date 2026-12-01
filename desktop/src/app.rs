@@ -21,6 +21,7 @@ pub(crate) mod root;
 mod row_motion;
 mod session_modal;
 pub(crate) mod skeleton;
+pub(crate) mod swap;
 mod mark_done;
 mod hover_fade;
 mod request_attachments;
@@ -1963,21 +1964,33 @@ impl FennecWindow {
                                 .text_color(c("f_text"))
                                 .child(r.title.clone()),
                         )
-                        .child(if Self::can_mark_done(&r.status) {
-                            self.card_mark_done(p.id.clone(), n, cx)
-                        } else if ui::is_running(&r.status) {
-                            // FEN-352 (user): Running is the old orange-yellow
-                            // spinner, not the green pill; same row height.
-                            h_flex()
-                                .flex_none()
-                                .h(px(19.0))
-                                .pr(px(2.0))
-                                .debug_selector(move || format!("session-card-running-{n}"))
-                                .child(motion_layer::spinner(SharedString::from(format!("card-spinner-{n}"))))
-                                .into_any_element()
-                        } else {
-                            ui::status_pill(&r.status).into_any_element()
-                        }),
+                        // FEN-434: a status change (Running → In review)
+                        // fades the old badge out and the new one in.
+                        .child(
+                            swap::swap(
+                                format!("card-status-{n}"),
+                                r.status.clone(),
+                                if Self::can_mark_done(&r.status) {
+                                    self.card_mark_done(p.id.clone(), n, cx)
+                                } else if ui::is_running(&r.status) {
+                                    // FEN-352 (user): Running is the old orange-yellow
+                                    // spinner, not the green pill; same row height.
+                                    h_flex()
+                                        .flex_none()
+                                        .h(px(19.0))
+                                        .pr(px(2.0))
+                                        .debug_selector(move || format!("session-card-running-{n}"))
+                                        .child(motion_layer::spinner(SharedString::from(format!("card-spinner-{n}"))))
+                                        .into_any_element()
+                                } else {
+                                    ui::status_pill(&r.status).into_any_element()
+                                },
+                                move |status| Self::card_status_face(n, status),
+                            )
+                            .enter_ghost()
+                            .end()
+                            .flex_none(),
+                        ),
                 )
                 // FEN-330: one line of what was asked, in the person's own
                 // words, so the card says what the thread is about.
@@ -2004,7 +2017,13 @@ impl FennecWindow {
                         .child(div().flex_1())
                         .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
                         .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
-                        .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
+                        // FEN-434: "5m" → "6m" swaps like a status (only
+                        // when the words change, never per tick).
+                        .child(
+                            swap::swap_text(format!("card-age-{n}"), sessions::age(sessions::rfc3339_ms(&r.updated), now), |d| d)
+                                .end()
+                                .flex_none(),
+                        ),
                 );
             // FEN-5: right-click (or Control-click) a card to delete its request.
             // FEN-338: marked done → at once a one-line "✓ Done" row in its
@@ -2126,36 +2145,63 @@ impl FennecWindow {
                             })
                     // FEN-334: ingestions' health and their feed.
                     .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
-                    .when(!ingestions && unread, |d| {
-                        d.child(if self.load_failed.contains(&format!("requests:{}", p.id)) {
-                            skeleton::failed()
-                        } else {
-                            skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element()
-                        })
-                    })
-                    .when(!ingestions && !unread && shown.is_empty(), |d| {
-                        // FEN-414: one light line under a faint icon, like
-                        // the channel's empty state.
-                        d.child(
-                            v_flex()
-                                .id("no-sessions")
-                                .debug_selector(|| "no-sessions".to_owned())
-                                .py(px(40.0))
-                                .items_center()
-                                .gap(px(10.0))
-                                .child(ui::icon("layers", 20.0, c("f_muted").opacity(0.6)))
-                                .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("no_sessions"))),
-                        )
-                    })
+                    // FEN-434: the skeleton crossfades into the cards.
                     .when(!ingestions, |d| {
-                        d.child(glide::origin(&self.queue_glide, glide_scope))
-                            .children(cards)
+                        let content = (!unread).then(|| {
+                            v_flex()
+                                .w_full()
+                                .when(shown.is_empty(), |d| {
+                                    // FEN-414: one light line under a faint icon, like
+                                    // the channel's empty state.
+                                    d.child(
+                                        v_flex()
+                                            .id("no-sessions")
+                                            .debug_selector(|| "no-sessions".to_owned())
+                                            .py(px(40.0))
+                                            .items_center()
+                                            .gap(px(10.0))
+                                            .child(ui::icon("layers", 20.0, c("f_muted").opacity(0.6)))
+                                            .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("no_sessions"))),
+                                    )
+                                })
+                                .child(glide::origin(&self.queue_glide, glide_scope))
+                                .children(cards)
+                                .into_any_element()
+                        });
+                        d.child(
+                            skeleton::reveal(
+                                format!("sessions-reveal-{}", p.id),
+                                content,
+                                self.load_failed.contains(&format!("requests:{}", p.id)),
+                                || skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element(),
+                                || skeleton::sessions().into_any_element(),
+                            )
+                            .w_full(),
+                        )
                     }),
                     ),
             )
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
             .when(!ingestions, |d| d.children(self.summary_panel(p, window)))
+    }
+
+    /// FEN-434: a card's status badge with nothing live in it (the spinner
+    /// turning in place, not in the motion layer; Mark done unclickable),
+    /// for the copy that fades out or in when the status changes.
+    fn card_status_face(n: u64, status: &str) -> AnyElement {
+        if Self::can_mark_done(status) {
+            Self::mark_done_face().into_any_element()
+        } else if ui::is_running(status) {
+            h_flex()
+                .flex_none()
+                .h(px(19.0))
+                .pr(px(2.0))
+                .child(ui::activity_spinner(SharedString::from(format!("card-spinner-swap-{n}"))))
+                .into_any_element()
+        } else {
+            ui::status_pill(status).into_any_element()
+        }
     }
 
     // ---------- session ----------
@@ -2206,8 +2252,16 @@ impl FennecWindow {
                     .child(div().flex_1())
                     .when_some(request_status, |d, status| {
                         d.child(
-                            ui::status_pill(&status)
-                                .debug_selector(|| "session-request-status".into()),
+                            // FEN-434: a status change fades across.
+                            swap::swap(
+                                "session-request-status",
+                                status.clone(),
+                                ui::status_pill(&status)
+                                    .debug_selector(|| "session-request-status".into()),
+                                |status| ui::status_pill(status).into_any_element(),
+                            )
+                            .end()
+                            .flex_none(),
                         )
                     })
                     // FEN-316: the thread's title leads to its project's
