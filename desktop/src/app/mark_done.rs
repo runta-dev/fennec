@@ -1,7 +1,8 @@
 //! FEN-302: Mark done on an In review card in the Sessions list and in the
 //! session modal's header; FEN-316: also under the owner agent's reply on a
 //! thread in review, in the project's channel. The thread leaves In review at once, but the board
-//! write waits `UNDO_WINDOW` behind an Undo toast: the board can't move a done
+//! write waits `UNDO_WINDOW`, while the green "Done" in place of the button
+//! offers Undo (FEN-316: no toast any more): the board can't move a done
 //! thread back to In review (reopen means "needs you", and done has already
 //! ended its session), so holding the write back is what makes Undo exact.
 //! It is the same `PATCH status=resolved` as the owner agent's `status: done`.
@@ -12,8 +13,6 @@ const UNDO_WINDOW: Duration = Duration::from_secs(5);
 pub(super) struct PendingDone {
     project: String,
     number: u64,
-    /// "FEN-294", for the toast.
-    reference: String,
     scope: Option<board::Scope>,
     generation: u64,
 }
@@ -32,14 +31,8 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // One toast at a time: a second Mark done commits the first now.
+        // One undo at a time: a second Mark done commits the first now.
         self.commit_pending_done(window, cx);
-        let reference = self
-            .projects
-            .iter()
-            .find(|p| p.id == project)
-            .map(|p| format!("{}-{number}", p.key))
-            .unwrap_or_else(|| format!("#{number}"));
         self.status_override
             .insert((project.clone(), number), "resolved".to_owned());
         self.show_status(&project, number, "resolved");
@@ -48,7 +41,6 @@ impl FennecWindow {
         self.pending_done = Some(PendingDone {
             project,
             number,
-            reference,
             scope: self.board_scope.clone(),
             generation,
         });
@@ -144,20 +136,61 @@ impl FennecWindow {
             );
         }
         (status == "resolved").then(|| {
-            h_flex()
+            div()
                 .debug_selector(move || format!("reply-marked-done-{number}"))
-                .flex_none()
-                .h(px(26.0))
-                .px(px(2.0))
-                .gap(px(5.0))
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(c("ok"))
-                .child(ui::icon("check", 12.0, c("ok")))
-                .child(t("resolved"))
-                .child(div().text_color(c("f_muted")).child(reference))
+                .child(self.done_badge(project, number, Some(reference), 12.0, cx))
                 .into_any_element()
         })
+    }
+
+    /// Whether thread `n`'s Mark done is still held back (its Undo window).
+    pub(super) fn is_pending_done(&self, project: &str, number: u64) -> bool {
+        self.pending_done.as_ref().is_some_and(|p| p.project == project && p.number == number)
+    }
+
+    /// FEN-316: green "✓ Done [FEN-n]" where a Mark done was, with an Undo
+    /// link while the write is held back. It is the only feedback (no
+    /// toast). Undo keeps its press and click to itself, so the card or
+    /// bubble under it never sees them.
+    pub(super) fn done_badge(
+        &self,
+        project: &str,
+        number: u64,
+        reference: Option<String>,
+        size: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let pending = self.is_pending_done(project, number);
+        h_flex()
+            .flex_none()
+            .h(px(size * 2.0 + 2.0))
+            .px(px(2.0))
+            .gap(px(5.0))
+            .text_size(px(size))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(c("ok"))
+            .child(ui::icon("check", size, c("ok")))
+            .child(t("resolved"))
+            .children(reference.map(|r| div().text_color(c("f_muted")).child(r)))
+            .when(pending, |d| {
+                d.child(div().text_color(c("f_muted")).child("·")).child(
+                    div()
+                        .id(SharedString::from(format!("undo-done-{number}")))
+                        .debug_selector(move || format!("undo-done-{number}"))
+                        .px(px(4.0))
+                        .rounded(px(4.0))
+                        .text_color(c("f_text"))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(c("f_text").opacity(0.12)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.undo_mark_done(cx);
+                        }))
+                        .child(t("undo")),
+                )
+            })
+            .into_any_element()
     }
 
     /// Writes the held-back Mark done to the board now.
@@ -188,53 +221,6 @@ impl FennecWindow {
         self.status_override.remove(&(p.project.clone(), p.number));
         self.show_status(&p.project, p.number, "review");
         cx.notify();
-    }
-
-    /// "FEN-294 marked done · Undo", bottom centre, above the session modal.
-    pub(super) fn mark_done_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = self.pending_done.as_ref()?;
-        Some(
-            h_flex()
-                .absolute()
-                .bottom(px(22.0))
-                .left_0()
-                .right_0()
-                .justify_center()
-                .child(
-                    h_flex()
-                        .id("mark-done-toast")
-                        .debug_selector(|| "mark-done-toast".into())
-                        .occlude()
-                        .h(px(36.0))
-                        .pl(px(12.0))
-                        .pr(px(5.0))
-                        .gap(px(8.0))
-                        .rounded(px(10.0))
-                        .bg(c("popover"))
-                        .border_1()
-                        .border_color(c("border"))
-                        .shadow_md()
-                        .text_size(px(12.5))
-                        .text_color(c("foreground"))
-                        .child(ui::icon("check", 14.0, c("ok")))
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(c("f_muted"))
-                                .child(p.reference.clone()),
-                        )
-                        .child(div().flex_none().child(t("marked_done")))
-                        .child(
-                            secondary_button("mark-done-undo", t("undo"), false).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.undo_mark_done(cx);
-                                }),
-                            ),
-                        ),
-                )
-                .into_any_element(),
-        )
     }
 }
 

@@ -200,6 +200,32 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
         cx.debug_bounds("reply-marked-done-2").is_some(),
         "the reply now says Done"
     );
+    // No toast (FEN-316): the Done badge carries the Undo, and the card stays
+    // in its place for the Undo window.
+    assert!(cx.debug_bounds("mark-done-toast").is_none());
+    assert!(
+        cx.debug_bounds("session-card-2").is_some(),
+        "the card waits out its Undo"
+    );
+    let undo = cx.debug_bounds("undo-done-2").expect("Undo beside Done");
+    cx.simulate_click(undo.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let status = &app.requests["fennec"]
+            .iter()
+            .find(|r| r.number == 2)
+            .unwrap()
+            .status;
+        assert_eq!(status, "review", "Undo puts it back");
+        assert!(app.session_modal.is_none(), "Undo's click stays on it");
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("reply-mark-done-2").is_some(),
+        "Mark done is back"
+    );
+    assert!(cx.debug_bounds("undo-done-2").is_none());
 }
 
 #[gpui::test]

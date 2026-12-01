@@ -1706,7 +1706,12 @@ impl FennecWindow {
         // always the channel and this list; a card opens its session modal.
         let ingestions = self.side_tab == SideTab::Ingestions;
         let q = self.query(cx);
-        let all = self.requests.get(&p.id).cloned().unwrap_or_default();
+        let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
+        // FEN-316: a card just marked done stays where it was, as In review,
+        // for its Undo window (it shows "Done · Undo"), then leaves.
+        for r in all.iter_mut().filter(|r| self.is_pending_done(&p.id, r.number)) {
+            r.status = "review".to_owned();
+        }
         let mut shown: Vec<&Request> = all
             .iter()
             .filter(|r| !r.resolved())
@@ -1813,8 +1818,14 @@ impl FennecWindow {
                                 .text_color(c("f_text"))
                                 .child(r.title.clone()),
                         )
-                        .when(Self::can_mark_done(&r.status), |d| {
-                            d.child(self.card_mark_done(p.id.clone(), n, cx))
+                        .map(|d| {
+                            if self.is_pending_done(&p.id, n) {
+                                d.child(self.done_badge(&p.id, n, None, 11.0, cx))
+                            } else if Self::can_mark_done(&r.status) {
+                                d.child(self.card_mark_done(p.id.clone(), n, cx))
+                            } else {
+                                d
+                            }
                         }),
                 )
                 // One quiet line: key, tags, agent, replies, age.
@@ -2215,7 +2226,6 @@ impl Render for FennecWindow {
         let dialog = self.new_project_dialog(cx);
         let image_viewer = self.image_viewer_view(cx);
         let session_modal = self.session_modal_view(window, cx);
-        let mark_done_toast = self.mark_done_toast(cx);
         let archive = self.archive_dialog(cx);
         h_flex()
             .relative()
@@ -2348,7 +2358,6 @@ impl Render for FennecWindow {
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
-            .when_some(mark_done_toast, |d, m| d.child(m))
             .when_some(archive, |d, m| d.child(m))
             .when_some(image_viewer, |d, m| d.child(m))
             .when(self.prefix, |d| {

@@ -366,7 +366,6 @@
       "en-US": "Mark done",
       "zh-CN": "标记完成"
     },
-    "desktop.marked_done": {"en-US": "Marked done", "zh-CN": "已标记完成"},
     "desktop.undo": {"en-US": "Undo", "zh-CN": "撤销"},
     "desktop.thread_not_started": {"en-US": "{ref} hasn't started yet, so it has no session to open", "zh-CN": "{ref} 还没开始，暂时没有可以打开的会话"},
     "desktop.resolved": {

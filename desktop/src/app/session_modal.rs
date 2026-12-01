@@ -155,6 +155,11 @@ impl FennecWindow {
         let connecting = view.is_none() && !cloud_failed;
         let request = session.as_ref().and_then(|s| self.session_request(s));
         // FEN-302: Mark done, only while the session's thread is In review.
+        // FEN-316: while its write is held back, "Done · Undo" stands there.
+        let done_pending = request
+            .as_ref()
+            .filter(|(project, n, _)| self.is_pending_done(project, *n))
+            .map(|(project, n, _)| self.done_badge(project, *n, None, 12.0, cx));
         let done_target = request.as_ref().and_then(|(project, n, _)| {
             self.requests
                 .get(project)
@@ -259,6 +264,7 @@ impl FennecWindow {
                         (None, _) => activity,
                     }),
             )
+            .children(done_pending)
             .when_some(done_target, |d, (project, n)| {
                 d.child(
                     secondary_button("session-modal-done", t("resolve"), true)
