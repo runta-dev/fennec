@@ -14,7 +14,7 @@
 //! can't be read (signed out) shows "Can't read" in its own row.
 use super::*;
 use crate::ui::{self, c};
-use chrono::{DateTime, Datelike, Local, TimeZone};
+use chrono::DateTime;
 use serde::Deserialize;
 
 /// Below this share left a window's share and bar turn red (the TV card's
@@ -152,30 +152,51 @@ pub(crate) fn percent(left: f64) -> String {
 /// When a window renews, in local time: the clock today, the weekday and
 /// clock within the week, else the date.
 pub(crate) fn reset_label(at: &str) -> String {
-    let when = reset_label_in(at, &Local::now(), crate::i18n::language());
-    if when.is_empty() {
-        return when;
-    }
-    t("usage_resets").replace("{when}", &when)
+    reset_label_in(at, chrono::Utc::now(), crate::i18n::language())
 }
 
-fn reset_label_in<Tz: TimeZone>(at: &str, now: &DateTime<Tz>, language: &str) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
+/// When a window renews, as time from now (#755): hours and minutes under
+/// a day ("Resets in 3h 40m"), whole days after ("Resets in 6d"), never
+/// seconds. "" for a window with no renewal time.
+fn reset_label_in(at: &str, now: DateTime<chrono::Utc>, language: &str) -> String {
     let Ok(t) = DateTime::parse_from_rfc3339(at) else { return String::new() };
-    let t = t.with_timezone(&now.timezone());
-    let time = if language == "zh-CN" { t.format("%H:%M") } else { t.format("%-I:%M %p") }.to_string();
     let text = |key: &str| crate::i18n::text_in(key, language);
-    match (t.date_naive() - now.date_naive()).num_days() {
-        ..=0 => time,
-        1..=6 => text("usage_weekday")
-            .replace("{weekday}", &text(&format!("weekday_short_{}", t.weekday().number_from_monday())))
-            .replace("{time}", &time),
-        _ => text("usage_date")
-            .replace("{month}", &t.format("%b").to_string())
-            .replace("{m}", &t.month().to_string())
-            .replace("{day}", &t.day().to_string()),
+    let minutes = (t.with_timezone(&chrono::Utc) - now).num_minutes();
+    match minutes {
+        ..=0 => text("usage_resets_soon"),
+        1..=59 => text("usage_resets_in_m").replace("{m}", &minutes.to_string()),
+        60..=1439 => {
+            let (h, m) = (minutes / 60, minutes % 60);
+            if m == 0 {
+                text("usage_resets_in_h").replace("{h}", &h.to_string())
+            } else {
+                text("usage_resets_in_hm").replace("{h}", &h.to_string()).replace("{m}", &m.to_string())
+            }
+        }
+        _ => text("usage_resets_in_d").replace("{d}", &((minutes as f64 / 1440.0).round().max(1.0) as i64).to_string()),
+    }
+}
+
+/// The renewal in full local time, for the tooltip.
+fn reset_at_local(at: &str) -> String {
+    crate::local_time::stamp(at)
+}
+
+/// A tooltip of one line of text.
+struct TextTip(SharedString);
+
+impl Render for TextTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .text_size(px(11.5))
+            .text_color(c("f_text"))
+            .child(self.0.clone())
     }
 }
 
@@ -185,6 +206,9 @@ fn fetch_usage() -> anyhow::Result<Usage> {
 }
 
 const FAILED: &str = "usage";
+
+/// The relative renewals change by the minute.
+const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long to wait before trying a failed first read again: 2, 4, 8, 16,
 /// then every 30 seconds, while the tab is open.
@@ -200,6 +224,7 @@ impl FennecWindow {
     /// the reads also lacked the board scope, so all of them failed).
     /// No timer otherwise.
     pub(super) fn usage_tab_opened(&mut self, cx: &mut Context<Self>) {
+        self.usage_tick(cx);
         if self.usage_reading {
             return;
         }
@@ -244,6 +269,31 @@ impl FennecWindow {
                     }
                     _ => break,
                 }
+            }
+        }));
+    }
+
+    /// The renewals read as time from now (#755), so while the tab is the
+    /// one shown it is drawn again once a minute, and not otherwise: the
+    /// loop ends when another tab opens or the pane closes.
+    fn usage_tick(&mut self, cx: &mut Context<Self>) {
+        if self.usage_ticking {
+            return;
+        }
+        self.usage_ticking = true;
+        self._tasks.push(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(TICK).await;
+            let go_on = this.update(cx, |this, cx| {
+                let shown = this.side_tab == SideTab::Usage && !this.side_hidden;
+                if shown {
+                    cx.notify();
+                } else {
+                    this.usage_ticking = false;
+                }
+                shown
+            });
+            if !matches!(go_on, Ok(true)) {
+                break;
             }
         }));
     }
@@ -349,16 +399,19 @@ fn account_view(i: usize, a: &Account) -> AnyElement {
         .py(px(10.0))
         .gap(px(7.0))
         .child(head)
-        .children(a.windows.iter().map(window_view))
+        .children(a.windows.iter().enumerate().map(|(j, w)| window_view(format!("usage-reset-{i}-{j}"), w)))
         .into_any_element()
 }
 
 /// A window: its name and "N% left", the bar under them, the renewal under
-/// the bar.
-fn window_view(w: &Win) -> AnyElement {
+/// the bar (relative, its local time on hover), or for a window not started
+/// yet (Z.ai's 5 hours before its first request: Magpie has no renewal for
+/// it) that it starts with the first request.
+fn window_view(id: String, w: &Win) -> AnyElement {
     let low = w.left < LOW;
     let fill = if low { c("bug") } else { c("orange") };
     let reset = reset_label(&w.resets_at);
+    let at: SharedString = reset_at_local(&w.resets_at).into();
     v_flex()
         .w_full()
         .child(
@@ -377,7 +430,18 @@ fn window_view(w: &Win) -> AnyElement {
         )
         // #753: the menu bar's meter (Computers), not a bar of its own.
         .child(div().mt(px(5.0)).child(ui::meter((w.left / 100.0) as f32, fill)))
-        .when(!reset.is_empty(), |d| d.child(div().mt(px(3.0)).text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(reset)))
+        .child(if reset.is_empty() {
+            div().mt(px(3.0)).text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(t("usage_not_started")).into_any_element()
+        } else {
+            div()
+                .id(SharedString::from(id))
+                .mt(px(3.0))
+                .text_size(px(RESET_SIZE))
+                .text_color(c("f_muted"))
+                .tooltip(move |_, cx| cx.new(|_| TextTip(at.clone())).into())
+                .child(reset)
+                .into_any_element()
+        })
         .into_any_element()
 }
 
@@ -410,7 +474,7 @@ fn skeleton_rows() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{accounts, percent, reset_label_in, retry_after, window_label_in, Account, ProviderUsage, Usage, UsageWindow, Win};
-    use chrono::{FixedOffset, TimeZone};
+    use chrono::TimeZone;
 
     fn window(name: &str, left: f64, at: &str) -> UsageWindow {
         let span_secs = if name.starts_with("5 hours") { 18_000 } else if name.starts_with("7 days") { 604_800 } else { 0 };
@@ -505,17 +569,18 @@ mod tests {
     }
 
     #[test]
-    fn resets_read_in_local_time() {
-        let sgt = FixedOffset::east_opt(8 * 3600).unwrap();
-        let now = sgt.with_ymd_and_hms(2026, 12, 1, 22, 50, 0).unwrap();
+    fn resets_read_as_time_from_now() {
+        let now = chrono::Utc.with_ymd_and_hms(2026, 12, 1, 16, 0, 30).unwrap();
+        let en = |at: &str| reset_label_in(at, now, "en-US");
+        assert_eq!(en("2026-12-01T19:40:30Z"), "Resets in 3h 40m");
+        assert_eq!(en("2026-12-01T19:00:30Z"), "Resets in 3h");
+        assert_eq!(en("2026-12-01T16:41:00Z"), "Resets in 40m");
+        assert_eq!(en("2026-12-08T03:05:53Z"), "Resets in 6d"); // 6 d 11 h: days only
+        assert_eq!(en("2026-12-02T17:00:00Z"), "Resets in 1d");
+        assert_eq!(en("2026-12-01T15:00:00Z"), "Resets soon");
+        assert_eq!(en(""), "");
         let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
-        assert_eq!(reset_label_in("2026-12-01T19:40:00Z", &now, "zh-CN"), format!("{} 03:40", zh("weekday_short_3")));
-        assert_eq!(reset_label_in("2026-12-01T19:40:00Z", &now, "en-US"), "Wed 3:40 AM");
-        assert_eq!(reset_label_in("2026-12-01T15:30:00Z", &now, "zh-CN"), "23:30");
-        assert_eq!(reset_label_in("2026-12-01T15:30:00Z", &now, "en-US"), "11:30 PM");
-        assert_eq!(reset_label_in("2026-12-03T10:00:00Z", &now, "en-US"), "Thu 6:00 PM");
-        assert_eq!(reset_label_in("2026-12-08T03:05:53Z", &now, "zh-CN"), zh("usage_date").replace("{m}", "12").replace("{day}", "8"));
-        assert_eq!(reset_label_in("2026-12-08T03:05:53Z", &now, "en-US"), "Dec 8");
-        assert_eq!(reset_label_in("", &now, "en-US"), "");
+        assert_eq!(reset_label_in("2026-12-01T19:40:30Z", now, "zh-CN"), zh("usage_resets_in_hm").replace("{h}", "3").replace("{m}", "40"));
+        assert_eq!(reset_label_in("2026-12-08T03:05:53Z", now, "zh-CN"), zh("usage_resets_in_d").replace("{d}", "6"));
     }
 }
