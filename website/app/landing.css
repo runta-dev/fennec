@@ -294,3 +294,12 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
     transition: none !important;
   }
 }
+/* Alternate text and visual sides on desktop: How it works row 1 text|visual,
+   row 2 visual|text, row 3 text|visual, then the iPhone section visual|text.
+   Below 801px every pair stacks with the text first. */
+@media(min-width:801px) {
+  .benefit-row:nth-of-type(even) { grid-template-columns:1.1fr 1fr; }
+  .benefit-row:nth-of-type(even) > .benefit-copy { order:2; }
+  .landing-mobile { grid-template-columns:1.1fr 1fr; }
+  .landing-mobile > .mobile-copy { order:2; }
+}
