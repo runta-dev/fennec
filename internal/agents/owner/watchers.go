@@ -38,7 +38,7 @@ var watcherTool = map[string]any{
 			"name":     map[string]any{"type": "string", "description": "create, update, retire: the watcher's id, lowercase with dashes, e.g. fen-12-recheck."},
 			"title":    map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
 			"what":     map[string]any{"type": "string", "description": "create: what it watches, one plain sentence in the person's language. The Watchers list shows it under the title."},
-			"icon": map[string]any{"type": "string", "description": "create (update to redraw): the watcher's icon, an SVG you draw for it, shown beside its title. " + iconRules},
+			"icon":     map[string]any{"type": "string", "description": "create (update to redraw): the watcher's icon, an SVG you draw for it, shown beside its title. " + iconRules},
 			"watch": map[string]any{"type": "object", "additionalProperties": false,
 				"description": "create: what it looks at. kind=thread (ref: a thread of this project) reads its status; kind=timer looks at nothing (each check is due, e.g. a later recheck); kind=command runs a shell command on the cloud computer whose last output line is a count of items (run; optional probe, dir).",
 				"properties": map[string]any{
@@ -77,11 +77,11 @@ var watcherTool = map[string]any{
 
 type watcherInput struct {
 	Action, Name, Title, What, Icon, Every, First, Why, Expect, Text string
-	Proposal                                                   int
-	Logic                                                      json.RawMessage
-	Watch                                                      *board.WatchSource
-	Wake                                                       *board.WakeRule
-	Retire                                                     *struct {
+	Proposal                                                         int
+	Logic                                                            json.RawMessage
+	Watch                                                            *board.WatchSource
+	Wake                                                             *board.WakeRule
+	Retire                                                           *struct {
 		After, Until string
 		Wakes        *int
 		ThreadDone   *bool `json:"thread_done"`

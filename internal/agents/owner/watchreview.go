@@ -442,6 +442,7 @@ func (r Runner) noteThreadChanges(project, key string) {
 			ts = append(ts, board.WatcherTrigger{Kind: "thread_stalled", Ref: ref, Text: ref + " stopped without reporting: " + title})
 		case was == board.Review && (s.Status == board.Working || s.Status == board.NeedsYou):
 			ts = append(ts, board.WatcherTrigger{Kind: "thread_sent_back", Ref: ref, Text: ref + " was sent back after review: " + title})
+			r.sentBack(project, ref, s.Number)
 		}
 	}
 	r.trigger(project, ts...)
@@ -466,6 +467,7 @@ func (r Runner) noteTaken(project string, c board.MainChannel, taken []board.Mai
 		if m.System || m.Agent || m.Quiet {
 			continue
 		}
+		r.feedbackFrom(project, c, m)
 		if prev, ok := askedBefore(c, m); ok {
 			ts = append(ts, board.WatcherTrigger{Kind: "repeat_question", Ref: fmt.Sprintf("#%d", m.ID),
 				Text: fmt.Sprintf("the person asked again (#%d, %s) what they asked in #%d (%s): %s",
@@ -638,6 +640,20 @@ func writeLedgerLine(b *strings.Builder, name, title string, cadence time.Durati
 		fmt.Fprintf(b, " [%s]", health)
 	}
 	fmt.Fprintf(b, ": fired %d, acted %d, accepted %d, rejected %d, ignored %d", l.Fired, l.Acted, l.Accepted, l.Rejected, l.Ignored)
+	if w := l.Weight; w > 0 && (w < 1 || l.Level != "" || len(l.Feedback) > 0) {
+		fmt.Fprintf(b, ", weight %.0f%%", w*100)
+		if l.Level != "" {
+			fmt.Fprintf(b, " (%s", l.Level)
+			if l.Held > 0 {
+				fmt.Fprintf(b, ", %d wakes held", l.Held)
+			}
+			b.WriteString(")")
+		}
+		if n := len(l.Feedback); n > 0 {
+			f := l.Feedback[n-1]
+			fmt.Fprintf(b, ", last feedback %s %+.1f", f.Kind, f.Value)
+		}
+	}
 	if !l.LastFired.IsZero() {
 		fmt.Fprintf(b, ", last fired %s ago", ago(now.Sub(l.LastFired)))
 	} else if !l.Since.IsZero() {
@@ -854,6 +870,7 @@ const reviewGuide = `Watcher review: now and then the watcher review wakes you (
 - Add: what the person had to chase twice or more, or a done thread that needs a check later (e.g. idle CPU 24 h after a release): propose a watcher.
 - Adjust: a noisy watcher (fires much, rarely acted on, ignored in a row) or one that missed something. When a watcher's actions turned out negative (it interrupted work), find out why its judgment was wrong (ingestion action=outcomes: what was running, the thread, the gap, the agent's answer) and change its logic, not only a number: e.g. tell "a command is still running" from "nothing is running", or give threads with naturally long gaps (profiling, long builds) their own wait. Decide on several clear outcomes (at least 5), never on one, and never on unclear ones. Propose the new logic with the watcher tool (action=update with logic): the person approves it on a card, it becomes a new version and the old ones are kept, so going back is proposing an old version again. When the fix needs code the logic can't express, file a thread instead. Once a new version has its own outcomes, compare it with the one before and propose going back if it did worse.
 - Retire: a watcher whose subject is gone, or that found nothing useful for long.
+Weight: the person's reactions to what a watcher led to set its weight (shown in the ledger). Low weight makes it quiet (its wakes come hushed: post nothing about them yourself), then rare, then paused; resume it (ingestion action=resume) only when the person asks. A watcher the person keeps reacting badly to is a candidate to adjust or retire.
 Write each lesson you draw with ingestion action=lesson and its evidence (e.g. "6 of the last 8 nudges interrupted a running build"). Never propose what the person rejected before (their reasons are in the project's knowledge). With no conclusion, end without a reply and without changing anything: the review is only recorded in the ledger. Never show the person the ledger itself; a proposal card says why.
 `
 
@@ -887,4 +904,84 @@ func hasTool(name string) bool {
 		}
 	}
 	return false
+}
+
+// The person's feedback on watchers' work, as the weight counts it
+// (FEN-442). All from what is already there: a reply quoting a message a
+// watcher caused, the person moving on past one without a word, a thread a
+// watcher nudged being sent back after review.
+
+// noiseWords: the person calls what a watcher caused noise.
+var noiseWords = regexp.MustCompile(`(?i)\b(noise|noisy|spam|useless|annoying|unnecessary|not needed|don't need|no need|stop (it|this|that|nudging|telling|pinging))\b|没用|别再|不用|不需要|烦|多余|噪音|别提醒|不要再|没必要`)
+
+// feedbackFrom reads a person's message m for feedback about the watchers
+// behind the owner agent's earlier replies: a quote reply to one is
+// feedback on it (noise, or engaging with it); a reply posted after one
+// without quoting it or naming its thread ignores it, a weak negative.
+func (r Runner) feedbackFrom(project string, c board.MainChannel, m board.MainMessage) {
+	byID := map[int]board.MainMessage{}
+	prevPerson := 0
+	for _, x := range c.Messages {
+		byID[x.ID] = x
+		if x.ID < m.ID && !x.Agent && !x.System && !x.Quiet {
+			prevPerson = x.ID
+		}
+	}
+	quoted := 0
+	if m.Quote != nil {
+		quoted = m.Quote.ID
+		if q, ok := byID[quoted]; ok && q.Agent {
+			for _, w := range q.Watchers {
+				kind, value := "replied", 1.0
+				if noiseWords.MatchString(m.Body) {
+					kind, value = "said_noise", -1
+				}
+				r.feedback(project, w, kind, value, fmt.Sprintf("#%d on #%d: %s", m.ID, quoted, oneLine(m.Body, 120)))
+			}
+		}
+	}
+	refs := threadRefs.FindAllString(m.Body, -1)
+	for _, x := range c.Messages {
+		if x.ID <= prevPerson || x.ID >= m.ID || !x.Agent || len(x.Watchers) == 0 || x.ID == quoted {
+			continue
+		}
+		named := false
+		for _, ref := range threadRefs.FindAllString(x.Body, -1) {
+			for _, mine := range refs {
+				named = named || ref == mine
+			}
+		}
+		for _, w := range x.Watchers {
+			if named {
+				r.feedback(project, w, "replied", 1, fmt.Sprintf("#%d answers #%d", m.ID, x.ID))
+			} else {
+				r.feedback(project, w, "ignored", -0.5, fmt.Sprintf("#%d went past #%d", m.ID, x.ID))
+			}
+		}
+	}
+}
+
+// sentBack: a thread a watcher nudged in the last two days was sent back
+// after review; that watcher's work counts against it.
+func (r Runner) sentBack(project, ref string, number int) {
+	f, err := r.Store.WatcherLogic(project)
+	if err != nil {
+		return
+	}
+	cut := r.now().Add(-48 * time.Hour)
+	seen := map[string]bool{}
+	for i := len(f.Outcomes) - 1; i >= 0; i-- {
+		o := f.Outcomes[i]
+		if o.Number == number && o.At.After(cut) && !seen[o.Watcher] {
+			seen[o.Watcher] = true
+			r.feedback(project, o.Watcher, "sent_back", -1, ref+" was sent back after it nudged it")
+		}
+	}
+}
+
+func (r Runner) feedback(project, watcher, kind string, value float64, detail string) {
+	if _, err := r.Store.LedgerFeedback(project, watcher, kind, value, detail); err != nil {
+		log.Printf("watcher ledger %s: %v", project, err)
+	}
+	r.review.poke(project)
 }

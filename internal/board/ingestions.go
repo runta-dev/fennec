@@ -245,6 +245,10 @@ type OwnerWake struct {
 	// so what the finding leads to can be judged later.
 	Version int    `json:"version,omitempty"`
 	Running string `json:"running,omitempty"`
+	// Hush: the person has found this watcher's work unhelpful lately
+	// (its weight is low): act if needed, but post no reply about it of
+	// your own; the watcher review sums it up (FEN-442).
+	Hush bool `json:"hush,omitempty"`
 }
 
 // WakeOwner hands a project's owner agent an ingestion finding: a quiet
@@ -254,6 +258,15 @@ func (s Store) WakeOwner(project string, w OwnerWake, body string) (MainMessage,
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return MainMessage{}, ErrInvalid
+	}
+	// FEN-442: a down-weighted watcher wakes the owner agent hushed, less
+	// often, or not at all (held: no message, no error).
+	if weighed(w) {
+		deliver, hush := s.wakeGate(project, w.Ingestion)
+		if !deliver {
+			return MainMessage{}, nil
+		}
+		w.Hush = hush
 	}
 	if len(body) > MainMaxBody {
 		cut := MainMaxBody - 3
@@ -314,7 +327,7 @@ func (s Store) AttachMain(project string, id int, images []Attachment) error {
 // RequestIngestion queues a restart or probe of one of a project's
 // ingestions for the queue service.
 func (s Store) RequestIngestion(project, name, action string) error {
-	if action != "restart" && action != "probe" {
+	if action != "restart" && action != "probe" && action != "resume" {
 		return ErrInvalid
 	}
 	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {

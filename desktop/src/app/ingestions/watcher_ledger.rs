@@ -6,11 +6,12 @@
 //! reviews instead of "Recently handled".
 //!
 //! Restrained on purpose (the user removed text they found redundant):
-//! nothing is shown for a watcher with no ledger yet, and the counts of
-//! proposals only once a proposal was answered.
+//! nothing is shown for a watcher with no ledger yet. Its weight from the
+//! person's feedback shows under the numbers once there was some, with
+//! "Turn back on" while it is quieter, rarer or paused.
 
 use super::*;
-use crate::board::WatcherReview;
+use crate::board::{WatcherLedger, WatcherReview};
 
 /// The meta-watcher's name.
 pub(super) const REVIEW: &str = "watcher-review";
@@ -20,7 +21,7 @@ const REVIEWS_SHOWN: usize = 5;
 
 /// The Overview's Ledger section: four numbers, and what the watcher's
 /// actions led to under its logic in force.
-pub(super) fn ledger_section(d: &IngestionDetail, _now: u64) -> Option<AnyElement> {
+pub(super) fn ledger_section(d: &IngestionDetail, _now: u64, resume: Option<AnyElement>) -> Option<AnyElement> {
     let l = d.ledger.clone().unwrap_or_default();
     if d.ledger.is_none() && d.logic.is_none() {
         return None;
@@ -67,7 +68,31 @@ pub(super) fn ledger_section(d: &IngestionDetail, _now: u64) -> Option<AnyElemen
             );
         }
     }
+    if let Some(line) = weight_line(&l) {
+        body = body.child(
+            h_flex()
+                .debug_selector(|| "ledger-weight".into())
+                .gap(px(10.0))
+                .items_center()
+                .child(div().flex_1().min_w_0().text_size(px(12.5)).line_height(relative(1.5)).text_color(c("f_muted")).child(line))
+                .children(resume),
+        );
+    }
     Some(section(t("ingestion_ledger"), body).into_any_element())
+}
+
+/// FEN-442: its weight from the person's feedback, and what a low one
+/// does; none while it has had no feedback and is at full weight.
+pub(super) fn weight_line(l: &WatcherLedger) -> Option<String> {
+    if l.level.is_empty() && l.positive + l.negative == 0.0 {
+        return None;
+    }
+    let pct = format!("{:.0}", (if l.weight > 0.0 { l.weight } else { 1.0 }) * 100.0);
+    let key = match l.level.as_str() {
+        "quiet" | "rare" | "paused" => format!("ingestion_weight_{}", l.level),
+        _ => "ingestion_weight".to_owned(),
+    };
+    Some(tf(&key, &[("pct", &pct), ("held", &l.held.to_string())]))
 }
 
 /// The watcher review's latest reviews: when, and how each ended.
@@ -105,6 +130,17 @@ fn review_words(r: &WatcherReview) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::weight_line;
+    use crate::board::WatcherLedger;
+
+    #[test]
+    fn weight_line_only_after_feedback() {
+        assert_eq!(weight_line(&WatcherLedger { weight: 1.0, ..Default::default() }), None);
+        let quiet = WatcherLedger { weight: 0.4, level: "quiet".into(), negative: 3.0, ..Default::default() };
+        assert!(weight_line(&quiet).unwrap().contains("40"));
+        let paused = WatcherLedger { weight: 0.2, level: "paused".into(), negative: 8.0, held: 4, ..Default::default() };
+        assert!(weight_line(&paused).unwrap().contains('4'));
+    }
 
     #[test]
     fn the_cloud_sends_ledgers() {

@@ -100,6 +100,8 @@ type WatcherBoard interface {
 	ChangeLedger(project string, change func(*board.WatcherBook) error) (board.WatcherBook, error)
 	LedgerFile(project string) string
 	LedgerActed(project, watcher string, acted bool, streak int) (bool, error)
+	LedgerFeedback(project, watcher, kind string, value float64, detail string) (bool, error)
+	ResumeWatcher(project, watcher string) error
 	AddWatcherOutcome(project string, o board.WatcherOutcome) (board.WatcherOutcome, error)
 	AddWatcherLesson(project string, l board.WatcherLesson) error
 	AddWatcherTriggers(project string, triggers ...board.WatcherTrigger) error

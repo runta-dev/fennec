@@ -733,7 +733,15 @@ impl FennecWindow {
             .gap(px(22.0))
             .child(hero)
             .child(section(t("ingestion_what_it_does"), para(about_of(st))))
-            .children(watcher_ledger::ledger_section(d, now))
+            .children(watcher_ledger::ledger_section(d, now, {
+                // FEN-442: a down-weighted watcher can be turned back on.
+                let held = d.ledger.as_ref().is_some_and(|l| !l.level.is_empty());
+                held.then(|| {
+                    secondary_button("ingestion-resume", t("ingestion_resume"), false)
+                        .on_click(cx.listener(|this, _, _, cx| this.ask_ingestion("resume", cx)))
+                        .into_any_element()
+                })
+            }))
             .when(st.name != watcher_ledger::REVIEW, |v| v.child(section(t("ingestion_recent_catches"), recent)))
             .children(watcher_ledger::reviews_section(d, now))
             .child(

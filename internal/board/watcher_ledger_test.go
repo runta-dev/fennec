@@ -239,3 +239,100 @@ func TestLogicProposalCards(t *testing.T) {
 		t.Fatal("a rejected card changed the logic")
 	}
 }
+
+// FEN-442, weight: the person's negative feedback makes a watcher quiet,
+// then rare, then paused (with one notice for the person), never on one
+// piece of feedback; positive feedback brings it back; resume clears it.
+func TestWatcherWeight(t *testing.T) {
+	s, p, now := ledgerStore(t)
+	wake := func() MainMessage {
+		m, err := s.WakeOwner(p.ID, OwnerWake{Ingestion: "board-patrol", Kind: "stuck", Finding: "stuck 20 min"}, "body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	level := func() *WatcherLedger { b, _ := s.WatcherBook(p.ID); return b.Ledger["board-patrol"] }
+	neg := func(n int) {
+		for i := 0; i < n; i++ {
+			if _, err := s.LedgerFeedback(p.ID, "board-patrol", "said_noise", -1, "noise"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if m := wake(); m.ID == 0 || m.Wake.Hush {
+		t.Fatal("a fresh watcher is held or hushed")
+	}
+	neg(2)
+	if l := level(); l.Level != WeightNormal || l.Weight != 0.5 {
+		t.Fatalf("two negatives moved it: %+v", *l)
+	}
+	neg(1)
+	if l := level(); l.Level != WeightQuiet {
+		t.Fatalf("three negatives: %+v", *l)
+	}
+	if m := wake(); m.ID == 0 || !m.Wake.Hush {
+		t.Fatal("a quiet watcher's wake is not hushed")
+	}
+	// Positive feedback brings it back.
+	s.LedgerFeedback(p.ID, "board-patrol", "replied", 1, "")
+	if l := level(); l.Level != WeightNormal {
+		t.Fatalf("after a positive: %+v", *l)
+	}
+	neg(3)
+	if l := level(); l.Level != WeightRare {
+		t.Fatalf("rare: %+v", *l)
+	}
+	// At most one an hour, counting the last one delivered.
+	if m := wake(); m.ID != 0 {
+		t.Fatal("a rare watcher woke again within the hour")
+	}
+	*now = now.Add(61 * time.Minute)
+	if m := wake(); m.ID == 0 || !m.Wake.Hush {
+		t.Fatal("a rare watcher's wake after an hour is held or not hushed")
+	}
+	if m := wake(); m.ID != 0 {
+		t.Fatal("a second wake within the hour went through")
+	}
+	*now = now.Add(61 * time.Minute)
+	if m := wake(); m.ID == 0 {
+		t.Fatal("held after an hour")
+	}
+	neg(4) // 10 negatives, 1 positive: weight 3/13
+	l := level()
+	if l.Level != WeightPaused || l.Held != 2 {
+		t.Fatalf("paused: %+v", *l)
+	}
+	c, _ := s.Main(p.ID)
+	notice := c.Messages[len(c.Messages)-1]
+	if notice.Wake == nil || notice.Wake.Kind != "paused" || !strings.Contains(notice.Body, "Tell the person once") {
+		t.Fatalf("no notice: %+v", notice)
+	}
+	if m := wake(); m.ID != 0 {
+		t.Fatal("a paused watcher woke the owner agent")
+	}
+	s.LedgerFeedback(p.ID, "board-patrol", "replied", 1, "")
+	if level().Level != WeightPaused {
+		t.Fatal("paused lifted without resume")
+	}
+	// Health trouble and the review always go through.
+	if m, _ := s.WakeOwner(p.ID, OwnerWake{Ingestion: "board-patrol", Kind: "health", Finding: "down"}, "down"); m.ID == 0 {
+		t.Fatal("health wake held")
+	}
+	if err := s.ResumeWatcher(p.ID, "board-patrol"); err != nil {
+		t.Fatal(err)
+	}
+	if l := level(); l.Level != WeightNormal || l.Weight != 1 {
+		t.Fatalf("resume: %+v", *l)
+	}
+	if m := wake(); m.ID == 0 || m.Wake.Hush {
+		t.Fatal("resumed but still held")
+	}
+	b, _ := s.WatcherBook(p.ID)
+	kinds := strings.Join(WatcherTriggerKinds(b.Pending), ",")
+	for _, k := range []string{"weight_quiet", "weight_rare", "weight_paused", "weight_normal"} {
+		if !strings.Contains(kinds, k) {
+			t.Fatalf("no %s trigger in %s", k, kinds)
+		}
+	}
+}

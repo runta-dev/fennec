@@ -452,6 +452,14 @@ func (s Store) JudgeWatcherOutcome(project string, id int, verdict, why, reply s
 	})
 	if err == nil {
 		s.outcomeSignals(project, out.Watcher, out.Version)
+		// FEN-442: the thread moving on after a nudge counts for the
+		// watcher's weight; interrupting work counts against it, both weakly.
+		switch verdict {
+		case OutcomePositive:
+			s.LedgerFeedback(project, out.Watcher, "outcome_positive", 0.5, out.Ref+": "+why)
+		case OutcomeNegative:
+			s.LedgerFeedback(project, out.Watcher, "outcome_negative", -0.5, out.Ref+": "+why)
+		}
 	}
 	return out, err
 }
