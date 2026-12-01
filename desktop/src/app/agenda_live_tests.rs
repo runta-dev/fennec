@@ -1,7 +1,6 @@
 //! FEN-470: the pane beside the channel opens on Agenda (#659): the
-//! project's AGENDA.md read when the channel shows, its newest edits and
-//! the threads done lately under it, and read again when the channel moves
-//! (the agent edits it as it works).
+//! project's AGENDA.md read when the channel shows, and read again when the
+//! channel moves (the agent edits it as it works). Nothing under it (#782).
 
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route, SideTab};
@@ -13,8 +12,7 @@ const PROJECT: &str = "fen470-agenda";
 
 fn agenda(focus: &str) -> serde_json::Value {
     json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true,
-        "body": format!("\n# Agenda\n\n## Direction\n\n- Hand work to agents (FEN-7)\n\n## Focus\n\n- {focus}\n\n## Routines\n\n## Dirty work\n\n## Not now\n"),
-        "changes": [{"at": "2026-12-01T14:41:00Z", "by": "owner agent", "action": "append", "section": "Focus", "summary": format!("- {focus}"), "why": "#652"}]})
+        "body": format!("\n# Agenda\n\n## Direction\n\n- Hand work to agents (FEN-7)\n\n## Focus\n\n- {focus}\n\n## Routines\n\n## Dirty work\n\n## Not now\n")})
 }
 
 fn message(id: u64) -> MainMessage {
@@ -53,8 +51,8 @@ fn the_pane_opens_on_the_agenda_and_follows_the_channel(cx: &mut TestAppContext)
     cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, SideTab::Agenda, "Agenda is the pane's main view"));
     assert!(cx.debug_bounds("tab-agenda").is_some());
     assert!(cx.debug_bounds("agenda").is_some(), "the agenda is read when the channel shows");
-    assert!(cx.debug_bounds("agenda-changes").is_some(), "its edits are listed");
-    assert!(cx.debug_bounds("agenda-done-6").is_some() && cx.debug_bounds("agenda-done-5").is_some(), "the threads done lately");
+    // #782: no list of threads done lately and no edit log under it.
+    assert!(cx.debug_bounds("agenda-done").is_none() && cx.debug_bounds("agenda-changes").is_none());
 
     // The agent changes the focus and says so in the channel: read again.
     test_board::set(&format!("/v1/projects/{PROJECT}/agenda"), agenda("Send latency: under 200 ms"));
@@ -77,12 +75,10 @@ fn the_pane_opens_on_the_agenda_and_follows_the_channel(cx: &mut TestAppContext)
 #[gpui::test]
 fn an_agenda_without_focus_is_shown(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## Direction\n\n- Hand work to agents, one channel per project (FEN-298, #53)\n- Lower the cost of review (#53, #150)\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n- [ ] TestOverheadUnderTenMilliseconds times out at times (FEN-471)\n\n## Not now\n\n- Keep the owner agent's model for now (#85)\n";
-    let doc = json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body,
-        "changes": [{"at": "2026-12-01T15:19:00Z", "by": "owner agent", "action": "append", "section": "Dirty work", "summary": "- [ ] TestOverheadUnderTenMilliseconds", "why": "FEN-471"}]});
+    let doc = json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body});
     let (app, cx) = window_with(cx, "fen482-no-focus", doc);
     assert!(cx.debug_bounds("agenda").is_some());
     assert!(cx.debug_bounds("agenda-empty").is_none(), "Direction has entries: not \"No agenda yet\"");
-    assert!(cx.debug_bounds("agenda-changes").is_some(), "its edits are listed");
     cx.update(|_, cx| {
         let shown = super::agenda::shown_body(&app.read(cx).agenda.get("fen482-no-focus").and_then(|a| a.doc.as_ref()).unwrap().body);
         assert!(shown.contains("## Direction") && shown.contains("## Dirty work") && shown.contains("## Not now"), "{shown}");
@@ -98,7 +94,7 @@ fn an_agenda_without_focus_is_shown(cx: &mut TestAppContext) {
 fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
     let long = "TestOverheadUnderTenMilliseconds times out when the whole suite runs on a busy machine, because it judges by elapsed time; it should count work instead of timing it, so a loaded CI host does not fail it (FEN-471)";
     let body = format!("\n# Agenda\n\n## Direction\n\n- [ ] Hand work to agents (FEN-7)\n  - [x] One channel per project\n    - [ ] Its owner agent follows up\n  - [ ] Review costs less\n\n## Focus\n\n## Dirty work\n\n- [ ] {long}\n\n## Not now\n\n- Another model (#85)\n");
-    let (_app, cx) = window_with(cx, "fen482-tree", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body, "changes": []}));
+    let (_app, cx) = window_with(cx, "fen482-tree", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
     // Blocks: 0 Direction, 1–4 items, 5 Dirty work, 6 the long one, 7 Not now, 8 the bullet.
     let mark = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} drawn"));
     let (m1, m2, m3, m4) = (mark(cx, "agenda-mark-1"), mark(cx, "agenda-mark-2"), mark(cx, "agenda-mark-3"), mark(cx, "agenda-mark-4"));
@@ -126,7 +122,7 @@ fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
 #[gpui::test]
 fn thread_items_open_their_thread_and_tick_when_done(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## Goal\n\n- Hand work to agents (FEN-298, #53)\n\n## Now\n\n- [ ] Milestone: the side pane shows the agenda\n  - [ ] [Show the agenda as a tree](thread:FEN-6)\n  - [ ] [Load knowledge as needed](thread:FEN-9)\n";
-    let (app, cx) = window_with(cx, "fen482-links", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body, "changes": []}));
+    let (app, cx) = window_with(cx, "fen482-links", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
     // Blocks: 0 Goal, 1 the goal, 2 Now, 3 milestone, 4 thread 6 (done), 5 thread 9.
     assert!(cx.debug_bounds("agenda-mark-1").is_some() && cx.debug_bounds("agenda-ticked-1").is_none());
     assert!(cx.debug_bounds("agenda-ticked-4").is_some(), "thread 6 is done: its item is ticked");

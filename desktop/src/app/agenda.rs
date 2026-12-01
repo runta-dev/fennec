@@ -2,14 +2,15 @@
 //! Triggers: the project's AGENDA.md (what the project is for, what is in
 //! focus, routines, loose ends, what is not now), kept by the agent that
 //! runs the project, drawn as a document (headings, lists, checkboxes;
-//! KEY-n opens that thread), then the threads done most recently and the
-//! agenda's newest edits: when, by whom, which section, and why.
+//! a row that stands for a thread opens it), and nothing else: #782
+//! dropped the automatic list of threads done lately and the log of its
+//! edits under it ("no one goes back to look at it"). A "Recently done"
+//! the agent writes into AGENDA.md is a section like any other.
 //!
 //! #659: it is the pane's main view (first, and where the pane opens).
 //! #669: it is read-only; the agent keeps it (knowledge tool), and the
 //! person corrects a priority by saying so in the channel. With nothing on
 //! it, one line under a thin icon, a compact block under the tabs (#693).
-//! #667: times are relative ("5 min ago", "Yesterday"), in local time.
 //!
 //! The tab's name is the `desktop.agenda` string, the one place to rename
 //! it; `board::AGENDA_DOC` is the note it shows.
@@ -18,12 +19,6 @@
 //! is shown (the agent edits it as it works), never on a timer.
 use super::*;
 use super::{skeleton, thread_refs};
-
-/// How many recently done threads the tab lists.
-const DONE_SHOWN: usize = 5;
-
-/// How many of its newest edits the tab lists.
-const CHANGES_SHOWN: usize = 5;
 
 /// FEN-482 (#766): the document's text, one line of it, and how far each
 /// level of a nested list steps in.
@@ -55,12 +50,7 @@ impl FennecWindow {
                 let state = this.agenda.entry(project.clone()).or_default();
                 match read {
                     Ok(doc) => {
-                        let same = state.doc.as_ref().is_some_and(|d| {
-                            d.body == doc.body
-                                && d.changes.len() == doc.changes.len()
-                                && d.changes.first().map(|c| &c.at) == doc.changes.first().map(|c| &c.at)
-                        });
-                        if same {
+                        if state.doc.as_ref().is_some_and(|d| d.body == doc.body) {
                             return;
                         }
                         state.doc = Some(doc);
@@ -97,7 +87,6 @@ impl FennecWindow {
 
     fn agenda_doc(&self, p: &Project, doc: &board::Concept, cx: &mut Context<Self>) -> AnyElement {
         let body = shown_body(&doc.body);
-        let now = sessions::now_ms();
         let page = v_flex()
             .id("agenda")
             .debug_selector(|| "agenda".into())
@@ -188,70 +177,14 @@ impl FennecWindow {
             }
             page.child(doc_el)
         };
-        page.children(self.recently_done(p, now, cx))
-            .when(!doc.changes.is_empty(), |d| d.child(agenda_changes(&doc.changes, now)))
-            .into_any_element()
+        page.into_any_element()
     }
 
-    /// #659: the threads done most recently, newest first, under the
-    /// document: what was finished lately, big and small. A row opens its
-    /// thread.
-    fn recently_done(&self, p: &Project, now: u64, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let mut done: Vec<&Request> = self.requests.get(&p.id)?.iter().filter(|r| r.resolved()).collect();
-        if done.is_empty() {
-            return None;
-        }
-        done.sort_by(|a, b| sessions::rfc3339_ms(&b.updated).cmp(&sessions::rfc3339_ms(&a.updated)));
-        let rows = done.into_iter().take(DONE_SHOWN).map(|r| {
-            let (project, n) = (p.id.clone(), r.number);
-            h_flex()
-                .id(SharedString::from(format!("agenda-done-{n}")))
-                .debug_selector(move || format!("agenda-done-{n}"))
-                .mx(px(-6.0))
-                .px(px(6.0))
-                .h(px(28.0))
-                .gap(px(8.0))
-                .rounded(px(6.0))
-                .text_size(px(12.5))
-                .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                .active(|s| s.bg(c("f_line")))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_thread(project.clone(), n, window, cx)))
-                .child(div().flex_none().text_color(c("f_muted")).child(format!("{}-{n}", p.key)))
-                .child(div().flex_1().min_w_0().truncate().text_color(c("f_text")).child(r.title.split_whitespace().collect::<Vec<_>>().join(" ")))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(11.5))
-                        .text_color(c("f_muted"))
-                        .child(crate::local_time::relative(&r.updated, now)),
-                )
-        });
-        Some(
-            v_flex()
-                .id("agenda-done")
-                .debug_selector(|| "agenda-done".into())
-                .mt(px(6.0))
-                .pt(px(14.0))
-                .gap(px(4.0))
-                .sep_t()
-                .child(
-                    div()
-                        .pb(px(2.0))
-                        .text_size(px(11.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(c("f_muted"))
-                        .child(t("agenda_done")),
-                )
-                .children(rows)
-                .into_any_element(),
-        )
-    }
 }
 
 /// #669: nothing on the agenda: a thin icon over one line, centred
-/// across the pane. #693: a compact block right under the tabs (it filled
-/// the pane down to Recently done, which read as a large blank), with
-/// Recently done straight under it. No subtitle, no button.
+/// across the pane. #693: a compact block right under the tabs (filling
+/// the pane read as a large blank). No subtitle, no button.
 fn agenda_empty() -> impl IntoElement {
     v_flex()
         .id("agenda-empty")
@@ -480,51 +413,6 @@ pub(crate) fn strip_refs(text: &str) -> String {
     }
     out.push_str(rest);
     out.trim_end().to_owned()
-}
-
-/// Who made an edit, in the person's words: the agent that runs the
-/// project is "Fennec", a person their name, a coding agent its name.
-pub(crate) fn editor(by: &str) -> String {
-    match by {
-        "owner agent" | "fennec" | "" => t("agenda_agent").to_string(),
-        _ => match by.strip_prefix("human:") {
-            Some(person) => person.to_owned(),
-            None => crate::sessions::agent_name(by.split('/').next().unwrap_or(by)).to_owned(),
-        },
-    }
-}
-
-/// The newest edits under the document, set off by a hairline: when
-/// (relative, local), who, which section on one muted line, why under it.
-fn agenda_changes(changes: &[board::KnowledgeChange], now: u64) -> impl IntoElement {
-    v_flex()
-        .id("agenda-changes")
-        .debug_selector(|| "agenda-changes".into())
-        .mt(px(6.0))
-        .pt(px(14.0))
-        .gap(px(10.0))
-        .sep_t()
-        .child(
-            div()
-                .text_size(px(11.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(c("f_muted"))
-                .child(t("agenda_changes")),
-        )
-        .children(changes.iter().take(CHANGES_SHOWN).map(|ch| {
-            let head = [crate::local_time::relative(&ch.at, now), editor(&ch.by), ch.section.clone()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let what = if ch.why.is_empty() { ch.summary.clone() } else { ch.why.clone() };
-            v_flex()
-                .gap(px(2.0))
-                .text_size(px(12.0))
-                .line_height(px(17.0))
-                .child(div().text_color(c("f_muted")).truncate().child(head))
-                .when(!what.is_empty(), |d| d.child(div().text_color(c("f_text")).line_clamp(2).text_ellipsis().child(what)))
-        }))
 }
 
 /// The document's place until its first read: three sections of lines,

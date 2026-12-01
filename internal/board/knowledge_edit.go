@@ -428,22 +428,12 @@ func (s Store) KnowledgeDoc(project, id string) (Concept, string, error) {
 	return c, string(data), nil
 }
 
-// Agenda is the project's AGENDA.md with its newest logged edits, newest
-// first: what Desktop shows beside the channel (FEN-470). It costs a stat
-// or two, a file read and the change log's read.
+// Agenda is the project's AGENDA.md: what Desktop shows beside the channel
+// (FEN-470). Only the document: #782 dropped the list of its newest edits
+// the tab showed under it, so it no longer reads the change log.
 func (s Store) Agenda(project string) (Concept, error) {
 	c, _, err := s.KnowledgeDoc(project, AgendaDoc)
-	if err != nil {
-		return Concept{}, err
-	}
-	changes, err := readChanges(s.knowledgeDir(project), AgendaDoc)
-	if err != nil {
-		return Concept{}, err
-	}
-	for i := len(changes) - 1; i >= 0 && len(c.Changes) < conceptChanges; i-- {
-		c.Changes = append(c.Changes, changes[i])
-	}
-	return c, nil
+	return c, err
 }
 
 // normalizeKnowledgeID accepts "TASTE.md", "taste", "decisions/x.md",

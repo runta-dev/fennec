@@ -27,34 +27,6 @@ pub fn day(at: &str) -> String {
     format_in(at, &Local, "%Y-%m-%d")
 }
 
-/// FEN-470 (#667): how long ago, in the local zone: "just now", "5 min
-/// ago", "2 hr ago" (the same day), "Yesterday", "3 days ago" (within a
-/// week), then the date (with the year when it isn't this year). `now_ms`
-/// is the caller's clock (`sessions::now_ms`), so one view uses one now.
-pub fn relative(at: &str, now_ms: u64) -> String {
-    let now = Local.timestamp_millis_opt(now_ms as i64).single().unwrap_or_else(Local::now);
-    relative_in(at, &now, crate::i18n::language())
-}
-
-fn relative_in<Tz: TimeZone>(at: &str, now: &DateTime<Tz>, language: &str) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let Some(t) = parse(at, &now.timezone()) else { return at.to_owned() };
-    let n = |key: &str, v: i64| crate::i18n::text_in(key, language).replace("{n}", &v.to_string());
-    let seconds = (now.clone() - t.clone()).num_seconds();
-    let days = (now.date_naive() - t.date_naive()).num_days();
-    match () {
-        _ if seconds < 60 => crate::i18n::text_in("ago_now", language),
-        _ if seconds < 3600 => n("ago_minutes", seconds / 60),
-        _ if days <= 0 => n("ago_hours", seconds / 3600),
-        _ if days == 1 => crate::i18n::text_in("ago_yesterday", language),
-        _ if days < 7 => n("ago_days", days),
-        _ if t.year() == now.year() => t.format("%m-%d").to_string(),
-        _ => t.format("%Y-%m-%d").to_string(),
-    }
-}
-
 /// FEN-300: in the main channel, a time shows between two messages this many
 /// minutes apart (or on different days), like a chat app, not on each one.
 const CHAT_GAP_MINUTES: i64 = 10;
@@ -110,25 +82,6 @@ mod tests {
 
     fn sgt() -> FixedOffset {
         FixedOffset::east_opt(8 * 3600).unwrap()
-    }
-
-    #[test]
-    fn relative_times_count_back_from_now_in_the_local_zone() {
-        // 2026-12-01 10:00 in Singapore.
-        let now = sgt().with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
-        let ago = |at: &str| relative_in(at, &now, "en-US");
-        assert_eq!(ago("2026-12-01T01:59:30Z"), "just now");
-        assert_eq!(ago("2026-12-01T01:55:00Z"), "5 min ago");
-        assert_eq!(ago("2026-11-30T23:00:00Z"), "3 hr ago"); // 07:00 local, today
-        assert_eq!(ago("2026-11-30T15:00:00Z"), "Yesterday"); // 23:00 local, yesterday
-        assert_eq!(ago("2026-11-28T02:00:00Z"), "3 days ago");
-        assert_eq!(ago("2026-11-20T02:00:00Z"), "11-20");
-        assert_eq!(ago("2025-11-20T02:00:00Z"), "2025-11-20");
-        // Other languages take the catalog's words, with the number in.
-        let zh = relative_in("2026-12-01T01:55:00Z", &now, "zh-CN");
-        assert_eq!(zh, crate::i18n::text_in("ago_minutes", "zh-CN").replace("{n}", "5"));
-        assert_ne!(zh, "5 min ago");
-        assert_eq!(relative_in("bad", &now, "en-US"), "bad");
     }
 
     #[test]

@@ -210,14 +210,22 @@ func TestGoalBecomesAgenda(t *testing.T) {
 	if c.ID != AgendaDoc || !c.Fixed || c.Title != "AGENDA.md" || c.Type != "Agenda" || c.Body != want {
 		t.Fatalf("%+v\n%q", c, c.Body)
 	}
-	// The move, then GOAL.md's own edits, newest first.
-	if len(c.Changes) != 2 || c.Changes[0].Why != "FEN-470" || c.Changes[0].Before == "" || c.Changes[1].ID != AgendaDoc || c.Changes[1].Why != "#287" {
-		t.Fatalf("%+v", c.Changes)
+	// The move, then GOAL.md's own edits, newest first (FEN-482: the agenda
+	// read carries no edits; the log is still kept).
+	if len(c.Changes) != 0 {
+		t.Fatalf("agenda read carries edits: %+v", c.Changes)
+	}
+	changes, err := s.KnowledgeChanges(p.ID, AgendaDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 2 || changes[1].Why != "FEN-470" || changes[1].Before == "" || changes[0].ID != AgendaDoc || changes[0].Why != "#287" {
+		t.Fatalf("%+v", changes)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "GOAL.md")); !os.IsNotExist(err) {
 		t.Fatalf("GOAL.md still there: %v", err)
 	}
-	if old, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(c.Changes[0].Before))); err != nil || !strings.Contains(string(old), "Another model") {
+	if old, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(changes[1].Before))); err != nil || !strings.Contains(string(old), "Another model") {
 		t.Fatalf("kept %q %v", old, err)
 	}
 	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
@@ -237,7 +245,7 @@ func TestGoalBecomesAgenda(t *testing.T) {
 	if _, _, err := s.EditKnowledge(p.ID, KnowledgeEdit{ID: "goal", Action: KnowledgeAppend, Section: "Focus", Text: "- Idle CPU: 5% → under 1%", Why: "#652", By: "owner agent"}); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := s.Agenda(p.ID); len(c.Changes) != 3 || c.Changes[0].Section != "Focus" || !strings.Contains(c.Body, "## Focus\n\n- Idle CPU: 5% → under 1%\n\n## Routines") {
-		t.Fatalf("%+v %q", c.Changes, c.Body)
+	if c, _ := s.Agenda(p.ID); !strings.Contains(c.Body, "## Focus\n\n- Idle CPU: 5% → under 1%\n\n## Routines") {
+		t.Fatalf("%q", c.Body)
 	}
 }
