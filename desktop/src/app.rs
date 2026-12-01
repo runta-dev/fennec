@@ -733,7 +733,11 @@ impl FennecWindow {
                     self.open_thread(project, n, window, cx);
                 }
             }
-            (Some("session"), Some(a), _) => self.go(Route::Session(a.into()), window, cx),
+            // A cloud session's address has a colon too: session:cloud:t7.
+            (Some("session"), Some(a), rest) => {
+                let address = rest.map_or_else(|| a.to_owned(), |rest| format!("{a}:{rest}"));
+                self.go(Route::Session(address), window, cx)
+            }
             (Some("knowledge"), Some(id), _) | (Some("settings"), Some(id), Some("knowledge")) => {
                 self.go(Route::Knowledge(id.into()), window, cx)
             }
