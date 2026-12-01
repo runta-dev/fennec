@@ -197,6 +197,28 @@ func (s Store) Handler() http.Handler {
 		list, err := s.Requests(r.PathValue("id"))
 		reply(w, list, err)
 	})
+	mux.HandleFunc("GET /v1/projects/{id}/requests/index", func(w http.ResponseWriter, r *http.Request) {
+		page, err := s.RequestIndex(r.PathValue("id"), 0, "", 0)
+		reply(w, page, err)
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/requests/index/{offset}/{revision}", func(w http.ResponseWriter, r *http.Request) {
+		offset, err := strconv.Atoi(r.PathValue("offset"))
+		if err != nil {
+			writeError(w, ErrInvalid)
+			return
+		}
+		page, err := s.RequestIndex(r.PathValue("id"), offset, r.PathValue("revision"), 0)
+		reply(w, page, err)
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/requests/changes/{at}", func(w http.ResponseWriter, r *http.Request) {
+		at, err := strconv.ParseInt(r.PathValue("at"), 10, 64)
+		if err != nil || at <= 0 {
+			writeError(w, ErrInvalid)
+			return
+		}
+		page, err := s.RequestIndex(r.PathValue("id"), 0, "", at)
+		reply(w, page, err)
+	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			// Older clients still send "tag"/"tags"; they are ignored (FEN-326).

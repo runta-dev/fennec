@@ -106,10 +106,14 @@ var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 // where the board gives out runs (FEN-332), so the Mac sends it there rather
 // than into its replica, which would reach the cloud only by replication.
 var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file))?$`)
+var requestIndexPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/(?:index|changes)(?:/|$)`)
 
 // forCall sends knowledge, agent-list and main channel requests, and writes
 // that start work, to the cloud board even from a local client.
 func (b boardClient) forCall(method, path string) boardClient {
+	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
+		b.local = false
+	}
 	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
 		b.local = false
 	}

@@ -37,12 +37,15 @@ struct ListExpectation {
     project: String,
     at: String,
     items: Vec<crate::board::Request>,
+    #[serde(default)]
+    require_remote: bool,
 }
 
 struct ListMeasurement {
     expected: ListExpectation,
     started: std::time::Instant,
     ready: bool,
+    confirmed: bool,
     output: PathBuf,
 }
 
@@ -54,11 +57,19 @@ pub fn measure_list(project: &str) -> anyhow::Result<()> {
     let expected: ListExpectation = serde_json::from_slice(&std::fs::read(format!("{}.expected.json", shot.display()))?)?;
     anyhow::ensure!(expected.project == project && !expected.items.is_empty(), "Expected project rows are required");
     *LIST_MEASUREMENT.lock().unwrap() = Some(ListMeasurement {
-        expected, started: std::time::Instant::now(), ready: false,
+        expected, started: std::time::Instant::now(), ready: false, confirmed: false,
         output: PathBuf::from(format!("{}.measurement.json", shot.display())),
     });
     LIST_MEASURING.store(true, std::sync::atomic::Ordering::Relaxed);
     Ok(())
+}
+
+pub fn measure_list_confirmed(project: &str) {
+    if !LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    if let Some(measurement) = LIST_MEASUREMENT.lock().unwrap().as_mut()
+        && measurement.expected.project == project {
+        measurement.confirmed = true;
+    }
 }
 
 pub fn measure_list_rows(project: &str, shown: &[&crate::board::Request]) {
@@ -76,12 +87,13 @@ pub fn measure_list_rows(project: &str, shown: &[&crate::board::Request]) {
 pub fn measure_list_painted() {
     if !LIST_MEASURING.load(std::sync::atomic::Ordering::Relaxed) { return; }
     let mut pending = LIST_MEASUREMENT.lock().unwrap();
-    if !pending.as_ref().is_some_and(|measurement| measurement.ready) { return; }
+    if !pending.as_ref().is_some_and(|measurement| measurement.ready && (!measurement.expected.require_remote || measurement.confirmed)) { return; }
     let measurement = pending.take().unwrap();
     LIST_MEASURING.store(false, std::sync::atomic::Ordering::Relaxed);
     let result = serde_json::json!({"project": measurement.expected.project,
         "expected_at": measurement.expected.at, "rows": measurement.expected.items.len(),
-        "seconds": measurement.started.elapsed().as_secs_f64(), "boundary": "open_to_fresh_rows_painted"});
+        "seconds": measurement.started.elapsed().as_secs_f64(),
+        "boundary": if measurement.expected.require_remote { "open_to_cloud_confirmed_rows_painted" } else { "open_to_fresh_rows_painted" }});
     if let Err(error) = std::fs::write(&measurement.output, result.to_string()) {
         tracing::warn!("list measurement: {error}");
     }

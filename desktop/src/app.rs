@@ -35,6 +35,7 @@ mod usage_panel;
 mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
+mod request_list;
 mod ingestions;
 mod main_composer;
 mod nav_history;
@@ -150,6 +151,7 @@ pub struct FennecWindow {
     /// status until the write lands, so it is applied over them until a
     /// fetch agrees or the write fails.
     status_override: HashMap<(String, u64), String>,
+    request_lists: HashMap<String, request_list::State>,
     pub(crate) route: Option<Route>,
     pub(crate) terms: HashMap<String, Entity<TerminalView>>,
     pub(crate) search: Entity<InputState>,
@@ -330,6 +332,7 @@ impl FennecWindow {
 			board_scope: if connect && !crate::preview::active() { None } else { Some(board::Scope::default()) },
             deleted_projects: Default::default(),
             requests: HashMap::new(),
+            request_lists: HashMap::new(),
             load_failed: Default::default(),
             usage: None,
             usage_reading: false,
@@ -499,10 +502,14 @@ impl FennecWindow {
         match (parts.next(), parts.next(), parts.next()) {
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
-            (Some("measure-list"), Some(id), _) => {
+            (Some(mode @ ("measure-list" | "measure-list-cold")), Some(id), _) => {
                 if let Err(error) = crate::shot::measure_list(id) {
                     tracing::warn!("list measurement: {error}");
                 } else {
+                    if mode == "measure-list-cold" {
+                        self.request_lists.remove(id);
+                        self.requests.remove(id);
+                    }
                     self.side_tab = SideTab::Sessions;
                     self.go(Route::Project(id.into()), window, cx);
                     self.refresh_now(window, cx);
@@ -1076,6 +1083,7 @@ impl FennecWindow {
         // notified only when what it shows changed.
         let route = self.route.clone();
         let mut changed = false;
+        let refresh_requests = requests.as_ref().map(|(id, _)| id.clone());
         match projects {
             Ok(p) => {
                 let p: Vec<Project> = p
@@ -1094,6 +1102,14 @@ impl FennecWindow {
         }
         match requests {
             Some((id, Ok(mut list))) => {
+                if let Some(state) = self.request_lists.get_mut(&id) {
+                    state.fallback = list.clone();
+                    if !state.legacy {
+                        if let Some(project) = refresh_requests { self.refresh_request_list(project, cx); }
+                        if changed { cx.notify(); }
+                        return;
+                    }
+                }
                 for r in &mut list {
                     self.apply_status_override(&id, r);
                 }
@@ -1124,6 +1140,7 @@ impl FennecWindow {
             crate::bench::cause("board");
             cx.notify();
         }
+        if let Some(project) = refresh_requests { self.refresh_request_list(project, cx); }
     }
 
     pub(crate) fn visible_projects(&self) -> Vec<&Project> {

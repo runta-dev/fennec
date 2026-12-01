@@ -88,6 +88,11 @@ func TestLocalRoutineListIncludesRetiredQuery(t *testing.T) {
 }
 
 func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
+	for _, path := range []string{"/v1/projects/example/requests/index", "/v1/projects/example/requests/index/20/abcdef", "/v1/projects/example/requests/changes/123"} {
+		if !boardPath.MatchString(path) || (boardClient{local: true}).forCall("GET", path).local {
+			t.Fatalf("request index must reach the cloud: %s", path)
+		}
+	}
 	local := boardClient{local: true}
 	for path, wantLocal := range map[string]bool{
 		"/v1/projects/this/knowledge":          false,

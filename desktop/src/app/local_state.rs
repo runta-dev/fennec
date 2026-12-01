@@ -135,6 +135,7 @@ impl FennecWindow {
         self.projects.clear();
         self.deleted_projects.clear();
         self.requests.clear();
+        self.request_lists.clear();
         self.status_override.clear();
         self.history.clear();
         self.new_project = None;
