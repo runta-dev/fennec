@@ -17,6 +17,7 @@ import (
 )
 
 var fixtures = map[string]string{
+	"desktop/src/app/agenda_live_tests.rs":            "multilingual agenda wrapping fixtures",
 	"desktop/src/terminal/drag_paths.rs":              "upstream herdr-app multilingual path fixtures",
 	"desktop/src/terminal.rs":                         "upstream herdr-app multilingual shaping fixtures",
 	"desktop/src/vt.rs":                               "upstream herdr-app multilingual terminal fixtures",

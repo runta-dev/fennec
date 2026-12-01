@@ -227,6 +227,35 @@ fn rows_end_with_how_long_ago(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("agenda-time-3").is_some());
 }
 
+#[gpui::test]
+fn narrow_rows_keep_text_and_metadata_readable(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## Now\n\n- [ ] Keep the agenda readable\n  - [x] Event lines follow the request and remain readable in a narrow sidebar (FEN-6)\n  - [x] 议程文字在窄侧栏里保持可读，编号与相对时间完整显示 (FEN-5)\n";
+    let (_, cx) = window_with(cx, "fen496-layout", json!({"id": "AGENDA", "body": body}));
+    open_fold(cx, "agenda-fold-1");
+    for width in [1200.0, 1600.0, 1200.0] {
+        cx.simulate_resize(size(px(width), px(1000.0)));
+        cx.run_until_parked();
+        for (row, text, number, time) in [
+            ("agenda-item-2", "agenda-text-2", "agenda-ref-2", "agenda-time-2"),
+            ("agenda-item-3", "agenda-text-3", "agenda-ref-3", "agenda-time-3"),
+        ] {
+            let row = cx.debug_bounds(row).unwrap();
+            let text = cx.debug_bounds(text).unwrap();
+            let number = cx.debug_bounds(number).unwrap();
+            let time = cx.debug_bounds(time).unwrap();
+            assert!(text.size.width >= px(150.0), "body squeezed at {width}: {text:?}");
+            assert!(number.left() >= text.left() && time.right() <= row.right(), "metadata stays inside the row");
+            assert_eq!(number.top(), time.top(), "number and time share a line");
+            assert!(time.left() >= number.right(), "metadata does not overlap");
+            if width == 1200.0 {
+                assert!(number.top() >= text.bottom(), "narrow metadata follows the body");
+            } else {
+                assert_eq!(number.top(), text.top(), "wide rows keep metadata inline");
+            }
+        }
+    }
+}
+
 /// FEN-482 (#791): the pane's tabs stay put; only the agenda under them
 /// scrolls.
 #[gpui::test]

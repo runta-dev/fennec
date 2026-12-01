@@ -238,43 +238,61 @@ impl FennecWindow {
                             })
                             .child(item_mark(i, check))
                             .child(
-                                div()
-                                    .id(SharedString::from(format!("agenda-text-{i}")))
-                                    .debug_selector(move || format!("agenda-text-{i}"))
+                                h_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(text(i, &md, color)),
+                                    .items_start()
+                                    .flex_wrap()
+                                    .gap_x(px(8.0))
+                                    .child(
+                                        div()
+                                            .id(SharedString::from(format!("agenda-text-{i}")))
+                                            .debug_selector(move || format!("agenda-text-{i}"))
+                                            .flex_1()
+                                            .flex_basis(px(180.0))
+                                            .min_w_0()
+                                            .child(text(i, &md, color)),
+                                    )
+                                    .when(label.is_some() || times[i].is_some(), |content| {
+                                        content.child(
+                                            h_flex()
+                                                .ml_auto()
+                                                .flex_none()
+                                                .flex_wrap()
+                                                .gap_x(px(8.0))
+                                                .when_some(label, |row, label| {
+                                                    row.child(
+                                                        div()
+                                                            .id(SharedString::from(format!("agenda-ref-{i}")))
+                                                            .debug_selector(move || format!("agenda-ref-{i}"))
+                                                            .flex_none()
+                                                            .h(px(LINE))
+                                                            .flex()
+                                                            .items_center()
+                                                            .whitespace_nowrap()
+                                                            .text_size(px(12.5))
+                                                            .text_color(c("f_muted"))
+                                                            .child(label),
+                                                    )
+                                                })
+                                                .when_some(times[i], |row, ms| {
+                                                    row.child(
+                                                        div()
+                                                            .id(SharedString::from(format!("agenda-time-{i}")))
+                                                            .debug_selector(move || format!("agenda-time-{i}"))
+                                                            .flex_none()
+                                                            .h(px(LINE))
+                                                            .flex()
+                                                            .items_center()
+                                                            .whitespace_nowrap()
+                                                            .text_size(px(12.0))
+                                                            .text_color(c("f_muted"))
+                                                            .child(crate::local_time::relative(ms, now)),
+                                                    )
+                                                }),
+                                        )
+                                    }),
                             )
-                            .when_some(label, |row, label| {
-                                row.child(
-                                    div()
-                                        .id(SharedString::from(format!("agenda-ref-{i}")))
-                                        .debug_selector(move || format!("agenda-ref-{i}"))
-                                        .flex_none()
-                                        .h(px(LINE))
-                                        .flex()
-                                        .items_center()
-                                        .text_size(px(12.5))
-                                        .text_color(c("f_muted"))
-                                        .child(label),
-                                )
-                            })
-                            // FEN-492: how long ago, small and muted at the row's end.
-                            .when_some(times[i], |row, ms| {
-                                row.child(
-                                    div()
-                                        .id(SharedString::from(format!("agenda-time-{i}")))
-                                        .debug_selector(move || format!("agenda-time-{i}"))
-                                        .flex_none()
-                                        .h(px(LINE))
-                                        .flex()
-                                        .items_center()
-                                        .whitespace_nowrap()
-                                        .text_size(px(12.0))
-                                        .text_color(c("f_muted"))
-                                        .child(crate::local_time::relative(ms, now)),
-                                )
-                            })
                             // #776: the whole row opens its thread (its number too, #790).
                             .when_some(thread, |row, n| {
                                 let project = p.id.clone();
