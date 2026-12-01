@@ -21,12 +21,12 @@ func TestOwnerAgentGetsImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.PostMainWith("shiqimei", "this button is broken", false, []board.Attachment{{ID: shot.ID}})
+	m, err := s.PostMainWith(p.ID, "shiqimei", "this button is broken", false, []board.Attachment{{ID: shot.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := Runner{Store: s}
-	blocks, ok := r.content(r.firstPrompt([]board.MainMessage{m}), []board.MainMessage{m}).([]map[string]any)
+	blocks, ok := r.content(r.firstPrompt(p.ID, []board.MainMessage{m}), []board.MainMessage{m}).([]map[string]any)
 	if !ok || len(blocks) != 3 || blocks[2]["type"] != "image" || !strings.Contains(blocks[0]["text"].(string), "[image "+shot.ID) {
 		t.Fatalf("content = %v", blocks)
 	}
@@ -36,8 +36,8 @@ func TestOwnerAgentGetsImages(t *testing.T) {
 	if plain := r.content("hi", nil); plain != "hi" {
 		t.Fatalf("text-only content = %v", plain)
 	}
-	tools := Tools{Store: s, Author: "shiqimei"}
-	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","project":"nr","title":"Fix the button","body":"See the image.","images":["`+shot.ID+`"]}`)); err != nil {
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Fix the button","body":"See the image.","images":["`+shot.ID+`"]}`)); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := s.Requests(p.ID)
@@ -45,7 +45,7 @@ func TestOwnerAgentGetsImages(t *testing.T) {
 	if got := board.RequestAttachments(req); len(got) != 1 || got[0].ID != shot.ID {
 		t.Fatalf("thread images = %+v", got)
 	}
-	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","project":"nr","title":"x","body":"y","images":["nope"]}`)); err == nil {
+	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"x","body":"y","images":["nope"]}`)); err == nil {
 		t.Fatal("an unknown image was accepted")
 	}
 }

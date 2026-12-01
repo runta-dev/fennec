@@ -60,7 +60,7 @@ func TestMainPostSendsItsImagesToTheCloudFirst(t *testing.T) {
 	if !cloud.store.HasAttachment(saved) || cloud.calls < 2 {
 		t.Fatalf("cloud has it: %v after %d calls", cloud.store.HasAttachment(saved), cloud.calls)
 	}
-	if _, err := cloud.store.PostMainWith("p", "", false, []board.Attachment{{ID: saved.ID}}); err != nil {
+	if _, err := cloud.store.PostMainWith("p1", "p", "", false, []board.Attachment{{ID: saved.ID}}); err != nil {
 		t.Fatalf("post after upload: %v", err)
 	}
 	// A post without images sends nothing.

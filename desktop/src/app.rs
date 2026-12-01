@@ -66,8 +66,6 @@ pub(crate) enum Route {
     Settings(String, crate::project_settings::Tab),
     /// A project's knowledge, opened from the book right of search (FEN-211).
     Knowledge(String),
-    /// The main channel (FEN-291): the person's line to the owner agent.
-    Main,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -583,11 +581,20 @@ impl FennecWindow {
                 }
             }
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
-            // FEN-294: the main channel page.
-            (Some("main"), _, _) => self.go(Route::Main, window, cx),
-            // FEN-296: a click on a Sessions card beside the main channel.
+            // FEN-294: a project's channel (FEN-298: the project page with no
+            // thread open). `main` alone is the home project's.
+            (Some("main"), id, _) => {
+                if let Some(route) = id.map(|id| Route::Project(id.into())).or_else(|| self.home_route()) {
+                    self.go(route, window, cx);
+                }
+                self.show_channel(window, cx);
+            }
+            // FEN-296: a click on a Sessions card beside the channel.
             (Some("main-session"), Some(n), _) => {
-                self.go(Route::Main, window, cx);
+                if let Some(route) = self.home_route() {
+                    self.go(route, window, cx);
+                }
+                self.show_channel(window, cx);
                 if let Ok(n) = n.parse() {
                     self.open_main_session(n, window, cx);
                 }
@@ -932,20 +939,8 @@ impl FennecWindow {
     pub(crate) fn project_id(&self) -> Option<String> {
         match &self.route {
             Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) => Some(id.clone()),
-            // FEN-291: the Main page shows a project's thread list beside the channel.
-            Some(Route::Main) => self.main_project(),
             _ => None,
         }
-    }
-
-    /// The project whose threads the Main page lists: the one shown last,
-    /// else the first.
-    pub(crate) fn main_project(&self) -> Option<String> {
-        self.local_state
-            .last_queue
-            .clone()
-            .filter(|id| self.projects.iter().any(|p| &p.id == id))
-            .or_else(|| self.visible_projects().first().map(|p| p.id.clone()))
     }
 
     pub(crate) fn refresh_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1019,7 +1014,7 @@ impl FennecWindow {
             if let Route::Settings(id, _) | Route::Knowledge(id) = &route {
                 self.open_settings(id.clone(), window, cx);
             }
-            if let Route::Project(_) | Route::Main = route {
+            if let Route::Project(_) = route {
                 self.open = None;
                 self.opening = None;
                 self.thread = None;
@@ -1028,10 +1023,14 @@ impl FennecWindow {
             if let Route::Session(address) = &route {
                 self.pending_focus = Some(self.shown_tab(address));
             }
-            let main = route == Route::Main;
+            // FEN-298: a project opens on its owner agent's channel.
+            let channel = match &route {
+                Route::Project(id) => Some(id.clone()),
+                _ => None,
+            };
             self.route = Some(route);
-            if main {
-                self.open_main(window, cx);
+            if let Some(project) = channel {
+                self.open_main(project, window, cx);
             }
             self.refresh_now(window, cx);
         }
@@ -1047,10 +1046,6 @@ impl FennecWindow {
         let Some(project) = self.project_id() else {
             return;
         };
-        // FEN-291: a card in the Main page's list opens its thread in its project.
-        if self.route == Some(Route::Main) {
-            self.go(Route::Project(project.clone()), window, cx);
-        }
         self.thread_jump = None;
         // Opening a thread puts the cursor in its reply box (THI-99), except
         // right after posting a new request, where the composer keeps focus.
@@ -1240,8 +1235,7 @@ impl FennecWindow {
                         if !list.iter().any(|old| old.number == r.number) {
                             list.insert(0, r.clone());
                         }
-                        // On the Main page the new card just shows in the list.
-                        if this.route != Some(Route::Main) && this.project_id().as_deref() == Some(&submitted_project) {
+                        if this.project_id().as_deref() == Some(&submitted_project) {
                             // FEN-131: and it becomes the selected thread, shown
                             // beside the list, instead of the one open before.
                             // `open_request` leaves the composer focused.
@@ -1341,11 +1335,9 @@ impl FennecWindow {
                                 };
                             record["address"] = serde_json::json!(address);
                             this.adopt_local_terminal(record, false, cx);
-                            let shown = if this.route == Some(Route::Main) {
-                                true
-                            } else {
-                                this.open == Some(number)
-                            };
+                            // FEN-298: asked from the Sessions list beside the
+                            // channel, or from the thread.
+                            let shown = this.channel_project().is_some() || this.open == Some(number);
                             if this.project_id().as_deref() == Some(&origin) && shown {
                                 this.open_session_modal(address, window, cx);
                             }
@@ -2354,10 +2346,12 @@ impl FennecWindow {
     // ---------- project ----------
 
     fn project(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // FEN-296: beside the Main channel this column is a plain "Sessions"
-        // list of the open threads. Threads are filed by the owner agent, so
-        // there is no New Request box, no Active/Done switch and no tag filter.
-        let on_main = self.route == Some(Route::Main);
+        // FEN-296: beside the channel this column is a plain "Sessions" list
+        // of the open threads. Threads are filed by the owner agent, so there
+        // is no New Request box, no Active/Done switch and no tag filter.
+        // FEN-298: the channel is the project page whenever no thread is
+        // open; with one open, the full request list is back beside it.
+        let on_main = self.channel_project().is_some();
         let show_resolved = self.resolved && !on_main;
         let q = self.query(cx);
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
@@ -3550,30 +3544,30 @@ impl Render for FennecWindow {
             self.last_terminal = Some(address.clone());
         }
         self.note_place();
-        if !matches!(route, Some(Route::Project(_) | Route::Main)) {
+        if let Some(Route::Project(id)) = &route {
+            if self.main.project.as_ref() != Some(id) || self.main.polling.as_ref() != Some(id) {
+                self.sync_main(id.clone(), window, cx);
+            }
+        }
+        if !matches!(route, Some(Route::Project(_))) {
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         }
         let main = match &route {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
-            // FEN-291: the channel in the middle, a project's threads on the right.
-            Some(Route::Main) => match self.project_id().and_then(|id| self.projects.iter().find(|p| p.id == id).cloned()) {
-                Some(p) => h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(self.main_page(window, cx))
-                    .child(self.project(&p, window, cx))
-                    .into_any_element(),
-                None => self.main_page(window, cx),
-            },
-            // FEN-289: the thread in the middle, the queue column on the right.
+            // FEN-289: the thread in the middle, the queue column on the
+            // right. FEN-298: with no thread open, the middle is the
+            // project's owner agent channel and the column its Sessions.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                 Some(p) => h_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.thread(&p, window, cx))
+                    .child(if self.channel_project().is_some() {
+                        self.main_page(&p, window, cx)
+                    } else {
+                        self.thread(&p, window, cx).into_any_element()
+                    })
                     .child(self.project(&p, window, cx))
                     .into_any_element(),
                 None => self.no_queue(window, cx),

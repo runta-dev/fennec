@@ -1,5 +1,5 @@
-// Package owneragent answers the main channel (FEN-291). The main channel is
-// not an agent session: every message the person posts (or burst of them)
+// Package owneragent answers the projects' main channels (FEN-291; one per
+// project since FEN-298). A channel is not an agent session: every message the person posts (or burst of them)
 // starts a fresh owner agent, a headless Claude Code with no built-in tools.
 // It only has the tools below, served over MCP: `reply`, its answer in the
 // channel, and `thread`, which files a Fennec thread, changes a thread's
@@ -19,10 +19,13 @@ import (
 )
 
 // Tools is what the owner agent can do; Author is the person it acts for:
-// threads it files and follow-ups it sends are theirs.
+// threads it files and follow-ups it sends are theirs. Project is the one
+// the agent owns (FEN-298): it replies in that project's channel and acts
+// on that project's threads only.
 type Tools struct {
-	Store  board.Store
-	Author string
+	Store   board.Store
+	Author  string
+	Project string
 }
 
 const serverName = "fennec"
@@ -30,7 +33,7 @@ const serverName = "fennec"
 var toolList = []map[string]any{
 	{
 		"name":        "reply",
-		"description": "Post a message to the person in the main channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
+		"description": "Post a message to the person in the project's channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
 		"inputSchema": map[string]any{
 			"type":                 "object",
 			"properties":           map[string]any{"text": map[string]any{"type": "string", "description": "The message, in the person's language."}},
@@ -40,22 +43,21 @@ var toolList = []map[string]any{
 	},
 	{
 		"name": "thread",
-		"description": "Act on Fennec threads (requests) for the person. action=create files a new thread in a project, and an agent starts working on it (needs project, title, body; optional tags, agent). " +
+		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional tags, agent). " +
 			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = queue a failed or needs-you thread again). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":  map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up"}},
-				"project": map[string]any{"type": "string", "description": "create: the project's id, key (e.g. FEN) or name."},
-				"title":   map[string]any{"type": "string", "description": "create: a short title."},
-				"body":    map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"tags":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create: optional tag ids of the project."},
-				"agent":   map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...); empty uses the project's."},
-				"ref":     map[string]any{"type": "string", "description": "status, follow_up: the thread, e.g. FEN-12."},
-				"status":  map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
-				"text":    map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent."},
-				"images":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the main channel, to give the thread's agent."},
+				"action": map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up"}},
+				"title":  map[string]any{"type": "string", "description": "create: a short title."},
+				"body":   map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
+				"tags":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create: optional tag ids of the project."},
+				"agent":  map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...); empty uses the project's."},
+				"ref":    map[string]any{"type": "string", "description": "status, follow_up: the thread, e.g. FEN-12."},
+				"status": map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
+				"text":   map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent."},
+				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the channel, to give the thread's agent."},
 			},
 			"required":             []string{"action"},
 			"additionalProperties": false,
@@ -71,40 +73,48 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		if json.Unmarshal(raw, &in) != nil || strings.TrimSpace(in.Text) == "" {
 			return "", errors.New("reply needs text")
 		}
-		if _, err := t.Store.PostMain("owner", in.Text, true); err != nil {
+		if _, err := t.Store.PostMain(t.Project, "owner", in.Text, true); err != nil {
 			return "", err
 		}
-		return "Posted to the main channel.", nil
+		return "Posted to the channel.", nil
 	case "thread":
 		var in struct {
-			Action, Project, Title, Body, Agent, Ref, Status, Text string
-			Tags, Images                                           []string
+			Action, Title, Body, Agent, Ref, Status, Text string
+			// Project is not in the schema; an agent that still names
+			// another project is told it can't file there.
+			Project      string
+			Tags, Images []string
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
 		}
+		if name := strings.TrimSpace(in.Project); name != "" {
+			if p, err := t.Store.Project(t.Project); err != nil || (name != p.ID && !strings.EqualFold(name, p.Key) && !strings.EqualFold(name, p.Name)) {
+				return "", fmt.Errorf("you can only act on this project's threads; %q has its own owner agent", name)
+			}
+		}
 		var images []board.Attachment
 		for _, id := range in.Images {
-			a, err := t.Store.MainAttachment(strings.TrimSpace(id))
+			a, err := t.Store.MainAttachment(t.Project, strings.TrimSpace(id))
 			if err != nil {
-				return "", fmt.Errorf("no image %q in the main channel", id)
+				return "", fmt.Errorf("no image %q in the channel", id)
 			}
 			images = append(images, a)
 		}
 		if len(images) > board.MaxAttachments {
 			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
 		}
-		return t.thread(in.Action, in.Project, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, in.Tags, images)
+		return t.thread(in.Action, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, in.Tags, images)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-func (t Tools) thread(action, project, title, body, agent, ref, status, text string, tags []string, images []board.Attachment) (string, error) {
+func (t Tools) thread(action, title, body, agent, ref, status, text string, tags []string, images []board.Attachment) (string, error) {
 	switch action {
 	case "create":
-		p, err := t.findProject(project)
+		p, err := t.Store.Project(t.Project)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("no project %q", t.Project)
 		}
 		title, body = strings.TrimSpace(title), strings.TrimSpace(body)
 		if title == "" || body == "" {
@@ -119,9 +129,9 @@ func (t Tools) thread(action, project, title, body, agent, ref, status, text str
 		}
 		return fmt.Sprintf("Filed %s-%d %q in %s; it is %s.", p.Key, r.Number, r.Title, p.Name, r.Status), nil
 	case "status":
-		p, n, err := t.Store.Find(strings.TrimSpace(ref))
+		p, n, err := t.find(ref)
 		if err != nil {
-			return "", fmt.Errorf("no thread %q", ref)
+			return "", err
 		}
 		var r board.Request
 		switch status {
@@ -142,9 +152,9 @@ func (t Tools) thread(action, project, title, body, agent, ref, status, text str
 		}
 		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
 	case "follow_up":
-		p, n, err := t.Store.Find(strings.TrimSpace(ref))
+		p, n, err := t.find(ref)
 		if err != nil {
-			return "", fmt.Errorf("no thread %q", ref)
+			return "", err
 		}
 		if strings.TrimSpace(text) == "" {
 			return "", errors.New("follow_up needs text")
@@ -158,18 +168,17 @@ func (t Tools) thread(action, project, title, body, agent, ref, status, text str
 	return "", errors.New("action is create, status or follow_up")
 }
 
-func (t Tools) findProject(name string) (board.Project, error) {
-	name = strings.TrimSpace(name)
-	projects, err := t.Store.Projects()
+// find resolves a reference to one of the project's threads; another
+// project's threads belong to its own owner agent.
+func (t Tools) find(ref string) (board.Project, int, error) {
+	p, n, err := t.Store.Find(strings.TrimSpace(ref))
 	if err != nil {
-		return board.Project{}, err
+		return p, n, fmt.Errorf("no thread %q", ref)
 	}
-	for _, p := range projects {
-		if p.ID == name || strings.EqualFold(p.Key, name) || strings.EqualFold(p.Name, name) {
-			return p, nil
-		}
+	if p.ID != t.Project {
+		return p, n, fmt.Errorf("%s is in project %s, which has its own owner agent; ask there", strings.TrimSpace(ref), p.Name)
 	}
-	return board.Project{}, fmt.Errorf("no project %q", name)
+	return p, n, nil
 }
 
 // ServeMCP serves the tools over MCP on stdio (newline-delimited JSON-RPC),

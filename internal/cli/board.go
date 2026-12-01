@@ -84,9 +84,13 @@ var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/knowledge(?:/|$)`)
 // computer has (inkwell, or Cursor signed in there) could not be picked (JAR-9).
 const agentsPath = "/v1/agents"
 
-// mainPath is the main channel (FEN-291): it lives on the cloud computer,
-// where its owner agents run, and is not replicated.
-var mainPath = regexp.MustCompile(`^/v1/main(?:/|$)`)
+// mainPath is a project's main channel (FEN-291, per project since
+// FEN-298): it lives on the cloud computer, where its owner agents run, and
+// is not replicated.
+var mainPath = regexp.MustCompile(`^/v1/projects/[^/]+/main(?:/|$)`)
+
+// mainPostPath is a post to a project's main channel.
+var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 
 // forPath sends knowledge, agent-list and main channel requests to the cloud board even from
 // a local client.
@@ -334,7 +338,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			// FEN-294: images pasted into the main channel were imported
 			// into this Mac's board; the channel and its owner agent are on
 			// the cloud computer, so send the files there first.
-			if params.Method == "POST" && params.Path == "/v1/main/messages" && !remote.local && body != nil {
+			if params.Method == "POST" && mainPostPath.MatchString(params.Path) && !remote.local && body != nil {
 				if local, err := s.scopedBoard(params.Scope); err == nil {
 					if err := pushMainAttachments(ctx, remote, local, params.Body); err != nil {
 						return nil, err

@@ -1,25 +1,36 @@
-//! FEN-291: the Main channel page. It is not an agent session: the person
-//! posts into an asynchronous channel kept on the cloud computer, and each
-//! message (or burst of them) wakes a fresh owner agent there, which answers
-//! in the channel and files or steers Fennec threads. Messages posted while
-//! it works interrupt it. The page long-polls the channel while it is shown.
+//! FEN-291: a project's channel with its owner agent. It is not an agent
+//! session: the person posts into an asynchronous channel kept on the cloud
+//! computer, and each message (or burst of them) wakes a fresh owner agent
+//! there, which answers in the channel and files or steers the project's
+//! threads. Messages posted while it works interrupt it. The page
+//! long-polls the channel while its project is shown.
+//!
+//! FEN-298: there is no separate Main page any more. Every project has its
+//! own channel and owner agent, shown in the middle of the project page
+//! whenever no thread is open there.
+use super::request_attachments::{main_draft, MAIN_DRAFT};
 use super::*;
 
 pub(crate) struct MainState {
+    /// The project whose channel this is (FEN-298).
+    pub(super) project: Option<String>,
     pub(super) channel: board::MainChannel,
     pub(super) loaded: bool,
     pub(super) input: Entity<TextareaState>,
     /// Messages on their way to the board, shown faded until it has them.
     pending: Vec<PendingMain>,
-    /// A poll loop is running (it ends when the page is left).
-    polling: bool,
+    /// The project a poll loop is reading (it ends when the project is
+    /// left), and that loop's generation: a loop whose generation is no
+    /// longer current stops.
+    pub(super) polling: Option<String>,
+    poll_gen: u64,
     scroll: ScrollHandle,
     /// The newest message id the list was scrolled to.
     seen: u64,
     /// The channel shown, as the key of its draft (FEN-294): its unsent text
     /// here and in the saved state, its images in `Drafts` under the same key.
-    /// One channel today (`MAIN_DRAFT`); FEN-298 gives each project its own,
-    /// and switching calls `switch_channel` so each keeps its draft.
+    /// One per project since FEN-298 (`main_draft`); switching calls
+    /// `switch_channel` so each keeps its draft.
     pub(super) key: String,
     /// Unsent text of the channels not shown, by key.
     drafts: std::collections::BTreeMap<String, String>,
@@ -52,7 +63,9 @@ impl MainState {
             loaded: false,
             input,
             pending: Vec::new(),
-            polling: false,
+            project: None,
+            polling: None,
+            poll_gen: 0,
             scroll: ScrollHandle::new(),
             seen: 0,
             key: super::request_attachments::MAIN_DRAFT.to_owned(),
@@ -81,16 +94,23 @@ impl MainState {
     }
 
     /// Shows another channel's box: the text typed here is kept for when
-    /// this channel comes back.
-    #[allow(dead_code)]
+    /// this channel comes back. The board-wide channel's draft of before
+    /// FEN-298 goes to the first project shown.
     pub(super) fn switch_channel(&mut self, key: String, window: &mut Window, cx: &mut App) {
         if key == self.key {
             return;
         }
         let text = self.input.read(cx).value().to_string();
-        self.drafts.insert(std::mem::replace(&mut self.key, key), text);
-        let next = self.drafts.remove(&self.key).unwrap_or_default();
-        self.input.update(cx, |s, cx| s.set_value(next, window, cx));
+        let old = std::mem::replace(&mut self.key, key);
+        let legacy = self.drafts.remove(MAIN_DRAFT);
+        let next = self.drafts.remove(&self.key).filter(|t| !t.trim().is_empty());
+        let next = if old == MAIN_DRAFT {
+            next.or(Some(text).filter(|t| !t.trim().is_empty()))
+        } else {
+            self.drafts.insert(old, text);
+            next.or(legacy)
+        };
+        self.input.update(cx, |s, cx| s.set_value(next.unwrap_or_default(), window, cx));
     }
 }
 
@@ -103,29 +123,77 @@ impl FennecWindow {
         })
     }
 
-    /// Starts reading the channel while the page is shown: once at once, then
-    /// a wait for each change.
-    pub(super) fn open_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The project whose channel the window shows: the project page's,
+    /// with no thread open there. A thread on its way keeps the channel
+    /// until it is in, so the middle never flashes empty.
+    pub(super) fn channel_project(&self) -> Option<&str> {
+        match &self.route {
+            Some(Route::Project(id)) if self.open.is_none() => Some(id),
+            _ => None,
+        }
+    }
+
+    /// FEN-298: back from a thread to the project's channel.
+    pub(super) fn show_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_reply_draft(cx);
+        self.open = None;
+        self.opening = None;
+        self.thread = None;
+        if let Some(Route::Project(id)) = self.route.clone() {
+            self.open_main(id, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Shows a project's channel with the cursor in its box.
+    pub(super) fn open_main(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_main(project, window, cx);
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         self.main.scroll.scroll_to_bottom();
-        if self.main.polling {
+    }
+
+    /// Starts reading a project's channel while the project is shown: once
+    /// at once, then a wait for each change. Render calls it too, for a
+    /// project shown without `go` (the one restored at launch).
+    pub(super) fn sync_main(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.main.project.as_deref() != Some(project.as_str()) {
+            // Another project's channel: its own history, pending messages
+            // and draft.
+            self.main.switch_channel(main_draft(&project), window, cx);
+            self.main.channel = board::MainChannel::default();
+            self.main.loaded = false;
+            self.main.pending.clear();
+            self.main.seen = 0;
+            self.main.project = Some(project.clone());
+            cx.notify();
+        }
+        if self.main.polling.as_deref() == Some(project.as_str()) {
             return;
         }
         let Some(scope) = self.board_scope.clone() else { return };
-        self.main.polling = true;
+        self.main.poll_gen += 1;
+        let generation = self.main.poll_gen;
+        self.main.polling = Some(project.clone());
         let preview = crate::preview::active();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let mut since: Option<String> = None;
             loop {
                 let worker_scope = scope.clone();
                 let wait = since.clone();
+                let reading = project.clone();
                 let read = cx
-                    .background_spawn(async move { worker_scope.run(|| board::main_channel(wait.as_deref())) })
+                    .background_spawn(async move { worker_scope.run(|| board::main_channel(&reading, wait.as_deref())) })
                     .await;
                 let keep = this
                     .update(cx, |this, cx| {
-                        if this.board_scope.as_ref() != Some(&scope) || this.route != Some(Route::Main) {
-                            this.main.polling = false;
+                        if this.main.poll_gen != generation {
+                            return false;
+                        }
+                        if this.board_scope.as_ref() != Some(&scope)
+                            || this.route != Some(Route::Project(project.clone()))
+                            || this.main.project.as_deref() != Some(project.as_str())
+                        {
+                            this.main.polling = None;
                             return false;
                         }
                         match &read {
@@ -166,6 +234,7 @@ impl FennecWindow {
     }
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.main.project.clone() else { return };
         let text = self.main.input.read(cx).value().trim().to_owned();
         let key = self.main.key.clone();
         // FEN-294: images still importing; it goes out once they're in.
@@ -193,7 +262,7 @@ impl FennecWindow {
         let submitted = text.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let sent = cx
-                .background_spawn(async move { worker_scope.run(|| board::post_main(&me, &text, &ids)) })
+                .background_spawn(async move { worker_scope.run(|| board::post_main(&project, &me, &text, &ids)) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Err(e) = sent {
@@ -217,7 +286,7 @@ impl FennecWindow {
         }));
     }
 
-    pub(super) fn main_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn main_page(&self, p: &Project, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut items: Vec<AnyElement> = Vec::new();
         for m in &self.main.channel.messages {
             let name = if m.agent { t("main_owner_agent") } else { m.author.clone() };
@@ -250,10 +319,11 @@ impl FennecWindow {
                     .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
                     .child(
                         div()
+                            .flex_none()
                             .text_size(px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(c("f_text"))
-                            .child(t("main_channel")),
+                            .child(p.display_name()),
                     )
                     .child(div().text_size(px(12.0)).text_color(c("f_muted")).truncate().child(t("main_subtitle"))),
             )

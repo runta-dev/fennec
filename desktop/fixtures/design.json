@@ -481,7 +481,7 @@
     },
     "/v1/projects/website/requests": [],
     "/v1/queue": [],
-    "/v1/main": {
+    "/v1/projects/fennec/main": {
       "working": true,
       "next": 5,
       "messages": [

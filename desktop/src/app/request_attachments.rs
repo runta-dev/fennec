@@ -106,9 +106,16 @@ impl PasteSource {
     }
 }
 
-/// The draft key of the main channel's box (FEN-294; `MainState::key`, one
-/// channel today); project drafts are keyed by project ID and replies by
-/// `reply:<project>:<n>`.
+/// The draft key of a project's channel box (FEN-294, `MainState::key`; one
+/// per project since FEN-298). Project drafts are keyed by project ID and
+/// replies by `reply:<project>:<n>`; project IDs never hold a colon, so the
+/// keys can't clash.
+pub(super) fn main_draft(project: &str) -> String {
+    format!("main:{project}")
+}
+
+/// The board-wide channel's draft key of before FEN-298; a saved draft under
+/// it moves to the first project shown.
 pub(super) const MAIN_DRAFT: &str = "main:";
 
 fn is_image_path(path: &std::path::Path) -> bool {
@@ -416,7 +423,7 @@ impl FennecWindow {
             return;
         }
         if key == self.main.key {
-            if self.route == Some(Route::Main) {
+            if self.main.project.is_some() && self.channel_project() == self.main.project.as_deref() {
                 self.send_main(window, cx);
             }
             return;

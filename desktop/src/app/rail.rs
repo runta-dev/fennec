@@ -246,16 +246,20 @@ impl FennecWindow {
     }
 
     /// ⌘N: the New request box, from anywhere (FEN-106). An open thread
-    /// stays open beside it.
+    /// stays open beside it. FEN-298: with no thread open the project page
+    /// is its owner agent's channel, which files threads, so ⌘N goes to the
+    /// channel's box.
     pub(super) fn focus_new_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // FEN-296: Main has no New Request box, so ⌘N there goes to the
-        // project it shows.
         if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
         }
         self.menu = None;
-        self.queue_scroll.set_offset(point(px(0.0), px(0.0)));
-        self.composer.read(cx).focus_handle(cx).focus(window, cx);
+        if self.channel_project().is_some() {
+            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+        } else {
+            self.queue_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.composer.read(cx).focus_handle(cx).focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -271,9 +275,10 @@ impl FennecWindow {
         match command {
             crate::commands::Command::NewRequest { starter } => {
                 self.focus_new_request(window, cx);
-                if !starter.is_empty() && self.composer.read(cx).value().trim().is_empty() {
+                let target = if self.channel_project().is_some() { self.main.input.clone() } else { self.composer.clone() };
+                if !starter.is_empty() && target.read(cx).value().trim().is_empty() {
                     let text = crate::i18n::t(&starter);
-                    self.composer.update(cx, |s, cx| {
+                    target.update(cx, |s, cx| {
                         s.set_value("", window, cx);
                         s.insert(text, window, cx);
                     });
@@ -285,7 +290,7 @@ impl FennecWindow {
 
     /// ⌘K: search the queue's requests.
     pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.route, Some(Route::Project(_) | Route::Main)) {
+        if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
         }
         self.menu = None;
@@ -678,7 +683,13 @@ impl FennecWindow {
                 .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if !event.is_right_click() && !event.modifiers().control {
-                        this.go(Route::Project(id.clone()), window, cx);
+                        // FEN-298: the shown project again goes back from a
+                        // thread to its owner agent's channel.
+                        if this.route == Some(Route::Project(id.clone())) {
+                            this.show_channel(window, cx);
+                        } else {
+                            this.go(Route::Project(id.clone()), window, cx);
+                        }
                     }
                 }))
                 .into_any_element()
@@ -686,7 +697,6 @@ impl FennecWindow {
             .collect();
         let terminal_shown = matches!(route, Some(Route::Session(_)));
         let settings_shown = route == Some(Route::AppSettings);
-        let main_shown = route == Some(Route::Main);
         // FEN-159: a hairline, one device pixel tall (0.5 pt on Retina). The
         // margin grows by what the line lost, so the rail keeps its spacing.
         let hairline = px(1.0 / window.scale_factor());
@@ -711,20 +721,6 @@ impl FennecWindow {
                     cx,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_local_terminal(window, cx))),
-            )
-            // FEN-291: the Main channel, the person's line to the owner agent.
-            .child(
-                self.rail_item(
-                    "rail-main".into(),
-                    t("main_channel").into(),
-                    None,
-                    main_shown,
-                    Self::rail_glyph("message-circle", main_shown, false),
-                    now,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.go(Route::Main, window, cx))),
             )
             .child(separator())
             .child(

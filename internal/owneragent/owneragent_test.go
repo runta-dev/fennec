@@ -26,8 +26,8 @@ func setup(t *testing.T) (board.Store, board.Project) {
 
 func TestThreadTool(t *testing.T) {
 	s, p := setup(t)
-	tools := Tools{Store: s, Author: "shiqimei"}
-	out, err := tools.Call("thread", json.RawMessage(`{"action":"create","project":"nr","title":"Dark mode","body":"Add a dark mode toggle."}`))
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	out, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Dark mode","body":"Add a dark mode toggle."}`))
 	var n int
 	if err != nil || !strings.HasPrefix(out, "Filed NR-") {
 		t.Fatalf("create = %q, %v", out, err)
@@ -38,8 +38,14 @@ func TestThreadTool(t *testing.T) {
 	if err != nil || r.Author != "shiqimei" || r.Title != "Dark mode" || r.Status != board.Queued {
 		t.Fatalf("filed %+v, %v", r, err)
 	}
-	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","project":"nope","title":"x","body":"y"}`)); err == nil {
-		t.Fatal("unknown project accepted")
+	// FEN-298: another project's threads belong to its own owner agent.
+	other, _ := s.CreateProject(board.Project{Name: "Blog", Key: "BL", Color: "#6b7cff"})
+	theirs, _ := s.CreateRequest(other.ID, "shiqimei", "Post", "", "Write it.")
+	if _, err := tools.Call("thread", json.RawMessage(fmt.Sprintf(`{"action":"follow_up","ref":"BL-%d","text":"x"}`, theirs.Number))); err == nil || !strings.Contains(err.Error(), "own owner agent") {
+		t.Fatalf("follow-up in another project: %v", err)
+	}
+	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","project":"bl","title":"x","body":"y"}`)); err == nil {
+		t.Fatal("a project argument was accepted")
 	}
 	if out, err = tools.Call("thread", json.RawMessage(`{"action":"follow_up","ref":"`+ref+`","text":"Use the system setting too."}`)); err != nil {
 		t.Fatalf("follow_up = %q, %v", out, err)
@@ -55,14 +61,14 @@ func TestThreadTool(t *testing.T) {
 	if _, err = tools.Call("reply", json.RawMessage(`{"text":"Filed NR-1."}`)); err != nil {
 		t.Fatal(err)
 	}
-	c, _ := s.Main()
+	c, _ := s.Main(p.ID)
 	if len(c.Messages) != 1 || !c.Messages[0].Agent || c.Messages[0].Body != "Filed NR-1." {
 		t.Fatalf("channel %+v", c.Messages)
 	}
 }
 
 func TestServeMCP(t *testing.T) {
-	s, _ := setup(t)
+	s, p := setup(t)
 	in := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
@@ -71,7 +77,7 @@ func TestServeMCP(t *testing.T) {
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thread","arguments":{"action":"status","ref":"NR-9","status":"done"}}}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
-	if err := (Tools{Store: s, Author: "p"}).ServeMCP(strings.NewReader(in), &out); err != nil {
+	if err := (Tools{Store: s, Author: "p", Project: p.ID}).ServeMCP(strings.NewReader(in), &out); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -104,17 +110,17 @@ func TestLiveOwnerAgent(t *testing.T) {
 	start, _ := s.Requests(p.ID)
 	before := len(start)
 	go r.Run(ctx)
-	s.PostMain("shiqimei", "In Nebula Run, file a thread to add a dark mode toggle to the settings screen. Before you file it, think carefully about the exact acceptance criteria.", false)
+	s.PostMain(p.ID, "shiqimei", "File a thread to add a dark mode toggle to the settings screen. Before you file it, think carefully about the exact acceptance criteria.", false)
 	// Interrupt it as soon as it is working.
-	waitFor(t, 60*time.Second, func() bool { c, _ := s.Main(); return c.Working })
+	waitFor(t, 60*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Working })
 	time.Sleep(1500 * time.Millisecond)
-	s.PostMain("shiqimei", "Also file a second, separate thread: the app icon looks blurry on iPad.", false)
+	s.PostMain(p.ID, "shiqimei", "Also file a second, separate thread: the app icon looks blurry on iPad.", false)
 	waitFor(t, 4*time.Minute, func() bool {
-		c, _ := s.Main()
+		c, _ := s.Main(p.ID)
 		list, _ := s.Requests(p.ID)
 		return !c.Working && len(c.MainPending()) == 0 && len(list) >= before+2
 	})
-	c, _ := s.Main()
+	c, _ := s.Main(p.ID)
 	for _, m := range c.Messages {
 		t.Logf("%d %s agent=%v: %s", m.ID, m.Author, m.Agent, m.Body)
 	}

@@ -388,24 +388,30 @@ func (s Store) Handler() http.Handler {
 		list, err := s.Knowledge(r.PathValue("id"))
 		reply(w, list, err)
 	})
-	// FEN-291: the main channel. GET reads it; /wait/{stamp} answers once
-	// it differs from that stamp (or after 20 s); POST adds the person's
-	// message, which wakes an owner agent.
-	mux.HandleFunc("GET /v1/main", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.Main()
+	// FEN-291: the main channel, one per project since FEN-298. GET reads
+	// it; /wait/{stamp} answers once it differs from that stamp (or after
+	// 20 s); POST adds the person's message, which wakes the project's owner
+	// agent.
+	mux.HandleFunc("GET /v1/projects/{id}/main", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.Main(r.PathValue("id"))
 		reply(w, c, err)
 	})
-	mux.HandleFunc("GET /v1/main/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.WaitMain(r.Context(), r.PathValue("stamp"), 20*time.Second)
+	mux.HandleFunc("GET /v1/projects/{id}/main/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
 		reply(w, c, err)
 	})
-	mux.HandleFunc("POST /v1/main/messages", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/projects/{id}/main/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Author, Body string
 			Attachments  []Attachment
 		}
 		if decode(w, r, &body) {
-			m, err := s.PostMainWith(body.Author, body.Body, false, body.Attachments)
+			project := r.PathValue("id")
+			if _, err := s.Project(project); err != nil {
+				reply(w, nil, err)
+				return
+			}
+			m, err := s.PostMainWith(project, body.Author, body.Body, false, body.Attachments)
 			reply(w, m, err)
 		}
 	})

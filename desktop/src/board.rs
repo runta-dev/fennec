@@ -909,8 +909,9 @@ pub const AGENTS: &[&str] = &[
     "claude", "codex", "kimi", "opencode", "cursor", "grok", "pi", "agy", "inkwell",
 ];
 
-/// One line of the main channel (FEN-291): the person's message, or the
-/// owner agent's answer (`agent`).
+/// One line of a project's main channel (FEN-291; one channel and owner
+/// agent per project since FEN-298): the person's message, or the owner
+/// agent's answer (`agent`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
@@ -934,31 +935,32 @@ pub struct MainChannel {
 }
 
 impl MainChannel {
-    /// What the board's `/v1/main/wait/{stamp}` compares against.
+    /// What the board's `/v1/projects/{id}/main/wait/{stamp}` compares against.
     pub fn stamp(&self) -> String {
         format!("{}-{}", self.next.max(1), u8::from(self.working))
     }
 }
 
-/// Reads the main channel; with `since`, waits (up to 20 s) until it
+/// Reads a project's channel; with `since`, waits (up to 20 s) until it
 /// differs from that stamp.
-pub fn main_channel(since: Option<&str>) -> Result<MainChannel> {
+pub fn main_channel(project: &str, since: Option<&str>) -> Result<MainChannel> {
     let path = match since {
         Some(stamp) if stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-') => {
-            format!("/v1/main/wait/{stamp}")
+            format!("/v1/projects/{project}/main/wait/{stamp}")
         }
-        _ => "/v1/main".to_owned(),
+        _ => format!("/v1/projects/{project}/main"),
     };
     Ok(serde_json::from_value(call("GET", &path, None)?)?)
 }
 
-/// Posts the person's message to the main channel, which wakes an owner agent.
+/// Posts the person's message to a project's channel, which wakes its owner
+/// agent.
 /// Images go as their attachment records; the daemon uploads their files to
 /// the cloud computer before it forwards the post (FEN-294).
-pub fn post_main(author: &str, body: &str, images: &[Attachment]) -> Result<MainMessage> {
+pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment]) -> Result<MainMessage> {
     Ok(serde_json::from_value(call(
         "POST",
-        "/v1/main/messages",
+        &format!("/v1/projects/{project}/main/messages"),
         Some(json!({"author": author, "body": body.trim(), "attachments": images})),
     )?)?)
 }

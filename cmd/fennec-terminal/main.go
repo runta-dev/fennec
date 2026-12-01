@@ -185,7 +185,7 @@ func run() (int, error) {
 		if h := os.Getenv("FENNEC_MAIN_HOME"); filepath.IsAbs(h) {
 			boardHome = h
 		}
-		tools := owneragent.Tools{Store: board.Store{Home: boardHome, Role: "cloud"}, Author: os.Getenv("FENNEC_MAIN_AUTHOR")}
+		tools := owneragent.Tools{Store: board.Store{Home: boardHome, Role: "cloud"}, Author: os.Getenv("FENNEC_MAIN_AUTHOR"), Project: os.Getenv("FENNEC_MAIN_PROJECT")}
 		return 0, tools.ServeMCP(os.Stdin, os.Stdout)
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {

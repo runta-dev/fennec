@@ -12,35 +12,35 @@ import (
 
 func TestMainChannelPendingAndTake(t *testing.T) {
 	s := testStore(t)
-	c, err := s.Main()
+	c, err := s.Main("p1")
 	if err != nil || len(c.Messages) != 0 || c.Next != 1 || c.Working {
 		t.Fatalf("empty channel = %+v, %v", c, err)
 	}
-	if _, err := s.PostMain("shiqimei", "  ", false); err != ErrInvalid {
+	if _, err := s.PostMain("p1", "shiqimei", "  ", false); err != ErrInvalid {
 		t.Fatalf("blank message: %v", err)
 	}
-	a, _ := s.PostMain("shiqimei", "fix the login bug", false)
-	b, _ := s.PostMain("shiqimei", "and the logo", false)
-	taken, err := s.TakeMain()
+	a, _ := s.PostMain("p1", "shiqimei", "fix the login bug", false)
+	b, _ := s.PostMain("p1", "shiqimei", "and the logo", false)
+	taken, err := s.TakeMain("p1")
 	if err != nil || len(taken) != 2 || taken[0].ID != a.ID || taken[1].ID != b.ID {
 		t.Fatalf("take = %+v, %v", taken, err)
 	}
-	if c, _ = s.Main(); !c.Working || len(c.MainPending()) != 0 {
+	if c, _ = s.Main("p1"); !c.Working || len(c.MainPending()) != 0 {
 		t.Fatalf("after take: %+v", c)
 	}
 	// The agent's own replies never count as the person's pending messages.
-	s.PostMain("owner", "On it: FEN-3", true)
-	if c, _ = s.Main(); len(c.MainPending()) != 0 {
+	s.PostMain("p1", "owner", "On it: FEN-3", true)
+	if c, _ = s.Main("p1"); len(c.MainPending()) != 0 {
 		t.Fatalf("agent reply pending: %+v", c.MainPending())
 	}
-	more, _ := s.PostMain("shiqimei", "actually only the logo", false)
-	if taken, _ = s.TakeMain(); len(taken) != 1 || taken[0].ID != more.ID {
+	more, _ := s.PostMain("p1", "shiqimei", "actually only the logo", false)
+	if taken, _ = s.TakeMain("p1"); len(taken) != 1 || taken[0].ID != more.ID {
 		t.Fatalf("second take = %+v", taken)
 	}
-	if err := s.SetMainWorking(false); err != nil {
+	if err := s.SetMainWorking("p1", false); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ = s.Main(); c.Working || c.Next != 5 {
+	if c, _ = s.Main("p1"); c.Working || c.Next != 5 {
 		t.Fatalf("final = %+v", c)
 	}
 }
@@ -48,9 +48,9 @@ func TestMainChannelPendingAndTake(t *testing.T) {
 func TestMainChannelKeepsTheLatest(t *testing.T) {
 	s := testStore(t)
 	for i := 0; i < MainKeep+3; i++ {
-		s.PostMain("p", "m", false)
+		s.PostMain("p1", "p", "m", false)
 	}
-	c, _ := s.Main()
+	c, _ := s.Main("p1")
 	if len(c.Messages) != MainKeep || c.Messages[0].ID != 4 {
 		t.Fatalf("kept %d from %d", len(c.Messages), c.Messages[0].ID)
 	}
@@ -58,10 +58,10 @@ func TestMainChannelKeepsTheLatest(t *testing.T) {
 
 func TestMainChannelWaitWakesOnPost(t *testing.T) {
 	s := testStore(t)
-	c, _ := s.Main()
-	go func() { time.Sleep(50 * time.Millisecond); s.PostMain("p", "hi", false) }()
+	c, _ := s.Main("p1")
+	go func() { time.Sleep(50 * time.Millisecond); s.PostMain("p1", "p", "hi", false) }()
 	start := time.Now()
-	got, err := s.WaitMain(context.Background(), c.Stamp(), 5*time.Second)
+	got, err := s.WaitMain(context.Background(), "p1", c.Stamp(), 5*time.Second)
 	if err != nil || len(got.Messages) != 1 || time.Since(start) > 2*time.Second {
 		t.Fatalf("wait = %+v, %v after %v", got, err, time.Since(start))
 	}
@@ -69,15 +69,27 @@ func TestMainChannelWaitWakesOnPost(t *testing.T) {
 
 func TestMainChannelHTTP(t *testing.T) {
 	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := s.Handler()
-	post := httptest.NewRequest("POST", "/v1/main/messages", strings.NewReader(`{"author":"shiqimei","body":"hello"}`))
-	post.Host = "board.fennec"
+	// A project that doesn't exist has no channel to post to.
+	missing := httptest.NewRequest("POST", "/v1/projects/nope/main/messages", strings.NewReader(`{"body":"hello"}`))
+	missing.Host = "board.fennec"
 	w := httptest.NewRecorder()
+	h.ServeHTTP(w, missing)
+	if w.Code == http.StatusOK {
+		t.Fatalf("post to a missing project: %d %s", w.Code, w.Body)
+	}
+	post := httptest.NewRequest("POST", "/v1/projects/"+p.ID+"/main/messages", strings.NewReader(`{"author":"shiqimei","body":"hello"}`))
+	post.Host = "board.fennec"
+	w = httptest.NewRecorder()
 	h.ServeHTTP(w, post)
 	if w.Code != http.StatusOK {
 		t.Fatalf("post: %d %s", w.Code, w.Body)
 	}
-	get := httptest.NewRequest("GET", "/v1/main/wait/1-0", nil)
+	get := httptest.NewRequest("GET", "/v1/projects/"+p.ID+"/main/wait/1-0", nil)
 	get.Host = "board.fennec"
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, get)
@@ -95,21 +107,67 @@ func TestMainChannelImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.PostMainWith("shiqimei", "", false, []Attachment{{ID: image.ID}})
+	m, err := s.PostMainWith("p1", "shiqimei", "", false, []Attachment{{ID: image.ID}})
 	if err != nil || len(m.Attachments) != 1 || m.Attachments[0].Width != 384 || m.Attachments[0].Thumbnail == "" {
 		t.Fatalf("image message = %+v, %v", m, err)
 	}
-	if got, err := s.MainAttachment(image.ID); err != nil || got.ID != image.ID {
+	if got, err := s.MainAttachment("p1", image.ID); err != nil || got.ID != image.ID {
 		t.Fatalf("main attachment = %+v, %v", got, err)
 	}
 	other := testStore(t)
-	if _, err := other.PostMainWith("shiqimei", "look", false, []Attachment{image}); err == nil {
+	if _, err := other.PostMainWith("p1", "shiqimei", "look", false, []Attachment{image}); err == nil {
 		t.Fatal("an image this computer lacks was accepted")
 	}
-	if _, err := other.MainAttachment(image.ID); err == nil {
+	if _, err := other.MainAttachment("p1", image.ID); err == nil {
 		t.Fatal("found an image the channel does not have")
 	}
-	if c, _ := s.Main(); len(c.MainPending()) != 1 {
+	if c, _ := s.Main("p1"); len(c.MainPending()) != 1 {
 		t.Fatalf("an image-only message does not wake the owner agent: %+v", c)
+	}
+}
+
+// FEN-298: every project has its own channel; a post in one never wakes
+// another's owner agent.
+func TestMainChannelPerProject(t *testing.T) {
+	s := testStore(t)
+	s.PostMain("p1", "shiqimei", "fix the login bug", false)
+	s.PostMain("p2", "shiqimei", "new blog post", false)
+	s.PostMain("p2", "shiqimei", "and a photo", false)
+	if taken, _ := s.TakeMain("p1"); len(taken) != 1 || taken[0].Body != "fix the login bug" {
+		t.Fatalf("p1 took %+v", taken)
+	}
+	if c, _ := s.Main("p2"); len(c.MainPending()) != 2 || c.Working {
+		t.Fatalf("p2 after p1's take: %+v", c)
+	}
+	if got, _ := s.MainProjects(); strings.Join(got, ",") != "p1,p2" {
+		t.Fatalf("projects with a channel: %v", got)
+	}
+	for _, bad := range []string{"", "../x", "Main", "a/b"} {
+		if _, err := s.PostMain(bad, "p", "hi", false); err != ErrInvalid {
+			t.Fatalf("project %q: %v", bad, err)
+		}
+	}
+}
+
+// FEN-298: the board-wide channel of before moves to the project it talked
+// about most, once.
+func TestMainChannelMigrates(t *testing.T) {
+	s := testStore(t)
+	a, _ := s.CreateProject(Project{Name: "Alpha", Key: "AL", Color: "#6b7cff"})
+	b, _ := s.CreateProject(Project{Name: "Beta", Key: "BE", Color: "#6b7cff"})
+	old := MainChannel{Messages: []MainMessage{{ID: 1, Author: "p", Body: "how is BE-3 doing?"}, {ID: 2, Agent: true, Body: "BE-3 is working; AL-1 done"}, {ID: 3, Body: "and BE-4"}}, Next: 4, Handled: 3, Working: true}
+	if err := writeJSON(s.legacyMainPath(), old); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := s.MigrateMain()
+	if err != nil || moved != b.ID {
+		t.Fatalf("moved to %q, %v (alpha %s)", moved, err, a.ID)
+	}
+	c, _ := s.Main(b.ID)
+	if len(c.Messages) != 3 || c.Next != 4 || c.Working || len(c.MainPending()) != 0 {
+		t.Fatalf("migrated = %+v", c)
+	}
+	if moved, err = s.MigrateMain(); err != nil || moved != "" {
+		t.Fatalf("second migration: %q, %v", moved, err)
 	}
 }

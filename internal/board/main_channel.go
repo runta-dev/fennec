@@ -17,7 +17,10 @@ import (
 // agent on the cloud computer; messages posted while it works interrupt it
 // and are handed to it, and it answers in the channel. The channel lives on
 // the cloud computer only (like knowledge): it is not replicated, and the
-// Mac's daemon forwards /v1/main to the cloud board.
+// Mac's daemon forwards /v1/projects/{id}/main to the cloud board.
+//
+// Since FEN-298 every project has its own channel and owner agent, with its
+// own history, and the agent sees only its project's threads.
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
@@ -51,13 +54,31 @@ const MainKeep = 500
 // MainMaxBody caps one message.
 const MainMaxBody = 16000
 
-func (s Store) mainPath() string { return filepath.Join(s.root(), "main", "channel.json") }
+// MainDir is where a project's channel and its owner agents' working
+// directory live.
+func (s Store) MainDir(project string) string {
+	return filepath.Join(s.root(), "main", "projects", project)
+}
 
-// mainLock serializes channel writers: the board API, the runner and the
-// owner agent's tool. It is separate from the board lock, so a busy board
-// never delays the channel.
-func (s Store) mainLock() (func(), error) {
-	dir := filepath.Dir(s.mainPath())
+func (s Store) mainPath(project string) string {
+	return filepath.Join(s.MainDir(project), "channel.json")
+}
+
+// legacyMainPath is the one channel of the whole board before FEN-298.
+func (s Store) legacyMainPath() string { return filepath.Join(s.root(), "main", "channel.json") }
+
+func checkMainProject(project string) error {
+	if !projectID.MatchString(project) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// mainLock serializes a channel's writers: the board API, the runner and
+// the owner agent's tool. It is separate from the board lock, so a busy
+// board never delays the channel.
+func (s Store) mainLock(project string) (func(), error) {
+	dir := s.MainDir(project)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -72,10 +93,13 @@ func (s Store) mainLock() (func(), error) {
 	return func() { syscall.Flock(int(file.Fd()), syscall.LOCK_UN); file.Close() }, nil
 }
 
-// Main reads the main channel; an empty one before the first message.
-func (s Store) Main() (MainChannel, error) {
+// Main reads a project's channel; an empty one before the first message.
+func (s Store) Main(project string) (MainChannel, error) {
 	var c MainChannel
-	err := readJSON(s.mainPath(), &c)
+	if err := checkMainProject(project); err != nil {
+		return c, err
+	}
+	err := readJSON(s.mainPath(project), &c)
 	if errors.Is(err, ErrNotFound) {
 		err = nil
 	}
@@ -88,13 +112,16 @@ func (s Store) Main() (MainChannel, error) {
 	return c, err
 }
 
-func (s Store) changeMain(change func(*MainChannel) error) (MainChannel, error) {
-	unlock, err := s.mainLock()
+func (s Store) changeMain(project string, change func(*MainChannel) error) (MainChannel, error) {
+	if err := checkMainProject(project); err != nil {
+		return MainChannel{}, err
+	}
+	unlock, err := s.mainLock(project)
 	if err != nil {
 		return MainChannel{}, err
 	}
 	defer unlock()
-	c, err := s.Main()
+	c, err := s.Main(project)
 	if err != nil {
 		return c, err
 	}
@@ -104,24 +131,27 @@ func (s Store) changeMain(change func(*MainChannel) error) (MainChannel, error) 
 	if len(c.Messages) > MainKeep {
 		c.Messages = append([]MainMessage(nil), c.Messages[len(c.Messages)-MainKeep:]...)
 	}
-	if err = writeJSON(s.mainPath(), c); err != nil {
+	if err = writeJSON(s.mainPath(project), c); err != nil {
 		return c, err
 	}
 	notifyChanged()
 	return c, nil
 }
 
-// PostMain adds a message to the main channel: the person's (agent false),
-// which wakes an owner agent, or the owner agent's answer.
-func (s Store) PostMain(author, body string, agent bool) (MainMessage, error) {
-	return s.PostMainWith(author, body, agent, nil)
+// PostMain adds a message to a project's channel: the person's (agent
+// false), which wakes its owner agent, or the owner agent's answer.
+func (s Store) PostMain(project, author, body string, agent bool) (MainMessage, error) {
+	return s.PostMainWith(project, author, body, agent, nil)
 }
 
 // PostMainWith is PostMain with images (FEN-294). Each must already be on
 // this computer; a message may be only images.
-func (s Store) PostMainWith(author, body string, agent bool, images []Attachment) (MainMessage, error) {
+func (s Store) PostMainWith(project, author, body string, agent bool, images []Attachment) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
+	if err := checkMainProject(project); err != nil {
+		return MainMessage{}, err
+	}
 	if (body == "" && len(images) == 0) || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 {
 		return MainMessage{}, ErrInvalid
 	}
@@ -140,7 +170,7 @@ func (s Store) PostMainWith(author, body string, agent bool, images []Attachment
 		}
 	}
 	var m MainMessage
-	_, err := s.changeMain(func(c *MainChannel) error {
+	_, err := s.changeMain(project, func(c *MainChannel) error {
 		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
 		c.Next++
 		c.Messages = append(c.Messages, m)
@@ -149,10 +179,10 @@ func (s Store) PostMainWith(author, body string, agent bool, images []Attachment
 	return m, err
 }
 
-// MainAttachment finds an image posted in the main channel, for the owner
-// agent to pass on to a thread.
-func (s Store) MainAttachment(id string) (Attachment, error) {
-	c, err := s.Main()
+// MainAttachment finds an image posted in a project's channel, for its
+// owner agent to pass on to a thread.
+func (s Store) MainAttachment(project, id string) (Attachment, error) {
+	c, err := s.Main(project)
 	if err != nil {
 		return Attachment{}, err
 	}
@@ -179,9 +209,9 @@ func (c MainChannel) MainPending() []MainMessage {
 
 // TakeMain hands the person's pending messages to the owner agent: they
 // count as handled, and the channel shows it working.
-func (s Store) TakeMain() ([]MainMessage, error) {
+func (s Store) TakeMain(project string) ([]MainMessage, error) {
 	var taken []MainMessage
-	_, err := s.changeMain(func(c *MainChannel) error {
+	_, err := s.changeMain(project, func(c *MainChannel) error {
 		taken = c.MainPending()
 		if len(taken) > 0 {
 			c.Handled = taken[len(taken)-1].ID
@@ -193,12 +223,12 @@ func (s Store) TakeMain() ([]MainMessage, error) {
 }
 
 // SetMainWorking records whether an owner agent is running.
-func (s Store) SetMainWorking(working bool) error {
-	c, err := s.Main()
+func (s Store) SetMainWorking(project string, working bool) error {
+	c, err := s.Main(project)
 	if err == nil && c.Working == working {
 		return nil
 	}
-	_, err = s.changeMain(func(c *MainChannel) error {
+	_, err = s.changeMain(project, func(c *MainChannel) error {
 		c.Working = working
 		return nil
 	})
@@ -207,11 +237,11 @@ func (s Store) SetMainWorking(working bool) error {
 
 // WaitMain returns the channel once it differs from what since names (its
 // Next and Working, as MainStamp prints them), or after wait.
-func (s Store) WaitMain(ctx context.Context, since string, wait time.Duration) (MainChannel, error) {
+func (s Store) WaitMain(ctx context.Context, project, since string, wait time.Duration) (MainChannel, error) {
 	deadline := time.Now().Add(wait)
 	for {
 		signal := changedSignal()
-		c, err := s.Main()
+		c, err := s.Main(project)
 		if err != nil || c.Stamp() != since || !time.Now().Before(deadline) {
 			return c, err
 		}
@@ -234,4 +264,69 @@ func (c MainChannel) Stamp() string {
 		w = "1"
 	}
 	return strconv.Itoa(c.Next) + "-" + w
+}
+
+// MainProjects lists the projects that have a channel.
+func (s Store) MainProjects() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root(), "main", "projects"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() && projectID.MatchString(e.Name()) {
+			if _, err := os.Stat(s.mainPath(e.Name())); err == nil {
+				out = append(out, e.Name())
+			}
+		}
+	}
+	return out, err
+}
+
+// MainChanged is closed by the next change this process makes to the board
+// or a channel. Writes from other processes are not signalled; poll too.
+func MainChanged() <-chan struct{} { return changedSignal() }
+
+// MigrateMain moves the board-wide channel of before FEN-298 into the
+// project it talked about most (by thread references), else the first one,
+// unless that project already has a channel. It reports the project.
+func (s Store) MigrateMain() (string, error) {
+	var c MainChannel
+	if err := readJSON(s.legacyMainPath(), &c); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			err = nil
+		}
+		return "", err
+	}
+	projects, err := s.Projects()
+	if err != nil || len(projects) == 0 {
+		return "", err
+	}
+	best, most := projects[0], -1
+	for _, p := range projects {
+		n := 0
+		for _, m := range c.Messages {
+			n += strings.Count(m.Body, p.Key+"-")
+		}
+		if n > most {
+			best, most = p, n
+		}
+	}
+	unlock, err := s.mainLock(best.ID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if _, err := os.Stat(s.mainPath(best.ID)); err == nil {
+		return "", nil
+	}
+	c.Working = false
+	if err := writeJSON(s.mainPath(best.ID), c); err != nil {
+		return "", err
+	}
+	if err := os.Rename(s.legacyMainPath(), s.legacyMainPath()+".migrated"); err != nil {
+		return "", err
+	}
+	notifyChanged()
+	return best.ID, nil
 }
