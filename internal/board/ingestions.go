@@ -54,6 +54,9 @@ type IngestionEvent struct {
 	Other   string `json:"other,omitempty"`
 	Verb    string `json:"verb,omitempty"`
 	Detail  string `json:"detail,omitempty"`
+	// Until is the end time a "retired" event's watcher reached; clients
+	// format it in the person's time zone (FEN-467).
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // IngestionRequest is the person asking for a restart or a probe from a

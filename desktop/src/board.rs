@@ -1357,6 +1357,8 @@ pub struct IngestionEvent {
     pub other: String,
     pub verb: String,
     pub detail: String,
+    /// FEN-467: the end time a retired watcher reached, for `local_time`.
+    pub until: String,
 }
 
 pub fn ingestions(project: &str) -> Result<IngestionFeed> {

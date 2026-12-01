@@ -139,8 +139,8 @@ func (w Watcher) Run(ctx context.Context) (ingestion.Result, error) {
 	d := *cur
 	w.Decl = d
 	now := w.now()
-	if why := expired(d, now); why != "" {
-		w.retire(why)
+	if why, until := expired(d, now); why != "" {
+		w.retire(why, until)
 		return ingestion.Result{Output: "retired: " + why}, nil
 	}
 
@@ -220,9 +220,9 @@ func (w Watcher) Run(ctx context.Context) (ingestion.Result, error) {
 	}
 	switch {
 	case d.Retire.Wakes > 0 && after.Stats.Wakes >= d.Retire.Wakes:
-		w.retire(fmt.Sprintf("woke Fennec %d time(s)", after.Stats.Wakes))
+		w.retire(fmt.Sprintf("woke Fennec %d time(s)", after.Stats.Wakes), nil)
 	case d.Retire.ThreadDone && threadDone:
-		w.retire(d.Watch.Ref + " is done")
+		w.retire(d.Watch.Ref+" is done", nil)
 	}
 	if res.Output == "" {
 		res.Output = saw
@@ -230,18 +230,20 @@ func (w Watcher) Run(ctx context.Context) (ingestion.Result, error) {
 	return res, nil
 }
 
-// expired says which time rule retires d now, if any.
-func expired(d board.Watcher, now time.Time) string {
+// expired says which time rule retires d now, if any, and the end time
+// when that rule is one. FEN-467: the time goes to clients as a timestamp,
+// so they show it in the person's own time zone, never as "UTC" text.
+func expired(d board.Watcher, now time.Time) (string, *time.Time) {
 	if d.Retire.Until != nil && !now.Before(*d.Retire.Until) {
-		return "reached " + d.Retire.Until.UTC().Format("2006-01-02 15:04 UTC")
+		return "reached " + d.Retire.Until.UTC().Format(time.RFC3339), d.Retire.Until
 	}
 	if d.Retire.After > 0 && d.Activated != nil && now.Sub(*d.Activated) >= d.Retire.After.D() {
-		return "ran its " + d.Retire.After.String()
+		return "ran its " + d.Retire.After.String(), nil
 	}
-	return ""
+	return "", nil
 }
 
-func (w Watcher) retire(why string) {
+func (w Watcher) retire(why string, until *time.Time) {
 	ok, err := w.Store.RetireWatcher(w.Project, w.Decl.Name, why)
 	if err != nil {
 		log.Printf("watcher %s/%s: retire: %v", w.Project, w.Decl.Name, err)
@@ -249,7 +251,7 @@ func (w Watcher) retire(why string) {
 	}
 	if ok {
 		w.Store.AddIngestionEvent(w.Project, board.IngestionEvent{Ingestion: w.Decl.Name, Kind: board.IngestionHealth,
-			Text: w.Decl.Title + " retired: " + why, Code: "retired", Detail: why})
+			Text: w.Decl.Title + " retired: " + why, Code: "retired", Detail: why, Until: until})
 	}
 }
 

@@ -347,8 +347,8 @@ impl FennecWindow {
         if plan.is_some_and(|p| !p.is_empty()) {
             let date = billing["plan_period_end"]
                 .as_str()
-                .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
-                .map(|d| d.format("%Y-%m-%d").to_string());
+                .filter(|d| chrono::DateTime::parse_from_rfc3339(d).is_ok())
+                .map(crate::local_time::day);
             if let Some(date) = date {
                 let status = if let Some(next) = billing["plan_next"].as_str().and_then(plan_name) {
                     t("plan_changes_on").replace("{plan}", &next).replace("{date}", &date)

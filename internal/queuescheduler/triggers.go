@@ -330,7 +330,7 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 				why = "its script said it is done"
 			}
 			retired = why
-			w.retire(why)
+			w.retire(why, nil)
 			w.logf("retired by its script: %s", why)
 			cancel()
 		}

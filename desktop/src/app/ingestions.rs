@@ -1273,6 +1273,15 @@ fn health_what(e: &IngestionEvent) -> String {
     }
 }
 
+/// Why the health changed. FEN-467: a watcher's end time comes as a
+/// timestamp and shows in the local time zone, not as the server's UTC text.
+fn health_reason(e: &IngestionEvent) -> Option<String> {
+    if e.code == "retired" && is_set(&e.until) {
+        return Some(tf("ingestion_retired_until", &[("time", &crate::local_time::stamp(&e.until))]));
+    }
+    Some(e.detail.trim().to_owned()).filter(|d| !d.is_empty())
+}
+
 /// The health a health event changed from; older events keep it only in
 /// their English text. Empty when unknown.
 fn health_from(e: &IngestionEvent) -> String {
@@ -1510,8 +1519,8 @@ fn event_row(e: &IngestionEvent) -> EventRow {
             if matches!(e.health.as_str(), "down" | "suspicious") {
                 row.action = t("ingestion_a_woken");
             }
-            if !e.detail.trim().is_empty() {
-                row.more.push((t("ingestion_x_reason"), e.detail.clone()));
+            if let Some(reason) = health_reason(e) {
+                row.more.push((t("ingestion_x_reason"), reason));
             }
         }
         "action" if matches!(e.verb.as_str(), "restart" | "probe") => {
@@ -1614,7 +1623,24 @@ mod tests {
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
     // (FEN-304).
     use super::{acted, event_rows, event_text, hero_status, run_text};
-    use crate::board::{IngestionDetail, IngestionFeed};
+    use crate::board::{IngestionDetail, IngestionEvent, IngestionFeed};
+
+    /// FEN-467: a watcher's end time shows in the local time zone; the
+    /// server's English text (and any "UTC") is only the fallback.
+    #[test]
+    fn retired_end_time_is_local() {
+        let e: IngestionEvent = serde_json::from_str(
+            r#"{"kind": "health", "health": "retired", "code": "retired",
+                "detail": "reached 2026-12-01T06:00:00Z", "until": "2026-12-01T06:00:00Z"}"#,
+        )
+        .unwrap();
+        let reason = super::health_reason(&e).unwrap();
+        assert!(reason.contains(&crate::local_time::stamp("2026-12-01T06:00:00Z")), "{reason}");
+        assert!(!reason.contains("UTC") && !reason.contains("T06"), "{reason}");
+        let other = IngestionEvent { code: "down".into(), detail: " missed 3 checks ".into(), ..Default::default() };
+        assert_eq!(super::health_reason(&other).as_deref(), Some("missed 3 checks"));
+        assert_eq!(super::health_reason(&IngestionEvent::default()), None);
+    }
 
     /// FEN-334: the Events tab with the board's real data: events stored
     /// before they had structured parts (no code, from, verb), unknown

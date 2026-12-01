@@ -420,6 +420,7 @@
     "desktop.ingestion_x_sent": {"en-US": "Fennec sent", "zh-CN": "Fennec 发的内容"},
     "desktop.ingestion_x_note": {"en-US": "Note", "zh-CN": "备注"},
     "desktop.ingestion_x_reason": {"en-US": "Reason", "zh-CN": "原因"},
+    "desktop.ingestion_retired_until": {"en-US": "Reached its end time, {time}", "zh-CN": "到了设定的结束时间 {time}"},
     "desktop.ingestion_x_detail": {"en-US": "Details", "zh-CN": "详情"},
     "desktop.ingestion_older": {"en-US": "Older", "zh-CN": "更早的"},
     "desktop.ingestion_event_unknown": {"en-US": "Unknown event", "zh-CN": "未知事件"},

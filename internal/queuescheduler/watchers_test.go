@@ -231,3 +231,33 @@ func TestSelfCommandRunsSensorsWithThisBinary(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// FEN-467: a watcher that reaches its end time tells clients when as a
+// timestamp, so they show it in the person's time zone, not as UTC text.
+func TestWatcherEndTimeReachesClientsAsATimestamp(t *testing.T) {
+	s, p, _ := watcherBoard(t)
+	until := time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)
+	declare(t, s, p.ID, board.Watcher{Name: "deploy", Title: "Deploy", Watch: board.WatchSource{Kind: board.WatchTimer},
+		Every: board.Span(time.Hour), Retire: board.RetireRule{Until: &until}})
+	f, _ := s.Watchers(p.ID)
+	at := until.Add(time.Minute)
+	if _, err := (Watcher{Store: s, Project: p.ID, Decl: *f.Find("deploy"), Now: func() time.Time { return at }}).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	feed, err := s.Ingestions(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retired *board.IngestionEvent
+	for i, e := range feed.Events {
+		if e.Code == "retired" {
+			retired = &feed.Events[i]
+		}
+	}
+	if retired == nil || retired.Until == nil || !retired.Until.Equal(until) {
+		t.Fatalf("retired event %+v", retired)
+	}
+	if strings.Contains(retired.Detail, "UTC") || strings.Contains(retired.Text, "UTC") {
+		t.Fatalf("UTC text reaches the client: %+v", retired)
+	}
+}
