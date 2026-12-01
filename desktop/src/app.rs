@@ -733,7 +733,11 @@ impl FennecWindow {
                     self.open_thread(project, n, window, cx);
                 }
             }
-            (Some("session"), Some(a), _) => self.go(Route::Session(a.into()), window, cx),
+            // A cloud session's address has a colon too: session:cloud:t7.
+            (Some("session"), Some(a), rest) => {
+                let address = rest.map_or_else(|| a.to_owned(), |rest| format!("{a}:{rest}"));
+                self.go(Route::Session(address), window, cx)
+            }
             (Some("knowledge"), Some(id), _) | (Some("settings"), Some(id), Some("knowledge")) => {
                 self.go(Route::Knowledge(id.into()), window, cx)
             }
@@ -1364,7 +1368,14 @@ impl FennecWindow {
             (self.core.clone()?, key.to_owned())
         };
         let addr = key.to_owned();
-        let view = cx.new(|cx| TerminalView::attach(core, address, (120, 40), cx));
+        let cloud = key.starts_with("cloud:");
+        let view = cx.new(|cx| {
+            let mut view = TerminalView::attach(core, address, (120, 40), cx);
+            if cloud {
+                view.relay_colors();
+            }
+            view
+        });
         let sub = cx.subscribe_in(
             &view,
             window,

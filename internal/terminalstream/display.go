@@ -3,6 +3,7 @@ package terminalstream
 import (
 	"bytes"
 	"encoding/json"
+	cloudruntime "fennec/internal/runtime"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -116,17 +117,8 @@ func (r *DisplayResponder) Flush() []byte {
 	return pending
 }
 
-// lastDisplayFile keeps the colors of the most recent viewer. A queue agent
-// starts with nobody attached, so without them herdr-core answers OSC 10/11
-// with its own dark defaults, and Codex picks a dark composer even when every
-// viewer uses a light theme (FEN-33).
-func lastDisplayFile(home string) string {
-	return filepath.Join(home, ".local/fennec/last-display.json")
-}
-
-var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-
-// RememberDisplay records a viewer's colors; anything else is ignored.
+// RememberDisplay records a viewer's colors (see runtime.LastDisplay);
+// anything else is ignored.
 func RememberDisplay(home string, facts *DisplayFacts) {
 	if home == "" || facts == nil || !hexColor.MatchString(facts.Background) || !hexColor.MatchString(facts.Foreground) {
 		return
@@ -135,7 +127,7 @@ func RememberDisplay(home string, facts *DisplayFacts) {
 	if err != nil {
 		return
 	}
-	path := lastDisplayFile(home)
+	path := cloudruntime.LastDisplayFile(home)
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
 		return
 	}
@@ -152,20 +144,32 @@ func RememberDisplay(home string, facts *DisplayFacts) {
 	}
 }
 
-// LastDisplay returns the recorded colors in herdr-core's terminal.run
-// "display" shape, or nil when no viewer has reported any.
-func LastDisplay(home string) map[string]any {
-	data, err := os.ReadFile(lastDisplayFile(home))
-	if err != nil {
-		return nil
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// RememberReplies keeps the colors in OSC 10/11/12 replies typed into a
+// session. Those come only from the user's terminal: answers to `hc attach`'s
+// display inquiry (at attach and focus), and the colors Fennec Terminal sends
+// when its theme changes. So a theme switch also reaches later launches.
+func RememberReplies(home string, data []byte) {
+	if home == "" || !bytes.Contains(data, []byte("\x1b]1")) {
+		return
 	}
-	var facts DisplayFacts
-	if json.Unmarshal(data, &facts) != nil || !hexColor.MatchString(facts.Background) || !hexColor.MatchString(facts.Foreground) {
-		return nil
+	var seen DisplayCollector
+	seen.Feed(data)
+	if seen.Facts.Foreground == "" && seen.Facts.Background == "" && seen.Facts.Cursor == "" {
+		return
 	}
-	display := map[string]any{"fg": facts.Foreground, "bg": facts.Background}
-	if hexColor.MatchString(facts.Cursor) {
-		display["cursor"] = facts.Cursor
+	facts := DisplayFacts{}
+	if old, err := os.ReadFile(cloudruntime.LastDisplayFile(home)); err == nil {
+		json.Unmarshal(old, &facts)
 	}
-	return display
+	for _, pair := range []struct {
+		to   *string
+		from string
+	}{{&facts.Foreground, seen.Facts.Foreground}, {&facts.Background, seen.Facts.Background}, {&facts.Cursor, seen.Facts.Cursor}} {
+		if pair.from != "" {
+			*pair.to = pair.from
+		}
+	}
+	RememberDisplay(home, &facts)
 }

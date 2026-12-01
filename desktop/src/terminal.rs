@@ -122,6 +122,9 @@ struct Grid {
     vt_cell: (u32, u32),
     /// The colors and device-pixel cell size the core was last told.
     told_display: Option<DisplayFacts>,
+    /// For a cloud session's `fen attach` view: the colors last sent through to
+    /// the cloud (see `relay_colors`).
+    relayed_colors: Option<Option<(Rgb, Rgb, Rgb)>>,
     /// Top-left of the cell grid in window coordinates, from the last paint.
     origin: Point<Pixels>,
     buttons_down: Vec<MouseButton>,
@@ -246,6 +249,12 @@ fn display_update(told: &mut Option<DisplayFacts>, theme: &vt::Theme, cell: (u32
     Some(json!({"fg": hex(facts.fg), "bg": hex(facts.bg), "cursor": hex(facts.cursor), "cell": [cell.0, cell.1]}))
 }
 
+/// OSC 10/11/12 replies with these colors, as a terminal answers a query.
+fn color_replies((fg, bg, cursor): (Rgb, Rgb, Rgb)) -> Vec<u8> {
+    let rgb = |c: Rgb| format!("rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}", c.0, c.1, c.2);
+    format!("\x1b]10;{}\x1b\\\x1b]11;{}\x1b\\\x1b]12;{}\x1b\\", rgb(fg), rgb(bg), rgb(cursor)).into_bytes()
+}
+
 pub fn initial_display(window: &Window) -> serde_json::Value {
     display_update(&mut None, &vt::theme(), device_cell(cell_size(window), window.scale_factor())).unwrap()
 }
@@ -264,6 +273,13 @@ impl Grid {
             && let Some(facts) = display_update(&mut self.told_display, theme, cell)
         {
             self.core.facts(chan, &facts);
+        }
+        let colors = (theme.fg, theme.bg, theme.cursor);
+        if let (Some(chan), Some(relayed)) = (self.channel, self.relayed_colors.as_mut())
+            && *relayed != Some(colors)
+        {
+            *relayed = Some(colors);
+            self.core.automatic_input(chan, &color_replies(colors));
         }
     }
 
@@ -340,6 +356,7 @@ impl TerminalView {
                 scale: 1.0,
                 vt_cell: (9, 18),
                 told_display: None,
+                relayed_colors: None,
                 origin: Point::default(),
                 buttons_down: Vec::new(),
                 images: HashMap::new(),
@@ -404,6 +421,9 @@ impl TerminalView {
             }
             g.vt_cell = cell;
             g.told_display = None;
+            if g.relayed_colors.is_some() {
+                g.relayed_colors = Some(None);
+            }
             g.core = core.clone();
             g.channel = None;
             if g.attach_ready {
@@ -512,6 +532,20 @@ impl TerminalView {
                 self.ended = Some(format!("{e:#}"));
                 None
             }
+        }
+    }
+
+    /// This view runs `fen attach` for a cloud session. The cloud's `hc attach`
+    /// learns the user's colors only from replies to its own display inquiry
+    /// (at attach and focus-in); a theme report (CSI ? 997 n) it passes on
+    /// to the agent as is. So when the colors change, they are sent through
+    /// as OSC 10/11/12 replies: the cloud core then answers color queries with
+    /// them, tells subscribed programs the theme changed, and the next queue
+    /// launch starts in it (FEN-33).
+    pub fn relay_colors(&mut self) {
+        let mut g = self.grid.borrow_mut();
+        if g.relayed_colors.is_none() {
+            g.relayed_colors = Some(None);
         }
     }
 
@@ -2820,6 +2854,15 @@ impl Focusable for TerminalView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn color_replies_read_like_a_terminals_answers() {
+        let replies = super::color_replies((super::Rgb(0x25, 0x27, 0x2c), super::Rgb(0xff, 0xff, 0xff), super::Rgb(0, 0x80, 0xff)));
+        assert_eq!(
+            replies,
+            b"\x1b]10;rgb:2525/2727/2c2c\x1b\\\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b]12;rgb:0000/8080/ffff\x1b\\".to_vec()
+        );
+    }
+
     use super::{ScrollTarget, pages_to_lines, scroll_target, scroll_state_changed};
     use serde_json::{Value, json};
 

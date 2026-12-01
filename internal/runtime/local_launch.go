@@ -351,7 +351,20 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		arguments = append(arguments, "--label", clipboardbridge.Label+"="+clipboardbridge.Version)
 	}
 	arguments = append(arguments, "--")
-	raw, err = runtime.Run(ctx, append(arguments, cpusched.CommandFor(runtime.Home, request.ID, command)...)...)
+	argv := cpusched.CommandFor(runtime.Home, request.ID, command)
+	if display := LastDisplay(runtime.Home); display != nil && runtime.Query != nil {
+		// Nobody is attached yet: the CLI can't pass colors, so the agent's
+		// OSC 10/11 queries at startup would get Ghostty's dark defaults and
+		// Codex would keep a dark composer under a light theme (FEN-33).
+		// Same terminal as `hc run --bg --no-parent --outlive-parent`.
+		labels := map[string]string{"fennec.session": request.ID, "fennec.agent": request.Agent}
+		if clipboardReady {
+			labels[clipboardbridge.Label] = clipboardbridge.Version
+		}
+		raw, err = runtime.Query(ctx, "terminal.run", map[string]any{"argv": argv, "cwd": cwd, "labels": labels, "no_parent": true, "outlive_parent": true, "display": display})
+	} else {
+		raw, err = runtime.Run(ctx, append(arguments, argv...)...)
+	}
 	if err != nil {
 		return LocalTerminal{}, fmt.Errorf("Herdr launch outcome unknown; inspect session before retrying")
 	}
