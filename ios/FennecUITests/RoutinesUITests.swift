@@ -33,4 +33,17 @@ final class RoutinesUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+
+    func testChineseDarkRoutineDetails() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
+        app.launch()
+        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
+        app.buttons["queue-menu"].tap()
+        app.buttons["例行任务"].tap()
+        shot(app, "routines-ios-list-dark-zh")
+        app.staticTexts["看板巡检"].tap()
+        XCTAssertTrue(app.staticTexts["最近结果"].waitForExistence(timeout: 5))
+        shot(app, "routines-ios-detail-dark-zh")
+    }
 }
