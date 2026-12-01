@@ -8,9 +8,10 @@
 //! never larger.
 //!
 //! The board reads the cloud computer's Magpie (`GET /v1/usage`, at most
-//! every 2 minutes on its side). This reads the board when the tab opens and
-//! while it is open when the channel moves, like the Agenda: no timer, no
-//! frames. Until the first read the rows are skeleton bars; an account that
+//! every 2 minutes on its side, at once when an account is added or
+//! removed). While the tab is shown this holds `GET /v1/usage/wait/{stamp}`,
+//! which the board answers when the accounts change (#839) or after 20 s;
+//! nothing is read while the tab isn't shown, and no frames are drawn. Until the first read the rows are skeleton bars; an account that
 //! can't be read (signed out) shows "Can't read" in its own row.
 use super::*;
 use crate::ui::{self, c};
@@ -27,6 +28,8 @@ pub(crate) struct Usage {
     pub providers: Vec<ProviderUsage>,
     pub read_at: String,
     pub error: String,
+    /// The accounts' stamp (FEN-472 #839), to wait on.
+    pub accounts: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -209,8 +212,11 @@ impl Render for TextTip {
 }
 
 /// Fetches the usage from the board (off the main thread).
-fn fetch_usage() -> anyhow::Result<Usage> {
-    Ok(serde_json::from_value(crate::board::call("GET", "/v1/usage", None)?)?)
+/// With the accounts' stamp of the reading shown, the board answers once
+/// they change (or after 20 s); without one, at once.
+fn fetch_usage(stamp: &str) -> anyhow::Result<Usage> {
+    let path = if stamp.is_empty() { "/v1/usage".to_owned() } else { format!("/v1/usage/wait/{stamp}") };
+    Ok(serde_json::from_value(crate::board::call("GET", &path, None)?)?)
 }
 
 const FAILED: &str = "usage";
@@ -225,12 +231,13 @@ fn retry_after(tries: usize) -> std::time::Duration {
 }
 
 impl FennecWindow {
-    /// Reads the usage (the tab opened, or its channel moved). A read that
-    /// fails before anything is shown is tried again, sooner first, while
-    /// the tab stays open (#719: the first read after an install ran while
-    /// the cloud connection was still coming back, and nothing retried;
-    /// the reads also lacked the board scope, so all of them failed).
-    /// No timer otherwise.
+    /// Keeps the usage current while Usages is the tab shown (#839): one
+    /// read, then a request the board holds until an account is added or
+    /// removed in Magpie (or 20 s pass), and again, so a change shows in
+    /// seconds with nothing polled; the board wakes on the stores' file
+    /// events. It ends when another tab opens or the pane closes. A failed
+    /// read is tried again, sooner first (#719: the first read after an
+    /// install ran while the cloud connection was coming back).
     pub(super) fn usage_tab_opened(&mut self, cx: &mut Context<Self>) {
         self.usage_tick(cx);
         if self.usage_reading {
@@ -242,14 +249,24 @@ impl FennecWindow {
             loop {
                 // Board calls carry the window's board scope (on this Mac's
                 // board, `control_call` refuses a call without one: #719).
-                let scope = this.update(cx, |this, _| this.board_scope.clone()).ok().flatten();
+                let (scope, stamp) = match this.update(cx, |this, _| {
+                    (this.board_scope.clone(), this.usage.as_ref().map(|u| u.accounts.clone()).unwrap_or_default())
+                }) {
+                    Ok(v) => v,
+                    Err(_) => break,
+                };
                 let read = match scope {
-                    Some(scope) => cx.background_spawn(async move { scope.run(fetch_usage) }).await,
+                    Some(scope) => cx.background_spawn(async move { scope.run(|| fetch_usage(&stamp)) }).await,
                     None => Err(anyhow::anyhow!("board not connected yet")),
                 };
-                let again = this.update(cx, |this, cx| {
+                let next = this.update(cx, |this, cx| {
+                    let ok = read.is_ok();
+                    let mut watch = false;
                     match read {
                         Ok(u) => {
+                            // A board too old to stamp the accounts can't be
+                            // waited on: one read, as before.
+                            watch = !u.accounts.is_empty() && !crate::preview::active();
                             let failed = this.load_failed.remove(FAILED);
                             if failed || this.usage.as_ref() != Some(&u) {
                                 this.usage = Some(u);
@@ -264,17 +281,25 @@ impl FennecWindow {
                             }
                         }
                     }
-                    let again = this.usage.is_none() && this.side_tab == SideTab::Usage;
-                    if !again {
+                    let shown = this.side_tab == SideTab::Usage && !this.side_hidden;
+                    let next = match () {
+                        _ if !shown => None,
+                        _ if ok && watch => Some(false), // wait again at once
+                        _ if ok => None,
+                        _ if crate::preview::active() && this.usage.is_some() => None,
+                        _ => Some(true), // retry after a pause
+                    };
+                    if next.is_none() {
                         this.usage_reading = false;
                     }
-                    again
+                    next
                 });
-                match again {
-                    Ok(true) => {
+                match next {
+                    Ok(Some(true)) => {
                         cx.background_executor().timer(retry_after(tries)).await;
                         tries += 1;
                     }
+                    Ok(Some(false)) => tries = 0,
                     _ => break,
                 }
             }

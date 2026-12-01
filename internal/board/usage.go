@@ -108,6 +108,9 @@ type Usage struct {
 	// Error is why Magpie couldn't be read; Providers then hold the last
 	// good reading, if any.
 	Error string `json:"error,omitempty"`
+	// Accounts stamps the set of accounts the reading is of; a client
+	// waits for it to change (GET /v1/usage/wait/{accounts}).
+	Accounts string `json:"accounts,omitempty"`
 }
 
 // magpieQuota is the part of Magpie's /v1/magpie/quotas entries used here.
@@ -266,13 +269,21 @@ type usageReader struct {
 	// metered are the providers that have reported allowance windows,
 	// in any reading since start (keepMetered).
 	metered map[string]bool
+	// accounts is the set of accounts in Magpie's stores (usage_accounts.go);
+	// nil in tests. seen is the stamp the last reading was taken at.
+	accounts *accountSet
+	seen     string
 
 	url    string
 	client *http.Client
 	now    func() time.Time
 }
 
-var usage = newUsageReader(usageURL)
+var usage = func() *usageReader {
+	u := newUsageReader(usageURL)
+	u.accounts = magpieAccounts()
+	return u
+}()
 
 func newUsageReader(url string) *usageReader {
 	dialer := &net.Dialer{Timeout: 2 * time.Second}
@@ -298,12 +309,16 @@ func newUsageReader(url string) *usageReader {
 // stops waiting (ctx) gets the last reading and leaves the read to finish
 // for the next caller, so a prompt built in a hurry doesn't spoil it.
 func (u *usageReader) read(ctx context.Context) Usage {
+	stamp := u.accounts.stamp()
 	u.mu.Lock()
 	ttl := usageTTL
 	if !u.ok {
 		ttl = usageFailTTL
 	}
-	if !u.at.IsZero() && u.now().Sub(u.at) < ttl {
+	// FEN-472 (#839): accounts added or removed since the last reading
+	// make it stale whatever its age, and Magpie is asked to read again.
+	moved := !u.at.IsZero() && stamp != u.seen
+	if !u.at.IsZero() && !moved && u.now().Sub(u.at) < ttl {
 		v := u.last
 		u.mu.Unlock()
 		return v
@@ -312,7 +327,7 @@ func (u *usageReader) read(ctx context.Context) Usage {
 	if wait == nil {
 		wait = make(chan struct{})
 		u.flight = wait
-		go u.refresh(wait)
+		go u.refresh(wait, stamp, moved)
 	}
 	u.mu.Unlock()
 	select {
@@ -324,12 +339,18 @@ func (u *usageReader) read(ctx context.Context) Usage {
 	return u.last
 }
 
-// refresh reads Magpie once and closes done.
-func (u *usageReader) refresh(done chan struct{}) {
+// refresh reads Magpie once and closes done. With fresh, Magpie reads every
+// account again first (its own copy is up to a minute old and has no row
+// for an account added since): only when the accounts changed.
+func (u *usageReader) refresh(done chan struct{}, stamp string, fresh bool) {
+	if fresh {
+		u.askMagpieAgain()
+	}
 	providers, err := u.fetch(context.Background())
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.at = u.now()
+	u.seen = stamp
 	u.ok = err == nil
 	if err == nil {
 		if u.metered == nil {
@@ -342,8 +363,24 @@ func (u *usageReader) refresh(done chan struct{}) {
 			u.last.Providers = []ProviderUsage{}
 		}
 	}
+	u.last.Accounts = stamp
 	u.flight = nil
 	close(done)
+}
+
+// askMagpieAgain has Magpie read every account's usage now (POST
+// /v1/magpie/quotas/refresh, which it rate-limits itself), waiting for it.
+func (u *usageReader) askMagpieAgain() {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(u.url, "/quotas")+"/quotas/refresh", nil)
+	if err != nil {
+		return
+	}
+	if res, err := u.client.Do(req); err == nil {
+		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+		res.Body.Close()
+	}
 }
 
 func (u *usageReader) fetch(ctx context.Context) ([]ProviderUsage, error) {
@@ -370,6 +407,29 @@ func (u *usageReader) fetch(ctx context.Context) ([]ProviderUsage, error) {
 // from Magpie at most every couple of minutes.
 func (s Store) SubscriptionUsage(ctx context.Context) Usage {
 	return usage.read(ctx)
+}
+
+// WaitSubscriptionUsage is SubscriptionUsage once the accounts differ from
+// stamp (one added or removed in Magpie), or after at most wait (FEN-472).
+// An empty or old stamp answers at once.
+func (s Store) WaitSubscriptionUsage(ctx context.Context, stamp string, wait time.Duration) Usage {
+	return usage.wait(ctx, stamp, wait)
+}
+
+func (u *usageReader) wait(ctx context.Context, stamp string, wait time.Duration) Usage {
+	if u.accounts != nil && stamp != "" {
+		changed := u.accounts.changed() // before the look, so no change is missed
+		if u.accounts.stamp() == stamp {
+			t := time.NewTimer(wait)
+			defer t.Stop()
+			select {
+			case <-changed:
+			case <-t.C:
+			case <-ctx.Done():
+			}
+		}
+	}
+	return u.read(ctx)
 }
 
 // UsageBrief is the usage as a few short lines for the owner agent's

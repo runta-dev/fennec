@@ -109,14 +109,20 @@ func (s *daemonServices) startMagpieCredentialSync(ctx context.Context, epoch ui
 	}()
 }
 
+// run steps once at start, then whenever a store changes (kqueue/inotify
+// through setup.WatchFiles, whose own stat check is the safety net). It
+// sleeps otherwise: no timer reads the stores while nothing changes
+// (FEN-472; it re-read them every 5 s). A failed step (cloud reconnecting)
+// is retried after retryMagpieSync; while the gateway is off, its setting
+// is looked at again every disabledMagpieCheck, so turning it on syncs.
 func (syncer *magpieCredentialSync) run(ctx context.Context, changes <-chan struct{}, enabled func() bool) {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
+	again := time.NewTimer(0) // the first step, at once
+	defer again.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-again.C:
 		case _, ok := <-changes:
 			if !ok {
 				changes = nil
@@ -127,8 +133,18 @@ func (syncer *magpieCredentialSync) run(ctx context.Context, changes <-chan stru
 				return
 			}
 		}
-		if enabled() {
-			_ = syncer.step(ctx) // Pending content survives an outage; no background UI errors.
+		again.Stop()
+		switch {
+		case !enabled():
+			again.Reset(disabledMagpieCheck)
+		case syncer.step(ctx) != nil:
+			// Pending content survives an outage; no background UI errors.
+			again.Reset(retryMagpieSync)
 		}
 	}
 }
+
+const (
+	retryMagpieSync     = 5 * time.Second
+	disabledMagpieCheck = time.Minute
+)
