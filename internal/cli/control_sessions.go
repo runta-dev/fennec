@@ -11,6 +11,7 @@ import (
 	"fennec/internal/terminalstream"
 	"log"
 	"path/filepath"
+	"time"
 )
 
 func (s *daemonServices) session(ctx context.Context, _ account.Principal, runtimeID, operation string, params controlplane.SessionParams) (any, error) {
@@ -176,4 +177,49 @@ func (s *daemonServices) dispatchSessionRequest(ctx context.Context, request fen
 	stop := context.AfterFunc(lifecycle, cancel)
 	defer stop()
 	return service.handle(operation, request), nil
+}
+
+// MaxSessionsWait caps how long sessions.wait holds.
+const maxSessionsWait = 20 * time.Second
+
+// installSessionsWait adds sessions.wait (FEN-468): the cached session
+// listing as sessions.list gives it, plus "stamp", once the listing differs
+// from params.since or after params.wait_ms. The window asked sessions.list
+// every 2 s; now one call is held until the sessions change.
+func installSessionsWait(s *daemonServices, c *controlplane.Controller) {
+	c.Additional["sessions.wait"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
+		var params struct {
+			Since  string `json:"since"`
+			WaitMS int    `json:"wait_ms"`
+		}
+		if len(raw) > 0 && json.Unmarshal(raw, &params) != nil || params.WaitMS < 0 {
+			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session wait"}
+		}
+		s.mu.Lock()
+		channel, ready := s.channel, s.brokerReady
+		s.mu.Unlock()
+		if channel == nil || !ready {
+			return nil, &control.Fault{Code: "not_ready", Message: "Runtime services are not ready", Retryable: true}
+		}
+		channel.mu.Lock()
+		service := channel.service
+		channel.mu.Unlock()
+		if service == nil {
+			return nil, &control.Fault{Code: "not_ready", Message: "Runtime services are not ready", Retryable: true}
+		}
+		// Without list_wait the listing is kept by refreshes; ask for one
+		// as sessions.list does (cachedListing skips it while held).
+		channel.cachedListing(true)
+		wait := min(time.Duration(params.WaitMS)*time.Millisecond, maxSessionsWait)
+		if params.Since == "" {
+			wait = 0
+		}
+		stamp := service.waitListing(ctx, params.Since, wait)
+		var listing map[string]json.RawMessage
+		if err := json.Unmarshal(channel.cachedListing(false), &listing); err != nil {
+			return nil, err
+		}
+		listing["stamp"], _ = json.Marshal(stamp)
+		return listing, nil
+	}
 }

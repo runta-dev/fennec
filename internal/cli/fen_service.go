@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fennec/internal/cloudops"
@@ -57,7 +58,10 @@ type fenSessionService struct {
 	listWait func(ctx context.Context, since string) (data []byte, ok bool, err error)
 	// held: a list_wait is keeping listing current, so neither the 5 s
 	// refresh nor each sessions.list call needs to list (FEN-468).
-	held       atomic.Bool
+	held atomic.Bool
+	// changed is closed (and replaced) whenever listing changes, for
+	// sessions.wait (FEN-468).
+	changed    chan struct{}
 	refreshing bool
 	updateDone chan struct{}
 	problem    string
@@ -126,6 +130,7 @@ func (service *fenSessionService) holdListing(ctx context.Context) {
 			service.sessions = sessions
 			service.listing = raw
 			service.problem = ""
+			service.markChangedLocked()
 			stamp = next
 			service.held.Store(true)
 		} else {
@@ -204,6 +209,42 @@ func (service *fenSessionService) update(ctx context.Context) {
 	service.sessions = sessions
 	service.listing = append(json.RawMessage{}, data...)
 	service.problem = ""
+	service.markChangedLocked()
+}
+
+// markChangedLocked wakes every sessions.wait; service.mu is held.
+func (service *fenSessionService) markChangedLocked() {
+	if service.changed != nil {
+		close(service.changed)
+	}
+	service.changed = make(chan struct{})
+}
+
+// waitListing returns the listing's stamp once it differs from since, or
+// after wait (or ctx ending) with it unchanged.
+func (service *fenSessionService) waitListing(ctx context.Context, since string, wait time.Duration) string {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		service.mu.Lock()
+		if service.changed == nil {
+			service.changed = make(chan struct{})
+		}
+		changed := service.changed
+		sum := sha256.Sum256(service.listing)
+		service.mu.Unlock()
+		stamp := hex.EncodeToString(sum[:12])
+		if stamp != since || wait <= 0 {
+			return stamp
+		}
+		select {
+		case <-ctx.Done():
+			return stamp
+		case <-deadline.C:
+			return stamp
+		case <-changed:
+		}
+	}
 }
 
 func (service *fenSessionService) handle(ctx context.Context, request fenServiceRequest) fenServiceReply {
