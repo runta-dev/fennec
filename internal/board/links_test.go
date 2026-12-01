@@ -64,13 +64,13 @@ func TestLinksShowOnBothThreadsAndInTheMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"id: DEL-2\n", "status: queued\n", "backlinks: [DEL-3 (duplicate)]\n", "- has duplicate DEL-3 [queued] Sync stall, again\n", "Looks like DEL-1 again"} {
+	for _, want := range []string{"id: DEL-2\n", "status: working\n", "backlinks: [DEL-3 (duplicate)]\n", "- has duplicate DEL-3 [working] Sync stall, again\n", "Looks like DEL-1 again"} {
 		if !strings.Contains(string(thread), want) {
 			t.Fatalf("DEL-2.md lacks %q:\n%s", want, thread)
 		}
 	}
 	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
-	if !strings.Contains(string(index), "- DEL-3 [queued] Sync stall, again\n") {
+	if !strings.Contains(string(index), "- DEL-3 [working] Sync stall, again\n") {
 		t.Fatal(string(index))
 	}
 
@@ -107,11 +107,9 @@ func TestMirrorIsRebuiltWhenMissing(t *testing.T) {
 func TestAgentLinksAndMergesItsRequest(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
-	r, _ := s.CreateRequest(p.ID, "me", "Sync stalls again", "")
+	s.RunID = RunIDs("calm-fox")
+	r, _ := s.CreateRequestForAgent(p.ID, "me", "Sync stalls again", "", nil, "codex")
 	old, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "")
-	if _, err := s.Claim(p.ID, r.Number, "calm-fox", "codex"); err != nil {
-		t.Fatal(err)
-	}
 	claimed, _ := s.Request(p.ID, r.Number)
 	prompt := RunPrompt(p, claimed, "fennec-terminal queue")
 	if !strings.Contains(prompt, "projects/"+p.ID+"/threads/") || !strings.Contains(prompt, "fennec-terminal queue merge "+p.ID+" 1 codex calm-fox DEL-<n>") {
@@ -219,7 +217,7 @@ func TestMentionsShowWhereTheyWereWritten(t *testing.T) {
 		t.Fatalf("%+v", related)
 	}
 	thread, _ := os.ReadFile(filepath.Join(s.ThreadsPath(p.ID), "DEL-1.md"))
-	if !strings.Contains(string(thread), "- mentioned by DEL-2 [queued] Queue freezes\n  - me, ") || !strings.Contains(string(thread), ": waiting on DEL-1 still\n") {
+	if !strings.Contains(string(thread), "- mentioned by DEL-2 [working] Queue freezes\n  - me, ") || !strings.Contains(string(thread), ": waiting on DEL-1 still\n") {
 		t.Fatal(string(thread))
 	}
 }

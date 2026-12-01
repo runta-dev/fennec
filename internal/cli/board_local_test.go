@@ -67,11 +67,33 @@ func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
 		"/v1/agents":                    false,
 		"/v1/agents/x":                  true,
 	} {
-		if got := local.forPath(path).local; got != wantLocal {
+		if got := local.forCall("GET", path).local; got != wantLocal {
 			t.Errorf("%s: local = %v, want %v", path, got, wantLocal)
 		}
 	}
-	if (boardClient{}).forPath("/v1/projects/this").local {
+	if (boardClient{}).forCall("GET", "/v1/projects/this").local {
 		t.Error("a cloud client became local")
+	}
+}
+
+// FEN-332: writes that start an agent go to the cloud, where runs are given
+// out and started in the same write; reads of them stay local.
+func TestLocalBoardSendsStartingWritesToTheCloud(t *testing.T) {
+	local := boardClient{local: true}
+	for _, c := range []struct {
+		method, path string
+		wantLocal    bool
+	}{
+		{"POST", "/v1/projects/this/requests", false},
+		{"POST", "/v1/projects/this/requests/12/continue", false},
+		{"POST", "/v1/projects/this/requests/12/retry", false},
+		{"GET", "/v1/projects/this/requests", true},
+		{"PATCH", "/v1/projects/this/requests/12", true},
+		{"POST", "/v1/projects/this/requests/12/links", true},
+		{"", "/v1/projects/this/requests", true},
+	} {
+		if got := local.forCall(c.method, c.path).local; got != c.wantLocal {
+			t.Errorf("%s %s: local = %v, want %v", c.method, c.path, got, c.wantLocal)
+		}
 	}
 }

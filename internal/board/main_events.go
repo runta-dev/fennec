@@ -105,8 +105,8 @@ func runEnd(r Request, now time.Time) string {
 }
 
 // eventStatus is whether a request's current status is worth an event.
-// A run that ended while the person had already written again is queued
-// for the next run: an intermediate step, so no event.
+// A run that ended while the person had already written again went straight
+// on to the next run (Working): an intermediate step, so no event.
 func eventStatus(status string) bool {
 	switch status {
 	case Review, Resolved, NeedsYou, Failed, Unknown:

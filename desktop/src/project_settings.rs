@@ -5,7 +5,7 @@
 //! search; its state still lives here.
 
 use crate::app::{FennecWindow, Route, secondary_button};
-use crate::board::{self, Concept, Project, QueueProject};
+use crate::board::{self, Concept, Project};
 use crate::i18n::{t, tf};
 use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
@@ -17,7 +17,6 @@ use serde_json::json;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     General,
-    Queue,
     Channels,
 }
 
@@ -40,7 +39,6 @@ pub struct State {
     knowledge_loaded: bool,
     filter: KnowledgeFilter,
     concept: String,
-    queue: Option<QueueProject>,
     /// Settings › Channels: the kind picker under "Add channel" is open.
     pub(crate) adding_channel: bool,
     /// Settings › Channels: the connect / edit form that is open.
@@ -124,18 +122,14 @@ impl FennecWindow {
         let Some(scope) = self.board_scope.clone() else { return; };
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let (knowledge, queue) = cx
-                .background_spawn(async move { worker_scope.run(|| { (board::knowledge(&id), board::queue()) }) })
+            let knowledge = cx
+                .background_spawn(async move { worker_scope.run(|| board::knowledge(&id)) })
                 .await;
             let _ = this.update(cx, |this, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
                 if let Ok(k) = knowledge {
                     this.settings.knowledge = k;
                 }
                 this.settings.knowledge_loaded = true;
-                if let Ok(q) = queue {
-                    this.settings.queue =
-                        q.into_iter().find(|q| q.project == this.settings.project);
-                }
                 cx.notify();
             });
         }));
@@ -206,7 +200,6 @@ impl FennecWindow {
     ) -> impl IntoElement {
         let tabs = [
             (Tab::General, "general", "sliders"),
-            (Tab::Queue, "queue", "layers"),
             (Tab::Channels, "channels", "plug"),
         ]
         .map(|(which, label, icon)| {
@@ -236,12 +229,10 @@ impl FennecWindow {
         });
         let body = match tab {
             Tab::General => self.general(p, cx).into_any_element(),
-            Tab::Queue => self.queue_tab(p, cx).into_any_element(),
             Tab::Channels => self.channels_tab(p, cx).into_any_element(),
         };
         let heading = match tab {
             Tab::General => "general",
-            Tab::Queue => "queue",
             Tab::Channels => "channels",
         };
         v_flex()
@@ -806,127 +797,6 @@ impl FennecWindow {
                 )
             })
             .into_any_element()
-    }
-
-    fn queue_tab(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
-        let paused = p.paused;
-        let working: Vec<board::Request> = self
-            .requests
-            .get(&p.id)
-            .map(|l| {
-                l.iter()
-                    .filter(|r| r.status == "working")
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        let waiting: Vec<board::Request> = self
-            .settings
-            .queue
-            .as_ref()
-            .map(|q| q.queued.clone())
-            .unwrap_or_default();
-        let row = |r: &board::Request, waiting: bool| {
-            let (pid, n) = (p.id.clone(), r.number);
-            h_flex()
-                .id(SharedString::from(format!("q-{}", r.number)))
-                .h(px(40.0))
-                .px(px(8.0))
-                .gap(px(10.0))
-                .rounded(px(7.0))
-                .hover(|s| s.bg(c("f_line").opacity(0.6)))
-                // FEN-316: opens the thread's session modal on its project.
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_thread(pid.clone(), n, window, cx);
-                }))
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(c("f_muted"))
-                        .child(format!("{}-{}", p.key, r.number)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(13.0))
-                        .child(r.title.clone()),
-                )
-                .when(!r.agent.is_empty(), |d| {
-                    d.child(ui::agent_icon(&r.agent, 15.0))
-                })
-                .child(ui::status_pill(if waiting { "queued" } else { "working" }))
-        };
-        v_flex()
-            .gap(px(18.0))
-            .child(
-                h_flex()
-                    .gap(px(12.0))
-                    .child(
-                        secondary_button(
-                            "queue-pause",
-                            if paused {
-                                t("resume_queue")
-                            } else {
-                                t("pause_queue")
-                            },
-                            false,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.patch_project(json!({"paused": !paused}), window, cx)
-                            },
-                        )),
-                    )
-                    .child(div().text_size(px(11.5)).text_color(c("f_muted")).child(
-                        match p.sync_status.as_str() {
-                            "offline" => t("queue_offline"),
-                            "pending" => t("queue_pending"),
-                            _ => String::new(),
-                        },
-                    )),
-            )
-            .child(
-                v_flex()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(t("now_heading")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(format!(
-                                "{} · {}",
-                                tf("in_progress", &[("n", &working.len().to_string())]),
-                                tf("waiting", &[("n", &waiting.len().to_string())])
-                            )),
-                    )
-                    .child(
-                        v_flex()
-                            .bg(c("f_card"))
-                            .border_1()
-                            .border_color(c("f_line"))
-                            .rounded(px(11.0))
-                            .px(px(6.0))
-                            .py(px(4.0))
-                            .when(working.is_empty() && waiting.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .py(px(20.0))
-                                        .text_size(px(12.5))
-                                        .text_color(c("f_muted"))
-                                        .child(t("queue_empty")),
-                                )
-                            })
-                            .children(working.iter().map(|r| row(r, false)))
-                            .children(waiting.iter().map(|r| row(r, true))),
-                    ),
-            )
     }
 }
 

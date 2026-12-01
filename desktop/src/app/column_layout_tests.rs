@@ -31,7 +31,7 @@ fn request(number: u64) -> Request {
     Request {
         number,
         title: format!("Request {number}"),
-        status: "queued".into(),
+        status: "working".into(),
         latest: Some(crate::board::Message { body: format!("Latest on {number}"), ..Default::default() }),
         ..Default::default()
     }

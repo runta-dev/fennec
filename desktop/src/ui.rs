@@ -360,7 +360,9 @@ pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
         .child(initial)
 }
 
-/// Request status pill: Needs you (tint), Running, Failed (red) and Queued (outline), Resolved.
+/// Request status pill: Needs you (tint), Running, Failed (red), Resolved.
+/// There is no Queued (FEN-332): a request runs from the moment it is filed,
+/// so anything else (an older board's "queued") shows as Running.
 pub fn status_pill(status: &str) -> Div {
     let (label, fg, bg, border) = match status {
         "failed" => (
@@ -387,12 +389,6 @@ pub fn status_pill(status: &str) -> Div {
             c("tint"),
             c("orange").opacity(0.35),
         ),
-        "working" => (
-            crate::i18n::t("working"),
-            c("ok"),
-            gpui::transparent_black(),
-            c("ok").opacity(0.45),
-        ),
         "resolved" => (
             crate::i18n::t("resolved"),
             c("f_muted"),
@@ -400,10 +396,10 @@ pub fn status_pill(status: &str) -> Div {
             gpui::transparent_black(),
         ),
         _ => (
-            crate::i18n::t("queued"),
-            c("f_muted"),
+            crate::i18n::t("working"),
+            c("ok"),
             gpui::transparent_black(),
-            c("f_field"),
+            c("ok").opacity(0.45),
         ),
     };
     div()

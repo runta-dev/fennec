@@ -47,7 +47,6 @@
     "desktop.run_local": {"en-GB":"This Mac","en-US":"This Mac","zh-CN":"此 Mac"},
     "desktop.run_cloud": {"en-GB":"Cloud computer","en-US":"Cloud computer","zh-CN":"云端电脑"},
     "desktop.run": {"en-GB":"Run","en-US":"Run","zh-CN":"执行"},
-    "desktop.queue_pending": {"en-GB":"Changes waiting to sync","en-US":"Changes waiting to sync","zh-CN":"修改待同步"},
     "desktop.offline": {"en-GB":"Offline","en-US":"Offline","zh-CN":"离线"},
     "desktop.offline_since": {"en-GB":"Offline · {age} ago","en-US":"Offline · {age} ago","zh-CN":"离线 · {age}前"},
     "desktop.stalled": {"en-GB":"The agent stopped before finishing · reply to continue","en-US":"The agent stopped before finishing · reply to continue","zh-CN":"Agent 中途停下，没有汇报结果 · 回复即可继续"},
@@ -59,17 +58,6 @@
     "desktop.permission_allowed": {"en-GB":"{name} allowed the agent to run","en-US":"{name} allowed the agent to run","zh-CN":"{name} 允许 Agent 运行"},
     "desktop.permission_denied": {"en-GB":"{name} didn't let the agent run","en-US":"{name} didn't let the agent run","zh-CN":"{name} 拒绝 Agent 运行"},
     "desktop.asking_unknown_tool": {"en-GB":"The agent wants to use a tool","en-US":"The agent wants to use a tool","zh-CN":"Agent 想用一个工具"},
-    "desktop.queue_offline": {"en-GB":"Cloud unavailable · local changes are saved","en-US":"Cloud unavailable · local changes are saved","zh-CN":"云端暂不可用 · 修改已保存在本机"},
-    "desktop.paused": {
-      "en-GB": "Paused",
-      "en-US": "Paused",
-      "zh-CN": "已暂停"
-    },
-    "desktop.pause_hint": {
-      "en-GB": "Pausing keeps current runs active",
-      "en-US": "Pausing keeps current runs active",
-      "zh-CN": "暂停后，当前请求仍会继续运行"
-    },
     "desktop.view_session": {
       "en-GB": "Open session",
       "en-US": "Open session",
@@ -89,11 +77,6 @@
       "en-GB": "Drag queued requests to change their order",
       "en-US": "Drag queued requests to change their order",
       "zh-CN": "拖动排队中的请求调整顺序"
-    },
-    "desktop.pause_queue": {
-      "en-GB": "Pause project",
-      "en-US": "Pause project",
-      "zh-CN": "暂停项目"
     },
     "desktop.repository_optional": {
       "en-GB": "Repository (optional)",
@@ -119,16 +102,6 @@
       "en-GB": "Failed",
       "en-US": "Failed",
       "zh-CN": "失败"
-    },
-    "desktop.run_next": {
-      "en-GB": "Run next",
-      "en-US": "Run next",
-      "zh-CN": "下一个执行"
-    },
-    "desktop.resume_queue": {
-      "en-GB": "Resume project",
-      "en-US": "Resume project",
-      "zh-CN": "恢复项目"
     },
     "desktop.app_appearance": {"en-US":"Appearance","zh-CN":"外观"},
     "desktop.app_system": {"en-US":"System","zh-CN":"跟随系统"},
@@ -163,7 +136,6 @@
     "desktop.account": {"en-US": "Account", "zh-CN": "账户"},
     "desktop.signed_in_as": {"en-US": "Signed in as", "zh-CN": "当前账户"},
     "desktop.usage_and_billing": {"en-US": "Usage and billing", "zh-CN": "用量与账单"},
-    "desktop.now_heading": {"en-US": "Now", "zh-CN": "当前"},
     "ui.open_fennec_window": {"en-US": "Open Fennec window", "zh-CN": "打开 Fennec 窗口"},
     "ui.fennec_desktop": {"en-US": "Fennec Desktop", "ja": "Fennec Desktop", "ko": "Fennec Desktop", "zh-CN": "Fennec Desktop", "zh-TW": "Fennec Desktop"},
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
@@ -343,12 +315,6 @@
     "desktop.starter_queue_name": {"en-GB": "My tasks", "en-US": "My tasks", "zh-CN": "我的任务"},
     "desktop.starter_queue_description_retired": {"en-US": "Send what you need here. Agents take it in turn and reply to you. Delete this project if you don't need it.", "zh-CN": "把要做的事发到这里，Agent 会依次接手并回复你。不需要可以删除。"},
     "desktop.starter_queue_description": {"en-GB": "Send what you need here. Agents take it in turn and reply to you.", "en-US": "Send what you need here. Agents take it in turn and reply to you.", "zh-CN": "把要做的事发到这里，Agent 会依次接手并回复你。"},
-    "desktop.queued": {"en-US": "Queued", "zh-CN": "排队中"},
-    "desktop.queued_wait": {"en-US": "Waiting for an agent", "zh-CN": "等待 Agent 接手"},
-    "desktop.queued_soon": {"en-US": "Starting soon", "zh-CN": "即将开始"},
-    "desktop.queued_paused": {"en-US": "Project paused", "zh-CN": "项目已暂停"},
-    "desktop.queued_hint": {"en-US": "It starts as soon as its agent is ready. Its replies and live output will show here.", "zh-CN": "Agent 就绪后马上开始，它的回复和实时输出会显示在这里。"},
-    "desktop.queued_hint_paused": {"en-US": "It starts once the project is resumed. Its replies and live output will show here.", "zh-CN": "恢复项目后才会开始，它的回复和实时输出会显示在这里。"},
     "desktop.queued_starting": {"en-US": "Starting…", "zh-CN": "正在启动…"},
     "desktop.remove": {"en-US": "Remove", "zh-CN": "移除"},
     "desktop.reopen": {"en-US": "Reopen", "zh-CN": "重新打开"},
@@ -406,7 +372,6 @@
     "desktop.untitled_session": {"en-US": "Untitled session", "zh-CN": "未命名会话"},
     "desktop.upload_image": {"en-US": "Upload image…", "zh-CN": "上传图片…"},
     "desktop.attach_images": {"en-US": "Attach images", "zh-CN": "添加图片"},
-    "desktop.waiting": {"en-US": "{n} waiting", "zh-CN": "{n} 个等待中"},
     "desktop.working": {
       "en-GB": "Running",
       "en-US": "Running",
@@ -418,11 +383,6 @@
     "ios.queue_demo_only": {"en-US": "Not available in the demo", "zh-CN": "演示模式下不可用"},
     "ios.marked_done": {"en-US": "Marked done", "zh-CN": "已标记完成"},
     "ios.undo": {"en-US": "Undo", "zh-CN": "撤销"},
-    "ios.reorder": {"en-US": "Reorder", "zh-CN": "调整顺序"},
-    "ios.reorder_queued": {"en-US": "Reorder queued", "zh-CN": "调整排队顺序"},
-    "ios.reorder_hint": {"en-US": "Drag queued requests to change their order. The top one starts next.", "zh-CN": "拖动排队中的请求调整顺序，最上面的下一个开始。"},
-    "ios.resume": {"en-US": "Resume", "zh-CN": "恢复"},
-    "ios.queue_paused_hint": {"en-US": "New requests wait. Current runs keep going.", "zh-CN": "新的请求会等待，正在运行的继续运行。"},
     "ios.queue_stale": {"en-US": "Last synced {age} ago · statuses may be out of date", "zh-CN": "{age}前同步 · 状态可能不是最新的"},
     "ios.link_to_request": {"en-US": "Link to request…", "zh-CN": "关联到请求…"},
     "ios.link_title": {"en-US": "Link {ref}", "zh-CN": "关联 {ref}"},
@@ -1980,13 +1940,6 @@
       "ko": "디스크",
       "zh-CN": "磁盘",
       "zh-TW": "磁碟"
-    },
-    "ui.done": {
-      "en-US": "Done",
-      "ja": "完了",
-      "ko": "완료",
-      "zh-CN": "已完成",
-      "zh-TW": "已完成"
     },
     "ui.enabled": {
       "en-US": "Enabled",

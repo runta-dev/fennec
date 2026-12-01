@@ -33,7 +33,7 @@ func TestThreadTool(t *testing.T) {
 	fmt.Sscanf(out, "Filed NR-%d", &n)
 	ref := fmt.Sprintf("NR-%d", n)
 	r, err := s.Request(p.ID, n)
-	if err != nil || r.Author != "shiqimei" || r.Title != "Dark mode" || r.Status != board.Queued {
+	if err != nil || r.Author != "shiqimei" || r.Title != "Dark mode" || r.Status != board.Working || !r.Starting() {
 		t.Fatalf("filed %+v, %v", r, err)
 	}
 	// FEN-298: another project's threads belong to its own owner agent.
@@ -52,9 +52,9 @@ func TestThreadTool(t *testing.T) {
 	if last := r.Messages[len(r.Messages)-1]; last.Body != "Use the system setting too." || last.Author != "shiqimei" {
 		t.Fatalf("follow-up message %+v", last)
 	}
-	// A queued request can't be marked done; the error says why.
-	if out, err = tools.Call("thread", json.RawMessage(`{"action":"status","ref":"`+ref+`","status":"done"}`)); err == nil || !strings.Contains(err.Error(), "queued") {
-		t.Fatalf("done on queued = %q, %v", out, err)
+	// A working request can't be marked done; the error says why.
+	if out, err = tools.Call("thread", json.RawMessage(`{"action":"status","ref":"`+ref+`","status":"done"}`)); err == nil || !strings.Contains(err.Error(), "working") {
+		t.Fatalf("done on working = %q, %v", out, err)
 	}
 	if _, err = tools.Call("reply", json.RawMessage(`{"text":"Filed NR-1."}`)); err != nil {
 		t.Fatal(err)

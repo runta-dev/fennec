@@ -1,18 +1,18 @@
-// Package queuescheduler is shared by the cloud-primary service and the Mac
-// backup. It chooses work; the executor always uses herdr-core sessions.
+// Package queuescheduler is shared by the cloud computer's queue service and
+// the Mac. It watches the sessions requests run in (herdr-core terminals).
+// It does not hand out work: a request's run is given out in the write that
+// files it and started by the process that made that write (board.Launcher,
+// StartRun; FEN-332).
 package queuescheduler
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fennec/internal/board"
-	r "fennec/internal/runtime"
 	"fmt"
 	"log"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 )
@@ -170,18 +170,6 @@ func (s Scheduler) report(err error) {
 	}
 }
 
-func (s Scheduler) startFailed(project string, number int, session string, err error) error {
-	if errors.Is(err, ErrInputUnconfirmed) {
-		_, err = s.Store.FailInput(project, number, session)
-		return err
-	}
-	if errors.Is(err, r.ErrAgentExecutableMissing) {
-		_, err = s.Store.Reconcile(project, number, session, "not_started")
-		return err
-	}
-	_, err = s.Store.Fail(project, number, session)
-	return err
-}
 func (s Scheduler) Run(ctx context.Context) {
 	// Tags are gone (FEN-326): drop the keys older builds left on the board,
 	// in the background, since each file is a journal write of its own.
@@ -210,20 +198,18 @@ func (s Scheduler) Step(ctx context.Context) error {
 	if err := s.Store.Recover(); err != nil {
 		return err
 	}
-	if err := s.Store.QueuePendingFollowUps(); err != nil {
-		return err
+	// Requests from older builds that still need a run get it now. Only
+	// the cloud computer gives out runs; a Mac's replica would race it.
+	if s.Store.Role != "local" {
+		if n, err := s.Store.StartLeftovers(); err != nil {
+			return err
+		} else if n > 0 {
+			log.Printf("queue execution: started %d requests left waiting by an older build", n)
+		}
 	}
 	queues, err := s.Store.Queue()
 	if err != nil {
 		return err
-	}
-	hasFollowUp := func(q board.QueueProject) bool {
-		for _, r := range q.Queued {
-			if len(r.Runs) > 0 {
-				return true
-			}
-		}
-		return false
 	}
 	var states map[string]string
 	// A failed listing is never treated as an empty authoritative snapshot.
@@ -242,7 +228,6 @@ func (s Scheduler) Step(ctx context.Context) error {
 			return err
 		}
 	}
-	sort.SliceStable(queues, func(i, j int) bool { return hasFollowUp(queues[i]) && !hasFollowUp(queues[j]) })
 	states, titles, agents := map[string]string{}, map[string]string{}, map[string]string{}
 	since := map[string]time.Time{}
 	apps := map[string]string{}
@@ -261,7 +246,6 @@ func (s Scheduler) Step(ctx context.Context) error {
 		sessions[v.ID] = v
 	}
 	s.reclaim(ctx, listed)
-	routing := s.Store.Routing()
 	control := s.Store.LocalControl()
 	for _, q := range queues {
 		// A stalled run's agent that starts working again (its background job
@@ -294,6 +278,12 @@ func (s Scheduler) Step(ctx context.Context) error {
 		}
 		for _, r := range q.Active {
 			if r.RunLocation != s.Store.Role {
+				// A run routed to the Mac that the Mac never started (it
+				// is offline) fails instead of waiting for it.
+				if s.Store.Role == "cloud" && r.Starting() && now.Sub(r.Runs[len(r.Runs)-1].Started) >= StartWithin {
+					_, err := s.Store.Reconcile(q.Project, r.Number, r.Session, "not_started")
+					s.report(err)
+				}
 				continue
 			}
 			state := states[r.ExecutionSession()]
@@ -345,21 +335,8 @@ func (s Scheduler) Step(ctx context.Context) error {
 				}
 				continue
 			}
-			if r.Status == board.Working && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "starting" {
-				p, e := s.Store.Project(q.Project)
-				if e != nil {
-					return e
-				}
-				attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				e = s.Executor.Start(attempt, p, r, board.RunPrompts(p, r, s.Command))
-				cancel()
-				if e != nil {
-					s.report(e)
-					e = s.startFailed(p.ID, r.Number, r.Session, e)
-				} else {
-					_, e = s.Store.Reconcile(p.ID, r.Number, r.Session, "live")
-				}
-				s.report(e)
+			if r.Starting() {
+				s.report(s.pickUp(ctx, q.Project, r, state, control))
 				continue
 			}
 			// A running request whose session ended, or that no longer exists at
@@ -382,90 +359,6 @@ func (s Scheduler) Step(ctx context.Context) error {
 				s.report(err)
 			}
 		}
-		if q.Paused {
-			continue
-		}
-		p, err := s.Store.Project(q.Project)
-		if err != nil {
-			return err
-		}
-		var worker board.Worker
-		for _, w := range q.Workers {
-			if w.On {
-				worker = w
-				break
-			}
-		}
-		if worker.Agent == "" {
-			continue
-		}
-		for _, request := range q.Queued {
-			worker := worker
-			chosen := false
-			for _, w := range q.Workers {
-				if w.On && w.Agent == request.Agent {
-					worker, chosen = w, true
-					break
-				}
-			}
-			// A request posted for an agent that isn't one of the queue's
-			// turned-on workers (FEN-110: the iPhone's + menu picks any agent
-			// ready on the cloud computer; FEN-145: so does the desktop
-			// composer) still goes to that agent, follow-ups included, since
-			// queues no longer have an Agents setting to pick workers with.
-			if !chosen && request.Agent != "" && board.Agents[request.Agent] {
-				worker = board.Worker{Agent: request.Agent, On: true}
-			}
-			target := routing.Locations[worker.Agent]
-			if target == "" {
-				target = "local"
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if target != s.Store.Role {
-				if s.Store.Role == "cloud" && target == "local" && control.Primary {
-					s.report(s.Store.Propose(p.ID, request.Number, worker.Agent, control.Epoch))
-				}
-				continue
-			}
-			if !s.Store.AttachmentsReady(request) {
-				continue
-			}
-			id := newRunID()
-			if s.Store.Role == "local" && control.Primary {
-				if request.Offer == nil || request.Offer.Epoch != control.Epoch || request.Offer.Agent != worker.Agent {
-					continue
-				}
-				id = request.Offer.ID
-			}
-			claimed, err := s.Store.ClaimAt(p.ID, request.Number, id, worker.Agent, target)
-			if errors.Is(err, board.ErrConflict) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			prompt := board.RunPrompts(p, claimed, s.Command)
-			attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			err = s.Executor.Start(attempt, p, claimed, prompt)
-			cancel()
-			if err != nil {
-				s.report(err)
-				err = s.startFailed(p.ID, claimed.Number, id, err)
-				s.report(err)
-				continue
-			}
-			_, err = s.Store.Reconcile(p.ID, claimed.Number, id, "live")
-			s.report(err)
-		}
 	}
 	return nil
-}
-func newRunID() string {
-	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		panic(err)
-	}
-	return fmt.Sprintf("%x", id[:])
 }

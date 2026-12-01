@@ -46,7 +46,8 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 	exe, _ := os.Executable()
 	home := t.TempDir()
 	executor := queueMacExecutor{core: core, home: home, exe: exe}
-	store := board.Store{Home: home}
+	store := board.Store{Home: home, RunID: board.RunIDs("0123456789abcdef0123456789abcdef", "11111111111111111111111111111111")}
+	store.SetRouting(board.Routing{Locations: map[string]string{"codex": "local"}})
 	p, err := store.CreateProject(board.Project{Name: "Fixture", Workers: []board.Worker{{Agent: "codex", On: true}}})
 	if err != nil {
 		t.Fatal(err)
@@ -63,9 +64,8 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err = store.ClaimAt(p.ID, r.Number, "0123456789abcdef0123456789abcdef", "codex", "local")
-	if err != nil {
-		t.Fatal(err)
+	if r.Session != "0123456789abcdef0123456789abcdef" || r.Agent != "codex" || r.RunLocation != "local" {
+		t.Fatal(r)
 	}
 	if err := executor.Start(ctx, p, r, board.Prompt{Full: "No inference: subprocess fixture"}); err != nil {
 		t.Fatal(err)
@@ -113,12 +113,8 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 	if _, err = store.Complete(p.ID, r.Number, r.Session, r.Agent, "Question", board.NeedsYou); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.FollowUp(p.ID, r.Number, "me", "Follow-up fixture", nil); err != nil {
-		t.Fatal(err)
-	}
-	r, err = store.ClaimAt(p.ID, r.Number, "11111111111111111111111111111111", "codex", "local")
-	if err != nil {
-		t.Fatal(err)
+	if r, err = store.FollowUp(p.ID, r.Number, "me", "Follow-up fixture", nil); err != nil || r.Session != "11111111111111111111111111111111" || r.RunLocation != "local" {
+		t.Fatal(r, err)
 	}
 	if err = executor.Start(ctx, p, r, board.Prompt{Full: "Follow-up fixture"}); err != nil {
 		t.Fatal(err)

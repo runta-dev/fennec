@@ -9,14 +9,12 @@ import (
 // channel, which is pending for the owner agent like a person's message.
 func TestMainEventsFromFinishedRuns(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("quiet-elk", "calm-fox", "bold-owl")
 	p, _ := s.CreateProject(Project{Name: "Fennec"})
 	old, _ := s.CreateRequest(p.ID, "shiqi", "Old work", "done long ago")
-	s.Claim(p.ID, old.Number, "quiet-elk", "claude")
 	s.Complete(p.ID, old.Number, "quiet-elk", "claude", "old", Resolved)
 	a, _ := s.CreateRequest(p.ID, "shiqi", "Remove the toast", "body")
 	b, _ := s.CreateRequest(p.ID, "shiqi", "Ask something", "body")
-	s.Claim(p.ID, a.Number, "calm-fox", "claude")
-	s.Claim(p.ID, b.Number, "bold-owl", "claude")
 
 	// The first look only records where things are: no flood of old news.
 	if n, err := s.NoteMainEvents(p.ID); err != nil || n != 0 {
@@ -68,6 +66,7 @@ func TestMainEventsFromFinishedRuns(t *testing.T) {
 // an event carrying the question; one that stalls is too.
 func TestMainEventsForAskingAndStalled(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox", "bold-owl")
 	p, _ := s.CreateProject(Project{Name: "Fennec"})
 	a, _ := s.CreateRequest(p.ID, "shiqi", "Warm pool", "body")
 	b, _ := s.CreateRequest(p.ID, "shiqi", "Quiet one", "body")
@@ -75,7 +74,6 @@ func TestMainEventsForAskingAndStalled(t *testing.T) {
 		n       int
 		session string
 	}{{a.Number, "calm-fox"}, {b.Number, "bold-owl"}} {
-		s.Claim(p.ID, x.n, x.session, "claude")
 		if _, err := s.Reconcile(p.ID, x.n, x.session, "live"); err != nil {
 			t.Fatal(err)
 		}

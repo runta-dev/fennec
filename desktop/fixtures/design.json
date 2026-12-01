@@ -206,7 +206,7 @@
         ],
         "number": 39,
         "replies": 0,
-        "status": "queued",
+        "status": "working",
         "title": "How long do sessions survive after the cloud computer shuts down?",
         "updated": "2026-11-19T08:27:29Z"
       },
@@ -273,7 +273,7 @@
       ],
       "number": 39,
       "replies": 0,
-      "status": "queued",
+      "status": "working",
       "title": "How long do sessions survive after the cloud computer shuts down?",
       "updated": "2026-11-19T08:27:29Z"
     },
@@ -380,7 +380,6 @@
       "queue": 3
     },
     "/v1/projects/website/requests": [],
-    "/v1/queue": [],
     "/v1/projects/fennec/main": {
       "working": false,
       "next": 7,

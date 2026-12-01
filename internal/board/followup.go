@@ -5,46 +5,73 @@ func (r Request) HasPendingFollowUp() bool {
 	return len(r.PendingFollowUps()) > 0
 }
 
-// QueuePendingFollowUps handles a user reply replicated after the agent's
-// completion. A working/uncertain execution continues owning its slot.
-func (s Store) QueuePendingFollowUps() error {
+// LegacyQueued is the status older builds filed requests with. A board can
+// still hold it: requests that were waiting when Fennec was updated, and ones
+// an older Mac writes into its replica (FEN-332).
+const LegacyQueued = "queued"
+
+// StartLeftovers starts the requests that need a run but did not get one in
+// the write that asked for it: "queued" ones from older builds, and finished
+// ones whose follow-up arrived by replication from an older Mac (its client
+// wrote the reply into the Mac's board, not through this computer). Each
+// gets its run and session now; nothing waits.
+func (s Store) StartLeftovers() (int, error) {
 	unlock, err := s.lock()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	defer unlock()
+	type begun struct {
+		p       Project
+		r       Request
+		release func()
+	}
+	var started []begun
+	defer func() {
+		unlock()
+		for _, b := range started {
+			s.launch(b.p, b.r, b.release)
+		}
+	}()
 	projects, err := s.Projects()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, p := range projects {
 		list, err := s.sharedRequests(p.ID)
 		if err != nil {
-			return err
+			return len(started), err
 		}
 		for _, item := range list {
-			if item.Status != NeedsYou && item.Status != Review && item.Status != Failed && item.Status != Resolved {
-				continue
-			}
-			// The cached summary says whether a follow-up is pending, so only
-			// those requests are read in full (FEN-275).
-			if c, err := s.summaryEntry(p.ID, item.Number); err != nil || !c.followUp {
+			switch item.Status {
+			case LegacyQueued:
+			case NeedsYou, Review, Failed, Resolved:
+				// The cached summary says whether a follow-up is pending, so
+				// only those requests are read in full (FEN-275).
+				if c, err := s.summaryEntry(p.ID, item.Number); err != nil || !c.followUp {
+					continue
+				}
+			default:
 				continue
 			}
 			r, err := s.Request(p.ID, item.Number)
 			if err != nil {
-				return err
+				return len(started), err
 			}
-			if !r.HasPendingFollowUp() {
+			if r.Status != LegacyQueued && !r.HasPendingFollowUp() {
 				continue
 			}
-			r.Status, r.QueuedAt, r.Updated, r.Offer = Queued, s.now(), s.now(), nil
+			s.begin(p, &r, s.now())
+			release := s.holdStart(r)
 			if err = s.commit(s.requestPath(p.ID, r.Number), r); err != nil {
-				return err
+				if release != nil {
+					release()
+				}
+				return len(started), err
 			}
+			started = append(started, begun{p, r, release})
 		}
 	}
-	return nil
+	return len(started), nil
 }
 
 // PendingFollowUps are the person's messages that no run has been given yet.
@@ -66,7 +93,7 @@ func (r Request) PendingFollowUps() []Message {
 
 // Steer records that messages the person sent while the agent was working
 // were typed into its running session (FEN-169), so they belong to the
-// current run: its reply answers them and they are not queued again.
+// current run: its reply answers them and they don't start another run.
 func (s Store) Steer(project string, n int, session string, uids []string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {

@@ -131,7 +131,7 @@ final class QueueStore {
         }
         for i in list.indices {
             guard let pending = pendingReplies["\(project)/\(list[i].number)"]?.filter({ !$0.sent }), !pending.isEmpty else { continue }
-            list[i].status = "queued"
+            list[i].status = "working"
             list[i].failure = nil
             if let last = pending.last?.message { list[i].latest = last }
         }
@@ -409,7 +409,7 @@ final class QueueStore {
     }
 
     /// Sends a new request without waiting for the board, like Mark done
-    /// (FEN-22): it shows as Queued in the list and its thread at once,
+    /// (FEN-22): it shows as Running in the list and its thread at once,
     /// with a success tap, and the board's number takes over when the POST
     /// answers. Returns the number to open its thread with. A refused
     /// request is removed again and comes back in `unsent`.
@@ -426,7 +426,7 @@ final class QueueStore {
         nextLocalNumber -= 1
         let key = "\(project)/\(number)"
         let at = ISO8601DateFormatter().string(from: .now)
-        var local = BoardRequest(number: number, title: title, status: "queued", author: author, created: at, updated: at)
+        var local = BoardRequest(number: number, title: title, status: "working", author: author, created: at, updated: at)
         local.agent = agent?.launcherID
         local.messages = [BoardMessage(id: 1, author: author, body: trimmed, at: at, attachments: images.isEmpty ? nil : images)]
         local.latest = local.messages?.first
@@ -471,7 +471,7 @@ final class QueueStore {
     @ObservationIgnored private var nextLocalMessage = -1
 
     /// Puts replies the board doesn't list yet at the end of `request`, and
-    /// forgets the ones it has. Unsent ones keep the thread Queued.
+    /// forgets the ones it has. Unsent ones keep the thread Running.
     private func mergePendingReplies(_ project: String, _ number: Int, into request: inout BoardRequest) {
         let key = "\(project)/\(number)"
         guard var pending = pendingReplies[key] else { return }
@@ -484,16 +484,17 @@ final class QueueStore {
             request.latest = waiting.last?.message
         }
         if pending.contains(where: { !$0.sent }) {
-            request.status = "queued"
+            request.status = "working"
             request.failure = nil
         }
     }
 
-    /// A reply; it sends the request back to the queue (the desktop's
-    /// continue_request). An empty reply is Retry.
+    /// A reply; it sends the request back to work at once (the desktop's
+    /// continue_request; there is no Queued status, FEN-332). An empty reply
+    /// is Retry.
     ///
     /// Like Mark done (FEN-22), it doesn't wait for the board (FEN-58): the
-    /// message shows in the thread at once and the request turns Queued.
+    /// message shows in the thread at once and the request turns Running.
     /// Replies to one thread reach the board in order. A failed one is
     /// taken out again, with an error tap; the thread puts its text back.
     func reply(_ project: String, _ number: Int, text: String, images: [BoardAttachment] = []) async -> Bool {
@@ -520,7 +521,7 @@ final class QueueStore {
                     r.messages = (r.messages ?? []) + [message]
                     r.latest = message
                 }
-                r.status = "queued"
+                r.status = "working"
                 r.failure = nil
             }
         }
@@ -601,13 +602,6 @@ final class QueueStore {
         }
     }
 
-    /// Moves a queued request in front of `before` (0: to the front).
-    func move(_ project: String, _ number: Int, before: Int) async {
-        if core == nil { demoMove(project, number, before: before); return }
-        guard let number = await onBoard(project, number) else { return }
-        await change(project) { _ = try await call("POST", "/v1/projects/\(project)/requests/\(number)/move", ["before": before]) }
-    }
-
     /// Links `number` to `to` as "related" or "duplicate"; "" removes the link.
     func link(_ project: String, _ number: Int, to: Int, kind: String) async {
         if core == nil { demoLink(project, number, to: to, kind: kind); return }
@@ -626,13 +620,6 @@ final class QueueStore {
         } catch {
             actionError = error.localizedDescription
             return false
-        }
-    }
-
-    func setPaused(_ project: String, _ paused: Bool) async {
-        if let i = projects.firstIndex(where: { $0.id == project }) { projects[i].paused = paused }
-        if !(await update(project, ["paused": paused])), let i = projects.firstIndex(where: { $0.id == project }) {
-            projects[i].paused = !paused
         }
     }
 
@@ -756,8 +743,6 @@ extension QueueStore {
               return r }(),
             request(119, "Show times in the local time zone", "working", agent: "claude", minutes: 18, latest: "Running go test ./internal/board…"),
             request(125, "Menu bar session count", "working", agent: "codex", minutes: 20, latest: "Reading Panel.swift…"),
-            request(124, "Waiting card on the iPhone thread", "queued", minutes: 2, latest: "Show the same waiting card as the desktop."),
-            request(126, "Website changelog page", "queued", minutes: 1, latest: "Group the changelog by version."),
             request(115, "Open session in a modal", "resolved", agent: "claude", minutes: 600, latest: "Session opens in a modal over the thread."),
         ]
         store.requests["errand"] = []
@@ -775,7 +760,7 @@ extension QueueStore {
     fileprivate func demoPost(_ project: String, title: String, text: String, agent: AgentKind? = nil) -> BoardRequest {
         let n = (list(project).map(\.number).max() ?? 0) + 1
         let at = ISO8601DateFormatter().string(from: .now)
-        var r = BoardRequest(number: n, title: title, status: "queued", author: author, created: at, updated: at)
+        var r = BoardRequest(number: n, title: title, status: "working", author: author, created: at, updated: at)
         r.agent = agent?.launcherID
         r.messages = [BoardMessage(id: 1, author: author, body: text, at: at)]
         requests[project, default: []].append(r)
@@ -798,8 +783,8 @@ extension QueueStore {
         }
     }
 
-    /// A reply in the demo goes back to the queue, as on the board; then an
-    /// agent picks it up and answers, like the sample sessions do.
+    /// A reply in the demo goes straight back to work, as on the board; then
+    /// the agent answers, like the sample sessions do.
     fileprivate func demoReply(_ project: String, _ number: Int, text: String, images: [BoardAttachment]) {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let agent = self.project(project)?.workers.first(where: \.on)?.agent ?? "claude"
@@ -815,11 +800,9 @@ extension QueueStore {
         if !body.isEmpty || !images.isEmpty {
             append { BoardMessage(id: $0, author: author, body: body, at: at(), attachments: images.isEmpty ? nil : images) }
         }
-        demoUpdate(project, number) { $0.status = "queued"; $0.failure = nil }
+        demoUpdate(project, number) { $0.status = "working"; $0.failure = nil; $0.agent = agent }
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            self?.demoUpdate(project, number) { $0.status = "working"; $0.agent = agent }
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(4.5))
             guard let self, self.thread(project, number)?.status == "working" else { return }
             append { BoardMessage(id: $0, agent: agent, body: "Done. I made the change you asked for and ran the tests; they pass. Ready for your review.", at: at()) }
             self.demoUpdate(project, number) { $0.status = "review" }
@@ -856,15 +839,6 @@ extension QueueStore {
     }
 
     private static func isPNG(_ data: Data) -> Bool { data.starts(with: [0x89, 0x50, 0x4E, 0x47]) }
-
-    fileprivate func demoMove(_ project: String, _ number: Int, before: Int) {
-        guard var list = requests[project], let from = list.firstIndex(where: { $0.number == number }) else { return }
-        let moved = list.remove(at: from)
-        let to = before == 0 ? list.firstIndex { $0.status_ == .queued } ?? list.count
-            : list.firstIndex { $0.number == before } ?? list.count
-        list.insert(moved, at: to)
-        requests[project] = list
-    }
 }
 
 // MARK: Pushed events (FEN-60; internal/board/watch.go)

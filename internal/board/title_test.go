@@ -35,7 +35,8 @@ func TestSessionTitle(t *testing.T) {
 }
 
 func TestRetitleFollowsOnlyTheWorkingSession(t *testing.T) {
-	s := Store{Home: t.TempDir()}
+	session := strings.Repeat("cd", 16)
+	s := Store{Home: t.TempDir(), RunID: RunIDs(session)}
 	p, _ := s.CreateProject(Project{Name: "Work"})
 	text := "Sync the thread title with the session\nand keep this as the body"
 	r, err := s.CreateRequest(p.ID, "me", "Sync the thread title with the session", text)
@@ -43,11 +44,10 @@ func TestRetitleFollowsOnlyTheWorkingSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = s.Retitle(p.ID, r.Number, "ababababababababababababababababab"[:32], "Early"); !errors.Is(err, ErrConflict) {
-		t.Fatal("an unclaimed request must not be retitled", err)
+		t.Fatal("a session that is not the request's run must not retitle it", err)
 	}
-	session := strings.Repeat("cd", 16)
-	if r, err = s.Claim(p.ID, r.Number, session, "claude"); err != nil {
-		t.Fatal(err)
+	if r.Session != session {
+		t.Fatal(r.Session)
 	}
 	updated := r.Updated
 	if err = s.Retitle(p.ID, r.Number, strings.Repeat("ef", 16), "Other"); !errors.Is(err, ErrConflict) {
@@ -68,15 +68,12 @@ func TestRetitleFollowsOnlyTheWorkingSession(t *testing.T) {
 // FEN-330: a thread the owner agent filed keeps its title (written in the
 // person's language) when the agent names its session.
 func TestRetitleKeepsTheOwnerAgentsTitle(t *testing.T) {
-	s := Store{Home: t.TempDir()}
+	session := strings.Repeat("cd", 16)
+	s := Store{Home: t.TempDir(), RunID: RunIDs(session)}
 	p, _ := s.CreateProject(Project{Name: "Work"})
 	r, err := s.CreateRequestFrom(p.ID, "me", "Carte : la demande d’origine", "Show the request on the card.", nil, Choice{},
 		&Origin{Author: "me", Body: "la carte ne dit pas ce qui a été demandé", Channel: OriginChannel, Messages: []int{3}})
 	if err != nil {
-		t.Fatal(err)
-	}
-	session := strings.Repeat("cd", 16)
-	if _, err = s.Claim(p.ID, r.Number, session, "claude"); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Retitle(p.ID, r.Number, session, "card original request"); err != nil {

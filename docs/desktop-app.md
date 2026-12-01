@@ -58,11 +58,11 @@ between rows. Typography is medium weight (500) throughout.
   every thread status change shows as a centred event line
   (`FEN-n → review`, FEN-312) followed by the owner agent's reply.
 - Right: **Sessions**, the open threads grouped *Needs you*, *Failed*,
-  *In review*, *Working*, *Queued*. Cards: title, status, the latest message
+  *In review*, *Working* (there is no Queued, FEN-332). Cards: title, status, the latest message
   (on hover), then `KEY-n`, agent icon, age. There is no New Request box and
   no Open/Resolved switch (FEN-296). Fennec has no tags (FEN-326).
 - **There is no thread page (FEN-316).** Opening a thread (a card, an event
-  line, a `KEY-n` in an owner-agent reply, a row in Settings › Execution)
+  line, a `KEY-n` in an owner-agent reply)
   shows its agent's terminal in the session modal over the channel; a thread
   whose session ended is resumed first, one that never started says so.
 - *Mark done* (In review threads only): on the Sessions card in place of the
@@ -152,27 +152,27 @@ The Mac daemon exposes it to the app as the control method `board.call`
 | `POST /v1/projects` | Create a project |
 | `PATCH /v1/projects/{id}` | Change settings |
 | `GET /v1/projects/{id}/requests` | Requests without message bodies (cards show the latest message) |
-| `POST /v1/projects/{id}/requests` | New request (queued) |
+| `POST /v1/projects/{id}/requests` | New request; its agent starts in this call (FEN-332) |
 | `GET /v1/projects/{id}/requests/{n}` | One request with its messages |
-| `POST /v1/projects/{id}/requests/{n}/messages` | Reply; from a person it re-queues the request |
+| `POST /v1/projects/{id}/requests/{n}/messages` | Agent or person comment (no new run) |
+| `POST /v1/projects/{id}/requests/{n}/continue` | A person's follow-up: typed into the running session, or starts a new run at once |
 | `PATCH /v1/projects/{id}/requests/{n}` | Resolve, reopen (`status`) |
 | `GET /v1/projects/{id}/knowledge` | Knowledge concepts |
-| `GET /v1/queue` | Requests ready to start, with each project's workers |
+| `GET /v1/queue` | Running and stalled requests, for the scheduler |
 | `GET /v1/agents` | Agents ready on this computer, with their models and reasoning efforts (FEN-145) |
-| `POST /v1/projects/{id}/requests/{n}/claim` | Assign a queued request to a session (fails if already taken) |
-| `POST /v1/projects/{id}/requests/{n}/release` | Return a claimed request to the queue when its session did not start |
+| `POST /v1/projects/{id}/requests/{n}/release` | Fail a run whose session did not start |
 | `POST /v1/projects/{id}/requests/{n}/retry` | Explicitly retry an unknown, failed or needs-you request in a new session |
 
 ## Queue operations
 
-The list groups Needs you, Failed, Running and Queued, with Done available
-separately. Waiting requests support drag ordering and Run next. Pause prevents
-new assignments but leaves current runs intact. Comment only appends a message;
-Continue or Retry explicitly creates another run with a new session identity.
+The list groups Needs you, Failed, In review and Running, with Done available
+separately. Nothing waits (FEN-332): no Queued, ordering or pause. Comment only
+appends a message; Continue or Retry starts another run at once, with a new
+session identity.
 The request keeps its prior runs and can open any still-live session.
 
 The existing project API retains its paths. Requests additionally expose
-`continue`, `move`, `complete` and `reconcile` operations. Completion carries
+`continue`, `complete` and `reconcile` operations. Completion carries
 an agent and exact run/session identity, preventing late results from completing
 a newer attempt. `POST /v1/sync` exchanges bounded operation batches and durable
 cursors. Request numbers may have gaps because local and cloud writers allocate
@@ -186,10 +186,9 @@ Any agent can also look after a queue for the person. `queue list <queue>`
 prints every request with its status, failure, agent and session, so a stuck
 request is visible. `queue retry <queue> <n>` is the explicit retry an
 unknown ("Execution could not be confirmed"), failed or needs-you request
-waits for, as Fennec never relaunches those by itself: the request goes back
-to the queue unchanged and the scheduler starts it in a new session, and a late
-reply from the old session is refused. Queued, running, review and done
-requests are left alone. On the Mac these are `fen queue list|retry`
+waits for, as Fennec never relaunches those by itself: the request starts a
+new session at once, unchanged, and a late reply from the old session is
+refused. Running, review and done requests are left alone. On the Mac these are `fen queue list|retry`
 (`POST …/requests/{n}/retry`).
 
 ### Thread mirror and links

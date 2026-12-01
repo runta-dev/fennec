@@ -18,7 +18,7 @@ func TestFeedbackOpensARequestAndJoinsThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != Queued || !r.IsFeedback() || !r.FromChannel() || r.Author != "Edward" {
+	if r.Status != Working || !r.Starting() || r.Agent != "claude" || !r.IsFeedback() || !r.FromChannel() || r.Author != "Edward" {
 		t.Fatalf("%+v", r)
 	}
 	m := r.Messages[0]
@@ -33,7 +33,7 @@ func TestFeedbackOpensARequestAndJoinsThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != Queued || len(r.Messages) != 2 {
+	if r.Status != Working || len(r.Messages) != 2 {
 		t.Fatalf("%+v", r)
 	}
 

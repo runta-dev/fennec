@@ -105,18 +105,18 @@ func TestOperationsGolden(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(catalog, "models_cache.json"), []byte(`{"models":[{"slug":"gpt-test"},{"slug":"kimi-code/k3"}]}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-		store := board.Store{Home: home, Role: "cloud"}
+		store := board.Store{Home: home, Role: "cloud", RunID: board.RunIDs(id)}
 		store.SetRouting(board.Routing{Device: "1234abcd"})
 		p, err := store.CreateProject(board.Project{Name: "Thread"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		request, err := store.CreateRequest(p.ID, "me", "Question", "Ask")
+		request, err := store.CreateRequestForAgent(p.ID, "me", "Question", "Ask", nil, "codex")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.ClaimAt(p.ID, request.Number, id, "codex", "cloud"); err != nil {
-			t.Fatal(err)
+		if request.Session != id || request.Agent != "codex" || request.RunLocation != "cloud" {
+			t.Fatal(request)
 		}
 		killed := map[string]bool{}
 		sessions := map[string]string{"t1": id, "t2": id, "t3": "login-fixture"}

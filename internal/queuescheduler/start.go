@@ -1,0 +1,123 @@
+package queuescheduler
+
+import (
+	"context"
+	"errors"
+	"fennec/internal/board"
+	r "fennec/internal/runtime"
+	"fmt"
+	"log"
+	"time"
+)
+
+// StartTimeout bounds one session start: creating or reusing the terminal,
+// waiting for the agent to be ready and typing the prompt.
+var StartTimeout = 2 * time.Minute
+
+// StartWithin is how long a run routed to the Mac may stay "starting". The
+// Mac starts it when the run reaches its replica; one that the Mac has not
+// started by then (it is offline or asleep) fails, so the person sees it and
+// can retry, instead of the request waiting for the Mac (FEN-332).
+var StartWithin = 2 * time.Minute
+
+// MissingImagesFailure: the request's images are not on the computer that
+// runs it.
+const MissingImagesFailure = "Its images did not reach the computer that runs it"
+
+// MissingMessagesFailure: a run arrived by replication without its thread.
+const MissingMessagesFailure = "Its messages did not reach the computer that runs it"
+
+// StartRun starts the agent session of a run that was just given out (state
+// "starting") and records how it went: running, or failed for the person to
+// retry. Its caller holds the run's start lock.
+func StartRun(ctx context.Context, store board.Store, executor Executor, command string, p board.Project, request board.Request) error {
+	if len(request.Messages) == 0 {
+		_, err := store.FailStart(p.ID, request.Number, request.Session, MissingMessagesFailure)
+		return err
+	}
+	if !store.AttachmentsReady(request) {
+		_, err := store.FailStart(p.ID, request.Number, request.Session, MissingImagesFailure)
+		return err
+	}
+	attempt, cancel := context.WithTimeout(ctx, StartTimeout)
+	err := executor.Start(attempt, p, request, board.RunPrompts(p, request, command))
+	cancel()
+	if err != nil {
+		log.Printf("queue execution: %s-%d did not start: %v", p.Key, request.Number, err)
+		return startFailed(store, p.ID, request.Number, request.Session, err)
+	}
+	_, err = store.Reconcile(p.ID, request.Number, request.Session, "live")
+	return err
+}
+
+func startFailed(store board.Store, project string, number int, session string, err error) error {
+	if errors.Is(err, ErrInputUnconfirmed) {
+		_, err = store.FailInput(project, number, session)
+		return err
+	}
+	if errors.Is(err, r.ErrAgentExecutableMissing) {
+		_, err = store.Reconcile(project, number, session, "not_started")
+		return err
+	}
+	_, err = store.Fail(project, number, session)
+	return err
+}
+
+// CloudLauncher is board.Launcher on the cloud computer: the process that
+// files a request (or a reply, or a retry) starts its agent's session itself.
+func CloudLauncher(home, command string) func(board.Store, board.Project, board.Request) {
+	return func(store board.Store, p board.Project, request board.Request) {
+		executor := CloudExecutor{Runtime: r.NewLocalRuntime(home), Store: store}
+		if err := StartRun(context.Background(), store, executor, command, p, request); err != nil && !errors.Is(err, board.ErrConflict) {
+			log.Printf("queue execution: starting %s-%d: %v", p.Key, request.Number, err)
+		}
+	}
+}
+
+// pickUp handles a run in state "starting" that this computer runs. Normally
+// the process that gave it out is starting it and holds its start lock, and
+// this leaves it alone. With the lock free, that process ended first (or the
+// run came from the cloud by replication, on the Mac): a session that is up
+// is confirmed, otherwise this starts it.
+func (s Scheduler) pickUp(ctx context.Context, project string, request board.Request, state string, control board.LocalControl) error {
+	release, err := s.Store.TryStartLock(request.Session)
+	if errors.Is(err, board.ErrStarting) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	if request, err = s.Store.Request(project, request.Number); err != nil || !request.Starting() {
+		return err
+	}
+	if state == "live" {
+		_, err = s.Store.Reconcile(project, request.Number, request.Session, "live")
+		return err
+	}
+	if s.Store.Role == "local" {
+		// The Mac starts what the cloud routed to it while it is the
+		// cloud's connected peer, and leaves late runs to fail on the cloud.
+		if !control.Primary || s.clock().Sub(request.Runs[len(request.Runs)-1].Started) >= StartWithin {
+			return nil
+		}
+	}
+	p, err := s.Store.Project(project)
+	if err != nil {
+		return err
+	}
+	if s.Store.Role != "local" {
+		log.Printf("queue execution: %s-%d was given a run nobody started; starting it", p.Key, request.Number)
+	}
+	if err = StartRun(ctx, s.Store, s.Executor, s.Command, p, request); err != nil {
+		return fmt.Errorf("starting %s-%d: %w", p.Key, request.Number, err)
+	}
+	return nil
+}
+
+func (s Scheduler) clock() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}

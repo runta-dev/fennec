@@ -96,8 +96,8 @@ func (d discordSink) FollowUp(_ context.Context, f discord.Feedback) (int, bool,
 	return req.Number, ok, err
 }
 
-// Active: the request (or the open one it was merged into) is Queued or
-// Working, so the bot keeps showing that it is typing (FEN-242).
+// Active: the request (or the open one it was merged into) is Working, so
+// the bot keeps showing that it is typing (FEN-242).
 func (d discordSink) Active(_ context.Context, n int) bool {
 	s := board.Store{Home: d.home, Role: "cloud"}
 	for range 20 {
@@ -109,7 +109,7 @@ func (d discordSink) Active(_ context.Context, n int) bool {
 			n = dup
 			continue
 		}
-		return r.Status == board.Queued || r.Status == board.Working
+		return r.Status == board.Working
 	}
 	return false
 }

@@ -14,9 +14,9 @@ const pngIcon = "data:image/png;base64,iVBORw0KGgo="
 
 func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox")
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
 	r, _ := s.CreateRequest(p.ID, "me", "Ship it", "")
-	s.Claim(p.ID, r.Number, "calm-fox", "claude")
 	r, _ = s.Request(p.ID, r.Number)
 
 	prompt := RunPrompt(p, r, "fennec-terminal queue")
@@ -58,9 +58,9 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 
 func TestProjectInfoNeedsTheRunAndAValidValue(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox")
 	p, _ := s.CreateProject(Project{Name: "Delivery", Description: "Owner's words"})
-	r, _ := s.CreateRequest(p.ID, "me", "Ship it", "")
-	s.Claim(p.ID, r.Number, "calm-fox", "claude")
+	s.CreateRequest(p.ID, "me", "Ship it", "")
 	text := "Something else"
 	if _, err := s.SetProjectInfo(p.ID, 1, "other-run", "claude", &text, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("another run: %v", err)
@@ -92,9 +92,9 @@ func TestStarterProjectNeedsNoIcon(t *testing.T) {
 
 func TestProjectInfoOverHTTP(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox")
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
 	s.CreateRequest(p.ID, "me", "Ship it", "")
-	s.Claim(p.ID, 1, "calm-fox", "claude")
 	post := func(body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "http://board.fennec/v1/projects/"+p.ID+"/requests/1/project", strings.NewReader(body)))

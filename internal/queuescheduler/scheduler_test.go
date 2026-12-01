@@ -56,9 +56,9 @@ func TestCloudPrimaryUsesHerdrExecutorAndTransfersCapacity(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := local.CreateProject(board.Project{Name: "Work"})
-	request, _ := local.CreateRequest(p.ID, "me", "Build", "")
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
 	local.SetPrimary(true)
+	request, _ := local.CreateRequest(p.ID, "me", "Build", "")
 	le, ce := &executorFixture{}, &executorFixture{}
 	ls := Scheduler{Store: local, Executor: le}
 	cs := Scheduler{Store: cloud, Executor: ce}
@@ -91,19 +91,24 @@ func TestCloudPrimaryUsesHerdrExecutorAndTransfersCapacity(t *testing.T) {
 		t.Fatal(result, le.starts, ce.starts)
 	}
 }
-func TestBackupFencesLateCloudOfferAndDoesNotDuplicateUnknownRun(t *testing.T) {
+
+// A Mac run whose start receipt was lost stays unknown and is never started
+// a second time, by the Mac or by the cloud.
+func TestLostStartReceiptOnTheMacDoesNotDuplicateUnknownRun(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := local.CreateProject(board.Project{Name: "Backup"})
-	r, _ := local.CreateRequest(p.ID, "me", "Work", "")
 	local.SetPrimary(true)
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
+	r, _ := local.CreateRequest(p.ID, "me", "Work", "")
 	syncStores(t, local, cloud)
 	ce, le := &executorFixture{}, &executorFixture{lost: true}
 	cs := Scheduler{Store: cloud, Executor: ce}
 	ls := Scheduler{Store: local, Executor: le}
-	step(t, cs) // Offer is in flight when the connection is lost.
-	local.SetPrimary(false)
+	step(t, cs) // The run is the Mac's: the cloud leaves it.
+	if ce.starts != 0 {
+		t.Fatal("cloud started a run routed to the Mac", ce.starts)
+	}
 	step(t, ls)
 	r, _ = local.Request(p.ID, r.Number)
 	if r.Status != board.Unknown || le.starts != 1 {
@@ -126,10 +131,10 @@ func TestBackupFencesLateCloudOfferAndDoesNotDuplicateUnknownRun(t *testing.T) {
 	}
 }
 
-// FEN-306: queues have no concurrency limit. More requests than the old
+// FEN-306: there is no concurrency limit. More requests than the old
 // maximum (10) all start in one pass, at both endpoints, even when the
 // project file still carries the old "queue" and "slots" keys.
-func TestEveryQueuedRequestStartsAtOnce(t *testing.T) {
+func TestEveryRequestStartsAtOnce(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := local.CreateProject(board.Project{Name: "Capacity"})
@@ -149,7 +154,7 @@ func TestEveryQueuedRequestStartsAtOnce(t *testing.T) {
 	if _, err := local.Project(p.ID); err != nil {
 		t.Fatal("old project file no longer loads:", err)
 	}
-	local.SetPrimary(false)
+	local.SetPrimary(true)
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
 	syncStores(t, local, cloud)
 	// Routing replicates too; set the cloud's own view after the sync.
@@ -168,20 +173,25 @@ func TestEveryQueuedRequestStartsAtOnce(t *testing.T) {
 	}
 	syncStores(t, local, cloud)
 	q, _ := local.Queue()
-	if q[0].Working != 24 || len(q[0].Queued) != 0 {
-		t.Fatal(q[0].Working, len(q[0].Queued))
+	if q[0].Working != 24 {
+		t.Fatal(q[0].Working)
+	}
+	for _, r := range q[0].Active {
+		if r.Starting() {
+			t.Fatal("a run is still starting", r.Number, r.RunLocation)
+		}
 	}
 }
 
 func TestRestartFinishesClaimedButNeverSentRun(t *testing.T) {
-	store := board.Store{Home: t.TempDir(), Role: "local"}
-	p, _ := store.CreateProject(board.Project{Name: "Restart"})
-	r, _ := store.CreateRequest(p.ID, "me", "Work", "")
-	store.SetPrimary(false)
-	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
 	run := "1234567890abcdef1234567890abcdef"
-	if _, err := store.ClaimAt(p.ID, r.Number, run, "claude", "local"); err != nil {
-		t.Fatal(err)
+	store := board.Store{Home: t.TempDir(), Role: "local", RunID: board.RunIDs(run)}
+	p, _ := store.CreateProject(board.Project{Name: "Restart"})
+	store.SetPrimary(true)
+	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
+	r, _ := store.CreateRequest(p.ID, "me", "Work", "")
+	if r.Session != run || !r.Starting() || r.RunLocation != "local" {
+		t.Fatal(r)
 	}
 	executor := &executorFixture{}
 	step(t, Scheduler{Store: store, Executor: executor})
@@ -197,25 +207,21 @@ func TestRestartFinishesClaimedButNeverSentRun(t *testing.T) {
 
 func TestRejectedStartIsRetryableButLostReceiptStaysUnknown(t *testing.T) {
 	for _, missing := range []bool{true, false} {
-		store := board.Store{Home: t.TempDir(), Role: "cloud"}
+		store := board.Store{Home: t.TempDir(), Role: "cloud", RunID: board.RunIDs("test-run")}
 		p, err := store.CreateProject(board.Project{Name: "Work"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		request, err := store.CreateRequest(p.ID, "me", "Build", "")
-		if err != nil {
-			t.Fatal(err)
+		claimed, err := store.CreateRequest(p.ID, "me", "Build", "")
+		if err != nil || claimed.Session != "test-run" {
+			t.Fatal(claimed, err)
 		}
-		claimed, err := store.ClaimAt(p.ID, request.Number, "test-run", "claude", "cloud")
-		if err != nil {
-			t.Fatal(err)
-		}
+		request := claimed
 		failure := errors.New("lost spawn receipt")
 		if missing {
 			failure = runtime.ErrAgentExecutableMissing
 		}
-		s := Scheduler{Store: store}
-		if err := s.startFailed(p.ID, request.Number, claimed.Session, failure); err != nil {
+		if err := startFailed(store, p.ID, request.Number, claimed.Session, failure); err != nil {
 			t.Fatal(err)
 		}
 		got, _ := store.Request(p.ID, request.Number)
@@ -236,10 +242,10 @@ func TestThreadTakesTheSessionTitleOnceTheAgentNamesIt(t *testing.T) {
 	local := board.Store{Home: t.TempDir(), Role: "local"}
 	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := local.CreateProject(board.Project{Name: "Titles"})
-	text := "我们 Queue thread 的标题要同步成 session 标题\n用户输入的 request 是需求正文"
-	request, _ := local.CreateRequest(p.ID, "me", "我们 Queue thread 的标题要同步成 session 标题", text)
 	local.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}})
 	local.SetPrimary(true)
+	text := "我们 Queue thread 的标题要同步成 session 标题\n用户输入的 request 是需求正文"
+	request, _ := local.CreateRequest(p.ID, "me", "我们 Queue thread 的标题要同步成 session 标题", text)
 	ce := &executorFixture{}
 	cs := Scheduler{Store: cloud, Executor: ce}
 	ls := Scheduler{Store: local, Executor: &executorFixture{}}
@@ -271,7 +277,7 @@ func TestThreadTakesTheSessionTitleOnceTheAgentNamesIt(t *testing.T) {
 func TestRequestPostedForAnAgentRunsThatAgent(t *testing.T) {
 	store := board.Store{Home: t.TempDir(), Role: "local"}
 	p, _ := store.CreateProject(board.Project{Name: "Pick"})
-	store.SetPrimary(false)
+	store.SetPrimary(true)
 	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local", "codex": "local"}})
 	picked, err := store.CreateRequestForAgent(p.ID, "me", "With Codex", "", nil, "codex")
 	if err != nil {
@@ -281,7 +287,11 @@ func TestRequestPostedForAnAgentRunsThatAgent(t *testing.T) {
 	if _, err := store.CreateRequestForAgent(p.ID, "me", "Unknown", "", nil, "nope"); !errors.Is(err, board.ErrInvalid) {
 		t.Fatal("unknown agent accepted", err)
 	}
-	step(t, Scheduler{Store: store, Executor: &executorFixture{}})
+	executor := &executorFixture{}
+	step(t, Scheduler{Store: store, Executor: executor})
+	if executor.starts != 2 {
+		t.Fatal(executor.starts)
+	}
 	got, _ := store.Request(p.ID, picked.Number)
 	if got.Status != board.Working || got.Agent != "codex" {
 		t.Fatal(got)

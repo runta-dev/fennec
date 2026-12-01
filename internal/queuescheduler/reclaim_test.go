@@ -27,15 +27,12 @@ func (e *endingExecutor) End(_ context.Context, address string) error {
 // has not marked done yet; its session is live on terminal t1.
 func finishedRequest(t *testing.T, status string) (board.Store, board.Project, board.Request, *endingExecutor) {
 	t.Helper()
-	store := board.Store{Home: t.TempDir()}
+	store := board.Store{Home: t.TempDir(), RunID: board.RunIDs("calm-fox")}
 	p, err := store.CreateProject(board.Project{Name: "Reclaim"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r, _ := store.CreateRequest(p.ID, "me", "Question", "")
-	if r, err = store.ClaimAt(p.ID, r.Number, "calm-fox", "claude", "cloud"); err != nil {
-		t.Fatal(err)
-	}
 	if r, err = store.Complete(p.ID, r.Number, "calm-fox", "claude", "Done", board.Resolved); err != nil {
 		t.Fatal(err)
 	}
@@ -150,9 +147,9 @@ func TestSessionsResolvedBeforeOrReopenedAreKept(t *testing.T) {
 func TestSessionSharedWithAnOpenRequestIsKept(t *testing.T) {
 	store, p, r, ex := finishedRequest(t, "done")
 	store.Role = ""
-	other, _ := store.CreateRequest(p.ID, "me", "Other", "")
-	if _, err := store.ClaimAt(p.ID, other.Number, "calm-fox", "claude", "cloud"); err != nil {
-		t.Fatal(err)
+	store.RunID = board.RunIDs("calm-fox")
+	if other, err := store.CreateRequest(p.ID, "me", "Other", ""); err != nil || other.Session != "calm-fox" {
+		t.Fatal(other, err)
 	}
 	store.Role = "cloud"
 	store.Change(p.ID, r.Number, board.Resolved)
@@ -188,12 +185,10 @@ func TestSupersededSessionIsEnded(t *testing.T) {
 	// earlier terminal is an extra sidebar session without a thread of its own.
 	store, p, r, ex := finishedRequest(t, "done")
 	store.Role = ""
+	store.RunID = board.RunIDs("bold-owl")
 	r, err := store.FollowUp(p.ID, r.Number, "me", "Again", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ClaimAt(p.ID, r.Number, "bold-owl", "claude", "cloud"); err != nil {
-		t.Fatal(err)
+	if err != nil || r.Session != "bold-owl" {
+		t.Fatal(r, err)
 	}
 	store.Role = "cloud"
 	ex.sessions = append(ex.sessions, Session{ID: "bold-owl", Address: "t2", State: "live", Status: "working"})

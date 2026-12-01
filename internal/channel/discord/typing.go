@@ -13,7 +13,7 @@ import (
 // so it is sent again every typingEvery while the request is still being
 // handled. It stops when the bot posts in the thread (the answer from
 // `channel reply`, seen over the Gateway), when the request is no longer
-// Queued or Working, or after typingMax.
+// Working, or after typingMax.
 var (
 	typingEvery = 8 * time.Second
 	typingMax   = 2 * time.Hour

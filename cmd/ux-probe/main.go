@@ -5,7 +5,7 @@
 // Run it on a Mac that is signed in to Fennec (it reuses that Mac's cloud SSH
 // identity and its daemon's control socket; it never reads the Runta token):
 //
-//	ux-probe -iterations 8 -project <paused probe project> -out report.json
+//	ux-probe -iterations 8 -project <probe project> -out report.json
 //
 // Personas:
 //
@@ -20,8 +20,10 @@
 //     from the Mac until the cloud has it, and a cloud write until the Mac's
 //     local board shows it.
 //
-// Writes go only to -project, which should be a paused project, so no agent
-// starts. Without -project the probe only reads.
+// Writes go only to -project. Projects can't be paused any more (FEN-332:
+// a request starts its agent when it is filed), so every request the send
+// scenarios post starts a real agent: use a throwaway project and delete its
+// requests afterwards. Without -project the probe only reads.
 package main
 
 import (
@@ -58,7 +60,7 @@ import (
 var (
 	iterations = flag.Int("iterations", 6, "samples per scenario")
 	readQueue  = flag.String("queue", "", "project whose request list the phone opens (default: the largest)")
-	writeQueue = flag.String("project", "", "paused project for send scenarios; empty = read-only")
+	writeQueue = flag.String("project", "", "throwaway project for send scenarios (each post starts an agent); empty = read-only")
 	personas   = flag.String("personas", "phone,desktop", "comma-separated personas")
 	outPath    = flag.String("out", "", "write the JSON report here")
 	label      = flag.String("label", "", "where this run's network is, e.g. \"MacBook, home Wi-Fi\"")

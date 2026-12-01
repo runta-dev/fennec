@@ -53,9 +53,6 @@ func TestRequestImagesPersistAndResumeAcrossReplicas(t *testing.T) {
 	if len(remote.Messages[0].Attachments) != 1 || b.AttachmentsReady(remote) {
 		t.Fatal("metadata was treated as a complete image")
 	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("started without original image", err)
-	}
 	missing := b.MissingAttachments()
 	if len(missing) != 1 || missing[0].Offset != 0 {
 		t.Fatal("missing image was not requested")
@@ -92,8 +89,8 @@ func TestRequestImagesPersistAndResumeAcrossReplicas(t *testing.T) {
 	if err != nil || !bytes.Equal(actual, data) {
 		t.Fatal("original pixels were changed during sync")
 	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); err != nil {
-		t.Fatal(err)
+	if remote.Status != Working || !remote.Starting() || remote.Session != request.Session {
+		t.Fatal("replicated request lost its run", remote)
 	}
 }
 func TestRequestImagesRejectInvalidAndCorruptedUploads(t *testing.T) {
@@ -141,12 +138,10 @@ func TestImageInputRequiresResultConfirmationAndHidesThumbnailFromAgent(t *testi
 		t.Fatal(err)
 	}
 	p, _ := s.CreateProject(Project{Name: "Input"})
-	r, err := s.CreateRequestWithAttachments(p.ID, "me", "Check image", "", []Attachment{a})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Claim(p.ID, r.Number, "calm-fox", "codex"); err != nil {
-		t.Fatal(err)
+	s.RunID = RunIDs("calm-fox")
+	r, err := s.CreateRequestForAgent(p.ID, "me", "Check image", "", []Attachment{a}, "codex")
+	if err != nil || r.Session != "calm-fox" || r.Agent != "codex" {
+		t.Fatal(r, err)
 	}
 	// Image delivery reports an uncertain paste as input failure.
 	if _, err = s.FailInput(p.ID, r.Number, "calm-fox"); err != nil {
@@ -193,13 +188,23 @@ func TestPartialRequestMetadataCannotStartBeforeImageReferences(t *testing.T) {
 	if _, err = b.Sync(Exchange{Events: out.Events[:cut]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("partial request was started", err)
+	partial, _ := b.Request(p.ID, request.Number)
+	// A run replicates after the messages it was given: no run can be seen
+	// starting with nothing to deliver.
+	if partial.Starting() && len(partial.Messages) == 0 {
+		t.Fatal("partial request has a starting run without its messages", partial)
+	}
+	if n, err := b.StartLeftovers(); err != nil || n != 0 {
+		t.Fatal("partial request was started", n, err)
 	}
 	if _, err = b.Sync(Exchange{Events: out.Events[cut:]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("metadata alone started an image request", err)
+	remote, _ := b.Request(p.ID, request.Number)
+	if len(remote.Messages) != 1 || b.AttachmentsReady(remote) {
+		t.Fatal("metadata alone made an image request ready", remote)
+	}
+	if n, err := b.StartLeftovers(); err != nil || n != 0 {
+		t.Fatal("metadata alone started an image request", n, err)
 	}
 }

@@ -13,15 +13,13 @@ import (
 )
 
 func TestCloudFollowUpReusesActiveTerminalAndFencesDelivery(t *testing.T) {
-	store := board.Store{Home: t.TempDir()}
+	store := board.Store{Home: t.TempDir(), RunID: board.RunIDs("calm-fox", "green-leaf")}
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "")
-	store.ClaimAt(p.ID, request.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, request.Number, "calm-fox", "claude", "Need more details", board.NeedsYou)
-	store.FollowUp(p.ID, request.Number, "me", "Details", nil)
-	request, err := store.ClaimAt(p.ID, request.Number, "green-leaf", "claude", "cloud")
-	if err != nil {
-		t.Fatal(err)
+	request, err := store.FollowUp(p.ID, request.Number, "me", "Details", nil)
+	if err != nil || request.Session != "green-leaf" || !request.Starting() {
+		t.Fatal(request, err)
 	}
 	sends := 0
 	backend := &r.LocalRuntime{Home: store.Home, Run: func(context.Context, ...string) ([]byte, error) { t.Fatal("launched a new session"); return nil, nil }}
@@ -53,10 +51,9 @@ func TestCloudFollowUpReusesActiveTerminalAndFencesDelivery(t *testing.T) {
 	}
 }
 func TestLostTextReceiptStaysUnknownEvenWhenTerminalIsLive(t *testing.T) {
-	store := board.Store{Home: t.TempDir()}
+	store := board.Store{Home: t.TempDir(), RunID: board.RunIDs("calm-fox")}
 	p, _ := store.CreateProject(board.Project{Name: "Text"})
 	req, _ := store.CreateRequest(p.ID, "me", "Question", "")
-	req, _ = store.Claim(p.ID, req.Number, "calm-fox", "claude")
 	sends := 0
 	query := func(context.Context, string, any) (json.RawMessage, error) {
 		sends++
@@ -67,7 +64,7 @@ func TestLostTextReceiptStaysUnknownEvenWhenTerminalIsLive(t *testing.T) {
 		if !errors.Is(err, ErrInputUnconfirmed) {
 			t.Fatal(err)
 		}
-		if err = (Scheduler{Store: store}).startFailed(p.ID, req.Number, req.Session, err); i == 0 && err != nil {
+		if err = startFailed(store, p.ID, req.Number, req.Session, err); i == 0 && err != nil {
 			t.Fatal(err)
 		}
 	}

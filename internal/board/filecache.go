@@ -237,8 +237,7 @@ func (s Store) sharedRequests(project string) ([]Summary, error) {
 	for _, c := range entries {
 		list = append(list, c.sum)
 	}
-	p, _ := s.Project(project)
-	sortRequests(list, p.Order)
+	sortRequests(list)
 	return list, nil
 }
 

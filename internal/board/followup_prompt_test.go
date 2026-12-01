@@ -6,21 +6,16 @@ import (
 )
 
 func TestFollowUpPromptIsOnlyTheNewMessages(t *testing.T) {
-	store := Store{Home: t.TempDir()}
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf")}
 	p, _ := store.CreateProject(Project{Name: "Thread"})
 	r, _ := store.CreateRequest(p.ID, "me", "Question", "First ask, long")
-	if FollowUpPrompt(p, r, "fen") != "" {
-		t.Fatal("a request with no runs has no follow-up form")
-	}
-	r, _ = store.ClaimAt(p.ID, r.Number, "calm-fox", "claude", "cloud")
-	if FollowUpPrompt(p, r, "fen") != "" {
+	if r.Session != "calm-fox" || FollowUpPrompt(p, r, "fen") != "" {
 		t.Fatal("the first run must get the full prompt")
 	}
 	store.Complete(p.ID, r.Number, "calm-fox", "claude", "A very long agent reply", NeedsYou)
-	store.FollowUp(p.ID, r.Number, "me", "\u53d1\u65b0\u7684 testflight", nil)
-	r, err := store.ClaimAt(p.ID, r.Number, "green-leaf", "claude", "cloud")
-	if err != nil {
-		t.Fatal(err)
+	r, err := store.FollowUp(p.ID, r.Number, "me", "\u53d1\u65b0\u7684 testflight", nil)
+	if err != nil || r.Session != "green-leaf" {
+		t.Fatal(r, err)
 	}
 	got := FollowUpPrompt(p, r, "fen")
 	if !strings.HasPrefix(got, "\u53d1\u65b0\u7684 testflight\n\n") || !strings.Contains(got, "fen reply "+p.ID+" 1 claude green-leaf resolved|you|failed") {
@@ -38,21 +33,18 @@ func TestFollowUpPromptIsOnlyTheNewMessages(t *testing.T) {
 }
 
 func TestFollowUpPromptRepeatsInputTheAgentNeverAnswered(t *testing.T) {
-	store := Store{Home: t.TempDir()}
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf", "blue-sky")}
 	p, _ := store.CreateProject(Project{Name: "Thread"})
 	r, _ := store.CreateRequest(p.ID, "me", "Question", "Ask")
-	store.ClaimAt(p.ID, r.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, r.Number, "calm-fox", "claude", "Reply", NeedsYou)
 	store.FollowUp(p.ID, r.Number, "me", "one", nil)
-	store.ClaimAt(p.ID, r.Number, "green-leaf", "claude", "cloud")
 	store.Reconcile(p.ID, r.Number, "green-leaf", "live")
 	if f, err := store.Reconcile(p.ID, r.Number, "green-leaf", "finished"); err != nil || f.Status != Failed {
 		t.Fatal(f.Status, err)
 	}
-	store.FollowUp(p.ID, r.Number, "me", "two", nil)
-	r, err := store.ClaimAt(p.ID, r.Number, "blue-sky", "claude", "cloud")
-	if err != nil {
-		t.Fatal(err)
+	r, err := store.FollowUp(p.ID, r.Number, "me", "two", nil)
+	if err != nil || r.Session != "blue-sky" {
+		t.Fatal(r, err)
 	}
 	if got := FollowUpPrompt(p, r, "fen"); !strings.HasPrefix(got, "one\n\ntwo\n\n") || strings.Contains(got, "Ask") {
 		t.Fatalf("%q", got)
@@ -60,17 +52,27 @@ func TestFollowUpPromptRepeatsInputTheAgentNeverAnswered(t *testing.T) {
 }
 
 func TestFollowUpPromptNeedsAReplyFromThisAgentAndLocation(t *testing.T) {
-	store := Store{Home: t.TempDir()}
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf")}
 	p, _ := store.CreateProject(Project{Name: "Thread"})
 	r, _ := store.CreateRequest(p.ID, "me", "Question", "Ask")
-	store.ClaimAt(p.ID, r.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, r.Number, "calm-fox", "claude", "Reply", NeedsYou)
-	store.FollowUp(p.ID, r.Number, "me", "more", nil)
-	r, err := store.ClaimAt(p.ID, r.Number, "green-leaf", "codex", "cloud")
-	if err != nil {
+	// The agent now runs on the Mac: the next run starts there.
+	if err := store.SetRouting(Routing{Locations: map[string]string{"claude": "local"}}); err != nil {
 		t.Fatal(err)
 	}
+	r, err := store.FollowUp(p.ID, r.Number, "me", "more", nil)
+	if err != nil || r.Session != "green-leaf" || r.RunLocation != "local" {
+		t.Fatal(r, err)
+	}
 	if got := FollowUpPrompt(p, r, "fen"); got != "" {
+		t.Fatalf("another location has none of the thread: %q", got)
+	}
+	// Likewise a run of another agent.
+	other := r
+	other.Runs = append([]Run(nil), r.Runs...)
+	other.Agent, other.RunLocation = "codex", "cloud"
+	other.Runs[len(other.Runs)-1].Agent, other.Runs[len(other.Runs)-1].Location = "codex", "cloud"
+	if got := FollowUpPrompt(p, other, "fen"); got != "" {
 		t.Fatalf("another agent has none of the thread: %q", got)
 	}
 }

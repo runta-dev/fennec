@@ -11,6 +11,7 @@ func TestMissingImageDoesNotBlockReadyRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.RunID = RunIDs("ready-image", "ready-text")
 	p, _ := a.CreateProject(Project{Name: "Ready work"})
 	first, err := a.CreateRequestWithAttachments(p.ID, "me", "Pending image", "", []Attachment{img})
 	if err != nil {
@@ -21,8 +22,16 @@ func TestMissingImageDoesNotBlockReadyRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	exchange(t, a, b)
-	if _, err := b.Claim(p.ID, second.Number, "ready-text", "codex"); err != nil {
-		t.Fatal("pending image blocked ready work", err)
+	// Each request has its own run; the one without images can start while
+	// the other's image is still on its way (the scheduler starts a run only
+	// once its images are here).
+	ready, _ := b.Request(p.ID, second.Number)
+	pending, _ := b.Request(p.ID, first.Number)
+	if !ready.Starting() || ready.Session != "ready-text" || !b.AttachmentsReady(ready) {
+		t.Fatal("pending image blocked ready work", ready)
+	}
+	if !pending.Starting() || pending.Session != "ready-image" || b.AttachmentsReady(pending) {
+		t.Fatal("image request ready before its image arrived", pending)
 	}
 	for offset := int64(0); offset < img.Size; {
 		chunk, err := a.ReadAttachmentChunkSize(img.ID, offset, 32<<10)
@@ -34,8 +43,8 @@ func TestMissingImageDoesNotBlockReadyRequest(t *testing.T) {
 		}
 		offset += int64(len(chunk.Data))
 	}
-	if _, err := b.Claim(p.ID, first.Number, "ready-image", "codex"); err != nil {
-		t.Fatal(err)
+	if !b.AttachmentsReady(pending) {
+		t.Fatal("image arrived but the request is not ready")
 	}
 }
 

@@ -79,7 +79,6 @@ pub struct Project {
     pub description: String,
     pub repository: String,
     pub color: String,
-    pub paused: bool,
     pub sync_status: String,
     /// When this Mac's board replica last synced with the cloud (RFC 3339).
     pub synced_at: String,
@@ -137,14 +136,6 @@ pub struct Concept {
     pub status: String,
     pub generated_by: String,
     pub generated_at: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct QueueProject {
-    pub project: String,
-    pub working: usize,
-    pub queued: Vec<Request>,
 }
 
 /// The project colors new projects take in turn (the mockup's).
@@ -663,14 +654,6 @@ pub struct Choice {
 
 
 
-pub fn move_request(project: &str, n: u64, before: u64) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/move"),
-        Some(json!({"before":before})),
-    )
-}
-
 /// FEN-5: deletes request `n` from its queue on every device.
 pub fn delete_request(project: &str, n: u64) -> Result<Value> {
     call("DELETE", &format!("/v1/projects/{project}/requests/{n}"), None)
@@ -730,10 +713,6 @@ pub fn knowledge(id: &str) -> Result<Vec<Concept>> {
         &format!("/v1/projects/{id}/knowledge"),
         None,
     )?)?)
-}
-
-pub fn queue() -> Result<Vec<QueueProject>> {
-    Ok(serde_json::from_value(call("GET", "/v1/queue", None)?)?)
 }
 
 // What the window asks the Mac daemon besides the board.

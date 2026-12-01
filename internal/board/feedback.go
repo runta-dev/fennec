@@ -88,7 +88,7 @@ func (m Message) Who() string {
 }
 
 // PostFeedback opens a request for new Feedback, tagged Feedback plus its
-// channel. It waits as Queued for the project's agent like any request.
+// channel. Its agent starts at once, like any request's.
 func (s Store) PostFeedback(project string, from External, title, body string) (Request, error) {
 	if !from.Valid() {
 		return Request{}, ErrInvalid

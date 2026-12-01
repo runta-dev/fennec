@@ -1,9 +1,8 @@
 //! Queue cards glide to their new place when a request's status moves them
-//! (queued → working → needs you / in review, ...), instead of jumping there,
+//! (working → needs you / in review, ...), instead of jumping there,
 //! and newly listed cards fade in.
 //!
-//! Cards differ in height (titles wrap, a reply line or the Run next button
-//! comes and goes), so their places can't be predicted the way the sidebar's
+//! Cards differ in height (titles wrap, a reply line comes and goes), so their places can't be predicted the way the sidebar's
 //! fixed rows are. Each card instead goes through a [`Glided`] element that,
 //! once layout is done, reports where the card actually sits; a card whose
 //! place changed is drawn at its old place in that same frame and eases into

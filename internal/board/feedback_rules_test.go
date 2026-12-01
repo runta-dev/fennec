@@ -11,6 +11,7 @@ import (
 func feedbackStore(t *testing.T) (Store, Project) {
 	t.Helper()
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox", "calm-fox")
 	p, err := s.CreateProject(Project{Name: "Fennec"})
 	if err != nil {
 		t.Fatal(err)
@@ -22,8 +23,8 @@ func feedbackStore(t *testing.T) (Store, Project) {
 		t.Fatal(err)
 	}
 	for _, n := range []int{1, 2} {
-		if _, err := s.Claim(p.ID, n, "calm-fox", "claude"); err != nil {
-			t.Fatal(err)
+		if r, _ := s.Request(p.ID, n); r.Session != "calm-fox" || !r.Starting() {
+			t.Fatal(r)
 		}
 	}
 	return s, p

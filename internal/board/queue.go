@@ -1,7 +1,6 @@
 package board
 
 import (
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -62,11 +61,7 @@ func recordRun(r *Request, state string, now time.Time) {
 	}
 }
 
-func sortRequests(list []Summary, order []int) {
-	rank := map[int]int{}
-	for i, n := range order {
-		rank[n] = i + 1
-	}
+func sortRequests(list []Summary) {
 	group := func(status string) int {
 		switch status {
 		case NeedsYou:
@@ -77,10 +72,8 @@ func sortRequests(list []Summary, order []int) {
 			return 2
 		case Working:
 			return 3
-		case Queued:
-			return 4
 		default:
-			return 5
+			return 4
 		}
 	}
 	sort.SliceStable(list, func(i, j int) bool {
@@ -88,85 +81,11 @@ func sortRequests(list []Summary, order []int) {
 		if group(a.Status) != group(b.Status) {
 			return group(a.Status) < group(b.Status)
 		}
-		if a.Status == Queued {
-			if (len(a.Runs) > 0) != (len(b.Runs) > 0) {
-				return len(a.Runs) > 0
-			}
-			ar, br := rank[a.Number], rank[b.Number]
-			if ar != br {
-				if ar == 0 {
-					return false
-				}
-				if br == 0 {
-					return true
-				}
-				return ar < br
-			}
-			at, bt := a.QueuedAt, b.QueuedAt
-			if at.IsZero() {
-				at = a.Created
-			}
-			if bt.IsZero() {
-				bt = b.Created
-			}
-			if !at.Equal(bt) {
-				return at.Before(bt)
-			}
-			return a.Number < b.Number
-		}
 		if !a.Updated.Equal(b.Updated) {
 			return a.Updated.After(b.Updated)
 		}
 		return a.Number < b.Number
 	})
-}
-
-// Move inserts one waiting request before another (zero means the front).
-// A single project-file write commits the order, including concurrent arrivals.
-func (s Store) Move(project string, n, before int) (Project, error) {
-	unlock, err := s.lock()
-	if err != nil {
-		return Project{}, err
-	}
-	defer unlock()
-	p, err := s.Project(project)
-	if err != nil {
-		return p, err
-	}
-	list, err := s.Requests(project)
-	if err != nil {
-		return p, err
-	}
-	found, target := false, before == 0
-	order := []int{}
-	for _, r := range list {
-		if r.Status != Queued {
-			continue
-		}
-		if r.Number == n {
-			found = true
-			continue
-		}
-		if r.Number == before {
-			target = true
-		}
-		order = append(order, r.Number)
-	}
-	if !found || !target || n == before {
-		return p, ErrConflict
-	}
-	result := []int{}
-	if before == 0 {
-		result = append(result, n)
-	}
-	for _, id := range order {
-		if id == before {
-			result = append(result, n)
-		}
-		result = append(result, id)
-	}
-	p.Order = result
-	return p, s.commit(filepath.Join(s.projectDir(project), "project.json"), p)
 }
 
 // Continue retains the CLI's explicit empty-retry operation. The forum uses
@@ -177,10 +96,10 @@ func (s Store) Continue(project string, n int, author, body string) (Request, er
 
 // Retry is the explicit retry an unconfirmed, failed or needs-you request
 // waits for: Fennec never relaunches those by itself (see Fail and
-// Reconcile). The request goes back to the queue as it is, without new
-// input, and the scheduler starts it in a new session; a late reply from the
-// old session no longer matches the request and is refused (see Complete).
-// Requests that are queued, running, awaiting review or done are left alone.
+// Reconcile). The request starts a new run at once, without new input; a
+// late reply from the old session no longer matches the request and is
+// refused (see Complete). Requests that are running, awaiting review or done
+// are left alone.
 func (s Store) Retry(project string, n int) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
@@ -194,25 +113,39 @@ func (s Store) Retry(project string, n int) (Request, error) {
 	if r.Status != Unknown && r.Status != Failed && r.Status != NeedsYou {
 		return r, ErrConflict
 	}
-	now := s.now()
-	r.Status, r.Failure, r.Updated, r.QueuedAt = Queued, "", now, now
-	r.Reclaim = false
-	r.Closed = nil
-	clearQuestion(&r)
-	r.Session, r.RunLocation, r.Offer = "", "", nil
-	return r, s.commit(s.requestPath(project, n), r)
+	p, err := s.Project(project)
+	if err != nil {
+		return r, err
+	}
+	return s.commitBegun(p, r)
 }
 
-// FollowUp persists input before scheduling it. Input arriving during a turn
-// stays pending until that turn releases its slot.
+// commitBegun gives r a new run, saves it and starts its session. It runs
+// under the board lock (see launch).
+func (s Store) commitBegun(p Project, r Request) (Request, error) {
+	s.begin(p, &r, s.now())
+	release := s.holdStart(r)
+	if err := s.commit(s.requestPath(p.ID, r.Number), r); err != nil {
+		if release != nil {
+			release()
+		}
+		return r, err
+	}
+	s.launch(p, r, release)
+	return r, nil
+}
+
+// FollowUp adds the person's message. While a run is going it is typed into
+// that run's session (FEN-169); otherwise the request starts a new run at
+// once (FEN-332).
 func (s Store) FollowUp(project string, n int, author, body string, attachments []Attachment) (Request, error) {
 	return s.followUp(project, n, author, body, attachments, nil)
 }
 
 // FeedbackFollowUp is a follow-up from an external user, such as a message
 // in the Discord thread a Feedback request came from (FEN-226). Like a
-// person's reply, it is typed into the running agent's session or queues the
-// request again.
+// person's reply, it is typed into the running agent's session or starts a
+// new run.
 func (s Store) FeedbackFollowUp(project string, n int, from External, body string) (Request, error) {
 	if !from.Valid() || body == "" {
 		return Request{}, ErrInvalid
@@ -249,12 +182,11 @@ func (s Store) followUp(project string, n int, author, body string, attachments 
 		r.Updated = now
 		return r, s.commit(s.requestPath(project, n), r)
 	}
-	r.Status, r.Failure, r.Updated, r.QueuedAt = Queued, "", now, now
-	r.Reclaim = false
-	r.Closed = nil
-	clearQuestion(&r)
-	r.Session, r.RunLocation, r.Offer = "", "", nil
-	return r, s.commit(s.requestPath(project, n), r)
+	p, err := s.Project(project)
+	if err != nil {
+		return r, err
+	}
+	return s.commitBegun(p, r)
 }
 
 // Complete fences late replies against the currently assigned session.
@@ -363,10 +295,16 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	} else {
 		recordRun(&r, outcome, now)
 	}
-	switch {
-	case pending:
-		r.Status, r.QueuedAt, r.Offer = Queued, now, nil
-	case outcome == Done:
+	if pending {
+		// The person wrote after this run took its input: the next run
+		// starts now with what they wrote.
+		p, err := s.Project(project)
+		if err != nil {
+			return r, err
+		}
+		return s.commitBegun(p, r)
+	}
+	if outcome == Done {
 		// Like a person's Mark done: the run's session ends once its agent stops.
 		r.Closed = &Closure{By: agent, Run: session, Reason: reason, At: now}
 		r.Reclaim = true
@@ -563,7 +501,7 @@ func (s Store) Reclaimed(project string, n int) error {
 
 // reportedBy reports whether run session is the latest run and has already
 // replied (resolved, failed or needs-you), with the request still waiting on
-// the person or queued for its next run, so nothing else owns it yet.
+// the person, so nothing else owns it yet.
 func (r Request) reportedBy(session string) bool {
 	if len(r.Runs) == 0 {
 		return false
@@ -578,15 +516,14 @@ func (r Request) reportedBy(session string) bool {
 		return false
 	}
 	switch r.Status {
-	case Review, NeedsYou, Failed, Queued:
+	case Review, NeedsYou, Failed:
 		return true
 	}
 	return false
 }
 
 // addReply appends another reply from the run that already reported. Its
-// outcome replaces the earlier one, except that a request queued for a
-// pending follow-up stays queued: the next run still has to read it.
+// outcome replaces the earlier one.
 func (s Store) addReply(project string, n int, r Request, agent, body, outcome string) (Request, error) {
 	if outcome != NeedsYou && outcome != Resolved && outcome != Failed {
 		return r, ErrInvalid
@@ -602,14 +539,12 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome s
 	session := r.Runs[len(r.Runs)-1].ID
 	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now})
 	r.Updated = now
-	if r.Status != Queued {
-		status := outcome
-		if outcome == Resolved {
-			status = Review
-		}
-		r.Status, r.Failure, r.Delivered = status, "", id
-		clearQuestion(&r)
-		recordRun(&r, outcome, now)
+	status := outcome
+	if outcome == Resolved {
+		status = Review
 	}
+	r.Status, r.Failure, r.Delivered = status, "", id
+	clearQuestion(&r)
+	recordRun(&r, outcome, now)
 	return r, s.commit(s.requestPath(project, n), r)
 }

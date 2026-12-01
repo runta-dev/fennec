@@ -59,7 +59,7 @@ fn event(id: u64, number: u64, status: &str) -> MainMessage {
 }
 
 /// The Fennec project page: request 1 working in session `t1`, request 2 in
-/// review (reviewed twice, answered each time), request 3 not started; the
+/// review (reviewed twice, answered each time), request 3 failed to start; the
 /// channel holds their event lines and the owner agent's replies.
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
     cx.update(gpui_base::init);
@@ -77,7 +77,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
             vec![
                 request(1, "working", "fen-1"),
                 request(2, "review", "fen-2"),
-                request(3, "queued", ""),
+                request(3, "failed", ""),
             ],
         );
         app.sessions = vec![Session {

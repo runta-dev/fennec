@@ -11,9 +11,9 @@ import (
 
 func TestQueueNewFilesARequestForThePerson(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox")
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
 	r, _ := s.CreateRequest(p.ID, "me", "Fix the wait card", "")
-	s.Claim(p.ID, r.Number, "calm-fox", "claude")
 	var out bytes.Buffer
 	in := strings.NewReader("Add the waiting card on iOS\nSame card as the desktop thread.\n")
 	if err := AgentCommand(s.Home, []string{"new", p.ID, "1", "claude", "calm-fox"}, in, &out); err != nil {
@@ -24,7 +24,7 @@ func TestQueueNewFilesARequestForThePerson(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	got, _ = s.Request(p.ID, got.Number)
-	if got.Title != "Add the waiting card on iOS" || got.Author != "me" || got.Status != Queued ||
+	if got.Title != "Add the waiting card on iOS" || got.Author != "me" || got.Status != Working || got.Agent != "claude" || !got.Starting() ||
 		len(got.Messages) != 1 || got.Messages[0].Body != "Same card as the desktop thread." || got.Messages[0].Agent != "" {
 		t.Fatalf("%+v", got)
 	}
@@ -57,9 +57,11 @@ func TestQueueNewFilesARequestForThePerson(t *testing.T) {
 // Agents that run on the Mac reach the board through its HTTP API.
 func TestFileRequestOverHTTP(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox")
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
-	r, _ := s.CreateRequest(p.ID, "me", "Fix the wait card", "")
-	s.Claim(p.ID, r.Number, "calm-fox", "claude")
+	if r, _ := s.CreateRequest(p.ID, "me", "Fix the wait card", ""); r.Session != "calm-fox" {
+		t.Fatal(r)
+	}
 	body := `{"agent":"claude","session":"calm-fox","text":"Card flickers\nOn iOS."}`
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "http://board.fennec/v1/projects/"+p.ID+"/requests/1/file", strings.NewReader(body)))

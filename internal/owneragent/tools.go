@@ -156,7 +156,7 @@ var toolList = []map[string]any{
 	{
 		"name": "thread",
 		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent). " +
-			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = queue a failed or needs-you thread again). " +
+			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = start a failed or needs-you thread again at once). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
 			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying).",
 		"inputSchema": map[string]any{

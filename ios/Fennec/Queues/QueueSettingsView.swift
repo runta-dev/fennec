@@ -28,10 +28,6 @@ struct QueueSettingsView: View {
                     }
                     GroupHeader(title: L10n.text("desktop.queue")).padding(.horizontal, -18)
                     ListCard {
-                        ListRow(title: L10n.text("desktop.paused"), subtitle: L10n.text("desktop.pause_hint")) {
-                            Toggle("", isOn: Binding(get: { project.paused }, set: { v in Task { await queues.setPaused(project.id, v) } }))
-                                .labelsHidden().tint(Theme.accent)
-                        }
                         Button { path.append(.workers(project.id)) } label: {
                             ListRow(title: L10n.text("desktop.agents"), showDivider: false) { trailing(project.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
                         }.buttonStyle(.plain)

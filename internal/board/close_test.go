@@ -10,7 +10,7 @@ import (
 
 func workingRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
-	store := Store{Home: t.TempDir()}
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf")}
 	p, err := store.CreateProject(Project{Name: "Close"})
 	if err != nil {
 		t.Fatal(err)
@@ -20,15 +20,15 @@ func workingRun(t *testing.T) (Store, Project, Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
+	if r.Session != "calm-fox" || !r.Starting() {
+		t.Fatal(r)
 	}
 	return store, p, r
 }
 
 func ownerRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
-	store := Store{Home: t.TempDir()}
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf")}
 	p, err := store.CreateProject(Project{Name: "Close"})
 	if err != nil {
 		t.Fatal(err)
@@ -41,8 +41,8 @@ func ownerRun(t *testing.T) (Store, Project, Request) {
 	if r, err = store.AddFeedback(p.ID, r.Number, External{Name: "Edward", Channel: "discord"}, "Same question"); err != nil || !r.IsFeedback() || r.FromChannel() {
 		t.Fatal("owner request with Feedback", err)
 	}
-	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
+	if r.Session != "calm-fox" || !r.Starting() {
+		t.Fatal(r)
 	}
 	return store, p, r
 }
@@ -77,10 +77,9 @@ func TestAgentCannotCloseOwnerRequest(t *testing.T) {
 
 // An owner request without Feedback that needed no code change goes to review.
 func TestOwnerRequestWithoutCodeGoesToReview(t *testing.T) {
-	store := Store{Home: t.TempDir()}
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox")}
 	p, _ := store.CreateProject(Project{Name: "Close"})
 	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "Discuss")
-	r, _ = store.Claim(p.ID, r.Number, "calm-fox", "claude")
 	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "", "Answered"); !errors.Is(err, ErrOwnerRequest) {
 		t.Fatal(err)
 	}
@@ -140,9 +139,9 @@ func TestAgentCloseWithoutMessage(t *testing.T) {
 	if len(got.Messages) != before || got.Closed == nil || got.Closed.Reason != "Spam" {
 		t.Fatalf("messages %d, closure %+v", len(got.Messages), got.Closed)
 	}
-	// The person writing again puts it back in the queue, unclosed.
+	// The person writing again starts a new run at once, unclosed.
 	got, err = store.FollowUp(p.ID, r.Number, "me", "It still happens on 1.4.2", nil)
-	if err != nil || got.Status != Queued || got.Closed != nil {
+	if err != nil || got.Status != Working || got.Session != "green-leaf" || !got.Starting() || got.Closed != nil || got.Reclaim {
 		t.Fatalf("follow-up: %s %+v %v", got.Status, got.Closed, err)
 	}
 }
@@ -158,7 +157,7 @@ func TestAgentCloseWithPendingFollowUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != Queued || got.Closed != nil || got.Messages[len(got.Messages)-1].Body != "Already fixed" {
+	if got.Status != Working || got.Session != "green-leaf" || !got.Starting() || got.Closed != nil || got.Reclaim || got.Messages[len(got.Messages)-1].Body != "Already fixed" {
 		t.Fatalf("closed over a pending message: %s %+v", got.Status, got.Closed)
 	}
 }

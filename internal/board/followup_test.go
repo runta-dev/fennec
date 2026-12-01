@@ -7,30 +7,26 @@ import (
 
 func TestFollowUpDuringExecutionKeepsRunning(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox", "blue-bird", "green-leaf")
 	p, _ := s.CreateProject(Project{Name: "Replies"})
 	a, _ := s.CreateRequest(p.ID, "me", "First", "")
-	if _, err := s.Claim(p.ID, a.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
+	if a.Session != "calm-fox" {
+		t.Fatal(a)
 	}
 	b, _ := s.CreateRequest(p.ID, "me", "Second", "")
 	r, err := s.FollowUp(p.ID, a.Number, "me", "New information", nil)
-	if err != nil || r.Status != Working {
+	if err != nil || r.Status != Working || r.Session != "calm-fox" || len(r.Runs) != 1 {
 		t.Fatal(r, err)
 	}
 	// No concurrency limit (FEN-306): new work starts beside the running one.
-	if _, err = s.Claim(p.ID, b.Number, "blue-bird", "claude"); err != nil {
-		t.Fatal("new work held back", err)
+	if b.Status != Working || b.Session != "blue-bird" {
+		t.Fatal("new work held back", b)
 	}
-	if _, err = s.Claim(p.ID, a.Number, "green-leaf", "claude"); !errors.Is(err, ErrConflict) {
-		t.Fatal("running request claimed again", err)
-	}
+	// The reply arrived after the run took its input: the next run starts
+	// as soon as this one reports.
 	r, err = s.Complete(p.ID, a.Number, "calm-fox", "claude", "Question", NeedsYou)
-	if err != nil || r.Status != Queued {
+	if err != nil || r.Status != Working || r.Session != "green-leaf" || len(r.Runs) != 2 || !r.Starting() || r.Delivered != len(r.Messages) {
 		t.Fatal(r, err)
-	}
-	r, err = s.Claim(p.ID, a.Number, "green-leaf", "claude")
-	if err != nil {
-		t.Fatal(err)
 	}
 	if err = s.BindSession(p.ID, a.Number, r.Session, "calm-fox"); err != nil {
 		t.Fatal(err)
@@ -46,21 +42,21 @@ func TestFollowUpDuringExecutionKeepsRunning(t *testing.T) {
 	if err != nil || r.Status != Review {
 		t.Fatal("input scheduled twice", r, err)
 	}
-	if err = s.QueuePendingFollowUps(); err != nil {
-		t.Fatal(err)
+	if n, err := s.StartLeftovers(); err != nil || n != 0 {
+		t.Fatal(n, err)
 	}
 	r, _ = s.Request(p.ID, a.Number)
 	if r.Status != Review {
-		t.Fatal("requeued consumed follow-up")
+		t.Fatal("restarted consumed follow-up")
 	}
 }
 
-func TestFollowUpReplicatedAfterCompletionIsQueued(t *testing.T) {
+func TestFollowUpReplicatedAfterCompletionStarts(t *testing.T) {
 	a := testStore(t)
+	a.RunID = RunIDs("calm-fox", "green-leaf")
 	b := testStore(t)
 	p, _ := a.CreateProject(Project{Name: "Replica"})
 	r, _ := a.CreateRequest(p.ID, "me", "First", "")
-	a.Claim(p.ID, r.Number, "calm-fox", "claude")
 	sync := func() {
 		x, err := a.Sync(Exchange{})
 		if err != nil {
@@ -82,12 +78,15 @@ func TestFollowUpReplicatedAfterCompletionIsQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	sync()
-	if err := a.QueuePendingFollowUps(); err != nil {
-		t.Fatal(err)
+	if n, err := a.StartLeftovers(); err != nil || n != 1 {
+		t.Fatal(n, err)
 	}
 	r, _ = a.Request(p.ID, r.Number)
-	if r.Status != Queued {
+	if r.Status != Working || r.Session != "green-leaf" || len(r.Runs) != 2 || !r.Starting() {
 		t.Fatal("lost concurrent user input", r)
+	}
+	if n, err := a.StartLeftovers(); err != nil || n != 0 {
+		t.Fatal("started twice", n, err)
 	}
 }
 
@@ -95,11 +94,9 @@ func TestFollowUpReplicatedAfterCompletionIsQueued(t *testing.T) {
 // that run; after the run's first reply it must still be able to answer it.
 func TestReportedRunCanReplyAgain(t *testing.T) {
 	s := testStore(t)
+	s.RunID = RunIDs("calm-fox", "green-leaf")
 	p, _ := s.CreateProject(Project{Name: "Again"})
 	a, _ := s.CreateRequest(p.ID, "me", "First", "")
-	if _, err := s.Claim(p.ID, a.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
-	}
 	r, err := s.Complete(p.ID, a.Number, "calm-fox", "claude", "Answer one", Resolved)
 	if err != nil || r.Status != Review {
 		t.Fatal(r, err)
@@ -116,11 +113,8 @@ func TestReportedRunCanReplyAgain(t *testing.T) {
 		t.Fatal("a foreign run replied", err)
 	}
 	// Once a newer run owns the request, the old one is fenced off again.
-	if _, err = s.FollowUp(p.ID, a.Number, "me", "More", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Claim(p.ID, a.Number, "green-leaf", "claude"); err != nil {
-		t.Fatal(err)
+	if r, err = s.FollowUp(p.ID, a.Number, "me", "More", nil); err != nil || r.Session != "green-leaf" || !r.Starting() {
+		t.Fatal(r, err)
 	}
 	if _, err = s.Complete(p.ID, a.Number, "calm-fox", "claude", "Late", Resolved); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale run replied after a newer one started", err)

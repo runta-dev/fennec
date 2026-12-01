@@ -85,11 +85,6 @@ func (s Store) SyncStatus() string {
 	return "synced"
 }
 
-type Offer struct {
-	ID    string `json:"id"`
-	Agent string `json:"agent"`
-	Epoch uint64 `json:"epoch"`
-}
 type Routing struct {
 	Locations map[string]string `json:"locations"`
 	Device    string            `json:"device"`
@@ -134,50 +129,6 @@ func (s Store) SetPrimary(primary bool) error {
 	c.Primary = primary
 	return s.commit(filepath.Join(s.root(), "local-control.json"), c)
 }
-func (s Store) Propose(project string, n int, agent string, epoch uint64) error {
-	unlock, err := s.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	r, err := s.Request(project, n)
-	if err != nil {
-		return err
-	}
-	if r.Status != Queued {
-		return ErrConflict
-	}
-	if r.Offer != nil && r.Offer.Epoch == epoch && r.Offer.Agent == agent {
-		return nil
-	}
-	r.Offer = &Offer{ID: randomID(), Agent: agent, Epoch: epoch}
-	return s.commit(s.requestPath(project, n), r)
-}
-
-// validateDispatch keeps one request from starting at both endpoints: each
-// endpoint starts only work routed to itself, and a primary Mac only work the
-// cloud offered it in the current epoch.
-func (s Store) validateDispatch(p Project, n int, agent, location, session string) error {
-	if s.Role == "" {
-		return nil
-	}
-	if location != s.Role {
-		return ErrConflict
-	}
-	if location == "local" {
-		c := s.LocalControl()
-		if c.Primary {
-			r, err := s.Request(p.ID, n)
-			if err != nil {
-				return err
-			}
-			if r.Offer == nil || r.Offer.Epoch != c.Epoch || r.Offer.Agent != agent || r.Offer.ID != session {
-				return ErrConflict
-			}
-		}
-	}
-	return nil
-}
 
 // closeNote says whether the agent may close the request itself. Only a
 // request that came in through a channel may be closed with a reason; the
@@ -212,7 +163,7 @@ func knowledgeNote(p Project) string {
 // threadsNote points the agent at the queue's mirrored threads (THI-103) and
 // the commands that link this request to them.
 func threadsNote(p Project, r Request, command string) string {
-	return fmt.Sprintf("Queue threads: every request of this queue is mirrored as markdown in ~/.fen/board/projects/%s/threads/ (INDEX.md lists them, %s-<n>.md holds each thread with its links). Search it (rg, grep) for earlier requests about the same thing and use what they found. Mentioning %s-<n> in your reply links the two threads; to link explicitly run:\n%s link %s %d %s %s %s-<n> [related|duplicate|none]\nIf this request repeats an earlier one, merge it into that one with:\n%s merge %s %d %s %s %s-<n>\nTo file a new request in this queue for the person (work they ask you to queue, or a follow-up you both agreed on), pass its title on the first line and its body after it on stdin:\n%s new %s %d %s %s\nIt is theirs, starts as Queued, and links to this request.", p.ID, p.Key, p.Key, command, p.ID, r.Number, r.Agent, r.Session, p.Key, command, p.ID, r.Number, r.Agent, r.Session, p.Key, command, p.ID, r.Number, r.Agent, r.Session)
+	return fmt.Sprintf("Queue threads: every request of this queue is mirrored as markdown in ~/.fen/board/projects/%s/threads/ (INDEX.md lists them, %s-<n>.md holds each thread with its links). Search it (rg, grep) for earlier requests about the same thing and use what they found. Mentioning %s-<n> in your reply links the two threads; to link explicitly run:\n%s link %s %d %s %s %s-<n> [related|duplicate|none]\nIf this request repeats an earlier one, merge it into that one with:\n%s merge %s %d %s %s %s-<n>\nTo file a new request in this queue for the person (work they ask you to queue, or a follow-up you both agreed on), pass its title on the first line and its body after it on stdin:\n%s new %s %d %s %s\nIt is theirs, starts at once, and links to this request.", p.ID, p.Key, p.Key, command, p.ID, r.Number, r.Agent, r.Session, p.Key, command, p.ID, r.Number, r.Agent, r.Session, p.Key, command, p.ID, r.Number, r.Agent, r.Session)
 }
 
 // Prompt is what a run delivers to its agent. Full is RunPrompt: the whole

@@ -175,7 +175,7 @@ func TestWidgetSubmissionCreatesFeedbackRequest(t *testing.T) {
 		t.Fatalf("%d requests", len(list))
 	}
 	r, _ := board.Store{Home: f.home, Role: "cloud"}.Request(f.project.ID, list[0].Number)
-	if r.Title != "Sync stops after sleep" || r.Author != "Edward" || r.Status != board.Queued {
+	if r.Title != "Sync stops after sleep" || r.Author != "Edward" || r.Status != board.Working || !r.Starting() {
 		t.Errorf("request %+v", r)
 	}
 	if ext := r.Messages[0].External; ext == nil || ext.Channel != "widget" || ext.Name != "Edward" || ext.ReplyRef != "" {
@@ -339,7 +339,7 @@ func TestSettingsChannelSwitch(t *testing.T) {
 		t.Fatalf("on: %d %v", resp.StatusCode, out)
 	}
 	list := f.requests(t)
-	if len(list) != 1 || list[0].Status != board.Queued {
+	if len(list) != 1 || list[0].Status != board.Working {
 		t.Errorf("requests %+v", list)
 	}
 }
@@ -353,13 +353,16 @@ func TestReplyForRunRecordsTheReply(t *testing.T) {
 	f.post(t, "https://fennec.dev", Submission{Text: "crash", Email: "a@example.com", Token: "good"})
 	n := f.requests(t)[0].Number
 	s := board.Store{Home: f.home, Role: "cloud"}
-	const run = "0123456789abcdef0123456789abcdef"
-	if _, err := ReplyForRun(context.Background(), f.home, f.project.ID, n, "claude", run, "Fixed"); err == nil {
+	const other = "0123456789abcdef0123456789abcdef"
+	if _, err := ReplyForRun(context.Background(), f.home, f.project.ID, n, "claude", other, "Fixed"); err == nil {
 		t.Fatal("a run that doesn't own the request replied")
 	}
-	if _, err := s.Claim(f.project.ID, n, run, "claude"); err != nil {
-		t.Fatal(err)
+	// The request got its run when it was filed (FEN-332).
+	filed, err := s.Request(f.project.ID, n)
+	if err != nil || !filed.Starting() || filed.Agent != "claude" || filed.Session == other {
+		t.Fatal(filed, err)
 	}
+	run := filed.Session
 	if _, err := ReplyForRun(context.Background(), f.home, f.project.ID, n, "claude", run, "Fixed in 1.4.2."); err == nil {
 		t.Fatal("a failed send was reported as done")
 	}

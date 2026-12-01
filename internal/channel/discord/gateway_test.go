@@ -61,7 +61,7 @@ type threadSink struct {
 	submits   []Feedback
 	followUps []Feedback
 	fail      bool
-	closed    map[int]bool // requests no longer Queued or Working
+	closed    map[int]bool // requests no longer Working
 }
 
 func (s *threadSink) Submit(_ context.Context, f Feedback) (int, error) {

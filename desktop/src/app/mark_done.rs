@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn only_in_review_threads_get_the_button() {
         assert!(FennecWindow::can_mark_done("review"));
-        for status in ["working", "queued", "you", "failed", "unknown", "resolved"] {
+        for status in ["working", "you", "failed", "unknown", "resolved"] {
             assert!(!FennecWindow::can_mark_done(status), "{status}");
         }
     }

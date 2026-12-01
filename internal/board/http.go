@@ -299,16 +299,6 @@ func (s Store) Handler() http.Handler {
 			reply(w, p, err)
 		}
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/claim", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Location string }
-		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			if body.Location == "" {
-				body.Location = "cloud"
-			}
-			req, err := s.ClaimAt(r.PathValue("id"), n, body.Session, body.Agent, body.Location)
-			reply(w, req, err)
-		}
-	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/continue", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Author, Body string
@@ -316,13 +306,6 @@ func (s Store) Handler() http.Handler {
 		}
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
 			value, err := s.FollowUp(r.PathValue("id"), n, body.Author, body.Body, body.Attachments)
-			reply(w, value, err)
-		}
-	})
-	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/move", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Before int }
-		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			value, err := s.Move(r.PathValue("id"), n, body.Before)
 			reply(w, value, err)
 		}
 	})

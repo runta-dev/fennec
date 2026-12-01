@@ -36,15 +36,13 @@ func sentText(t *testing.T, store board.Store, p board.Project, request board.Re
 }
 
 func TestContinuedFollowUpSendsOnlyTheNewMessage(t *testing.T) {
-	store := board.Store{Home: t.TempDir()}
+	store := board.Store{Home: t.TempDir(), RunID: board.RunIDs("calm-fox", "green-leaf")}
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "Original long request")
-	store.ClaimAt(p.ID, request.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, request.Number, "calm-fox", "claude", "Long agent reply", board.NeedsYou)
-	store.FollowUp(p.ID, request.Number, "me", "\u53d1\u65b0\u7684 testflight", nil)
-	request, err := store.ClaimAt(p.ID, request.Number, "green-leaf", "claude", "cloud")
-	if err != nil {
-		t.Fatal(err)
+	request, err := store.FollowUp(p.ID, request.Number, "me", "\u53d1\u65b0\u7684 testflight", nil)
+	if err != nil || request.Session != "green-leaf" {
+		t.Fatal(request, err)
 	}
 	text := sentText(t, store, p, request, `{"terminals":[{"address":"t1","state":"live","labels":{"fennec.session":"calm-fox","fennec.agent":"claude"}}]}`)
 	if !strings.Contains(text, "\u53d1\u65b0\u7684 testflight") || !strings.Contains(text, "green-leaf resolved|you|failed") {
@@ -58,15 +56,13 @@ func TestContinuedFollowUpSendsOnlyTheNewMessage(t *testing.T) {
 }
 
 func TestOwnFreshTerminalGetsTheFullPrompt(t *testing.T) {
-	store := board.Store{Home: t.TempDir()}
+	store := board.Store{Home: t.TempDir(), RunID: board.RunIDs("calm-fox", "green-leaf")}
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "Original long request")
-	store.ClaimAt(p.ID, request.Number, "calm-fox", "claude", "cloud")
 	store.Complete(p.ID, request.Number, "calm-fox", "claude", "Long agent reply", board.NeedsYou)
-	store.FollowUp(p.ID, request.Number, "me", "More", nil)
-	request, err := store.ClaimAt(p.ID, request.Number, "green-leaf", "claude", "cloud")
-	if err != nil {
-		t.Fatal(err)
+	request, err := store.FollowUp(p.ID, request.Number, "me", "More", nil)
+	if err != nil || request.Session != "green-leaf" {
+		t.Fatal(request, err)
 	}
 	// Only this run's own terminal is live (launched fresh by an earlier
 	// attempt of the same run): it holds none of the thread.

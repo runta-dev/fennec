@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -28,18 +27,13 @@ func TestRequestLifecycle(t *testing.T) {
 	if again, _ := s.CreateProject(Project{Name: "Fennec"}); again.ID != "fennec-2" {
 		t.Fatal(again.ID)
 	}
+	s.RunID = RunIDs("cone-leaf", "dreamy-meadow")
 	r, err := s.CreateRequest("fennec", "shiqi", "Queues page overflows", "On iPhone it scrolls sideways.")
-	if err != nil || r.Number != 1 || r.Status != Queued {
+	if err != nil || r.Number != 1 || r.Status != Working || r.Session != "cone-leaf" || r.Agent != "claude" || r.Delivered != 1 || !r.Starting() {
 		t.Fatal(r, err)
 	}
-	if r2, _ := s.CreateRequest("fennec", "shiqi", "Second", ""); r2.Number != 2 || r2.Messages[0].Body != "Second" {
+	if r2, _ := s.CreateRequest("fennec", "shiqi", "Second", ""); r2.Number != 2 || r2.Messages[0].Body != "Second" || r2.Session != "dreamy-meadow" {
 		t.Fatal(r2)
-	}
-	if r, err = s.Claim("fennec", 1, "cone-leaf", "claude"); err != nil || r.Status != Working || r.Delivered != 1 {
-		t.Fatal(r, err)
-	}
-	if _, err = s.Claim("fennec", 1, "dreamy-meadow", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("claimed twice", err)
 	}
 	if r, err = s.Reply("fennec", 1, "claude", "claude", "Fixed."); err != nil || r.Status != NeedsYou || r.Delivered != 2 {
 		t.Fatal(r, err)
@@ -61,7 +55,7 @@ func TestRequestLifecycle(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	q, err := s.Queue()
-	if err != nil || len(q) != 2 || q[0].Project != "fennec" || len(q[0].Queued) != 1 || q[0].Queued[0].Number != 2 || len(q[0].Queued[0].Messages) != 1 {
+	if err != nil || len(q) != 2 || q[0].Project != "fennec" || q[0].Working != 1 || len(q[0].Active) != 1 || q[0].Active[0].Number != 2 || len(q[0].Active[0].Messages) != 1 {
 		t.Fatal(q, err)
 	}
 	found, n, err := s.Find("fen-2")
@@ -156,7 +150,8 @@ func TestHandlerOverSocket(t *testing.T) {
 	if code, _ := call("GET", "/v1/projects/fennec/requests/9", ""); code != 404 {
 		t.Fatal(code)
 	}
-	if code, _ := call("POST", "/v1/projects/fennec/requests/1/claim", `{"session":"Bad Id","agent":"claude"}`); code != 400 {
+	// Requests start when filed (FEN-332): there is no claim route.
+	if code, _ := call("POST", "/v1/projects/fennec/requests/1/claim", `{"session":"calm-fox","agent":"claude"}`); code != 404 && code != 405 {
 		t.Fatal(code)
 	}
 	req, _ := http.NewRequest("GET", "http://board.fennec/v1/projects", nil)
@@ -169,8 +164,7 @@ func TestHandlerOverSocket(t *testing.T) {
 func TestCommandReplies(t *testing.T) {
 	s := testStore(t)
 	s.CreateProject(Project{Name: "Fennec"})
-	s.CreateRequest("fennec", "shiqi", "Hi", "")
-	s.Claim("fennec", 1, "cone-leaf", "codex")
+	s.CreateRequestForAgent("fennec", "shiqi", "Hi", "", nil, "codex")
 	var out bytes.Buffer
 	if err := Command(s.Home, "reply", []string{"FEN-1", "-"}, strings.NewReader("Done.\n"), &out); err != nil {
 		t.Fatal(err)

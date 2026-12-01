@@ -1,6 +1,6 @@
 // Package board keeps projects, their requests and agent-written knowledge on
 // the cloud computer, under ~/.fen/board. People post requests from Fennec;
-// the Mac daemon hands queued requests to agents (see docs/desktop-app.md);
+// a request starts its agent as soon as it is filed (start.go, FEN-332);
 // agents answer with `fennec-terminal reply`.
 package board
 
@@ -21,7 +21,9 @@ import (
 
 // Request statuses.
 const (
-	Queued   = "queued"
+	// There is no queued status (FEN-332): a request is Working from the
+	// moment it is filed. Boards written by older builds may still hold
+	// "queued" requests; LegacyQueued names them for StartLeftovers.
 	Working  = "working"
 	NeedsYou = "you"
 	// Review: the agent reported its work finished. Only the user's mark
@@ -74,11 +76,10 @@ type Project struct {
 	Icon        string `json:"icon,omitempty"`
 	// Tags are gone since FEN-326; DropTags removes the old "tags" key.
 	// Queue (the old concurrency limit) and Slots (its per-location shares)
-	// are gone since FEN-306: every queued request starts at once. Files
-	// that still carry "queue" or "slots" load as before; the keys are
-	// ignored and dropped on the next write.
-	Paused  bool     `json:"paused"`
-	Order   []int    `json:"order,omitempty"`
+	// are gone since FEN-306, Paused and Order (holding and ordering queued
+	// requests) since FEN-332: a request starts when it is filed. Files that
+	// still carry these keys load as before; the keys are ignored and
+	// dropped on the next write.
 	Workers []Worker `json:"workers"`
 	// Channels are where outside messages become this project's requests
 	// (FEN-228, Settings › Channels).
@@ -134,12 +135,11 @@ type Request struct {
 	Title   string `json:"title"`
 	// Tags (tag, tags, tag_auto) are gone since FEN-326; DropTags removes
 	// the old keys.
-	Status   string    `json:"status"`
-	Author   string    `json:"author"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-	QueuedAt time.Time `json:"queued_at,omitempty"`
-	Failure  string    `json:"failure,omitempty"`
+	Status  string    `json:"status"`
+	Author  string    `json:"author"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	Failure string    `json:"failure,omitempty"`
 	// The agent and session working on it, once a worker has taken it.
 	Agent string `json:"agent,omitempty"`
 	// Model and Effort are what the person picked in the composer with the
@@ -149,7 +149,6 @@ type Request struct {
 	Session     string `json:"session,omitempty"`
 	RunLocation string `json:"run_location,omitempty"`
 	Runs        []Run  `json:"runs,omitempty"`
-	Offer       *Offer `json:"offer,omitempty"`
 	Votes       int    `json:"votes,omitempty"`
 	// Links are this request's explicit links to other requests of its
 	// queue (see links.go); backlinks and mentions are derived.
@@ -186,7 +185,10 @@ type Summary struct {
 type Store struct {
 	Home string
 	Now  func() time.Time
-	Role string
+	// RunID names each new run; nil means a random id. Tests set it (see
+	// RunIDs) to know the runs a request will get.
+	RunID func() string
+	Role  string
 	// Namespace isolates Mac replicas; cloud stores keep the legacy root.
 	Namespace string
 }
@@ -609,7 +611,7 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	if err = json.Unmarshal(change, &next); err != nil {
 		return p, ErrInvalid
 	}
-	next.ID, next.Next, next.Created, next.Order = p.ID, p.Next, p.Created, p.Order
+	next.ID, next.Next, next.Created = p.ID, p.Next, p.Created
 	next.Position = p.Position // ReorderProjects owns it (FEN-281)
 	next.Deleted = p.Deleted
 	if err = validProject(next); err != nil {
@@ -643,8 +645,7 @@ func (s Store) Requests(project string) ([]Summary, error) {
 		}
 		list = append(list, sum)
 	}
-	p, _ := s.Project(project)
-	sortRequests(list, p.Order)
+	sortRequests(list)
 	return list, nil
 }
 
@@ -679,7 +680,7 @@ func validText(text string, limit int) bool {
 	return strings.TrimSpace(text) != "" && len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
 
-// CreateRequest posts a request; it waits as Queued for a worker.
+// CreateRequest posts a request; its agent starts at once (FEN-332).
 func (s Store) CreateRequest(project, author, title, body string) (Request, error) {
 	return s.CreateRequestWithAttachments(project, author, title, body, nil)
 }
@@ -789,13 +790,25 @@ func (s Store) createRequest(project, author, title string, body string, images 
 			p.Next++
 		}
 	}
-	r := Request{Number: p.Next, Title: title, Status: Queued, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now, Updated: now, QueuedAt: now,
+	r := Request{Number: p.Next, Title: title, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now,
 		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}, Origin: origin}
+	s.begin(p, &r, now)
 	p.Next++
+	release := s.holdStart(r)
 	if err = s.commit(s.requestPath(project, r.Number), r); err != nil {
+		if release != nil {
+			release()
+		}
 		return r, err
 	}
-	return r, s.commit(filepath.Join(s.projectDir(project), "project.json"), p)
+	if err = s.commit(filepath.Join(s.projectDir(project), "project.json"), p); err != nil {
+		// The request is saved (and the next number is recovered from the
+		// request files), so its agent still starts.
+		s.launch(p, r, release)
+		return r, err
+	}
+	s.launch(p, r, release)
+	return r, nil
 }
 
 // Reply adds a comment without scheduling work. An agent response hands the
@@ -875,61 +888,8 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// Claim gives a queued request to a session. It fails if someone else took
-// it first, so two dispatchers never start two agents for one request. That
-// per-request guard (and the Mac's offer check in validateDispatch) is the
-// only limit: there is no cap on how many requests run at once (FEN-306).
-func (s Store) Claim(project string, n int, session, agent string) (Request, error) {
-	return s.ClaimAt(project, n, session, agent, "cloud")
-}
-
-func (s Store) ClaimAt(project string, n int, session, agent, location string) (Request, error) {
-	unlock, err := s.lock()
-	if err != nil {
-		return Request{}, err
-	}
-	defer unlock()
-	r, err := s.Request(project, n)
-	if err != nil {
-		return r, err
-	}
-	if !sessionRef.MatchString(session) || !Agents[agent] || (location != "local" && location != "cloud") {
-		return r, ErrInvalid
-	}
-	if r.Status != Queued {
-		return r, ErrConflict
-	}
-	if len(r.Messages) == 0 || !s.AttachmentsReady(r) {
-		return r, ErrConflict
-	}
-	p, err := s.Project(project)
-	if err != nil {
-		return r, err
-	}
-	// No concurrency limit (FEN-306): every queued request of a running
-	// queue starts as soon as it is claimed, in any order.
-	if p.Paused {
-		return r, ErrConflict
-	}
-	if err = s.validateDispatch(p, n, agent, location, session); err != nil {
-		return r, err
-	}
-	r.Status, r.Session, r.Agent = Working, session, agent
-	r.RunLocation = location
-	inputs := []string{}
-	for _, m := range r.Messages {
-		inputs = append(inputs, m.UID)
-	}
-	r.Runs = append(r.Runs, Run{ID: session, Agent: agent, InputUIDs: inputs, InputAfter: r.Delivered, Session: session, Location: location, State: "starting", Started: s.now()})
-	if len(r.Messages) > 0 {
-		r.Delivered = r.Messages[len(r.Messages)-1].ID
-	}
-	r.Updated = s.now()
-	return r, s.commit(s.requestPath(project, n), r)
-}
-
-// Release returns a claimed request to the queue when its session could not
-// start (or has gone), so the next pass starts a new one.
+// Release gives up a run whose session could not start (or has gone): the
+// request fails, for the person to retry.
 func (s Store) Release(project string, n int, session string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
@@ -951,14 +911,12 @@ func (s Store) Release(project string, n int, session string) (Request, error) {
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// QueueProject is one project's running and waiting requests, oldest first.
+// QueueProject is one project's running requests, for the scheduler that
+// watches their sessions.
 type QueueProject struct {
 	Project string    `json:"project"`
 	Key     string    `json:"key"`
 	Working int       `json:"working"`
-	Paused  bool      `json:"paused"`
-	Workers []Worker  `json:"workers"`
-	Queued  []Request `json:"queued"`
 	Active  []Request `json:"active"`
 	// Stalled holds needs-you requests whose agent stopped without replying or
 	// is asking a question in its session (THI-163);
@@ -966,8 +924,8 @@ type QueueProject struct {
 	Stalled []Request `json:"stalled,omitempty"`
 }
 
-// Queue lists every project's waiting requests with their threads, for the
-// dispatcher.
+// Queue lists every project's running and stalled requests with their
+// threads, for the scheduler.
 func (s Store) Queue() ([]QueueProject, error) {
 	projects, err := s.Projects()
 	if err != nil {
@@ -979,7 +937,7 @@ func (s Store) Queue() ([]QueueProject, error) {
 		if err != nil {
 			continue
 		}
-		q := QueueProject{Project: p.ID, Key: p.Key, Paused: p.Paused, Workers: p.Workers, Queued: []Request{}}
+		q := QueueProject{Project: p.ID, Key: p.Key}
 		for _, sum := range list {
 			if sum.Status == Working || sum.Status == Unknown {
 				q.Working++
@@ -992,13 +950,6 @@ func (s Store) Queue() ([]QueueProject, error) {
 			if sum.Status == NeedsYou && sum.Stalled() {
 				if r, err := s.Request(p.ID, sum.Number); err == nil && r.Stalled() {
 					q.Stalled = append(q.Stalled, r)
-				}
-			}
-		}
-		for i := 0; i < len(list); i++ {
-			if list[i].Status == Queued {
-				if r, err := s.Request(p.ID, list[i].Number); err == nil {
-					q.Queued = append(q.Queued, r)
 				}
 			}
 		}

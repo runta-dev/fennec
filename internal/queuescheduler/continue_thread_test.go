@@ -22,13 +22,12 @@ func TestContinueThreadReportsAResumedConversation(t *testing.T) {
 	store := board.Store{Home: home}
 	store.SetRouting(board.Routing{Device: "1234abcd"})
 	oldID, newID := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	store.RunID = board.RunIDs(oldID, newID)
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "Ask")
-	store.ClaimAt(p.ID, request.Number, oldID, "claude", "cloud")
 	store.Complete(p.ID, request.Number, oldID, "claude", "Reply", board.NeedsYou)
-	store.FollowUp(p.ID, request.Number, "me", "More", nil)
-	if _, err := store.ClaimAt(p.ID, request.Number, newID, "claude", "cloud"); err != nil {
-		t.Fatal(err)
+	if r, err := store.FollowUp(p.ID, request.Number, "me", "More", nil); err != nil || r.Session != newID {
+		t.Fatal(r, err)
 	}
 	root := filepath.Join(home, ".local/fennec/launches")
 	os.MkdirAll(root, 0700)
@@ -67,13 +66,12 @@ func TestContinueThreadStartsFreshWhenNothingToResume(t *testing.T) {
 	store := board.Store{Home: home}
 	store.SetRouting(board.Routing{Device: "1234abcd"})
 	oldID, newID := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	store.RunID = board.RunIDs(oldID, newID)
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "Ask")
-	store.ClaimAt(p.ID, request.Number, oldID, "claude", "cloud")
 	store.Complete(p.ID, request.Number, oldID, "claude", "Reply", board.NeedsYou)
-	store.FollowUp(p.ID, request.Number, "me", "More", nil)
-	if _, err := store.ClaimAt(p.ID, request.Number, newID, "claude", "cloud"); err != nil {
-		t.Fatal(err)
+	if r, err := store.FollowUp(p.ID, request.Number, "me", "More", nil); err != nil || r.Session != newID {
+		t.Fatal(r, err)
 	}
 	root := filepath.Join(home, ".local/fennec/launches")
 	os.MkdirAll(root, 0700)
@@ -109,20 +107,16 @@ func TestContinueThreadSkipsARunThatNeverLaunched(t *testing.T) {
 	store := board.Store{Home: home}
 	store.SetRouting(board.Routing{Device: "1234abcd"})
 	oldID, failedID, newID := strings.Repeat("a", 32), strings.Repeat("c", 32), strings.Repeat("b", 32)
+	store.RunID = board.RunIDs(oldID, failedID, newID)
 	p, _ := store.CreateProject(board.Project{Name: "Thread"})
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "Ask")
-	store.ClaimAt(p.ID, request.Number, oldID, "claude", "cloud")
 	store.Complete(p.ID, request.Number, oldID, "claude", "Reply", board.NeedsYou)
 	store.FollowUp(p.ID, request.Number, "me", "More", nil)
-	store.ClaimAt(p.ID, request.Number, failedID, "claude", "cloud")
 	if _, err := store.Fail(p.ID, request.Number, failedID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Retry(p.ID, request.Number); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ClaimAt(p.ID, request.Number, newID, "claude", "cloud"); err != nil {
-		t.Fatal(err)
+	if r, err := store.Retry(p.ID, request.Number); err != nil || r.Session != newID {
+		t.Fatal(r, err)
 	}
 	root := filepath.Join(home, ".local/fennec/launches")
 	os.MkdirAll(root, 0700)

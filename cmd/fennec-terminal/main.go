@@ -101,6 +101,10 @@ func run() (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	// Requests start their agent in the write that files them (FEN-332):
+	// any command here that writes the board starts the session itself.
+	queueCommand := filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " queue"
+	board.Launcher = queuescheduler.CloudLauncher(home, queueCommand)
 	if len(os.Args) == 2 && os.Args[1] == "sftp-stdio" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 		defer stop()
@@ -161,7 +165,9 @@ func run() (int, error) {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
 	}
 	if len(os.Args) == 4 && os.Args[1] == "board-call" {
-		return 0, board.Call(home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+		err := board.Call(home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	if len(os.Args) == 2 && os.Args[1] == "board-watch" {
 		// Pushes board changes to Fennec for iPhone (FEN-60); ends when the
@@ -181,11 +187,15 @@ func run() (int, error) {
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
 		board.RenderIcon = projecticon.FromSVGFile // `queue icon` (FEN-267)
-		return 0, board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
+		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	// External feedback intake (FEN-224): the public server and reply().
 	if len(os.Args) >= 2 && os.Args[1] == "channel" {
-		return 0, channel.Command(home, os.Args[2:], os.Stdin, os.Stdout)
+		err := channel.Command(home, os.Args[2:], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	// Tailscale on the cloud computer (FEN-104): "up" is the detached sign-in
 	// worker tailnet.StartLogin starts; "status" prints the tailnet for agents.
@@ -222,7 +232,7 @@ func run() (int, error) {
 		defer release()
 		store := board.Store{Home: home, Role: "cloud"}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
-		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " queue", OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
+		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).
 		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
 		// The main channel's owner agents (FEN-291) run beside the scheduler.
@@ -238,7 +248,9 @@ func run() (int, error) {
 		return 0, nil
 	}
 	if len(os.Args) >= 2 && (os.Args[1] == "reply" || os.Args[1] == "request") {
-		return 0, board.Command(home, os.Args[1], os.Args[2:], os.Stdin, os.Stdout)
+		err := board.Command(home, os.Args[1], os.Args[2:], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	if len(os.Args) == 3 && os.Args[1] == "receive-project" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

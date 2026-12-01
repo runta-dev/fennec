@@ -85,13 +85,15 @@ func TestDeleteRequestReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 			t.Fatal("deleted request returned", err)
 		}
 		list, err := s.Requests(p.ID)
-		if err != nil || len(list) == 0 || list[0].Number != kept.Number {
-			t.Fatal(list, err)
-		}
+		listed := false
 		for _, item := range list {
 			if item.Number == gone.Number {
 				t.Fatal("deleted request listed", list)
 			}
+			listed = listed || item.Number == kept.Number
+		}
+		if err != nil || !listed {
+			t.Fatal(list, err)
 		}
 		if _, err := s.Reply(p.ID, gone.Number, "me", "", "Again"); !errors.Is(err, ErrNotFound) {
 			t.Fatal("replied to deleted request", err)

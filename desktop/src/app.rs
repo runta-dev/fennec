@@ -78,23 +78,6 @@ struct NewProject {
     _enter: Subscription,
 }
 
-#[derive(Clone)]
-struct QueuedRequestDrag {
-    project: String,
-    number: u64,
-    title: String,
-}
-impl Render for QueuedRequestDrag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(12.0))
-            .py(px(8.0))
-            .bg(c("f_card"))
-            .text_color(c("f_text"))
-            .child(self.title.clone())
-    }
-}
-
 pub struct FennecWindow {
     /// The Main channel page (FEN-291).
     pub(crate) main: main_channel::MainState,
@@ -521,7 +504,6 @@ impl FennecWindow {
             }
             (Some("settings"), Some(id), tab) => {
                 let tab = match tab.unwrap_or_default() {
-                    "queue" => Tab::Queue,
                     "channels" => Tab::Channels,
                     _ => Tab::General,
                 };
@@ -1019,27 +1001,6 @@ impl FennecWindow {
         for key in thread_sessions_to_end(&scoped, project, n) {
             self.close_tab_key(key, window, cx);
         }
-    }
-
-    fn move_request(
-        &mut self,
-        project: String,
-        number: u64,
-        before: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { worker_scope.run(|| { board::move_request(&project, number, before) }) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; } match result {
-                Ok(_) => this.refresh_now(window, cx),
-                Err(e) => this.say(format!("{e:#}"), cx),
-            } });
-        }));
     }
 
     /// The terminal view of a cloud terminal, or of a local shell (`local:<address>`).
@@ -1737,8 +1698,7 @@ impl FennecWindow {
             "review" => 2,
             "unknown" => 3,
             "working" => 4,
-            "queued" => 5,
-            _ => 6,
+            _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));
         let now = sessions::now_ms();
@@ -1763,11 +1723,8 @@ impl FennecWindow {
                 }
                 failure => card_preview::Preview::plain(failure.to_owned()),
             };
-            let project = p.id.clone();
-            let open_project = project.clone();
-            let drop_project = project.clone();
-            let next_project = project.clone();
-            let menu_project = project.clone();
+            let open_project = p.id.clone();
+            let menu_project = p.id.clone();
             let card_key = format!("req-{n}");
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
@@ -1794,23 +1751,6 @@ impl FennecWindow {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_thread(open_project.clone(), n, window, cx)
                 }))
-                .when(r.status == "queued", |d| {
-                    d.on_drag(
-                        QueuedRequestDrag {
-                            project,
-                            number: n,
-                            title: r.title.clone(),
-                        },
-                        |drag, _, _, cx| cx.new(|_| drag.clone()),
-                    )
-                    .on_drop(cx.listener(
-                        move |this, drag: &QueuedRequestDrag, window, cx| {
-                            if drag.project == drop_project && drag.number != n {
-                                this.move_request(drop_project.clone(), drag.number, n, window, cx);
-                            }
-                        },
-                    ))
-                })
                 // FEN-318 (user): the title leads, on one line; at its right
                 // the status badge, or In review's Mark done (FEN-302). No
                 // summary line: it shows on hover, as a popover.
@@ -1861,24 +1801,7 @@ impl FennecWindow {
                         .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
                         .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
                 )
-                .when(!latest.text.is_empty() && self.hovered_card == Some(n), |d| d.child(summary_popover(latest)))
-                .when(r.status == "queued", |d| {
-                    d.child(
-                        h_flex().child(
-                            secondary_button(
-                                SharedString::from(format!("next-{n}")),
-                                t("run_next"),
-                                false,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.move_request(next_project.clone(), n, 0, window, cx);
-                                },
-                            )),
-                        ),
-                    )
-                });
+                .when(!latest.text.is_empty() && self.hovered_card == Some(n), |d| d.child(summary_popover(latest)));
             // FEN-5: right-click (or Control-click) a card to delete its request.
             let card = self
                 .context_row(card, context_menu::Target::Request { project: menu_project, number: n }, cx)
@@ -1900,7 +1823,6 @@ impl FennecWindow {
                             "you" => "needs_you",
                             "review" => "review",
                             "working" => "working",
-                            "queued" => "queued",
                             "failed" => "failed",
                             "unknown" => "unknown",
                             _ => "resolved",

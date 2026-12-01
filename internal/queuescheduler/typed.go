@@ -122,7 +122,7 @@ func (s Scheduler) mirrorTyped(listed []Session, now time.Time) bool {
 			continue
 		}
 		for _, r := range list {
-			if r.Session == "" || r.Status == board.Queued || len(r.Runs) == 0 || r.RunLocation != s.Store.Role {
+			if r.Session == "" || r.Status == board.LegacyQueued || len(r.Runs) == 0 || r.RunLocation != s.Store.Role {
 				continue
 			}
 			id := r.ExecutionSession()

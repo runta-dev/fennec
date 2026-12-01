@@ -54,7 +54,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	if err != nil {
 		return r, false, err
 	}
-	if r.Session == "" || r.ExecutionSession() != session || len(r.Runs) == 0 || r.Status == Queued {
+	if r.Session == "" || r.ExecutionSession() != session || len(r.Runs) == 0 || r.Status == LegacyQueued {
 		return r, false, ErrConflict
 	}
 	author := r.Author
@@ -117,7 +117,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	default:
 		r.Runs = append(r.Runs, Run{ID: r.Session, Agent: r.Agent, InputUIDs: uids, InputAfter: r.Delivered - len(uids), Session: session, Location: r.RunLocation, State: "running", Started: now})
 		r.Status, r.Failure = Working, ""
-		r.Closed, r.Reclaim, r.Offer = nil, false, nil
+		r.Closed, r.Reclaim = nil, false
 		clearQuestion(&r)
 	}
 	r.Updated = now

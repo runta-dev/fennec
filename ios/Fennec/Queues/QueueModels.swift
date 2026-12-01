@@ -28,7 +28,6 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var description: String?
     var repository: String?
     var color: String?
-    var paused: Bool
     var workers: [BoardWorker]
     var open: Int?
     var needs_you: Int?
@@ -36,7 +35,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var synced_at: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, org, key, name, description, repository, color, paused, workers, open, needs_you, sync_status, synced_at
+        case id, org, key, name, description, repository, color, workers, open, needs_you, sync_status, synced_at
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -47,16 +46,14 @@ struct BoardProject: Codable, Hashable, Identifiable {
         description = try c.decodeIfPresent(String.self, forKey: .description)
         repository = try c.decodeIfPresent(String.self, forKey: .repository)
         color = try c.decodeIfPresent(String.self, forKey: .color)
-        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         workers = try c.decodeIfPresent([BoardWorker].self, forKey: .workers) ?? []
         open = try c.decodeIfPresent(Int.self, forKey: .open)
         needs_you = try c.decodeIfPresent(Int.self, forKey: .needs_you)
         sync_status = try c.decodeIfPresent(String.self, forKey: .sync_status)
         synced_at = try c.decodeIfPresent(String.self, forKey: .synced_at)
     }
-    init(id: String, key: String, name: String, paused: Bool = false, workers: [BoardWorker]) {
-        self.id = id; self.key = key; self.name = name
-        self.paused = paused; self.workers = workers
+    init(id: String, key: String, name: String, workers: [BoardWorker]) {
+        self.id = id; self.key = key; self.name = name; self.workers = workers
     }
 
     /// The agent that takes new requests: the first enabled worker.
@@ -182,7 +179,7 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var closed: BoardClosure?
 
     var id: Int { number }
-    var status_: RequestStatus { RequestStatus(rawValue: status) ?? .unknown }
+    var status_: RequestStatus { RequestStatus(board: status) }
     var updatedDate: Date { updated.flatMap(boardDate) ?? created.flatMap(boardDate) ?? .distantPast }
     var agentKind: AgentKind? { agent.flatMap(AgentKind.init(launcherID:)) }
     /// The newest run's sessions first: the one to show live output from.
@@ -196,11 +193,18 @@ struct BoardRequest: Codable, Hashable, Identifiable {
 }
 
 enum RequestStatus: String, CaseIterable {
-    case queued, working, unknown, you, review, failed, resolved
+    case working, unknown, you, review, failed, resolved
+
+    /// The board's status word. There is no Queued status any more (FEN-332):
+    /// a request is working from the moment it is created, so a legacy
+    /// "queued" from an older board reads as working. Anything else unknown
+    /// reads as unknown.
+    init(board raw: String) {
+        self = raw == "queued" ? .working : RequestStatus(rawValue: raw) ?? .unknown
+    }
 
     var label: String {
         switch self {
-        case .queued: L10n.text("desktop.queued")
         case .working: L10n.text("desktop.working")
         case .unknown: L10n.text("desktop.unknown")
         case .you: L10n.text("desktop.needs_you")
@@ -211,7 +215,7 @@ enum RequestStatus: String, CaseIterable {
     }
     var color: Color {
         switch self {
-        case .queued, .resolved: Theme.fg3
+        case .resolved: Theme.fg3
         case .working, .unknown: Theme.working
         case .you, .review: Theme.accent
         case .failed: Theme.danger
@@ -235,24 +239,6 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var generated_by: String?
     var generated_at: String?
     var body: String?
-}
-
-/// Where a queued request stands. Queues have no concurrency limit (FEN-306,
-/// Store.ClaimAt in internal/board/store.go), so a queued request starts on
-/// the scheduler's next pass unless its project is paused.
-enum QueueWait: Equatable {
-    case paused
-    case soon
-
-    static func of(paused: Bool) -> QueueWait { paused ? .paused : .soon }
-
-    /// "Starting soon", or "Project paused".
-    var text: String {
-        switch self {
-        case .paused: return L10n.text("desktop.queued_paused")
-        case .soon: return L10n.text("desktop.queued_soon")
-        }
-    }
 }
 
 /// RFC 3339 with or without fractional seconds (the board writes nanoseconds).

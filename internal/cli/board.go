@@ -92,10 +92,16 @@ var mainPath = regexp.MustCompile(`^/v1/projects/[^/]+/main(?:/|$)`)
 // mainPostPath is a post to a project's main channel.
 var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 
-// forPath sends knowledge, agent-list and main channel requests to the cloud board even from
-// a local client.
-func (b boardClient) forPath(path string) boardClient {
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || mainPath.MatchString(path)) {
+// startPath is a write that gives a request a run: a new request, a
+// follow-up, a retry. Its agent starts in that write, on the cloud computer
+// where the board gives out runs (FEN-332), so the Mac sends it there rather
+// than into its replica, which would reach the cloud only by replication.
+var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry))?$`)
+
+// forCall sends knowledge, agent-list and main channel requests, and writes
+// that start work, to the cloud board even from a local client.
+func (b boardClient) forCall(method, path string) boardClient {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
 		b.local = false
 	}
 	return b
@@ -334,11 +340,17 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 					return nil, board.ErrInvalid
 				}
 			}
-			remote := service.forPath(params.Path)
+			// A Mac agent's own writes stay in its scoped board.
+			callMethod := params.Method
+			if method == "board.agent.call" {
+				callMethod = ""
+			}
+			remote := service.forCall(callMethod, params.Path)
 			// FEN-294: images pasted into the main channel were imported
 			// into this Mac's board; the channel and its owner agent are on
-			// the cloud computer, so send the files there first.
-			if params.Method == "POST" && mainPostPath.MatchString(params.Path) && !remote.local && body != nil {
+			// the cloud computer, so send the files there first. The same
+			// goes for a new request or follow-up (FEN-332).
+			if params.Method == "POST" && (mainPostPath.MatchString(params.Path) || startPath.MatchString(params.Path)) && !remote.local && body != nil {
 				if local, err := s.scopedBoard(params.Scope); err == nil {
 					if err := pushMainAttachments(ctx, remote, local, params.Body); err != nil {
 						return nil, err

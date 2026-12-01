@@ -22,9 +22,10 @@ func fakeRunner(t *testing.T, s board.Store) (Runner, *fakeMagpie) {
 
 func finish(t *testing.T, s board.Store, p board.Project, title, session, body, outcome string) string {
 	t.Helper()
-	r, _ := s.CreateRequest(p.ID, "shiqimei", title, "body")
-	if _, err := s.Claim(p.ID, r.Number, session, "claude"); err != nil {
-		t.Fatal(err)
+	s.RunID = board.RunIDs(session)
+	r, err := s.CreateRequest(p.ID, "shiqimei", title, "body")
+	if err != nil || r.Session != session || r.Agent != "claude" {
+		t.Fatal(r, err)
 	}
 	if _, err := s.Complete(p.ID, r.Number, session, "claude", body, outcome); err != nil {
 		t.Fatal(err)
@@ -121,8 +122,8 @@ func TestReady(t *testing.T) {
 // session, so the person never opens the session (FEN-312).
 func TestAnswerTool(t *testing.T) {
 	s, p := setup(t)
+	s.RunID = board.RunIDs("calm-fox")
 	r, _ := s.CreateRequest(p.ID, "shiqimei", "Warm pool", "body")
-	s.Claim(p.ID, r.Number, "calm-fox", "claude")
 	s.Reconcile(p.ID, r.Number, "calm-fox", "live")
 	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
 	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
@@ -159,6 +160,7 @@ func TestLiveNeedsYou(t *testing.T) {
 	// Earlier talk, so the agent knows the person's language.
 	s.PostMain(p.ID, "shiqimei", "给 owner agent 加一个预热池，减少冷启动", false)
 	s.PostMain(p.ID, "owner", "已建 thread，开始做预热池。", true)
+	s.RunID = board.RunIDs("calm-fox")
 	req, _ := s.CreateRequest(p.ID, "shiqimei", "owner agent warm pool", "Keep warm owner agents ready.")
 	c, _ := s.Main(p.ID)
 	s.TakeMain(p.ID)
@@ -166,7 +168,6 @@ func TestLiveNeedsYou(t *testing.T) {
 	_ = c
 	go r.Run(ctx)
 	time.Sleep(1500 * time.Millisecond) // the runner's first look baselines
-	s.Claim(p.ID, req.Number, "calm-fox", "claude")
 	s.Reconcile(p.ID, req.Number, "calm-fox", "live")
 	s.Ask(p.ID, req.Number, "calm-fox")
 	s.SetQuestion(p.ID, req.Number, "calm-fox", board.Question{ID: "toolu_live", App: "claude-code", Kind: "question", Items: []board.QuestionItem{{

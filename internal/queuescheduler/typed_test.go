@@ -40,6 +40,7 @@ func typedFixture(t *testing.T) (board.Store, board.Project, board.Request, *ste
 	t.Helper()
 	store := board.Store{Home: t.TempDir(), Role: "local"}
 	p, _ := store.CreateProject(board.Project{Name: "Thread", Workers: []board.Worker{{Agent: "claude", On: true}}})
+	store.SetPrimary(true) // the Mac starts its own runs while it is the cloud's peer
 	request, _ := store.CreateRequest(p.ID, "me", "Question", "Start")
 	e := &steerExecutor{}
 	log := &fakeLog{}
