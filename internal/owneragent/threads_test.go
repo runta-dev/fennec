@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	pngenc "image/png"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -154,5 +155,42 @@ func TestLookupIsNotActing(t *testing.T) {
 	out, err := a.call(context.Background(), "thread_list", "")
 	if err != nil || !strings.Contains(out, fmt.Sprintf("NR-%d [working] Something", r.Number)) || a.acted {
 		t.Fatalf("thread_list = %q, %v, acted %v", out, err, a.acted)
+	}
+}
+
+// TestLiveOwnerThreads runs a real owner agent (FENNEC_LIVE_OWNER=1, real
+// Magpie) on a board whose answer is only in an old done thread: past the
+// board in its prompt (five newest done) and past its one-line summary, so
+// it has to look the thread up.
+func TestLiveOwnerThreads(t *testing.T) {
+	if os.Getenv("FENNEC_LIVE_OWNER") == "" {
+		t.Skip("set FENNEC_LIVE_OWNER=1 to run against the real Magpie")
+	}
+	s, p := setup(t)
+	old, _ := s.CreateRequest(p.ID, "shiqimei", "Mark done button visibility", "Mark done shows under every message that mentions a thread.")
+	s.Reply(p.ID, old.Number, "claude", "claude", strings.Repeat("Changed the channel bubbles so the button reads structured data. ", 4)+
+		"Pushed as commit c0ffee42 and installed build 0.3.12011413-dev.")
+	s.Change(p.ID, old.Number, board.Resolved)
+	for i := 0; i < 7; i++ {
+		r, _ := s.CreateRequest(p.ID, "shiqimei", fmt.Sprintf("Unrelated chore %d", i), "Tidy something.")
+		s.Change(p.ID, r.Number, board.Resolved)
+	}
+	r := Runner{Store: s}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx)
+	s.PostMain(p.ID, "shiqimei", "之前那个 Mark done 按钮的 thread 最后提交的 commit 是哪个？", false)
+	waitFor(t, 4*time.Minute, func() bool {
+		c, _ := s.Main(p.ID)
+		return !c.Working && len(c.MainPending()) == 0 && c.Messages[len(c.Messages)-1].Agent
+	})
+	c, _ := s.Main(p.ID)
+	answer := c.Messages[len(c.Messages)-1].Body
+	t.Logf("answer: %s", answer)
+	if !strings.Contains(answer, "c0ffee42") {
+		t.Fatalf("the agent did not find the commit: %q", answer)
+	}
+	if list, _ := s.Requests(p.ID); len(list) != 8 {
+		t.Fatalf("it filed a thread instead of looking one up: %d threads", len(list))
 	}
 }
