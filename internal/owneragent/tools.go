@@ -43,6 +43,10 @@ type Tools struct {
 	// number (FEN-334): what it does about those threads is recorded in the
 	// Ingestions feed.
 	Findings map[int]board.OwnerWake
+	// Watchers are the ingestions whose findings woke this run, while
+	// nothing else (the person, a finished thread) did: its replies are
+	// tagged with them (FEN-410). Empty once anything else is handed over.
+	Watchers *[]string
 	// Ingestions is the supervisor, for the ingestion tool; nil outside the
 	// queue service.
 	Ingestions IngestionControl
@@ -321,6 +325,9 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
 		if t.Seen != nil {
 			reply.Seen = *t.Seen
+		}
+		if t.Watchers != nil && len(*t.Watchers) > 0 {
+			reply.Watchers = slices.Clone(*t.Watchers)
 		}
 		for _, it := range in.Items {
 			n, event, ok := t.claimItem(it.Ref)

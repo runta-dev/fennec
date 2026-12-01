@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -63,6 +64,21 @@ func findingsOf(messages []board.MainMessage) map[int]board.OwnerWake {
 		}
 	}
 	return out
+}
+
+// watchersOf adds to names the ingestions whose quiet wakes are among
+// messages; ok is false when anything else is (the person, a thread
+// event), so the run is not a watcher's alone (FEN-410).
+func watchersOf(names []string, messages []board.MainMessage) ([]string, bool) {
+	for _, m := range messages {
+		if !m.Quiet {
+			return nil, false
+		}
+		if m.Wake != nil && m.Wake.Ingestion != "" && !slices.Contains(names, m.Wake.Ingestion) {
+			names = append(names, m.Wake.Ingestion)
+		}
+	}
+	return names, len(names) > 0
 }
 
 // noteAction records in the Ingestions feed what the agent did about a

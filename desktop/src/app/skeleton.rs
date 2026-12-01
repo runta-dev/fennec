@@ -188,37 +188,22 @@ pub(crate) fn sessions() -> Div {
     v_flex().w_full().child(group(0, 2)).child(group(2, 3))
 }
 
-/// The Ingestions ("Senses", FEN-410) list beside the channel: the intro
-/// line, then per card the ear badge, its name, what it senses, and how it
-/// is doing after a status mark (FEN-388's cards).
+/// The Ingestions ("Watchers", FEN-410) list beside the channel: per card
+/// a status mark and its lead line (what it last did), then its name.
 pub(crate) fn ingestions() -> Div {
-    v_flex()
-        .pt(px(SIDE_LIST_TOP))
-        .gap(px(8.0))
-        .child(div().px(px(12.0)).pb(px(2.0)).child(line(12.0, relative(0.84))))
-        .children((0..3).map(|i| {
-            h_flex()
-                .items_start()
-                .gap(px(11.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .child(div().size(px(30.0)).flex_none().rounded(px(9.0)).bg(c("f_line")))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(3.0))
-                        .child(line(13.0, relative(WIDTHS[i] * 0.8)))
-                        .child(line(12.0, relative(0.92)))
-                        .child(
-                            h_flex()
-                                .mt(px(3.0))
-                                .gap(px(6.0))
-                                .child(dot(13.0))
-                                .child(div().flex_1().min_w_0().child(line(12.0, relative(0.55)))),
-                        ),
-                )
-        }))
+    v_flex().pt(px(SIDE_LIST_TOP)).gap(px(8.0)).children((0..3).map(|i| {
+        v_flex()
+            .px(px(12.0))
+            .py(px(10.0))
+            .gap(px(2.0))
+            .child(
+                h_flex()
+                    .gap(px(6.0))
+                    .child(dot(13.0))
+                    .child(div().flex_1().min_w_0().child(line(13.0, relative(WIDTHS[i] * 0.9)))),
+            )
+            .child(div().pl(px(19.0)).child(line(12.0, relative(0.4))))
+    }))
 }
 
 /// A labelled block of text: the label, then `lines` lines of `font` px

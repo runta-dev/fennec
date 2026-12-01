@@ -766,6 +766,10 @@ pub struct MainMessage {
     /// FEN-366: the earlier message this one replies to (a quote reply),
     /// as the board copied it when the reply was posted.
     pub quote: Option<MainQuote>,
+    /// FEN-410: the watchers (ingestions, e.g. "board-patrol") whose
+    /// findings alone woke the owner agent run that posted this reply; the
+    /// channel tags the message with them.
+    pub watchers: Vec<String>,
 }
 
 /// FEN-366: the message a quote reply answers: its id, author and start.

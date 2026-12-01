@@ -180,9 +180,14 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	seen := last
 	reviews := &Reviews{}
 	reviews.Add(pending)
+	// Through a pointer, like Seen: a turn's tools see later changes.
+	watchers, watched := watchersOf(nil, pending)
+	if !watched {
+		watchers = nil
+	}
 	a := &run{magpie: r.Magpie, dir: dir, history: history, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers}}
 	person := board.HasPersonMessage(pending)
 	// FEN-420: go on in the project's last conversation when that costs
 	// less than a fresh one.
@@ -338,6 +343,13 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		}
 		for n, f := range findingsOf(taken) {
 			a.tools.Findings[n] = f
+		}
+		if len(watchers) > 0 {
+			if more, ok := watchersOf(watchers, taken); ok {
+				watchers = more
+			} else {
+				watchers = nil // the person or a thread joined in
+			}
 		}
 		a.add(r.contentWith(r.followPrompt(project, taken, interrupted), taken, r.reviewImages(project, taken)))
 		runTurns++

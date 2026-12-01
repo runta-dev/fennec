@@ -14,7 +14,9 @@
 //! `press:<x>,<y>` (FEN-402: the left button held down there, for press states;
 //! nothing is clicked; preview only),
 //! `ingestion:<name>[:events|health]` (FEN-334: that ingestion's modal on a
-//! tab, Overview by default),
+//! tab, Overview by default), `watcher:<name>` (FEN-410: a channel tag's
+//! click: the Watchers tab, that card tinted), `watcher-flash:<name>` (its
+//! card's 1 s highlight, as when it acts),
 //! `main-reply:<id>` (FEN-366: Reply on that channel message, its quote above
 //! the box), `main-menu:<id>[:<x>,<y>]` (that message's menu at the point),
 //! `compose:<text>` (FEN-428: the channel's draft, `\n` for new lines; preview

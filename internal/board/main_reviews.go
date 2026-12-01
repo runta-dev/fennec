@@ -28,6 +28,8 @@ type MainReply struct {
 	// typing bubble goes with the reply instead of lingering until the run
 	// ends. 0 leaves Working alone.
 	Seen int
+	// Watchers: the ingestions that alone woke the run (FEN-410).
+	Watchers []string
 }
 
 // MainReplyItem is one item of a reply's review list; Number 0 is an item
@@ -79,7 +81,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Body: body, At: s.now(),
-			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors}
+			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers)}
 		c.Next++
 		c.Messages = append(c.Messages, m)
 		if r.Seen > 0 && r.Seen >= c.Handled {

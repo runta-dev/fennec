@@ -63,6 +63,10 @@ type MainMessage struct {
 	// when the reply was posted, so clients can draw the quote and the
 	// owner agent can read it even when the original is not loaded.
 	Quote *MainQuote `json:"quote,omitempty"`
+	// Watchers name the ingestions whose findings alone woke the run that
+	// posted this owner agent reply (FEN-410), e.g. ["board-patrol"]:
+	// clients tag the message with the watcher, which opens it.
+	Watchers []string `json:"watchers,omitempty"`
 }
 
 // MainQuote is the message a reply quotes (FEN-366).

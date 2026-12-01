@@ -2,6 +2,7 @@ package owneragent
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,5 +111,41 @@ func TestQuietWakesAreHiddenButPrompted(t *testing.T) {
 	}
 	if f := findingsOf(c.MainPending()); f[1].Finding != "stuck 12 min" {
 		t.Fatalf("findings %v", f)
+	}
+}
+
+// FEN-410: a reply from a run that only a watcher's findings woke carries
+// that watcher, so the channel can tag it; once the person (or a thread
+// event) is part of the run, its replies carry none.
+func TestWatcherWokenReplyIsTagged(t *testing.T) {
+	quiet := func(name string) board.MainMessage {
+		return board.MainMessage{System: true, Quiet: true, Wake: &board.OwnerWake{Ingestion: name, Kind: "stuck"}}
+	}
+	names, ok := watchersOf(nil, []board.MainMessage{quiet("board-patrol"), quiet("board-patrol"), quiet("inbox")})
+	if !ok || !slices.Equal(names, []string{"board-patrol", "inbox"}) {
+		t.Fatalf("watchers %v %v", names, ok)
+	}
+	if _, ok := watchersOf(names, []board.MainMessage{quiet("x"), {Author: "shiqimei", Body: "hi"}}); ok {
+		t.Fatal("a run the person joined is not a watcher's")
+	}
+	if _, ok := watchersOf(nil, []board.MainMessage{{System: true, Event: &board.MainEvent{}}}); ok {
+		t.Fatal("a thread event is not a watcher")
+	}
+
+	s, p := setup(t)
+	watchers := []string{"board-patrol"}
+	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Watchers: &watchers}
+	m, _ := reply(t, tools, map[string]any{"text": "Noticed FEN-1 was stuck and nudged it."})
+	if !slices.Equal(m.Watchers, []string{"board-patrol"}) {
+		t.Fatalf("watchers %v", m.Watchers)
+	}
+	watchers = nil // the person wrote in the same run
+	m, _ = reply(t, tools, map[string]any{"text": "Sure."})
+	if len(m.Watchers) != 0 {
+		t.Fatalf("watchers %v", m.Watchers)
+	}
+	m, _ = reply(t, Tools{Store: s, Project: p.ID, Author: "shiqimei"}, map[string]any{"text": "plain"})
+	if len(m.Watchers) != 0 {
+		t.Fatalf("watchers %v", m.Watchers)
 	}
 }

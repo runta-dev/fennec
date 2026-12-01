@@ -1,15 +1,16 @@
 //! FEN-334: the Ingestions tab beside a channel lists the project's
 //! ingestions, one card each.
 //!
-//! FEN-410: people see them as Fennec's **Senses** (感知): each ingestion is
-//! one way Fennec perceives the outside world, and Fennec notices first,
-//! then acts on its own ("sense-first"). The word "ingestion" stays in code,
-//! APIs and logs only; FEN-388's "Automations" was dropped (it read as
-//! rules you configure). Copy speaks of noticing and acting ("Noticed
-//! FEN-362 was stuck; nudged it"), and the ear (`icons/ear.svg`, a fennec
-//! fox's ear with sound waves) marks a sense: the list's cards, its empty
-//! state and the modal's header. The list ends on "Give Fennec a new sense",
-//! a non-clickable "coming soon" card until adding one is built.
+//! FEN-410: people see them as **Watchers** (Chinese keeps the word the
+//! first pass used for "Senses"): each ingestion is a watcher that keeps an eye on
+//! something for Fennec, which notices first, then acts. "Ingestion" stays
+//! in code, APIs and logs; FEN-388's "Automations" was dropped. The list is
+//! just the cards (no intro line, icon or "add" placeholder: the user found
+//! them redundant), each leading with what the watcher last did ("12 min
+//! ago · Noticed FEN-362 was stuck → nudged it") and its name below. A card
+//! pulses for a second when its watcher acts (`motion_layer::flash`); an
+//! owner agent reply a watcher caused carries a tag in the channel that
+//! opens the Watchers tab on it (`watcher_tag`).
 //!
 //! FEN-388 (the user: people can't tell what this is): everything here is worded for
 //! someone who doesn't know what an ingestion, the owner agent, health or
@@ -147,6 +148,15 @@ impl FennecWindow {
                     return;
                 };
                 this.load_failed.remove(&format!("ingestions:{project}"));
+                // FEN-410: a watcher that acted since the last read lights
+                // its card up (not on the first read).
+                if let Some(old) = this.ingestion_feeds.get(&project) {
+                    let now = std::time::Instant::now();
+                    this.watcher_flash.retain(|_, at| now.duration_since(*at) < super::motion_layer::FLASH);
+                    for name in acted(old, &feed) {
+                        this.watcher_flash.insert(format!("{project}/{name}"), now);
+                    }
+                }
                 if this.ingestion_feeds.get(&project) != Some(&feed) {
                     this.ingestion_feeds.insert(project, feed);
                     cx.notify();
@@ -247,103 +257,134 @@ impl FennecWindow {
     }
 
     fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, now: u64, cx: &mut Context<Self>) -> AnyElement {
-        // FEN-410: the list says what it is first ("What Fennec keeps an ear
-        // on here…"), or, with no sense at all, an ear and that it has none.
-        let head = if feed.ingestions.is_empty() {
-            v_flex()
+        // FEN-410: with no watcher, says so; with some, the list is just
+        // their cards (the user had an intro line, an ear on each card and a
+        // "new sense" placeholder removed as noise).
+        if feed.ingestions.is_empty() {
+            return v_flex()
                 .items_center()
-                .gap(px(10.0))
-                .pt(px(28.0))
-                .pb(px(8.0))
-                .child(ear_badge(36.0, false))
-                .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(t("ingestions_none")))
-                .child(
-                    div()
-                        .px(px(12.0))
-                        .text_center()
-                        .text_size(px(12.0))
-                        .line_height(relative(1.45))
-                        .text_color(c("f_muted"))
-                        .child(t("ingestions_intro")),
-                )
-                .into_any_element()
-        } else {
-            div()
-                .debug_selector(|| "senses-intro".into())
+                .gap(px(6.0))
+                .pt(px(super::SIDE_LIST_TOP + 28.0))
                 .px(px(12.0))
-                .pb(px(2.0))
-                .text_size(px(12.0))
-                .line_height(relative(1.45))
-                .text_color(c("f_muted"))
-                .child(t("ingestions_intro"))
-                .into_any_element()
-        };
+                .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(t("ingestions_none")))
+                .child(div().text_center().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(t("ingestions_intro")))
+                .into_any_element();
+        }
+        let focused = self.watcher_focus.clone();
         let cards = feed.ingestions.iter().map(|st| {
             let project = project.to_owned();
             let name = st.name.clone();
-            // FEN-388: how it is doing in a sentence, not a dot and "OK".
-            let (fine, status) = card_status(st, feed.caught.get(&st.name), now);
-            h_flex()
+            // FEN-410 (Watchers): the card leads with what it last did, or
+            // what it keeps an eye on; its name comes second.
+            let (fine, lead) = card_status(st, feed.caught.get(&st.name), now);
+            let picked = focused.as_deref() == Some(st.name.as_str());
+            let flash = self
+                .watcher_flash
+                .get(&format!("{project}/{}", st.name))
+                .and_then(|at| super::motion_layer::flash(c("f_text").opacity(0.12), 10.0, *at));
+            v_flex()
                 .id(SharedString::from(format!("ingestion-{}", st.name)))
                 .debug_selector({
                     let n = st.name.clone();
                     move || format!("ingestion-card-{n}")
                 })
-                .items_start()
-                .gap(px(11.0))
+                .relative()
+                .gap(px(2.0))
                 .px(px(12.0))
                 .py(px(10.0))
                 .rounded(px(10.0))
                 // FEN-394: no fill at rest, like the Sessions rows; only
-                // hover and press tint it.
+                // hover and press tint it (and a channel tag's jump here).
+                .when(picked, |d| d.bg(c("f_field")))
                 .cursor_pointer()
                 .hover(|s| s.bg(c("f_field")))
                 .active(|s| s.bg(c("f_text").opacity(0.16)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_ingestion(project.clone(), name.clone(), window, cx)
                 }))
-                // FEN-410: each sense wears the ear; orange while it can't
-                // sense.
-                .child(ear_badge(30.0, !fine))
                 .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(3.0))
-                        .child(div().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title_of(st)))
-                        .child(div().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(summary_line(st)))
+                    h_flex()
+                        .gap(px(6.0))
+                        .items_start()
+                        .child(on_line(13.0, status_mark(fine, 13.0)))
                         .child(
-                            h_flex()
-                                .mt(px(3.0))
-                                .gap(px(6.0))
-                                .items_start()
-                                .child(on_line(12.0, status_mark(fine, 13.0)))
-                                // FEN-434: when the line's words change ("checked
-                                // 2 min ago" → "3 min ago", a new catch), the old
-                                // words fade out and the new ones rise in.
-                                .child(
-                                    super::swap::swap_text(
-                                        format!("sense-status-{}", st.name),
-                                        status,
-                                        if fine { status_text_fine } else { status_text_trouble },
-                                    )
-                                    .flex_1()
-                                    .min_w_0(),
-                                ),
+                            // FEN-434: when the words change (a new catch, "looked
+                            // 2 min ago" → "3 min ago"), the old ones fade out and
+                            // the new ones rise in.
+                            super::swap::swap_text(
+                                format!("sense-status-{}", st.name),
+                                lead,
+                                if fine { status_text_fine } else { status_text_trouble },
+                            )
+                            .flex_1()
+                            .min_w_0(),
                         ),
                 )
+                .child(div().pl(px(19.0)).truncate().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(title_of(st)))
+                // FEN-410: the watcher just acted: a soft pulse, ~1 s.
+                .children(flash)
         });
         // FEN-386: same top gap under the tabs as Sessions' first group label.
         v_flex()
             .pt(px(super::SIDE_LIST_TOP))
             .gap(px(8.0))
-            .child(head)
             .children(cards)
-            .child(add_sense_card())
             .into_any_element()
     }
 
+    /// FEN-410: a watcher's tag on a channel message: the pane beside the
+    /// channel opens on Watchers, that watcher's card tinted.
+    pub(crate) fn show_watcher(&mut self, project: &str, name: &str, cx: &mut Context<Self>) {
+        self.side_hidden = false;
+        self.side_tab = SideTab::Ingestions;
+        self.watcher_focus = Some(name.to_owned());
+        if self.channel_project() == Some(project) {
+            self.ingestions_tab_opened(cx);
+        }
+        cx.notify();
+    }
+
+    /// FEN-410: the small tag on an owner agent reply that watchers caused
+    /// (`MainMessage.watchers`), e.g. "Board patrol"; a click shows it.
+    pub(super) fn watcher_tag(&self, project: &str, key: &str, names: &[String], cx: &mut Context<Self>) -> Option<AnyElement> {
+        let first = names.first()?.clone();
+        let label = names.iter().map(|n| self.watcher_title(project, n)).collect::<Vec<_>>().join(" · ");
+        let selector = format!("main-watcher-{key}");
+        let project = project.to_owned();
+        Some(
+            div()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector.clone())
+                .flex()
+                .items_center()
+                .h(px(20.0))
+                .px(px(8.0))
+                .rounded_full()
+                .bg(c("f_text").opacity(0.05))
+                .text_size(px(11.5))
+                .text_color(c("f_text").opacity(0.55))
+                .cursor_pointer()
+                .hover(|s| s.bg(c("f_text").opacity(0.09)).text_color(c("f_text")))
+                .active(|s| s.bg(c("f_text").opacity(0.14)))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, _, cx| this.show_watcher(&project, &first, cx)))
+                .child(label)
+                .into_any_element(),
+        )
+    }
+
+    /// A watcher's name as its card shows it.
+    fn watcher_title(&self, project: &str, name: &str) -> String {
+        let listed = self.ingestion_feeds.get(project).and_then(|f| f.ingestions.iter().find(|s| s.name == name));
+        match listed {
+            Some(st) => title_of(st),
+            None if name == "board-patrol" => t("ingestion_title_board_patrol"),
+            None => name.to_owned(),
+        }
+    }
+
     pub(crate) fn open_ingestion(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.watcher_focus = None;
         self.close_session_modal(window, cx);
         self.context_menu = None;
         let frame = window.render_to_image().ok();
@@ -506,8 +547,6 @@ impl FennecWindow {
             .rounded_t(px(session_modal::INNER_RADIUS))
             .bg(c("f_bg"))
             .sep_b()
-            // FEN-410: the sense's ear beside its name.
-            .child(ear_badge(24.0, st.as_ref().is_some_and(|s| trouble(&s.health))))
             .child(div().min_w_0().flex_1().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title))
             .child(self.ingestion_tabs(tab, cx))
             .child(
@@ -952,61 +991,6 @@ fn muted_note(text: String) -> AnyElement {
     div().py(px(40.0)).flex().justify_center().text_size(px(12.5)).text_color(c("f_muted")).child(text).into_any_element()
 }
 
-/// FEN-410: the Senses mark, the ear on a soft rounded square; orange while
-/// the sense is in trouble.
-pub(super) fn ear_badge(size: f32, trouble: bool) -> AnyElement {
-    let tone = if trouble { c("orange") } else { c("f_text") };
-    div()
-        .size(px(size))
-        .flex_none()
-        .rounded(px((size * 0.3).round()))
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(if trouble { c("orange").opacity(0.14) } else { c("f_field") })
-        .child(ui::icon("ear", (size * 0.53).round(), tone))
-        .into_any_element()
-}
-
-/// FEN-410: "Give Fennec a new sense", at the end of the list. Adding one
-/// isn't built yet, so it is a quiet dashed placeholder saying what is
-/// coming: no hover, no press, nothing to click.
-fn add_sense_card() -> AnyElement {
-    h_flex()
-        .debug_selector(|| "sense-add".into())
-        .items_center()
-        .gap(px(11.0))
-        .mt(px(4.0))
-        .px(px(12.0))
-        .py(px(10.0))
-        .rounded(px(10.0))
-        .border_1()
-        .border_dashed()
-        .border_color(c("f_line"))
-        .child(
-            div()
-                .size(px(30.0))
-                .flex_none()
-                .rounded(px(9.0))
-                .border_1()
-                .border_dashed()
-                .border_color(c("f_line"))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(ui::icon("plus", 14.0, c("f_muted"))),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(2.0))
-                .child(div().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(t("sense_add")))
-                .child(div().text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_muted")).child(t("sense_add_soon"))),
-        )
-        .into_any_element()
-}
-
 fn health_word(health: &str) -> String {
     match health {
         "ok" | "down" | "degraded" | "suspicious" | "starting" => t(&format!("ingestion_{health}")),
@@ -1019,13 +1003,6 @@ fn title_of(st: &IngestionStatus) -> String {
         "board-patrol" => t("ingestion_title_board_patrol"),
         _ if !st.title.is_empty() => st.title.clone(),
         _ => st.name.clone(),
-    }
-}
-
-fn summary_line(st: &IngestionStatus) -> String {
-    match st.name.as_str() {
-        "board-patrol" => tf("ingestion_summary_board_patrol", &[("every", &span(st.cadence_ms()))]),
-        _ => tf("ingestion_summary", &[("every", &span(st.cadence_ms()))]),
     }
 }
 
@@ -1192,11 +1169,11 @@ fn on_line(font: f32, mark: impl IntoElement) -> Div {
 
 /// A card's status words (FEN-388), when all is well and when not.
 fn status_text_fine(d: Div) -> Div {
-    d.text_size(px(12.0)).line_height(relative(1.45)).text_color(c("f_text"))
+    d.text_size(px(13.0)).line_height(relative(1.45)).text_color(c("f_text"))
 }
 
 fn status_text_trouble(d: Div) -> Div {
-    d.text_size(px(12.0)).line_height(relative(1.45)).text_color(c("orange"))
+    d.text_size(px(13.0)).line_height(relative(1.45)).text_color(c("orange"))
 }
 
 /// FEN-388: a check mark when all is well, else an exclamation mark, in the
@@ -1220,10 +1197,11 @@ fn status_mark(fine: bool, size: f32) -> AnyElement {
     }
 }
 
-/// FEN-388: a card's status line: (all well, the words). "All good ·
-/// checked 1 min ago"; its latest catch for a day ("Last catch: FEN-362
-/// was stuck; nudged it · 14 min ago"); or what is wrong with it and that
-/// it is being fixed.
+/// A card's first line, its latest action first (FEN-410, Watchers): (all
+/// well, the words). For a day after a catch, "12 min ago · Noticed
+/// FEN-362 was stuck → nudged it"; else what it keeps an eye on ("Keeping
+/// an eye on 6 running tasks · looked 1 min ago"); or, in trouble, what is
+/// wrong and that it is being fixed.
 fn card_status(st: &IngestionStatus, caught: Option<&IngestionCatch>, now: u64) -> (bool, String) {
     match st.health.as_str() {
         h if trouble(h) => return (false, t(&format!("ingestion_s_{h}"))),
@@ -1231,16 +1209,34 @@ fn card_status(st: &IngestionStatus, caught: Option<&IngestionCatch>, now: u64) 
         _ => {}
     }
     if let Some(c) = caught.filter(|c| now.saturating_sub(sessions::rfc3339_ms(&c.finding.at)) < CATCH_SHOWN_MS) {
-        return (true, format!("{} · {}", catch_text(c), ago(&c.finding.at, now)));
+        return (true, catch_text(c, now));
     }
-    match &st.last {
-        Some(b) => (true, tf("ingestion_card_ok", &[("ago", &ago(&b.at, now))])),
-        None => (true, t("ingestion_all_good")),
-    }
+    let Some(b) = &st.last else {
+        return (true, t("ingestion_all_good"));
+    };
+    let looked = ago(&b.at, now);
+    let running = b.counts.get("running").copied().unwrap_or(0);
+    let line = match st.name.as_str() {
+        "board-patrol" if running > 0 => tf("ingestion_eye_patrol", &[("n", &running.to_string()), ("ago", &looked)]),
+        "board-patrol" => tf("ingestion_eye_patrol_idle", &[("ago", &looked)]),
+        _ => tf("ingestion_card_ok", &[("ago", &looked)]),
+    };
+    (true, line)
 }
 
-/// "Last catch: FEN-362 was stuck; nudged it".
-fn catch_text(c: &IngestionCatch) -> String {
+/// FEN-410: the watchers whose latest catch (the finding, or what Fennec
+/// did about it) changed from `old` to `new`.
+fn acted(old: &crate::board::IngestionFeed, new: &crate::board::IngestionFeed) -> Vec<String> {
+    let mark = |c: &IngestionCatch| (c.finding.id, c.action.as_ref().map(|a| a.id));
+    new.caught
+        .iter()
+        .filter(|(name, c)| old.caught.get(*name).map(mark) != Some(mark(c)))
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// "12 min ago · Noticed FEN-362 was stuck → nudged it".
+fn catch_text(c: &IngestionCatch, now: u64) -> String {
     let f = &c.finding;
     let what = match f.code.as_str() {
         "stuck" | "gone" | "permission" | "looping" => t(&format!("ingestion_c_{}", f.code)),
@@ -1251,7 +1247,7 @@ fn catch_text(c: &IngestionCatch) -> String {
         Some(v @ ("follow_up" | "retry" | "done" | "reopen" | "answer" | "note")) => t(&format!("ingestion_d_{v}")),
         _ => t("ingestion_d_pending"),
     };
-    tf("ingestion_caught", &[("ref", &f.reference), ("what", &what), ("did", &did)])
+    tf("ingestion_caught", &[("ago", &ago(&f.at, now)), ("ref", &f.reference), ("what", &what), ("did", &did)])
 }
 
 /// FEN-388: the Overview's first line: (all well, headline, what it last
@@ -1533,7 +1529,7 @@ fn health_checks(st: &IngestionStatus, now: u64) -> Vec<(bool, String, String)> 
 mod tests {
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
     // (FEN-304).
-    use super::{card_status, event_rows, event_text, health_checks, hero_status, run_text};
+    use super::{acted, card_status, event_rows, event_text, health_checks, hero_status, run_text};
     use crate::board::{IngestionDetail, IngestionFeed};
 
     /// FEN-334: the Events tab with the board's real data: events stored
@@ -1657,11 +1653,14 @@ mod tests {
         let feed: IngestionFeed = serde_json::from_str(raw).unwrap();
         let t = crate::i18n::t;
         let (fine, line) = card_status(&feed.ingestions[0], feed.caught.get("board-patrol"), now);
-        assert!(fine && line.contains("FEN-362") && line.contains(&t("ingestion_d_follow_up")), "{line}");
-        // A day later it is just "All good".
+        // FEN-410: the latest action leads, with when: "14 min ago · Noticed
+        // FEN-362 was stuck → nudged it".
+        assert!(fine && line.contains("FEN-362") && line.contains(&t("ingestion_d_follow_up")) && line.contains('→'), "{line}");
+        assert!(line.starts_with(&super::ago("2026-12-01T07:26:00Z", now)), "{line}");
+        // A day later it says what it keeps an eye on: 8 running tasks.
         let later = now + 25 * 3_600_000;
         let (_, line) = card_status(&feed.ingestions[0], feed.caught.get("board-patrol"), later);
-        assert!(line.starts_with(&t("ingestion_all_good")) && !line.contains("FEN-362"), "{line}");
+        assert!(line.contains('8') && !line.contains("FEN-362"), "{line}");
         let (fine, line) = card_status(&feed.ingestions[1], None, now);
         assert!(!fine && line == t("ingestion_s_down"));
         assert_eq!(card_status(&feed.ingestions[2], None, now), (true, t("ingestion_card_starting")));
@@ -1672,21 +1671,48 @@ mod tests {
         assert!(old.caught.is_empty());
     }
 
-    /// FEN-410: people see Senses (感知), never "ingestion" or FEN-388's
-    /// "Automation" (自动化), in any language; a catch reads as noticing.
+    /// FEN-410: a card lights up when its watcher's latest catch changes
+    /// (a new finding, or Fennec acting on it), not when nothing did.
+    #[test]
+    fn a_watcher_that_acted_is_found() {
+        let feed = |caught: &str| -> IngestionFeed {
+            serde_json::from_str(&format!(r#"{{"ingestions": [{{"name": "board-patrol"}}], "caught": {caught}}}"#)).unwrap()
+        };
+        let none = feed("{}");
+        let found = feed(r#"{"board-patrol": {"finding": {"id": 9}}}"#);
+        let handled = feed(r#"{"board-patrol": {"finding": {"id": 9}, "action": {"id": 10}}}"#);
+        assert_eq!(acted(&none, &found), vec!["board-patrol".to_string()]);
+        assert_eq!(acted(&found, &handled), vec!["board-patrol".to_string()]);
+        assert!(acted(&handled, &handled).is_empty());
+        assert!(acted(&handled, &none).is_empty());
+        // The pulse: up fast, gone after a second.
+        use crate::app::motion_layer::{flash_level, FLASH};
+        use std::time::Duration;
+        assert!(flash_level(Duration::from_millis(120)).unwrap() > 0.95);
+        assert!(flash_level(Duration::from_millis(900)).unwrap() < 0.05);
+        assert!(flash_level(FLASH).is_none());
+    }
+
+    /// FEN-410: people see Watchers, never "ingestion", FEN-388's
+    /// "Automation" or the dropped "Senses", in any language; a catch reads
+    /// as noticing.
     #[test]
     fn senses_vocabulary() {
         let all: serde_json::Value = serde_json::from_str(include_str!("../../../native/macos/UI/translations.json")).unwrap();
         let mut checked = 0;
         for (key, langs) in all["messages"].as_object().unwrap() {
-            let ours = ["desktop.ingestion", "desktop.sense_"].iter().any(|p| key.starts_with(p));
+            let ours = key.starts_with("desktop.ingestion");
             if !ours {
                 continue;
             }
             for (lang, text) in langs.as_object().unwrap() {
                 let text = text.as_str().unwrap().to_lowercase();
-                for banned in ["ingestion", "automation", "自动化", "自动巡检", "owner agent", "thread"] {
+                // The Chinese for "automation" and FEN-388's "auto patrol".
+                for banned in ["ingestion", "automation", "\u{81ea}\u{52a8}\u{5316}", "\u{81ea}\u{52a8}\u{5de1}\u{68c0}", "owner agent", "thread"] {
                     assert!(!text.contains(banned), "{key} ({lang}) says {banned:?}: {text}");
+                }
+                if lang.starts_with("en") {
+                    assert!(!text.contains(" sense") && !text.starts_with("sense"), "{key} ({lang}) still says sense: {text}");
                 }
                 checked += 1;
             }
@@ -1694,6 +1720,9 @@ mod tests {
         assert!(checked > 300, "only {checked} strings checked");
         let t = crate::i18n::t;
         assert!(!t("ingestions").is_empty() && t("ingestions") != "desktop.ingestions");
+        if crate::i18n::tf("ingestion_caught", &[]).contains("Noticed") {
+            assert_eq!(t("ingestions"), "Watchers");
+        }
         let now = crate::sessions::rfc3339_ms("2026-12-01T07:40:00Z");
         let feed: IngestionFeed = serde_json::from_str(
             r#"{"ingestions": [{"name": "board-patrol", "health": "ok"}],
@@ -1703,8 +1732,9 @@ mod tests {
         .unwrap();
         let (_, line) = card_status(&feed.ingestions[0], feed.caught.get("board-patrol"), now);
         let noticed = t("ingestion_caught");
-        let lead = noticed.split('{').next().unwrap();
-        assert!(!lead.is_empty() && line.starts_with(lead), "{line}");
+        // "{ago} · Noticed {ref} …": the words between the time and the task.
+        let lead = noticed.split("} · ").nth(1).and_then(|r| r.split('{').next()).unwrap();
+        assert!(!lead.trim().is_empty() && line.contains(lead), "{line}");
     }
 }
 

@@ -146,6 +146,12 @@ pub struct FennecWindow {
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
+    /// FEN-410: the watcher a channel message's tag jumped to: its card is
+    /// tinted until the person moves on (another tab, a card opened).
+    watcher_focus: Option<String>,
+    /// FEN-410: watchers that just acted ("<project>/<name>" → when): their
+    /// cards light up for `motion_layer::FLASH`.
+    watcher_flash: HashMap<String, std::time::Instant>,
     /// FEN-334: when the Ingestions tab was picked (and whether its list was
     /// already there), until the list is read: for the timing log.
     ingestions_opened: Option<(std::time::Instant, bool)>,
@@ -313,6 +319,8 @@ impl FennecWindow {
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
             ingestion_modal: None,
+            watcher_focus: None,
+            watcher_flash: HashMap::new(),
             ingestions_opened: None,
             side_hidden: false,
             search_shown: Default::default(),
@@ -549,6 +557,19 @@ impl FennecWindow {
                             window.refresh();
                         });
                     }));
+                }
+            }
+            // FEN-410: a channel message's watcher tag, clicked.
+            (Some("watcher"), Some(name), _) => {
+                if let Some(project) = self.project_id() {
+                    self.show_watcher(&project, name, cx);
+                }
+            }
+            // FEN-410: that watcher's card lights up as if it just acted.
+            (Some("watcher-flash"), Some(name), _) => {
+                if let Some(project) = self.project_id() {
+                    self.watcher_flash.insert(format!("{project}/{name}"), std::time::Instant::now());
+                    cx.notify();
                 }
             }
             // FEN-334: an ingestion's modal on a tab:
