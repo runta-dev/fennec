@@ -72,8 +72,9 @@ func (r *Reviews) Add(messages []board.MainMessage) {
 // claim picks the review events a reply reports: those of refs (thread
 // references, e.g. FEN-12), or with refs nil, all not yet reported when
 // the run was started for events only. A thread no longer in review gets
-// no button. It returns the thread numbers, the event ids and what it
-// refused, for the tool's answer.
+// no button, unless it is done (FEN-412: the person may accept it before
+// the reply is posted; it is stored and shows "✓ Done"). It returns the
+// thread numbers, the event ids and what it refused, for the tool's answer.
 func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
 	r := t.Reviews
 	if r == nil {
@@ -86,10 +87,7 @@ func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
 	if p, err := t.Store.Project(t.Project); err == nil {
 		key = p.Key
 	}
-	inReview := func(n int) bool {
-		q, err := t.Store.Request(t.Project, n)
-		return err == nil && q.Status == board.Review
-	}
+	inReview := func(n int) bool { return t.acceptable(n) }
 	// The newest event of each thread.
 	newest := map[int]board.MainMessage{}
 	var order []int
@@ -128,10 +126,25 @@ func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
 	return
 }
 
+// acceptable reports whether thread n of this project can be stored as a
+// reply's review: in review now, or already done (FEN-412: a list that
+// names a thread the person accepted earlier keeps its item, shown as
+// "✓ Done", instead of dropping it). A thread back at work is refused.
+func (t Tools) acceptable(n int) bool {
+	q, err := t.Store.Request(t.Project, n)
+	return err == nil && (q.Status == board.Review || q.Status == board.Resolved)
+}
+
+// isDone reports whether thread n of this project is done.
+func (t Tools) isDone(n int) bool {
+	q, err := t.Store.Request(t.Project, n)
+	return err == nil && q.Status == board.Resolved
+}
+
 // claimItem accepts a review-list item's thread: any thread of this
-// project in review now (a list asks the person to accept each item, events
-// or not). It returns the number (0 if refused) and the thread's review
-// event handed to this run, if one was.
+// project in review now or already done (a list asks the person to accept
+// each item, events or not). It returns the number (0 if refused) and the
+// thread's review event handed to this run, if one was.
 func (t Tools) claimItem(ref string) (number, event int, ok bool) {
 	key := ""
 	if p, err := t.Store.Project(t.Project); err == nil {
@@ -141,7 +154,7 @@ func (t Tools) claimItem(ref string) (number, event int, ok bool) {
 	if !ok {
 		return 0, 0, false
 	}
-	if q, err := t.Store.Request(t.Project, n); err != nil || q.Status != board.Review {
+	if !t.acceptable(n) {
 		return 0, 0, false
 	}
 	if r := t.Reviews; r != nil {
@@ -156,6 +169,39 @@ func (t Tools) claimItem(ref string) (number, event int, ok bool) {
 		}
 	}
 	return n, event, true
+}
+
+// doneRefs names the threads of numbers that are done already.
+func (t Tools) doneRefs(numbers []int) []string {
+	key := ""
+	if p, err := t.Store.Project(t.Project); err == nil {
+		key = p.Key
+	}
+	var out []string
+	for _, n := range numbers {
+		if t.isDone(n) {
+			if key == "" {
+				out = append(out, fmt.Sprintf("#%d", n))
+			} else {
+				out = append(out, fmt.Sprintf("%s-%d", key, n))
+			}
+		}
+	}
+	return out
+}
+
+// replyAnswer is the reply tool's answer: which threads show "✓ Done"
+// instead of a button (FEN-412: so the agent doesn't take a missing
+// button for a fault), and which got nothing.
+func replyAnswer(done, refused []string) string {
+	out := "Posted to the channel."
+	if len(done) > 0 {
+		out += fmt.Sprintf(" %s already done: shown as \"✓ Done\" where its Mark done would be; nothing for the person to do.", strings.Join(done, ", "))
+	}
+	if len(refused) > 0 {
+		out += fmt.Sprintf(" No Mark done for %s: not a thread of this project in review or done (review also needs its review event to have been given to you).", strings.Join(refused, ", "))
+	}
+	return out
 }
 
 // refNumber reads "FEN-12" (or "#12", "12") as 12.
@@ -189,9 +235,9 @@ var toolList = []map[string]any{
 			"properties": map[string]any{
 				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message. Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier reply covered; [] for none."},
+					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier reply covered; [] for none."},
 				"items": map[string]any{"type": "array",
-					"description": "A list of threads in review for the person to accept, one item per thread, shown after text, each with its own Mark done button right after the item. Use it whenever one message asks the person to accept more than one thread (e.g. a list of everything awaiting review). Any thread of this project that is in review now.",
+					"description": "A list of threads in review for the person to accept, one item per thread, shown after text, each with its own Mark done button right after the item. Use it whenever one message asks the person to accept more than one thread (e.g. a list of everything awaiting review). Any thread of this project that is in review now, or already done (its item shows \"✓ Done\", not a button).",
 					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 						"properties": map[string]any{
 							"ref":  map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
@@ -294,10 +340,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 				return "", err
 			}
 		}
-		if len(refused) > 0 {
-			return fmt.Sprintf("Posted to the channel. No Mark done for %s: not a thread of this project in review (review also needs its review event to have been given to you).", strings.Join(refused, ", ")), nil
-		}
-		return "Posted to the channel.", nil
+		return replyAnswer(t.doneRefs(m.Reviews), refused), nil
 	case "ingestion":
 		return t.ingestion(raw)
 	case "thread":

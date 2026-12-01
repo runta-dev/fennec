@@ -116,6 +116,10 @@ type MainChannel struct {
 	// ReviewsLinked: the replies posted before FEN-338 have been linked to
 	// the review events they answer (LinkMainReviews), once.
 	ReviewsLinked bool `json:"reviews_linked,omitempty"`
+	// ItemsAnchored: review-list items dropped before FEN-412 (their thread
+	// was already done when the list was posted) have been anchored
+	// (AnchorMainItems), once.
+	ItemsAnchored bool `json:"items_anchored,omitempty"`
 	// Older is set only on a page read (FEN-358, Page): the channel has
 	// messages before the first one returned. Never stored.
 	Older bool `json:"older,omitempty"`

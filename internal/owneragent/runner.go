@@ -93,6 +93,12 @@ func (r Runner) Run(ctx context.Context) error {
 		} else if n > 0 {
 			log.Printf("main channel %s: linked %d review replies", p, n)
 		}
+		// FEN-412: list items dropped because their thread was done.
+		if n, err := r.Store.AnchorMainItems(p); err != nil {
+			log.Printf("main channel %s: anchoring review items: %v", p, err)
+		} else if n > 0 {
+			log.Printf("main channel %s: anchored items in %d review lists", p, n)
+		}
 	}
 	// Warm what the first run needs: the connection to Magpie (and its
 	// check that it is Magpie), and each project's board description.

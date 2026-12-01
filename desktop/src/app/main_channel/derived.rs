@@ -23,8 +23,9 @@ pub(crate) struct Derived {
 #[derive(Default)]
 pub(crate) struct DerivedCache {
     rows: HashMap<u64, Derived>,
-    /// `review_replies` for the channel as (first id, last id, count).
-    accepts: Option<((u64, u64, usize), std::rc::Rc<BTreeMap<u64, Vec<u64>>>)>,
+    /// `review_replies` for the channel as (first id, last id, count,
+    /// reviews stored).
+    accepts: Option<((u64, u64, usize, usize), std::rc::Rc<BTreeMap<u64, Vec<u64>>>)>,
 }
 
 /// The threads the board knows for a project, as a fingerprint.
@@ -36,10 +37,12 @@ pub(crate) fn known_stamp(known: &[u64]) -> u64 {
 
 impl DerivedCache {
     /// Which reply carries each thread's Mark done (`review_replies`), kept
-    /// while the channel holds the same messages. A message's reviews are
-    /// stored with it and never change, so its ids say it all.
+    /// while the channel holds the same messages and reviews. A message's
+    /// reviews only grow, when the board anchors an item it had dropped
+    /// (FEN-412), so their count catches that.
     pub(crate) fn accepts(&mut self, messages: &[board::MainMessage]) -> std::rc::Rc<BTreeMap<u64, Vec<u64>>> {
-        let key = (messages.first().map_or(0, |m| m.id), messages.last().map_or(0, |m| m.id), messages.len());
+        let reviews = messages.iter().map(|m| m.reviews.len()).sum();
+        let key = (messages.first().map_or(0, |m| m.id), messages.last().map_or(0, |m| m.id), messages.len(), reviews);
         match &self.accepts {
             Some((k, map)) if *k == key && super::super::panes::cached() => map.clone(),
             _ => {

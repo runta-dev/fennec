@@ -3,6 +3,7 @@ package board
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -203,4 +204,99 @@ func firstLine(body string) string {
 
 func isWordByte(b byte) bool {
 	return b == '-' || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// AnchorMainItems repairs review lists posted before FEN-412, once per
+// channel; it returns how many messages it changed. The reply tool used to
+// drop an item whose thread wasn't in review right then (the person had
+// already marked it done from an earlier message), so the item's text is
+// in the body with no anchor and no "✓ Done" after it. Such an item is
+// found by its heading: a block (blocks are separated by a blank line, as
+// Compose joins them) whose first line opens with the bold thread,
+// "**KEY-n", in a message that already has anchored items. It ends where
+// the next item's heading starts; the last item is left alone, since the
+// text after the list can't be told from it. Only threads in review or
+// done now are anchored: one back at work would show nothing anyway.
+func (s Store) AnchorMainItems(project string) (int, error) {
+	if c, err := s.Main(project); err != nil || c.ItemsAnchored {
+		return 0, err
+	}
+	p, err := s.Project(project)
+	if err != nil {
+		return 0, err
+	}
+	acceptable := func(n int) bool {
+		q, err := s.Request(project, n)
+		return err == nil && (q.Status == Review || q.Status == Resolved)
+	}
+	var changed []MainMessage
+	_, err = s.changeMain(project, func(c *MainChannel) error {
+		if c.ItemsAnchored {
+			return nil
+		}
+		c.ItemsAnchored = true
+		for i := range c.Messages {
+			m := &c.Messages[i]
+			if !m.Agent || len(m.ReviewItems) == 0 {
+				continue
+			}
+			heads := itemHeads(m.Body, p.Key)
+			added := false
+			for k, h := range heads {
+				if k+1 == len(heads) || slices.ContainsFunc(m.ReviewItems, func(it ReviewItem) bool { return it.Number == h.number }) {
+					continue
+				}
+				if !acceptable(h.number) {
+					continue
+				}
+				end := strings.TrimRight(m.Body[:heads[k+1].start], " \n")
+				m.ReviewItems = append(m.ReviewItems, ReviewItem{Number: h.number, End: len(end)})
+				if !slices.Contains(m.Reviews, h.number) {
+					m.Reviews = append(m.Reviews, h.number)
+				}
+				added = true
+			}
+			if added {
+				slices.SortFunc(m.ReviewItems, func(a, b ReviewItem) int { return a.End - b.End })
+				changed = append(changed, *m)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if err := s.upsertArchive(project, changed); err != nil {
+		return len(changed), fmt.Errorf("history records: %w", err)
+	}
+	return len(changed), nil
+}
+
+type itemHead struct{ start, number int }
+
+// itemHeads finds the blocks of body that open with "**KEY-n": where each
+// starts and its thread.
+func itemHeads(body, key string) []itemHead {
+	if key == "" {
+		return nil
+	}
+	var out []itemHead
+	for start := 0; start < len(body); {
+		end := strings.Index(body[start:], "\n\n")
+		if end < 0 {
+			end = len(body)
+		} else {
+			end += start
+		}
+		block := strings.TrimLeft(body[start:end], "\n")
+		at := start + (end - start - len(block))
+		if rest, ok := strings.CutPrefix(block, "**"+key+"-"); ok {
+			digits := len(rest) - len(strings.TrimLeft(rest, "0123456789"))
+			if n, err := strconv.Atoi(rest[:digits]); err == nil && n > 0 {
+				out = append(out, itemHead{start: at, number: n})
+			}
+		}
+		start = end + 2
+	}
+	return out
 }

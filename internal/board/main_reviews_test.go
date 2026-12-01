@@ -95,3 +95,72 @@ func TestReplyEndsWorking(t *testing.T) {
 		t.Fatal("a person's message did not turn working on")
 	}
 }
+
+// FEN-412: #348's case. A list posted before FEN-412 dropped the item of a
+// thread already done (Number 0: no anchor). The repair anchors it right
+// before the next item's heading; an item whose thread is back at work and
+// the last item (its end can't be told from the text after) stay as they
+// were.
+func TestAnchorMainItemsRepairsDroppedDoneItems(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Fennec", Key: "FEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n [5]int
+	for i := range n {
+		s.RunID = RunIDs("calm-fox")
+		r, err := s.CreateRequest(p.ID, "shiqimei", "T"+strconv.Itoa(i), "body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n[i] = r.Number
+		if i == 2 {
+			continue // still working
+		}
+		if _, err := s.Complete(p.ID, r.Number, "calm-fox", "claude", "Fixed.", Resolved); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Change(p.ID, r.Number, Resolved); err != nil {
+			t.Fatal(err)
+		}
+	}
+	head := func(i int) string { return "**FEN-" + strconv.Itoa(n[i]) + " · title**\n- 结果：done" }
+	// n[0] kept its anchor; n[1] (done) and n[2] (working) were dropped;
+	// n[3] anchored; n[4] (done) dropped but last.
+	m, err := s.PostMainReply(p.ID, MainReply{Text: "可以验收了：", After: "",
+		Items: []MainReplyItem{{n[0], head(0)}, {0, head(1)}, {0, head(2)}, {n[3], head(3)}, {0, head(4)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.PostMain(p.ID, "owner", "**FEN-"+strconv.Itoa(n[1])+"** has no button, reply \"done\"", true) // not a list
+	if got, err := s.AnchorMainItems(p.ID); err != nil || got != 1 {
+		t.Fatalf("changed %d, %v", got, err)
+	}
+	c, _ := s.Main(p.ID)
+	got := c.Messages[0]
+	var numbers []int
+	for _, it := range got.ReviewItems {
+		numbers = append(numbers, it.Number)
+		want := head(slices.Index(n[:], it.Number))
+		if body := got.Body[:it.End]; len(body) < len(want) || body[len(body)-len(want):] != want {
+			t.Errorf("item %d ends at %d: %q", it.Number, it.End, body)
+		}
+	}
+	if !slices.Equal(numbers, []int{n[0], n[1], n[3]}) {
+		t.Fatalf("anchored %v (body %q)", numbers, m.Body)
+	}
+	if !slices.Contains(got.Reviews, n[1]) || slices.Contains(got.Reviews, n[2]) || slices.Contains(got.Reviews, n[4]) {
+		t.Fatalf("reviews %v", got.Reviews)
+	}
+	if len(c.Messages[1].ReviewItems) != 0 || len(c.Messages[1].Reviews) != 0 {
+		t.Fatalf("a plain reply changed: %+v", c.Messages[1])
+	}
+	day, _ := s.MainHistory(p.ID, dayOf(got))
+	if len(day[0].ReviewItems) != 3 {
+		t.Errorf("record %+v", day[0].ReviewItems)
+	}
+	if again, _ := s.AnchorMainItems(p.ID); again != 0 {
+		t.Fatalf("changed %d again", again)
+	}
+}

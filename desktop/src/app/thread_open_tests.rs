@@ -7,6 +7,11 @@ use crate::board::{MainChannel, MainEvent, MainMessage, Project, Request, Run};
 use crate::sessions::{Session, State};
 use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
 
+/// A debug selector built at run time (`debug_bounds` takes `&'static str`).
+fn sel(s: String) -> &'static str {
+    s.leak()
+}
+
 fn request(number: u64, status: &str, session: &str) -> Request {
     Request {
         number,
@@ -173,13 +178,13 @@ fn a_thread_that_never_started_opens_its_overview(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppContext) {
+fn mark_done_sits_under_every_reply_that_reports_it_and_turns_into_done(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    // Request 2 went to review twice: one button, under the reply to the
-    // newer event (5), none under the older reply or on any event line.
+    // Request 2 went to review twice, answered each time (2 and 5). FEN-412:
+    // both replies carry its button; none on any event line.
     let button = cx
-        .debug_bounds("reply-mark-done-2")
-        .expect("Mark done under the reply");
+        .debug_bounds("reply-mark-done-5-2")
+        .expect("Mark done under the newer reply");
     let actions = cx
         .debug_bounds("main-actions-5")
         .expect("action row of reply 5");
@@ -189,16 +194,16 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
         (actions.right() - button.right()).abs() < px(1.0),
         "{actions:?} {button:?}"
     );
-    assert!(
-        cx.debug_bounds("main-actions-2").is_none(),
-        "the older reply has none"
-    );
+    let older = cx
+        .debug_bounds("reply-mark-done-2-2")
+        .expect("the older reply reports it too");
+    assert!(cx.debug_bounds("main-actions-2").expect("reply 2's row").contains(&older.center()));
     for id in ["main-event-1", "main-event-3", "main-event-4"] {
         let line = cx.debug_bounds(id).expect("event line");
         assert!(!line.contains(&button.center()), "not on {id}");
     }
     assert!(
-        cx.debug_bounds("reply-mark-done-1").is_none(),
+        cx.debug_bounds("reply-mark-done-5-1").is_none(),
         "a thread not in review has none"
     );
 
@@ -219,11 +224,14 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("reply-mark-done-2").is_none());
-    assert!(
-        cx.debug_bounds("reply-marked-done-2").is_some(),
-        "the reply now says Done"
-    );
+    // FEN-412: marked from one reply, every reply that lists it says Done.
+    for m in [2, 5] {
+        assert!(cx.debug_bounds(sel(format!("reply-mark-done-{m}-2"))).is_none(), "reply {m}");
+        assert!(
+            cx.debug_bounds(sel(format!("reply-marked-done-{m}-2"))).is_some(),
+            "reply {m} now says Done"
+        );
+    }
     // No toast (FEN-316). FEN-338: the card turns into its one-line Done
     // row on the click, in its place, shorter than the card was. FEN-342:
     // no Undo anywhere; the row leaves on its own a moment later.
@@ -243,7 +251,7 @@ fn mark_done_sits_under_the_newest_reply_and_turns_into_done(cx: &mut TestAppCon
     assert!(cx.debug_bounds("session-card-done-2").is_none(), "the Done row leaves");
     assert!(cx.debug_bounds("session-card-2").is_none(), "a done thread is off the list");
     assert!(
-        cx.debug_bounds("reply-marked-done-2").is_some(),
+        cx.debug_bounds("reply-marked-done-5-2").is_some(),
         "the reply still says Done"
     );
 }
@@ -327,7 +335,7 @@ fn a_review_list_splits_after_each_item() {
     let (parts, rest) = split_items(&m, &[7, 8]);
     assert_eq!(parts, vec![(a, 7), (b, 8)]);
     assert_eq!(rest, "Reply here if one is wrong.");
-    // A thread whose button a newer reply carries isn't split out here.
+    // A thread this reply doesn't carry isn't split out here.
     let (parts, _) = split_items(&m, &[8]);
     assert_eq!(parts.iter().map(|p| p.1).collect::<Vec<_>>(), vec![8]);
     // A bad anchor is ignored (its button goes under the message).
@@ -358,12 +366,99 @@ fn each_review_item_gets_its_mark_done_right_after_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let first = cx.debug_bounds("main-item-actions-6-0").expect("row after item 1");
     let second = cx.debug_bounds("main-item-actions-6-1").expect("row after item 2");
-    let two = cx.debug_bounds("reply-mark-done-2").expect("FEN-2's button");
-    let four = cx.debug_bounds("reply-mark-done-4").expect("FEN-4's button");
+    let two = cx.debug_bounds("reply-mark-done-6-2").expect("FEN-2's button");
+    let four = cx.debug_bounds("reply-mark-done-6-4").expect("FEN-4's button");
     assert!(first.contains(&two.center()) && second.contains(&four.center()));
     assert!(first.bottom() <= second.top(), "{first:?} {second:?}");
     let message = cx.debug_bounds("main-message-6").expect("message 6");
     assert!(second.bottom() < message.bottom(), "the closing text follows the items");
     assert!(cx.debug_bounds("main-actions-6").is_none(), "no row under the message");
-    assert!(cx.debug_bounds("main-actions-5").is_none(), "the newer list carries FEN-2");
+    assert!(cx.debug_bounds("reply-mark-done-5-2").is_some(), "FEN-412: the earlier reply keeps FEN-2 too");
+}
+
+/// FEN-412: the user's report. A review list (#348) whose item is a thread
+/// already done shows "✓ Done FEN-n" right after that item; an item whose
+/// thread is working again shows nothing; the same thread listed in two
+/// messages shows the same state in both, and reopening it brings the
+/// button back in both.
+#[gpui::test]
+fn a_review_list_item_for_a_done_thread_says_done(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let a = "Ready:\n\n**FEN-4** · request four";
+    let b = "**FEN-6** · request six";
+    let d = "**FEN-1** · request one";
+    let e = "**FEN-8** · request eight";
+    let body = format!("{a}\n\n{b}\n\n{d}\n\n{e}");
+    app.update(cx, |app, cx| {
+        let requests = app.requests.get_mut("fennec").unwrap();
+        requests.push(request(4, "review", ""));
+        requests.push(request(6, "resolved", ""));
+        requests.push(request(8, "review", ""));
+        // #346: FEN-6 reported alone, marked done from here.
+        app.main.channel.messages.push(review_reply(7, "**FEN-6** · request six", &[6]));
+        // #348: a list with FEN-4, FEN-6 (done), FEN-1 (working) and FEN-8.
+        let mut m = review_reply(8, &body, &[4, 6, 1, 8]);
+        let mut end = a.len();
+        m.review_items = vec![crate::board::ReviewItem { number: 4, end }];
+        for (n, part) in [(6, b), (1, d), (8, e)] {
+            end += 2 + part.len();
+            m.review_items.push(crate::board::ReviewItem { number: n, end });
+        }
+        app.main.channel.messages.push(m);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let mut after = |i: usize| cx.debug_bounds(sel(format!("main-item-actions-8-{i}"))).expect("row after item");
+    let (four, six, eight) = (after(0), after(1), after(3));
+    let done = cx.debug_bounds("reply-marked-done-8-6").expect("✓ Done FEN-6 in the list");
+    assert!(six.contains(&done.center()), "right after FEN-6's item");
+    assert!(cx.debug_bounds("reply-mark-done-8-6").is_none(), "no button for a done thread");
+    assert!(four.contains(&cx.debug_bounds("reply-mark-done-8-4").expect("FEN-4").center()));
+    assert!(eight.contains(&cx.debug_bounds("reply-mark-done-8-8").expect("FEN-8").center()));
+    assert!(
+        cx.debug_bounds("reply-mark-done-8-1").is_none() && cx.debug_bounds("reply-marked-done-8-1").is_none(),
+        "a working thread's item shows nothing"
+    );
+    assert!(cx.debug_bounds("reply-marked-done-7-6").is_some(), "#346 says Done too");
+
+    // Reopened (working again): nothing in either; back in review: the
+    // button in both, and Mark done from the list turns both Done.
+    app.update(cx, |app, cx| {
+        app.requests.get_mut("fennec").unwrap().iter_mut().find(|r| r.number == 6).unwrap().status = "working".into();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    for m in [7, 8] {
+        assert!(cx.debug_bounds(sel(format!("reply-marked-done-{m}-6"))).is_none(), "#{m}");
+        assert!(cx.debug_bounds(sel(format!("reply-mark-done-{m}-6"))).is_none(), "#{m}");
+    }
+    app.update(cx, |app, cx| {
+        app.requests.get_mut("fennec").unwrap().iter_mut().find(|r| r.number == 6).unwrap().status = "review".into();
+        app.board_scope = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("reply-mark-done-7-6").is_some());
+    let button = cx.debug_bounds("reply-mark-done-8-6").expect("FEN-6's button in the list");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    for m in [7, 8] {
+        assert!(cx.debug_bounds(sel(format!("reply-marked-done-{m}-6"))).is_some(), "#{m} says Done");
+        assert!(cx.debug_bounds(sel(format!("reply-mark-done-{m}-6"))).is_none(), "#{m}");
+    }
+}
+
+/// FEN-412: every reply listing a thread carries it, not only the newest.
+#[test]
+fn every_reply_listing_a_thread_carries_it() {
+    use super::main_channel::review_replies;
+    let messages = vec![
+        review_reply(346, "**FEN-406** · input corners", &[406]),
+        review_reply(348, "**FEN-404**\n\n**FEN-406**\n\n**FEN-408**", &[404, 406, 408]),
+    ];
+    let map = review_replies(&messages);
+    assert_eq!(map.get(&346), Some(&vec![406]));
+    assert_eq!(map.get(&348), Some(&vec![404, 406, 408]));
 }

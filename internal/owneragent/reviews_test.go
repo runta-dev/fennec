@@ -165,3 +165,62 @@ func TestReviewListAnchorsEachItem(t *testing.T) {
 		t.Fatalf("stored %+v", got)
 	}
 }
+
+// FEN-412: the user's report (#348). A review list names a thread the
+// person already marked done from an earlier message: its item keeps its
+// anchor (shown as "✓ Done"), and the tool says so instead of leaving the
+// agent to think the button is missing. A thread working again still gets
+// nothing.
+func TestReviewListKeepsAnAlreadyDoneThread(t *testing.T) {
+	s, p := setup(t)
+	events := reviewEvents(t, s, p, "Scroll button", "Input corners", "Image radius")
+	a, done, b := events[0].Event.Number, events[1].Event.Number, events[2].Event.Number
+	if _, err := s.Change(p.ID, done, board.Resolved); err != nil {
+		t.Fatal(err)
+	}
+	working, _ := s.CreateRequest(p.ID, "shiqimei", "Working again", "body")
+	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
+	item := func(n int) map[string]any { return map[string]any{"ref": ref(n), "text": "**" + ref(n) + "** · item"} }
+	tools := Tools{Store: s, Project: p.ID, Reviews: &Reviews{}}
+	m, out := reply(t, tools, map[string]any{
+		"text":  "Ready for review:",
+		"items": []map[string]any{item(a), item(done), item(working.Number), item(b)},
+	})
+	if !slices.Equal(m.Reviews, []int{a, done, b}) {
+		t.Fatalf("reviews %v", m.Reviews)
+	}
+	var anchored []int
+	for _, it := range m.ReviewItems {
+		anchored = append(anchored, it.Number)
+		if !strings.HasSuffix(m.Body[:it.End], "**"+ref(it.Number)+"** · item") {
+			t.Fatalf("item %d ends at %d: %q", it.Number, it.End, m.Body[:it.End])
+		}
+	}
+	if !slices.Equal(anchored, []int{a, done, b}) {
+		t.Fatalf("anchored %v", anchored)
+	}
+	if !strings.Contains(out, ref(done)+" already done") || strings.Contains(out, "No Mark done for "+ref(done)) {
+		t.Fatalf("tool said %q", out)
+	}
+	if !strings.Contains(out, "No Mark done for "+ref(working.Number)) {
+		t.Fatalf("tool didn't refuse the working thread: %q", out)
+	}
+}
+
+// FEN-412: review: [ref] also takes a thread that was done before the
+// reply went out, when its review event was given to the run.
+func TestReviewOfAThreadDoneBeforeTheReply(t *testing.T) {
+	s, p := setup(t)
+	events := reviewEvents(t, s, p, "Input corners")
+	n := events[0].Event.Number
+	if _, err := s.Change(p.ID, n, board.Resolved); err != nil {
+		t.Fatal(err)
+	}
+	reviews := &Reviews{}
+	reviews.Add(events)
+	m, out := reply(t, Tools{Store: s, Project: p.ID, Reviews: reviews},
+		map[string]any{"text": "ready", "review": []string{fmt.Sprintf("%s-%d", p.Key, n)}})
+	if !slices.Equal(m.Reviews, []int{n}) || !strings.Contains(out, "already done") {
+		t.Fatalf("reviews %v, tool said %q", m.Reviews, out)
+	}
+}

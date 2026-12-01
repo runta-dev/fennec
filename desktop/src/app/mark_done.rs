@@ -91,7 +91,9 @@ impl FennecWindow {
     /// FEN-316: the Mark done under the owner agent's reply on a thread in
     /// review, labeled with the thread ("✓ Mark done FEN-316"); a white
     /// "✓ Done FEN-316" once the thread is done (marked anywhere); nothing
-    /// if it was reopened or isn't loaded. The button has its own hover and
+    /// if it was reopened or isn't loaded. FEN-412: every reply that lists
+    /// the thread (`message`) shows it; the state is the thread's status, so
+    /// they all change together. The button has its own hover and
     /// keeps its press and click to itself: the bubble around it has none.
     ///
     /// FEN-402: its hover is the secondary buttons' (`ui::secondary_fill`):
@@ -102,6 +104,7 @@ impl FennecWindow {
         &self,
         project: &str,
         key: &str,
+        message: u64,
         number: u64,
         window: &mut Window,
         cx: &Context<Self>,
@@ -110,10 +113,10 @@ impl FennecWindow {
         let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
         if Self::can_mark_done(status) {
             let project = project.to_owned();
-            let id = SharedString::from(format!("reply-mark-done-{number}"));
+            let id = SharedString::from(format!("reply-mark-done-{message}-{number}"));
             let button = h_flex()
                 .id(id.clone())
-                .debug_selector(move || format!("reply-mark-done-{number}"))
+                .debug_selector(move || format!("reply-mark-done-{message}-{number}"))
                 .flex_none()
                 .h(px(26.0))
                 .px(px(10.0))
@@ -142,7 +145,7 @@ impl FennecWindow {
         }
         (status == "resolved").then(|| {
             div()
-                .debug_selector(move || format!("reply-marked-done-{number}"))
+                .debug_selector(move || format!("reply-marked-done-{message}-{number}"))
                 .child(self.done_badge(Some(reference), 12.0))
                 .into_any_element()
         })
