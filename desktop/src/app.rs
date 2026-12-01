@@ -491,6 +491,13 @@ impl FennecWindow {
                     cx.notify();
                 }
             }
+            // FEN-428: the channel's draft set to `text` (`\n` starts a new
+            // line; empty clears it), to shoot the composer growing and
+            // shrinking. Preview only.
+            (Some("compose"), text, _) if crate::preview::active() => {
+                let text = text.unwrap_or("").replace("\\n", "\n");
+                self.main.input.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
             // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
             // shot shows hover states. Preview only.
             (Some("hover"), Some(xy), _) if crate::preview::active() => {
