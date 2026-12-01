@@ -28,6 +28,8 @@ export default function WorkflowArchitecture() {
               <span><img src="/icons/cmux.png" width="14" height="14" alt=""/>cmux</span>
               <i className="architecture-sep" aria-hidden="true">·</i>
               <span><img src="/icons/herdr.png" width="14" height="14" alt=""/>Herdr</span>
+              <i className="architecture-sep" aria-hidden="true">·</i>
+              <span>Rex</span>
             </div>
             <small>Your workflow stays the same</small>
           </div>

@@ -33,7 +33,7 @@ export default function Home() {
       <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>
         <h2 id="supported-agents-title">Your agent. Your familiar workflow.</h2>
         <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
-        <p className="terminal-tools">Keep your terminal, <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span>, <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span>, <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span>, and your editor.</p>
+        <p className="terminal-tools">Keep your terminal, <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span>, <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span>, <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span>, <a className="terminal-tool terminal-tool-link" href="https://www.superlogical.com/updates/public-testing-beginning">Rex</a>, and your editor.</p>
       </section>
 
       <section className="landing-benefits" id="how-it-works" aria-labelledby="benefits-title">
@@ -92,7 +92,7 @@ export default function Home() {
         ['What happens when I close my Mac?', 'The cloud session keeps running while its cloud computer is available. Work that already has its files and dependencies in the cloud can continue. Steps that need your Mac wait until it reconnects.'],
         ['Are my files automatically mirrored?', 'No. Your starting directory provides context; it is not permission to copy your entire home folder. The agent selects task-relevant files, works in a cloud checkout, and reconciles changes back to your Mac.'],
         ['Can I bring an existing conversation?', 'Yes, using your agent’s supported resume command. Fennec brings the local conversation history into the cloud session so you can continue there.'],
-        ['Can I keep my terminal tools and shortcuts?', 'Yes. Keep tmux, cmux, Herdr, and your terminal workflow. Fennec supports clipboard image paste in supported cloud agent terminals, input prediction for supported terminal input, and approved cmux hooks for cloud Codex sessions.'],
+        ['Can I keep my terminal tools and shortcuts?', 'Yes. Keep tmux, cmux, Herdr, Rex, and your terminal workflow. Fennec supports clipboard image paste in supported cloud agent terminals, input prediction for supported terminal input, and approved cmux hooks for cloud Codex sessions.'],
         ['Does this preview run a real agent?', 'No. The app preview uses browser-only sample data and prerecorded terminal output. It does not connect to your computer or send tasks to an AI service.'],
         ['Does Fennec support self-hosting?', 'Yes. A self-hosted deployment runs on a Linux server with Docker instead of a Runta cloud computer, with no Runta account. Your Mac connects to it directly over SSH. See the Self-hosted page for setup instructions.'],
         ['Are cloud and model usage included?', 'No. Cloud compute is billed through your Runta account, and model usage depends on your provider’s plan or usage billing. They are separate from the macOS companion.'],
