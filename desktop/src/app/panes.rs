@@ -51,18 +51,24 @@ pub(crate) struct Panes {
     rail: Entity<Pane>,
     channel: Entity<Pane>,
     queue: Entity<Pane>,
-    motion: Entity<MotionLayer>,
+    pub(super) motion: Entity<MotionLayer>,
 }
 
 impl FennecWindow {
-    fn panes(&mut self, cx: &mut Context<Self>) -> &Panes {
+    pub(super) fn panes(&mut self, cx: &mut Context<Self>) -> &Panes {
         if self.panes.is_none() {
             let root = cx.entity();
             let pane = |id, cx: &mut Context<Self>| {
                 cx.new(|cx| Pane {
                     root: root.downgrade(),
                     id,
-                    _observe: cx.observe(&root, |_, _, cx| cx.notify()),
+                    _observe: cx.observe(&root, move |_, _, cx| {
+                        if id == PaneId::Channel {
+                            // FEN-392: every notify of the window, once.
+                            crate::bench::cause("window");
+                        }
+                        cx.notify()
+                    }),
                 })
             };
             self.panes = Some(Panes {
@@ -84,6 +90,8 @@ impl FennecWindow {
             PaneId::Rail => &panes.rail,
             PaneId::Channel => &panes.channel,
             PaneId::Queue => &panes.queue,
+            // The window's own view isn't a pane (`root.rs` caches it).
+            PaneId::Window => return div().into_any_element(),
         };
         if !cached() {
             // Measuring the old way (bench.rs): drawn on every frame.
@@ -122,6 +130,7 @@ impl FennecWindow {
                 },
                 _ => div().into_any_element(),
             },
+            PaneId::Window => div().into_any_element(),
         }
     }
 }

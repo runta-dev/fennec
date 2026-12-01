@@ -37,6 +37,9 @@ impl FennecWindow {
                 previous = result["previous"].clone();
                 if this.update_in(cx, |this, _, cx| {
                     if result["retry"] == true { this.activity_input = Value::Null; }
+                    // FEN-392: the same result again changes nothing shown.
+                    if this.activity == result["terminals"] { return; }
+                    crate::bench::cause("activity");
                     this.activity = result["terminals"].clone();
                     this.remember_programs();
                     this.apply_activity();
@@ -44,11 +47,18 @@ impl FennecWindow {
                 }).is_err() { break; }
             }
         }));
-        // Focus and window activation also change shared attention without a core event.
+        // Focus and window activation also change shared attention without a
+        // core event. FEN-392: activation is observed, and the window's
+        // render looks for a change of what is looked at (`note_looking`);
+        // this loop is only a fallback, once every 2 s instead of every
+        // 200 ms (each pass copied every terminal's record into JSON).
+        self._observe_activation = Some(cx.observe_window_activation(window, |this, window, _| {
+            this.queue_activity(window);
+        }));
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(200))
+                    .timer(Duration::from_secs(2))
                     .await;
                 if this
                     .update_in(cx, |this, window, _cx| {
@@ -62,8 +72,23 @@ impl FennecWindow {
         }));
     }
 
+    /// FEN-392: called by the window's render; asks for attention again
+    /// when what the person looks at changed since the last ask.
+    pub(super) fn note_looking(&mut self, window: &Window) {
+        if self.looking(window) != self.activity_input["looking"] && self.activity_send.is_some() {
+            self.queue_activity(window);
+        }
+    }
+
     pub(super) fn queue_activity(&mut self, window: &Window) {
-        let looking = if window.is_window_active() {
+        let looking = self.looking(window);
+        self.queue_activity_for(looking);
+    }
+
+    /// The agent the person is looking at: the session modal's or the shown
+    /// session's terminal, while the window is active.
+    fn looking(&self, window: &Window) -> String {
+        if window.is_window_active() {
             // FEN-316: a thread opens as its agent's screen in the session
             // modal, which counts as looking at that agent, the same as its
             // session's page: a finished agent goes done → idle.
@@ -81,7 +106,10 @@ impl FennecWindow {
             }
         } else {
             String::new()
-        };
+        }
+    }
+
+    fn queue_activity_for(&mut self, looking: String) {
         let Some(send) = &self.activity_send else {
             return;
         };
@@ -203,7 +231,9 @@ impl FennecWindow {
     fn activity_mark_for(&self, address: &str, role: &str) -> AnyElement {
         let word = self.activity[address][role].as_str().unwrap_or_default();
         if word == "working" {
-            return ui::activity_spinner(format!("working-{address}"));
+            // FEN-392: painted by the motion layer (the session tab row is
+            // in the window's own, cached, view).
+            return super::motion_layer::spinner(SharedString::from(format!("working-{address}")));
         }
         div()
             .size(px(6.0))

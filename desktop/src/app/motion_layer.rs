@@ -16,6 +16,14 @@
 //!
 //! FEN-398: skeletons' veils (`skeleton.rs`) are painted here too, but they
 //! ask for their next frame on a ~30 fps timer, not every display frame.
+//!
+//! FEN-392: the window's own view is cached too (`root.rs`): with no menu
+//! or dialog open, this layer is a child of the root, beside the window, so
+//! a frame of it renders nothing but the layer. The window's own spinners
+//! (the session tab row) use slots as well (`PaneId::Window`). The layer
+//! asks for at most 30 frames a second (a timer, not the display's 120 Hz),
+//! and none while the window isn't the active one or isn't drawn at all
+//! (hidden, minimized, covered): the spinners hold still until it is again.
 use super::*;
 use gpui::{fill, ContentMask, Hsla, TransformationMatrix, WeakEntity};
 use std::cell::RefCell;
@@ -26,7 +34,12 @@ pub(crate) enum PaneId {
     Rail,
     Channel,
     Queue,
+    /// The window's own view (`FennecWindow::render`), cached by the root.
+    Window,
 }
+
+/// FEN-392: frames of the layer while something moves: 30 a second.
+const FRAME: std::time::Duration = std::time::Duration::from_millis(33);
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -52,6 +65,12 @@ struct Slots {
     present: Vec<PaneId>,
     /// The pane being built now, which the slots made meanwhile belong to.
     building: Option<PaneId>,
+    /// FEN-392: the next frame is already asked for.
+    tick: bool,
+    /// The root draws the layer, beside the window's view (`root.rs`).
+    /// Otherwise (a dialog or menu is open: the layer has to stay under it;
+    /// or no root, as in tests) the window's own view draws it.
+    at_root: bool,
 }
 
 thread_local! {
@@ -89,6 +108,15 @@ pub(crate) fn building(pane: Option<PaneId>) {
         }
         s.building = pane;
     });
+}
+
+/// The root draws the layer (`true`), or the window's view does.
+pub(crate) fn set_at_root(at_root: bool) {
+    SLOTS.with(|s| s.borrow_mut().at_root = at_root);
+}
+
+pub(crate) fn at_root() -> bool {
+    SLOTS.with(|s| s.borrow().at_root)
 }
 
 /// A slot of `size` the layer paints `kind` into. Outside a cached pane it
@@ -141,13 +169,16 @@ pub(crate) struct MotionLayer;
 
 impl Render for MotionLayer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let me = cx.entity().downgrade();
-        LAYER.with(|l| *l.borrow_mut() = Some(me));
-        canvas(|_, _, _| {}, |_, _, window, cx| paint(window, cx)).absolute().size_full()
+        let layer = cx.weak_entity();
+        LAYER.with(|l| *l.borrow_mut() = Some(layer.clone()));
+        canvas(|_, _, _| {}, move |_, _, window, cx| paint(&layer, window, cx)).absolute().size_full()
     }
 }
 
-fn paint(window: &mut Window, cx: &mut App) {
+fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
+    // FEN-392: an inactive window's spinners hold still (they are drawn at
+    // their current turn); activating the window redraws it, and they go on.
+    let active = window.is_window_active();
     let still = ui::reduce_motion();
     let mut moving = false;
     let mut veiled = false;
@@ -183,10 +214,30 @@ fn paint(window: &mut Window, cx: &mut App) {
             });
         }
     });
-    if moving {
-        window.request_animation_frame();
-    } else if veiled {
+    if moving && active {
+        next_frame(layer, cx);
+    } else if veiled && active {
         // FEN-398: a skeleton breathes at ~30 fps, not the display's rate.
         super::skeleton::rearm(cx);
     }
+}
+
+/// Asks for the layer's next frame in `FRAME`. Only the layer is notified:
+/// with the layer under the root that frame renders nothing else, and the
+/// display link sleeps in between. A window that isn't drawn meanwhile
+/// (hidden, minimized, covered) doesn't paint the layer, so it stops asking.
+fn next_frame(layer: &WeakEntity<MotionLayer>, cx: &mut App) {
+    if SLOTS.with(|s| std::mem::replace(&mut s.borrow_mut().tick, true)) {
+        return;
+    }
+    let layer = layer.clone();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(FRAME).await;
+        SLOTS.with(|s| s.borrow_mut().tick = false);
+        let _ = layer.update(cx, |_, cx| {
+            crate::bench::cause("motion");
+            cx.notify()
+        });
+    })
+    .detach();
 }

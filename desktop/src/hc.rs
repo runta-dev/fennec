@@ -51,6 +51,10 @@ pub struct Pushed {
     /// A layout document changed, or events were missed: read them again.
     pub docs: bool,
     pub terminals: bool,
+    /// FEN-392: a terminal changed in a way the window shows. A turn count
+    /// or a size alone doesn't (those come many times a second while an
+    /// agent writes); they only matter to attention (`queue_activity`).
+    pub shown: bool,
 }
 
 impl EventLines {
@@ -148,13 +152,15 @@ impl EventLines {
                     self.resynced = true;
                     pushed.docs = true;
                     pushed.terminals = true;
+                    pushed.shown = true;
                 }
                 Some("event") if p["seq"].as_u64().is_none_or(|s| s > self.seq) => {
                     self.seq = p["seq"].as_u64().unwrap_or(self.seq);
                     if p["type"] == "doc" {
                         pushed.docs = true;
-                    } else {
-                        pushed.terminals |= self.apply(p);
+                    } else if self.apply(p) {
+                        pushed.terminals = true;
+                        pushed.shown |= !matches!(p["type"].as_str(), Some("turn" | "size"));
                     }
                 }
                 _ => {}

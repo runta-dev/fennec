@@ -137,7 +137,9 @@ fn main() {
                     // semibold (600) Markdown bold read as full bold. The terminal keeps
                     // smoothing (`paint_grid`).
                     window.set_font_smoothing(false);
-                    cx.new(|cx| app::FennecWindow::new(requests, window, cx))
+                    // FEN-392: the root view caches the window's own view.
+                    let app = cx.new(|cx| app::FennecWindow::new(requests, window, cx));
+                    cx.new(|_| app::root::Root::new(app))
                 })
                 .expect("cannot open the Fennec window");
             #[cfg(target_os = "macos")]
@@ -161,7 +163,7 @@ fn main() {
 
 /// The window's `NSWindow`, as an address.
 #[cfg(target_os = "macos")]
-fn ns_window(handle: WindowHandle<app::FennecWindow>, cx: &mut App) -> Option<usize> {
+fn ns_window(handle: WindowHandle<app::root::Root>, cx: &mut App) -> Option<usize> {
     use objc2::{msg_send, runtime::AnyObject};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let view = handle
@@ -182,7 +184,7 @@ fn ns_window(handle: WindowHandle<app::FennecWindow>, cx: &mut App) -> Option<us
 /// waits briefly for the board (`board_ready`, at most `BOARD_WAIT`), draws once
 /// so images start loading, then draws again and shows it.
 #[cfg(target_os = "macos")]
-fn show_after_first_frame(handle: WindowHandle<app::FennecWindow>, cx: &mut App) {
+fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
     use objc2::{msg_send, runtime::AnyObject};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::time::{Duration, Instant};
@@ -211,7 +213,7 @@ fn show_after_first_frame(handle: WindowHandle<app::FennecWindow>, cx: &mut App)
     let started = Instant::now();
     cx.spawn(async move |cx| {
         while started.elapsed() < BOARD_WAIT
-            && !handle.update(cx, |this, _, _| this.board_ready()).unwrap_or(true)
+            && !handle.update(cx, |root, _, cx| root.app().read(cx).board_ready()).unwrap_or(true)
         {
             cx.background_executor().timer(Duration::from_millis(8)).await;
         }

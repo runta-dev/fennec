@@ -25,6 +25,27 @@ pub static FRAME_MAX_US: AtomicU64 = AtomicU64::new(0);
 /// the frames reused it).
 pub static CHANNEL: AtomicU64 = AtomicU64::new(0);
 
+/// FEN-392: why the window was notified, per second: `cause("board")` at
+/// each notify site that runs without user input, and "window" for every
+/// notify of the window (counted where the panes observe it). The line gets
+/// an `n_<cause>` field for each.
+static CAUSES: std::sync::Mutex<Vec<(&'static str, u64)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn cause(name: &'static str) {
+    let mut causes = CAUSES.lock().unwrap();
+    match causes.iter_mut().find(|(n, _)| *n == name) {
+        Some((_, count)) => *count += 1,
+        None => causes.push((name, 1)),
+    }
+}
+
+fn take_causes() -> String {
+    let mut causes = CAUSES.lock().unwrap();
+    let s: String = causes.iter().map(|(n, c)| format!(r#","n_{n}":{c}"#)).collect();
+    causes.iter_mut().for_each(|(_, c)| *c = 0);
+    s
+}
+
 /// FEN-368: while `/tmp/fennec-desktop-nocache` exists, the panes are drawn
 /// as before (uncached, spinners in place, nothing derived kept), to compare
 /// both ways in the same running app.
@@ -101,6 +122,7 @@ pub fn start() {
                     for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US, &CHANNEL] {
                         c.store(0, Relaxed);
                     }
+                    take_causes();
                     continue;
                 }
             };
@@ -113,7 +135,7 @@ pub fn start() {
             let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"cached":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}}}"#,
+                r#"{{"t":{t},"cached":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}}}"#,
                 !no_cache(),
                 frame_us as f64 / 1000.0,
                 if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
@@ -128,6 +150,7 @@ pub fn start() {
                 d[1] as f64 / 1000.0,
                 d[2],
                 d[3] as f64 / 1000.0,
+                take_causes(),
             );
         }
     });

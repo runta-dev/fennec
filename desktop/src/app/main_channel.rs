@@ -549,7 +549,8 @@ impl FennecWindow {
     /// after the copy shown (FEN-322), which it is merged into.
     pub(super) fn show_main(&mut self, read: board::MainChannel, delta: bool, cx: &mut Context<Self>) {
         let channel = if delta && self.main.loaded {
-            let mut channel = std::mem::take(&mut self.main.channel);
+            // A copy (not taken out): FEN-392 compares it with what's shown.
+            let mut channel = self.main.channel.clone();
             channel.merge(read);
             channel
         } else {
@@ -564,6 +565,13 @@ impl FennecWindow {
             && (!self.main.live || self.main.follow.get().is_some() || follow::near_bottom(&self.main.scroll));
         let rise = self.main.live && following && !ui::reduce_motion();
         let before = self.main.seen;
+        // FEN-392: a long-poll that comes back with the same channel (it
+        // timed out) changes nothing shown.
+        let pending = self.main.pending.len();
+        let same = self.main.loaded
+            && self.main.live
+            && !self.main.load_failed
+            && channel == self.main.channel;
         let now = std::time::Instant::now();
         let entering = self.main.entering.get_mut();
         // A message on its way shows until the channel has it.
@@ -609,7 +617,10 @@ impl FennecWindow {
         self.main.loaded = true;
         self.main.load_failed = false;
         self.main.live = true;
-        cx.notify();
+        if !same || self.main.pending.len() != pending {
+            crate::bench::cause("channel_read");
+            cx.notify();
+        }
     }
 
     /// FEN-358: whether the view is near the top of a channel that has

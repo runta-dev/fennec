@@ -1,0 +1,82 @@
+//! FEN-392: the window's root view. It holds `FennecWindow` as a cached
+//! view and, beside it, the `motion_layer` that paints the spinners and the
+//! typing dots.
+//!
+//! Every frame renders the root view. Before, the root was `FennecWindow`
+//! itself, so each frame of a spinner (and every notify of the motion layer,
+//! whose ancestor it was) built, laid out and painted the window's own tree:
+//! about 1 ms of main thread per frame, plus the frame itself. Now a frame
+//! that only the motion layer asked for replays the window as it was drawn
+//! and paints the layer over it.
+//!
+//! The layer has to stay under menus and dialogs. While one is open (or
+//! fading out), `FennecWindow` draws the layer in its own tree, as before
+//! (`overlay_open`), and the root leaves it out; when that changes the root
+//! notifies the window during this draw, which makes it render again now
+//! (a view notified during a draw is dirty for that draw), so the layer is
+//! never drawn twice or not at all.
+use super::motion_layer::{self, MotionLayer};
+use super::*;
+
+pub(crate) struct Root {
+    app: Entity<FennecWindow>,
+}
+
+impl Root {
+    pub(crate) fn new(app: Entity<FennecWindow>) -> Self {
+        Root { app }
+    }
+
+    pub(crate) fn app(&self) -> &Entity<FennecWindow> {
+        &self.app
+    }
+}
+
+impl Render for Root {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Every frame renders this view, so the frame clock starts here;
+        // bench::frame_end stops it.
+        crate::bench::frame_start();
+        crate::bench::count(&crate::bench::WINDOW);
+        let cached = panes::cached();
+        let (overlay, motion) = self.app.update(cx, |w, cx| (w.overlay_open(), w.motion_entity(cx)));
+        let at_root = cached && !overlay;
+        if at_root != motion_layer::at_root() {
+            motion_layer::set_at_root(at_root);
+            self.app.update(cx, |_, cx| cx.notify());
+        }
+        let app = if cached {
+            self.app.clone().cached(StyleRefinement::default().size_full()).into_any_element()
+        } else {
+            // Measuring the old way (bench.rs): drawn on every frame.
+            div().size_full().child(self.app.clone()).into_any_element()
+        };
+        div()
+            .relative()
+            .size_full()
+            .child(app)
+            .when(at_root, |d| d.child(div().absolute().inset_0().child(motion)))
+            // Painted last: ends the frame's clock.
+            .child(div().absolute().size_0().child(crate::bench::frame_end()))
+    }
+}
+
+impl FennecWindow {
+    /// Something is drawn over the panes (a menu, a dialog, a modal, one
+    /// fading out, the ⌘ prefix hint): the motion layer goes under it, in
+    /// the window's own tree.
+    pub(crate) fn overlay_open(&self) -> bool {
+        self.prefix
+            || !self.leaving.is_empty()
+            || self.context_menu.is_some()
+            || self.new_project.is_some()
+            || self.session_modal.is_some()
+            || self.ingestion_modal.is_some()
+            || self.archive.is_some()
+            || self.image_viewer.is_some()
+    }
+
+    pub(crate) fn motion_entity(&mut self, cx: &mut Context<Self>) -> Entity<MotionLayer> {
+        self.panes(cx).motion.clone()
+    }
+}

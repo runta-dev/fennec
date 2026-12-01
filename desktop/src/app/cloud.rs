@@ -97,7 +97,13 @@ impl FennecWindow {
         }
         self.cloud_listing = listing;
         self.cloud_events = Some(events);
-        self.terminals_changed(window, cx);
+        crate::bench::cause("cloud_listing");
+        // FEN-392: polled every 2 s; a reset (another cloud computer) always redraws.
+        if reset {
+            self.terminals_changed(window, cx);
+        } else {
+            self.terminals_event(window, cx);
+        }
     }
 
     pub(super) fn ensure_cloud_view(

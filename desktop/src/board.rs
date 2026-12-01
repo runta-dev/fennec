@@ -68,7 +68,7 @@ pub struct Worker {
     pub on: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Project {
     pub icon: String,
@@ -140,7 +140,7 @@ pub const COLORS: &[&str] = &[
     "#f38d25", "#d97b6f", "#c9a23d", "#5fb08a", "#4fa3b5", "#6f8fd9", "#9a7bd1", "#8a8f98",
 ];
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Message {
     pub id: u64,
@@ -177,7 +177,7 @@ pub struct FeedbackContext {
     pub os: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct PermissionAnswer {
     pub allow: bool,
@@ -207,7 +207,7 @@ pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
 /// (board.AskingFailure, THI-163); shown localized.
 pub const ASKING_FAILURE: &str = "The agent is asking a question in its session";
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Request {
     pub number: u64,
@@ -384,7 +384,7 @@ pub struct Mention {
     pub excerpt: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Run {
     pub id: String,

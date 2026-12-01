@@ -15,6 +15,7 @@ mod leaving;
 pub(crate) mod motion;
 mod motion_layer;
 mod panes;
+pub(crate) mod root;
 mod row_motion;
 mod session_modal;
 pub(crate) mod skeleton;
@@ -96,6 +97,9 @@ pub struct FennecWindow {
     /// flash its icon back to the plain terminal glyph (FEN-161).
     programs_seen: HashMap<String, serde_json::Value>,
     cloud_listing: serde_json::Value,
+    _observe_activation: Option<Subscription>,
+    /// FEN-392: `terminals_shown` when the window was last notified of them.
+    terminals_shown: u64,
     cloud_generation: u64,
     cloud_views: HashMap<String, String>,
     cloud_attach_pending: std::collections::HashSet<String>,
@@ -272,6 +276,8 @@ impl FennecWindow {
             activity: serde_json::Value::Null,
             programs_seen: HashMap::new(),
             cloud_listing: serde_json::Value::Null,
+            _observe_activation: None,
+            terminals_shown: 0,
             cloud_generation: 0,
             cloud_views: HashMap::new(),
             cloud_attach_pending: Default::default(),
@@ -621,12 +627,14 @@ impl FennecWindow {
                         core.credit(channel, bytes.len());
                         // Preserve intermediate status transitions even within one transport frame.
                         for line in bytes.split_inclusive(|b| *b == b'\n') {
-                            if this
-                                .events
-                                .as_mut()
-                                .is_some_and(|events| events.push(line).terminals)
-                            {
-                                this.terminals_changed(window, cx);
+                            let pushed = this.events.as_mut().map(|events| events.push(line)).unwrap_or_default();
+                            if pushed.shown {
+                                crate::bench::cause("terminal_event");
+                                this.terminals_event(window, cx);
+                            } else if pushed.terminals {
+                                // FEN-392: a turn or a size: nothing shown
+                                // changed, only what attention reads.
+                                this.queue_activity(window);
                             }
                         }
                     }
@@ -644,6 +652,35 @@ impl FennecWindow {
     }
 
     fn terminals_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_terminals(true, window, cx);
+    }
+
+    /// FEN-392: `terminals_changed` for what arrives on its own (core
+    /// events, the cloud listing every 2 s): the window is notified only
+    /// when what it shows of the terminals changed. An agent at work sends
+    /// several of these a second, and each used to redraw the whole window.
+    pub(super) fn terminals_event(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_terminals(false, window, cx);
+    }
+
+    /// What the window shows of the terminals, as a hash: their records
+    /// without the turn count and the size.
+    fn terminals_shown(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for mut t in self.terminal_records() {
+            if let Some(o) = t.as_object_mut() {
+                for key in ["turn", "cols", "rows"] {
+                    o.remove(key);
+                }
+            }
+            t.to_string().hash(&mut h);
+        }
+        h.finish()
+    }
+
+    fn update_terminals(&mut self, always: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let route_before = self.route.clone();
         let previously_shown = match &self.route {Some(Route::Session(root))=>Some(self.shown_tab(root)),_=>None};
         let live = serde_json::json!({"terminals": self.terminal_records()});
         if !crate::core_bin::cloud() {
@@ -705,7 +742,11 @@ impl FennecWindow {
             self.pending_focus = Some(s.address.clone());
             self.route = Some(Route::Session(s.address.clone()));
         }
-        cx.notify();
+        let shown = self.terminals_shown();
+        if always || shown != self.terminals_shown || self.route != route_before {
+            self.terminals_shown = shown;
+            cx.notify();
+        }
     }
 
     /// Projects and the open project's requests, fetched again the moment the
@@ -789,12 +830,20 @@ impl FennecWindow {
         ),
         cx: &mut Context<Self>,
     ) {
+        // FEN-392: fetched every 2 s and on each board change; the window is
+        // notified only when what it shows changed.
+        let route = self.route.clone();
+        let mut changed = false;
         match projects {
             Ok(p) => {
-                self.projects = p
+                let p: Vec<Project> = p
                     .into_iter()
                     .filter(|p| !self.deleted_projects.contains(&p.id))
                     .collect();
+                if p != self.projects {
+                    self.projects = p;
+                    changed = true;
+                }
                 self.check_restored_queue();
             }
             Err(e) if self.projects.is_empty() => tracing::debug!("board unavailable: {e:#}"),
@@ -805,13 +854,20 @@ impl FennecWindow {
                 for r in &mut list {
                     self.apply_status_override(&id, r);
                 }
-                self.load_failed.remove(&format!("requests:{id}"));
-                self.requests.insert(id, list);
+                if self.load_failed.remove(&format!("requests:{id}")) {
+                    changed = true;
+                }
+                if self.requests.get(&id) != Some(&list) {
+                    self.requests.insert(id, list);
+                    changed = true;
+                }
             }
             // FEN-398: a first read that failed stops the skeleton.
             Some((id, Err(e))) if !self.requests.contains_key(&id) => {
                 tracing::debug!("requests of {id}: {e:#}");
-                self.load_failed.insert(format!("requests:{id}"));
+                if self.load_failed.insert(format!("requests:{id}")) {
+                    changed = true;
+                }
             }
             _ => {}
         }
@@ -821,7 +877,10 @@ impl FennecWindow {
                 .first()
                 .map(|p| Route::Project(p.id.clone()));
         }
-        cx.notify();
+        if changed || self.route != route {
+            crate::bench::cause("board");
+            cx.notify();
+        }
     }
 
     pub(crate) fn visible_projects(&self) -> Vec<&Project> {
@@ -2163,19 +2222,22 @@ impl FennecWindow {
 
 impl Render for FennecWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // FEN-368: every frame renders this view (any view notified marks
-        // it dirty), so the frame clock starts here; bench::frame_end stops it.
-        crate::bench::frame_start();
-        crate::bench::count(&crate::bench::WINDOW);
+        // FEN-392: the root (`root.rs`) caches this view: it renders only
+        // when the window was notified, not for a spinner's frame.
         let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
         motion_layer::begin_frame();
+        // Spinners in the window's own tree (the session tab row) are
+        // painted by the motion layer too.
+        motion_layer::present(motion_layer::PaneId::Window);
+        motion_layer::building(panes::cached().then_some(motion_layer::PaneId::Window));
         self.follow_cache_switch(window, cx);
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);
         let route = self.route.clone();
         self.note_place();
+        self.note_looking(window);
         if let Some(Route::Project(id)) = &route {
             if self.main.project.as_ref() != Some(id) || self.main.polling.as_ref() != Some(id) {
                 self.sync_main(id.clone(), window, cx);
@@ -2241,6 +2303,9 @@ impl Render for FennecWindow {
             }
             None => self.no_queue(window, cx),
         };
+        // FEN-392: menus and dialogs draw their spinners in place: the
+        // motion layer is painted under them.
+        motion_layer::building(None);
         let motion_layer = self.motion_layer(cx);
         let context_menu = self.context_menu_view(window, cx);
         let dialog = self.new_project_dialog(cx);
@@ -2249,7 +2314,7 @@ impl Render for FennecWindow {
         let ingestion_modal = self.ingestion_modal_view(cx);
         let archive = self.archive_dialog(cx);
         let leaving = self.leaving_views(window, cx);
-        h_flex()
+        let root = h_flex()
             .relative()
             .track_focus(&self.focus)
             .key_context("FennecWindow")
@@ -2384,8 +2449,9 @@ impl Render for FennecWindow {
                     }),
             ))
             // FEN-368: spinners and typing dots over the panes, under menus
-            // and dialogs.
-            .child(motion_layer)
+            // and dialogs. FEN-392: drawn here only while one of those is
+            // open; otherwise the root draws the layer (`root.rs`).
+            .when(!motion_layer::at_root(), |d| d.child(motion_layer))
             // Under whatever is open now, over the rest.
             .children(leaving)
             .when_some(context_menu, |d, m| d.child(m))
@@ -2408,9 +2474,9 @@ impl Render for FennecWindow {
                         .text_size(px(13.0))
                         .child(t("keyboard_prefix")),
                 )
-            })
-            // Painted last: ends the frame's clock.
-            .child(div().absolute().size_0().child(crate::bench::frame_end()))
+            });
+        motion_layer::building(None);
+        root
     }
 }
 
