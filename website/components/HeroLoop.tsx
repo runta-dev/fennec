@@ -71,7 +71,7 @@ export default function HeroLoop() {
       <g className="hl-cloud">
         <rect className="hl-panel" x="452" y="14" width="290" height="166" rx="14"/>
         <path className="hl-cloud-icon" d="M476.5 46.5h-9a5 5 0 0 1-.7-9.95 6.5 6.5 0 0 1 12.4 1.7 4.2 4.2 0 0 1-2.7 8.25Z"/>
-        <text className="hl-title" x="490" y="44">Runta Cloud</text>
+        <text className="hl-title" x="490" y="44">Cloud</text>
         <circle className="hl-live hl-live-ring" cx="690" cy="40" r="3.5"/>
         <circle className="hl-live" cx="690" cy="40" r="3.5"/>
         <text className="hl-meta" x="724" y="44" textAnchor="end">24/7</text>
