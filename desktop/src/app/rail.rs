@@ -51,10 +51,11 @@ pub(crate) struct ProjectDrag {
 impl Render for ProjectDrag {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // Drawn where the icon was picked up (gpui keeps the pointer's offset
-        // in the dragged element), lifted by a shadow.
+        // in the dragged element); the row is lifted by a shadow, the icon
+        // stays flat (FEN-474).
         rail_row(
             ROW_HEIGHT,
-            div().size(px(RAIL_ICON)).rounded_full().shadow_lg().child(ui::project_icon(&self.project, RAIL_ICON)),
+            ui::project_icon(&self.project, RAIL_ICON),
             self.project.display_name().into(),
             Some(self.detail.clone()),
             true,
@@ -529,21 +530,10 @@ impl FennecWindow {
                                 .relative()
                                 .size_full()
                                 .rounded_full()
-                                // FEN-125: the other queues are dimmed, the
-                                // shown one stays in full color, lifted by a
-                                // soft shadow and a faint edge. No ring.
-                                .when(selected, |d| d.shadow_md())
-                                .child(ui::project_icon(p, size))
-                                .when(selected, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .inset_0()
-                                            .rounded_full()
-                                            .border_1()
-                                            .border_color(c("f_field")),
-                                    )
-                                }),
+                                // FEN-474: the icon is flat in every state,
+                                // with no shadow or edge; the row shows the
+                                // selection.
+                                .child(ui::project_icon(p, size)),
                             )
                             // Needs you: a dot at the top right, as in Slack,
                             // outside the dimmed icon so it stays bright. On
