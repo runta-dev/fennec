@@ -194,7 +194,7 @@ func run() (int, error) {
 		return 0, output.Flush()
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
-		board.RenderIcon = projecticon.FromSVGFile // `queue icon` (FEN-267)
+		board.RenderIcon = projecticon.FromSVG // `queue icon` (FEN-267)
 		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
 		board.WaitLaunches()
 		return 0, err

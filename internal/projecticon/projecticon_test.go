@@ -3,9 +3,12 @@ package projecticon
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image/png"
 	"strings"
 	"testing"
+
+	"fennec/internal/board"
 )
 
 // A project icon in the house style (FEN-380): one solid background colour
@@ -63,5 +66,38 @@ func TestFromSVGRefusesWhatWouldNotDraw(t *testing.T) {
 		if _, err := FromSVG([]byte(svg)); err == nil {
 			t.Errorf("%s: rendered", name)
 		}
+	}
+}
+
+// FEN-474: a glyph on the 24 grid drawn into the icon keeps its line weight:
+// the 1.6 stroke scales with the transform to about 8.5 px of 256.
+func TestGlyphStrokeScalesWithTheTransform(t *testing.T) {
+	light, _, err := board.ProjectIconSVGs(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 12H22"/><rect x="4" y="4" width="16" height="4" rx="2"/></svg>`, "red")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url, err := FromSVG([]byte(light))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(url, "data:image/png;base64,"))
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hex := func(x, y int) string {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8)
+	}
+	// The line y=12 is at 128 px; ±3 px is still on it, ±8 px is the tint.
+	if got := hex(128, 125); got != "#a74541" {
+		t.Fatalf("on the line: %s", got)
+	}
+	if got := hex(128, 136); got != "#ffe3df" {
+		t.Fatalf("beside the line: %s", got)
+	}
+	// The rounded rect's corner: (83,83) would be on a square corner's stroke.
+	if got := hex(83, 83); got != "#ffe3df" {
+		t.Fatalf("rect corner: %s", got)
 	}
 }

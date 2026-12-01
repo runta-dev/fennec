@@ -72,6 +72,8 @@ pub struct Worker {
 #[serde(default)]
 pub struct Project {
     pub icon: String,
+    /// The icon for dark appearance (FEN-474); empty uses `icon`.
+    pub icon_dark: String,
     pub id: String,
     pub org: String,
     pub key: String,

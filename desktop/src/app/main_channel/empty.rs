@@ -28,7 +28,7 @@ impl FennecWindow {
         let project = project.and_then(|id| self.projects.iter().find(|p| p.id == id));
         let avatar = match project {
             Some(p) => ui::project_icon(p, AVATAR),
-            None => img("fennec-project.png").size(px(AVATAR)).rounded_full().into_any_element(),
+            None => img(ui::fennec_project_asset()).size(px(AVATAR)).rounded_full().into_any_element(),
         };
         let body = v_flex()
             .id("main-empty")

@@ -56,6 +56,18 @@ func SanitizeWatcherIcon(raw string) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
+	shapes, err := lineIconShapes(raw)
+	if err != nil {
+		return "", err
+	}
+	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` +
+		WatcherIconStroke + `" stroke-linecap="round" stroke-linejoin="round">` + shapes + `</svg>`, nil
+}
+
+// lineIconShapes checks a line icon on the 24 grid and returns its shapes
+// rebuilt from the allow-list, without the stroke style (the caller adds
+// its own). Watcher icons and project glyphs (FEN-474) share it.
+func lineIconShapes(raw string) (string, error) {
 	if len(raw) > WatcherIconMax {
 		return "", fmt.Errorf("icon is %d bytes; keep it under %d", len(raw), WatcherIconMax)
 	}
@@ -114,8 +126,7 @@ func SanitizeWatcherIcon(raw string) (string, error) {
 	if !root || len(shapes) == 0 {
 		return "", errors.New("icon has no shapes")
 	}
-	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` +
-		WatcherIconStroke + `" stroke-linecap="round" stroke-linejoin="round">` + strings.Join(shapes, "") + `</svg>`, nil
+	return strings.Join(shapes, ""), nil
 }
 
 func checkIconRoot(attrs []xml.Attr) error {
@@ -183,6 +194,15 @@ func iconShape(name string, attrs []xml.Attr) (string, error) {
 			return "", err
 		}
 		vals[a.Name.Local] = v
+	}
+	// A rect with only one corner radius has it on both axes; say so, for
+	// renderers that would otherwise draw square corners (FEN-474).
+	if name == "rect" {
+		if vals["rx"] != "" && vals["ry"] == "" {
+			vals["ry"] = vals["rx"]
+		} else if vals["ry"] != "" && vals["rx"] == "" {
+			vals["rx"] = vals["ry"]
+		}
 	}
 	var b strings.Builder
 	b.WriteString("<" + name)

@@ -74,6 +74,9 @@ type Project struct {
 	Repository  string `json:"repository,omitempty"`
 	Color       string `json:"color"`
 	Icon        string `json:"icon,omitempty"`
+	// IconDark is the icon for dark appearance (FEN-474: an agent-drawn
+	// glyph comes in a light and a dark version); empty uses Icon.
+	IconDark string `json:"icon_dark,omitempty"`
 	// Tags are gone since FEN-326; DropTags removes the old "tags" key.
 	// Queue (the old concurrency limit) and Slots (its per-location shares)
 	// are gone since FEN-306, Paused and Order (holding and ordering queued
@@ -508,6 +511,7 @@ func validProject(p Project) error {
 		strings.TrimSpace(p.Name) != "" && utf8.RuneCountInString(p.Name) <= 80 && utf8.RuneCountInString(p.Description) <= 300 &&
 		(p.Repository == "" || repository.MatchString(p.Repository)) && color.MatchString(p.Color) &&
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
+		(p.IconDark == "" || (p.Icon != "" && len(p.IconDark) <= maxIcon && iconData.MatchString(p.IconDark))) &&
 		len(p.Workers) >= 1 && len(p.Workers) <= 12 && (p.TimeZone == "" || ValidTimeZone(p.TimeZone))
 	if !ok {
 		return ErrInvalid
@@ -645,6 +649,16 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	next := p
 	if err = json.Unmarshal(change, &next); err != nil {
 		return p, ErrInvalid
+	}
+	// A new icon without its own dark version (the owner's upload in
+	// Settings) shows in both appearances (FEN-474).
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(change, &keys) == nil {
+		if _, icon := keys["icon"]; icon {
+			if _, dark := keys["icon_dark"]; !dark {
+				next.IconDark = ""
+			}
+		}
 	}
 	next.ID, next.Next, next.Created = p.ID, p.Next, p.Created
 	next.Position = p.Position // ReorderProjects owns it (FEN-281)

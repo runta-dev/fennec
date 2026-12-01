@@ -46,7 +46,7 @@ func (s Store) Handler() http.Handler {
 		json.NewEncoder(w).Encode(out)
 	})
 	decode := func(w http.ResponseWriter, r *http.Request, value any) bool {
-		r.Body = http.MaxBytesReader(w, r.Body, maxIcon+maxBody+(16<<10))
+		r.Body = http.MaxBytesReader(w, r.Body, 2*maxIcon+maxBody+(16<<10))
 		if err := json.NewDecoder(r.Body).Decode(value); err != nil {
 			writeError(w, ErrInvalid)
 			return false
@@ -301,9 +301,10 @@ func (s Store) Handler() http.Handler {
 		var body struct {
 			Session, Agent    string
 			Description, Icon *string
+			IconDark          *string `json:"icon_dark"`
 		}
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			p, err := s.SetProjectInfo(r.PathValue("id"), n, body.Session, body.Agent, body.Description, body.Icon)
+			p, err := s.SetProjectInfo(r.PathValue("id"), n, body.Session, body.Agent, body.Description, body.Icon, body.IconDark)
 			reply(w, p, err)
 		}
 	})

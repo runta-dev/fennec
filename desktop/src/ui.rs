@@ -225,8 +225,10 @@ const FILES: &[(&str, &[u8])] = &[
     ("icons/sort.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.5 10.5 5 13l2.5-2.5M11 13V3M8.5 5.5 11 3l2.5 2.5"/></svg>"##),
     ("icons/term.svg", include_bytes!("../assets/icons/terminal.svg")),
     ("fennec.svg", include_bytes!("../assets/fennec.svg")),
-    // The starter project's flat fox (FEN-380), rendered from fennec-project.svg.
+    // The starter project's fox (FEN-474), the line glyph fennec-project.svg
+    // drawn by `fen queue icon` in orange, light and dark.
     ("fennec-project.png", include_bytes!("../assets/fennec-project.png")),
+    ("fennec-project-dark.png", include_bytes!("../assets/fennec-project-dark.png")),
     ("agents/antigravity.png", include_bytes!("../assets/agents/antigravity.png")),
     ("agents/claudecode.png", include_bytes!("../assets/agents/claudecode.png")),
     ("agents/codex.png", include_bytes!("../assets/agents/codex.png")),
@@ -392,8 +394,12 @@ pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
 /// project's color with its uppercase initial in bold white, the same shape
 /// and style as drawn project icons (FEN-380: flat, round like Grok Bot's
 /// avatars; no gradient, edge or shadow).
+/// A project without an icon yet: its initial on a pale tint of its colour,
+/// like the drawn icons (FEN-474: a deep line of the hue on its tint in
+/// light, a light line on a dark tint in dark).
 pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
-    let tint = crate::settings::parse_hex(color).unwrap_or(c("orange"));
+    let hue = crate::settings::parse_hex(color).unwrap_or(c("orange"));
+    let (tint, ink) = mark_colors(hue, crate::settings::get().dark);
     let initial: String = name
         .chars()
         .find(|ch| ch.is_alphanumeric())
@@ -404,13 +410,33 @@ pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
         .flex_none()
         .rounded_full()
         .bg(tint)
-        .text_color(hsla(0.0, 0.0, 1.0, 0.97))
-        .text_size(px((size * 0.46).round()))
-        .font_weight(FontWeight::BOLD)
+        .text_color(ink)
+        .text_size(px((size * 0.44).round()))
+        .font_weight(FontWeight::MEDIUM)
         .flex()
         .items_center()
         .justify_center()
         .child(initial)
+}
+
+/// The tint and the letter colour of `project_mark`, near the palette of
+/// drawn icons (`projectIconColors` in internal/board/project_icon.go).
+fn mark_colors(hue: Hsla, dark: bool) -> (Hsla, Hsla) {
+    let s = hue.s.min(0.9);
+    if dark {
+        (hsla(hue.h, s * 0.45, 0.19, 1.0), hsla(hue.h, s * 0.85, 0.80, 1.0))
+    } else {
+        (hsla(hue.h, s, 0.93, 1.0), hsla(hue.h, s * 0.75, 0.38, 1.0))
+    }
+}
+
+/// The starter project's fox for the current appearance (FEN-474).
+pub fn fennec_project_asset() -> &'static str {
+    if crate::settings::get().dark {
+        "fennec-project-dark.png"
+    } else {
+        "fennec-project.png"
+    }
 }
 
 /// The orange-yellow activity spinner (`programs/activity-spinner.svg`, 12 px,
@@ -591,10 +617,16 @@ pub fn project_icon(project: &crate::board::Project, size: f32) -> AnyElement {
             .child(image.size(px(size)).rounded_full().object_fit(ObjectFit::Cover))
             .into_any_element()
     };
-    if let Some(asset) = project.default_icon() {
-        return round(img(asset));
+    if project.default_icon().is_some() {
+        return round(img(fennec_project_asset()));
     }
-    if let Some(encoded) = project.icon.strip_prefix("data:image/png;base64,") {
+    // FEN-474: an agent-drawn icon has a dark version.
+    let icon = if crate::settings::get().dark && !project.icon_dark.is_empty() {
+        &project.icon_dark
+    } else {
+        &project.icon
+    };
+    if let Some(encoded) = icon.strip_prefix("data:image/png;base64,") {
         if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) {
             return round(img(std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, bytes))));
         }

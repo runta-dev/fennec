@@ -12,9 +12,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"io"
 	"math"
-	"os"
 	"regexp"
 
 	"github.com/srwiley/oksvg"
@@ -25,25 +23,6 @@ import (
 // icons at up to about 60 pt, so 256 px stays sharp at 3x and fits well under
 // the board's 256 KB icon limit.
 const Size = 256
-
-const maxSVG = 256 << 10
-
-// FromSVGFile renders the SVG file at path; see FromSVG.
-func FromSVGFile(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxSVG+1))
-	if err != nil {
-		return "", err
-	}
-	if len(data) > maxSVG {
-		return "", fmt.Errorf("the SVG is larger than %d KB", maxSVG>>10)
-	}
-	return FromSVG(data)
-}
 
 // gradient finds a gradient definition. Project icons are flat (FEN-380), so
 // one is refused instead of drawn.
