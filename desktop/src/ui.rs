@@ -341,14 +341,6 @@ pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
         .child(initial)
 }
 
-/// Whether `status_pill` shows this status as Running (its fallback arm).
-pub fn is_running(status: &str) -> bool {
-    !matches!(
-        status,
-        "failed" | "unknown" | "input_unknown" | "needs_you" | "you" | "stalled" | "review" | "resolved"
-    )
-}
-
 /// The orange-yellow activity spinner (`programs/activity-spinner.svg`, 12 px,
 /// theme `working`, one turn per 900 ms) from 73fdb66 / THI-111, shared by
 /// the sessions list and Running Sessions cards (FEN-352). With Reduce motion
