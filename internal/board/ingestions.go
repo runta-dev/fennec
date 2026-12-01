@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"fennec/internal/ingestion"
 )
@@ -389,6 +391,34 @@ type WatcherFace struct {
 	Script string `json:"script,omitempty"`
 }
 
+// scriptFaceMax bounds a script shown in the list (prefetched every few
+// seconds); a longer one is cut, and the owner agent's action=show has it all.
+const scriptFaceMax = 8 << 10
+
+// scriptFace is a script trigger's source as the detail page shows it: the
+// command that starts it, then each file under its name (FEN-458).
+func scriptFace(src WatchSource) string {
+	var b strings.Builder
+	if src.Run != "" {
+		b.WriteString("$ " + src.Run + "\n")
+	}
+	for _, n := range src.FileNames() {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "# %s\n%s\n", n, strings.TrimRight(src.Files[n], "\n"))
+	}
+	out := strings.TrimRight(b.String(), "\n")
+	if len(out) > scriptFaceMax {
+		cut := scriptFaceMax
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		out = out[:cut] + "\n…"
+	}
+	return out
+}
+
 // WithFaces adds the declared watchers' descriptions and icons.
 func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 	for _, st := range l.Ingestions {
@@ -406,8 +436,11 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 			icon = ""
 		}
 		face := WatcherFace{What: w.What, Icon: icon, State: w.State}
-		if w.Watch.Kind == WatchCommand {
+		switch w.Watch.Kind {
+		case WatchCommand:
 			face.Script = w.Watch.Run
+		case WatchScript:
+			face.Script = scriptFace(w.Watch)
 		}
 		l.Faces[st.Name] = face
 	}
