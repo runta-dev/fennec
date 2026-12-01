@@ -44,7 +44,8 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) {
 	pending := []item{}
 	all := []board.Summary{}
 	for _, p := range projects {
-		list, err := s.Store.Requests(p.ID)
+		// Read only: every 2 s, so the summaries aren't copied (FEN-468).
+		list, err := s.Store.RequestsReadOnly(p.ID)
 		if err != nil {
 			s.report(err)
 			return

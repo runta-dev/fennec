@@ -434,12 +434,8 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	for _, p := range projects {
 		// Cached per request file; present attachments are remembered
 		// (FEN-275: this ran on every sync exchange over every request).
-		list, _ := s.sharedRequests(p.ID)
-		for _, sum := range list {
-			c, err := s.summaryEntry(p.ID, sum.Number)
-			if err != nil {
-				continue
-			}
+		list, _ := s.requestEntries(p.ID)
+		for _, c := range list {
 			for _, a := range c.attachments {
 				if !validAttachment(a) || seen[a.ID] || s.hasAttachmentCached(a) {
 					continue

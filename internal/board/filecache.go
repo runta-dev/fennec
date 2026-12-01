@@ -200,18 +200,50 @@ func (s Store) summary(project string, n int) (Summary, bool, error) {
 	return sum, c.followUp, nil
 }
 
-// requestEntries lists a project's live requests' cached entries, in no
-// particular order. Read only.
+// FEN-468: the Mac daemon's scheduler, follow-up check and sync each listed
+// every project's requests every 2 s, and each listing stat()ed every request
+// file (~300) just to find nothing had changed. A project's list is kept while
+// its requests directory is unchanged: every write renames a temp file into
+// that directory (writeFile), which moves the directory's modification time,
+// as requestCounts and ProjectStamp rely on.
+
+type cachedList struct {
+	key     fileKey
+	entries []cachedSummary // in list order (requestBefore)
+	sums    []Summary       // entries' summaries, same order
+}
+
+var requestLists sync.Map // requests dir -> cachedList
+
+// requestEntries lists a project's live requests' cached entries in list
+// order. Read only.
 func (s Store) requestEntries(project string) ([]cachedSummary, error) {
+	list, err := s.requestList(project)
+	return list.entries, err
+}
+
+func (s Store) requestList(project string) (cachedList, error) {
 	if _, err := s.Project(project); err != nil {
-		return nil, err
+		return cachedList{}, err
 	}
-	entries, err := os.ReadDir(filepath.Join(s.projectDir(project), "requests"))
+	dir := filepath.Join(s.projectDir(project), "requests")
+	key, err := statKey(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		requestLists.Delete(dir)
+		return cachedList{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return cachedList{}, err
+	}
+	if v, ok := requestLists.Load(dir); ok && v.(cachedList).key == key {
+		return v.(cachedList), nil
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return cachedList{}, nil
+	}
+	if err != nil {
+		return cachedList{}, err
 	}
 	out := make([]cachedSummary, 0, len(entries))
 	for _, entry := range entries {
@@ -223,23 +255,50 @@ func (s Store) requestEntries(project string) ([]cachedSummary, error) {
 			out = append(out, c)
 		}
 	}
-	return out, nil
+	slices.SortStableFunc(out, func(a, b cachedSummary) int {
+		if requestBefore(a.sum, b.sum) {
+			return -1
+		}
+		if requestBefore(b.sum, a.sum) {
+			return 1
+		}
+		return 0
+	})
+	list := cachedList{key: key, entries: slices.Clip(out), sums: make([]Summary, len(out))}
+	for i, c := range out {
+		list.sums[i] = c.sum
+	}
+	list.sums = slices.Clip(list.sums)
+	// A write within the file system's time granularity of the read could
+	// leave the directory's time unchanged (Linux keeps coarse times), so a
+	// directory changed in the last second isn't trusted yet.
+	if time.Since(time.Unix(0, key.mtime)) > time.Second {
+		requestLists.Store(dir, list)
+	}
+	return list, nil
 }
 
 // sharedRequests is Requests for read-only code in this package: the same
 // list in the same order, without copying each summary (FEN-275: the
 // scheduler lists every project several times a step).
 func (s Store) sharedRequests(project string) ([]Summary, error) {
-	entries, err := s.requestEntries(project)
+	list, err := s.requestList(project)
+	return list.sums, err
+}
+
+// RequestsReadOnly is Requests without the copies, for callers that only
+// read the summaries (the scheduler's reclaim pass, every 2 s). The
+// summaries, and the slices and maps in them, are shared with the cache:
+// never modify them.
+func (s Store) RequestsReadOnly(project string) ([]Summary, error) {
+	list, err := s.requestList(project)
 	if err != nil {
 		return nil, err
 	}
-	list := make([]Summary, 0, len(entries))
-	for _, c := range entries {
-		list = append(list, c.sum)
+	if list.sums == nil {
+		return []Summary{}, nil
 	}
-	sortRequests(list)
-	return list, nil
+	return list.sums, nil
 }
 
 // FEN-465: the desktop polls GET /v1/projects every 2 s, and each call

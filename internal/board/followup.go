@@ -37,17 +37,18 @@ func (s Store) StartLeftovers() (int, error) {
 		return 0, err
 	}
 	for _, p := range projects {
-		list, err := s.sharedRequests(p.ID)
+		list, err := s.requestEntries(p.ID)
 		if err != nil {
 			return len(started), err
 		}
-		for _, item := range list {
+		for _, c := range list {
+			item := c.sum
 			switch item.Status {
 			case LegacyQueued:
 			case NeedsYou, Review, Failed, Resolved:
 				// The cached summary says whether a follow-up is pending, so
 				// only those requests are read in full (FEN-275).
-				if c, err := s.summaryEntry(p.ID, item.Number); err != nil || !c.followUp {
+				if !c.followUp {
 					continue
 				}
 			default:

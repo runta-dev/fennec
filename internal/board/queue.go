@@ -62,6 +62,12 @@ func recordRun(r *Request, state string, now time.Time) {
 }
 
 func sortRequests(list []Summary) {
+	sort.SliceStable(list, func(i, j int) bool { return requestBefore(list[i], list[j]) })
+}
+
+// requestBefore is the list order: needs you, failed, review, working, the
+// rest; newest first within a group, then by number.
+func requestBefore(a, b Summary) bool {
 	group := func(status string) int {
 		switch status {
 		case NeedsYou:
@@ -76,16 +82,13 @@ func sortRequests(list []Summary) {
 			return 4
 		}
 	}
-	sort.SliceStable(list, func(i, j int) bool {
-		a, b := list[i], list[j]
-		if group(a.Status) != group(b.Status) {
-			return group(a.Status) < group(b.Status)
-		}
-		if !a.Updated.Equal(b.Updated) {
-			return a.Updated.After(b.Updated)
-		}
-		return a.Number < b.Number
-	})
+	if group(a.Status) != group(b.Status) {
+		return group(a.Status) < group(b.Status)
+	}
+	if !a.Updated.Equal(b.Updated) {
+		return a.Updated.After(b.Updated)
+	}
+	return a.Number < b.Number
 }
 
 // Continue retains the CLI's explicit empty-retry operation. The forum uses

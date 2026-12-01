@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -119,6 +120,10 @@ type Summary struct {
 type QueryOptions struct {
 	Filter string `json:"filter"` // "" | "all" | "blocked" | "approved"
 	Limit  int    `json:"limit"`
+	// SummaryOnly returns the counts and no entries (Settings, on every
+	// menu-bar state poll): a day file that only grew is then read from
+	// where the last query stopped (FEN-468).
+	SummaryOnly bool `json:"-"`
 }
 
 // QueryResult bundles recent entries (newest first) with 7-day summary counters.
@@ -142,6 +147,49 @@ type shardStats struct {
 	size, mtime    int64
 	total, blocked int
 	latestMS       int64
+	// file and read: which file was counted, and how many of its bytes (up
+	// to the last whole line). Day files are only appended to, so a file
+	// that grew is counted from read on.
+	file os.FileInfo
+	read int64
+}
+
+// count folds whole lines of data into stats and returns how many bytes
+// they took; a line still being written is left for the next read.
+func (stats *shardStats) count(data []byte, entries *[]Entry) int64 {
+	end := bytes.LastIndexByte(data, '\n') + 1
+	scanner := bufio.NewScanner(bytes.NewReader(data[:end]))
+	scanner.Buffer(make([]byte, 4096), 256<<10)
+	for scanner.Scan() {
+		var e Entry
+		if json.Unmarshal(scanner.Bytes(), &e) != nil || connectivityProbe(e) {
+			continue
+		}
+		stats.total++
+		if e.Blocked {
+			stats.blocked++
+		}
+		if e.TimestampMS > stats.latestMS {
+			stats.latestMS = e.TimestampMS
+		}
+		if entries != nil {
+			*entries = append(*entries, e)
+		}
+	}
+	return int64(end)
+}
+
+// readFrom returns the file's bytes from offset on.
+func readFrom(path string, offset int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if _, err = f.Seek(offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(f)
 }
 
 func NewStore(home string) *Store {
@@ -336,33 +384,31 @@ func (s *Store) Query(opts QueryOptions) (QueryResult, error) {
 		cached = cached && stats.size == info.Size() && stats.mtime == info.ModTime().UnixNano()
 		// Entries are needed while rows are missing, or while this day's
 		// newest entry could still fold into the last row.
-		needEntries := len(res.Entries) < limit
-		if n := len(res.Entries); !needEntries && n > 0 && (!cached || oldest[n-1]-stats.latestMS <= RepeatWindow.Milliseconds()) {
+		needEntries := !opts.SummaryOnly && len(res.Entries) < limit
+		if n := len(res.Entries); !opts.SummaryOnly && !needEntries && n > 0 && (!cached || oldest[n-1]-stats.latestMS <= RepeatWindow.Milliseconds()) {
 			needEntries = true
 		}
 		var dayEntries []Entry
-		if !cached || needEntries {
+		grown := !cached && !needEntries && stats.file != nil && os.SameFile(stats.file, info) && info.Size() > stats.read
+		if grown {
+			tail, readErr := readFrom(path, stats.read)
+			if readErr != nil {
+				continue
+			}
+			stats.read += stats.count(tail, nil)
+			stats.size, stats.mtime, stats.file = info.Size(), info.ModTime().UnixNano(), info
+			s.shards[name] = stats
+		} else if !cached || needEntries {
 			raw, readErr := os.ReadFile(path)
 			if readErr != nil {
 				continue
 			}
-			stats = shardStats{size: info.Size(), mtime: info.ModTime().UnixNano()}
-			scanner := bufio.NewScanner(bytes.NewReader(raw))
-			scanner.Buffer(make([]byte, 4096), 256<<10)
-			for scanner.Scan() {
-				var e Entry
-				if json.Unmarshal(scanner.Bytes(), &e) != nil || connectivityProbe(e) {
-					continue
-				}
-				stats.total++
-				if e.Blocked {
-					stats.blocked++
-				}
-				if e.TimestampMS > stats.latestMS {
-					stats.latestMS = e.TimestampMS
-				}
-				dayEntries = append(dayEntries, e)
+			stats = shardStats{size: info.Size(), mtime: info.ModTime().UnixNano(), file: info}
+			into := &dayEntries
+			if opts.SummaryOnly {
+				into = nil
 			}
+			stats.read = stats.count(raw, into)
 			s.shards[name] = stats
 		}
 		res.Summary.Total7d += stats.total

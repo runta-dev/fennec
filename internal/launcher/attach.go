@@ -13,8 +13,19 @@ import (
 
 // AttachArgs delegates terminal allocation, resize and signals to OpenSSH and
 // Herdr. Only a previously provisioned Fennec key and pinned host file are used.
+var (
+	attachRuntimeID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
+	attachAddress   = regexp.MustCompile(`^t[0-9a-z]+$`)
+	attachSessionID = regexp.MustCompile(`^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$`)
+)
+
+// ValidAttachIdentity reports whether AttachArgs accepts these identities.
+func ValidAttachIdentity(runtimeID, address, sessionID string) bool {
+	return attachRuntimeID.MatchString(runtimeID) && attachAddress.MatchString(address) && attachSessionID.MatchString(sessionID)
+}
+
 func AttachArgs(runtimeID, address, sessionID, directory string) ([]string, error) {
-	if !regexp.MustCompile(`^[a-f0-9-]{36}$`).MatchString(runtimeID) || !regexp.MustCompile(`^t[0-9a-z]+$`).MatchString(address) || !regexp.MustCompile(`^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$`).MatchString(sessionID) {
+	if !ValidAttachIdentity(runtimeID, address, sessionID) {
 		return nil, fmt.Errorf("invalid runtime or session identity")
 	}
 	if !filepath.IsAbs(directory) {

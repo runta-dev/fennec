@@ -228,7 +228,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installDesktopWindowSettings(home, controller)
 	installLogExport(home, executable, controller)
 	controller.Settings = func() any {
-		auditRes, _ := auditStore.Query(audit.QueryOptions{Limit: 1})
+		auditRes, _ := auditStore.Query(audit.QueryOptions{SummaryOnly: true})
 		return desktopSettingsResponse(home, settings.snapshot().(desktopPreferences), auditRes.Summary)
 	}
 	controller.Additional["audit.list"] = func(_ context.Context, raw json.RawMessage) (any, error) {
