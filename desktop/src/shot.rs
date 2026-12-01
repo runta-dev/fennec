@@ -13,6 +13,8 @@
 //! `hover:<x>,<y>` (a mouse move to that point, for hover states; preview only),
 //! `ingestion:<name>[:events|health]` (FEN-334: that ingestion's modal on a
 //! tab, Overview by default),
+//! `main-reply:<id>` (FEN-366: Reply on that channel message, its quote above
+//! the box), `main-menu:<id>[:<x>,<y>]` (that message's menu at the point),
 //! or nothing) and save its next frame to the PNG, then delete the request.
 
 use std::io::Write as _;

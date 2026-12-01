@@ -521,6 +521,23 @@ impl FennecWindow {
                     self.open_thread(project, n, window, cx);
                 }
             }
+            // FEN-366: Reply on a channel message (its quote above the box),
+            // and its menu at (x, y): main-menu:<id>:<x>,<y>.
+            (Some("main-reply"), Some(id), _) => {
+                if let Ok(id) = id.parse() {
+                    self.start_reply(id, window, cx);
+                }
+            }
+            (Some("main-menu"), Some(id), xy) => {
+                let at = xy
+                    .and_then(|xy| xy.split_once(','))
+                    .and_then(|(x, y)| Some(point(px(x.parse::<f32>().ok()?), px(y.parse::<f32>().ok()?))))
+                    .unwrap_or(point(px(400.0), px(300.0)));
+                if let Some(m) = id.parse().ok().and_then(|id: u64| self.main.channel.messages.iter().find(|m| m.id == id)) {
+                    let (id, text) = (m.id, m.body.clone());
+                    self.open_message_menu(id, text, at, window, cx);
+                }
+            }
             // FEN-316: a thread opens in the session modal.
             (Some("request"), Some(n), _) => {
                 if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {
