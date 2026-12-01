@@ -170,8 +170,16 @@ pub fn agent_name(agent: &str) -> &str {
 }
 
 /// "3m", "2h", "5d": the age shown beside a row.
+///
+/// FEN-462: counted in whole clock minutes (`12:00:50` → `12:01:10` is
+/// 1 min), so every age on screen changes at the same minute boundary.
+/// Counted from each row's own second, the Sessions cards' ages changed one
+/// after another (one every few seconds with many cards), and each change is
+/// a 300 ms swap (FEN-434) whose frames redraw the Queue pane; now all of
+/// them swap together, once a minute. An age is still never more than a
+/// minute off, as before.
 pub fn age(ms: u64, now_ms: u64) -> String {
-    let s = now_ms.saturating_sub(ms) / 1000;
+    let s = (now_ms / 60_000).saturating_sub(ms / 60_000) * 60;
     let n = |key: &str, v: u64| crate::i18n::tf(key, &[("n", &v.to_string())]);
     match s {
         0..60 => crate::i18n::t("now"),
@@ -327,5 +335,28 @@ mod mark_done_tests {
         assert_eq!(s.activity, "Wait for THI-150");
         t["records"] = json!({"bnye50fsb": {"state": "done"}});
         assert_eq!(from_terminals(&[t])[0].state, State::Idle);
+    }
+}
+
+#[cfg(test)]
+mod age_tests {
+    use super::age;
+
+    #[test]
+    fn ages_change_together_at_the_minute() {
+        let minute = 60_000;
+        let t0 = 1_000 * minute;
+        // Two rows updated 40 s apart within one minute read the same until
+        // the next minute boundary, then change at the same instant.
+        let (a, b) = (t0 + 5_000, t0 + 45_000);
+        for now in [t0 + 50_000, t0 + 59_999] {
+            assert_eq!(age(a, now), age(b, now));
+        }
+        let next = t0 + minute;
+        assert_eq!(age(a, next), age(b, next));
+        assert_ne!(age(a, next - 1), age(a, next));
+        // Never more than a minute off the real age, and never negative.
+        assert_eq!(age(t0 + 59_000, t0 + 61_000), age(t0, t0 + minute));
+        assert_eq!(age(t0 + 5_000, t0), age(t0, t0));
     }
 }
