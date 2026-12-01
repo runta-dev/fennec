@@ -64,6 +64,14 @@ impl FennecWindow {
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                     this.drop_draft_images(this.main.key.clone(), paths, window, cx)
                 }))
+                // FEN-366: Esc drops the reply being written (Grok Bot's composer).
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" && this.cancel_reply(cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                // FEN-366: the message being replied to, above everything in the box.
+                .when_some(self.composer_quote(cx), |d, quote| d.child(div().px(px(2.0)).pt(px(2.0)).pb(px(2.0)).child(quote)))
                 .when_some(self.draft_images(key, cx), |d, images| d.child(div().px(px(6.0)).pt(px(2.0)).child(images)))
                 .when_some(self.request_image_status(key), |d, status| {
                     d.child(div().px(px(8.0)).text_size(px(11.0)).text_color(c("f_muted")).child(t(status)))

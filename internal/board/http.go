@@ -456,6 +456,8 @@ func (s Store) Handler() http.Handler {
 		var body struct {
 			Author, Body string
 			Attachments  []Attachment
+			// FEN-366: the id of the message this one quotes.
+			Quote int
 		}
 		if decode(w, r, &body) {
 			project := r.PathValue("id")
@@ -463,7 +465,7 @@ func (s Store) Handler() http.Handler {
 				reply(w, nil, err)
 				return
 			}
-			m, err := s.PostMainWith(project, body.Author, body.Body, false, body.Attachments)
+			m, err := s.PostMainQuoting(project, body.Author, body.Body, false, body.Attachments, body.Quote)
 			reply(w, m, err)
 		}
 	})

@@ -187,7 +187,24 @@ func (s Store) ImportMainArchive(project string) error {
 // FormatMainMessage writes a message the way the owner agent reads it, in
 // its prompt and in the history files; who names the author.
 func FormatMainMessage(b *strings.Builder, m MainMessage, who string) {
-	fmt.Fprintf(b, "[%s] %s:\n%s\n", m.At.UTC().Format("2006-01-02 15:04 UTC"), who, m.Body)
+	fmt.Fprintf(b, "[%s] %s:\n", m.At.UTC().Format("2006-01-02 15:04 UTC"), who)
+	// FEN-366: a quote reply says which message it answers, and quotes it.
+	if q := m.Quote; q != nil {
+		quoted := q.Author
+		if q.Agent {
+			quoted = "the owner agent"
+		}
+		fmt.Fprintf(b, "(Replying to message #%d by %s:)\n", q.ID, quoted)
+		if q.Body != "" {
+			for _, line := range strings.Split(q.Body, "\n") {
+				b.WriteString(strings.TrimRight("> "+line, " ") + "\n")
+			}
+		}
+		if q.Images > 0 {
+			fmt.Fprintf(b, "> [%d image(s)]\n", q.Images)
+		}
+	}
+	b.WriteString(m.Body + "\n")
 	for _, a := range m.Attachments {
 		fmt.Fprintf(b, "[image %s, %d×%d]\n", a.ID, a.Width, a.Height)
 	}

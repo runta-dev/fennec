@@ -79,6 +79,16 @@ pub(crate) struct MainState {
     rows_drawn: std::cell::Cell<usize>,
     /// FEN-368: each message's links and review items as last worked out.
     derived: std::cell::RefCell<derived::DerivedCache>,
+    /// FEN-366: the message the next one replies to (a quote reply, like
+    /// Grok Bot's): shown above the box until it is sent or cancelled.
+    pub(super) replying: Option<board::MainQuote>,
+    /// FEN-366: the message a quote jumped to, ringed for a moment (Grok
+    /// Bot's focus ring), with when the ring started.
+    pub(super) ring: Option<(u64, std::time::Instant, u64)>,
+    /// FEN-366: the list still has to scroll to the ringed message.
+    ring_scroll: std::cell::Cell<bool>,
+    /// FEN-366: a quoted message not loaded yet, looked for in earlier pages.
+    seeking: Option<u64>,
 }
 
 /// FEN-358: an earlier page is read when the view's top is this close to
@@ -93,6 +103,8 @@ pub(crate) struct KeptChannel {
     /// The list's offset, or None when it was at the bottom (it is again,
     /// whatever came in meanwhile).
     offset: Option<Pixels>,
+    /// FEN-366: the reply being written there, if any.
+    replying: Option<board::MainQuote>,
 }
 
 /// A message on its way, with the images pasted into it (FEN-294).
@@ -115,6 +127,8 @@ pub(super) struct PendingMain {
     floor: u64,
     sent: Option<board::MainMessage>,
     failed: Option<String>,
+    /// FEN-366: the message it replies to.
+    quote: Option<board::MainQuote>,
 }
 
 impl PendingMain {
@@ -176,6 +190,10 @@ impl MainState {
             older_anchor: std::cell::Cell::new(None),
             rows_drawn: std::cell::Cell::new(0),
             derived: Default::default(),
+            replying: None,
+            ring: None,
+            ring_scroll: std::cell::Cell::new(false),
+            seeking: None,
         }
     }
 
@@ -194,6 +212,7 @@ impl MainState {
                     pending: std::mem::take(&mut self.pending),
                     seen: self.seen,
                     offset: (!bottom).then_some(offset),
+                    replying: self.replying.take(),
                 },
             );
         }
@@ -205,8 +224,13 @@ impl MainState {
         self.loading_older = false;
         self.older_anchor.set(None);
         self.load_failed = false;
+        // FEN-366: a reply being written stays with its channel.
+        self.replying = None;
+        self.ring = None;
+        self.seeking = None;
         match self.kept.remove(project) {
             Some(kept) => {
+                self.replying = kept.replying;
                 self.channel = kept.channel;
                 self.pending = kept.pending;
                 self.seen = kept.seen;
@@ -635,7 +659,9 @@ impl FennecWindow {
         }
         let token = PENDING_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let floor = self.main.channel.next.max(1);
-        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None };
+        // FEN-366: a quote reply carries the message it answers.
+        let quote = self.main.replying.take();
+        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, quote };
         // FEN-344: the bubble rises into place while the list jumps to it.
         if !ui::reduce_motion() {
             self.main.entering.get_mut().start(p.row_key(), std::time::Instant::now());
@@ -668,6 +694,7 @@ impl FennecWindow {
         let Some(p) = self.pending_mut(&project, token) else { return };
         p.failed = None;
         let text = p.body.clone();
+        let quote = p.quote.as_ref().map_or(0, |q| q.id);
         // The board needs only the IDs; the thumbnails stay here.
         let ids: Vec<board::Attachment> =
             p.images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
@@ -677,7 +704,7 @@ impl FennecWindow {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = project.clone();
             let sent = cx
-                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids)) })
+                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids, quote)) })
                 .await;
             tracing::info!(
                 "main channel send: board answered in {} ms ({})",
@@ -721,6 +748,9 @@ impl FennecWindow {
         }
         let Some(i) = self.main.pending.iter().position(|p| p.token == token && p.failed.is_some()) else { return };
         let p = self.main.pending.remove(i);
+        if self.main.replying.is_none() {
+            self.main.replying = p.quote;
+        }
         self.main.input.update(cx, |s, cx| s.set_value(p.body, window, cx));
         if !p.images.is_empty() {
             self.request_images.by_queue.insert(self.main.key.clone(), p.images);
@@ -829,10 +859,7 @@ impl FennecWindow {
                     images: None,
                     pending: false,
                     note: Some(self.event_line(&project, &key, m, cx)),
-                    on_link: None,
-                    actions: Vec::new(),
-                    sections: Vec::new(),
-                    rise: 0.0,
+                    ..Default::default()
                 });
                 continue;
             }
@@ -847,8 +874,13 @@ impl FennecWindow {
                 .map(|(text, n)| (text.clone(), self.reply_mark_done(&project, &key, *n, cx).into_iter().collect()))
                 .collect();
             let body = d.body.clone();
+            // FEN-366: the quote it replies to, and its hover tray and menu.
+            let row_key = m.id.to_string();
+            let quote = m.quote.as_ref().map(|q| self.message_quote(&row_key, q, cx));
+            let tray = Some(self.message_tray(m.id, m.agent, &m.body, cx));
+            let on_menu = Some(self.message_menu_handler(m.id, &m.body, cx));
             rows.push(bubbles::Row {
-                key: m.id.to_string(),
+                key: row_key,
                 agent: m.agent,
                 at: m.at.clone(),
                 body,
@@ -863,6 +895,10 @@ impl FennecWindow {
                     .collect(),
                 sections,
                 rise: 0.0,
+                quote,
+                tray,
+                on_menu,
+                ring: self.ring_on(m.id),
             });
         }
         drop(cache);
@@ -873,6 +909,7 @@ impl FennecWindow {
             // (same key, so nothing jumps when the channel brings it).
             let key = p.row_key();
             let at = p.sent.as_ref().map_or_else(|| now.clone(), |m| m.at.clone());
+            let quote = p.quote.as_ref().map(|q| self.message_quote(&key, q, cx));
             rows.push(bubbles::Row {
                 key,
                 agent: false,
@@ -886,8 +923,8 @@ impl FennecWindow {
                     Some(_) => self.unsent_actions(p.token, cx),
                     None => Vec::new(),
                 },
-                sections: Vec::new(),
-                rise: 0.0,
+                quote,
+                ..Default::default()
             });
         }
         let focus = self
@@ -908,7 +945,15 @@ impl FennecWindow {
             window.request_animation_frame();
         }
         let row_count = rows.len();
-        let (items, focus_ix) = bubbles::bubbles(rows, focus.as_deref());
+        let ring_key = self.main.ring.map(|(id, _, _)| id.to_string());
+        let (items, focus_ix, ring_ix) = bubbles::bubbles(rows, focus.as_deref(), ring_key.as_deref());
+        // FEN-366: a quote's message, jumped to, comes into view near the top.
+        if let Some(ix) = ring_ix {
+            if self.main.ring_scroll.replace(false) {
+                self.main.older_anchor.set(None);
+                self.main.scroll.scroll_to_item_at(ix + 1, px(quote::JUMP_TOP));
+            }
+        }
         // FEN-358: child 0 of the list is the earlier-page spinner row, so
         // a message's child index is its item's + 1.
         if let Some(ix) = focus_ix {
@@ -1013,6 +1058,9 @@ impl FennecWindow {
 mod bubbles;
 mod derived;
 mod enter;
+mod quote;
+#[cfg(test)]
+mod quote_tests;
 #[cfg(test)]
 mod enter_tests;
 mod images;

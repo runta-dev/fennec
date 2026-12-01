@@ -58,6 +58,37 @@ type MainMessage struct {
 	// threads to accept, one item each, gets each item's Mark done right
 	// after that item instead of under the message.
 	ReviewItems []ReviewItem `json:"review_items,omitempty"`
+	// Quote is the earlier message the person replied to (FEN-366, a
+	// quote reply like Grok Bot's): its id and a copy of its start, taken
+	// when the reply was posted, so clients can draw the quote and the
+	// owner agent can read it even when the original is not loaded.
+	Quote *MainQuote `json:"quote,omitempty"`
+}
+
+// MainQuote is the message a reply quotes (FEN-366).
+type MainQuote struct {
+	ID     int    `json:"id"`
+	Author string `json:"author"`
+	// Agent: the quoted message is the owner agent's.
+	Agent bool `json:"agent,omitempty"`
+	// Body is the start of the quoted message, at most MainQuoteRunes.
+	Body string `json:"body"`
+	// Images is how many images the quoted message carries.
+	Images int `json:"images,omitempty"`
+}
+
+// MainQuoteRunes caps the copy of a quoted message kept with the reply:
+// enough for the owner agent to know what is being answered (the whole
+// message is in the channel's history), small for clients.
+const MainQuoteRunes = 1000
+
+// quoteOf copies the start of m for a reply that quotes it.
+func quoteOf(m MainMessage) *MainQuote {
+	body := strings.TrimSpace(m.Body)
+	if r := []rune(body); len(r) > MainQuoteRunes {
+		body = strings.TrimSpace(string(r[:MainQuoteRunes])) + "…"
+	}
+	return &MainQuote{ID: m.ID, Author: m.Author, Agent: m.Agent, Body: body, Images: len(m.Attachments)}
 }
 
 // ReviewItem is one item of a review list in an owner agent's reply: its
@@ -194,6 +225,14 @@ func (s Store) PostMain(project, author, body string, agent bool) (MainMessage, 
 // PostMainWith is PostMain with images (FEN-294). Each must already be on
 // this computer; a message may be only images.
 func (s Store) PostMainWith(project, author, body string, agent bool, images []Attachment) (MainMessage, error) {
+	return s.PostMainQuoting(project, author, body, agent, images, 0)
+}
+
+// PostMainQuoting is PostMainWith for a reply that quotes message quote
+// (FEN-366; 0 quotes nothing). The quoted message must be in the channel
+// and be the person's or the owner agent's, not a thread event or a quiet
+// wake-up.
+func (s Store) PostMainQuoting(project, author, body string, agent bool, images []Attachment, quote int) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
 	if err := checkMainProject(project); err != nil {
@@ -219,6 +258,13 @@ func (s Store) PostMainWith(project, author, body string, agent bool, images []A
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
+		if quote > 0 {
+			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
+			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].System || c.Messages[i].Quiet {
+				return ErrInvalid
+			}
+			m.Quote = quoteOf(c.Messages[i])
+		}
 		c.Next++
 		c.Messages = append(c.Messages, m)
 		return nil

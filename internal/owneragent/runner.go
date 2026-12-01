@@ -459,7 +459,8 @@ func writeMessage(b *strings.Builder, m board.MainMessage) {
 	if m.System {
 		who = "system (thread event)"
 	} else if m.Agent {
-		who = "you (owner agent)"
+		// FEN-366: with its id too, so a quote of it ("message #N") can be placed.
+		who = fmt.Sprintf("you (owner agent) #%d", m.ID)
 	}
 	board.FormatMainMessage(b, m, who)
 }
@@ -579,6 +580,7 @@ The project's threads:
 
 How to work:
 - Answer in the person's language. Be brief and concrete; name threads as KEY-N (e.g. FEN-12).
+- The person can reply to an earlier message by quoting it (a quote reply): their message then starts with "(Replying to message #N by ...:)" and the quoted text as "> " lines. Answer it as a reply to that message: "this", "that" or "why" refer to what is quoted. If the quote is cut short (it ends with …), the whole message is in your prompt or the history files.
 - The person may paste images (screenshots); you see them, and each is named by its id. When you file a thread or send a follow-up about an image, pass its id in images so the working agent gets it too.
 - If what the person wants is work, file it as a thread, with a body the working agent can act on alone, then reply with the thread's reference. Give it a short title in the language the person wrote in. The thread keeps the person's own messages (with their images) to show them later, the ones you were started for unless you name others in request_messages. Split unrelated pieces of work into separate threads. If it belongs to an existing thread, send a follow-up there instead.
 - If the person asks about the state of things, the board you were given may be enough for an overview; for anything more, look the threads up as above.

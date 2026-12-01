@@ -767,6 +767,28 @@ pub struct MainMessage {
     /// FEN-338: some of `reviews` anchored inside `body`: each item of a
     /// review list gets its Mark done right after it.
     pub review_items: Vec<ReviewItem>,
+    /// FEN-366: the earlier message this one replies to (a quote reply),
+    /// as the board copied it when the reply was posted.
+    pub quote: Option<MainQuote>,
+}
+
+/// FEN-366: the message a quote reply answers: its id, author and start.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainQuote {
+    pub id: u64,
+    pub author: String,
+    pub agent: bool,
+    pub body: String,
+    /// How many images the quoted message carries.
+    pub images: usize,
+}
+
+impl MainQuote {
+    /// The quote of `m`, as the board makes it (for a reply still on its way).
+    pub fn of(m: &MainMessage) -> Self {
+        Self { id: m.id, author: m.author.clone(), agent: m.agent, body: m.body.trim().to_owned(), images: m.attachments.len() }
+    }
 }
 
 /// A review-list item: its thread and the byte offset in the body where
@@ -994,12 +1016,13 @@ pub fn main_page(project: &str, before: u64, limit: u64) -> Result<MainChannel> 
 /// agent.
 /// Images go as their attachment records; the daemon uploads their files to
 /// the cloud computer before it forwards the post (FEN-294).
-pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment]) -> Result<MainMessage> {
-    Ok(serde_json::from_value(call(
-        "POST",
-        &format!("/v1/projects/{project}/main/messages"),
-        Some(json!({"author": author, "body": body.trim(), "attachments": images})),
-    )?)?)
+/// FEN-366: `quote` is the id of the message it replies to (0 for none).
+pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64) -> Result<MainMessage> {
+    let mut payload = json!({"author": author, "body": body.trim(), "attachments": images});
+    if quote > 0 {
+        payload["quote"] = json!(quote);
+    }
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?)
 }
 
 /// FEN-334: a project's ingestions, as the Ingestions tab lists them: each

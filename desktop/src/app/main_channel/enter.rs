@@ -64,13 +64,18 @@ impl Entering {
 
 /// `CURVE` at time `t` (0…1): solves the Bézier's x for `t`, returns its y.
 pub(super) fn ease(t: f32) -> f32 {
+    bezier(CURVE, t)
+}
+
+/// A CSS `cubic-bezier(x1, y1, x2, y2)` at time `t` (0…1).
+pub(super) fn bezier(curve: (f32, f32, f32, f32), t: f32) -> f32 {
     if t <= 0.0 {
         return 0.0;
     }
     if t >= 1.0 {
         return 1.0;
     }
-    let (x1, y1, x2, y2) = CURVE;
+    let (x1, y1, x2, y2) = curve;
     let bezier = |p1: f32, p2: f32, s: f32| {
         let r = 1.0 - s;
         3.0 * r * r * s * p1 + 3.0 * r * s * s * p2 + s * s * s

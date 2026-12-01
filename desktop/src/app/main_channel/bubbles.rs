@@ -10,7 +10,18 @@ use super::*;
 /// thread's session modal; anything else opens in the browser).
 pub(super) type LinkClick = Arc<dyn Fn(&SharedString, &mut Window, &mut App) + Send + Sync>;
 
+/// FEN-366: a message row's hover group: its tray shows while it's hovered.
+pub(super) const ROW_GROUP: &str = "main-row";
+
+/// FEN-366: how long Grok Bot's focus ring plays on a message a quote
+/// jumped to (`sand-message-focus-ring`, 2.5 s ease-out).
+pub(super) const RING: Duration = Duration::from_millis(2500);
+
+/// FEN-366: opens a message's menu on a right-click.
+pub(super) type MenuOpen = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
+
 /// One message of the list, sent or on its way.
+#[derive(Default)]
 pub(super) struct Row {
     pub key: String,
     pub agent: bool,
@@ -29,12 +40,21 @@ pub(super) struct Row {
     pub sections: Vec<(SharedString, Vec<AnyElement>)>,
     /// FEN-344: how far below its place it is drawn while it rises in (px).
     pub rise: f32,
+    /// FEN-366: the quote of the message it replies to, above it.
+    pub quote: Option<AnyElement>,
+    /// FEN-366: the hover tray beside the bubble, and the right-click menu.
+    pub tray: Option<AnyElement>,
+    pub on_menu: Option<MenuOpen>,
+    /// FEN-366: the focus ring's animation id while it plays here.
+    pub ring: Option<SharedString>,
 }
 
 /// The rows as bubbles, with the times between them, and the index (among
-/// them) of the row keyed `focus`, drawn highlighted (FEN-312).
-pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>) -> (Vec<AnyElement>, Option<usize>) {
+/// them) of the row keyed `focus`, drawn highlighted (FEN-312), and of the
+/// row keyed `ring` (FEN-366: a quote's message, jumped to).
+pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>, ring: Option<&str>) -> (Vec<AnyElement>, Option<usize>, Option<usize>) {
     let mut focus_ix = None;
+    let mut ring_ix = None;
     let mut items = Vec::with_capacity(rows.len());
     // The side of the last bubble (None after an event line) and its time.
     let mut last: Option<(Option<bool>, String)> = None;
@@ -55,6 +75,9 @@ pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>) -> (Vec<AnyElement>, 
         let focused = focus == Some(row.key.as_str());
         if focused {
             focus_ix = Some(items.len());
+        }
+        if ring == Some(row.key.as_str()) {
+            ring_ix = Some(items.len());
         }
         let item = match row.note {
             Some(note) => h_flex()
@@ -79,7 +102,7 @@ pub(super) fn bubbles(rows: Vec<Row>, focus: Option<&str>) -> (Vec<AnyElement>, 
             item
         });
     }
-    (items, focus_ix)
+    (items, focus_ix, ring_ix)
 }
 
 fn time_divider(at: &str) -> AnyElement {
@@ -231,8 +254,11 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
     let (bubble_actions, loose) = if has_body { (row.actions, Vec::new()) } else { (Vec::new(), row.actions) };
     let loose_actions =
         (!loose.is_empty()).then(|| actions_row(row.key.clone(), loose, 0.0).when(agent, |d| d.justify_start()));
+    let radius = if agent { 16.0 } else { 18.0 };
+    let ring = row.ring.clone();
     let text_bubble = has_body.then(|| {
         v_flex()
+            .relative()
             .min_w_0()
             .max_w_full()
             .px(px(14.0))
@@ -278,14 +304,21 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
             })
             .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, 10.0)))
+            .when_some(ring.clone(), |d, id| d.child(focus_ring(id, radius)))
     });
+    // No text: the ring goes round the images.
+    let column_ring = if has_body { None } else { ring };
+    // Grok Bot: the quote sits 4 px above the bubble (the column's gap is 8).
+    let quote = row.quote.map(|q| div().flex().mb(px(-4.0)).child(q));
     h_flex()
         .w_full()
         .when(!agent, |d| d.justify_end())
         .pt(px(if follows { 4.0 } else { 10.0 }))
         .when(row.pending, |d| d.opacity(0.55))
+        .group(ROW_GROUP)
         .child(lowered(
             v_flex()
+                .relative()
                 .flex_initial()
                 .min_w_0()
                 // The person's are narrower, like the reference; the agent's
@@ -294,11 +327,56 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .gap(px(8.0))
                 .when(agent, |d| d.items_start())
                 .when(!agent, |d| d.items_end())
+                .children(quote)
                 .children(row.images)
                 .children(loose_actions)
-                .children(text_bubble),
+                .children(text_bubble)
+                .when_some(column_ring, |d, id| d.child(focus_ring(id, 12.0)))
+                .children(row.tray)
+                .when_some(row.on_menu, |d, open| d.on_mouse_down(MouseButton::Right, open)),
             row.rise,
         ))
+        .into_any_element()
+}
+
+/// FEN-366: Grok Bot's focus ring (`@keyframes` of
+/// `sand-message-focus-ring`): a 3 px ring in the text color grows out of
+/// the bubble's edge by 8% of 2.5 s, holds until 40%, then fades out, each
+/// stretch ease-out. It is drawn over the bubble, outside it, so nothing
+/// moves. Reduce motion shows it still, then it goes.
+fn focus_ring(id: SharedString, radius: f32) -> AnyElement {
+    let ring = |spread: f32, alpha: f32| {
+        div()
+            .absolute()
+            .top(px(-spread))
+            .left(px(-spread))
+            .right(px(-spread))
+            .bottom(px(-spread))
+            .rounded(px(radius + spread))
+            .border(px(spread))
+            .border_color(c("f_text").opacity(alpha))
+    };
+    if ui::reduce_motion() {
+        return ring(3.0, 1.0).into_any_element();
+    }
+    let ease_out = |t: f32| super::enter::bezier((0.0, 0.0, 0.58, 1.0), t);
+    ring(0.0, 0.0)
+        .with_animation(id, Animation::new(RING), move |d, t| {
+            let (spread, alpha) = if t < 0.08 {
+                (3.0 * ease_out(t / 0.08), 1.0)
+            } else if t < 0.4 {
+                (3.0, 1.0)
+            } else {
+                (3.0, 1.0 - ease_out((t - 0.4) / 0.6))
+            };
+            d.top(px(-spread))
+                .left(px(-spread))
+                .right(px(-spread))
+                .bottom(px(-spread))
+                .rounded(px(radius + spread))
+                .border(px(spread))
+                .border_color(c("f_text").opacity(alpha))
+        })
         .into_any_element()
 }
 
