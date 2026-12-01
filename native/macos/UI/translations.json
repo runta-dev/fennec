@@ -352,6 +352,8 @@
     "desktop.agenda_week": {"en-GB": "This week", "en-US": "This week", "zh-CN": "本周议程"},
     "desktop.agenda_align": {"en-GB": "Next steps", "en-US": "Next steps", "zh-CN": "下一步"},
     "desktop.agenda_answered": {"en-GB": "Changed", "en-US": "Changed", "zh-CN": "已修改"},
+    "desktop.agenda_ignore": {"en-GB": "Ignore", "en-US": "Ignore", "zh-CN": "忽略"},
+    "desktop.agenda_ignored": {"en-GB": "Ignored", "en-US": "Ignored", "zh-CN": "已忽略"},
     "desktop.ingestion_title_agenda": {"en-US": "Agenda", "zh-CN": "议程推进"},
     "desktop.ingestion_line_agenda": {"en-US": "When there is something to move on the agenda", "zh-CN": "议程上有事可推进时"},
     "desktop.ingestion_about_agenda": {"en-US": "Works the agenda around the clock: picks what is most worth moving, starts it, and keeps the agenda up to date. Works harder when your plans have plenty left, holds back when they run low, and says nothing when nothing changed.", "zh-CN": "全天推进议程：挑最值得推进的事去做，并随时更新议程。额度充足时更积极，额度紧张时收着做；没有变化就不出声。"},

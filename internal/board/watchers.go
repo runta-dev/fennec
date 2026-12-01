@@ -98,6 +98,9 @@ const (
 	ProposalPending  = "pending"
 	ProposalApproved = "approved"
 	ProposalRejected = "rejected"
+	// ProposalIgnored: an agenda card the person closed without approving
+	// or answering it (FEN-477, #716).
+	ProposalIgnored = "ignored"
 	// ProposalStarted: a new watcher, started at once (#494); it is stopped
 	// from the Triggers tab (FEN-456).
 	ProposalStarted = "started"
@@ -856,6 +859,9 @@ const (
 	// FEN-456 the desktop asks it through StopWatcher, from the trigger's
 	// detail page; old clients may still send it for a notice.
 	DecideStop = "stop"
+	// DecideIgnore closes an agenda card without approving it (FEN-477,
+	// #716); other cards are approved or rejected.
+	DecideIgnore = "ignore"
 )
 
 // FeedbackStopped is the ledger's feedback kind for a watcher the person
@@ -874,8 +880,8 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 	if utf8.RuneCountInString(reason) > 1000 {
 		return MainMessage{}, fmt.Errorf("%w: reason is too long", ErrInvalid)
 	}
-	if decision != DecideApprove && decision != DecideReject && decision != DecideStop {
-		return MainMessage{}, fmt.Errorf("%w: decision is approve, reject or stop", ErrInvalid)
+	if decision != DecideApprove && decision != DecideReject && decision != DecideStop && decision != DecideIgnore {
+		return MainMessage{}, fmt.Errorf("%w: decision is approve, reject, stop or ignore", ErrInvalid)
 	}
 	// FEN-451: a card proposing a thread is decided on its own.
 	if c, err := s.Main(project); err == nil {
@@ -888,6 +894,9 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 				return s.decideAgenda(project, id, decision, by, strings.TrimSpace(reason))
 			}
 		}
+	}
+	if decision == DecideIgnore {
+		return MainMessage{}, fmt.Errorf("%w: only an agenda card is ignored", ErrInvalid)
 	}
 	now := s.now()
 	var out MainMessage

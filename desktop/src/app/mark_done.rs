@@ -241,6 +241,23 @@ pub(super) fn message_button(
     label: impl Into<SharedString>,
     window: &mut Window,
 ) -> Stateful<Div> {
+    message_button_face(id, icon, label, false, window)
+}
+
+/// FEN-477 (#716): the quiet one beside it (an agenda card's Ignore): the
+/// same size and text, with no edge and no fill at rest; the hover fill
+/// fades in the same way and it darkens on press.
+pub(super) fn quiet_message_button(id: SharedString, label: impl Into<SharedString>, window: &mut Window) -> Stateful<Div> {
+    message_button_face(id, None, label, true, window)
+}
+
+fn message_button_face(
+    id: SharedString,
+    icon: Option<&'static str>,
+    label: impl Into<SharedString>,
+    quiet: bool,
+    window: &mut Window,
+) -> Stateful<Div> {
     let button = h_flex()
         .id(id.clone())
         .flex_none()
@@ -249,11 +266,17 @@ pub(super) fn message_button(
         .gap(px(5.0))
         .rounded(px(7.0))
         .border_1()
-        .border_color(c("f_field"))
+        .border_color(if quiet { gpui::transparent_black() } else { c("f_field") })
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(c("f_text"))
         .cursor_pointer();
+    if quiet {
+        return hover_fade::fill(button, id, window, |hover| c("f_text").opacity(0.06 * hover))
+            .active(|s| s.bg(c("f_text").opacity(0.12)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(label.into());
+    }
     hover_fade::fill(button, id, window, ui::secondary_fill)
         .active(|s| s.bg(ui::secondary_press()))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

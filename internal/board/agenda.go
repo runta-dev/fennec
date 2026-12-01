@@ -228,7 +228,8 @@ func agendaLines(in []string) []string {
 }
 
 // decideAgenda records the person's answer to an agenda card: approve,
-// or turn it down with what to change. The owner agent is woken when there
+// turn it down with what to change, or ignore it (FEN-477: closed, not
+// approved; the owner agent is told so). The owner agent is woken when there
 // is something to do: an approved alignment card goes into AGENDA.md; a
 // card turned down is changed as the person said.
 func (s Store) decideAgenda(project string, id int, decision, by, reason string) (MainMessage, error) {
@@ -258,6 +259,8 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 				if align {
 					wake = "approved"
 				}
+			case decision == DecideIgnore:
+				p.State, wake = ProposalIgnored, "ignored"
 			default:
 				p.State, p.Reason, wake = ProposalRejected, reason, "rejected"
 			}
@@ -282,6 +285,8 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 	switch wake {
 	case "approved":
 		body = fmt.Sprintf("## Agenda card answered\n\nThe person approved your alignment card #%d. Make AGENDA.md say what it proposed (targeted edits, why: card #%d approved), then move on it. Post nothing about it.", id, id)
+	case "ignored":
+		body = fmt.Sprintf("## Agenda card answered\n\nThe person ignored agenda card #%d: it is NOT approved. Don't put what it proposed into AGENDA.md and don't post it again unchanged; keep working from AGENDA.md as it is. Post nothing about it.", id)
 	case "rejected":
 		body = fmt.Sprintf("## Agenda card answered\n\nThe person turned down agenda card #%d", id)
 		if out.Proposal != nil && out.Proposal.Reason != "" {

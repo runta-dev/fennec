@@ -18,7 +18,7 @@
 //! and settled label) are the app's, in the app's language, like every
 //! other label; only what the owner agent wrote (title, why, lists) keeps
 //! the language it was written in. (FEN-456 had them follow the card's
-//! text, so an English app showed "已批准".)
+//! text, so an English app showed a Chinese "Approved".)
 //!
 //! The card is drawn once per change like any message (no animation, so no
 //! idle cost), on the agent's side, in the bubble's fill with a hairline
@@ -198,8 +198,19 @@ impl FennecWindow {
                         this.decide_proposal(project.clone(), id, "approve", window, cx);
                     }))
             };
+            // FEN-477 (#716): an agenda card can also be closed without
+            // approving it: a quiet Ignore left of Approve.
             if p.action == "agenda" {
-                return footer.child(approve).into_any_element();
+                let project = project.to_owned();
+                let forget = SharedString::from(format!("proposal-ignore-{id}"));
+                let ignore = crate::app::mark_done::quiet_message_button(forget.clone(), t("agenda_ignore"), window)
+                    .debug_selector(move || format!("proposal-ignore-{id}"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        crate::app::hover_fade::forget(&forget);
+                        this.decide_proposal(project.clone(), id, "ignore", window, cx);
+                    }));
+                return footer.child(ignore).child(approve).into_any_element();
             }
             return footer.child(reject).child(approve).into_any_element();
         }
@@ -209,6 +220,7 @@ impl FennecWindow {
         let (mark, label, filed) = match p.state.as_str() {
             "approved" | "auto" => (true, "proposal_approved", (p.action == "request").then(|| demand_ref(p, key)).flatten()),
             "rejected" if p.action == "agenda" => (false, "agenda_answered", None),
+            "ignored" => (false, "agenda_ignored", None),
             "rejected" => (false, "proposal_rejected", None),
             _ => (false, "watcher_superseded", None),
         };
@@ -227,6 +239,7 @@ impl FennecWindow {
         let state = match decision {
             "approve" => "approved",
             "stop" => "stopped",
+            "ignore" => "ignored",
             _ => "rejected",
         };
         let Some(before) = self.set_proposal_state(&project, id, state) else { return };
@@ -295,14 +308,14 @@ mod tests {
 
     /// FEN-477 (#713): every word a card draws itself comes from the app's
     /// catalog, in both languages, so an English app shows "Approved" under
-    /// a Chinese card and a Chinese one "已批准".
+    /// a Chinese card and a Chinese app its Chinese label.
     #[test]
     fn card_labels_are_the_apps_in_both_languages() {
         let keys = [
             "demand_proposal", "agenda_align", "agenda_week", "watcher_started", "watcher_proposal_retire",
             "watcher_proposal_logic", "watcher_proposal_update", "watcher_proposal_create", "watcher_retire",
             "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved", "agenda_answered",
-            "proposal_rejected", "watcher_superseded", "ingestion_stopped", "resolve", "resolved",
+            "proposal_rejected", "watcher_superseded", "ingestion_stopped", "resolve", "resolved", "agenda_ignore", "agenda_ignored",
         ];
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
         for key in keys {
