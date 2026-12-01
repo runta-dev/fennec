@@ -63,6 +63,9 @@ pub(crate) struct MainState {
     entering: std::cell::RefCell<enter::Entering>,
     /// FEN-382: the list gliding down to a new message (`follow`).
     follow: std::cell::Cell<Option<follow::Follow>>,
+    /// FEN-404: the scroll-to-bottom button, shared with the canvas that
+    /// decides after layout whether it shows (`jump`).
+    jump: std::rc::Rc<std::cell::Cell<jump::Jump>>,
     /// FEN-344: this channel has had its first read since it was shown, so
     /// what a read adds is new (it rises) rather than history.
     live: bool,
@@ -187,6 +190,7 @@ impl MainState {
             typing_shown: std::cell::Cell::new(false),
             entering: Default::default(),
             follow: std::cell::Cell::new(None),
+            jump: Default::default(),
             live: false,
             loading_older: false,
             load_failed: false,
@@ -224,6 +228,8 @@ impl MainState {
         self.live = false;
         self.entering.get_mut().clear();
         self.follow.set(None);
+        // FEN-404: the next layout decides whether the button shows here.
+        self.jump.set(jump::Jump::default());
         // FEN-358: a page on its way for the old channel is dropped.
         self.loading_older = false;
         self.older_anchor.set(None);
@@ -606,6 +612,11 @@ impl FennecWindow {
                     self.main.follow.set(None);
                     self.main.scroll.scroll_to_bottom();
                 }
+            } else if self.main.live {
+                // FEN-404: scrolled up, the button gets a dot for it.
+                let mut j = self.main.jump.get();
+                j.unread = true;
+                self.main.jump.set(j);
             }
         }
         self.main.hold_scroll = false;
@@ -983,6 +994,11 @@ impl FennecWindow {
                 self.main.follow.set(None);
             }
         }
+        // FEN-404: the scroll-to-bottom button as it is this frame.
+        let (jump_look, jump_fading) = self.main.jump.get().look(frame, ui::reduce_motion());
+        if jump_fading {
+            window.request_animation_frame();
+        }
         let row_count = rows.len();
         let ring_key = self.main.ring.map(|(id, _, _)| id.to_string());
         let (items, focus_ix, ring_ix) = bubbles::bubbles(rows, focus.as_deref(), ring_key.as_deref());
@@ -1034,7 +1050,7 @@ impl FennecWindow {
         let empty = self.main.loaded && items.is_empty();
         // FEN-364: no first read yet: say so rather than a blank page.
         let waiting = !self.main.loaded && items.is_empty();
-        v_flex()
+        let list = v_flex()
             .id("main-messages")
             .size_full()
             .overflow_y_scroll()
@@ -1092,8 +1108,122 @@ impl FennecWindow {
             )
             .children(items)
             // FEN-318: a typing bubble, not a line of text.
-            .when(working, |d| d.child(bubbles::typing(last_rise)))
+            .when(working, |d| d.child(bubbles::typing(last_rise)));
+        div()
+            .id("main-list")
+            .debug_selector(|| "main-list".to_owned())
+            .relative()
+            .size_full()
+            .child(list)
+            .when_some(jump_look, |d, look| d.child(self.main_jump_button(look, cx)))
+            // After the list, so it sees the list's offsets as laid out.
+            .child(self.main_jump_watch())
             .into_any_element()
+    }
+
+    /// FEN-404: decides after layout whether the scroll-to-bottom button
+    /// shows: the list is loaded, not gliding, and further than
+    /// `follow::NEAR` from the bottom. Only a change asks for a frame.
+    fn main_jump_watch(&self) -> impl IntoElement {
+        let scroll = self.main.scroll.clone();
+        let jump = self.main.jump.clone();
+        let wanted = self.main.loaded && self.main.follow.get().is_none();
+        canvas(
+            move |_, window, _| {
+                let away = wanted && !follow::near_bottom(&scroll);
+                let mut j = jump.get();
+                if j.set(away, std::time::Instant::now(), ui::reduce_motion()) {
+                    jump.set(j);
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// FEN-404: the round down arrow centred over the bottom of the list
+    /// (THI-199's look: `f_card` circle, hairline edge, soft shadow), with
+    /// FEN-370's ladder for a filled `f_card`: hover `f_expanded`, press
+    /// `f_field`.
+    fn main_jump_button(&self, look: jump::Look, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = self.main.jump.get().shown;
+        let unread = self.main.jump.get().unread;
+        let size = jump::SIZE * look.scale;
+        h_flex()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom(px(jump::BOTTOM - look.lower))
+            .h(px(jump::SIZE))
+            .justify_center()
+            .items_center()
+            .opacity(look.opacity)
+            .child(
+                div()
+                    .id("main-jump-bottom")
+                    .debug_selector(|| "main-jump-bottom".to_owned())
+                    .group("main-jump")
+                    .relative()
+                    .size(px(size))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(c("f_card"))
+                    .border_1()
+                    .border_color(c("f_line"))
+                    .shadow(vec![BoxShadow {
+                        color: gpui::black().opacity(0.18),
+                        offset: point(px(0.0), px(2.0)),
+                        blur_radius: px(8.0),
+                        spread_radius: px(0.0),
+                        inset: false,
+                    }])
+                    .when(shown, |d| {
+                        d.cursor_pointer()
+                            .hover(|s| s.bg(c("f_expanded")))
+                            .active(|s| s.bg(c("f_field")))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.jump_main_to_bottom();
+                                cx.notify();
+                            }))
+                    })
+                    .child(
+                        ui::icon("arrow-down", 15.0 * look.scale, c("f_muted"))
+                            .group_hover("main-jump", |s| s.text_color(c("f_text"))),
+                    )
+                    // A message came in further down.
+                    .when(unread, |d| {
+                        d.child(
+                            div()
+                                .id("main-jump-unread")
+                                .debug_selector(|| "main-jump-unread".to_owned())
+                                .absolute()
+                                .top(px(-1.0))
+                                .right(px(-1.0))
+                                .size(px(10.0))
+                                .rounded_full()
+                                .bg(c("ok"))
+                                .border_2()
+                                .border_color(c("background")),
+                        )
+                    }),
+            )
+    }
+
+    /// FEN-404: the button's click. Glides down like a new message does
+    /// (FEN-382's drawer curve), or jumps with Reduce motion on.
+    pub(super) fn jump_main_to_bottom(&mut self) {
+        if ui::reduce_motion() {
+            self.main.follow.set(None);
+            self.main.scroll.scroll_to_bottom();
+        } else {
+            let from = self.main.scroll.offset().y;
+            self.main.follow.set(Some(follow::Follow::new(from, std::time::Instant::now())));
+        }
     }
 }
 
@@ -1101,6 +1231,9 @@ mod bubbles;
 mod derived;
 mod enter;
 mod follow;
+mod jump;
+#[cfg(test)]
+mod jump_tests;
 mod quote;
 #[cfg(test)]
 mod quote_tests;
