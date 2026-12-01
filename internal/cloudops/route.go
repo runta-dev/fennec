@@ -2,6 +2,8 @@ package cloudops
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fennec/internal/board"
 	"fennec/internal/gateway"
@@ -12,6 +14,7 @@ import (
 	"fennec/internal/tailnet"
 	"fmt"
 	"path/filepath"
+	"time"
 )
 
 // Operate validates one operation and hands it to the package that owns it.
@@ -87,6 +90,8 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(setup.ReconcileLocalRoutes(ctx, r.Home, o.Routes))
 	case "list":
 		return List(ctx, r)
+	case "list_wait":
+		return ListWait(ctx, r, o.Since, time.Duration(o.WaitMS)*time.Millisecond)
 	case "launch":
 		return marshal(r.Launch(ctx, *o.Launch))
 	case "stop":
@@ -115,6 +120,37 @@ func List(ctx context.Context, r *runtime.LocalRuntime) (json.RawMessage, error)
 	}
 	listing["gateway"], _ = json.Marshal(map[string]string{"status": gateway.ReadState(r.Home).Status})
 	return json.Marshal(listing)
+}
+
+// listWaitPoll is how often a held list_wait re-lists, here on the cloud.
+const listWaitPoll = 500 * time.Millisecond
+
+// ListWait is List with a "stamp" naming its contents, held until the stamp
+// differs from since or wait has passed (FEN-468: the Mac re-listed every
+// 2-5 s through its daemon; now it holds one request open and hears a change
+// within listWaitPoll).
+func ListWait(ctx context.Context, r *runtime.LocalRuntime, since string, wait time.Duration) (json.RawMessage, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		raw, err := List(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		digest := sha256.Sum256(raw)
+		stamp := hex.EncodeToString(digest[:16])
+		if stamp != since || !time.Now().Before(deadline) || ctx.Err() != nil {
+			var listing map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &listing); err != nil {
+				return nil, err
+			}
+			listing["stamp"], _ = json.Marshal(stamp)
+			return json.Marshal(listing)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(min(listWaitPoll, time.Until(deadline))):
+		}
+	}
 }
 
 func nativeLogin(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.RawMessage, error) {

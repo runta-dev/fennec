@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Operation is the wire format of one request. The Mac and the cloud computer
@@ -39,7 +40,14 @@ type Operation struct {
 	// Tailnet carries tailnet_* operations (FEN-104); last so older fields
 	// keep their order on the wire.
 	Tailnet *tailnet.Request `json:"tailnet,omitempty"`
+	// Since and WaitMS carry list_wait (FEN-468): the listing's stamp the
+	// caller has, and how long the cloud may hold the answer.
+	Since  string `json:"since,omitempty"`
+	WaitMS int    `json:"wait_ms,omitempty"`
 }
+
+// MaxListWait caps how long a list_wait may hold its answer.
+const MaxListWait = 30 * time.Second
 
 var (
 	threadProject   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
@@ -47,6 +55,12 @@ var (
 )
 
 func (o Operation) Validate() error {
+	if o.Kind == "list_wait" {
+		if o.WaitMS < 0 || time.Duration(o.WaitMS)*time.Millisecond > MaxListWait || len(o.Since) > 64 {
+			return fmt.Errorf("invalid list wait")
+		}
+		return nil
+	}
 	if o.Kind == "thread_session" {
 		if !threadProject.MatchString(o.Project) || o.RequestNumber < 1 {
 			return fmt.Errorf("invalid thread")
