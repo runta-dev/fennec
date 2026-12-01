@@ -645,5 +645,7 @@ func projectKey(kind, value string) string {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(kind + "\x00" + value))
-	return hex.EncodeToString(sum[:])
+	key := hex.EncodeToString(sum[:])
+	rememberFolderName(kind, value, key)
+	return key
 }

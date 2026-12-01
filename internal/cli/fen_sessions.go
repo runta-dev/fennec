@@ -144,6 +144,9 @@ func fenCommand(arguments []string, output io.Writer) error {
 	if len(arguments) > 0 && arguments[0] == "wrapped" {
 		return wrappedCommand(arguments[1:], output)
 	}
+	if len(arguments) > 0 && arguments[0] == "diagnose" {
+		return diagnoseCommand(arguments[1:], output)
+	}
 	if len(arguments) > 0 && arguments[0] == "control" {
 		var input io.Reader
 		if !isTerminal(os.Stdin) {
