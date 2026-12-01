@@ -32,6 +32,10 @@ type Tools struct {
 	// so far: a thread it files keeps them as its origin, the person's own
 	// words (FEN-330), unless it names others in request_messages.
 	Given *[]int
+	// Seen is the id of the newest channel message handed to this run; a
+	// reply passes it on, so the channel stops showing the agent working
+	// once it has answered everything it was given (FEN-346).
+	Seen *int
 	// Reviews are the review events handed to this run (FEN-338): a
 	// reply's Mark done can only be for these threads.
 	Reviews *Reviews
@@ -269,6 +273,9 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		}
 		numbers, events, refused := t.claim(refs)
 		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
+		if t.Seen != nil {
+			reply.Seen = *t.Seen
+		}
 		for _, it := range in.Items {
 			n, event, ok := t.claimItem(it.Ref)
 			if !ok {

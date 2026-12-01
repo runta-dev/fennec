@@ -306,8 +306,10 @@ func HasPersonMessage(messages []MainMessage) bool {
 
 // TakeMainThrough is TakeMain for the messages up to and including id: the
 // owner agent's runner already read them (FEN-314) and starts on them
-// while this write runs; anything posted since stays pending.
-func (s Store) TakeMainThrough(project string, id int) ([]MainMessage, error) {
+// while this write runs; anything posted since stays pending. working
+// turns Working on when something is taken; false leaves it as it is
+// (FEN-346: thread events handed to a run that already replied).
+func (s Store) TakeMainThrough(project string, id int, working bool) ([]MainMessage, error) {
 	var taken []MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		for _, m := range c.MainPending() {
@@ -317,7 +319,7 @@ func (s Store) TakeMainThrough(project string, id int) ([]MainMessage, error) {
 		}
 		if len(taken) > 0 {
 			c.Handled = taken[len(taken)-1].ID
-			c.Working = true
+			c.Working = c.Working || working
 		}
 		return nil
 	})

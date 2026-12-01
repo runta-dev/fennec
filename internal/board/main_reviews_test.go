@@ -65,3 +65,33 @@ func TestLinkMainReviewsFixesOldReplies(t *testing.T) {
 		t.Fatalf("linked %d again", n)
 	}
 }
+
+// FEN-346: a reply that has seen everything taken turns Working off; one
+// from before the newest taken message (an interrupted turn's) does not,
+// and thread events taken after it don't turn it back on.
+func TestReplyEndsWorking(t *testing.T) {
+	s := Store{Home: t.TempDir(), Role: "cloud"}
+	p, _ := s.CreateProject(Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
+	a, _ := s.PostMain(p.ID, "shiqimei", "one", false)
+	s.TakeMainThrough(p.ID, a.ID, true)
+	b, _ := s.PostMain(p.ID, "shiqimei", "two", false)
+	s.TakeMainThrough(p.ID, b.ID, true)
+	working := func() bool { c, _ := s.Main(p.ID); return c.Working }
+	if _, err := s.PostMainReply(p.ID, MainReply{Text: "about one", Seen: a.ID}); err != nil || !working() {
+		t.Fatalf("a reply that hasn't seen two ended working (%v)", err)
+	}
+	s.PostMainReply(p.ID, MainReply{Text: "about two", Seen: b.ID})
+	if working() {
+		t.Fatal("still working after the reply")
+	}
+	e, _ := s.PostMain(p.ID, "owner", "NR-1 → review", true)
+	s.TakeMainThrough(p.ID, e.ID, false)
+	if working() {
+		t.Fatal("a thread event turned working back on")
+	}
+	c, _ := s.PostMain(p.ID, "shiqimei", "three", false)
+	s.TakeMainThrough(p.ID, c.ID, true)
+	if !working() {
+		t.Fatal("a person's message did not turn working on")
+	}
+}

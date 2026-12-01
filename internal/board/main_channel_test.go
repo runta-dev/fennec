@@ -198,7 +198,7 @@ func TestTakeMainThroughLeavesLaterPending(t *testing.T) {
 	p, _ := s.CreateProject(Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
 	a, _ := s.PostMain(p.ID, "shiqimei", "one", false)
 	s.PostMain(p.ID, "shiqimei", "two", false)
-	taken, err := s.TakeMainThrough(p.ID, a.ID)
+	taken, err := s.TakeMainThrough(p.ID, a.ID, true)
 	if err != nil || len(taken) != 1 || taken[0].Body != "one" {
 		t.Fatalf("taken %+v %v", taken, err)
 	}

@@ -140,7 +140,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// Off the critical path: mark them handled, and render the history.
 	took := make(chan error, 1)
 	go func() {
-		_, err := r.Store.TakeMainThrough(project, last)
+		_, err := r.Store.TakeMainThrough(project, last, true)
 		took <- err
 	}()
 	dir := r.Store.MainWorkDir(project)
@@ -156,10 +156,11 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	ctx, cancel := context.WithTimeout(parent, MaxRun)
 	defer cancel()
 	given := personIDs(pending)
+	seen := last
 	reviews := &Reviews{}
 	reviews.Add(pending)
 	a := &run{magpie: r.Magpie, dir: dir, history: history,
-		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Reviews: reviews,
+		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions}}
 	person := board.HasPersonMessage(pending)
 	a.messages = []chatMessage{{Role: "system", Content: r.systemPrompt(project)}}
@@ -250,7 +251,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		if busy && !board.HasPersonMessage(more) {
 			continue // thread events wait for the turn to end
 		}
-		taken, err := r.Store.TakeMainThrough(project, more[len(more)-1].ID)
+		// Thread events alone don't bring the typing bubble back after a
+		// reply (FEN-346); a person's message does.
+		taken, err := r.Store.TakeMainThrough(project, more[len(more)-1].ID, board.HasPersonMessage(more))
 		if err != nil || len(taken) == 0 {
 			continue
 		}
@@ -268,6 +271,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		person = person || board.HasPersonMessage(taken)
 		// No turn is running here, so the tools see this at their next call.
 		given = append(given, personIDs(taken)...)
+		seen = taken[len(taken)-1].ID
 		reviews.Add(taken)
 		if _, err := r.Store.ProvisionMainHistory(project, dir); err != nil {
 			log.Printf("main channel %s: history files: %v", project, err)

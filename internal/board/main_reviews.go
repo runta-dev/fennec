@@ -21,6 +21,12 @@ type MainReply struct {
 	After   string
 	Reviews []int
 	ReplyTo []int
+	// Seen is the newest channel message the agent had been given when it
+	// replied. A reply that has seen everything taken so far is the answer
+	// the person waits for: posting it turns Working off (FEN-346), so the
+	// typing bubble goes with the reply instead of lingering until the run
+	// ends. 0 leaves Working alone.
+	Seen int
 }
 
 // MainReplyItem is one item of a reply's review list; Number 0 is an item
@@ -75,6 +81,9 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors}
 		c.Next++
 		c.Messages = append(c.Messages, m)
+		if r.Seen > 0 && r.Seen >= c.Handled {
+			c.Working = false
+		}
 		return nil
 	})
 	return m, err
