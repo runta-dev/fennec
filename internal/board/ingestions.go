@@ -336,7 +336,22 @@ func (s Store) TakeIngestionRequests(project string) ([]IngestionRequest, error)
 // with IngestionDetail when one is opened.
 type IngestionList struct {
 	Ingestions []ingestion.Status `json:"ingestions"`
+	// Caught is each ingestion's latest finding and what was done about it
+	// (FEN-388), so its card can say "FEN-362 was stuck; sent a follow-up"
+	// without reading the whole feed. Absent when it never found anything.
+	Caught map[string]IngestionCatch `json:"caught,omitempty"`
 }
+
+// IngestionCatch is a finding and the owner agent's action on the same
+// thread and finding right after it, if any.
+type IngestionCatch struct {
+	Finding IngestionEvent  `json:"finding"`
+	Action  *IngestionEvent `json:"action,omitempty"`
+}
+
+// catchWindow is how long after a finding an action on the same thread and
+// finding still counts as its answer (the desktop merges rows the same way).
+const catchWindow = 30 * time.Minute
 
 // List is the feed cut down to IngestionList.
 func (f IngestionFeed) List() IngestionList {
@@ -344,8 +359,34 @@ func (f IngestionFeed) List() IngestionList {
 	for _, st := range f.Ingestions {
 		st.Logs, st.Runs, st.Output = nil, nil, ""
 		out.Ingestions = append(out.Ingestions, st)
+		if c, ok := f.latestCatch(st.Name); ok {
+			if out.Caught == nil {
+				out.Caught = map[string]IngestionCatch{}
+			}
+			out.Caught[st.Name] = c
+		}
 	}
 	return out
+}
+
+// latestCatch is an ingestion's newest finding, with the first owner agent
+// action about the same thread and finding within catchWindow after it.
+func (f IngestionFeed) latestCatch(name string) (IngestionCatch, bool) {
+	for i := len(f.Events) - 1; i >= 0; i-- {
+		e := f.Events[i]
+		if e.Ingestion != name || e.Kind != IngestionFinding {
+			continue
+		}
+		c := IngestionCatch{Finding: e}
+		for _, a := range f.Events[i+1:] {
+			if a.Kind == IngestionAction && a.Ref == e.Ref && a.Code == e.Code && !a.At.Before(e.At) && a.At.Sub(e.At) <= catchWindow {
+				c.Action = &a
+				break
+			}
+		}
+		return c, true
+	}
+	return IngestionCatch{}, false
 }
 
 // IngestionDetail is one ingestion with its events, newest page first

@@ -488,16 +488,19 @@ impl FennecWindow {
                     }));
                 }
             }
-            // FEN-334: an ingestion's modal on a tab: ingestion:<name>[:events|health].
+            // FEN-334: an ingestion's modal on a tab:
+            // ingestion:<name>[:events|events-all|health]. FEN-388: health is
+            // the Overview with Advanced open; events-all shows routine rows.
             (Some("ingestion"), Some(name), tab) => {
                 if let Some(project) = self.project_id() {
                     self.open_ingestion(project, name.into(), window, cx);
                     if let Some(m) = self.ingestion_modal.as_mut() {
                         m.tab = match tab {
-                            Some("events") => ingestions::IngestionTab::Events,
-                            Some("health") => ingestions::IngestionTab::Health,
+                            Some("events" | "events-all") => ingestions::IngestionTab::Events,
                             _ => ingestions::IngestionTab::Overview,
                         };
+                        m.advanced = tab == Some("health");
+                        m.show_all = tab == Some("events-all");
                     }
                 }
             }

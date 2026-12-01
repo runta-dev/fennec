@@ -1028,6 +1028,16 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment],
 #[serde(default)]
 pub struct IngestionFeed {
     pub ingestions: Vec<IngestionStatus>,
+    /// FEN-388: each ingestion's latest finding and what was done about it,
+    /// by name (absent from older clouds and when nothing was found).
+    pub caught: std::collections::BTreeMap<String, IngestionCatch>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionCatch {
+    pub finding: IngestionEvent,
+    pub action: Option<IngestionEvent>,
 }
 
 /// One ingestion for its modal: its status with logs and runs, and its

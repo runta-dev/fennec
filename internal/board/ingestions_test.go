@@ -2,6 +2,7 @@ package board
 
 import (
 	"testing"
+	"time"
 
 	"fennec/internal/ingestion"
 )
@@ -38,5 +39,36 @@ func TestIngestionListIsSlimAndDetailPages(t *testing.T) {
 	}
 	if _, err := f.Detail("nope", 0, 0); err != ErrNotFound {
 		t.Fatal(err)
+	}
+}
+
+// FEN-388: the list carries each ingestion's latest finding and the owner
+// agent's action on it, so the card can say what it caught and did.
+func TestIngestionListCarriesLatestCatch(t *testing.T) {
+	at := time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC)
+	f := IngestionFeed{Ingestions: []ingestion.Status{{Name: "board-patrol"}, {Name: "quiet"}}}
+	f.Events = []IngestionEvent{
+		{ID: 1, At: at, Ingestion: "board-patrol", Kind: IngestionFinding, Ref: "FEN-354", Code: "stuck"},
+		{ID: 2, At: at.Add(time.Minute), Ingestion: "owner-agent", Kind: IngestionAction, Ref: "FEN-354", Code: "stuck", Verb: "follow_up"},
+		{ID: 3, At: at.Add(10 * time.Minute), Ingestion: "board-patrol", Kind: IngestionFinding, Ref: "FEN-362", Code: "stuck"},
+		// Another thread's action, and one too late, don't answer it.
+		{ID: 4, At: at.Add(11 * time.Minute), Ingestion: "owner-agent", Kind: IngestionAction, Ref: "FEN-1", Code: "stuck", Verb: "retry"},
+		{ID: 5, At: at.Add(50 * time.Minute), Ingestion: "owner-agent", Kind: IngestionAction, Ref: "FEN-362", Code: "stuck", Verb: "retry"},
+		{ID: 6, At: at.Add(60 * time.Minute), Ingestion: "board-patrol", Kind: IngestionReview, Code: "review_list"},
+	}
+	l := f.List()
+	c, ok := l.Caught["board-patrol"]
+	if !ok || c.Finding.ID != 3 || c.Action != nil {
+		t.Fatalf("caught %+v", c)
+	}
+	if _, ok := l.Caught["quiet"]; ok {
+		t.Fatal("an ingestion that found nothing has a catch")
+	}
+	f.Events[3].Ref = "FEN-362"
+	if c := f.List().Caught["board-patrol"]; c.Action == nil || c.Action.ID != 4 {
+		t.Fatalf("action %+v", c.Action)
+	}
+	if (IngestionFeed{}).List().Caught != nil {
+		t.Fatal("an empty feed has catches")
 	}
 }
