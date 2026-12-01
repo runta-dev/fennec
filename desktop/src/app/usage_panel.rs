@@ -256,7 +256,7 @@ fn usage_list(rows: Vec<AnyElement>) -> Div {
 /// Column widths, so the bars line up from row to row.
 const NAME_W: f32 = 96.0;
 const LEFT_W: f32 = 38.0;
-const RESET_W: f32 = 80.0;
+const RESET_W: f32 = 96.0;
 const ROW_H: f32 = 38.0;
 const BAR_H: f32 = 4.0;
 /// Row inset, as the Sessions cards'.
