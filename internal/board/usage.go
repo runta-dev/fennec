@@ -176,12 +176,54 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 		}
 		out = append(out, p)
 	}
-	// Readable accounts first, in Magpie's order (it puts the ones in use
-	// first); the ones that can't be read (signed out, revoked) after them,
-	// each kept: the desktop shows them as their own rows (#719), and the
-	// owner agent's quota leaves them out.
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Error == "" && out[j].Error != "" })
+	sortProviders(out)
 	return out, nil
+}
+
+// ProviderOrder is the order of the subscriptions' providers, by Magpie's
+// provider id: Codex, then Claude, then every other in the order Magpie
+// lists them (#800). The Usages tab lists accounts in it, and the owner
+// agent prefers models in the same order; this is the one place it is
+// written down.
+var ProviderOrder = []string{"codex", "claude"}
+
+// ProviderRank is a provider's place in ProviderOrder; providers not in it
+// come after, all with the same rank (so Magpie's order holds among them).
+func ProviderRank(provider string) int {
+	for i, p := range ProviderOrder {
+		if p == provider {
+			return i
+		}
+	}
+	return len(ProviderOrder)
+}
+
+// sortProviders orders accounts by ProviderOrder and, within one provider,
+// the readable ones before those that can't be read (signed out, revoked);
+// otherwise as Magpie listed them (it puts the ones in use first).
+func sortProviders(ps []ProviderUsage) {
+	first := map[string]int{} // where each provider first appears
+	for i, p := range ps {
+		if _, ok := first[p.Provider]; !ok {
+			first[p.Provider] = i
+		}
+	}
+	key := func(p ProviderUsage) [3]int {
+		unreadable := 0
+		if p.Error != "" {
+			unreadable = 1
+		}
+		return [3]int{ProviderRank(p.Provider), first[p.Provider], unreadable}
+	}
+	sort.SliceStable(ps, func(i, j int) bool {
+		a, b := key(ps[i]), key(ps[j])
+		for k := range a {
+			if a[k] != b[k] {
+				return a[k] < b[k]
+			}
+		}
+		return false
+	})
 }
 
 // keepMetered drops the accounts that can't be read of providers that never
