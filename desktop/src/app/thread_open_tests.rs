@@ -125,6 +125,13 @@ fn a_sessions_card_opens_its_thread_in_the_session_modal(cx: &mut TestAppContext
             "the channel stays behind it"
         );
     });
+    // Its header leads with the ticket number (FEN-1 · Request 1).
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("session-modal-ref").is_some(),
+        "the modal's title shows FEN-1"
+    );
 }
 
 #[gpui::test]

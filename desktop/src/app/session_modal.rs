@@ -162,6 +162,15 @@ impl FennecWindow {
                 .filter(|r| Self::can_mark_done(&r.status))
                 .map(|_| (project.clone(), *n))
         });
+        // FEN-316: the thread's ticket number leads the title ("FEN-318 ·
+        // title"), wherever the modal was opened from.
+        let reference = request.as_ref().map(|(project, n, _)| {
+            self.projects
+                .iter()
+                .find(|p| &p.id == project)
+                .map(|p| format!("{}-{n}", p.key))
+                .unwrap_or_else(|| format!("#{n}"))
+        });
         let title = request.map(|(_, _, title)| title);
         let agent = session.as_ref().map(|s| s.agent.clone()).unwrap_or_default();
         let activity = session
@@ -221,6 +230,22 @@ impl FennecWindow {
                         sessions::agent_name(&agent).to_owned()
                     }),
             )
+            .when_some(reference, |d, reference| {
+                d.child(
+                    h_flex()
+                        .flex_none()
+                        .gap(px(6.0))
+                        .text_size(px(12.5))
+                        .child(
+                            div()
+                                .debug_selector(|| "session-modal-ref".into())
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c("f_text"))
+                                .child(reference),
+                        )
+                        .child(div().text_color(c("f_muted")).child("·")),
+                )
+            })
             .child(
                 div()
                     .min_w_0()
@@ -228,10 +253,10 @@ impl FennecWindow {
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(c("f_muted"))
-                    .child(if activity.is_empty() {
-                        title.unwrap_or_default()
-                    } else {
-                        activity
+                    .child(match (title, activity.is_empty()) {
+                        (Some(title), true) => title,
+                        (Some(title), false) => format!("{title} · {activity}"),
+                        (None, _) => activity,
                     }),
             )
             .when_some(done_target, |d, (project, n)| {
