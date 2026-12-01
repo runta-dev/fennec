@@ -1757,14 +1757,17 @@ impl FennecWindow {
             let next_project = project.clone();
             let menu_project = project.clone();
             let card_key = format!("req-{n}");
+            let card_group = SharedString::from(format!("card-{n}"));
             let card = v_flex()
                 .id(SharedString::from(card_key.clone()))
+                .group(card_group.clone())
+                .relative()
                 .debug_selector(move || format!("session-card-{n}"))
                 .opacity(appear(&card_key))
                 .w_full()
                 .px(px(11.0))
-                .py(px(10.0))
-                .gap(px(4.0))
+                .py(px(8.0))
+                .gap(px(3.0))
                 .rounded(px(9.0))
                 .border_1()
                 .border_color(transparent_black())
@@ -1791,81 +1794,57 @@ impl FennecWindow {
                         },
                     ))
                 })
+                // FEN-318 (user): the title leads; the group header already
+                // says the status, so a small dot (pulsing while running)
+                // stands in for the pill; In review keeps Mark done (FEN-302).
+                // No summary line: it shows on hover, as a popover.
                 .child(
                     h_flex()
-                        .items_start()
+                        .h(px(20.0))
                         .gap(px(8.0))
+                        .child(ui::status_dot(&r.status, n))
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
+                                .truncate()
                                 .text_size(px(13.5))
-                                .line_height(relative(1.35))
-                                .font_weight(if r.resolved() {
-                                    FontWeight::MEDIUM
-                                } else {
-                                    FontWeight::MEDIUM
-                                })
-                                .text_color(if r.resolved() {
-                                    c("f_muted")
-                                } else {
-                                    c("f_text")
-                                })
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c("f_text"))
                                 .child(r.title.clone()),
                         )
-                        // FEN-302: beside the channel, an In review card's badge
-                        // (the group header already says In review) becomes a
-                        // compact Mark done, so the card keeps its height.
-                        .child(if Self::can_mark_done(&r.status) {
-                            let project = p.id.clone();
-                            self.card_mark_done(project, n, cx)
-                        } else {
-                            ui::status_pill(&r.status).into_any_element()
+                        .when(Self::can_mark_done(&r.status), |d| {
+                            d.child(self.card_mark_done(p.id.clone(), n, cx))
                         }),
                 )
-                .when(!latest.text.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(c("f_muted"))
-                            .truncate()
-                            .child(latest.styled()),
-                    )
-                })
-                .child(
-                    // Wraps instead of overflowing: with several tags the row is wider
-                    // than the card, and the agent/replies/age used to spill past its
-                    // right edge into the thread column (THI-181).
+                // One quiet line: key, tags, agent, replies, age.
+                .child({
+                    let mut meta: Vec<String> = vec![format!("{}-{}", p.key, r.number)];
+                    meta.extend(r.tag_list().iter().map(|id| tag_label(id)));
+                    if !r.agent.is_empty() {
+                        meta.push(sessions::agent_name(&r.agent).to_owned());
+                    }
                     h_flex()
-                        .mt(px(5.0))
-                        .flex_wrap()
-                        .gap_x(px(10.0))
-                        .gap_y(px(5.0))
-                        .text_size(px(11.0))
+                        .pl(px(14.0))
+                        .gap(px(8.0))
+                        .text_size(px(11.5))
                         .text_color(c("f_muted"))
-                        .child(format!("{}-{}", p.key, r.number))
-                        .child(
-                            h_flex().min_w_0().flex_wrap().gap(px(4.0)).children(
-                                r.tag_list().iter().map(|id| ui::tag_chip(id, &tag_label(id))),
-                            ),
-                        )
-                        // FEN-197: agent, replies and age sit at the card's right edge.
+                        .child(div().flex_1().min_w_0().truncate().child(meta.join(" · ")))
                         .child(
                             h_flex()
-                                .ml_auto()
                                 .flex_none()
-                                .gap(px(10.0))
-                                .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 14.0)))
+                                .gap(px(8.0))
                                 .child(
                                     h_flex()
                                         .gap(px(3.0))
-                                        .child(ui::icon("chat", 12.0, c("f_muted")))
+                                        .child(ui::icon("chat", 11.0, c("f_muted")))
                                         .child(r.replies.to_string()),
                                 )
                                 .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
                                 .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
-                        ),
-                )
+                        )
+                })
+                .when(!latest.text.is_empty(), |d| d.child(summary_popover(latest, card_group.clone())))
                 .when(r.status == "queued", |d| {
                     d.child(
                         h_flex().child(
@@ -2419,6 +2398,39 @@ fn offline_badge(synced_at: &str, now: u64) -> impl IntoElement {
         .text_color(c("f_muted"))
         .child(div().size(px(6.0)).rounded_full().bg(c("blocked")))
         .child(text)
+}
+
+/// FEN-318: a Sessions card's latest message (or why it's stuck), shown on
+/// hover just under the card instead of as a line of its own. Deferred, so
+/// it draws over the cards below without moving them.
+fn summary_popover(latest: card_preview::Preview, group: SharedString) -> impl IntoElement {
+    let dark = crate::settings::get().dark;
+    deferred(
+        div()
+            .absolute()
+            .top_full()
+            .left(px(8.0))
+            .right(px(8.0))
+            .mt(px(2.0))
+            .invisible()
+            .group_hover(group, |s| s.visible())
+            .child(
+                div()
+                    .px(px(10.0))
+                    .py(px(7.0))
+                    .rounded(px(8.0))
+                    .bg(if dark { gpui::rgb(0x111214).into() } else { c("f_card") })
+                    .border_1()
+                    .border_color(c("f_field"))
+                    .shadow_lg()
+                    .text_size(px(12.0))
+                    .line_height(relative(1.45))
+                    .text_color(c("f_text"))
+                    .line_clamp(3)
+                    .child(latest.styled()),
+            ),
+    )
+    .with_priority(1)
 }
 
 /// ⌘C copies the text selected in the window's text views (thread messages, knowledge);
