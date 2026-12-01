@@ -56,6 +56,11 @@ final class QueueStore {
         return loaded ? .empty : .loading
     }
     func project(_ id: String) -> BoardProject? { projects.first { $0.id == id } }
+    private func applyProjects(_ list: [BoardProject]) {
+        let previous = selected?.id
+        projects = list
+        if selected?.id != previous { sendFollow() }
+    }
     func list(_ project: String) -> [BoardRequest] { requests[project] ?? [] }
     func thread(_ project: String, _ number: Int) -> BoardRequest? {
         let number = boardNumber(project, number)
@@ -115,7 +120,7 @@ final class QueueStore {
             let guess = selected?.id ?? selectedID
             async let projectList = get("/v1/projects", as: [BoardProject].self)
             async let early = readRequests(guess)
-            projects = try await projectList
+            applyProjects(try await projectList)
             loaded = true
             let rows = try await early
             if let id = selected?.id {
@@ -288,7 +293,7 @@ final class QueueStore {
         switch kind.type {
         case "projects":
             guard let event = try? decoder.decode(ProjectsPush.self, from: data) else { return }
-            projects = event.projects
+            applyProjects(event.projects)
             markSynced()
         case "requests":
             guard let event = try? decoder.decode(RequestsPush.self, from: data) else { return }
