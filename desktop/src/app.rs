@@ -1869,7 +1869,7 @@ impl FennecWindow {
                     div()
                         .opacity(appear(&header_key))
                         .px(px(14.0))
-                        .pt(px(18.0))
+                        .pt(px(SIDE_LIST_TOP))
                         .pb(px(7.0))
                         .text_size(px(12.0))
                         .text_color(c("f_muted"))
@@ -2387,6 +2387,11 @@ impl Render for FennecWindow {
 }
 
 /// The terminal view's tab row.
+/// FEN-386: gap between the Sessions / Ingestions tabs and the first thing
+/// under them (Sessions' first group label, Ingestions' first card), so
+/// switching tabs doesn't move the content.
+const SIDE_LIST_TOP: f32 = 18.0;
+
 const TAB_ROW_HEIGHT: f32 = 46.0;
 
 fn empty() -> AnyElement {

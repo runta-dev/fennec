@@ -234,7 +234,8 @@ impl FennecWindow {
                 )
                 .child(div().pl(px(15.0)).text_size(px(12.0)).text_color(c("f_muted")).child(line))
         });
-        v_flex().gap(px(8.0)).children(cards).into_any_element()
+        // FEN-386: same top gap under the tabs as Sessions' first group label.
+        v_flex().pt(px(super::SIDE_LIST_TOP)).gap(px(8.0)).children(cards).into_any_element()
     }
 
     pub(crate) fn open_ingestion(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
