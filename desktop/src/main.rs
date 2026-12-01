@@ -55,6 +55,7 @@ mod inertia;
 mod knowledge_kept;
 mod local_time;
 mod mermaid;
+mod code_copy;
 mod panic_log;
 mod project_channels;
 mod project_settings;
@@ -88,6 +89,7 @@ fn main() {
         .with_assets(ui::Assets)
         .run(move |cx| {
             gpui_base::init(cx);
+            code_copy::install(cx);
             settings::load_bundled_fonts(cx);
             keys::install_user(cx);
             let dark = matches!(

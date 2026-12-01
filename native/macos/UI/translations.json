@@ -176,6 +176,8 @@
     "desktop.context_rename": {"en-US": "Rename", "zh-CN": "重命名"},
     "desktop.context_new_tab": {"en-US": "New tab", "zh-CN": "新建标签页"},
     "desktop.context_copy": {"en-US": "Copy", "zh-CN": "复制"},
+    "desktop.code_copy": {"en-US": "Copy code", "zh-CN": "复制代码"},
+    "desktop.code_copied": {"en-US": "Copied", "zh-CN": "已复制"},
     "desktop.context_copy_directory": {"en-US": "Copy working directory", "zh-CN": "复制工作目录"},
     "desktop.close_tab": {"en-US": "Close tab", "zh-CN": "关闭标签页"},
     "desktop.composer_hint": {"en-US": "The first line is the title, ⌘↩ to post", "zh-CN": "第一行是标题，⌘↩ 发布"},

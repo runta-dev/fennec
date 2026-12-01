@@ -29,6 +29,7 @@ pub(crate) type CodeBlockHighlighterFn =
 #[derive(Clone, Default)]
 pub struct TextViewDefaults {
     style: Option<TextViewStyle>,
+    code_block_actions: Option<Arc<CodeBlockActionsFn>>,
     code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     inherit_text_color: bool,
 }
@@ -36,6 +37,17 @@ pub struct TextViewDefaults {
 impl Global for TextViewDefaults {}
 
 impl TextViewDefaults {
+    pub fn with_code_block_actions<F, E>(mut self, actions: F) -> Self
+    where
+        F: Fn(&CodeBlock, &mut Window, &mut App) -> E + Send + Sync + 'static,
+        E: IntoElement,
+    {
+        self.code_block_actions = Some(Arc::new(move |code, window, cx| {
+            actions(code, window, cx).into_any_element()
+        }));
+        self
+    }
+
     /// Creates defaults that leave every text view as Base renders it.
     pub fn new() -> Self {
         Self::default()
@@ -670,6 +682,9 @@ impl Element for TextView {
                 .filter(|_| !on_inverted_surface)
                 .and_then(|d| d.code_block_highlighter.clone())
         });
+        let code_block_actions = self.code_block_actions.clone().or_else(|| {
+            defaults.and_then(|defaults| defaults.code_block_actions.clone())
+        });
 
         state.update(cx, |state, cx| {
             if text_view_style.is_some()
@@ -681,7 +696,7 @@ impl Element for TextView {
             {
                 state.preserve_selection_for_reflow();
             }
-            state.code_block_actions = self.code_block_actions.clone();
+            state.code_block_actions = code_block_actions;
             state.code_block_highlighter = code_block_highlighter;
             state.table_actions = self.table_actions.clone();
             state.link_click_handler = self.link_click_handler.clone();
