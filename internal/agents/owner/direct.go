@@ -314,6 +314,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		select {
 		case res := <-results:
 			busy = false
+			if ctx.Err() != nil {
+				return finish(ctx.Err())
+			}
 			if !reported {
 				report()
 				reported = true

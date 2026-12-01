@@ -1101,6 +1101,7 @@ pub struct MainHead {
     /// FEN-318: the start of the newest message from the person or the
     /// owner agent, the sidebar row's second line.
     pub preview: String,
+    pub notice: String,
 }
 
 pub fn main_head(project: &str) -> Result<MainHead> {

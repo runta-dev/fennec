@@ -32,3 +32,23 @@ func TestLegacyMainNoticesAreOnlyProjected(t *testing.T) {
 		t.Fatal("projection changed stored records")
 	}
 }
+
+func TestMainHeadDoesNotExposeLegacyFailure(t *testing.T) {
+	for _, body := range []string{
+		"The owner agent could not answer: context canceled",
+		"The owner agent could not answer: private diagnostic",
+	} {
+		channel := MainChannel{Next: 3, Messages: []MainMessage{
+			{ID: 1, Author: "person", Body: "Keep this request"},
+			{ID: 2, Author: "owner", Agent: true, Body: body},
+		}}
+		head := channel.Head()
+		if body == "The owner agent could not answer: context canceled" {
+			if head.Preview != "Keep this request" || head.Agent != 0 || head.Notice != "" {
+				t.Fatalf("canceled head: %+v", head)
+			}
+		} else if head.Preview != MainFailedText || head.Notice != "reply_failed" {
+			t.Fatalf("failure head: %+v", head)
+		}
+	}
+}

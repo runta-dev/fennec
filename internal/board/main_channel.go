@@ -300,6 +300,7 @@ type MainHead struct {
 	// sidebar's second line (FEN-318), which shows its first line; empty
 	// before one.
 	Preview string `json:"preview,omitempty"`
+	Notice  string `json:"notice,omitempty"`
 }
 
 // headPreviewRunes caps Head's Preview: the sidebar shows one line of it.
@@ -307,6 +308,7 @@ const headPreviewRunes = 200
 
 // Head summarizes a channel for MainHead.
 func (c MainChannel) Head() MainHead {
+	c = c.Visible()
 	h := MainHead{Next: c.Next, Working: c.Working}
 	for i := len(c.Messages) - 1; i >= 0; i-- {
 		if c.Messages[i].Agent {
@@ -324,6 +326,9 @@ func (c MainChannel) Head() MainHead {
 			body = body[:headPreviewRunes]
 		}
 		h.Preview = string(body)
+		if m.Agent && m.Author == "owner" {
+			h.Notice = m.Notice
+		}
 		break
 	}
 	return h

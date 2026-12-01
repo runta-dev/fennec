@@ -40,7 +40,7 @@ pub(crate) struct MainState {
     heads: std::collections::HashMap<String, u64>,
     /// FEN-318: each project's newest message as last polled (`MainHead`'s
     /// preview), the sidebar row's second line.
-    previews: std::collections::HashMap<String, (u64, String)>,
+    previews: std::collections::HashMap<String, (u64, String, String)>,
     pub(super) read: std::collections::BTreeMap<String, u64>,
     /// Unsent text of the channels not shown, by key.
     drafts: std::collections::BTreeMap<String, String>,
@@ -403,14 +403,25 @@ impl FennecWindow {
     }
 
     pub(super) fn main_preview(&self, project: &str) -> Option<String> {
-        self.main.previews.get(project).map(|(_, body)| body).filter(|body| !body.is_empty()).cloned()
+        self.main.previews.get(project).filter(|(_, body, _)| !body.is_empty()).map(|(_, body, notice)| {
+            if matches!(notice.as_str(), "reply_failed" | "reply_retrying") {
+                crate::i18n::t(notice)
+            } else {
+                body.clone()
+            }
+        })
     }
 
+    #[cfg(test)]
     pub(super) fn update_main_preview(&mut self, project: &str, next: u64, body: &str) -> bool {
-        if self.main.previews.get(project).is_some_and(|(current, _)| *current > next) {
+        self.update_main_preview_notice(project, next, body, "")
+    }
+
+    fn update_main_preview_notice(&mut self, project: &str, next: u64, body: &str, notice: &str) -> bool {
+        if self.main.previews.get(project).is_some_and(|(current, _, _)| *current > next) {
             return false;
         }
-        let preview = (next, body.trim().chars().take(200).collect::<String>());
+        let preview = (next, body.trim().chars().take(200).collect::<String>(), notice.to_owned());
         if self.main.previews.get(project) == Some(&preview) {
             return false;
         }
@@ -449,7 +460,7 @@ impl FennecWindow {
                     let mut changed = false;
                     let shown = this.channel_project().map(str::to_owned);
                     for (p, head) in heads {
-                        changed |= this.update_main_preview(&p, head.next, &head.preview);
+                        changed |= this.update_main_preview_notice(&p, head.next, &head.preview, &head.notice);
                         let agent = head.agent;
                         // A project seen for the first time starts read.
                         let read = this.main.read.entry(p.clone()).or_insert(agent);
@@ -610,7 +621,8 @@ impl FennecWindow {
             self.main.project.clone(),
             channel.messages.iter().filter(|message| !message.system && !message.body.trim().is_empty()).max_by_key(|message| message.id),
         ) {
-            self.update_main_preview(&project, channel.next, &message.body);
+            let notice = if message.agent && message.author == "owner" { &message.notice } else { "" };
+            self.update_main_preview_notice(&project, channel.next, &message.body, notice);
         }
         // FEN-344: what this read adds rises into place, as in Grok Bot,
         // when the list goes to it: not a first read (history), and not
