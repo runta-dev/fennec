@@ -601,21 +601,25 @@ func (s *demandScan) recurring() {
 	}
 }
 
-// goals: the entries of the project's agenda (AGENDA.md: Focus and
-// Direction) that no recent thread or trigger works on: the gap between
-// goal and now. The owner agent works out what to measure to see it.
+// goals: the open entries of the project's agenda (AGENDA.md: Goal and
+// Now, at any level; FEN-484) that no recent thread or trigger works on:
+// the gap between goal and now. The owner agent works out what to measure
+// to see it.
 func (s *demandScan) goals() {
-	section := ""
+	in := false
 	for _, line := range strings.Split(s.agenda, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "#") {
-			section = strings.ToLower(strings.TrimLeft(line, "# "))
+			in = goalSection(strings.TrimLeft(line, "# "))
 			continue
 		}
-		if !goalSection(section) || !bullet.MatchString(line) {
+		if !in || !bullet.MatchString(line) {
 			continue
 		}
-		goal := bullet.ReplaceAllString(line, "")
+		goal, _, done, _ := board.AgendaItem(bullet.ReplaceAllString(line, "- "))
+		if done || board.IsAgendaMaintenance(goal) {
+			continue
+		}
 		words := tokens(goal)
 		if len(words) < 3 {
 			continue
@@ -632,11 +636,11 @@ func (s *demandScan) goals() {
 	}
 }
 
-// goalSection: the agenda's sections whose entries are goals (FEN-470),
-// and GOAL.md's Current priorities, which a hand-written note may still
-// carry.
-func goalSection(name string) bool {
-	return name == "focus" || name == "direction" || strings.HasPrefix(name, "current priorities")
+// goalSection: the agenda's sections whose entries are goals: Goal and
+// Now (FEN-484), and the older Direction, Focus and Current priorities.
+func goalSection(heading string) bool {
+	role, _ := board.AgendaRole(heading)
+	return (role == board.AgendaGoal || role == board.AgendaNow) && !board.AgendaUpkeepHeading(heading)
 }
 
 // goalWorkedOn: a thread of the last week or an active trigger shares

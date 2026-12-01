@@ -19,7 +19,7 @@ func TestFixedKnowledgeIsCreatedAndKept(t *testing.T) {
 		t.Fatalf("%+v %v", list, err)
 	}
 	list = list[1:]
-	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Direction\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n## Not now\n") {
+	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Goal\n\n## Recently done\n\n## Now\n\n## Next\n\n## Later\n") {
 		t.Fatalf("templates %q %q", list[0].Body, list[1].Body)
 	}
 	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
@@ -67,7 +67,7 @@ func TestEditKnowledge(t *testing.T) {
 	}
 	// A missing section is added at the end.
 	c, _, err = edit(KnowledgeEdit{ID: "AGENDA", Action: KnowledgeAppend, Section: "Users", Text: "Solo developers", Why: "#3"})
-	if err != nil || !strings.HasSuffix(c.Body, "## Not now\n\n## Users\n\nSolo developers\n") {
+	if err != nil || !strings.HasSuffix(c.Body, "## Later\n\n## Users\n\nSolo developers\n") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	// replace: exact and unique, or refused; empty text removes the line.
@@ -83,11 +83,11 @@ func TestEditKnowledge(t *testing.T) {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	// replace_section rewrites one section only.
-	c, _, err = edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Focus", Text: "- Owner agent learns taste\n- Idle CPU", Why: "#490"})
-	if err != nil || !strings.Contains(c.Body, "## Focus\n\n- Owner agent learns taste\n- Idle CPU\n\n## Routines") || !strings.Contains(c.Body, "Solo developers") {
+	c, _, err = edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Now", Text: "- [ ] Owner agent learns taste\n- [ ] Idle CPU", Why: "#490"})
+	if err != nil || !strings.Contains(c.Body, "## Now\n\n- [ ] Owner agent learns taste\n- [ ] Idle CPU\n\n## Next") || !strings.Contains(c.Body, "Solo developers") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
-	if _, _, err := edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Nope", Text: "x", Why: "y"}); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Dirty work") {
+	if _, _, err := edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Nope", Text: "x", Why: "y"}); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Recently done") {
 		t.Fatal(err)
 	}
 	// Fixed documents keep their title; nothing rewrites a whole existing one.
@@ -191,7 +191,7 @@ func TestGlobalTaste(t *testing.T) {
 }
 
 // FEN-470: a project's GOAL.md becomes its AGENDA.md: what the project is
-// for and its priorities under Direction, Not now kept, other sections
+// for under Goal, its priorities in Now (FEN-484), Not now in Later, other sections
 // after; GOAL.md leaves the bundle and the index, its text is kept, and
 // "GOAL" still names the agenda.
 func TestGoalBecomesAgenda(t *testing.T) {
@@ -206,7 +206,9 @@ func TestGoalBecomesAgenda(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\n# Agenda\n\n## Direction\n\n- Hand work to agents (FEN-298)\n- Idle CPU (#287)\n- Proactive owner agent (FEN-441)\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n## Not now\n\n- Another model (#85)\n\n## Users\n\n- Solo developers\n"
+	// FEN-484: priorities become tasks in Now; the owner agent then
+	// rewrites the rest into the format (its references out).
+	want := "\n# Agenda\n\n## Goal\n\n- Hand work to agents (FEN-298)\n\n## Recently done\n\n## Now\n\n- [ ] Idle CPU (#287)\n- [ ] Proactive owner agent (FEN-441)\n\n## Next\n\n## Later\n\n- Another model (#85)\n\n## Users\n\n- Solo developers\n"
 	if c.ID != AgendaDoc || !c.Fixed || c.Title != "AGENDA.md" || c.Type != "Agenda" || c.Body != want {
 		t.Fatalf("%+v\n%q", c, c.Body)
 	}
@@ -242,10 +244,10 @@ func TestGoalBecomesAgenda(t *testing.T) {
 	if k, _, err := s.KnowledgeDoc(p.ID, "GOAL"); err != nil || k.ID != AgendaDoc {
 		t.Fatalf("%+v %v", k, err)
 	}
-	if _, _, err := s.EditKnowledge(p.ID, KnowledgeEdit{ID: "goal", Action: KnowledgeAppend, Section: "Focus", Text: "- Idle CPU: 5% → under 1%", Why: "#652", By: "owner agent"}); err != nil {
+	if _, _, err := s.EditKnowledge(p.ID, KnowledgeEdit{ID: "goal", Action: KnowledgeAppend, Section: "Now", Text: "- [ ] Milestone: idle CPU 5% → under 1%", Why: "#652", By: "owner agent"}); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := s.Agenda(p.ID); !strings.Contains(c.Body, "## Focus\n\n- Idle CPU: 5% → under 1%\n\n## Routines") {
+	if c, _ := s.Agenda(p.ID); !strings.Contains(c.Body, "- [ ] Milestone: idle CPU 5% → under 1%\n\n## Next") {
 		t.Fatalf("%q", c.Body)
 	}
 }

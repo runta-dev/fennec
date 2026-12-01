@@ -9,7 +9,7 @@ import (
 
 // The owner agent's work sessions (FEN-471, #648, #650, #652, #654).
 // Besides being woken by events, each project's owner agent works its
-// agenda (AGENDA.md: Focus, Routines, Dirty work, Parking lot) around the
+// agenda (AGENDA.md: Goal, Recently done, Now, Next, Later; FEN-484) around the
 // clock, at a pace set by how much of the subscriptions' allowance is
 // left: it picks the next thing most worth moving, does it, and keeps the
 // agenda up to date. Once a week it posts an agenda card: what moved last
@@ -107,6 +107,9 @@ type AgendaBook struct {
 	AlignSeen time.Time `json:"align_seen,omitzero"`
 	// Ask is the agenda alignment's last question (FEN-475).
 	Ask *AgendaAsk `json:"ask,omitempty"`
+	// Reformat is when a session last asked the owner agent to rewrite an
+	// agenda not yet in the format (FEN-484), so it asks at most daily.
+	Reformat time.Time `json:"reformat,omitzero"`
 }
 
 // AgendaAsk is when the agenda alignment last woke the owner agent to ask
@@ -333,11 +336,11 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 	var body string
 	switch wake {
 	case "approved":
-		body = fmt.Sprintf("## Agenda card answered\n\nThe person approved your alignment card #%d. Make AGENDA.md say what it proposed (targeted edits, why: card #%d approved), then move on it. Post nothing about it.", id, id)
+		body = fmt.Sprintf("## Agenda card answered\n\nThe person approved your alignment card #%d. Make AGENDA.md say what it proposed (targeted edits, why: card #%d approved), in its format: the milestone into {NOW} with its items, the ones after it into {NEXT}. Then move on it. Post nothing about it.", id, id)
 		if out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics {
-			body = fmt.Sprintf("## Agenda card answered\n\nThe person approved the metrics on your card #%d. Write them into AGENDA.md (targeted edits, why: card #%d approved): the main one into Direction as what the project is measured by, and each as a Focus: with its number now (or that it is to be measured) and its target, or as the done criterion it is. Then, for each one with a number, create the trigger that measures it (watcher action=create, focus = the entry); a done criterion gets none: its progress is the threads done and the person's word. Post nothing about it.", id, id)
+			body = fmt.Sprintf("## Agenda card answered\n\nThe person approved the metrics on your card #%d. Write them into AGENDA.md (targeted edits, why: card #%d approved): each as a milestone in {NOW} (the first) or {NEXT}, the metric in its title (\"Milestone: metric now → target\"; no number yet, no number written) or the done criterion it is, its next steps as items under it. Then, for each one with a number, create the trigger that measures it (watcher action=create, focus = the milestone's line); a done criterion gets none: its progress is the threads done and the person's word. Post nothing about it.", id, id)
 			if d := out.Proposal.Agenda.Direction; len(d) > 0 {
-				body += "\nThe card's Direction was approved too; write each line into AGENDA.md › Direction first:\n- " + strings.Join(d, "\n- ")
+				body += "\nThe card's goal was approved too; write each line into AGENDA.md › {GOAL} first, as plain \"- \" lines, two or three:\n- " + strings.Join(d, "\n- ")
 			}
 		}
 	case "ignored":
@@ -351,10 +354,15 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 		}
 		body += ".\nChange AGENDA.md as they said (with why), then post the card again with agenda (same kind: it is posted anew). With no reason, ask them in one short line what to change."
 		if out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics {
-			body += " If they named their own metrics or targets, take them as approved: write them into AGENDA.md (the main one into Direction, each as a Focus with its target or done criterion), create the trigger that measures each one with a number, and don't post the card again."
+			body += " If they named their own metrics or targets, take them as approved: write them into AGENDA.md (each as a milestone in {NOW} or {NEXT} with the metric in its title, or its done criterion), create the trigger that measures each one with a number, and don't post the card again."
 		}
 	}
+	if body != "" && wake != "ignored" {
+		// FEN-484 (#784): an answer closes the batch of what was done.
+		body += fmt.Sprintf("\nThe person has seen what was done: clear AGENDA.md › {DONE} (replace_section with nothing; why: card #%d answered), and start the next batch.", id)
+	}
 	if body != "" {
+		body = AgendaText(body)
 		if _, err := s.WakeOwner(project, OwnerWake{Ingestion: AgendaName, Kind: "agenda", Finding: "agenda card answered"}, body); err != nil {
 			return out, err
 		}

@@ -934,10 +934,12 @@ func withReviewGuide(prompt string) string {
 		guide = reviewWithoutCards.Replace(guide)
 	}
 	const before = "\nWhen the person answers a thread's question here"
+	// FEN-484: the agenda's section titles and format rules are filled in
+	// from one place (board.AgendaHeads, board.AgendaFormat).
 	if i := strings.LastIndex(prompt, before); i >= 0 {
-		return prompt[:i] + "\n" + guide + prompt[i:]
+		return board.AgendaText(prompt[:i] + "\n" + guide + prompt[i:])
 	}
-	return prompt + "\n\n" + guide
+	return board.AgendaText(prompt + "\n\n" + guide)
 }
 
 // hasTool reports whether the owner agent has a tool by that name.

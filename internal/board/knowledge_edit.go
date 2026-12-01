@@ -19,7 +19,7 @@ import (
 // FEN-449: every project's knowledge bundle has two fixed documents,
 // TASTE.md (how the person likes things done) and AGENDA.md (FEN-470, in
 // place of GOAL.md: what the project is for and what is being worked on:
-// Direction, Focus, Routines, Dirty work, Not now). They are created from a
+// Goal, Recently done, Now, Next, Later since FEN-484). They are created from a
 // template when missing, can't be deleted or renamed through Fennec, and
 // are listed first.
 // The owner agent edits them, and any other note, with targeted edits
@@ -58,9 +58,6 @@ func IsFixedKnowledge(id string) bool {
 	return id == TasteDoc || id == AgendaDoc || id == GlobalTasteDoc
 }
 
-// agendaSections are AGENDA.md's sections, in order.
-var agendaSections = []string{"Direction", "Focus", "Routines", "Dirty work", "Not now"}
-
 var fixedTemplates = map[string]struct {
 	description, heading string
 	sections             []string
@@ -71,9 +68,9 @@ var fixedTemplates = map[string]struct {
 		sections:    []string{"Design", "Wording", "How work is done", "Rejected proposals"},
 	},
 	AgendaDoc: {
-		description: "What the project is for and what is being worked on: the direction the person set, the one or two things in focus with a number to reach, routines, loose ends, and what is not now. The owner agent keeps it and works from it; the person reads it beside the channel.",
+		description: "What the project is for and what is being worked on, as a tree of tasks: the goal (its directions), what was recently done, the milestone now with its tasks and upkeep, the milestones next, and what is for later. The owner agent keeps it and works from it; the person reads it beside the channel.",
 		heading:     "Agenda",
-		sections:    agendaSections,
+		// sections: AgendaTitles, in the person's language (FEN-484).
 	},
 	GlobalTasteDoc: {
 		description: "How the person likes things in every project: authorisation, the way work is done, wording. Every project's owner agent reads it before the project's own TASTE.md, which wins where they differ.",
@@ -86,10 +83,16 @@ var fixedTemplates = map[string]struct {
 // threads write files directly; an edit reads the file fresh each time).
 var knowledgeMu sync.Mutex
 
-func fixedTemplate(id string, now time.Time) string {
+// fixedTemplate is a fixed document's empty template; lang is the
+// person's language, for the agenda's section titles (FEN-484).
+func fixedTemplate(id string, now time.Time, lang string) string {
 	var b strings.Builder
 	b.WriteString(fixedTemplateHead(id, now))
-	for _, s := range fixedTemplates[id].sections {
+	sections := fixedTemplates[id].sections
+	if id == AgendaDoc {
+		sections = AgendaTitles(lang)
+	}
+	for _, s := range sections {
 		fmt.Fprintf(&b, "\n## %s\n", s)
 	}
 	return b.String()
@@ -122,6 +125,10 @@ func (s Store) EnsureFixedKnowledge(project string) error {
 	if len(missing) == 0 {
 		return nil
 	}
+	lang := ""
+	if slices.Contains(missing, AgendaDoc) {
+		lang = s.agendaLang(project)
+	}
 	knowledgeMu.Lock()
 	defer knowledgeMu.Unlock()
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -131,7 +138,7 @@ func (s Store) EnsureFixedKnowledge(project string) error {
 	for _, id := range missing {
 		path := filepath.Join(dir, id+".md")
 		if id == AgendaDoc {
-			if moved, err := migrateGoal(dir, now); err != nil || moved {
+			if moved, err := migrateGoal(dir, now, lang); err != nil || moved {
 				if err != nil {
 					return err
 				}
@@ -145,7 +152,7 @@ func (s Store) EnsureFixedKnowledge(project string) error {
 		if err != nil {
 			return err
 		}
-		_, err = f.WriteString(fixedTemplate(id, now))
+		_, err = f.WriteString(fixedTemplate(id, now, lang))
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
@@ -157,14 +164,12 @@ func (s Store) EnsureFixedKnowledge(project string) error {
 }
 
 // migrateGoal moves a GOAL.md written before FEN-470 into a new AGENDA.md:
-// "What the project is for" and "Current priorities" (the direction the
-// person set) go under Direction, "Not now" stays Not now, and any other
-// section is kept under its own heading after them. Focus, Routines and
-// Dirty work start empty, for the owner agent to fill. GOAL.md's text is
+// its sections go where agendaFromGoal puts them, and the owner agent then
+// rewrites the agenda into the format (FEN-484). GOAL.md's text is
 // kept in .history/GOAL/, it leaves INDEX.md, and the move is logged on
 // AGENDA. It reports whether there was a GOAL.md to move. The caller holds
 // knowledgeMu.
-func migrateGoal(dir string, now time.Time) (bool, error) {
+func migrateGoal(dir string, now time.Time, lang string) (bool, error) {
 	old := filepath.Join(dir, legacyGoalDoc+".md")
 	data, err := os.ReadFile(old)
 	if errors.Is(err, os.ErrNotExist) {
@@ -173,7 +178,7 @@ func migrateGoal(dir string, now time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	text := agendaFromGoal(strings.ReplaceAll(string(data), "\r\n", "\n"), now)
+	text := agendaFromGoal(strings.ReplaceAll(string(data), "\r\n", "\n"), now, lang)
 	f, err := os.OpenFile(filepath.Join(dir, AgendaDoc+".md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return true, nil
@@ -210,17 +215,24 @@ func migrateGoal(dir string, now time.Time) (bool, error) {
 		Summary: "created from the earlier goal note", Why: "FEN-470", Before: snap})
 }
 
-// agendaFromGoal is AGENDA.md made from GOAL.md's text (migrateGoal).
-func agendaFromGoal(goal string, now time.Time) string {
+// agendaFromGoal is AGENDA.md made from GOAL.md's text (migrateGoal), in
+// the agenda's sections (FEN-484): "What the project is for" goes to Goal,
+// "Current priorities" to Now (as tasks), "Not now" to Later, and any other
+// section is kept under its own heading after them.
+func agendaFromGoal(goal string, now time.Time, lang string) string {
 	_, body, ok := splitFrontMatter(goal)
 	if !ok {
 		body = goal
 	}
-	into := map[string]string{"what the project is for": "Direction", "current priorities": "Direction", "not now": "Not now"}
+	titles := AgendaTitles(lang)
+	title := map[string]string{}
+	for i, r := range agendaRoles {
+		title[r] = titles[i]
+	}
 	// Each section's chunks: a GOAL.md section moved into it is one.
 	content := map[string][]string{}
 	var extra []string // other sections, in their order
-	section := "Direction"
+	section, role := AgendaTitle(lang, AgendaGoal), AgendaGoal
 	chunk := []string{}
 	flush := func() {
 		if text := strings.Trim(strings.Join(chunk, "\n"), "\n"); strings.TrimSpace(text) != "" {
@@ -235,22 +247,29 @@ func agendaFromGoal(goal string, now time.Time) string {
 			}
 			flush()
 			name := strings.TrimSpace(m[2])
-			if to, ok := into[strings.ToLower(name)]; ok {
-				section = to
+			if role, _ = AgendaRole(name); role != "" {
+				section = title[role]
 			} else {
 				section = name
-				if !slices.Contains(extra, name) && !slices.Contains(agendaSections, name) {
+				if !slices.Contains(extra, name) {
 					extra = append(extra, name)
 				}
 			}
 			continue
+		}
+		// Now and Next are tasks.
+		if role == AgendaNow || role == AgendaNext {
+			if _, task, _, item := AgendaItem(l); item && !task {
+				t := strings.TrimLeft(l, " \t")
+				l = l[:len(l)-len(t)] + "- [ ] " + strings.TrimSpace(t[1:])
+			}
 		}
 		chunk = append(chunk, l)
 	}
 	flush()
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(fixedTemplateHead(AgendaDoc, now), "\n") + "\n")
-	for _, name := range append(append([]string{}, agendaSections...), extra...) {
+	for _, name := range append(append([]string{}, titles...), extra...) {
 		fmt.Fprintf(&b, "\n## %s\n", name)
 		if len(content[name]) > 0 {
 			b.WriteString("\n" + strings.Join(content[name], "\n") + "\n")
@@ -284,7 +303,7 @@ func (s Store) EnsureGlobalTaste() error {
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(fixedTemplate(GlobalTasteDoc, s.now()))
+	_, err = f.WriteString(fixedTemplate(GlobalTasteDoc, s.now(), ""))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

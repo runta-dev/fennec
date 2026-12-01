@@ -26,16 +26,18 @@ func withAgenda(t *testing.T, s board.Store, p board.Project, body string) {
 
 const testAgenda = `# Agenda
 
-## Direction
+## 目标
 - 让人把工作异步交给 agent
 
-## Focus
-- daemon 空闲 CPU 从 5% 降到 1% 以下
-- 发送延迟 p50 低于 100 ms
-  - 子项不算
+## 最近完成
 
-## Dirty work
-- FEN-12 留下的 flaky test
+## 现在
+- [ ] daemon 空闲 CPU 从 5% 降到 1% 以下
+- [ ] 发送延迟 p50 低于 100 ms
+  - [ ] 子项不算
+- [x] 冷启动 1 s 以内
+- [ ] 构建保持绿色，小问题及时修掉
+  - [ ] 留下的 flaky test (FEN-12)
 `
 
 func agendaRunner(t *testing.T, level string) (Runner, board.Store, board.Project, *time.Time, *string) {
@@ -160,7 +162,7 @@ func TestWorkSessionStartsAtOnce(t *testing.T) {
 	// FEN-475: with the agenda alignment on, no Focus is its to ask; the
 	// session at start is for when it is off.
 	r.Agenda.AlignOff = true
-	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- x\n\n## Focus\n\n## Dirty work\n")
+	withAgenda(t, s, p, "# Agenda\n\n## 目标\n- x\n\n## 现在\n")
 	// An empty project gets no session.
 	tick(r, p, *now)
 	if len(agendaWakes(t, s, p)) != 0 {
@@ -175,12 +177,12 @@ func TestWorkSessionStartsAtOnce(t *testing.T) {
 	if len(w) != 1 {
 		t.Fatalf("no session at start: %d", len(w))
 	}
-	for _, want := range []string{"## Work session", "has no Focus", "Quota: unknown"} {
+	for _, want := range []string{"## Work session", "has no milestone in Now", "Quota: unknown"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
 		}
 	}
-	if b := book(t, s, p); b.Sessions[0].Why[0] != "start, no Focus" {
+	if b := book(t, s, p); b.Sessions[0].Why[0] != "start, no milestone" {
 		t.Fatalf("why: %+v", b.Sessions)
 	}
 	drain(t, s, p)
@@ -318,12 +320,12 @@ func TestWorkSessionFocusTrigger(t *testing.T) {
 	if len(w) != 1 {
 		t.Fatalf("wakes: %d", len(w))
 	}
-	for _, want := range []string{"Focus trigger idle-cpu fired", "daemon 空闲 CPU 从 5% 降到 1% 以下 — trigger idle-cpu, last", "3.1%", "发送延迟 p50 低于 100 ms — no trigger"} {
+	for _, want := range []string{"Milestone trigger idle-cpu fired", "daemon 空闲 CPU 从 5% 降到 1% 以下 — trigger idle-cpu, last", "3.1%", "发送延迟 p50 低于 100 ms — no trigger"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
 		}
 	}
-	if b := book(t, s, p); b.Sessions[len(b.Sessions)-1].Why[0] != "a Focus number moved" {
+	if b := book(t, s, p); b.Sessions[len(b.Sessions)-1].Why[0] != "a milestone number moved" {
 		t.Fatalf("why: %+v", b.Sessions)
 	}
 }
@@ -407,7 +409,7 @@ func TestAlignmentSection(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
 	r.Agenda.AlignOff = true // FEN-475: else no Focus is the alignment's to ask
 	a := board.AgendaBook{Aligned: now.Add(-time.Hour)}
-	if got := r.alignSection(p.ID, a, nil, *now); !strings.Contains(got, "has no Focus") {
+	if got := r.alignSection(p.ID, a, nil, *now); !strings.Contains(got, "has no milestone in Now") {
 		t.Fatalf("no focus: %q", got)
 	}
 	focus := []string{"x"}

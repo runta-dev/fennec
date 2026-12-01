@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -47,9 +48,9 @@ import (
 
 // Agenda alignment's numbers.
 const (
-	// directionThin: fewer Direction entries than this and the agenda
-	// says too little about what the project is for.
-	directionThin = 3
+	// directionThin: fewer Goal entries than this and the agenda says
+	// too little about what the project is for (two or three, FEN-484).
+	directionThin = 2
 	// agendaStale: the person last confirmed the Focus this long ago.
 	agendaStale = 14 * 24 * time.Hour
 	// alignFirstLook: the first ask waits this long after a gap is first
@@ -91,19 +92,19 @@ func (r Runner) agendaGaps(project string, a board.AgendaBook, now time.Time) []
 		return []agendaGap{{"the agenda is empty", true, true}}
 	}
 	var gaps []agendaGap
-	switch n := len(agendaSection(text, "direction", "方向")); {
+	switch n := len(agendaSection(text, board.AgendaGoal)); {
 	case n == 0:
-		gaps = append(gaps, agendaGap{"no Direction", true, true})
+		gaps = append(gaps, agendaGap{"no Goal", true, true})
 	case n < directionThin:
-		gaps = append(gaps, agendaGap{fmt.Sprintf("Direction thin (%d entries)", n), true, false})
+		gaps = append(gaps, agendaGap{fmt.Sprintf("Goal thin (%d entries)", n), true, false})
 	}
 	if len(focus) == 0 {
-		return append(gaps, agendaGap{"no Focus", true, false})
+		return append(gaps, agendaGap{"no milestone in Now", true, false})
 	}
 	// A Focus without a number is fine (#697): much is hard to put a
 	// number on; it is a done criterion, judged by threads and the person.
 	if at := r.confirmed(project, a); !at.IsZero() && now.Sub(at) >= agendaStale {
-		gaps = append(gaps, agendaGap{"Focus not confirmed by the person since " + stamp(at, r.zone(project), "01-02"), false, false})
+		gaps = append(gaps, agendaGap{"milestones not confirmed by the person since " + stamp(at, r.zone(project), "01-02"), false, false})
 	}
 	return gaps
 }
@@ -138,36 +139,34 @@ func (r Runner) confirmed(project string, a board.AgendaBook) time.Time {
 // the threads done and the person's word (#697).
 func measurable(focus string) bool { return strings.ContainsFunc(focus, unicode.IsDigit) }
 
-// agendaSection is the top-level entries of AGENDA.md's sections whose
-// heading contains one of names (lowercase).
-func agendaSection(body string, names ...string) []string {
+// agendaSection is the open top-level entries of AGENDA.md's sections
+// with one of the roles (board.AgendaGoal, AgendaNow, ...; FEN-484), their
+// checkboxes cut off. Ticked items, a bare "Maintenance" item and an older
+// agenda's Routines and Dirty work are not entries.
+func agendaSection(body string, roles ...string) []string {
 	var out []string
 	in, level := false, 0
 	for _, l := range strings.Split(body, "\n") {
 		t := strings.TrimSpace(l)
 		if strings.HasPrefix(t, "#") {
 			n := len(t) - len(strings.TrimLeft(t, "#"))
-			head := strings.ToLower(strings.TrimSpace(t[n:]))
+			head := strings.TrimSpace(t[n:])
 			if in && n <= level {
 				in = false
 			}
-			for _, name := range names {
-				if strings.Contains(head, name) {
-					in, level = true, n
-				}
+			if role, _ := board.AgendaRole(head); slices.Contains(roles, role) && !board.AgendaUpkeepHeading(head) {
+				in, level = true, n
 			}
 			continue
 		}
-		if !in || t == "" || strings.HasPrefix(l, "  ") || strings.HasPrefix(l, "\t") {
+		if !in || t == "" || strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t") {
 			continue
 		}
-		for _, p := range []string{"- [ ] ", "- [x] ", "- [X] ", "- ", "* "} {
-			if rest, ok := strings.CutPrefix(t, p); ok {
-				t = rest
-				break
-			}
+		text, _, done, _ := board.AgendaItem(t)
+		if done || text == "" || board.IsAgendaMaintenance(text) {
+			continue
 		}
-		out = append(out, strings.TrimSpace(t))
+		out = append(out, text)
 	}
 	return out
 }
@@ -305,14 +304,14 @@ func (r Runner) alignBody(project string, now time.Time, gaps []agendaGap, a boa
 		b.WriteString(r.projectFacts(project))
 	}
 	_, text := r.agendaFocus(project)
-	if dir := agendaSection(text, "direction", "方向"); len(dir) > 0 {
-		b.WriteString("\nDirection:\n")
+	if dir := agendaSection(text, board.AgendaGoal); len(dir) > 0 {
+		b.WriteString("\nGoal:\n")
 		for _, d := range dir[:min(len(dir), 12)] {
 			b.WriteString("- " + oneLine(d, 200) + "\n")
 		}
 	}
-	if focus := agendaSection(text, "focus", "重点", "焦点", "current priorities"); len(focus) > 0 {
-		b.WriteString("\nFocus:\n")
+	if focus := agendaSection(text, board.AgendaNow); len(focus) > 0 {
+		b.WriteString("\nNow:\n")
 		for _, f := range focus {
 			b.WriteString("- " + oneLine(f, 200) + "\n")
 		}
@@ -346,11 +345,11 @@ func (r Runner) alignBody(project string, now time.Time, gaps []agendaGap, a boa
 	}
 	switch {
 	case setup:
-		b.WriteString("\nSet the agenda up with the person. First work out what the project is for from the project, its repository and README above, its threads (thread_list, thread_read) and the channel (history_read). Then post one card with agenda action=metrics: direction = the Direction you draft, 2 to 4 short lines of what the project is for and where it is going; text = one short plain sentence asking which numbers they care about most; plan = 1 to 3 north-star metrics you recommend, the one you'd pick first. Where a number can be measured cheaply (idle CPU, time to accept a thread), write \"metric: now → target\" (now is the number today; 先测 / \"to measure\" when nothing measures it yet). Where it is hard to put a number on (whether the experience is good, whether the design is consistent), don't make one up: write a checkable done criterion or a milestone, e.g. \"the sidebar and cards all match the reference design\"; done = up to 3 lines of what you based it on. If you can't tell what the project is for, say so in text and still recommend what you would measure. Approved, the Direction and the metrics go into AGENDA.md, and each one with a number gets a trigger that measures it.\n")
+		b.WriteString("\nSet the agenda up with the person. First work out what the project is for from the project, its repository and README above, its threads (thread_list, thread_read) and the channel (history_read). Then post one card with agenda action=metrics: direction = the Goal's directions you draft, 2 to 4 short lines of what the project is for and where it is going; text = one short plain sentence asking which numbers they care about most; plan = 1 to 3 north-star metrics you recommend, the one you'd pick first. Where a number can be measured cheaply (idle CPU, time to accept a thread), write \"metric: now → target\" (now is the number today; 先测 / \"to measure\" when nothing measures it yet). Where it is hard to put a number on (whether the experience is good, whether the design is consistent), don't make one up: write a checkable done criterion or a milestone, e.g. \"the sidebar and cards all match the reference design\"; done = up to 3 lines of what you based it on. If you can't tell what the project is for, say so in text and still recommend what you would measure. Approved, the directions go into AGENDA.md › Goal, the metrics become the titles of milestones in Now and Next, and each one with a number gets a trigger that measures it.\n")
 	case metric:
-		b.WriteString("\nAsk the person what this project should be measured by: its north-star metrics. Read the Direction, the threads (thread_list, history_read) and the knowledge first, and come with your own recommendation. Post one card with agenda action=metrics: text = the question in one short plain sentence; plan = 1 to 3 metrics, the one you recommend first. Where a number can be measured cheaply (idle CPU, time to accept a thread), write \"metric: now → target\" (now is the number today; 先测 / \"to measure\" when nothing measures it yet). Where it is hard to put a number on (whether the experience is good, whether the design is consistent), don't make one up: write a checkable done criterion or a milestone, e.g. \"the sidebar and cards all match the reference design\"; done = up to 3 lines of what you based them on. Approved, they become the Direction's measure and the Focus; each one with a number gets a trigger that measures it.\n")
+		b.WriteString("\nAsk the person what this project should be measured by: its north-star metrics. Read the Goal, the threads (thread_list, history_read) and the knowledge first, and come with your own recommendation. Post one card with agenda action=metrics: text = the question in one short plain sentence; plan = 1 to 3 metrics, the one you recommend first. Where a number can be measured cheaply (idle CPU, time to accept a thread), write \"metric: now → target\" (now is the number today; 先测 / \"to measure\" when nothing measures it yet). Where it is hard to put a number on (whether the experience is good, whether the design is consistent), don't make one up: write a checkable done criterion or a milestone, e.g. \"the sidebar and cards all match the reference design\"; done = up to 3 lines of what you based them on. Approved, each one becomes a milestone's title in Now or Next; each one with a number gets a trigger that measures it.\n")
 	default:
-		b.WriteString("\nCheck the Focus with the person: post one card with agenda action=metrics: text = one short line asking whether these still are the numbers to push; plan = the Focus as you would keep or change it, \"metric: now → target\" or a done criterion, your change first; for a Focus without a number, say in a line how far it has come by the threads done; done = up to 3 lines of what moved.\n")
+		b.WriteString("\nCheck the milestones with the person: post one card with agenda action=metrics: text = one short line asking whether these still are the numbers to push; plan = the Now milestone and Next as you would keep or change them, \"metric: now → target\" or a done criterion, your change first; for a milestone without a number, say in a line how far it has come by the threads done; done = up to 3 lines of what moved.\n")
 	}
 	b.WriteString("Plain words: no internal terms, limits or quota figures. The card is the message; post nothing else about it.\n")
 	return b.String()
@@ -457,5 +456,5 @@ func (r Runner) alignStatus(project string, now time.Time, woke bool) {
 }
 
 // agendaAlignGuide is the system prompt's part on the agenda alignment.
-const agendaAlignGuide = `Agenda alignment: when the agenda is empty, has no Focus, says little about the Direction, gives a Focus no number, or the person hasn't confirmed it for weeks, an "## Agenda alignment" finding wakes you to ask the person what the project should be measured by. Come with your recommendation, not an open question: from the Direction, the threads and the knowledge, pick 1 to 3 north-star metrics that show whether the project is going where the person wants (an outcome they care about, not activity like threads done), the one you'd pick first. Where a number can be measured cheaply, give it now (先测 / "to measure" when nothing measures it yet) and a target; where it is hard to put a number on (experience, design consistency), don't make one up: write a checkable done criterion or a milestone instead. With no Direction at all (a new project), set the agenda up: work out what the project is for from its repository, README, threads and channel, draft the Direction too, and put both on the one card. Post it with agenda action=metrics; the person approves with one tap or answers in a few words. Approved, write it into AGENDA.md and give each Focus with a number a trigger that measures it; a done criterion gets no trigger. Never ask the same thing in a post as well, and don't ask again on your own while the card waits: the alignment asks again, later, if they don't answer.
+const agendaAlignGuide = `Agenda alignment: when the agenda is empty, has no milestone in Now, says little in its Goal, or the person hasn't confirmed it for weeks, an "## Agenda alignment" finding wakes you to ask the person what the project should be measured by. Come with your recommendation, not an open question: from the Goal, the threads and the knowledge, pick 1 to 3 north-star metrics that show whether the project is going where the person wants (an outcome they care about, not activity like threads done), the one you'd pick first. Where a number can be measured cheaply, give it now (先测 / "to measure" when nothing measures it yet) and a target; where it is hard to put a number on (experience, design consistency), don't make one up: write a checkable done criterion or a milestone instead. With no Goal at all (a new project), set the agenda up: work out what the project is for from its repository, README, threads and channel, draft the Goal's directions too, and put both on the one card. Post it with agenda action=metrics; the person approves with one tap or answers in a few words. Approved, write it into AGENDA.md in its format (the directions in Goal, the first milestone in Now with its metric in its title, the rest in Next) and give each milestone with a number a trigger that measures it; a done criterion gets no trigger. Never ask the same thing in a post as well, and don't ask again on your own while the card waits: the alignment asks again, later, if they don't answer.
 `

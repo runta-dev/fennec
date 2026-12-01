@@ -29,13 +29,13 @@ func takeAll(t *testing.T, s board.Store, p board.Project) {
 
 const fullAgenda = `# Agenda
 
-## Direction
+## 目标
 - 让人把工作异步交给 agent
 - owner agent 自己派任务、自己验收
 - 桌面端空闲 CPU 低
 
-## Focus
-- daemon 空闲 CPU 从 5% 降到 1% 以下
+## 现在
+- [ ] daemon 空闲 CPU 从 5% 降到 1% 以下
 `
 
 // What the agenda lacks, read in code: empty, thin Direction, no Focus, a
@@ -49,16 +49,16 @@ func TestAgendaGaps(t *testing.T) {
 		}
 		return out
 	}
-	withAgenda(t, s, p, "# Agenda\n\n## Direction\n\n## Focus\n")
+	withAgenda(t, s, p, "# Agenda\n\n## Goal\n\n## Now\n")
 	if g := gaps(board.AgendaBook{}); len(g) != 1 || g[0] != "the agenda is empty" {
 		t.Fatalf("empty: %q", g)
 	}
 	withAgenda(t, s, p, testAgenda)
-	if g := gaps(board.AgendaBook{}); len(g) != 1 || g[0] != "Direction thin (1 entries)" {
+	if g := gaps(board.AgendaBook{}); len(g) != 1 || g[0] != "Goal thin (1 entries)" {
 		t.Fatalf("thin: %q", g)
 	}
-	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- a\n- b\n- c\n\n## Focus\n")
-	if g := gaps(board.AgendaBook{}); len(g) != 1 || g[0] != "no Focus" {
+	withAgenda(t, s, p, "# Agenda\n\n## Goal\n- a\n- b\n- c\n\n## Now\n")
+	if g := gaps(board.AgendaBook{}); len(g) != 1 || g[0] != "no milestone in Now" {
 		t.Fatalf("no focus: %q", g)
 	}
 	// #697: a Focus that is hard to put a number on is a done criterion,
@@ -72,7 +72,7 @@ func TestAgendaGaps(t *testing.T) {
 		t.Fatalf("a good agenda: %q", g)
 	}
 	stale := r.agendaGaps(p.ID, board.AgendaBook{Aligned: now.Add(-15 * 24 * time.Hour)}, *now)
-	if len(stale) != 1 || stale[0].metric || !strings.HasPrefix(stale[0].why, "Focus not confirmed by the person since 11-16") {
+	if len(stale) != 1 || stale[0].metric || !strings.HasPrefix(stale[0].why, "milestones not confirmed by the person since 11-16") {
 		t.Fatalf("stale: %+v", stale)
 	}
 }
@@ -83,7 +83,7 @@ func TestAgendaGaps(t *testing.T) {
 // count over, and a gap left a day after it is asked once more.
 func TestAgendaAlignPace(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaNormal)
-	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- 让人把工作异步交给 agent\n\n## Focus\n")
+	withAgenda(t, s, p, "# Agenda\n\n## 目标\n- 让人把工作异步交给 agent\n\n## 现在\n")
 	req, _ := s.CreateRequest(p.ID, "shiqimei", "Lower idle CPU", "do it")
 	finishNum(t, s, p, req.Number)
 	// The first look waits a little: the person may be filing the first
@@ -101,7 +101,7 @@ func TestAgendaAlignPace(t *testing.T) {
 	if len(w) != 1 {
 		t.Fatalf("wakes: %d", len(w))
 	}
-	for _, want := range []string{"## Agenda alignment", "- Direction thin (1 entries)", "- no Focus", "Direction:\n- 让人把工作异步交给 agent",
+	for _, want := range []string{"## Agenda alignment", "- Goal thin (1 entries)", "- no milestone in Now", "Goal:\n- 让人把工作异步交给 agent",
 		"NR-" + itoa(req.Number) + " Lower idle CPU", "north-star metric", "agenda action=metrics", "metric: now → target"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
@@ -169,7 +169,7 @@ func TestAgendaAlignPace(t *testing.T) {
 		t.Fatal(err)
 	}
 	aw := agendaWakes(t, s, p)
-	if len(aw) != 1 || !strings.Contains(aw[0].Body, "approved the metrics") || !strings.Contains(aw[0].Body, "Direction") {
+	if len(aw) != 1 || !strings.Contains(aw[0].Body, "approved the metrics") || !strings.Contains(aw[0].Body, "{NOW}") && !strings.Contains(aw[0].Body, "milestone in Now") {
 		t.Fatalf("approve wake: %+v", aw)
 	}
 	takeAll(t, s, p)
@@ -207,7 +207,7 @@ func TestAskBackoff(t *testing.T) {
 // ask over it until it has waited a day. Tight quota: no ask. Off: none.
 func TestAgendaAlignWaitsAndHolds(t *testing.T) {
 	r, s, p, now, level := agendaRunner(t, QuotaTight)
-	withAgenda(t, s, p, "# Agenda\n\n## Direction\n\n## Focus\n")
+	withAgenda(t, s, p, "# Agenda\n\n## Goal\n\n## Now\n")
 	r.alignIfDue(p.ID, *now)
 	*now = now.Add(alignFirstLook)
 	if next, _ := r.alignIfDue(p.ID, *now); !next.Equal(now.Add(alignTightRecheck)) || len(alignWakes(t, s, p)) != 0 {
@@ -238,8 +238,8 @@ func TestAgendaAlignStale(t *testing.T) {
 	})
 	r.alignIfDue(p.ID, *now)
 	w := alignWakes(t, s, p)
-	if len(w) != 1 || !strings.Contains(w[0].Body, "Check the Focus") || strings.Contains(w[0].Body, "north-star") ||
-		!strings.Contains(w[0].Body, "Focus:\n- daemon 空闲 CPU 从 5% 降到 1% 以下") {
+	if len(w) != 1 || !strings.Contains(w[0].Body, "Check the milestones") || strings.Contains(w[0].Body, "north-star") ||
+		!strings.Contains(w[0].Body, "Now:\n- daemon 空闲 CPU 从 5% 降到 1% 以下") {
 		t.Fatalf("stale wake: %+v", w)
 	}
 }
@@ -253,7 +253,7 @@ func TestAgendaAlignWiring(t *testing.T) {
 		t.Fatalf("the work session still asks for a Focus: %q", got)
 	}
 	r.Agenda.AlignOff = true
-	if got := r.alignSection(p.ID, board.AgendaBook{}, nil, *now); !strings.Contains(got, "has no Focus") {
+	if got := r.alignSection(p.ID, board.AgendaBook{}, nil, *now); !strings.Contains(got, "has no milestone in Now") {
 		t.Fatalf("alignment off: %q", got)
 	}
 	r.Agenda.AlignOff = false
@@ -304,7 +304,7 @@ func TestAgendaAlignSetup(t *testing.T) {
 		t.Fatalf("wakes: %d", len(w))
 	}
 	for _, want := range []string{"- the agenda is empty", "地图瓦片服务", "Repository: acme/tiles", "README.md (start):\n```\n# Tiles\n\nA map tile server for delivery apps.\n```",
-		"Set the agenda up", "direction = the Direction you draft", "先测"} {
+		"Set the agenda up", "direction = the Goal's directions you draft", "先测"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
 		}
@@ -314,7 +314,7 @@ func TestAgendaAlignSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := lastProposal(t, s, p)
-	if card.Body != "你最关心哪个数字？\n\n**方向**\n- 给配送应用提供地图瓦片\n- 稳定、便宜\n\n**推荐**\n- 瓦片 p95 延迟：先测 → < 50 ms\n\n**依据**\n- README" {
+	if card.Body != "你最关心哪个数字？\n\n**目标**\n- 给配送应用提供地图瓦片\n- 稳定、便宜\n\n**推荐**\n- 瓦片 p95 延迟：先测 → < 50 ms\n\n**依据**\n- README" {
 		t.Fatalf("card %q", card.Body)
 	}
 	if _, err := tools.Call("agenda", json.RawMessage(`{"action":"align","title":"t","plan":["p"],"direction":["x"]}`)); err == nil {
@@ -325,7 +325,7 @@ func TestAgendaAlignSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	aw := agendaWakes(t, s, p)
-	if len(aw) != 1 || !strings.Contains(aw[0].Body, "Direction was approved too") || !strings.Contains(aw[0].Body, "- 给配送应用提供地图瓦片") || !strings.Contains(aw[0].Body, "watcher action=create") {
+	if len(aw) != 1 || !strings.Contains(aw[0].Body, "goal was approved too") || !strings.Contains(aw[0].Body, "- 给配送应用提供地图瓦片") || !strings.Contains(aw[0].Body, "watcher action=create") {
 		t.Fatalf("approve wake: %+v", aw)
 	}
 }
@@ -343,7 +343,7 @@ func TestFocusMeasuredOrNot(t *testing.T) {
 	body := r.agendaBody(p.ID, *now, now.Add(-time.Hour), nil, nil, focus, true)
 	for _, want := range []string{"daemon 空闲 CPU 从 5% 降到 1% 以下 — no trigger measures it yet: create one",
 		"侧边栏和卡片全部对齐参考设计的样式 — no number: judge it by the threads done and the person's word",
-		"Focus without a number (progress is the person's call):\n- 侧边栏和卡片全部对齐参考设计的样式", "asking whether this is going as they expect"} {
+		"Milestones without a number (progress is the person's call):\n- 侧边栏和卡片全部对齐参考设计的样式", "asking whether this is going as they expect"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
@@ -363,7 +363,7 @@ func TestFocusMeasuredOrNot(t *testing.T) {
 		t.Fatalf("alignment: %q", got)
 	}
 	sys := r.systemPrompt(p.ID)
-	for _, want := range []string{"A Focus with a number needs a trigger", "such a Focus is a checkable done criterion", "don't make one up"} {
+	for _, want := range []string{"A milestone with a number needs a trigger", "such a milestone has a checkable done criterion", "don't make one up"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
@@ -383,7 +383,7 @@ func TestFocusMeasuredOrNot(t *testing.T) {
 // week later, not a day.
 func TestAgendaAlignIgnored(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
-	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- a\n- b\n- c\n\n## Focus\n")
+	withAgenda(t, s, p, "# Agenda\n\n## Goal\n- a\n- b\n- c\n\n## Now\n")
 	r.alignIfDue(p.ID, *now)
 	*now = now.Add(alignFirstLook)
 	r.alignIfDue(p.ID, *now)
