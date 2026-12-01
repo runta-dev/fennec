@@ -2314,6 +2314,10 @@ impl Render for FennecWindow {
         let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
         motion_layer::begin_frame();
+        // FEN-424: every `.hover()` background fades in and out over Grok
+        // Bot's 150 ms (gpui patch, `set_hover_fade`); Reduce motion
+        // switches at once. Frames run only while a fade moves.
+        gpui::set_hover_fade(if ui::reduce_motion() { Duration::ZERO } else { hover_fade::DURATION });
         // Spinners in the window's own tree (the session tab row) are
         // painted by the motion layer too.
         motion_layer::present(motion_layer::PaneId::Window);
