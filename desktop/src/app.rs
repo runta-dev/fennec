@@ -2238,7 +2238,7 @@ impl FennecWindow {
                 // FEN-434: "5m" → "6m" swaps like a status (only when the
                 // words change, never per tick).
                 swap::swap_text(format!("card-age-{n}"), age, |d| d).end().flex_none().into_any_element(),
-                // In review's Mark done (FEN-302) ends the meta line; it
+                // In review's Mark done (FEN-302), at the title's right; it
                 // fades in and out with the status like the mark.
                 swap::swap(
                     format!("card-action-{n}"),
@@ -2301,19 +2301,28 @@ impl FennecWindow {
                     .flex_1()
                     .min_w_0()
                     .gap(px(2.0))
-                    // FEN-318: the title leads, on one line, out to the
-                    // card's right edge (FEN-444: nothing at its right).
+                    // FEN-318: the title leads, on one line. In review's
+                    // Mark done (FEN-302) sits at its right, in the card's
+                    // top-right corner (user trial, FEN-444); the title
+                    // truncates before it. Otherwise the title runs to the
+                    // card's right edge.
                     .child(
-                        div()
-                            .debug_selector(move || format!("session-card-title-{n}"))
+                        h_flex()
                             .h(px(CARD_TITLE_LINE))
-                            .line_height(px(CARD_TITLE_LINE))
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(c("f_text"))
-                            .child(r.title.clone()),
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .debug_selector(move || format!("session-card-title-{n}"))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .line_height(px(CARD_TITLE_LINE))
+                                    .truncate()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c("f_text"))
+                                    .child(r.title.clone()),
+                            )
+                            .child(action),
                     )
                     // FEN-330: one line of what was asked, in the person's
                     // own words, so the card says what the thread is about.
@@ -2332,8 +2341,8 @@ impl FennecWindow {
                     // FEN-444: all the meta on one quiet line: the key and
                     // the agent's icon at the left, the age at the card's
                     // right edge, no separators (user: drop the dots, align
-                    // the time to the right). In review's Mark done sits just left
-                    // of the age. No tags (FEN-326), no reply count.
+                    // the time to the right). No tags (FEN-326), no reply
+                    // count.
                     .child(
                         h_flex()
                             .debug_selector(move || format!("session-card-meta-{n}"))
@@ -2345,7 +2354,6 @@ impl FennecWindow {
                             .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 13.0)))
                             .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
                             .child(div().flex_1())
-                            .child(action)
                             .child(age),
                     ),
             );
