@@ -2,7 +2,7 @@
 //! with FENNEC_DESKTOP_SHOT=<file.png>, writing `<file.png>.request` makes the
 //! window show what it names (`project:<id>`, `request:<n>`,
 //! `settings:<id>:<general|knowledge|queue|agents>`, `session:<address>`,
-//! or nothing) and save its next frame to the PNG, then delete the request.
+//! `main`, or nothing) and save its next frame to the PNG, then delete the request.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
