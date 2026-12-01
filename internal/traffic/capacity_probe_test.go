@@ -2,10 +2,14 @@ package traffic
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,5 +65,28 @@ func TestCapacityMissingWriteCompletionHonorsDeadline(t *testing.T) {
 	})}
 	if _, err := uploadCapacity(ctx, client, DefaultCapacityConfig()); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCapacityProxyMeasurementPreservesPreviousBudget(t *testing.T) {
+	for _, issuer := range []string{"Runta Egress CA", "runta-egress-gateway-intermediate:worker"} {
+		t.Run(issuer, func(t *testing.T) {
+			monitor := NewCapacityMonitor()
+			monitor.bps = 100000
+			monitor.budget = 90000
+			applied := false
+			monitor.SetTarget(func(Config) error { applied = true; return nil })
+			monitor.client = &http.Client{Transport: capacityTransport(func(request *http.Request) (*http.Response, error) {
+				httptrace.ContextClientTrace(request.Context()).WroteRequest(httptrace.WroteRequestInfo{})
+				return &http.Response{StatusCode: 204, Header: make(http.Header), Body: http.NoBody,
+					TLS: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{Issuer: pkix.Name{CommonName: issuer}}}}}, nil
+			})}
+			if _, err := monitor.Detect(context.Background(), DefaultCapacityConfig()); err == nil || !strings.Contains(err.Error(), "HTTPS egress proxy") {
+				t.Fatalf("intercepted measurement accepted: %v", err)
+			}
+			if applied || monitor.Detected() != 100000 || monitor.budget != 90000 {
+				t.Fatal("unrelated path changed the SSH budget")
+			}
+		})
 	}
 }

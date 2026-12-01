@@ -149,8 +149,9 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
-		DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return b.dial(ctx) },
-		DisableKeepAlives: true,
+		DialContext:        func(ctx context.Context, _, _ string) (net.Conn, error) { return b.dial(ctx) },
+		DisableKeepAlives:  true,
+		DisableCompression: b.local,
 	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	request, err := http.NewRequestWithContext(ctx, method, "http://board.fennec"+path, payload)
 	if err != nil {

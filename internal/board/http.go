@@ -642,6 +642,12 @@ func (s Store) Handler() http.Handler {
 		reply(w, queue, err)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if r.Method != http.MethodHead && acceptsGzip(r.Header) {
+			compressed := &compressedResponse{ResponseWriter: w}
+			defer compressed.close()
+			w = compressed
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		// Only the resident socket's in-memory client calls this; refuse

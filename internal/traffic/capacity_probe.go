@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"strings"
 	"time"
 )
 
@@ -59,6 +60,13 @@ func uploadCapacity(ctx context.Context, client *http.Client, cfg CapacityConfig
 		return 0, err
 	}
 	defer response.Body.Close()
+	if response.TLS != nil {
+		for _, certificate := range response.TLS.PeerCertificates {
+			if certificate.Issuer.CommonName == "Runta Egress CA" || strings.HasPrefix(certificate.Issuer.CommonName, "runta-egress-gateway-intermediate:") {
+				return 0, errors.New("capacity probe traversed the HTTPS egress proxy, not the SSH egress path")
+			}
+		}
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return 0, fmt.Errorf("capacity upload returned HTTP %d", response.StatusCode)
 	}

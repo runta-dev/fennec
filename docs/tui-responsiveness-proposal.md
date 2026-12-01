@@ -2,7 +2,7 @@
 
 ## Current source summary (2026-11-17, 9553de0)
 
-The adaptive capacity monitor and `traffic-v5` broker supersede the fixed v4
+The adaptive capacity monitor and `traffic-v6` broker supersede the fixed v4
 budgets described below. `internal/traffic/capacity.go` sets the current ceiling
 to 450,000 bytes/s (3.6 Mbps) for the selected 4 Mbps egress profile; unknown
 initial capacity falls back to 128 KiB/s. These are configuration values, not
@@ -189,7 +189,7 @@ paired WAN validation of the new budget must be recorded separately.
 
 ### Adaptive budget safety (2026-11-17)
 
-The adaptive broker uses `traffic-v5`. Existing brokers drain with their live
+The adaptive broker uses `traffic-v6`. Existing brokers drain with their live
 sessions; new clients must not silently join a v4 broker with the old capacity
 probe. During coexistence the versions still have independent aggregate budgets.
 
@@ -200,6 +200,14 @@ connection establishment, TLS, upload and the complete bounded response. A TCP
 write into local buffers is not a measurement. Redirects, TLS errors, incomplete
 requests/responses, non-2xx status, cancellation and timeouts preserve the last
 accepted budget. The upload contains random synthetic bytes only, never user data.
+
+FEN-501 rejects measurements whose verified TLS peer chain identifies Runta's
+HTTPS egress proxy. That path measures the proxy's upstream upload and cannot
+set the separate SSH egress budget. A rejected result preserves the last valid
+budget, or the 128 KiB/s startup fallback. The v6 registration directory keeps
+new connections from inheriting a v5 broker's proxy-derived budget; existing
+sessions drain without being terminated. Direct slow-link measurements still
+reduce the budget, with no new rate floor.
 
 This measures payload throughput to that endpoint, not host wire capacity or the
 SSH path. Budgets leave 10% measurement headroom and reserve up to 32 KiB/s for
