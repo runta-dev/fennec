@@ -132,10 +132,10 @@
   56% { opacity:0; stroke-dashoffset:0; }
   57%, 100% { opacity:0; stroke-dashoffset:1; }
 }
-/* Codex's handoff: launch at 7%, land on its row at 23%. */
+/* Codex's handoff: launch at 7%, land on its row at 23% (wide layout: the Cloud row icon is 143 right of the laptop). */
 @keyframes hl-fly-x {
   0%, 7% { transform:translateX(0); animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
-  23%, 26% { transform:translateX(275px); }
+  23%, 26% { transform:translateX(143px); }
   27%, 100% { transform:translateX(0); }
 }
 @keyframes hl-fly-y {
@@ -158,7 +158,12 @@
 /* iPhone: asleep on a light lock screen until the Mac sleeps (57%), then wakes on the cloud link,
    shows the three running agents and a finished-check notice (64%), and
    sleeps again as the Mac reopens (84%). */
-.hero-loop :is(.hl-phone-body,.hl-phone-link) { vector-effect:non-scaling-stroke; }
+.hero-loop :is(.hl-phone-body,.hl-phone-link,.hl-phone-arrow) { vector-effect:non-scaling-stroke; }
+.hero-loop .hl-phone-arrow { fill:none; stroke:#c4c4c4; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; }
+.hero-loop .hl-phone-pulse-in { animation-delay:.3s; }
+/* Wide layout: Laptop, Cloud, then iPhone on the right. */
+.hero-loop.is-wide .hl-cloud { transform:translateX(-132px); }
+.hero-loop.is-wide .hl-phone { transform:translateX(322px); }
 .hero-loop .hl-phone-body { fill:var(--surface); stroke:var(--border); }
 .hero-loop .hl-phone-screen { fill:var(--bg); }
 .hero-loop .hl-phone-clock { font-size:15px; font-weight:300; fill:var(--muted); letter-spacing:-.02em; }
