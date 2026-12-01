@@ -14,8 +14,11 @@
 //! its bottom right, the Done label of review replies (`state_badge`). The
 //! notice has no Stop (people tapped it by accident): a trigger is stopped
 //! from its detail page in the Triggers tab, and the notice then ends in a
-//! quiet "Stopped". A card's own words follow the language the owner agent
-//! wrote it in, so a Chinese card never carries an English head.
+//! quiet "Stopped". FEN-477 (#713): a card's own words (its head, buttons
+//! and settled label) are the app's, in the app's language, like every
+//! other label; only what the owner agent wrote (title, why, lists) keeps
+//! the language it was written in. (FEN-456 had them follow the card's
+//! text, so an English app showed "已批准".)
 //!
 //! The card is drawn once per change like any message (no animation, so no
 //! idle cost), on the agent's side, in the bubble's fill with a hairline
@@ -36,23 +39,20 @@ impl FennecWindow {
     ) -> AnyElement {
         let w = &p.watcher;
         if let Some(d) = p.demand.as_ref().filter(|_| p.action == "request") {
-            let lang = written_in(&[&d.title, &m.body]);
-            return self.card(m, tl("demand_proposal", lang), None, d.title.clone(), on_link)
+            return self.card(m, t("demand_proposal"), None, d.title.clone(), on_link)
                 .child(self.demand_evidence(d, key))
-                .child(self.proposal_footer(project, key, m.id, p, lang, window, cx))
+                .child(self.proposal_footer(project, key, m.id, p, window, cx))
                 .into_any_element();
         }
         // FEN-471: an agenda card: the week's plan, or one aligning the
         // priorities. No icon; the body is the two lists; it ends in Approve
         // alone (the person changes it by answering in a few words).
         if let Some(a) = p.agenda.as_ref().filter(|_| p.action == "agenda") {
-            let lang = written_in(&[&w.title, &m.body]);
             let head = if a.kind == "align" { "agenda_align" } else { "agenda_week" };
-            return self.card(m, tl(head, lang), None, w.title.clone(), on_link)
-                .child(self.proposal_footer(project, key, m.id, p, lang, window, cx))
+            return self.card(m, t(head), None, w.title.clone(), on_link)
+                .child(self.proposal_footer(project, key, m.id, p, window, cx))
                 .into_any_element();
         }
-        let lang = written_in(&[&w.title, &m.body]);
         let head = match (p.action.as_str(), p.state.as_str()) {
             ("create", "started" | "stopped") | (_, "auto") => "watcher_started",
             ("retire", _) => "watcher_proposal_retire",
@@ -60,11 +60,11 @@ impl FennecWindow {
             ("update", _) => "watcher_proposal_update",
             _ => "watcher_proposal_create",
         };
-        let card = self.card(m, tl(head, lang), Some((project, w)), w.title.clone(), on_link);
+        let card = self.card(m, t(head), Some((project, w)), w.title.clone(), on_link);
         if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
-            return self.started_notice(card, m.id, p, lang);
+            return self.started_notice(card, m.id, p);
         }
-        card.child(self.proposal_footer(project, key, m.id, p, lang, window, cx)).into_any_element()
+        card.child(self.proposal_footer(project, key, m.id, p, window, cx)).into_any_element()
     }
 
     /// What every card shares: the muted line naming it, the icon (a
@@ -137,7 +137,7 @@ impl FennecWindow {
     /// #494: a trigger started without asking. No buttons (FEN-456); once
     /// stopped from its detail page, its why dims and it ends in a quiet
     /// "Stopped" at its bottom right.
-    fn started_notice(&self, card: Stateful<Div>, id: u64, p: &board::WatcherProposal, lang: &str) -> AnyElement {
+    fn started_notice(&self, card: Stateful<Div>, id: u64, p: &board::WatcherProposal) -> AnyElement {
         if p.state != "stopped" {
             return card.into_any_element();
         }
@@ -147,7 +147,7 @@ impl FennecWindow {
                 .w_full()
                 .mt(px(12.0))
                 .justify_end()
-                .child(self.state_badge(false, tl("ingestion_stopped", lang), None, 12.0)),
+                .child(self.state_badge(false, t("ingestion_stopped"), None, 12.0)),
         )
         .into_any_element()
     }
@@ -169,7 +169,7 @@ impl FennecWindow {
         }
     }
 
-    fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, lang: &str, window: &mut Window, cx: &Context<Self>) -> AnyElement {
+    fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, window: &mut Window, cx: &Context<Self>) -> AnyElement {
         let retire = p.action == "retire";
         let footer = h_flex().w_full().mt(px(12.0)).gap(px(6.0)).items_center().justify_end();
         if p.state == "pending" {
@@ -179,7 +179,7 @@ impl FennecWindow {
             let reject = {
                 let project = project.to_owned();
                 let forget = SharedString::from(format!("proposal-reject-{id}"));
-                crate::app::mark_done::message_button(forget.clone(), None, tl(no, lang), window)
+                crate::app::mark_done::message_button(forget.clone(), None, t(no), window)
                     .debug_selector(move || format!("proposal-reject-{id}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -190,7 +190,7 @@ impl FennecWindow {
             let approve = {
                 let project = project.to_owned();
                 let forget = SharedString::from(format!("proposal-approve-{id}"));
-                crate::app::mark_done::message_button(forget.clone(), Some("check"), tl(yes, lang), window)
+                crate::app::mark_done::message_button(forget.clone(), Some("check"), t(yes), window)
                     .debug_selector(move || format!("proposal-approve-{id}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -214,7 +214,7 @@ impl FennecWindow {
         };
         footer
             .debug_selector(move || format!("proposal-state-{id}"))
-            .child(self.state_badge(mark, tl(label, lang), filed, 12.0))
+            .child(self.state_badge(mark, t(label), filed, 12.0))
             .into_any_element()
     }
 
@@ -279,33 +279,6 @@ impl FennecWindow {
     }
 }
 
-/// `desktop.<key>` in `lang`.
-fn tl(key: &str, lang: &str) -> String {
-    crate::i18n::text_in(key, lang)
-}
-
-/// FEN-456: the language a card was written in (the owner agent writes in
-/// the person's), so its own words match it: Chinese when Han characters
-/// are a fair share of the letters (thread keys like FEN-257 don't tip a
-/// Chinese text), English when it has Latin letters only, else the window's.
-pub(super) fn written_in(texts: &[&str]) -> &'static str {
-    let (mut han, mut latin) = (0usize, 0usize);
-    for ch in texts.iter().flat_map(|s| s.chars()) {
-        if matches!(ch, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}') {
-            han += 1;
-        } else if ch.is_ascii_alphabetic() {
-            latin += 1;
-        }
-    }
-    if han > 0 && han * 3 >= latin {
-        "zh-CN"
-    } else if latin > 0 {
-        "en-US"
-    } else {
-        crate::i18n::language()
-    }
-}
-
 /// FEN-451: the thread an approved thread proposal filed, for its label.
 fn demand_ref(p: &board::WatcherProposal, key: &str) -> Option<String> {
     p.demand.as_ref().map(|d| d.thread).filter(|n| *n > 0).map(|n| reference(&n.to_string(), key))
@@ -318,19 +291,25 @@ fn reference(r: &str, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{reference, written_in};
+    use super::reference;
 
-    /// FEN-456: the notice in #588 read "Added a trigger" over a Chinese
-    /// title; a card's own words now follow what the owner agent wrote.
+    /// FEN-477 (#713): every word a card draws itself comes from the app's
+    /// catalog, in both languages, so an English app shows "Approved" under
+    /// a Chinese card and a Chinese one "已批准".
     #[test]
-    fn a_card_reads_in_the_language_it_was_written_in() {
-        let body = "CI 你已经让我修了好几次（FEN-257、FEN-269，这次又一次）。以后 main 上的 CI 一挂，我直接开单去修，不用你再说。";
-        assert_eq!(written_in(&["CI 挂了自动修", body]), "zh-CN");
-        assert_eq!(written_in(&["Fix CI when it fails", "CI on main failed again (FEN-257, FEN-269); I'll file a fix each time."]), "en-US");
-        assert_eq!(written_in(&["Recheck FEN-412", "See whether the 触发器 copy landed after the next release, then tell you."]), "en-US");
-        assert_eq!(crate::i18n::text_in("watcher_started", written_in(&["CI 挂了自动修", body])), "新增触发器");
-        assert_eq!(crate::i18n::text_in("proposal_approved", "zh-CN"), "已批准");
-        assert_eq!(crate::i18n::text_in("proposal_rejected", "en-US"), "Rejected");
+    fn card_labels_are_the_apps_in_both_languages() {
+        let keys = [
+            "demand_proposal", "agenda_align", "agenda_week", "watcher_started", "watcher_proposal_retire",
+            "watcher_proposal_logic", "watcher_proposal_update", "watcher_proposal_create", "watcher_retire",
+            "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved", "agenda_answered",
+            "proposal_rejected", "watcher_superseded", "ingestion_stopped", "resolve", "resolved",
+        ];
+        let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
+        for key in keys {
+            let (en, zh) = (crate::i18n::text_in(key, "en-US"), crate::i18n::text_in(key, "zh-CN"));
+            assert!(en != key && !han(&en), "{key}: {en}");
+            assert!(han(&zh), "{key}: {zh}");
+        }
     }
 
     #[test]
