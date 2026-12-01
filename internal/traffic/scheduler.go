@@ -163,6 +163,20 @@ func (s *Scheduler) write(ctx context.Context, flow string, class Class, wireByt
 		return s.ctx.Err()
 	}
 	p := &packet{ctx: ctx, flow: flow, class: class, bytes: wireBytes, write: write, retry: retry, done: make(chan error, 1)}
+	// FEN-468: with nothing queued and the budget available, there is nothing
+	// to order or pace, so the caller writes the packet itself instead of
+	// handing it to drain and waiting to be handed the result (two goroutine
+	// switches per packet: most of the idle Mac daemon's wakeups).
+	switch state, err := s.writeNow(p); state {
+	case written:
+		<-s.slots
+		return err
+	case requeued:
+		// drain retries it, answers on p.done and frees the slot.
+		stop := context.AfterFunc(ctx, s.signal)
+		defer stop()
+		return <-p.done
+	}
 	stop := context.AfterFunc(ctx, s.signal)
 	defer stop()
 	s.mu.Lock()
@@ -174,6 +188,59 @@ func (s *Scheduler) write(ctx context.Context, flow string, class Class, wireByt
 	s.mu.Unlock()
 	s.signal()
 	return <-p.done
+}
+
+type fastPath uint8
+
+const (
+	notNow   fastPath = iota // queue p as usual
+	written                  // p was written; err is its result
+	requeued                 // p is queued and drain is running
+)
+
+// writeNow writes p in the caller when the scheduler is idle (nothing queued,
+// drain not running) and the budget allows it now, holding the scheduler as
+// drain would. A write the destination couldn't take (ErrWouldBlock on
+// TryWrite) is put first in the queue for drain to retry.
+func (s *Scheduler) writeNow(p *packet) (fastPath, error) {
+	s.mu.Lock()
+	now := time.Now()
+	if s.running || len(s.queue) > 0 || s.ctx.Err() != nil || p.ctx.Err() != nil || s.delay(p, now) > 0 {
+		s.mu.Unlock()
+		return notNow, nil
+	}
+	s.running = true
+	urgentRun, lastFlow := s.urgentRun, s.lastFlow
+	s.root.take(p.bytes, now)
+	if p.class == Bulk {
+		s.bulk.take(p.bytes, now)
+		s.urgentRun = 0
+	} else {
+		s.urgentRun++
+	}
+	s.lastFlow[p.class] = p.flow
+	s.mu.Unlock()
+	err := p.write()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p.retry && errors.Is(err, ErrWouldBlock) {
+		s.root.tokens = min(s.root.burst, s.root.tokens+float64(p.bytes))
+		if p.class == Bulk {
+			s.bulk.tokens = min(s.bulk.burst, s.bulk.tokens+float64(p.bytes))
+		}
+		s.urgentRun, s.lastFlow = urgentRun, lastFlow
+		p.ready = time.Now().Add(5 * time.Millisecond)
+		// Before anything queued meanwhile (FIFO within a flow).
+		s.queue = append([]*packet{p}, s.queue...)
+		go s.drain() // running stays true: drain owns it now
+		return requeued, nil
+	}
+	if len(s.queue) > 0 {
+		go s.drain()
+	} else {
+		s.running = false
+	}
+	return written, err
 }
 
 func (s *Scheduler) delay(p *packet, now time.Time) time.Duration {
