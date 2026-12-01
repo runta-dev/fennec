@@ -111,10 +111,10 @@ func grouped(n int) string {
 func says(agent, quote string) string { return displayNames[agent] + " says... \"" + quote + "\"" }
 
 // CardOrder is the deck order by card ID. Card 1 is the number-free
-// opener with the three axis questions; the persona reveal comes second
-// to last and the Fennec finale last. A card with nothing to show (no
-// recorded tokens) is left out.
-var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "persona", "finale"}
+// opener with the three axis questions; the persona reveal is last and
+// carries the share action. A card with nothing to show (no recorded
+// tokens) is left out.
+var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "persona"}
 
 // Compact writes a large count the way a headline says it: 2.4 billion,
 // 316 million, or the grouped number below a million.
@@ -265,13 +265,11 @@ func buildCards(r Report) []Card {
 		Footnote: verdict,
 		Vars: map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "badges": badges, "agents_with_data": CrewSize(r),
 			"sessions": r.Total.Sessions, "active_days": r.Total.ActiveDays, "first_date": r.Total.FirstDate}}
-	finale := Card{ID: "finale", Speaker: "fennec", TemplateID: "finale_v1", Vars: map[string]any{"art": "fennec_fox"},
-		Lines: []string{"That's your year.", "Same crew, next year?"}, Footnote: "Made with Fennec"}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b
 	}
-	byID := map[string]Card{"opening": opening, "words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona, "finale": finale}
+	byID := map[string]Card{"opening": opening, "words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona}
 	if tokens, ok := tokensCard(r); ok {
 		byID["tokens"] = tokens
 	}

@@ -208,14 +208,17 @@ func TestSpeakersAndTies(t *testing.T) {
 	r.Total.WordsFromMe = 11
 	r.Persona = Choose(nil, PersonaInputFrom(r))
 	cards := buildCards(r)
-	ids := []string{"opening", "words", "crew", "rhythm", "persona", "finale"}
+	ids := []string{"opening", "words", "crew", "rhythm", "persona"}
+	if len(cards) != len(ids) {
+		t.Fatalf("%d cards", len(cards))
+	}
 	for i, c := range cards {
 		if c.ID != ids[i] {
 			t.Fatalf("card %d is %s", i, c.ID)
 		}
 	}
 	// words: tie on words goes to codex; crew: tie on messages, grok has more sessions.
-	if cards[0].Speaker != "fennec" || cards[0].Vars["art"] != "persona_silhouette" || cards[5].Speaker != "fennec" || cards[1].Speaker != "codex" || cards[2].Speaker != "grok" || cards[3].Speaker != "codex" || cards[4].Speaker != "crew" {
+	if cards[0].Speaker != "fennec" || cards[0].Vars["art"] != "persona_silhouette" || cards[1].Speaker != "codex" || cards[2].Speaker != "grok" || cards[3].Speaker != "codex" || cards[4].Speaker != "crew" {
 		t.Fatalf("speakers %v %v %v %v", cards[1].Speaker, cards[2].Speaker, cards[3].Speaker, cards[4].Speaker)
 	}
 	// The speaker quotes its own words, not the total.
@@ -335,7 +338,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 0 || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }
@@ -544,7 +547,7 @@ func TestTokenCounting(t *testing.T) {
 	for _, c := range r.Cards {
 		ids = append(ids, c.ID)
 	}
-	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,persona,finale" {
+	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,persona" {
 		t.Fatalf("order %v", ids)
 	}
 	tc := cardByID(r, "tokens")
@@ -558,7 +561,7 @@ func TestTokenCounting(t *testing.T) {
 
 	// Moving the ID in CardOrder moves the card.
 	defer func(old []string) { CardOrder = old }(CardOrder)
-	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "persona", "finale"}
+	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "persona"}
 	if r, _ := collect(t, home); r.Cards[0].ID != "tokens" {
 		t.Fatalf("first %s", r.Cards[0].ID)
 	}

@@ -115,17 +115,13 @@ func art(id string, fallback template.URL) template.URL {
 }
 
 type view struct {
-	CSS       template.CSS
-	Brand1    brand
-	Brand     brand
-	Tag       string
-	Opening   template.URL
-	Questions []string
-	Lede      string
-	Finale    struct {
-		Art              template.URL
-		Hero, Lede, Foot string
-	}
+	CSS        template.CSS
+	Brand1     brand
+	Brand      brand
+	Tag        string
+	Opening    template.URL
+	Questions  []string
+	Lede       string
 	Beats      map[string]*wrapped.Beat
 	PersonaIDs string
 	Words      struct {
@@ -231,9 +227,6 @@ func build(r wrapped.Report) view {
 			v.Beats[c.ID] = c.Beat
 		}
 		switch c.ID {
-		case "finale":
-			v.Finale.Art = art("finale", dataURL("opening.webp", "image/webp"))
-			v.Finale.Hero, v.Finale.Lede, v.Finale.Foot = line(c, 0), line(c, 1), c.Footnote
 		case "tokens":
 			v.Tokens.Lead, v.Tokens.Exact, v.Tokens.Footnote = line(c, 0), line(c, 2), c.Footnote
 			head := strings.TrimSuffix(line(c, 1), " tokens.") // "2.4 billion"
@@ -334,7 +327,7 @@ func monthDay(date string) string {
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.
 func ShareText(r wrapped.Report) string {
-	return fmt.Sprintf("My Agents Wrapped %d: Apparently I'm the %s. %d sessions with %d agents over %d active days. Made with Fennec.",
+	return fmt.Sprintf("My Agents Wrapped %d: I'm the %s. %d sessions with %d agents over %d active days. Made with Fennec.",
 		r.Year, r.Persona.Title, r.Total.Sessions, wrapped.CrewSize(r), r.Total.ActiveDays)
 }
 

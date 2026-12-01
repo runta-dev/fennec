@@ -99,7 +99,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .start .nmf input{display:block;margin:8px auto 0;width:260px;font:18px -apple-system,BlinkMacSystemFont,sans-serif;text-align:center;border-radius:10px;border:1px solid #444;background:#1c1c1c;color:#fff;padding:10px}
 .actions .as{width:100%;font-size:24px;color:var(--muted);margin:4px 0}
 .actions .as a{color:var(--primary)}
-/* v9: axis questions, persona reveal, finale, three-beat stat cards. */
+/* v9: axis questions, persona reveal, three-beat stat cards. */
 .c1 .art{width:620px;height:620px;margin:90px auto 0;mix-blend-mode:normal}
 .c1 .qs{margin-top:40px;font-size:112px;font-weight:500;letter-spacing:-5px;line-height:1.08}
 .c1 .qs div:nth-child(2){color:var(--primary)}
@@ -110,12 +110,10 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .chips{display:flex;flex-wrap:wrap;gap:16px;margin-top:40px}
 .c5 .chips span{font-size:28px;border:1px solid var(--border);background:var(--soft);border-radius:30px;padding:12px 26px}
 .c5 .chips .bd{color:var(--primary);border-color:#f6c9a0}
-.c5 .row,.story .c5 .row{bottom:180px}
-.story .c5 .foot{display:flex}
-.cf .art{display:block;width:860px;height:860px;margin:80px 0 0 -96px;mix-blend-mode:multiply}
-.cf .h{font-size:132px;letter-spacing:-6px;margin-top:10px}
-.cf .lede{margin-top:24px;font-size:52px;color:var(--gray);font-weight:500;letter-spacing:-1px}
-.cf .actions{position:absolute;left:96px;right:96px;bottom:150px;display:flex;flex-wrap:wrap;gap:20px;align-items:center;z-index:2}
+.c5 .row{bottom:180px}
+.story .c5 .row{bottom:330px}
+.c5 .actions .as{order:2}
+.c5 .actions .hint{order:3}
 .beats{position:absolute;left:96px;right:96px;bottom:260px}
 .beats .in{font-size:46px;font-weight:500;letter-spacing:-1px;line-height:1.2}
 .beats .tk{margin-top:22px;font-size:32px;line-height:1.35;color:var(--muted);border-left:6px solid var(--primary);padding-left:24px}

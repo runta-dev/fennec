@@ -102,8 +102,17 @@ func TestCardCopyAndArt(t *testing.T) {
 		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
 	}
-	if p, _ = Card(r, 6); !strings.Contains(string(p), "data:image/webp;base64,") && !strings.Contains(string(p), "data:image/png;base64,") || !strings.Contains(string(p), "That&#39;s your year.") || !strings.Contains(string(p), "Made with Fennec") {
-		t.Fatal("finale card")
+	// The persona reveal is the last card; the deck has no finale and puts the share action on it.
+	if Cards(r) != 5 || strings.Contains(string(p), "Share to X") {
+		t.Fatal("persona card is not last, or the PNG card has the share action")
+	}
+	deck, _ := Deck(r, Options{PNG: true})
+	reveal := regexp.MustCompile(`(?s)<section class="card c5".*?</section>`).FindString(string(deck))
+	if !strings.Contains(reveal, `id="share"`) || !strings.Contains(reveal, `id="save"`) || strings.Contains(string(deck), "That&#39;s your year.") || strings.Contains(string(deck), `class="card cf"`) {
+		t.Fatal("share action is not on the persona card")
+	}
+	if got := ShareText(r); !strings.Contains(got, ": I'm the "+r.Persona.Title+". ") {
+		t.Fatalf("share text %q", got)
 	}
 	if got := ShareText(r); regexp.MustCompile(`https?:|@|/`).MatchString(got) {
 		t.Fatalf("share text %q", got)
@@ -210,7 +219,7 @@ func TestTokensCard(t *testing.T) {
 			t.Errorf("deck lacks %q", want)
 		}
 	}
-	if strings.Count(html, `class="seg"`) != 7 || Cards(r) != 7 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
+	if strings.Count(html, `class="seg"`) != 6 || Cards(r) != 6 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
 		t.Fatalf("segments %d", strings.Count(html, `class="seg"`))
 	}
 	if p, _ := Card(r, 2); !strings.Contains(string(p), "Your tokens") || strings.Contains(string(p), "Your words") {
@@ -219,7 +228,7 @@ func TestTokensCard(t *testing.T) {
 	if p, _ := Card(r, 1); regexp.MustCompile(`[0-9]`).MatchString(stripTags(string(p))) {
 		t.Fatal("card 1 shows a number")
 	}
-	if _, err := Card(r, 8); err == nil {
+	if _, err := Card(r, 7); err == nil {
 		t.Fatal("card 8 rendered")
 	}
 }
@@ -313,7 +322,7 @@ func TestStatCardsShowBeats(t *testing.T) {
 
 // Drawn art is optional: a slot without its local PNG keeps the placeholder.
 func TestPersonaArtFallback(t *testing.T) {
-	for _, p := range append(wrapped.Personas, wrapped.Persona{ID: "silhouette"}, wrapped.Persona{ID: "finale"}) {
+	for _, p := range append(wrapped.Personas, wrapped.Persona{ID: "silhouette"}) {
 		fallback := template.URL("data:placeholder")
 		got := art(p.ID, fallback)
 		if _, err := assets.ReadFile("assets/" + PersonaArtFile(p.ID)); err != nil {

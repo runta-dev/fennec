@@ -255,9 +255,9 @@ func TestBeatsHaveNoDigits(t *testing.T) {
 			t.Errorf("beat %+v", b)
 		}
 	}
-	// Card one and the finale hold no digits either.
+	// Card one holds no digits either.
 	for _, c := range buildCards(Report{Agents: map[string]Stats{}}) {
-		if c.ID == "opening" || c.ID == "finale" {
+		if c.ID == "opening" {
 			for _, l := range append(c.Lines, c.Footnote) {
 				if anyDigit.MatchString(l) {
 					t.Errorf("%s line %q", c.ID, l)
@@ -273,7 +273,7 @@ func TestCardOrder(t *testing.T) {
 	for _, c := range buildCards(r) {
 		ids = append(ids, c.ID)
 	}
-	if !slices.Equal(ids, []string{"opening", "tokens", "words", "crew", "rhythm", "persona", "finale"}) {
+	if !slices.Equal(ids, []string{"opening", "tokens", "words", "crew", "rhythm", "persona"}) {
 		t.Fatalf("order %v", ids)
 	}
 	if o := cardByIDIn(buildCards(r), "opening"); !slices.Equal(o.Lines, []string{"Day or Night?", "Solo or Team?", "Brief or Chatty?", "Your year answers them."}) {

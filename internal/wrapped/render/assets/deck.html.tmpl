@@ -8,12 +8,7 @@
  <div class="qs">{{range .Questions}}<div>{{.}}</div>{{end}}</div>
  <div class="lede">{{.Lede}}</div></div>
  <div class="foot"><span>Agents Wrapped</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "finale"}}<section class="card cf" id="card-{{index .Pos "finale"}}"><div class="wrap">{{template "brand" .Brand}}
- <img class="art" alt="" src="{{.Finale.Art}}">
- <div class="hero h">{{.Finale.Hero}}</div>
- <div class="lede">{{.Finale.Lede}}</div>
- {{if .Story}}<div class="actions"><button type="button" id="share" data-share="{{.ShareText}}" data-crew="{{.Persona.Crew}}">Share to X</button><div class="as" id="as">Sharing as <b id="asn">You</b> &middot; <a href="#" id="edit">edit</a></div>{{if .HasPNG}}<a class="btn" id="save" href="card-{{index .Pos "persona"}}.png" download="agents-wrapped.png">Save image</a>{{end}}<div class="hint">{{if .HasPNG}}Save the image, then attach the image you saved to your post.{{else}}Run fen wrapped with a local Chrome to get a shareable image.{{end}}</div></div>{{end}}</div>
- <div class="foot"><span>{{.Finale.Foot}}</span><span>fennec.runta.com</span></div></section>{{end}}
+{{define "actions"}}{{if .Story}}<div class="actions"><button type="button" id="share" data-share="{{.ShareText}}" data-crew="{{.Persona.Crew}}">Share to X</button><div class="as" id="as">Sharing as <b id="asn">You</b> &middot; <a href="#" id="edit">edit</a></div>{{if .HasPNG}}<a class="btn" id="save" href="card-{{index .Pos "persona"}}.png" download="agents-wrapped.png">Save image</a>{{end}}<div class="hint">{{if .HasPNG}}Save the image, then attach the image you saved to your post.{{else}}Run fen wrapped with a local Chrome to get a shareable image.{{end}}</div></div>{{end}}{{end}}
 {{define "words"}}<section class="card c2" id="card-{{index .Pos "words"}}"><div class="wrap">{{template "brand" .Brand}}
  <div class="label"><b>{{printf "%02d" (index .Pos "words")}}</b> / Your words</div>
  {{template "speaker" .Words.Speaker}}
@@ -48,9 +43,10 @@
  <div class="hero h o">{{.Persona.Name}}</div>
  <div class="pl">{{.Persona.Line}}</div>
  <div class="chips">{{range .Persona.Axes}}<span>{{.}}</span>{{end}}{{range .Persona.Badges}}<span class="bd">&#x2605; {{.}}</span>{{end}}</div>
- <div class="row">{{range .Persona.Stats}}<div><b{{if .ID}} id="{{.ID}}"{{end}}>{{.Value}}</b>{{.Label}}</div>{{end}}</div></div>
+ <div class="row">{{range .Persona.Stats}}<div><b{{if .ID}} id="{{.ID}}"{{end}}>{{.Value}}</b>{{.Label}}</div>{{end}}</div>
+ {{template "actions" .}}</div>
  <div class="foot"><span>{{.Persona.Verdict}}</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "finale"}}{{template "finale" .}}{{end}}{{end}}{{end}}
+{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{end}}{{end}}{{end}}
 {{define "tokens"}}<section class="card ct" id="card-{{index .Pos "tokens"}}"><div class="wrap">{{template "brand" .Brand}}
  <div class="label"><b>{{printf "%02d" (index .Pos "tokens")}}</b> / Your tokens</div>
  <div class="q">{{.Tokens.Lead}}</div>
