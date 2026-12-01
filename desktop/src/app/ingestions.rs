@@ -802,15 +802,20 @@ impl FennecWindow {
                 .gap(px(8.0))
                 .child(list)
                 .child(
+                    // FEN-466 (#661): a chevron, the thin one of "View
+                    // implementation", not an arrow.
                     h_flex().child(
-                        div()
+                        h_flex()
                             .id("ingestion-see-all")
+                            .debug_selector(|| "ingestion-see-all".into())
+                            .gap(px(4.0))
                             .text_size(px(12.5))
                             .text_color(c("f_muted"))
                             .cursor_pointer()
                             .hover(|s| s.text_color(c("f_text")))
                             .on_click(cx.listener(|this, _, _, cx| this.pick_ingestion_tab(IngestionTab::Events, cx)))
-                            .child(t("ingestion_see_all")),
+                            .child(t("ingestion_see_all"))
+                            .child(ui::icon("chevron", 13.0, c("f_muted")).with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))),
                     ),
                 )
                 .into_any_element()
@@ -886,7 +891,8 @@ impl FennecWindow {
                     .child(reference),
             )
             .child(div().flex_1().min_w_0().truncate().text_color(c("f_text")).child(r.what.clone()))
-            .child(div().flex_none().text_color(c("f_muted")).child(format!("→ {did}")))
+            // FEN-466 (#661): no arrow, the words alone.
+            .child(div().flex_none().text_color(c("f_muted")).child(did))
             .child(h_flex().w(px(84.0)).flex_none().justify_end().text_size(px(11.5)).text_color(c("f_muted")).child(ago(&r.at, now)))
             .into_any_element()
     }
@@ -1254,7 +1260,7 @@ fn event_words(e: &IngestionEvent) -> String {
                 _ => return e.text.clone(),
             };
             match finding_text(e) {
-                Some(f) => format!("{f} → {did}"),
+                Some(f) => tf("ingestion_finding_did", &[("finding", &f), ("did", &did)]),
                 None => did,
             }
         }
@@ -1871,6 +1877,8 @@ mod tests {
                 for banned in ["ingestion", "automation", "\u{81ea}\u{52a8}\u{5316}", "\u{81ea}\u{52a8}\u{5de1}\u{68c0}", "\u{611f}\u{77e5}", "owner agent", "thread", "watcher"] {
                     assert!(!text.contains(banned), "{key} ({lang}) says {banned:?}: {text}");
                 }
+                // FEN-466 (#661): no arrows (TASTE: restrained, no decoration).
+                assert!(!text.contains('\u{2192}'), "{key} ({lang}) has an arrow: {text}");
                 if lang.starts_with("en") {
                     assert!(!text.contains(" sense") && !text.starts_with("sense"), "{key} ({lang}) still says sense: {text}");
                 }
