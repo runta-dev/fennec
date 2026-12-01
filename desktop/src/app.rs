@@ -2074,14 +2074,17 @@ impl FennecWindow {
                         })
                     })
                     .when(!ingestions && !unread && shown.is_empty(), |d| {
+                        // FEN-414: one light line under a faint icon, like
+                        // the channel's empty state.
                         d.child(
-                            div()
+                            v_flex()
+                                .id("no-sessions")
+                                .debug_selector(|| "no-sessions".to_owned())
                                 .py(px(40.0))
-                                .flex()
-                                .justify_center()
-                                .text_size(px(12.5))
-                                .text_color(c("f_muted"))
-                                .child(t("no_sessions")),
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(ui::icon("layers", 20.0, c("f_muted").opacity(0.6)))
+                                .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("no_sessions"))),
                         )
                     })
                     .when(!ingestions, |d| {

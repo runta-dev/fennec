@@ -1089,12 +1089,8 @@ impl FennecWindow {
             })
             .when(empty, |d| {
                 d.justify_center().items_center().child(
-                    div()
-                        .max_w(px(420.0))
-                        .text_center()
-                        .text_size(px(13.0))
-                        .text_color(c("f_muted"))
-                        .child(t("main_empty")),
+                    // FEN-414: avatar, title, one line and suggestions.
+                    self.main_empty(self.main.project.as_deref(), cx),
                 )
             })
             // FEN-358: child 0, always there so the messages' child
@@ -1255,6 +1251,7 @@ impl FennecWindow {
 
 mod bubbles;
 mod derived;
+mod empty;
 mod enter;
 mod follow;
 mod jump;
