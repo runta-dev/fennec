@@ -124,6 +124,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     /// Opened by the person (Finder, Dock, the installer), not at login.
     private var launchedByUser = true
     private var signInOffered = false
+    private var desktopClosedForSignOut = false
     private var lastSessionsData: Data?
     private var terminalTransport: TerminalPTY?
     private var terminalGeneration: String?
@@ -1000,8 +1001,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         // showing sign-in then would flash it on every launch.
         let authorizationKnown = account["status"] as? String != "restoring"
         if authorizationKnown, isAuthorized != authorized || isSelfHosted != selfHosted || !authorizationRendered {
+            let wasAuthorized = authorized && authorizationRendered
             authorizationRendered = true
             authorized = isAuthorized
+            // FEN-581: after Sign out the Fennec Desktop window kept showing
+            // the account's projects, avatar and name, stuck on loading. It
+            // closes on sign-out and comes back with the next sign-in.
+            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopClosedForSignOut = true }
+            if authorized && desktopClosedForSignOut { desktopClosedForSignOut = false; if fennecDesktopOn { openDesktop() } }
             selfHosted = isSelfHosted
             if !selfHosted { selfHostedMachine = "" }
             if !authorized { profileLoaded = false; lastSessionsData = nil; desktopAccountName = "" }
