@@ -26,7 +26,6 @@ pub(in crate::app) struct Row {
     pub body: SharedString,
     pub images: Option<AnyElement>,
     pub content: Option<AnyElement>,
-    pub pending: bool,
     /// FEN-312: a thread event, drawn centred as it is instead of a bubble.
     pub note: Option<AnyElement>,
     pub on_link: Option<LinkClick>,
@@ -360,7 +359,6 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
         .w_full()
         .when(!agent, |d| d.justify_end())
         .pt(px(if follows { 4.0 } else { 10.0 }))
-        .when(row.pending, |d| d.opacity(0.55))
         .group(ROW_GROUP)
         .child(lowered(
             v_flex()

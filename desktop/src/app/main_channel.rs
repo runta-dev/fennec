@@ -178,6 +178,9 @@ pub(super) struct PendingMain {
     floor: u64,
     sent: Option<board::MainMessage>,
     failed: Option<String>,
+    /// FEN-600: when it was (re)sent; "Sending…" shows only once the board
+    /// has taken longer than `SENDING_NOTE_AFTER`.
+    since: std::time::Instant,
     /// FEN-366: the message it replies to.
     quote: Option<board::MainQuote>,
 }
@@ -203,6 +206,9 @@ impl PendingMain {
             && self.images.iter().zip(&m.attachments).all(|(a, b)| a.id == b.id)
     }
 }
+
+/// FEN-600: how long a sent message waits for the board before it says "Sending…".
+const SENDING_NOTE_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
 static PENDING_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -1132,7 +1138,7 @@ impl FennecWindow {
         let floor = self.main.channel.next.max(1);
         // FEN-366: a quote reply carries the message it answers.
         let quote = self.main.replying.take();
-        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, quote };
+        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, since: std::time::Instant::now(), quote };
         crate::interaction::sent(p.row_key());
         // FEN-344: the bubble rises into place while the list jumps to it.
         if !ui::reduce_motion() {
@@ -1167,6 +1173,7 @@ impl FennecWindow {
         let Some(scope) = self.board_scope.clone() else { return };
         let Some(p) = self.pending_mut(&project, token) else { return };
         p.failed = None;
+        p.since = std::time::Instant::now();
         let text = p.body.clone();
         let quote = p.quote.as_ref().map_or(0, |q| q.id);
         // The board needs only the IDs; the thumbnails stay here.
@@ -1175,6 +1182,11 @@ impl FennecWindow {
         let me = self.me.clone();
         cx.notify();
         let started = std::time::Instant::now();
+        // FEN-600: one repaint when "Sending…" is due (no frames meanwhile).
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SENDING_NOTE_AFTER).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = project.clone();
             let sent = cx
@@ -1269,6 +1281,13 @@ impl FennecWindow {
     pub(super) fn main_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         crate::interaction::view(self.main.project.as_deref().unwrap_or_default(),
             self.main.loaded, self.main.reveal.map(|(at, ..)| at + Duration::from_millis(50)));
+        // FEN-600: the benchmark's scroll through a long channel, a step a
+        // frame towards older messages (pages load as they do for a person).
+        if let Some(step) = crate::interaction::scroll_step() {
+            let offset = self.main.scroll.offset();
+            self.main.scroll.set_offset(point(offset.x, (offset.y + px(step)).min(px(0.0))));
+            window.request_animation_frame();
+        }
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
             || self.request_images.has_images(&self.main.key);
         let key = self.main.key.clone();
@@ -1372,7 +1391,6 @@ impl FennecWindow {
                     at: m.at.clone(),
                     body: SharedString::default(),
                     images: None,
-                    pending: false,
                     note: Some(self.event_line(&project, &key, m, cx)),
                     divider_spacer,
                     ..Default::default()
@@ -1444,7 +1462,6 @@ impl FennecWindow {
                 body,
                 images,
                 content: None,
-                pending: false,
                 note: None,
                 on_link: m.agent.then(|| on_link.clone()),
                 actions: mine
@@ -1477,11 +1494,18 @@ impl FennecWindow {
                 at,
                 body: p.body.clone().into(),
                 images,
-                pending: p.sent.is_none() && p.failed.is_none(),
                 note: None,
                 on_link: None,
                 actions: match &p.failed {
                     Some(_) => self.unsent_actions(p.token, window, cx),
+                    // FEN-600: drawn solid at once (a faded bubble read as
+                    // "not sent yet"); a quiet note only when the board is slow.
+                    None if p.sent.is_none() && p.since.elapsed() >= SENDING_NOTE_AFTER => vec![div()
+                        .id(SharedString::from(format!("main-sending-{}", p.token)))
+                        .text_size(px(12.0))
+                        .text_color(c("f_muted"))
+                        .child(t("main_sending"))
+                        .into_any_element()],
                     None => Vec::new(),
                 },
                 quote,
