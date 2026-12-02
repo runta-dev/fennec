@@ -34,6 +34,9 @@ type cloudComputer interface {
 	// Directory holds the device key and pinned host key used by the
 	// OpenSSH launch paths.
 	Directory() string
+	// TakeoverPreferencesPath is where this computer's takeover selection is
+	// saved. It follows the computer itself, never the pairing on disk.
+	TakeoverPreferencesPath() string
 	// Resolve finds the computer (allocating or starting it when the
 	// provider can), calls resolved as soon as its identity is verified, and
 	// returns a connection authenticated against the pinned host key.
@@ -79,6 +82,9 @@ func newRuntaComputer(home, token string, retainSSH bool) runtaComputer {
 
 func (c runtaComputer) Scope() string     { return c.token }
 func (c runtaComputer) Directory() string { return cloudtarget.RuntaDir(c.home) }
+func (c runtaComputer) TakeoverPreferencesPath() string {
+	return runta.TakeoverPreferencesPath(c.home)
+}
 
 func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, status string), resolved func(resolvedComputer) error) (*ssh.Client, resolvedComputer, error) {
 	lifecycleStore := cloudstate.NewScoped(c.home, runta.ActiveEnvironment(c.home).Key())
@@ -164,6 +170,9 @@ type selfHostedComputer struct {
 func (c selfHostedComputer) owner() string     { return "byoc:" + c.machine }
 func (c selfHostedComputer) Scope() string     { return c.owner() }
 func (c selfHostedComputer) Directory() string { return byoc.Dir(c.home) }
+func (c selfHostedComputer) TakeoverPreferencesPath() string {
+	return cloudtarget.BYOCTakeoverPreferencesPath(c.home)
+}
 
 // pairing loads the pairing record and checks it still names this epoch's
 // machine, so an unpaired or re-paired computer is never used by a stale

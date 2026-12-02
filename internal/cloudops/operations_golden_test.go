@@ -44,6 +44,10 @@ func TestOperationsGolden(t *testing.T) {
 		op   Operation
 		// noObserve drops Observe, as on a cloud binary without paint support.
 		noObserve bool
+		// native seeds files under ~/.local/fennec/native, the cloud account root.
+		native map[string]string
+		// secret must not appear anywhere in the response.
+		secret string
 	}{
 		{name: "unknown kind", op: Operation{Kind: "format_disk"}},
 		{name: "empty kind", op: Operation{}},
@@ -65,7 +69,13 @@ func TestOperationsGolden(t *testing.T) {
 		{name: "reconfigure_runtime without configuration", op: Operation{Kind: "reconfigure_runtime"}},
 		{name: "native_account codex", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "codex"}}},
 		{name: "native_account agy", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "agy"}}},
-		{name: "native_account unsupported", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "opencode"}}},
+		{name: "native_account opencode", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "opencode"}}},
+		{name: "native_account opencode signed in", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "opencode"}},
+			native: map[string]string{"opencode/data/opencode/auth.json": `{"openai":{"type":"oauth","access":"secret-access-token","refresh":"secret-refresh-token","expires":1},"anthropic":{"type":"api","key":"secret-api-key"},"empty":{"type":"api","key":""}}`},
+			secret: "secret-"},
+		{name: "native_account unsupported", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "inkwell"}}},
+		{name: "native_models opencode unsupported", op: Operation{Kind: "native_models", NativeModel: &setup.NativeModelSelection{Agent: "opencode"}}},
+		{name: "native_model_set opencode unsupported", op: Operation{Kind: "native_model_set", NativeModel: &setup.NativeModelSelection{Agent: "opencode", Model: "x"}}},
 		{name: "native_models agy unsupported", op: Operation{Kind: "native_models", NativeModel: &setup.NativeModelSelection{Agent: "agy"}}},
 		{name: "native_models codex", op: Operation{Kind: "native_models", NativeModel: &setup.NativeModelSelection{Agent: "codex"}}},
 		{name: "native_model_set foreign model", op: Operation{Kind: "native_model_set", NativeModel: &setup.NativeModelSelection{Agent: "codex", Model: "kimi-code/k3"}}},
@@ -104,6 +114,15 @@ func TestOperationsGolden(t *testing.T) {
 		}
 		if err := os.WriteFile(filepath.Join(catalog, "models_cache.json"), []byte(`{"models":[{"slug":"gpt-test"},{"slug":"kimi-code/k3"}]}`), 0600); err != nil {
 			t.Fatal(err)
+		}
+		for name, contents := range c.native {
+			path := filepath.Join(home, ".local/fennec/native", name)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		store := board.Store{Home: home, Role: "cloud", RunID: board.RunIDs(id)}
 		store.SetRouting(board.Routing{Device: "1234abcd"})
@@ -170,6 +189,9 @@ func TestOperationsGolden(t *testing.T) {
 			op.RequestNumber = request.Number
 		}
 		result, err := operateForGolden(rt, op)
+		if c.secret != "" && strings.Contains(string(result), c.secret) {
+			t.Fatalf("%s: response exposes credential material: %s", c.name, result)
+		}
 		o := outcome{Name: c.name, Calls: calls}
 		if err != nil {
 			o.Error = err.Error()

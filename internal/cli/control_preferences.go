@@ -85,11 +85,10 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				Enabled bool
 			}
 			json.Unmarshal(raw, &request)
-			s.mu.Lock()
-			ready := s.ready[request.Agent]
-			s.mu.Unlock()
-			if request.Enabled && !ready {
-				if _, err := controller.PrepareIfIdle(ctx); err != nil {
+			if request.Enabled && s.needsPass(request.Agent) {
+				// Reconcile queues a follow-up pass when one is running, since that
+				// pass may already have captured an inventory without this agent.
+				if _, err := controller.Reconcile(ctx); err != nil {
 					return nil, err
 				}
 			}
