@@ -573,6 +573,12 @@ func (session *Session) Send(frame Frame) error {
 			return fmt.Errorf("remote terminal does not support image paste")
 		}
 	case "input", "focus", "credit", "resize", "close", "hook_reply":
+	case "view":
+		// FEN-534: Desktop's cloud views send this right after "connect";
+		// refusing it closed the viewer's socket before the receipt.
+		if !session.transport.Supports(CapabilityViewHold) {
+			return nil
+		}
 	default:
 		return fmt.Errorf("invalid terminal control frame")
 	}

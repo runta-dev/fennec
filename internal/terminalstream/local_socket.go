@@ -96,6 +96,11 @@ func OfferLocal(ctx context.Context, transport *Transport, directory string, ope
 					continue
 				}
 				if err := session.Send(frame); err != nil {
+					// End the session, not the socket: the loop below then
+					// tells the viewer why, where closing the socket left it
+					// guessing whether the terminal started (FEN-534).
+					session.Close()
+					<-operation.Done()
 					return
 				}
 				if frame.Type == "close" {

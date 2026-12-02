@@ -142,7 +142,7 @@ func ExecutePlan(plan LaunchPlan, intent LaunchIntent, home string, ready func()
 	err = command.Run()
 	diagnostics.Finish(err)
 	if !output.confirmed {
-		return fmt.Errorf("launch outcome unknown; inspect request %s before retrying: %v", intent.RequestID, err)
+		return unconfirmed(intent, false, fmt.Sprintf("no receipt from ssh launch: %v", err))
 	}
 	if exit, ok := err.(*exec.ExitError); ok {
 		connection.Close()

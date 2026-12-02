@@ -89,7 +89,7 @@ func ExecuteColdStream(ctx context.Context, plan LaunchPlan, intent LaunchIntent
 	}
 	defer transport.Close()
 	if err := transport.Ready(ctx); err != nil {
-		return fmt.Errorf("cold launch outcome unknown; inspect session %s: %w", intent.RequestID, err)
+		return unconfirmed(intent, false, fmt.Sprintf("cold launch transport not ready: %v", err))
 	}
 	path, err := terminalstream.OfferLocal(lifecycle, transport, filepath.Join(home, ".config/fennec/ipc"), opening, session)
 	if err != nil {

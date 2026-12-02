@@ -28,7 +28,7 @@ func RequestPlan(ctx context.Context, path string, intent LaunchIntent) (LaunchP
 	}
 	var reply BrokerReply
 	if err := json.NewDecoder(io.LimitReader(conn, 256*1024)).Decode(&reply); err != nil {
-		return LaunchPlan{}, fmt.Errorf("launch authorization outcome unknown; inspect request %s", intent.RequestID)
+		return LaunchPlan{}, unconfirmed(intent, false, fmt.Sprintf("broker authorization reply unreadable: %v", err))
 	}
 	if reply.Error != "" {
 		if reply.NotStarted {
