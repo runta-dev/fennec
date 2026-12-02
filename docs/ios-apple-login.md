@@ -1,0 +1,52 @@
+# Native Apple sign-in on iPhone
+
+The login screen uses AuthenticationServices' system Sign in with Apple button.
+The app requests an identity token bound to a fresh SHA-256 nonce. The shared Go
+account manager retains the original nonce only in memory and exchanges the
+identity token with the selected environment's Supabase Auth `id_token` grant.
+Only that verified Supabase session reaches Runta's existing session registration,
+organization selection, and scoped device API-key flow. The device API key is
+saved in the existing per-environment Keychain store. Apple and Supabase tokens
+are not included in account snapshots or diagnostic messages.
+
+The app entitlement is `com.apple.developer.applesignin = [Default]`, for bundle
+ID `com.runta.fennec.ios`. The Apple Developer App ID and the distribution profile
+must support Sign in with Apple. The TestFlight workflow uses the existing
+release signing setup; it does not need the Apple OAuth signing key on a worker.
+
+## Integration acceptance
+
+1. Install the TestFlight build. Tap the fox logo five times and select
+   **Integration**. Confirm the **INT** badge before signing in or deleting an
+   account. This choice has its own Keychain entry.
+2. Select **Sign in with Apple**, complete Apple's system consent, and confirm
+   the app reaches its signed-in screen. Use a disposable account that has no
+   existing Runta identity to verify registration. An Apple identity with the
+   same verified email as an existing identity may link to that existing user;
+   this does not prove new-account registration.
+3. Sign out and repeat Apple sign-in. Verify two `login_succeeded` events and the
+   same user UUID and organization. Neither callback may fail because Apple
+   token storage is unconfigured.
+4. In Account, select **Delete account**, confirm, and complete deletion in the
+   integration Dashboard sheet. Use only the disposable test account. Confirm
+   removal and the server's warning when Apple revocation credentials are
+   unavailable. Actual Apple grant revocation remains a separate backlog item.
+5. Cancel Apple consent, then retry. Verify cancellation leaves the login choices
+   usable. Switch environments and confirm a previous authorization cannot
+   complete in the new environment.
+
+Native Apple authorization does not return an Apple refresh token. This flow
+therefore does not configure token custody or revocation credentials. The backend
+continues to enforce pending-deletion restrictions and existing identity checks.
+
+## Automated checks
+
+- `go test -race ./internal/account ./mobile`: verified-session registration,
+  nonce binding, rejected tokens, cancellation, expiry, replay, and pending
+  deletion restrictions.
+- `make check`: Go vet, formatting, source-language and localization checks.
+- Xcode `NativeLoginTests`, `AccountDeletionTests`, `AppleLoginUITests`, and
+  `AccountDeletionUITests`: bridge behavior and English/light, Chinese/dark UI.
+
+Simulator UI and mocked provider tests do not prove real Apple account consent.
+Record the actual TestFlight account-test times and server events separately.
