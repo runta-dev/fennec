@@ -225,7 +225,11 @@ install_app() {
   fi
   rm -rf "$installed_app"
   ditto "$app" "$installed_app"
-  open "$installed_app" 9>&-
+  if [ "${FENNEC_DEV_BACKGROUND:-0}" = 1 ]; then
+    open -g "$installed_app" --args --background 9>&-
+  else
+    open "$installed_app" 9>&-
+  fi
   step "installed and opened"
 }
 
