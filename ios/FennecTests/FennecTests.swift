@@ -32,6 +32,26 @@ final class FennecTests: XCTestCase {
         queues.unavailable = false
         XCTAssertEqual(queues.homeState, .ready)
     }
+    /// FEN-631: the person's own messages show the account's name, not the
+    /// Mac login name an older record holds; new writes are signed with it.
+    func testOwnMessagesShowTheAccountName() {
+        XCTAssertEqual(Profile(object: ["display_name": " Shiqi Mei ", "email": "s@x.com"]).name, "Shiqi Mei")
+        XCTAssertEqual(Profile(object: ["display_name": "", "email": "shiqi@x.com"]).name, "shiqi")
+        XCTAssertNil(Profile(object: [:]).name)
+
+        XCTAssertEqual(QueueStore.shownAuthor("fenqa608", account: "Shiqi Mei"), "Shiqi Mei")
+        XCTAssertEqual(QueueStore.shownAuthor("fenqa608", account: nil), "fenqa608", "no account name: the recorded author")
+        XCTAssertEqual(QueueStore.shownAuthor("fenqa608", account: " "), "fenqa608")
+        XCTAssertEqual(QueueStore.shownAuthor("system", account: "Shiqi Mei"), "system")
+
+        let queues = QueueStore(core: nil)
+        queues.me = "fenqa608"
+        XCTAssertEqual(queues.author, "fenqa608")
+        queues.accountName = "Shiqi Mei"
+        XCTAssertEqual(queues.author, "Shiqi Mei")
+        XCTAssertEqual(queues.shownAuthor("shiqimei"), "Shiqi Mei")
+    }
+
     func testProfileReadsAnHTTPSAvatarURLOnly() {
         let url = "https://lh3.googleusercontent.com/a/x=s96-c"
         let google = Profile(object: ["display_name": "Shiqi Mei", "email": "s@x.com", "avatar_url": url])

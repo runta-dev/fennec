@@ -232,7 +232,8 @@ pub struct FennecWindow {
     confirmed_session: Option<String>,
     prefix: bool,
     close_others: Option<Vec<String>>,
-    /// The signed-in person, as requests and replies are signed.
+    /// This Mac's login name (`$USER`). Writes are signed with `author()`,
+    /// which prefers the account's name (FEN-631).
     pub(crate) me: String,
     context_menu: Option<context_menu::ContextMenu>,
     /// Dialogs and menus fading out after they closed (FEN-372).
@@ -260,6 +261,13 @@ pub struct FennecWindow {
 }
 
 impl FennecWindow {
+    /// FEN-631: who the board records as the author of what the person
+    /// writes here: the signed-in account's name, so every device signs the
+    /// same way; this Mac's login name only until the profile is read.
+    pub(crate) fn author(&self) -> String {
+        self.app_preferences.profile_name.clone().unwrap_or_else(|| self.me.clone())
+    }
+
     pub fn new(
         requests: async_channel::Receiver<crate::mods::Request>,
         window: &mut Window,

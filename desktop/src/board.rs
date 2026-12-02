@@ -219,6 +219,36 @@ pub struct Message {
     pub external: Option<External>,
 }
 
+/// Authors the board writes itself, never a person's account (FEN-631).
+const BOARD_AUTHORS: &[&str] = &["system", "agenda", "owner"];
+
+impl Message {
+    /// FEN-631: the name to show for the message's author. The board belongs
+    /// to one account, so a message from neither an agent nor someone outside
+    /// the project (`external`) is that account's own, whichever device sent
+    /// it: it shows the account's name. Older records hold the sending Mac's
+    /// login name (`$USER`) and stay as written; only the shown name changes,
+    /// and without an account name the recorded one is shown.
+    pub fn shown_author(&self, account: Option<&str>) -> String {
+        if !self.agent.is_empty() {
+            return self.agent.clone();
+        }
+        if let Some(e) = self.external.as_ref().filter(|e| !e.name.is_empty()) {
+            return e.name.clone();
+        }
+        person_name(&self.author, account)
+    }
+}
+
+/// FEN-631: a person's message on this account's board shows the account's
+/// name; the board's own authors and an unknown account keep `author`.
+pub fn person_name(author: &str, account: Option<&str>) -> String {
+    match account.map(str::trim).filter(|a| !a.is_empty()) {
+        Some(account) if !BOARD_AUTHORS.contains(&author) => account.to_owned(),
+        _ => author.to_owned(),
+    }
+}
+
 /// The author of Feedback: their name on a channel, and the setup they sent
 /// it from. The board's `reply_ref` is for channel adapters, not clients.
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
@@ -511,6 +541,25 @@ pub(crate) mod test_board {
 
 #[cfg(test)]
 mod thread_tests {
+    #[test]
+    fn own_messages_show_the_account_name_fen631() {
+        use super::{External, Message};
+        let from_mac = Message { author: "fenqa608".into(), ..Default::default() };
+        assert_eq!(from_mac.shown_author(Some("Shiqi Mei")), "Shiqi Mei");
+        assert_eq!(from_mac.shown_author(Some("  ")), "fenqa608", "no account name: the recorded author");
+        assert_eq!(from_mac.shown_author(None), "fenqa608");
+        let agent = Message { author: "claude".into(), agent: "claude".into(), ..Default::default() };
+        assert_eq!(agent.shown_author(Some("Shiqi Mei")), "claude");
+        let outside = Message {
+            author: "Edward".into(),
+            external: Some(External { name: "Edward".into(), channel: "discord".into(), context: None }),
+            ..Default::default()
+        };
+        assert_eq!(outside.shown_author(Some("Shiqi Mei")), "Edward");
+        assert_eq!(super::person_name("system", Some("Shiqi Mei")), "system");
+        assert_eq!(super::person_name("shiqimei", Some("Shiqi Mei")), "Shiqi Mei");
+    }
+
     #[test]
     fn starter_defaults_follow_language_without_changing_saved_copy() {
         let mut project = super::Project {

@@ -116,6 +116,8 @@ struct QueuesView: View {
                 if phase == .active { refreshTick += 1 }
             }
             .onChange(of: path.isEmpty) { _, onList in if onList { refreshTick += 1 } }
+            // FEN-631: sign new writes and show the person's messages with the account's name.
+            .onChange(of: auth.profile, initial: true) { _, profile in queues.accountName = profile?.name }
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) { banners }
             .safeAreaInset(edge: .bottom, spacing: 0) { if !queues.projects.isEmpty { bottomBar } }

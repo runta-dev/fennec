@@ -448,11 +448,7 @@ impl FennecWindow {
     /// FEN-318: the sidebar's foot: who is signed in (a letter avatar and
     /// the account's name) and, at its right, Settings.
     fn rail_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = self
-            .app_preferences
-            .profile_name
-            .clone()
-            .unwrap_or_else(|| self.me.clone());
+        let name = self.author();
         let avatar = account_avatar(&name, self.app_preferences.account_avatar(), 30.0);
         let settings_shown = self.route == Some(Route::AppSettings);
         h_flex()

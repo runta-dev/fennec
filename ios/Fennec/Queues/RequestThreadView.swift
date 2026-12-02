@@ -626,7 +626,7 @@ struct RequestMenuSheet: View {
                     RequestIcon(request: request, project: project, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(request.title).font(.system(size: 16, weight: .medium)).lineLimit(2)
-                        Text([request.reference(project.key), project.name, request.status_.label, request.author ?? ""]
+                        Text([request.reference(project.key), project.name, request.status_.label, request.author.map { queues.shownAuthor($0) } ?? ""]
                             .filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.system(size: 13)).foregroundStyle(Theme.fg2)
                     }

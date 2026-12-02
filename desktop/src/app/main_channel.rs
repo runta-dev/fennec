@@ -1245,7 +1245,7 @@ impl FennecWindow {
         // The board needs only the IDs; the thumbnails stay here.
         let ids: Vec<board::Attachment> =
             p.images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
-        let me = self.me.clone();
+        let me = self.author();
         cx.notify();
         let started = std::time::Instant::now();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {

@@ -232,7 +232,7 @@ impl FennecWindow {
             let Some((values, secrets)) = form_values(draft, &form.fields, cx) else { draft.error = Some(t("form_invalid")); cx.notify(); return; };
             draft.busy = true;
             draft.error = None;
-            serde_json::json!({"author": self.me, "action": action, "values": values, "secrets": secrets})
+            serde_json::json!({"author": self.author(), "action": action, "values": values, "secrets": secrets})
         };
         cx.notify();
         let response_scope = scope.clone();

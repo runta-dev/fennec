@@ -676,7 +676,7 @@ impl FennecWindow {
         };
         m.stop = StopStep::Stopping;
         m.action_error = false;
-        let (project, name, me) = (m.project.clone(), m.name.clone(), self.me.clone());
+        let (project, name, me) = (m.project.clone(), m.name.clone(), self.author());
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             let (p, n) = (project.clone(), name.clone());

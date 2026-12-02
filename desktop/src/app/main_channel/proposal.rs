@@ -235,7 +235,7 @@ impl FennecWindow {
         self.main.proposal_errors.remove(&key);
         self.main.proposal_in_flight.insert(key.clone(), state.to_owned());
         cx.notify();
-        let me = self.me.clone();
+        let me = self.author();
         let response_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = project.clone();

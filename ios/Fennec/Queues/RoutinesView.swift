@@ -240,7 +240,7 @@ struct RoutineChannelView: View {
                     }
                     ForEach((channel?.messages ?? []).filter { $0.system != true }) { message in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(message.agent == true ? "Fennec" : (message.author ?? ""))
+                            Text(message.agent == true ? "Fennec" : queues.shownAuthor(message.author))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let proposal = message.proposal, proposal.isRoutine, let routine = proposal.watcher {
                                 Text(routine.displayTitle).fontWeight(.medium)

@@ -426,6 +426,8 @@ impl FennecWindow {
                 .when(!at.is_empty(), |d| d.child("·").child(crate::local_time::chat_divider(at)))
                 .into_any_element()
         };
+        // FEN-631: the person's own messages show the account's name.
+        let account = self.app_preferences.profile_name.as_deref();
         let mut rows: Vec<Row> = Vec::new();
         let mut brief_el = None;
         let mut messages = r.messages.iter().peekable();
@@ -438,7 +440,7 @@ impl FennecWindow {
                 key: "origin".into(),
                 body: o.body.clone().into(),
                 images: (!o.attachments.is_empty()).then(|| self.chat_images(&o.attachments, n << 20, false, window, cx)),
-                caption: Some(caption(&o.author, false, &o.at)),
+                caption: Some(caption(&board::person_name(&o.author, account), false, &o.at)),
                 ..Default::default()
             });
             // Its first message is what the owner agent wrote for the agent.
@@ -458,11 +460,7 @@ impl FennecWindow {
             if body.trim().is_empty() && msg.attachments.is_empty() {
                 continue;
             }
-            let who = if is_agent {
-                msg.agent.clone()
-            } else {
-                msg.external.as_ref().map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| msg.author.clone())
-            };
+            let who = msg.shown_author(account);
             rows.push(Row {
                 key: format!("m{}", msg.id),
                 agent: is_agent,

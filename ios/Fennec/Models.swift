@@ -370,6 +370,15 @@ struct Profile: Equatable {
 
     var isDeletionPending: Bool { accountStatus == "account_deletion_pending" }
 
+    /// FEN-631: the account's name as the board signs and shows the person:
+    /// the display name, else the email's local part (like the desktop).
+    var name: String? {
+        let display = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !display.isEmpty { return display }
+        let local = email.split(separator: "@").first.map(String.init) ?? ""
+        return local.isEmpty ? nil : local
+    }
+
     /// `account.profile` as the Go core returns it.
     init(displayName: String, email: String, avatarURL: String? = nil, accountStatus: String? = nil, deletionRequestedAt: String? = nil) {
         self.displayName = displayName

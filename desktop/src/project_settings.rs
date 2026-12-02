@@ -399,7 +399,7 @@ impl FennecWindow {
     fn save_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         let project = self.settings.project.clone();
-        let by = format!("human:{}", self.me);
+        let by = format!("human:{}", self.author());
         let Some(e) = self.settings.editing.as_mut() else { return };
         if e.saving {
             return;

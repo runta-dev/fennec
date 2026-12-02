@@ -42,9 +42,12 @@ final class QueueStore {
     @ObservationIgnored private let defaults = UserDefaults.standard
     /// Images added in the demo, kept on the phone by ID.
     @ObservationIgnored fileprivate var demoImages: [String: Data] = [:]
-    /// Who requests and replies are from. The desktop uses the Mac's user
-    /// name; the phone uses the name most of this board's requests carry.
+    /// Who requests and replies were from before the account's name was
+    /// known: the name most of this board's requests carry.
     var me = ""
+    /// FEN-631: the signed-in account's name. New writes are signed with it,
+    /// and the person's own messages show it, whichever device sent them.
+    var accountName: String?
 
     var selectedID: String? {
         didSet {
@@ -872,7 +875,21 @@ final class QueueStore {
         return try await Task.detached { try core.imageData(attachment.id, size: attachment.size) }.value
     }
 
-    private var author: String { me.isEmpty ? "me" : me }
+    var author: String { accountName ?? (me.isEmpty ? "me" : me) }
+
+    /// FEN-631: the name shown for a person's message on this board. The
+    /// board belongs to one account, so a message from neither an agent nor
+    /// someone outside the project is that account's own and shows its name;
+    /// older records keep the Mac login name they were written with, and it
+    /// is shown only when no account name is known.
+    static func shownAuthor(_ author: String?, account: String?) -> String {
+        let author = author ?? ""
+        guard let account = account?.trimmingCharacters(in: .whitespacesAndNewlines), !account.isEmpty,
+              !["system", "agenda", "owner"].contains(author) else { return author }
+        return account
+    }
+
+    func shownAuthor(_ author: String?) -> String { Self.shownAuthor(author, account: accountName) }
 
     private func attachmentsJSON(_ images: [BoardAttachment]) -> [[String: Any]] {
         images.compactMap { image in
