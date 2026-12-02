@@ -37,6 +37,7 @@ type nativeAttempt struct {
 	config              NativeOAuthConfig
 	verifier, attemptID string
 	provider            string
+	appleNative         bool
 	expires             time.Time
 	callbackUsed        bool
 	email               string
@@ -148,7 +149,7 @@ func (m *Manager) loginNativeWith(provider string, config NativeOAuthConfig, ema
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	oldCancel := m.cancel
 	m.cancel = func() { cancel(); oldCancel() }
-	a := &nativeAttempt{config: config, provider: provider, expires: time.Now().Add(10 * time.Minute), email: email, turnstileToken: turnstileToken}
+	a := &nativeAttempt{config: config, provider: provider, appleNative: provider == "apple", expires: time.Now().Add(10 * time.Minute), email: email, turnstileToken: turnstileToken}
 	verifier := make([]byte, 32)
 	if _, e := rand.Read(verifier); e != nil {
 		cancel()
@@ -202,16 +203,26 @@ func (m *Manager) loginRequest(ctx context.Context, method, endpoint, token, key
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var envelope struct {
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
+			Error       json.RawMessage `json:"error"`
+			Code        string          `json:"error_code"`
+			Message     string          `json:"msg"`
+			Description string          `json:"error_description"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&envelope)
+		var nested struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(envelope.Error, &nested) == nil && nested.Code != "" {
+			envelope.Code, envelope.Message = nested.Code, nested.Message
+		}
+		if envelope.Message == "" {
+			envelope.Message = envelope.Description
+		}
 		return loginRejected{
 			status:  resp.StatusCode,
-			code:    strings.TrimSpace(envelope.Error.Code),
-			message: strings.TrimSpace(envelope.Error.Message),
+			code:    strings.TrimSpace(envelope.Code),
+			message: strings.TrimSpace(envelope.Message),
 		}
 	}
 	if out == nil {
@@ -224,7 +235,7 @@ func (m *Manager) loginRequest(ctx context.Context, method, endpoint, token, key
 	return nil
 }
 func (m *Manager) startNative(ctx context.Context, epoch uint64, a *nativeAttempt, provider string) {
-	if provider == "apple" {
+	if a.appleNative {
 		return
 	}
 	var start struct {
@@ -279,7 +290,7 @@ func (m *Manager) CompleteNative(raw string, epoch uint64) bool {
 	q := u.Query()
 	m.mu.Lock()
 	a := m.native
-	if a == nil || a.email != "" || a.provider == "apple" || m.state.Status != "authorizing" || m.state.Epoch != epoch || a.callbackUsed || time.Now().After(a.expires) {
+	if a == nil || a.email != "" || a.appleNative || m.state.Status != "authorizing" || m.state.Epoch != epoch || a.callbackUsed || time.Now().After(a.expires) {
 		m.mu.Unlock()
 		return false
 	}
@@ -322,14 +333,14 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 		body["attempt_id"] = a.attemptID
 	}
 	if e := m.nativeRequest(ctx, a, "POST", "/v1/auth/session", token, body, nil); e != nil {
-		m.failNativeRejection(epoch, e, "authorization_failed")
+		m.failNativeRejection(epoch, e, "authorization_failed", "session")
 		return
 	}
 	var organizations struct {
 		Data []LoginOrganization `json:"data"`
 	}
 	if err := m.nativeRequest(ctx, a, "GET", "/v1/organizations", token, nil, &organizations); err != nil || len(organizations.Data) == 0 || organizations.Data[0].ID == "" {
-		m.failNativeRejection(epoch, err, "organization_unavailable")
+		m.failNativeRejection(epoch, err, "organization_unavailable", "organizations")
 		return
 	}
 	// Match Dashboard's default organization; never ask for a separate device grant.
@@ -360,7 +371,7 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 		err = m.nativeRequest(ctx, a, "POST", path, token, request, &created)
 	}
 	if err != nil || created.Data.Key == "" {
-		m.failNativeRejection(epoch, err, "credential_creation_failed")
+		m.failNativeRejection(epoch, err, "credential_creation_failed", "device_key")
 		return
 	}
 	saved := false
@@ -380,7 +391,7 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 		return
 	}
 	if err := m.credentials.Write(ctx, created.Data.Key); err != nil {
-		m.fail(epoch, "credential_save_failed")
+		m.failNativeRejection(epoch, err, "credential_save_failed", "keychain")
 		return
 	}
 	m.mu.Lock()
@@ -469,13 +480,13 @@ func (m *Manager) revokeNativeKeys(ctx context.Context, a *nativeAttempt, path, 
 	}
 }
 
-func (m *Manager) failNativeRejection(epoch uint64, err error, fallback string) {
+func (m *Manager) failNativeRejection(epoch uint64, err error, fallback, stage string) {
 	var rejected loginRejected
 	if errors.As(err, &rejected) && rejected.code == "account_deletion_pending" {
 		m.failDetail(epoch, "account_deletion_pending", rejected.message)
 		return
 	}
-	m.fail(epoch, fallback)
+	m.failDetail(epoch, fallback, loginFailureDiagnostic(stage, err))
 }
 
 // loginRejected is a non-2xx answer to a sign-in request; the status and error

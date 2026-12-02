@@ -41,12 +41,14 @@ struct ScanSignInView: View {
                             if showDetail {
                                 Text(detail).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.fg3)
                                     .multilineTextAlignment(.center).textSelection(.enabled).padding(.horizontal, 32)
+                                    .accessibilityIdentifier("sign-in-error-detail")
                             } else {
                                 Text(L10n.text("ios.error_details")).font(.system(size: 12)).foregroundStyle(Theme.fg3)
                             }
                         }
                     }
                     .onTapGesture { withAnimation { showDetail.toggle() } }
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("sign-in-error")
                     .padding(.top, 10)
                     .transition(.opacity)

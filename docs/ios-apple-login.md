@@ -1,5 +1,14 @@
 # Native Apple sign-in on iPhone
 
+Some native Apple sessions have no email even though Supabase accepts the ID
+token. Runta requires a verified email for admission. When the native exchange
+returns an empty user email, the client requests local logout of that temporary
+Supabase session and opens Apple web authorization through the configured Services ID,
+using a new PKCE verifier. This reuses the existing verified web identity rather
+than inventing an email or weakening admission checks. The browser callback is
+accepted only after this handoff; late native callbacks are rejected. The user
+may see an additional browser authorization sheet. Account deletion is unchanged.
+
 Release validation exports a local IPA before uploading. It checks both the
 distribution signature and embedded profile for the Apple entitlement and the
 expected application identifier. If an unsigned archive loses the capability
@@ -12,6 +21,15 @@ The sign-in error details expose the same diagnostic. Descriptions, userInfo,
 tokens, email addresses, and nonce values are never included. A failure at this
 stage happens before Supabase ID-token verification; check the device signature
 and provisioning profile before changing provider credentials.
+
+Exchange failures include an allowlisted stage (`oauth_start`, `id_token`,
+`session`, `organizations`, `device_key`, or `keychain`), HTTP status, safe reason
+code, and timestamp. Both Supabase OAuth error envelopes and flat error responses
+are recognized without exposing their raw descriptions. Tap the sign-in failure
+to see details and the selected environment; even an otherwise empty diagnostic
+has a safe fallback and timestamp. The UI also records the sanitized diagnostic
+in OSLog. Synthetic exchange tests and the debug-only failure preview verify
+diagnostics, not successful authentication with a real Apple account.
 
 The login screen uses Apple's logo and localized Sign in with Apple text in a
 black or white button, opening AuthenticationServices' native authorization.

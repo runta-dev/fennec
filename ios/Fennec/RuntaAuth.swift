@@ -43,6 +43,14 @@ final class RuntaAuth {
         core = FennecmobileNewAuth(environment.rawValue, KeychainTokenStore(account: environment.keychainAccount), &error)!
         // Sign-in replaces this device's own API key ("Fennec iPhone (ssxd)").
         core.setDeviceKeyName(DeviceIdentity.keyName)
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "PreviewLoginFailure") {
+            let snapshot = try! JSONDecoder().decode(AccountSnapshot.self, from: Data(#"{"status":"signed_out","error":"authorization_failed","detail":"stage=id_token http=400 code=audience_mismatch time=2026-12-02T22:24:00+08:00"}"#.utf8))
+            status = Self.status(for: snapshot)
+            failureDetail = Self.loginFailureDetail(snapshot, environment: environment.rawValue)
+            return
+        }
+        #endif
         let core = self.core
         Task.detached {
             try? core.restore()
@@ -283,12 +291,29 @@ final class RuntaAuth {
         emailCode = snapshot.email_code ?? false
         emailVerifying = snapshot.email_verifying ?? false
         emailError = snapshot.error == "invalid_email_code"
-        failureDetail = snapshot.detail?.isEmpty == false ? snapshot.detail : nil
+        failureDetail = Self.loginFailureDetail(snapshot, environment: environment.rawValue)
         status = Self.status(for: snapshot)
+        if case .failed = status, status != previous, let failureDetail {
+            Self.logger.error("\(failureDetail, privacy: .public)")
+        }
         if !isAuthorizing { pairing = false }
         if status == .signedIn, previous != .signedIn { Task { await loadProfile() } }
         // Signed out (or the key was rejected): the cached list was this account's.
         if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); QueueStore.clearCache(environment) }
+    }
+
+    nonisolated static func loginFailureDetail(_ snapshot: AccountSnapshot, environment: String, date: Date = .now) -> String? {
+        guard snapshot.error != nil else { return nil }
+        let exchangePattern = #"^stage=(oauth_start|id_token|session|organizations|device_key|keychain) http=[0-9]{1,3} code=(request_failed|incomplete_response|request_rejected|validation_failed|bad_jwt|provider_disabled|invalid_credentials|over_request_rate_limit|user_banned|unexpected_failure|identity_already_exists|signup_disabled|audience_mismatch|nonce_mismatch|nonce_missing|invalid_id_token|email_required) time=[0-9TZ:+.-]+$"#
+        let domainPattern = #"(com\.apple\.AuthenticationServices\.AuthorizationError|AKAuthenticationError|NSOSStatusErrorDomain|NSCocoaErrorDomain|other) code=-?[0-9]+"#
+        let nativePattern = "^Apple authorization could not be completed: \(domainPattern)(; underlying \(domainPattern))?$"
+        let candidate = snapshot.detail ?? ""
+        let safe = [exchangePattern, nativePattern].contains { candidate.range(of: $0, options: .regularExpression) != nil }
+        let detail = safe ? candidate : "code=sign_in_failed"
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssXXX"
+        return "\(detail)\nenvironment=\(environment) time=\(formatter.string(from: date))"
     }
 
     nonisolated static func status(for snapshot: AccountSnapshot) -> Status {

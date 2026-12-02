@@ -4,6 +4,18 @@ import XCTest
 @testable import Fennec
 
 final class NativeLoginTests: XCTestCase {
+    func testExchangeFailuresAlwaysHaveSafeVisibleDetails() throws {
+        for detail in ["", "private-token", "stage=id_token http=400 code=nonce_mismatch time=2026-12-02T22:24:00+08:00"] {
+            let data = try JSONSerialization.data(withJSONObject: ["status": "signed_out", "error": "authorization_failed", "detail": detail])
+            let snapshot = try JSONDecoder().decode(AccountSnapshot.self, from: data)
+            let diagnostic = try XCTUnwrap(RuntaAuth.loginFailureDetail(snapshot, environment: "integration"))
+            XCTAssertTrue(diagnostic.contains("environment=integration"))
+            XCTAssertTrue(diagnostic.contains("time="))
+            XCTAssertFalse(diagnostic.contains("private-token"))
+            if detail.hasPrefix("stage=") { XCTAssertTrue(diagnostic.contains("code=nonce_mismatch")) }
+        }
+    }
+
     func testAppleAuthorizationDiagnosticsKeepCodesWithoutProviderPayloads() {
         let underlying = NSError(domain: "AKAuthenticationError", code: -7026, userInfo: [NSLocalizedDescriptionKey: "private-token"])
         let error = NSError(domain: ASAuthorizationErrorDomain, code: 1000, userInfo: [

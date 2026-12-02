@@ -100,7 +100,7 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 						if body["id_token"] != "apple-identity-token" || body["provider"] != "apple" || hex.EncodeToString(digest[:]) != challenge || r.URL.Query().Get("grant_type") != "id_token" || r.Header.Get("apikey") != "sb_publishable_test" {
 							t.Error("invalid native Apple exchange")
 						}
-						ioJSON(w, `{"access_token":"supabase-secret"}`)
+						ioJSON(w, `{"access_token":"supabase-secret","user":{"email":"person@example.com"}}`)
 						return
 					}
 					verifier, _ := body["code_verifier"].(string)

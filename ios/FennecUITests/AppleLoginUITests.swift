@@ -2,6 +2,26 @@ import XCTest
 
 final class AppleLoginUITests: XCTestCase {
     @MainActor
+    func testFailedExchangeDetailsAreTappable() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-RuntaEnvironment", "integration", "-PreviewLoginFailure", "YES", "-appLanguage", "en-US"]
+        app.launch()
+        let error = app.descendants(matching: .any).matching(identifier: "sign-in-error").firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 15))
+        error.tap()
+        let detail = app.staticTexts["sign-in-error-detail"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(detail.label.contains("stage=id_token"))
+        XCTAssertTrue(detail.label.contains("code=audience_mismatch"))
+        XCTAssertTrue(detail.label.contains("environment=integration"))
+        XCTAssertTrue(detail.label.contains("time="))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Apple-exchange-error-details"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
     func testAppleButtonEnglishLight() { checkButton(language: "en-US", appearance: "light") }
 
     @MainActor

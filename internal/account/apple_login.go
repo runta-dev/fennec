@@ -2,7 +2,9 @@ package account
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"strings"
 	"time"
@@ -19,7 +21,7 @@ func (m *Manager) AppleNonce(epoch uint64) string {
 }
 
 func (m *Manager) appleAttemptValid(epoch uint64) bool {
-	return m.native != nil && m.native.provider == "apple" && m.state.Status == "authorizing" &&
+	return m.native != nil && m.native.appleNative && m.state.Status == "authorizing" &&
 		m.state.Epoch == epoch && !m.native.callbackUsed && time.Now().Before(m.native.expires)
 }
 
@@ -49,17 +51,44 @@ func (m *Manager) exchangeApple(parent context.Context, epoch uint64, attempt *n
 		} `json:"data"`
 	}
 	if err := m.nativeRequest(ctx, attempt, "POST", "/v1/auth/oauth/start", "", map[string]string{"provider": "apple"}, &start); err != nil || start.Data.AttemptID == "" {
-		m.fail(epoch, "authorization_failed")
+		m.failNativeRejection(epoch, err, "authorization_failed", "oauth_start")
 		return
 	}
 	attempt.attemptID = start.Data.AttemptID
 	var session struct {
 		AccessToken string `json:"access_token"`
+		User        struct {
+			Email string `json:"email"`
+		} `json:"user"`
 	}
 	body := map[string]string{"provider": "apple", "id_token": identityToken, "nonce": attempt.verifier}
 	if err := m.loginRequest(ctx, "POST", attempt.config.AuthURL+"/auth/v1/token?grant_type=id_token", "", attempt.config.PublishableKey, body, &session); err != nil || session.AccessToken == "" {
-		m.fail(epoch, "authorization_failed")
+		m.failNativeRejection(epoch, err, "authorization_failed", "id_token")
+		return
+	}
+	if strings.TrimSpace(session.User.Email) == "" {
+		cleanup, stop := context.WithTimeout(ctx, 3*time.Second)
+		_ = m.loginRequest(cleanup, "POST", attempt.config.AuthURL+"/auth/v1/logout?scope=local", session.AccessToken, attempt.config.PublishableKey, nil, nil)
+		stop()
+		m.appleBrowserFallback(parent, epoch, attempt)
 		return
 	}
 	m.registerNative(ctx, epoch, attempt, session.AccessToken)
+}
+
+func (m *Manager) appleBrowserFallback(ctx context.Context, epoch uint64, previous *nativeAttempt) {
+	verifier := make([]byte, 32)
+	if _, err := rand.Read(verifier); err != nil {
+		m.failNativeRejection(epoch, err, "authorization_failed", "oauth_start")
+		return
+	}
+	attempt := &nativeAttempt{config: previous.config, provider: "apple", verifier: base64.RawURLEncoding.EncodeToString(verifier), expires: previous.expires}
+	m.mu.Lock()
+	if m.state.Epoch != epoch || m.native != previous || ctx.Err() != nil || m.state.Status != "authorizing" {
+		m.mu.Unlock()
+		return
+	}
+	m.native = attempt
+	m.mu.Unlock()
+	m.startNative(ctx, epoch, attempt, "apple")
 }
