@@ -787,3 +787,5 @@ nav button{padding:3px 7px}
 #settings,#bell,.icon.active,.session-actions button,#session-back,.developer-close{border-radius:50%}
 /* FEN-588: Sign out under the Account card, a secondary action: no border or fill, a soft fill on hover, pressed feedback. */
 .account-sign-out{display:flex;align-items:center;gap:7px;height:28px;margin:8px 0 0 2px;padding:0 9px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12px}.account-sign-out:hover:not(:disabled){filter:none;background:var(--expanded);color:var(--text)}.account-sign-out:active:not(:disabled){background:var(--line)}.account-sign-out svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+/* FEN-602: a quiet stage label after a setting name (Fennec Desktop · Alpha): small, muted, no fill. */
+.preference-tag{flex:none;font-size:10.5px;line-height:14px;padding:0 5px;border:1px solid var(--line);border-radius:4px;color:var(--muted);white-space:nowrap}
