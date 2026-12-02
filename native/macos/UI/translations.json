@@ -472,7 +472,7 @@
     "desktop.ingestion_w_conflict": {"en-US": "Editing the same code as {other}", "zh-CN": "和 {other} 改到了同一份代码"},
     "desktop.ingestion_w_ended": {"en-US": "Stopped mid-task without reporting", "zh-CN": "做到一半停下了，没有汇报"},
     "desktop.ingestion_w_review": {"en-US": "{n} tasks waiting for you to check", "zh-CN": "{n} 个任务等你验收"},
-    "desktop.ingestion_a_woken": {"en-US": "Handling it", "zh-CN": "处理中"},
+    "desktop.ingestion_a_woken": {"en-US": "Picked it up", "zh-CN": "已接手"},
     "desktop.ingestion_a_follow_up": {"en-US": "Nudged it", "zh-CN": "已提醒"},
     "desktop.ingestion_a_retry": {"en-US": "Restarted it", "zh-CN": "已重启"},
     "desktop.ingestion_a_done": {"en-US": "Marked done", "zh-CN": "已标记完成"},

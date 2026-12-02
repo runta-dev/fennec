@@ -1273,7 +1273,9 @@ fn about_of(st: &IngestionStatus) -> String {
 /// A duration in minutes or hours, e.g. "5 min".
 fn span(ms: u64) -> String {
     let m = ms / 60_000;
-    if m >= 120 {
+    // FEN-639: a whole number of hours reads as hours ("every 1 h", not
+    // "every 60 min"); other spans under two hours stay in minutes.
+    if m >= 120 || (m >= 60 && m % 60 == 0) {
         tf("ingestion_hours", &[("n", &(m / 60).to_string())])
     } else if m >= 1 {
         tf("ingestion_minutes", &[("n", &m.to_string())])
@@ -1824,6 +1826,28 @@ fn health_tone(health: &str) -> &'static str {
 /// The supervisor's checks: (passes, name, what it found).
 #[cfg(test)]
 mod tests {
+    /// FEN-639: an hourly routine said "Checks every 60 min".
+    #[test]
+    fn whole_hours_read_as_hours() {
+        use crate::i18n::tf;
+        let min = 60_000;
+        assert_eq!(super::span(60 * min), tf("ingestion_hours", &[("n", "1")]));
+        assert_eq!(super::span(90 * min), tf("ingestion_minutes", &[("n", "90")]));
+        assert_eq!(super::span(59 * min), tf("ingestion_minutes", &[("n", "59")]));
+        assert_eq!(super::span(6 * 60 * min), tf("ingestion_hours", &[("n", "6")]));
+    }
+
+    /// FEN-639: a fire Fennec was woken for showed "Handling it" (and the
+    /// Chinese "in progress" wording) hours after the work was done. The
+    /// label must not claim it is ongoing.
+    #[test]
+    fn a_woken_fire_does_not_read_as_still_in_progress() {
+        for (lang, ongoing) in [("en-US", "Handling"), ("zh-CN", "\u{4e2d}")] {
+            let text = crate::i18n::text_in("ingestion_a_woken", lang);
+            assert!(!text.is_empty() && !text.contains(ongoing), "{lang}: {text}");
+        }
+    }
+
     #[test]
     fn builtin_copy_and_schedules_follow_the_catalog() {
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
