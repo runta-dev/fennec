@@ -18,7 +18,7 @@ import (
 //	      concurrently (see Overlap.OverlapMinutes), and agents other than
 //	      the one with the most sessions hold TeamMixCutoff percent or more
 //	      of the sessions; else Solo.
-//	Talk  Chatty when the median message is ChattyMedianUnits units or
+//	Talk  Chatty when the median message is ChattyMedianUnits (20) units or
 //	      more (see Units); else Brief.
 const (
 	NightFrom         = 19
@@ -27,7 +27,7 @@ const (
 	TeamMinSessions   = 2
 	TeamOverlapCutoff = 50
 	TeamMixCutoff     = 35
-	ChattyMedianUnits = 30
+	ChattyMedianUnits = 20
 )
 
 // isCJKish is a character that counts as one unit on its own: Han,
