@@ -453,8 +453,9 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if t.Usage != nil {
 			usage = t.Usage()
 		}
-		agent = pickAgent(p, agent, usage, time.Now())
-		r, err := t.Store.CreateRequestFrom(p.ID, t.Author, title, body, images, board.Choice{Agent: agent}, origin)
+		r, err := t.Store.CreateRequestDispatched(p.ID, t.Author, title, body, images, origin, func(current board.Project, loads map[string]board.AgentLoad) string {
+			return pickAgent(current, agent, usage, time.Now(), loads)
+		})
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
 		}
