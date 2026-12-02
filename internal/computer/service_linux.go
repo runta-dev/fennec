@@ -157,6 +157,8 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	defer service.mu.Unlock()
 	if request.Method == "POST" && request.URL.Path == "/done" {
 		if err := (board.Store{Home: service.Home, Role: "cloud"}).FinishComputer(record.Project, record.ID, "done"); err != nil {
+			record.Session.Close()
+			record.State = "failed"
 			http.Error(writer, "could not complete message", 500)
 			return
 		}

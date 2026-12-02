@@ -234,6 +234,9 @@ func (s Store) readMain(project string) (MainChannel, error) {
 	if c.Next < 1 {
 		c.Next = 1
 	}
+	if err == nil {
+		err = s.readComputers(project, &c)
+	}
 	return c, err
 }
 
@@ -284,6 +287,9 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		}
 	}
 	bare := channel.Bare()
+	if err := s.writeComputers(project, bare); err != nil {
+		return err
+	}
 	if err := writeJSON(s.mainPath(project), bare); err != nil {
 		return err
 	}
@@ -572,7 +578,13 @@ func (c MainChannel) After(id int) MainChannel {
 		return c
 	}
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
-	c.Messages = append([]MainMessage{}, c.Messages[i:]...)
+	messages := make([]MainMessage, 0, len(c.Messages)-i)
+	for _, message := range c.Messages[:i] {
+		if message.Computer != nil {
+			messages = append(messages, message)
+		}
+	}
+	c.Messages = append(messages, c.Messages[i:]...)
 	c.Ends = nil
 	return c
 }
