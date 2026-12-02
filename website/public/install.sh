@@ -64,7 +64,10 @@ archive="fen-$version-$os-$arch.tar.gz"
 sums="fen-$version-SHA256SUMS"
 echo "Downloading fen $version for $os/$arch"
 curl -fsSL -o "$tmp/$sums" "$base/v$version/$sums" || fail "could not download $sums"
-curl -fSL --progress-bar -o "$tmp/$archive" "$base/v$version/$archive" || fail "could not download $archive"
+# A progress bar only when a person watches; agents capture plain output.
+progress=-s
+[ -t 2 ] && progress=--progress-bar
+curl -fSL "$progress" -o "$tmp/$archive" "$base/v$version/$archive" || fail "could not download $archive"
 
 expected="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/$sums")"
 [ -n "$expected" ] || fail "$archive is not listed in $sums"
