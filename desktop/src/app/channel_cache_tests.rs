@@ -300,3 +300,23 @@ fn an_earlier_page_keeps_the_view_still(cx: &mut TestAppContext) {
     });
     assert!(cx.debug_bounds("main-message-40").is_some(), "the earlier page is in the list");
 }
+
+#[gpui::test]
+fn main_notify_chimes_only_when_notify_advances(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            // First observation establishes baseline without playing a sound.
+            assert!(!app.main.note_notify("alpha", 10));
+            // Same notify id (e.g. a silent message arrived) does not chime.
+            assert!(!app.main.note_notify("alpha", 10));
+            // Advancing notify id chimes once.
+            assert!(app.main.note_notify("alpha", 12));
+            assert!(!app.main.note_notify("alpha", 12));
+            // Board switch clears baseline so the next observation does not chime.
+            app.main.reset_unread(Default::default());
+            assert!(!app.main.note_notify("alpha", 12));
+            assert!(app.main.note_notify("alpha", 15));
+        });
+    });
+}

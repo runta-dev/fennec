@@ -15,6 +15,7 @@ pub(crate) const RAIL_DEFAULT: u16 = 320;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub notification_sounds: bool,
     pub revision: u64,
     pub theme: String,
     pub language: String,
@@ -34,6 +35,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            notification_sounds: true,
             revision: 0,
             theme: "dark".into(),
             language: "system".into(),
@@ -649,6 +651,27 @@ impl FennecWindow {
                             )
                             .child(
                                 card(vec![
+                                    row(
+                                        t("notification_sounds"),
+                                        h_flex()
+                                            .p(px(2.0))
+                                            .gap(px(2.0))
+                                            .rounded(px(8.0))
+                                            .bg(c("f_line"))
+                                            .child(choice(
+                                                "sounds-on",
+                                                t("on"),
+                                                p.notification_sounds,
+                                                json!({"notification_sounds":true}),
+                                            ))
+                                            .child(choice(
+                                                "sounds-off",
+                                                t("off"),
+                                                !p.notification_sounds,
+                                                json!({"notification_sounds":false}),
+                                            ))
+                                            .into_any_element(),
+                                    ),
                                     row(
                                         t("app_appearance"),
                                         h_flex()

@@ -395,3 +395,42 @@ func TestMainChannelBareAndThumbnails(t *testing.T) {
 		t.Fatal("bare page accepted limit 0")
 	}
 }
+
+func TestMainHeadNotify(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Fennec", Key: "FN", Color: "#6b7cff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	silent, err := s.PostMainReply(p.ID, MainReply{Text: "Routine progress."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if silent.Notify {
+		t.Fatal("default reply should be silent")
+	}
+	c, _ := s.Main(p.ID)
+	if h := c.Head(); h.Agent != silent.ID || h.Notify != 0 {
+		t.Fatalf("after silent reply: head = %+v", h)
+	}
+	loud, err := s.PostMainReply(p.ID, MainReply{Text: "Need your decision.", Notify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loud.Notify {
+		t.Fatal("notify reply should set Notify=true")
+	}
+	c, _ = s.Main(p.ID)
+	if h := c.Head(); h.Agent != loud.ID || h.Notify != loud.ID {
+		t.Fatalf("after notify reply: head = %+v", h)
+	}
+	// A subsequent silent reply advances Agent without changing Notify.
+	silent2, err := s.PostMainReply(p.ID, MainReply{Text: "Agenda updated.", Notify: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ = s.Main(p.ID)
+	if h := c.Head(); h.Agent != silent2.ID || h.Notify != loud.ID {
+		t.Fatalf("after second silent reply: head = %+v", h)
+	}
+}

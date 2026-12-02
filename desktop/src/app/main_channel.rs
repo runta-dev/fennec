@@ -38,6 +38,9 @@ pub(crate) struct MainState {
     /// is past what was seen shows the unread dot in the sidebar; it
     /// replaced the "thread finished" toast.
     heads: std::collections::HashMap<String, u64>,
+    /// FEN-550: each project's newest notifying owner-agent message id seen
+    /// by this desktop session. First observation records without chiming.
+    notified: std::collections::HashMap<String, u64>,
     /// FEN-318: each project's newest message as last polled (`MainHead`'s
     /// preview), the sidebar row's second line.
     previews: std::collections::HashMap<String, (u64, String, String)>,
@@ -203,6 +206,7 @@ impl MainState {
             key: super::request_attachments::MAIN_DRAFT.to_owned(),
             drafts: Default::default(),
             heads: Default::default(),
+            notified: Default::default(),
             previews: Default::default(),
             read: Default::default(),
             kept: Default::default(),
@@ -323,8 +327,24 @@ impl MainState {
         // FEN-322: the channels kept are that board's too.
         self.kept.clear();
         self.heads.clear();
+        self.notified.clear();
         self.previews.clear();
         self.read = read;
+    }
+
+    /// FEN-550: records `notify` (the newest notifying owner-agent message id)
+    /// for `project` and returns true only when it advances past a previously
+    /// observed baseline (never on first load).
+    pub(super) fn note_notify(&mut self, project: &str, notify: u64) -> bool {
+        if let Some(prev) = self.notified.get_mut(project) {
+            if notify > *prev {
+                *prev = notify;
+                return true;
+            }
+            return false;
+        }
+        self.notified.insert(project.to_owned(), notify);
+        false
     }
 
     /// Every channel's unsent text, the shown one's from its box.
@@ -469,6 +489,7 @@ impl FennecWindow {
                         return;
                     }
                     let mut changed = false;
+                    let mut play_sound = false;
                     let shown = this.channel_project().map(str::to_owned);
                     for (p, head) in heads {
                         changed |= this.update_main_preview_notice(&p, head.next, &head.preview, &head.notice);
@@ -478,9 +499,18 @@ impl FennecWindow {
                         if shown.as_deref() == Some(p.as_str()) && *read < agent {
                             *read = agent;
                         }
+                        if this.main.note_notify(&p, head.notify) {
+                            play_sound = true;
+                        }
                         if this.main.heads.insert(p, agent) != Some(agent) {
                             changed = true;
                         }
+                    }
+                    if play_sound && !crate::preview::active() && this.app_preferences.value.notification_sounds {
+                        cx.background_spawn(async {
+                            let _ = crate::control::call("desktop.notice.sound", serde_json::json!({}));
+                        })
+                        .detach();
                     }
                     if changed {
                         cx.notify();

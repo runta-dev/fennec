@@ -264,6 +264,7 @@ var toolList = []map[string]any{
 				"after":       map[string]any{"type": "string", "description": "Text after the items, if any."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images or files to show with it: from the channel, or from a thread's original request."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of files or images to show with it: from the channel, or from a thread's original request."},
+				"notify":      map[string]any{"type": "boolean", "description": "Play a notification sound when this message arrives (default false, silent). Set true when the person needs to decide, review/accept work, supply missing credentials or input, or when answering a message the person just sent; keep false (silent) for routine progress, routine-filed work, automatic repair records, and agenda updates."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,
@@ -317,6 +318,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Items       []struct{ Ref, Text string }
 			Images      []string
 			Attachments []string
+			Notify      bool
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -354,7 +356,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
-		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify}
 		if t.Model != nil {
 			reply.Model = *t.Model
 		}
