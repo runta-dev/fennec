@@ -169,10 +169,13 @@ if [[ "$version" != *-nightly.* ]]; then
 fi
 
 if [[ $dry_run == 0 ]]; then
-  mkdir "$release_work/dmg"
-  /bin/chmod 755 "$release_work/dmg"
+  mkdir -p "$release_work/dmg/.background"
+  /bin/chmod 755 "$release_work/dmg" "$release_work/dmg/.background"
   ditto "$app" "$release_work/dmg/Fennec.app"
   ln -s /Applications "$release_work/dmg/Applications"
+  tiffutil -cathidpicheck native/macos/dmg-background.png native/macos/dmg-background@2x.png -out "$release_work/dmg/.background/background.tiff" >/dev/null
+  /bin/chmod 644 "$release_work/dmg/.background/background.tiff"
+  go run ./cmd/dmg-layout -out "$release_work/dmg/.DS_Store" -volname Fennec -bg .background/background.tiff
   dmg="$release_dir/Fennec-$version-macos-arm64.dmg"
   # ULMO (LZMA) keeps the download small. Mounting it needs macOS 10.15 or later.
   # GitHub's macOS runners intermittently fail this with "Resource busy" while
@@ -194,6 +197,7 @@ if [[ $dry_run == 0 ]]; then
   hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "$dmg" >/dev/null
   release_mount="$mount_point"
   go run ./cmd/check-bundle-permissions --volume "$release_mount"
+  [[ -s "$release_mount/.DS_Store" && -s "$release_mount/.background/background.tiff" ]]
   ./scripts/verify-macos-package.sh "$release_mount/Fennec.app" "$version"
   xcrun stapler validate "$release_mount/Fennec.app"
   spctl --assess --type execute "$release_mount/Fennec.app"
