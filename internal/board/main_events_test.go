@@ -176,19 +176,26 @@ func TestMainEventsRoutineHiddenAndConsecutiveDedup(t *testing.T) {
 	}
 
 	// Historical routine events (Quiet=false, Trigger="") are also hidden by
-	// VisibleMain, and human events that become adjacent collapse too.
+	// VisibleMain, and repeated events for one thread within a contiguous run
+	// of thread-event rows collapse to its newest position (even across
+	// interleaved threads or differing stored statuses).
+	other, _ := s.CreateRequest(p.ID, "shiqi", "VNC frame", "body")
+	third, _ := s.CreateRequest(p.ID, "shiqi", "Browser profile", "body")
 	legacy := MainChannel{
 		Messages: []MainMessage{
 			{ID: 10, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
 			{ID: 11, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-2", Number: routine.Number, Status: Unknown, Title: routine.Title}},
 			{ID: 12, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
 			{ID: 13, Author: "shiqi", Body: "hello"},
-			{ID: 14, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
-			{ID: 15, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Review, Title: human.Title}},
+			{ID: 14, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Failed, Title: human.Title}},
+			{ID: 15, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-4", Number: third.Number, Status: Failed, Title: third.Title}},
+			{ID: 16, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-3", Number: other.Number, Status: Review, Title: other.Title}},
+			{ID: 17, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-4", Number: third.Number, Status: Working, Title: third.Title}},
+			{ID: 18, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Working, Title: human.Title}},
 		},
 	}
 	got := s.VisibleMain(p.ID, legacy)
-	wantIDs := []int{12, 13, 14, 15}
+	wantIDs := []int{12, 13, 16, 17, 18}
 	if len(got.Messages) != len(wantIDs) {
 		t.Fatalf("legacy visible len = %d, want %d: %+v", len(got.Messages), len(wantIDs), got.Messages)
 	}

@@ -99,7 +99,8 @@ for(const [locale,expected] of [['zh-CN','设置'],['zh-TW','設定'],['ja','設
 vm.runInContext("language='zh-CN';localize()",context);assert.equal(dynamic.textContent,'重试');assert.equal(input.getAttribute('placeholder'),'账户');assert.equal(untitled.textContent,'未命名会话');assert.equal(status.textContent,'正在工作');
 dynamic.textContent='[[i18n:ui.account]]';vm.runInContext('localize()',context);assert.equal(dynamic.textContent,'账户');
 vm.runInContext("language='en-US';localize()",context);assert.equal(dynamic.textContent,'Account');
-assert.equal(vm.runInContext("messageText('installation.install_here','ja')",context),'Install Here');
+assert.equal(vm.runInContext("messageText('installation.install_here','ja')",context),'ここにインストール');
+assert.equal(vm.runInContext("messageText('installation.install_here','fr')",context),'Install Here');
 process.stdout.write('PASS locale switching, stable IDs, fallback, and user-content preservation');`
 	payload, err := json.Marshal(struct {
 		Catalog json.RawMessage `json:"catalog"`

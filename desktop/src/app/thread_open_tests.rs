@@ -636,6 +636,27 @@ fn visible_channel_messages_dedups_collapses_and_hides_routine_events() {
         .map(|m| m.id)
         .collect();
     assert_eq!(got, vec![13, 14, 15]);
+
+    // FEN-548 follow-up: within a contiguous run of thread-event rows, each
+    // thread appears only once at its newest position even when another thread's
+    // event sits between its failed and retried/working events.
+    let interleaved = vec![
+        event(201, 627, "failed"),
+        event(202, 647, "failed"),
+        event(203, 559, "review"),
+        event(204, 647, "working"),
+        event(205, 627, "working"),
+    ];
+    let interleaved_reqs = vec![
+        Request { number: 627, status: "working".into(), ..Default::default() },
+        Request { number: 647, status: "working".into(), ..Default::default() },
+        Request { number: 559, status: "review".into(), ..Default::default() },
+    ];
+    let got: Vec<u64> = visible_channel_messages(&interleaved, Some(&interleaved_reqs))
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(got, vec![203, 204, 205]);
 }
 
 #[test]
@@ -695,6 +716,55 @@ fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppConte
     assert!(cx.debug_bounds("main-event-101").is_some(), "latest human thread event shown once");
     assert!(cx.debug_bounds("main-event-102").is_none(), "routine thread event hidden");
     assert!(cx.debug_bounds("main-event-103").is_none(), "routine thread event hidden");
+}
+
+/// FEN-548 follow-up: a thread with failed -> retry/working events separated by
+/// another thread's event in the same consecutive event run renders only once,
+/// at its newest position, showing its current board status.
+#[gpui::test]
+fn interleaved_thread_events_collapse_to_newest_row(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    app.update(cx, |app, cx| {
+        let mut reqs = app.requests["fennec"].clone();
+        reqs.push(Request {
+            number: 627,
+            title: "Plan verification".into(),
+            status: "working".into(),
+            ..Default::default()
+        });
+        reqs.push(Request {
+            number: 647,
+            title: "Cloud browser profile".into(),
+            status: "working".into(),
+            ..Default::default()
+        });
+        reqs.push(Request {
+            number: 559,
+            title: "Embedded VNC".into(),
+            status: "review".into(),
+            ..Default::default()
+        });
+        requests_read(app, reqs, cx);
+        app.main.channel.messages = vec![
+            event(201, 627, "failed"),
+            event(202, 647, "failed"),
+            event(203, 559, "review"),
+            event(204, 647, "working"),
+            event(205, 627, "working"),
+        ];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-event-201").is_none(), "earlier FEN-627 row collapsed");
+    assert!(cx.debug_bounds("main-event-202").is_none(), "earlier FEN-647 row collapsed");
+    let b559 = cx.debug_bounds("main-event-203").expect("FEN-559 stays visible");
+    let b647 = cx.debug_bounds("main-event-204").expect("newest FEN-647 stays visible");
+    let b627 = cx.debug_bounds("main-event-205").expect("newest FEN-627 stays visible");
+    assert!(b559.origin.y < b647.origin.y && b647.origin.y < b627.origin.y, "rows stay in newest-event order");
+    assert!(cx.debug_bounds("main-event-status-203-review").is_some());
+    assert!(cx.debug_bounds("main-event-status-204-working").is_some());
+    assert!(cx.debug_bounds("main-event-status-205-working").is_some());
 }
 
 /// FEN-584: helper to build a detailed thread with `origin`, a folded brief,

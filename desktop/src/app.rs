@@ -33,6 +33,7 @@ mod thread_refs;
 mod rail;
 mod project_panel;
 mod usage_panel;
+mod model_order;
 mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
@@ -214,6 +215,8 @@ pub struct FennecWindow {
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
     rail_hover: rail::RailHover,
     rail_drag: rail::RailDrag,
+    /// Settings → the models Fennec replies on, in order (FEN-650).
+    model_order: model_order::ModelOrder,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
     /// Queue cards easing to a new place after their status moved them.
@@ -400,6 +403,7 @@ impl FennecWindow {
             notice: None,
             rail_hover: Default::default(),
             rail_drag: Default::default(),
+            model_order: Default::default(),
             history: Default::default(),
             queue_glide: Default::default(),
             queue_ghosts: Default::default(),
@@ -555,6 +559,8 @@ impl FennecWindow {
             (Some("measure-interaction"), Some("open-cold"), Some(id))
                 if crate::shot::background() => {
                 self.main.kept.remove(id);
+                self.main.polling = None;
+                self.main.poll_gen += 1;
                 if self.main.project.as_deref() == Some(id) {
                     self.main.project = None;
                     self.main.loaded = false;
@@ -1885,6 +1891,7 @@ impl FennecWindow {
         }
         self.go(Route::AppSettings, window, cx);
         self.load_billing(window, cx);
+        self.load_model_order(window, cx);
         self.focus.focus(window, cx);
     }
 
@@ -3221,6 +3228,8 @@ impl Render for FennecWindow {
             .on_drop(cx.listener(|this,_:&rail_resize::RailResizeDrag,window,cx|this.finish_rail_resize(window,cx)))
             // FEN-281: a queue dragged off the rail goes back to its place.
             .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
+            // FEN-650: so does a model dragged off its list in Settings.
+            .on_drop(cx.listener(|this, _: &model_order::ModelDrag, _, cx| this.cancel_model_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
                 if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}
             }))

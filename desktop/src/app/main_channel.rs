@@ -34,7 +34,7 @@ pub(crate) struct MainState {
     /// left), and that loop's generation: a loop whose generation is no
     /// longer current stops.
     pub(super) polling: Option<String>,
-    poll_gen: u64,
+    pub(super) poll_gen: u64,
     pub(super) scroll: ScrollHandle,
     /// The newest message id the list was scrolled to.
     seen: u64,
@@ -2086,14 +2086,14 @@ fn routine_thread_event(message: &board::MainMessage, requests: Option<&[board::
 }
 
 /// FEN-548: filter hidden system events (agenda, routine-opened threads),
-/// deduplicate by message id, and collapse consecutive thread events for the
-/// same thread and displayed status to the latest one.
+/// deduplicate by message id, and within each contiguous run of thread-event
+/// rows keep only each thread's newest occurrence at its newest position.
 pub(super) fn visible_channel_messages<'a>(
     messages: &'a [board::MainMessage],
     requests: Option<&[board::Request]>,
 ) -> Vec<&'a board::MainMessage> {
     let mut seen_ids = std::collections::HashSet::with_capacity(messages.len());
-    let mut out: Vec<&'a board::MainMessage> = Vec::with_capacity(messages.len());
+    let mut filtered: Vec<&'a board::MainMessage> = Vec::with_capacity(messages.len());
     for m in messages {
         if agenda_event(m) || reply_failure_notice(m) || routine_thread_event(m, requests) {
             continue;
@@ -2101,21 +2101,31 @@ pub(super) fn visible_channel_messages<'a>(
         if m.id != 0 && !seen_ids.insert(m.id) {
             continue;
         }
+        filtered.push(m);
+    }
+    let mut keep = vec![false; filtered.len()];
+    let mut seen_in_run = std::collections::HashSet::new();
+    let mut kept = 0usize;
+    for (i, m) in filtered.iter().enumerate().rev() {
         if m.system {
-            if let (Some(event), Some(prev)) = (m.event.as_ref(), out.last()) {
-                if prev.system {
-                    if let Some(prev_event) = prev.event.as_ref() {
-                        if prev_event.number == event.number
-                            && resolved_event_status(requests, prev_event) == resolved_event_status(requests, event)
-                        {
-                            *out.last_mut().unwrap() = m;
-                            continue;
-                        }
-                    }
+            if let Some(event) = m.event.as_ref().filter(|e| e.number > 0) {
+                if !seen_in_run.insert(event.number) {
+                    continue;
                 }
+            } else {
+                seen_in_run.clear();
             }
+        } else {
+            seen_in_run.clear();
         }
-        out.push(m);
+        keep[i] = true;
+        kept += 1;
+    }
+    let mut out = Vec::with_capacity(kept);
+    for (m, keep) in filtered.into_iter().zip(keep) {
+        if keep {
+            out.push(m);
+        }
     }
     out
 }

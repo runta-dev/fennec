@@ -23,7 +23,11 @@ relay cannot read session commands. Self-hosted and custom SSH endpoints
 continue to use their own direct connections; forced HTTPS fails explicitly.
 
 The website Worker forwards bounded binary frames through Cloudflare's TCP
-socket API. It closes idle connections after120 seconds; the existing SSH
+socket API. It explicitly selects `binaryType = 'arraybuffer'`: Cloudflare's
+standard WebSocket behavior defaults to Blob frames from2026-03-17. A banner-only
+probe cannot detect a broken client-to-server direction; use the gated live SSH
+key-exchange test as well as real authenticated CLI acceptance.
+It closes idle connections after120 seconds; the existing SSH
 carrier keepalive keeps active resident connections alive. It limits pending
 client data to4MiB and each WebSocket message to64KiB. The daemon retains one
 resident SSH transport with its existing channels and ownership checks.

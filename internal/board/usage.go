@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,6 +58,22 @@ type UsageWindow struct {
 	// "7 days · Fable"); 0 when the name doesn't say (Magpie's report
 	// carries no length).
 	SpanSecs int64 `json:"span_secs,omitempty"`
+	// Aside is a window that doesn't limit the agent of its subscription
+	// (FEN-653: Cursor's Other Models and Grok Bot pools): shown at most,
+	// never what makes the subscription tight.
+	Aside bool `json:"aside,omitempty"`
+}
+
+// asideWindows are the windows of a provider that don't limit its agent
+// (FEN-653). Fennec starts cursor-agent on its default model (Auto: no
+// --model, LaunchArguments gives one only to Claude Code and Codex), and
+// Auto and Composer draw on the Cursor Models pool only; Other Models is
+// the third-party models' pool, and a spent Grok Bot allowance never stops
+// Cursor requests (Magpie's routing.go Pooled, cursor plugin 0.2.12). Were
+// the cursor agent ever given a non-Cursor model, Other Models would count
+// again: take it out of here.
+var asideWindows = map[string]map[string]bool{
+	"cursor": {"Other Models": true, "Grok Bot": true},
 }
 
 // spanOf is a window's length as its name tells it: Magpie names rolling
@@ -88,18 +105,20 @@ type ProviderUsage struct {
 }
 
 // Tightest is the window with the least left, the one that runs out
-// first; ok is false when the account has none.
+// first, of those that limit the agent (not Aside); ok is false when the
+// account has none.
 func (p ProviderUsage) Tightest() (UsageWindow, bool) {
-	if len(p.Windows) == 0 {
-		return UsageWindow{}, false
-	}
-	w := p.Windows[0]
-	for _, x := range p.Windows[1:] {
-		if x.Left < w.Left {
-			w = x
+	var w UsageWindow
+	ok := false
+	for _, x := range p.Windows {
+		if x.Aside {
+			continue
+		}
+		if !ok || x.Left < w.Left {
+			w, ok = x, true
 		}
 	}
-	return w, true
+	return w, ok
 }
 
 // Usage is every subscription account Magpie knows, readable ones first.
@@ -123,8 +142,11 @@ type magpieQuota struct {
 	Plan     string `json:"plan"`
 	User     string `json:"user"`
 	Resets   *struct {
-		Count *int `json:"count"`
-		Each  []struct {
+		Count    *int `json:"count"`
+		ByWindow bool `json:"byWindow"`
+		FiveHour int  `json:"fiveHour"`
+		Weekly   int  `json:"weekly"`
+		Each     []struct {
 			ID string `json:"id"`
 		} `json:"each"`
 	} `json:"resets"`
@@ -169,6 +191,13 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 				p.Resets.Credit = q.Resets.Each[0].ID
 			}
 		}
+		// FEN-653: Z.ai's GLM plan holds resets of its week and of its five
+		// hours (Magpie byWindow). Only their counts: Magpie reads them and
+		// a reset is spent on the vendor's page, so there is no credit and
+		// no Reset button.
+		if q.Provider == "zai" && q.Error == "" && q.Resets != nil && q.Resets.ByWindow && (q.Resets.Weekly > 0 || q.Resets.FiveHour > 0) {
+			p.Resets = &UsageResets{Count: max(q.Resets.Weekly, 0), FiveHour: max(q.Resets.FiveHour, 0)}
+		}
 		if p.Name == "" {
 			p.Name = q.Provider
 		}
@@ -186,22 +215,21 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 			if !w.ResetsAt.IsZero() {
 				resets = w.ResetsAt.UTC()
 			}
-			p.Windows = append(p.Windows, UsageWindow{Name: w.Name, Used: clampPct(w.Used), Left: clampPct(left), ResetsAt: resets, SpanSecs: spanOf(w.Name)})
+			p.Windows = append(p.Windows, UsageWindow{Name: w.Name, Used: clampPct(w.Used), Left: clampPct(left), ResetsAt: resets, SpanSecs: spanOf(w.Name), Aside: asideWindows[q.Provider][w.Name]})
 		}
 		if p.Error == "" && len(p.Windows) == 0 {
 			continue // nothing to say about it
 		}
 		out = append(out, p)
 	}
-	sortProviders(out)
+	sortProviders(out, nil)
 	return out, nil
 }
 
-// ProviderOrder is the order of the subscriptions' providers, by Magpie's
-// provider id: Codex, then Claude, then every other in the order Magpie
-// lists them (#800). The Usages tab lists accounts in it, and the owner
-// agent prefers models in the same order; this is the one place it is
-// written down.
+// ProviderOrder ranks the agents FEN-491's multi-agent dispatch has never
+// given work (dispatch.go in agents/owner): Codex, then Claude, then the
+// others (#800). The Usages tab no longer uses it: since FEN-650 it lists
+// accounts in the model order the person sets in Settings (model_order.go).
 var ProviderOrder = []string{"codex", "claude"}
 
 // ProviderRank is a provider's place in ProviderOrder; providers not in it
@@ -215,10 +243,11 @@ func ProviderRank(provider string) int {
 	return len(ProviderOrder)
 }
 
-// sortProviders orders accounts by ProviderOrder and, within one provider,
-// the readable ones before those that can't be read (signed out, revoked);
-// otherwise as Magpie listed them (it puts the ones in use first).
-func sortProviders(ps []ProviderUsage) {
+// sortProviders orders accounts by the model order (ModelRank of order, the
+// person's from Settings; nil is DefaultModelOrder) and, within one
+// provider, the readable ones before those that can't be read (signed out,
+// revoked); otherwise as Magpie listed them (it puts the ones in use first).
+func sortProviders(ps []ProviderUsage, order []string) {
 	first := map[string]int{} // where each provider first appears
 	for i, p := range ps {
 		if _, ok := first[p.Provider]; !ok {
@@ -230,7 +259,7 @@ func sortProviders(ps []ProviderUsage) {
 		if p.Error != "" {
 			unreadable = 1
 		}
-		return [3]int{ProviderRank(p.Provider), first[p.Provider], unreadable}
+		return [3]int{ModelRank(order, p.Provider), first[p.Provider], unreadable}
 	}
 	sort.SliceStable(ps, func(i, j int) bool {
 		a, b := key(ps[i]), key(ps[j])
@@ -484,14 +513,26 @@ func (u *usageReader) fetch(ctx context.Context) ([]ProviderUsage, error) {
 // SubscriptionUsage is what is left of each subscription account, read
 // from Magpie at most every couple of minutes.
 func (s Store) SubscriptionUsage(ctx context.Context) Usage {
-	return usage.read(ctx)
+	return s.inModelOrder(usage.read(ctx))
+}
+
+// inModelOrder is u with its accounts in the person's model order
+// (FEN-650), on a copy: the reading is shared.
+func (s Store) inModelOrder(u Usage) Usage {
+	order := s.ModelOrder()
+	if order == nil || len(u.Providers) < 2 {
+		return u
+	}
+	u.Providers = slices.Clone(u.Providers)
+	sortProviders(u.Providers, order)
+	return u
 }
 
 // WaitSubscriptionUsage is SubscriptionUsage once the accounts differ from
 // stamp (one added or removed in Magpie), or after at most wait (FEN-472).
 // An empty or old stamp answers at once.
 func (s Store) WaitSubscriptionUsage(ctx context.Context, stamp string, wait time.Duration) Usage {
-	return usage.wait(ctx, stamp, wait)
+	return s.inModelOrder(usage.wait(ctx, stamp, wait))
 }
 
 func (u *usageReader) wait(ctx context.Context, stamp string, wait time.Duration) Usage {
@@ -519,7 +560,7 @@ func UsageBrief(u Usage, loc *time.Location, now time.Time) string {
 	}
 	var b strings.Builder
 	for _, p := range u.Providers {
-		if p.Error != "" || len(p.Windows) == 0 {
+		if _, ok := p.Tightest(); p.Error != "" || !ok {
 			continue
 		}
 		b.WriteString("- ")
@@ -528,10 +569,15 @@ func UsageBrief(u Usage, loc *time.Location, now time.Time) string {
 			fmt.Fprintf(&b, " (%s)", p.Plan)
 		}
 		b.WriteString(":")
-		for i, w := range p.Windows {
+		i := 0
+		for _, w := range p.Windows {
+			if w.Aside {
+				continue
+			}
 			if i > 0 {
 				b.WriteString(";")
 			}
+			i++
 			fmt.Fprintf(&b, " %s %s%% left", w.Name, pct(w.Left))
 			if !w.ResetsAt.IsZero() {
 				fmt.Fprintf(&b, ", renews %s", briefTime(w.ResetsAt, loc, now))

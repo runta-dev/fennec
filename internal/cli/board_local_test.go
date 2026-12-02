@@ -110,6 +110,7 @@ func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
 		"/v1/agents/x":                                   true,
 		"/v1/usage":                                      false,
 		"/v1/usage/wait/0123abcd":                        false,
+		"/v1/model_order":                                false, // FEN-650
 	} {
 		if got := local.forCall("GET", path).local; got != wantLocal {
 			t.Errorf("%s: local = %v, want %v", path, got, wantLocal)

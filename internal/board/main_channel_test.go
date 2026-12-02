@@ -414,30 +414,36 @@ func TestVisibleMainPageAndAfterMatchFullFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	otherReq, err := s.CreateRequest(p.ID, "shiqimei", "Interleaved task", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw := MainChannel{
-		Next: 12,
+		Next: 15,
 		Messages: []MainMessage{
 			{ID: 1, Author: "shiqimei", Body: "first"},
 			{ID: 2, Author: MainEventAuthor, System: true, Quiet: true, Body: "quiet wake"},
 			{ID: 3, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: routineReq.Number, Status: "working"}},
-			{ID: 4, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "working"}},
-			{ID: 5, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "working"}},
-			{ID: 6, Author: "owner", Agent: true, Body: "reply 1"},
-			{ID: 7, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: routineReq.Number, Status: "resolved"}},
-			{ID: 8, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "resolved"}},
-			{ID: 9, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "resolved"}},
-			{ID: 10, Author: "shiqimei", Body: "latest"},
-			{ID: 11, Author: "owner", Agent: true, Body: "latest reply"},
+			{ID: 4, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "failed"}},
+			{ID: 5, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: otherReq.Number, Status: "review"}},
+			{ID: 6, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "working"}},
+			{ID: 7, Author: "owner", Agent: true, Body: "reply 1"},
+			{ID: 8, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: routineReq.Number, Status: "resolved"}},
+			{ID: 9, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "failed"}},
+			{ID: 10, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: otherReq.Number, Status: "review"}},
+			{ID: 11, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "resolved"}},
+			{ID: 12, Author: "shiqimei", Body: "latest"},
+			{ID: 13, Author: "owner", Agent: true, Body: "latest reply"},
 		},
 	}
-	for _, limit := range []int{1, 2, 3, 4, 10, 30} {
+	for _, limit := range []int{1, 2, 3, 4, 5, 6, 10, 30} {
 		want := s.VisibleMain(p.ID, raw).Page(0, limit)
 		got := s.VisibleMainPage(p.ID, raw, 0, limit)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("limit=%d mismatch:\ngot:  %+v\nwant: %+v", limit, got, want)
 		}
 	}
-	for _, after := range []int{0, 5, 9, 11} {
+	for _, after := range []int{0, 4, 5, 6, 9, 10, 11, 13} {
 		want := s.VisibleMain(p.ID, raw).After(after)
 		got := s.VisibleMainAfter(p.ID, raw, after)
 		if !reflect.DeepEqual(got, want) {

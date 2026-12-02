@@ -54,14 +54,20 @@ final class AppModel {
     /// Example sessions instead of the cloud computer: the App Review demo
     /// (ReviewDemo), or `-PreviewSignedIn YES` in Debug builds.
     private(set) var preview: Bool
+    #if DEBUG
+    @ObservationIgnored private var perfBoard: PerfFixtureBoard?
+    #endif
 
     init() {
         #if DEBUG
-        let previewArgument = UserDefaults.standard.bool(forKey: "PreviewSignedIn")
+        let perfEnabled = PerfLaunchConfig.enabled
+        let perfSignedOut = perfEnabled && PerfLaunchConfig.startSignedOut
+        let previewArgument = UserDefaults.standard.bool(forKey: "PreviewSignedIn") || (perfEnabled && !perfSignedOut)
+        let preview = perfSignedOut ? false : (previewArgument || ReviewDemo.enabled)
         #else
         let previewArgument = false
-        #endif
         let preview = previewArgument || ReviewDemo.enabled
+        #endif
         self.preview = preview
         let environment = RuntaEnvironment.saved
         let auth = RuntaAuth(environment: environment)
@@ -69,9 +75,38 @@ final class AppModel {
         self.auth = auth
         let store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         self.store = store
+        #if DEBUG
+        if perfEnabled {
+            let board = PerfLaunchConfig.makeBoard()
+            self.perfBoard = board
+            let q = QueueStore(core: nil)
+            board.attach(to: q)
+            q.selectedID = board.primaryProject
+            self.queues = q
+        } else {
+            self.queues = QueueStore.matching(store, environment: environment)
+        }
+        #else
         self.queues = QueueStore.matching(store, environment: environment)
+        #endif
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
     }
+
+    #if DEBUG
+    /// Transitions from sign-in to the real-scale benchmark fixture (FEN-649).
+    func enterPerfFixture() {
+        let board = perfBoard ?? PerfLaunchConfig.makeBoard()
+        perfBoard = board
+        store.core?.close()
+        store = SessionStore.demo()
+        let q = QueueStore(core: nil)
+        board.attach(to: q)
+        q.selectedID = board.primaryProject
+        queues = q
+        auth.showDemoProfile(true)
+        preview = true
+    }
+    #endif
 
     /// Opens the App Review demo; it stays on across launches until Sign out.
     func enterReviewDemo() {

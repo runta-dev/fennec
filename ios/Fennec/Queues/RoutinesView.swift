@@ -239,7 +239,7 @@ struct RoutineChannelView: View {
                     if hasOlder {
                         Button(L10n.text("desktop.routine_older")) { Task { await older() } }.disabled(loadingOlder)
                     }
-                    ForEach((channel?.messages ?? []).filter { !$0.isAgendaUpdate }) { message in
+                    ForEach(RoutineChannel.visibleMessages(channel?.messages ?? [])) { message in
                         VStack(alignment: .leading, spacing: 8) {
                             if let quote = message.quote {
                                 Text(channelPlainText(quote.body ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)

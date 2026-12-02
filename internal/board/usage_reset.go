@@ -7,7 +7,14 @@ import (
 )
 
 type UsageResets struct {
-	Count  int    `json:"count"`
+	// Count is the resets left for the week's window (Codex: all of them;
+	// Z.ai: its weekly ones).
+	Count int `json:"count"`
+	// FiveHour is Z.ai's resets of its five-hour window (FEN-653), shown
+	// beside that window; 0 for Codex.
+	FiveHour int `json:"five_hour,omitempty"`
+	// Credit is the Codex credit a Reset spends; "" when Fennec can't spend
+	// one (Z.ai's are spent on the vendor's page, never through Magpie).
 	Credit string `json:"credit,omitempty"`
 }
 

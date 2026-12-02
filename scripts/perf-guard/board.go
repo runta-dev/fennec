@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -161,7 +162,7 @@ func macProbe(args []string) error {
 	project := fs.String("project", "", "a real project for read probes")
 	thread := fs.Int("thread", 0, "a real thread number for thread detail probes (optional)")
 	out := fs.String("out", "", "results JSON to write")
-	count := fs.Int("count", 10, "samples per operation")
+	count := fs.Int("count", 5, "samples per operation")
 	fs.Parse(args)
 	if *alias == "" || *out == "" || *project == "" {
 		return fmt.Errorf("-ssh, -project and -out are required")
@@ -178,13 +179,24 @@ sub call {
   my $b = defined $body ? $body : "null";
   my $req = qq({"version":1,"id":"$id","method":"$rpc","params":{"method":"$method","path":"$path","body":$b,"scope":"$scope"}}\n);
   syswrite($s, $req);
-  my $ch = "";
-  my $n = sysread($s, $ch, 1);
-  my $t1 = time;
-  my $rest = $n ? <$s> : "";
+  my ($ch, $t1, $reply) = ("", $t0, "");
+  eval {
+    local $SIG{ALRM} = sub { die "timeout\n" };
+    alarm(15);
+    my $n = sysread($s, $ch, 1);
+    $t1 = time;
+    $reply = $n ? $ch : "";
+    while ($n && index($reply, "\n") < 0) {
+      my $chunk = "";
+      my $r = sysread($s, $chunk, 65536);
+      last if !$r;
+      $reply .= $chunk;
+    }
+    alarm(0);
+  };
   my $t2 = time;
   close $s;
-  my $reply = $ch . (defined $rest ? $rest : "");
+  return ("timeout", ($t1 - $t0) * 1000, ($t2 - $t0) * 1000, "") if $@;
   my $status = $reply =~ /"error"\s*:\s*\{[^}]*"code"\s*:\s*"([a-z_]+)"/ ? $1 : ($reply =~ /"result"/ ? "ok" : "bad");
   return ($status, ($t1 - $t0) * 1000, ($t2 - $t0) * 1000, $reply);
 }
@@ -225,11 +237,13 @@ for my $i (1..%d) {
   printf "mark_done %%s %%.3f\n", $ms, $mt2;
   sleep 0.3;
 }`, *project, *thread, *count)
-	cmd := exec.Command("ssh", "-o", "ConnectTimeout=15", *alias, "perl")
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=15", *alias, "perl")
 	cmd.Stdin = strings.NewReader(script)
-	raw, err := cmd.Output()
+	raw, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("mac probe: %v", err)
+		return fmt.Errorf("mac probe: %v: %s", err, strings.TrimSpace(string(raw)))
 	}
 	metricMap := map[string]struct {
 		metric string

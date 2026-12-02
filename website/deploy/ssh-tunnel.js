@@ -19,6 +19,7 @@ export async function sshTunnel(request, connect, pairFactory = () => new WebSoc
     clearTimeout(timer);
   }
   const [client, server] = Object.values(pairFactory());
+  server.binaryType = 'arraybuffer';
   server.accept();
   pipeSSH(server, socket);
   return responseFactory(client);

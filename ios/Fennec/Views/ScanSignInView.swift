@@ -62,6 +62,13 @@ struct ScanSignInView: View {
                         .font(.system(size: 28, weight: .medium)).padding(.top, 20)
                     Spacer()
                     if mode == "email" { emailPanel } else { choicesPanel }
+                    #if DEBUG
+                    if PerfLaunchConfig.startSignedOut {
+                        Button("Continue benchmark sign-in") { app.enterPerfFixture() }
+                            .accessibilityIdentifier("perf-complete-login")
+                            .padding(.top, 8)
+                    }
+                    #endif
                     Link(L10n.text("ios.privacy_policy"), destination: PrivacyPolicy.url)
                         .font(.system(size: 13)).foregroundStyle(Theme.fg3)
                         .frame(minHeight: 44).padding(.top, 12)

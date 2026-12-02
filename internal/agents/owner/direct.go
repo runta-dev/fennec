@@ -310,6 +310,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	wakes, quiet := wakesOf(pending), allQuiet(pending)
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
+	r.noteModel(choice)
 	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
@@ -476,6 +477,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				if errors.As(res.err, &me) && !a.acted && len(a.messages) == untouched && runTurns == 1 {
 					r.Magpie.failed(me.model, r.now())
 					if next := r.Magpie.choose(r.modelQuota(), r.now()); next.Model != a.model {
+						r.noteModel(next)
 						log.Printf("main channel %s: owner agent on %s failed (%v); starts again on %s (%s)", project, a.model, res.err, next.Model, next.Why)
 						stopTurn()
 						a.model = next.Model

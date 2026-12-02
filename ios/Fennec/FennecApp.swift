@@ -23,7 +23,7 @@ struct FennecApp: App {
                     #if DEBUG
                     MessageFormPreview(form: form).environment(app.queues)
                     #endif
-                } else if app.auth.status == .restoring && !app.preview {
+                } else if isRestoring {
                     Theme.bg.ignoresSafeArea()
                 } else if app.auth.status == .signedIn || app.preview {
                     MainView()
@@ -83,6 +83,13 @@ struct FennecApp: App {
         }
         // FEN-234: iOS wakes the app now and then to read the home list.
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) { await BackgroundRefresh.run() }
+    }
+
+    private var isRestoring: Bool {
+        #if DEBUG
+        if PerfLaunchConfig.startSignedOut { return false }
+        #endif
+        return app.auth.status == .restoring && !app.preview
     }
 
     private var previewForm: MessageForm? {

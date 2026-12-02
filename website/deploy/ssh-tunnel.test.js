@@ -49,3 +49,29 @@ test('relay preserves bytes in both directions and closes invalid input', async 
     assert.equal(closed, true);
   } finally { close(); }
 });
+
+test('standard Blob-default WebSockets carry client SSH bytes through the tunnel', async () => {
+  const handlers = {};
+  const received = [];
+  let upstream;
+  const server = {
+    binaryType: 'blob',
+    accept() {},
+    addEventListener(kind, handler) { handlers[kind] = handler; },
+    send() {},
+    close() {},
+  };
+  const socket = {
+    opened: Promise.resolve(), closed: new Promise(() => {}), close: async () => {},
+    readable: new ReadableStream({ start(controller) { upstream = controller; } }),
+    writable: new WritableStream({ write(value) { received.push(new Uint8Array(value)); } }),
+  };
+  const request = new Request('https://runfennec.com/connect/ssh', { headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': 'fen-ssh-v1' } });
+  await sshTunnel(request, () => socket, () => ({ 0: {}, 1: server }), () => new Response('upgraded'));
+  try {
+    const bytes = new TextEncoder().encode('SSH-2.0-Go\r\n');
+    handlers.message({ data: server.binaryType === 'blob' ? new Blob([bytes]) : bytes.buffer });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(received, [bytes]);
+  } finally { upstream.close(); }
+});
