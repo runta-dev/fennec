@@ -10,6 +10,12 @@ results, and management belong in the detail view. The default detail shows the
 purpose, when it runs, and recent results. Source and logs remain read-only in
 the collapsed implementation section. Earlier results remain available.
 
+The main list contains project routines. A quiet Builtins row at the bottom
+opens the system routines on a separate page, with navigation back to Routines.
+Both clients use the list API's `builtin` flag; older servers are supported by
+checking declaration faces when the flag is absent. Names, icons and descriptions
+do not determine membership, so builtins can be renamed or reorganized freely.
+
 The owner agent decides when to create routines. Lists have no manual creation
 entry, including in the empty state. Change in channel prepares a message about
 an existing routine. Nothing is sent until the person sends it. Creation notices and change
@@ -42,6 +48,8 @@ restricted path grammar, enabling archived lists and older result pages.
 
 - Open Routines from the desktop sidebar or iOS project menu.
 - Verify the list has only existing routine rows and no creation button.
+- Verify project routines and builtins appear on separate pages; open Builtins
+  from the bottom row and return without losing access to either group's details.
 - Open an existing routine and inspect its purpose, timing, and latest results.
 - Choose Change in channel and approve or reject the resulting proposal.
 - Stop a declared routine from its detail; reopen it and inspect its prior runs.

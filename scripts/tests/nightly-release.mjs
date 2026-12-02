@@ -12,6 +12,10 @@ function fixture(context) {
   context.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'bin'));
   mkdirSync(join(dir, 'state'));
+  writeFileSync(join(dir, 'bin', 'flock'), `#!/bin/bash
+if [[ -n "$TEST_LOCK_FAILURE" ]]; then exit "$TEST_LOCK_FAILURE"; fi
+exec /usr/bin/flock "$@"
+`, { mode: 0o700 });
   writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/bash
 printf '%s\\n' "$*" >> "$TEST_CALLS"
 if [[ "$1" == api && "$2" == repos/runta-dev/fennec/commits/main ]]; then
@@ -58,4 +62,16 @@ linuxTest('a failed CI notification cannot silently succeed', context => {
   const setup = fixture(context);
   writeFileSync(join(setup.dir, 'state', 'success-sha'), `${source}\n`);
   assert.equal(setup.run({ TEST_REPORT_FAILURE: '1' }).status, 1);
+});
+
+linuxTest('lock errors fail rather than being mistaken for an overlapping run', context => {
+  const setup = fixture(context);
+  assert.equal(setup.run({ TEST_LOCK_FAILURE: '74' }).status, 74);
+  assert.match(readFileSync(join(setup.dir, 'calls'), 'utf8'), /result=failure/);
+});
+
+linuxTest('an overlapping run exits without building or reporting a false result', context => {
+  const setup = fixture(context);
+  assert.equal(setup.run({ TEST_LOCK_FAILURE: '75' }).status, 0);
+  assert.equal(existsSync(join(setup.dir, 'calls')), false);
 });

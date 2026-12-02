@@ -459,8 +459,9 @@ func scriptFace(src WatchSource) string {
 
 // WithFaces adds the declared watchers' descriptions and icons.
 func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
-	for _, st := range l.Ingestions {
+	for index, st := range l.Ingestions {
 		w := f.Find(st.Name)
+		l.Ingestions[index].Builtin = w == nil
 		if w == nil {
 			continue
 		}

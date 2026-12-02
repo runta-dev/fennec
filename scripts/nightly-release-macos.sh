@@ -4,8 +4,6 @@ repo=runta-dev/fennec
 builder=runta-dev/errand
 state="${FENNEC_NIGHTLY_STATE:-$HOME/.local/state/fennec-nightly}"
 mkdir -p "$state"
-exec 9>"$state/lock"
-flock -n 9 || exit 0
 version=pending
 build_url=none
 result=failure
@@ -28,6 +26,15 @@ done
 if (( ${#missing[@]} )); then
   detail="Missing required tools on the cloud computer: ${missing[*]}. Install them (see deploy/nightly/README.md) and rerun fennec-nightly.service."
   exit 1
+fi
+exec 9>"$state/lock"
+if flock -n -E 75 9; then
+  :
+else
+  status=$?
+  if [[ "$status" == 75 ]]; then trap - EXIT; exit 0; fi
+  detail='Failed to acquire the nightly publication lock.'
+  exit "$status"
 fi
 source_sha=$(gh api "repos/$repo/commits/main" -q .sha)
 if [[ -f "$state/success-sha" && "$(cat "$state/success-sha")" == "$source_sha" ]]; then

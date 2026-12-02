@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RoutinesView: View {
     var projectID: String
+    var builtins = false
     @Environment(QueueStore.self) private var queues
     @State private var feed: RoutineFeed?
     @State private var failed = false
@@ -9,10 +10,11 @@ struct RoutinesView: View {
     var body: some View {
         Group {
             if let feed {
-                if (feed.ingestions ?? []).isEmpty {
-                    Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
-                } else {
-                    List(feed.ingestions ?? []) { routine in
+                List {
+                    if feed.routines(builtins: builtins).isEmpty {
+                        Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
+                    }
+                    ForEach(feed.routines(builtins: builtins)) { routine in
                         NavigationLink {
                             RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
                         } label: {
@@ -26,8 +28,16 @@ struct RoutinesView: View {
                                 }
                             }.padding(.vertical, 4)
                         }
-                    }.listStyle(.plain)
-                }
+                    }
+                    if !builtins {
+                        NavigationLink {
+                            RoutinesView(projectID: projectID, builtins: true)
+                        } label: {
+                            Text(L10n.text("desktop.routine_builtins"))
+                                .font(.system(size: 13)).foregroundStyle(.secondary)
+                        }.accessibilityIdentifier("routine-builtins")
+                    }
+                }.listStyle(.plain)
             } else if failed {
                 VStack(spacing: 12) {
                     Text(L10n.text("desktop.routine_failed"))
@@ -37,7 +47,7 @@ struct RoutinesView: View {
                 ListSkeleton()
             }
         }
-        .navigationTitle(L10n.text("desktop.ingestions"))
+        .navigationTitle(L10n.text(builtins ? "desktop.routine_builtins" : "desktop.ingestions"))
         .task { await load() }
         .refreshable { await load() }
     }

@@ -7,6 +7,17 @@ import (
 	"fennec/internal/ingestion"
 )
 
+func TestRoutineListMarksBuiltinsFromDeclarations(t *testing.T) {
+	feed := IngestionFeed{Ingestions: []ingestion.Status{{Name: "renamed-system"}, {Name: "custom"}, {Name: "retired"}}}
+	declarations := WatcherFile{Watchers: []Watcher{{Name: "custom", State: WatcherActive}, {Name: "retired", State: WatcherRetired}}}
+	list := feed.List().WithFaces(declarations)
+	for _, status := range list.Ingestions {
+		if status.Builtin != (status.Name == "renamed-system") {
+			t.Fatalf("wrong builtin classification: %+v", status)
+		}
+	}
+}
+
 func TestIngestionListIsSlimAndDetailPages(t *testing.T) {
 	f := IngestionFeed{Ingestions: []ingestion.Status{{Name: "board-patrol", Health: ingestion.OK,
 		Logs: []string{"a"}, Runs: []ingestion.Heartbeat{{Items: 1}}, Output: "x", Last: &ingestion.Heartbeat{Items: 3}}}}

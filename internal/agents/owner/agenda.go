@@ -163,6 +163,12 @@ func (r Runner) agendaStamp(project string) string {
 // agendaIfDue starts a project's work session when one is due and returns
 // when to look again.
 func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.Time, error) {
+	if _, err := r.Store.Project(project); err != nil {
+		if errors.Is(err, board.ErrNotFound) {
+			return now.Add(agendaCheck), nil
+		}
+		return now.Add(agendaCheck), err
+	}
 	loc := r.zone(project)
 	b, err := r.Store.WatcherBook(project)
 	if err != nil {

@@ -6,7 +6,7 @@
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route, SideTab};
 use crate::board::{test_board, IngestionFeed, MainChannel, MainMessage, Project};
-use gpui::{px, size, Entity, TestAppContext, VisualTestContext};
+use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 const PROJECT: &str = "fen457-live";
@@ -53,7 +53,8 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     });
     cx.simulate_resize(size(px(1200.0), px(800.0)));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("ingestion-card-board-patrol").is_some(), "the Triggers tab is open");
+    assert!(cx.debug_bounds("routine-builtins").is_some(), "the Routines tab is open");
+    assert!(cx.debug_bounds("ingestion-card-board-patrol").is_none());
     assert!(cx.debug_bounds(NEW).is_none());
     (app, cx)
 }
@@ -76,5 +77,30 @@ fn an_added_trigger_shows_in_the_open_tab_and_a_stopped_one_leaves(cx: &mut Test
     cx.update(|window, cx| app.update(cx, |app, cx| app.decide_proposal(PROJECT.into(), 3, "stop", window, cx)));
     cx.run_until_parked();
     assert!(cx.debug_bounds(NEW).is_none(), "the stopped trigger left the list");
-    assert!(cx.debug_bounds("ingestion-card-board-patrol").is_some());
+    assert!(cx.debug_bounds("ingestion-card-board-patrol").is_none());
+}
+
+#[gpui::test]
+fn builtins_navigation_uses_flags_and_returns_to_project_routines(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.ingestion_feeds.insert(PROJECT.into(), serde_json::from_value(json!({
+            "ingestions": [{"name": "renamed-system", "builtin": true}, {"name": "custom", "builtin": false}],
+            "faces": {"renamed-system": {"what": "System responsibility"}}
+        })).unwrap());
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-custom").is_some());
+    assert!(cx.debug_bounds("ingestion-card-renamed-system").is_none());
+    let link = cx.debug_bounds("routine-builtins").unwrap();
+    cx.simulate_click(link.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-custom").is_none());
+    assert!(cx.debug_bounds("ingestion-card-renamed-system").is_some());
+    let back = cx.debug_bounds("routine-builtins-back").unwrap();
+    cx.simulate_click(back.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-custom").is_some());
+    assert!(cx.debug_bounds("ingestion-card-renamed-system").is_none());
 }
