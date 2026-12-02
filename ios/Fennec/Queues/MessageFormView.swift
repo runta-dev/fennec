@@ -1,0 +1,203 @@
+import SwiftUI
+
+struct FormOption: Codable, Identifiable {
+    var id: String
+    var label: String
+}
+
+struct FormField: Codable, Identifiable {
+    var id: String
+    var label: String
+    var kind: String
+    var required: Bool?
+    var options: [FormOption]?
+    var other: Bool?
+    var format: String?
+}
+
+struct FormValue: Codable {
+    var text: String?
+    var picks: [String]?
+    var other: String?
+    var secret_ref: String?
+}
+
+struct FormResponse: Decodable {
+    var values: [String: FormValue]?
+    var action: String?
+}
+
+struct MessageForm: Decodable {
+    var kind: String
+    var state: String
+    var fields: [FormField]?
+    var stepwise: Bool?
+    var response: FormResponse?
+}
+
+struct MessageFormView: View {
+    var projectID: String
+    var messageID: Int
+    var form: MessageForm
+    var refresh: () async -> Void
+    @Environment(QueueStore.self) private var queues
+    @State private var values: [String: FormValue] = [:]
+    @State private var secrets: [String: String] = [:]
+    @State private var others: Set<String> = []
+    @State private var step = 0
+    @State private var busy = false
+    @State private var error = ""
+    @State private var submitted = false
+
+    private var fields: [FormField] { form.fields ?? [] }
+    private var shownFields: [FormField] {
+        if form.stepwise == true { return fields.indices.contains(step) ? [fields[step]] : [] }
+        return fields
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if form.state != "pending" || submitted {
+                HStack {
+                    Spacer()
+                    Text("✓ " + settledLabel).font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                ForEach(shownFields) { field in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(field.label).fontWeight(.semibold)
+                            if field.required == true {
+                                Text(L10n.text("desktop.form_required")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        if field.kind == "single" || field.kind == "multi" {
+                            ForEach(Array((field.options ?? []).enumerated()), id: \.element.id) { index, option in
+                                Button {
+                                    var value = values[field.id] ?? FormValue()
+                                    if field.kind == "single" {
+                                        value.picks = [option.id]
+                                        value.other = nil
+                                        others.remove(field.id)
+                                    } else if value.picks?.contains(option.id) == true {
+                                        value.picks?.removeAll { $0 == option.id }
+                                    } else {
+                                        value.picks = (value.picks ?? []) + [option.id]
+                                    }
+                                    values[field.id] = value
+                                    error = ""
+                                    if fields.count == 1 && field.kind == "single" { submit() }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Text(String(UnicodeScalar(65 + index)!)).fontWeight(.medium).frame(width: 24)
+                                        Text(option.label).frame(maxWidth: .infinity, alignment: .leading)
+                                        if values[field.id]?.picks?.contains(option.id) == true { Image(systemName: "checkmark") }
+                                    }.padding(.vertical, 9).contentShape(Rectangle())
+                                }.buttonStyle(FormRowStyle())
+                                Divider()
+                            }
+                            if field.other == true {
+                                Button(L10n.text("desktop.form_other")) {
+                                    others.insert(field.id)
+                                    if field.kind == "single" { values[field.id] = FormValue(other: "") }
+                                }.buttonStyle(.plain)
+                                if others.contains(field.id) {
+                                    TextField(L10n.text("desktop.form_other"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
+                                        var current = values[field.id] ?? FormValue()
+                                        current.other = value
+                                        values[field.id] = current
+                                    })).textFieldStyle(.roundedBorder)
+                                }
+                            }
+                        } else if field.kind == "password" {
+                            SecureField(field.label, text: Binding(get: { secrets[field.id] ?? "" }, set: { secrets[field.id] = $0 }))
+                                .textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
+                                .textFieldStyle(.roundedBorder)
+                        } else {
+                            TextField(field.label, text: Binding(get: { values[field.id]?.text ?? "" }, set: { values[field.id] = FormValue(text: $0) }))
+                                .keyboardType(field.format == "email" ? .emailAddress : field.format == "number" ? .numbersAndPunctuation : .default)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                    }
+                }
+                if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 12) {
+                    if form.stepwise == true {
+                        if step > 0 { Button(L10n.text("desktop.form_back")) { step -= 1; error = "" }.buttonStyle(.plain) }
+                        Text("\(step + 1) / \(fields.count)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if busy { ProgressView().controlSize(.small) }
+                    if form.kind == "task" || form.kind == "decision" {
+                        Button(L10n.text(form.kind == "task" ? "desktop.form_cannot" : "desktop.decision_decline")) {
+                            submit(action: form.kind == "task" ? "cannot" : "decline")
+                        }.buttonStyle(.plain)
+                        Button(L10n.text(form.kind == "task" ? "desktop.form_done" : "desktop.decision_approve")) {
+                            submit(action: form.kind == "task" ? "done" : "approve")
+                        }.buttonStyle(.bordered)
+                    } else if form.stepwise == true && step + 1 < fields.count {
+                        Button(L10n.text("desktop.form_next")) {
+                            if valid(shownFields) { step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
+                        }.buttonStyle(.bordered)
+                    } else if fields.count != 1 || fields.first?.kind != "single" || !others.isEmpty {
+                        Button(L10n.text("desktop.form_submit")) { submit() }.buttonStyle(.bordered)
+                    }
+                }.font(.subheadline.weight(.medium))
+            }
+        }.disabled(busy)
+        .onDisappear { secrets.removeAll() }
+    }
+
+    private var settledLabel: String {
+        let action = form.response?.action
+        if action == "done" { return L10n.text("desktop.form_done") }
+        if action == "cannot" { return L10n.text("desktop.form_cannot") }
+        if action == "approve" { return L10n.text("desktop.proposal_approved") }
+        if action == "decline" { return L10n.text("desktop.decision_declined") }
+        if fields.count == 1, fields[0].kind == "single", let pick = form.response?.values?[fields[0].id]?.picks?.first,
+           let index = fields[0].options?.firstIndex(where: { $0.id == pick }) {
+            return L10n.text("desktop.form_selected").replacingOccurrences(of: "{choice}", with: String(UnicodeScalar(65 + index)!))
+        }
+        return L10n.text("desktop.form_submitted")
+    }
+
+    private func valid(_ fields: [FormField]) -> Bool {
+        for field in fields {
+            let value = values[field.id] ?? FormValue()
+            let text = (value.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if field.required == true {
+                if field.kind == "password" && (secrets[field.id] ?? "").isEmpty { return false }
+                if field.kind == "text" && text.isEmpty { return false }
+                if ["single", "multi"].contains(field.kind) && (value.picks ?? []).isEmpty && (value.other ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+            }
+            if !text.isEmpty {
+                if field.format == "email" && !text.contains("@") { return false }
+                if field.format == "number" && Double(text) == nil { return false }
+                if field.format == "url", URL(string: text)?.host == nil { return false }
+            }
+        }
+        return true
+    }
+
+    private func submit(action: String = "") {
+        guard !busy else { return }
+        guard valid(fields) else { error = L10n.text("desktop.form_invalid"); return }
+        busy = true
+        error = ""
+        Task {
+            defer { busy = false }
+            do {
+                try await queues.submitForm(projectID, message: messageID, values: values, secrets: secrets, action: action)
+                secrets.removeAll()
+                submitted = true
+                await refresh()
+            } catch { self.error = L10n.text("desktop.form_failed") }
+        }
+    }
+}
+
+private struct FormRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(configuration.isPressed ? Color.primary.opacity(0.12) : Color.clear)
+    }
+}

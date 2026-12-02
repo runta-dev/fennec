@@ -241,6 +241,27 @@ func personIDs(messages []board.MainMessage) []int {
 
 var toolList = []map[string]any{
 	{
+		"name":        "form",
+		"description": "Ask the person using an inline form. Use kind decision for approval, task for an action they must do (done/cannot), form for fields. Fields have id, label, kind (single/multi/text/password), required, options [{id,label}], other, format (email/url/number). Stepwise shows one field at a time. Optional number routes the response to a thread. Responses wake you as structured JSON. Password fields return opaque secret references, never plaintext. Do not request payment details.",
+		"inputSchema": map[string]any{
+			"type": "object", "required": []string{"question", "form"}, "additionalProperties": false,
+			"properties": map[string]any{
+				"question": map[string]any{"type": "string"},
+				"form": map[string]any{"type": "object", "required": []string{"kind"}, "properties": map[string]any{
+					"kind":   map[string]any{"type": "string", "enum": []string{"form", "decision", "task"}},
+					"number": map[string]any{"type": "integer"}, "stepwise": map[string]any{"type": "boolean"},
+					"fields": map[string]any{"type": "array", "items": map[string]any{"type": "object", "required": []string{"id", "label", "kind"}, "properties": map[string]any{
+						"id": map[string]any{"type": "string"}, "label": map[string]any{"type": "string"},
+						"kind":     map[string]any{"type": "string", "enum": []string{"single", "multi", "text", "password"}},
+						"required": map[string]any{"type": "boolean"}, "other": map[string]any{"type": "boolean"},
+						"format":  map[string]any{"type": "string", "enum": []string{"email", "url", "number"}},
+						"options": map[string]any{"type": "array", "items": map[string]any{"type": "object", "required": []string{"id", "label"}, "properties": map[string]any{"id": map[string]any{"type": "string"}, "label": map[string]any{"type": "string"}}}},
+					}}},
+				}},
+			},
+		},
+	},
+	{
 		"name":        "finish",
 		"description": "End this turn explicitly, without another model call. Put last in the same batch as final actions once no further results need inspection. Human messages must already be answered with post. Any tool error or refused review button cancels finish so you can recover. Do not use with lookups whose results you still need.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
@@ -305,6 +326,19 @@ var toolList = []map[string]any{
 // Call runs one tool and returns its text result.
 func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	switch name {
+	case "form":
+		var input struct {
+			Question string
+			Form     board.MessageForm
+		}
+		if json.Unmarshal(raw, &input) != nil {
+			return "", errors.New("invalid arguments")
+		}
+		message, err := t.Store.PostForm(t.Project, input.Question, input.Form)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Posted form message #%d. Its structured response will wake you. Never request secrets in ordinary text fields.", message.ID), nil
 	case "finish":
 		var parameters map[string]any
 		if json.Unmarshal(raw, &parameters) != nil || parameters == nil || len(parameters) != 0 {

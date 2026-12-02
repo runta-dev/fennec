@@ -200,6 +200,9 @@ struct RoutineChannelView: View {
                             }
                             MarkdownText(text: message.body ?? "")
                             ChannelMessageImages(projectID: projectID, message: message)
+                            if let form = message.form {
+                                MessageFormView(projectID: projectID, messageID: message.id, form: form) { await load() }
+                            }
                             if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
                                 proposalActions(message.id, proposal)
                             }

@@ -137,7 +137,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
 		return fenQueueProject(method, scope, args, output)
 	}
-	if len(args) != 3 && len(args) != 6 && len(args) != 7 {
+	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && args[0] == "form") {
 		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
@@ -147,7 +147,14 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	path := fmt.Sprintf("/v1/projects/%s/requests/%d", args[1], n)
 	verb := "GET"
 	var body any
-	if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done || len(args) == 7 && args[5] == board.Done) {
+	if args[0] == "form" && len(args) == 5 {
+		var input map[string]any
+		if json.NewDecoder(io.LimitReader(os.Stdin, 64<<10)).Decode(&input) != nil {
+			return board.ErrInvalid
+		}
+		input["agent"], input["session"] = args[3], args[4]
+		body, verb, path = input, "POST", path+"/form"
+	} else if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done || len(args) == 7 && args[5] == board.Done) {
 		if !board.Agents[args[3]] {
 			return fmt.Errorf("invalid agent")
 		}
@@ -207,6 +214,9 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	err = client.Call(context.Background(), method, map[string]any{"method": verb, "path": path, "body": body, "scope": scope}, &raw)
 	if err != nil {
 		return err
+	}
+	if args[0] == "form" {
+		return json.NewEncoder(output).Encode(raw)
 	}
 	var request board.Request
 	if json.Unmarshal(raw, &request) != nil || request.Number < 1 {

@@ -134,6 +134,12 @@ final class QueueStore {
         _ = try await call("POST", "/v1/projects/\(project)/main/proposals/\(message)", ["author": author, "decision": decision])
     }
 
+    func submitForm(_ project: String, message: Int, values: [String: FormValue], secrets: [String: String], action: String) async throws {
+        let encoded = try JSONEncoder().encode(values)
+        let fields = try JSONSerialization.jsonObject(with: encoded)
+        _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", ["author": author, "values": fields, "secrets": secrets, "action": action])
+    }
+
     /// One refresh of the open queue: projects and its requests, read at
     /// the same time (FEN-60). A refresh asked for while one is running
     /// waits for that one instead of starting a second.

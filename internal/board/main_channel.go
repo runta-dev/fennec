@@ -81,6 +81,7 @@ type MainMessage struct {
 	// Proposal makes an owner agent's message a watcher proposal card
 	// (FEN-441): Body says why; the person approves or rejects it.
 	Proposal *WatcherProposal `json:"proposal,omitempty"`
+	Form     *MessageForm     `json:"form,omitempty"`
 }
 
 // MainQuote is the message a reply quotes (FEN-366).

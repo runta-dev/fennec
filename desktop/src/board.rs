@@ -930,6 +930,7 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
+    pub form: Option<MessageForm>,
     pub id: u64,
     pub author: String,
     pub agent: bool,
@@ -954,6 +955,48 @@ pub struct MainMessage {
     pub quote: Option<MainQuote>,
     /// FEN-441: the owner agent's watcher proposal card; `body` says why.
     pub proposal: Option<WatcherProposal>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MessageForm {
+    pub kind: String,
+    pub state: String,
+    pub fields: Vec<FormField>,
+    pub stepwise: bool,
+    pub response: Option<FormResponse>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FormField {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub required: bool,
+    pub options: Vec<FormOption>,
+    pub other: bool,
+    pub format: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FormOption { pub id: String, pub label: String }
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct FormValue {
+    pub text: String,
+    pub picks: Vec<String>,
+    pub other: String,
+    pub secret_ref: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FormResponse {
+    pub action: String,
+    pub values: std::collections::HashMap<String, FormValue>,
 }
 
 /// FEN-441: a watcher proposal card: what the owner agent wants to start,

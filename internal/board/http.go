@@ -18,6 +18,7 @@ import (
 // it via ingress.
 func (s Store) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.registerFormRoutes(mux)
 	mux.HandleFunc("POST /v1/sync", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 		var in Exchange

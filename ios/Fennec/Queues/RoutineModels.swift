@@ -171,6 +171,7 @@ struct RoutineMessage: Decodable, Identifiable {
     var system: Bool?
     var at: String?
     var proposal: RoutineProposal?
+    var form: MessageForm?
     var attachments: [BoardAttachment]?
     var event: RoutineThreadEvent?
 

@@ -1,5 +1,17 @@
 {
   "messages": {
+    "desktop.form_submit": {"en-US": "Submit", "zh-CN": "提交"},
+    "desktop.form_submitted": {"en-US": "Submitted", "zh-CN": "已提交"},
+    "desktop.form_other": {"en-US": "Other", "zh-CN": "其他"},
+    "desktop.form_back": {"en-US": "Back", "zh-CN": "上一步"},
+    "desktop.form_next": {"en-US": "Next", "zh-CN": "下一步"},
+    "desktop.form_required": {"en-US": "Required", "zh-CN": "必填"},
+    "desktop.form_invalid": {"en-US": "Check the required fields and their format.", "zh-CN": "请检查必填项和填写格式。"},
+    "desktop.form_failed": {"en-US": "Couldn't submit. Try again.", "zh-CN": "未能提交，请重试。"},
+    "desktop.form_done": {"en-US": "Completed", "zh-CN": "已完成"},
+    "desktop.form_cannot": {"en-US": "Can't do it", "zh-CN": "做不了"},
+    "desktop.form_selected": {"en-US": "Selected {choice}", "zh-CN": "已选 {choice}"},
+    "desktop.form_step": {"en-US": "{current} / {total}", "zh-CN": "{current} / {total}"},
     "desktop.routine_close": {"en-US": "Close", "zh-CN": "关闭"},
     "desktop.routine_checked": {"en-US": "Check completed", "zh-CN": "检查完成"},
     "desktop.routine_check_failed": {"en-US": "Check failed", "zh-CN": "检查失败"},

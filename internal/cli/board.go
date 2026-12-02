@@ -105,7 +105,7 @@ var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 // FEN-438), a follow-up, a retry. Its agent starts in that write, on the cloud computer
 // where the board gives out runs (FEN-332), so the Mac sends it there rather
 // than into its replica, which would reach the cloud only by replication.
-var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file))?$`)
+var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file|form))?$`)
 var requestIndexPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/(?:index|changes)(?:/|$)`)
 
 // forCall sends knowledge, agent-list and main channel requests, and writes

@@ -215,7 +215,7 @@ impl FennecWindow {
         Some(before)
     }
 
-    fn main_message_mut(&mut self, project: &str, id: u64) -> Option<&mut board::MainMessage> {
+    pub(super) fn main_message_mut(&mut self, project: &str, id: u64) -> Option<&mut board::MainMessage> {
         let channel = if self.main.project.as_deref() == Some(project) {
             &mut self.main.channel
         } else {

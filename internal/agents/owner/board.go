@@ -83,6 +83,7 @@ type ThreadBoard interface {
 	// PostDecision puts a needs-you thread's decision to the person, with
 	// Approve / Disagree (FEN-545).
 	PostDecision(project string, n int, body string, d board.Decision, seen int) (board.MainMessage, error)
+	PostForm(project, question string, form board.MessageForm) (board.MainMessage, error)
 	AttachMain(project string, id int, images []board.Attachment) error
 
 	HasAttachment(a board.Attachment) bool

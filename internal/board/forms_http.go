@@ -1,0 +1,56 @@
+package board
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+)
+
+func (s Store) registerFormRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/projects/{id}/main/forms/{msg}", func(writer http.ResponseWriter, request *http.Request) {
+		request.Body = http.MaxBytesReader(writer, request.Body, 512<<10)
+		var submission FormSubmission
+		id, err := strconv.Atoi(request.PathValue("msg"))
+		if err != nil || id < 1 || json.NewDecoder(request.Body).Decode(&submission) != nil {
+			writeError(writer, ErrInvalid)
+			return
+		}
+		message, err := s.SubmitForm(request.PathValue("id"), id, submission)
+		clear(submission.Secrets)
+		if err != nil {
+			writeError(writer, err)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(writer).Encode(message)
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/form", func(writer http.ResponseWriter, request *http.Request) {
+		request.Body = http.MaxBytesReader(writer, request.Body, 64<<10)
+		var input struct {
+			Session, Agent, Question string
+			Form                     MessageForm
+		}
+		number, err := strconv.Atoi(request.PathValue("n"))
+		if err != nil || json.NewDecoder(request.Body).Decode(&input) != nil {
+			writeError(writer, ErrInvalid)
+			return
+		}
+		origin, err := s.Request(request.PathValue("id"), number)
+		if err != nil {
+			writeError(writer, err)
+			return
+		}
+		if input.Session == "" || input.Session != origin.Session || input.Agent != origin.Agent {
+			writeError(writer, ErrConflict)
+			return
+		}
+		input.Form.Number, input.Form.Session = number, input.Session
+		message, err := s.PostForm(request.PathValue("id"), input.Question, input.Form)
+		if err != nil {
+			writeError(writer, err)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(writer).Encode(message)
+	})
+}

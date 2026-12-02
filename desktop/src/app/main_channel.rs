@@ -13,6 +13,7 @@ use super::thread_refs;
 use super::*;
 
 pub(crate) struct MainState {
+    forms: std::cell::RefCell<std::collections::HashMap<(String, u64), forms::FormDraft>>,
     /// The project whose channel this is (FEN-298).
     pub(super) project: Option<String>,
     pub(super) channel: board::MainChannel,
@@ -194,6 +195,7 @@ impl MainState {
                 .placeholder(t("main_placeholder"))
         });
         Self {
+            forms: Default::default(),
             channel: board::MainChannel::default(),
             loaded: false,
             input,
@@ -1106,6 +1108,19 @@ impl FennecWindow {
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
+            if let Some(form) = m.form.as_ref() {
+                rows.push(bubbles::Row {
+                    key: row_key,
+                    agent: m.agent,
+                    at: m.at.clone(),
+                    body: SharedString::from(m.body.clone()),
+                    images,
+                    actions: self.form_actions(&project, m.id, form, window, cx),
+                    divider_spacer,
+                    ..Default::default()
+                });
+                continue;
+            }
             // FEN-441: a proposal (trigger, thread, agenda). FEN-477 (#727): a
             // plain agent message with its buttons in it, not a card.
             if let Some(p) = m.proposal.as_ref().filter(|_| m.agent) {
@@ -1506,6 +1521,7 @@ pub(super) mod grow;
 mod grow_tests;
 mod jump;
 mod proposal;
+mod forms;
 #[cfg(test)]
 mod jump_tests;
 mod quote;

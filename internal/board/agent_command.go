@@ -64,6 +64,28 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		}
 		return json.NewEncoder(out).Encode(RequestForAgent(r))
 	}
+	if args[0] == "form" && len(args) == 5 {
+		var input struct {
+			Question string
+			Form     MessageForm
+		}
+		if json.NewDecoder(io.LimitReader(in, maxBody+1)).Decode(&input) != nil {
+			return ErrInvalid
+		}
+		origin, err := s.Request(args[1], n)
+		if err != nil {
+			return err
+		}
+		if args[4] == "" || origin.Session != args[4] || origin.Agent != args[3] {
+			return ErrConflict
+		}
+		input.Form.Number, input.Form.Session = n, args[4]
+		message, err := s.PostForm(args[1], input.Question, input.Form)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(message)
+	}
 	// Tags are gone (FEN-326). Runs started before then were told to set
 	// them; say so instead of failing them.
 	if args[0] == "tag" && len(args) == 6 {
