@@ -255,8 +255,7 @@ enum RequestStatus: String, CaseIterable {
     }
     var needsYou: Bool { self == .you || self == .review || self == .failed }
     var running: Bool { self == .working || self == .unknown }
-    /// The board lets a person mark these done (Store.Change).
-    var canMarkDone: Bool { needsYou }
+    var canMarkDone: Bool { needsYou || running }
 }
 
 /// What agents learned working on a queue (an OKF concept).

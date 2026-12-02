@@ -2,8 +2,10 @@ package runtime
 
 import (
 	"context"
+	"fennec/internal/board"
 	"fmt"
 	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -21,6 +23,33 @@ func (runtime *LocalRuntime) Stop(ctx context.Context, address, id string) (Loca
 		return LocalTerminal{}, err
 	}
 	timings := map[string]float64{"stop_lookup": float64(time.Since(started).Microseconds()) / 1000}
+	if project := terminal.Labels["fennec.queue"]; project != "" && terminal.State != "finished" {
+		number, err := strconv.Atoi(terminal.Labels["fennec.request"])
+		if err != nil {
+			return LocalTerminal{}, fmt.Errorf("invalid thread identity")
+		}
+		scheduled, err := (board.Store{Home: runtime.Home}).StopSession(project, number, id, "")
+		if err != nil {
+			return LocalTerminal{}, err
+		}
+		if scheduled {
+			wait, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			ticker := time.NewTicker(50 * time.Millisecond)
+			defer ticker.Stop()
+			for terminal.State != "finished" {
+				select {
+				case <-wait.Done():
+					return LocalTerminal{}, fmt.Errorf("stop requested; session end not confirmed: %w", wait.Err())
+				case <-ticker.C:
+				}
+				terminal, err = runtime.Terminal(wait, address, id)
+				if err != nil {
+					return LocalTerminal{}, err
+				}
+			}
+		}
+	}
 	if terminal.State != "finished" {
 		started = time.Now()
 		if _, err := runtime.Run(ctx, "kill", address); err != nil {

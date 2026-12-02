@@ -55,6 +55,36 @@ func (s Store) Stop(project string, n int, by, then string) (Request, error) {
 	if err != nil {
 		return r, err
 	}
+	return s.stop(project, n, r, by, then)
+}
+
+func (s Store) StopSession(project string, n int, session, by string) (bool, error) {
+	if session == "" {
+		return false, ErrInvalid
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	r, err := s.Request(project, n)
+	if err != nil {
+		return false, err
+	}
+	if r.ExecutionSession() != session {
+		return false, nil
+	}
+	if r.Stop != nil {
+		return true, nil
+	}
+	if !r.Running() {
+		return false, nil
+	}
+	_, err = s.stop(project, n, r, by, StopOnly)
+	return err == nil, err
+}
+
+func (s Store) stop(project string, n int, r Request, by, then string) (Request, error) {
 	if r.Status == Resolved && then == StopDone {
 		// Already done: a repeated close changes nothing.
 		return r, nil
@@ -74,6 +104,9 @@ func (s Store) Stop(project string, n int, by, then string) (Request, error) {
 	clearQuestion(&r)
 	r.Updated = now
 	if then == StopDone {
+		if r.Stop != nil {
+			r.Stop.Then = StopDone
+		}
 		r.Status, r.Failure, r.Reclaim = Resolved, "", true
 	} else {
 		r.Status, r.Failure = NeedsYou, StoppedNote

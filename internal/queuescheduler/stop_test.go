@@ -2,10 +2,39 @@ package queuescheduler
 
 import (
 	"context"
+	"fmt"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"fennec/internal/board"
 )
+
+func TestAppActionsEndBusySessions(t *testing.T) {
+	for _, action := range []struct{ suffix, body, status, note string }{
+		{"actions", `{"action":"done"}`, board.Resolved, ""},
+		{"stop", `{"session":"calm-fox"}`, board.NeedsYou, board.StoppedNote},
+	} {
+		t.Run(action.suffix, func(t *testing.T) {
+			store, project, request, executor := runningRequest(t)
+			response := httptest.NewRecorder()
+			store.Handler().ServeHTTP(response, httptest.NewRequest("POST", fmt.Sprintf("http://board.fennec/v1/projects/%s/requests/%d/%s", project.ID, request.Number, action.suffix), strings.NewReader(action.body)))
+			if response.Code != 200 {
+				t.Fatalf("%d: %s", response.Code, response.Body.String())
+			}
+			scheduler := Scheduler{Store: store, Executor: executor}
+			for range 2 {
+				if err := scheduler.Step(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := store.Request(project.ID, request.Number)
+			if err != nil || got.Status != action.status || got.Failure != action.note || got.Stop != nil || len(executor.ended) != 1 {
+				t.Fatalf("request %+v, ended %v: %v", got, executor.ended, err)
+			}
+		})
+	}
+}
 
 // runningRequest is a cloud request whose agent is in the middle of a turn
 // on terminal t1 (FEN-615).

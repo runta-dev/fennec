@@ -4,6 +4,13 @@ import XCTest
 
 @MainActor
 final class FennecTests: XCTestCase {
+    func testRunningThreadsCanBeMarkedDone() {
+        for status in [RequestStatus.working, .unknown, .you, .review, .failed] {
+            XCTAssertTrue(status.canMarkDone)
+        }
+        XCTAssertFalse(RequestStatus.resolved.canMarkDone)
+    }
+
     func testProjectHomeEndsLoadingOnEmptyAndFailure() {
         let queues = QueueStore(core: nil)
         XCTAssertEqual(queues.homeState, .loading)

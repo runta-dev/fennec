@@ -15,5 +15,5 @@ func (s Store) SubmitThreadAction(project string, number int, submission FormSub
 	if submission.Action != "done" || len(submission.Values) != 0 || len(submission.Secrets) != 0 || submission.Reason != "" {
 		return Request{}, ErrInvalid
 	}
-	return s.Change(project, number, Resolved)
+	return s.Stop(project, number, submission.Author, StopDone)
 }

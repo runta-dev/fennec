@@ -288,8 +288,21 @@ func (s Store) Handler() http.Handler {
 		// (FEN-326).
 		var body struct{ Status string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			req, err := s.Change(r.PathValue("id"), n, body.Status)
+			var req Request
+			var err error
+			if body.Status == Resolved {
+				req, err = s.Stop(r.PathValue("id"), n, "", StopDone)
+			} else {
+				req, err = s.Change(r.PathValue("id"), n, body.Status)
+			}
 			reply(w, req, err)
+		}
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Session, Author string }
+		if n, ok := number(w, r); ok && decode(w, r, &body) {
+			scheduled, err := s.StopSession(r.PathValue("id"), n, body.Session, body.Author)
+			reply(w, map[string]bool{"scheduled": scheduled}, err)
 		}
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/messages", func(w http.ResponseWriter, r *http.Request) {
