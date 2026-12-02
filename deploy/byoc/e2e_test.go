@@ -208,7 +208,7 @@ func buildFennec(t *testing.T, root string) {
 		builds = append(builds, []string{"Resources/fennec-terminal-linux-" + arch, "./cmd/fennec-terminal", "linux", arch})
 	}
 	for _, b := range builds {
-		command := exec.Command("go", "build", "-trimpath", "-o", filepath.Join(root, b[0]), b[1])
+		command := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", filepath.Join(root, b[0]), b[1])
 		command.Dir = source
 		command.Env = os.Environ()
 		if b[2] != "" {
