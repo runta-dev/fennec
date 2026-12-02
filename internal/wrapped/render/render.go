@@ -196,9 +196,28 @@ func barLean(marker int) string {
 	return ""
 }
 
-// highlight is one persona card highlight: a big number and a short line.
+// PersonaLabel is the persona card's section header label.
+const PersonaLabel = "Your title"
+
+// highlight is one persona card highlight: a big orange number, a small emoji,
+// and a short playful line.
 type highlight struct {
 	ID, Display, Line string
+	Emoji             template.HTML
+}
+
+// highlightEmoji pairs each highlight ID with one small ASCII-encoded emoji.
+var highlightEmoji = map[string]template.HTML{
+	"total_tokens":           "&#x26A1;",
+	"messages":               "&#x1F4AC;",
+	"sessions":               "&#x1F680;",
+	"longest_back_and_forth": "&#x1F3D3;",
+	"longest_focus":          "&#x23F1;&#xFE0F;",
+	"busiest_day":            "&#x2728;",
+	"longest_streak":         "&#x1F525;",
+	"active_days":            "&#x1F4C5;",
+	"peak_concurrent_agents": "&#x1F916;",
+	"agents_used":            "&#x1F916;",
 }
 
 type modelSeg struct {
@@ -336,12 +355,12 @@ type view struct {
 		Ticks                          []bool
 	}
 	Persona struct {
-		Art                             template.URL
-		Slot, Verdict, Lead, Name, Line string
-		Axes                            []string
-		Bars                            []statBar
-		Highlights                      []highlight
-		Crew                            int
+		Art                                    template.URL
+		Label, Slot, Verdict, Lead, Name, Line string
+		Axes                                   []string
+		Bars                                   []statBar
+		Highlights                             []highlight
+		Crew                                   int
 	}
 	Tokens struct {
 		Lead, Head, Unit, Footnote, Tagline string
@@ -520,6 +539,7 @@ func build(r wrapped.Report) view {
 			}
 		case "persona":
 			id := wrapped.CanonicalPersona(str(c.Vars["persona"]))
+			v.Persona.Label = PersonaLabel
 			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
 			v.Persona.Art = art(id, dataURL(PersonaArtSlot(id), "image/svg+xml"))
 			v.Persona.Verdict = c.Footnote
@@ -556,7 +576,7 @@ func build(r wrapped.Report) view {
 					if h.Display == "" || h.Line == "" {
 						continue
 					}
-					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: h.Display, Line: h.Line})
+					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: h.Display, Line: h.Line, Emoji: highlightEmoji[h.ID]})
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])

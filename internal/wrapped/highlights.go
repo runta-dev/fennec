@@ -30,18 +30,19 @@ type Highlight struct {
 	Line     string `json:"line"`
 }
 
-// HighlightLines maps every candidate highlight ID to its fixed flattering line.
+// HighlightLines maps every candidate highlight ID to its fixed playful line
+// (short, 6-8 words, no digits, no forbidden terms).
 var HighlightLines = map[string]string{
-	"total_tokens":           "Tokens moved with your agents. You kept the whole crew busy.",
-	"messages":               "Messages sent to your agents. You always know what to ask.",
-	"sessions":               "Sessions launched this year. Ideas do not stay on the shelf for long.",
-	"longest_back_and_forth": "Your deepest back-and-forth with an agent. You stick with a problem until it shines.",
-	"longest_focus":          "Your longest focused stretch. Deep work looks good on you.",
-	"busiest_day":            "On your busiest day. When you hit your stride, nothing slows you down.",
-	"longest_streak":         "Your longest streak. Consistency looks good on you.",
-	"active_days":            "Active days this year. Showing up steadily pays off.",
-	"peak_concurrent_agents": "Running side by side at once. You conduct a sharp crew.",
-	"agents_used":            "Different agents in your crew. You know how to put each one to work.",
+	"total_tokens":           "Tokens spun through your whole agent crew.",
+	"messages":               "Prompts fired off to your coding crew.",
+	"sessions":               "Sessions kicked off when inspiration struck.",
+	"longest_back_and_forth": "Turns traded deep inside one rabbit hole.",
+	"longest_focus":          "Locked in without breaking your coding flow.",
+	"busiest_day":            "Prompts sent on your wildest shipping day.",
+	"longest_streak":         "Days straight with your agents on deck.",
+	"active_days":            "Days you showed up and built together.",
+	"peak_concurrent_agents": "Agents running side by side for you.",
+	"agents_used":            "Different agents drafted onto your squad.",
 }
 
 // highlightInput holds session-derived metrics that are not stored on Stats,

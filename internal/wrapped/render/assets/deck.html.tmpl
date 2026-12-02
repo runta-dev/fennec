@@ -37,13 +37,13 @@
  <div class="tl"><span>12 AM</span><span>12 PM</span><span>11 PM</span></div>
  <div class="row"><div><b>{{.Rhythm.Month}}</b>your biggest month</div><div><b>{{.Rhythm.Hours}}</b>of agent work you directed</div></div>{{end}}{{template "insight" index .Beats "rhythm"}}</div>
  {{template "ftr" (frame . "rhythm" "")}}</section>{{end}}
-{{define "persona"}}<section class="card c5" id="card-{{index .Pos "persona"}}"><div class="wrap">{{template "hdr" (frame . "persona" "Your persona")}}
+{{define "persona"}}<section class="card c5" id="card-{{index .Pos "persona"}}"><div class="wrap">{{template "hdr" (frame . "persona" .Persona.Label)}}
  <img class="art" alt="" src="{{.Persona.Art}}" data-slot="{{.Persona.Slot}}">
  <div class="lede">{{if .Story}}<span class="pre-lede">You are&hellip;</span><span class="rev-lede">{{.Persona.Lead}}</span>{{else}}{{.Persona.Lead}}{{end}}</div>
  <div class="hero h o persona-name{{if gt (len .Persona.Name) 14}} long{{end}}">{{.Persona.Name}}</div>
  <div class="pl">{{.Persona.Line}}</div>
  <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sp sp-{{.Axis}}"><span class="tick"></span><span class="mk" style="left:{{.Marker}}%"><span class="mw{{if .WordAt}} {{.WordAt}}{{end}}">{{.Word}}</span></span></div><div class="ends"><span{{if eq .Lean "left"}} class="lean"{{end}}>{{.Left}}</span><span{{if eq .Lean "right"}} class="lean"{{end}}>{{.Right}}</span></div></div>{{end}}</div>
- {{if .Persona.Highlights}}<div class="hl"><div class="hh">Highlights</div><div class="hlist">{{range .Persona.Highlights}}<div class="hi" data-highlight="{{.ID}}"><div class="hv">{{.Display}}</div><div class="ht">{{.Line}}</div></div>{{end}}</div></div>{{end}}
+ {{if .Persona.Highlights}}<div class="hl"><div class="hh">Highlights</div><div class="hlist">{{range .Persona.Highlights}}<div class="hi" data-highlight="{{.ID}}"><div class="hv">{{if .Emoji}}<span class="he" aria-hidden="true">{{.Emoji}}</span>{{end}}<span class="hn">{{.Display}}</span></div><div class="ht">{{.Line}}</div></div>{{end}}</div></div>{{end}}
 </div>
  {{template "ftr" (frame . "persona" "")}}</section>{{end}}
 {{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "models"}}{{template "models" .}}{{else if eq $.ID "models_by_agent"}}{{template "models_by_agent" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "advice"}}{{template "advice" .}}{{end}}{{end}}{{end}}

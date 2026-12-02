@@ -327,6 +327,9 @@ func TestHighlightCopyRules(t *testing.T) {
 		if err := ValidateLine(line); err != nil {
 			t.Errorf("%s line %q failed ValidateLine: %v", id, line, err)
 		}
+		if words := len(strings.Fields(line)); words < 6 || words > 8 {
+			t.Errorf("%s line %q has %d words, want 6-8", id, line, words)
+		}
 		if forbiddenAI.MatchString(line) {
 			t.Errorf("%s line %q mentions AI", id, line)
 		}

@@ -200,7 +200,7 @@ func TestTokensCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(page)
-	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, `<b>05</b> / Your models`, `<b>06</b> / Your persona`, `<b>07</b> / Your playbook`,
+	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, `<b>05</b> / Your models`, `<b>06</b> / Your title`, `<b>07</b> / Your playbook`,
 		">903 million<", `<span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.",
 		"<div class=\"note\">Counted from local input, output and cached token logs.</div>"} {
 		if !strings.Contains(html, want) {
@@ -519,14 +519,26 @@ func TestShareWithImage(t *testing.T) {
 	}
 }
 
-// Highlights render as a big number plus one short line with no tiers,
-// badges, icons, or extra decoration.
+// Highlights render as a big brand-orange Bricolage number with one small emoji
+// plus a short dark playful line, with no tiers, badges, borders, or decoration.
 func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	css, _ := assets.ReadFile("assets/style.css")
 	s := string(css)
-	for _, want := range []string{".c5 .hl{", ".c5 .hh{", ".c5 .hlist{", ".c5 .hi{", ".c5 .hv{", ".c5 .ht{"} {
+	for _, want := range []string{
+		".c5 .hl{", ".c5 .hh{", ".c5 .hlist{", ".c5 .hi{", ".c5 .hv{",
+		".c5 .he{", ".c5 .hn{font-family:var(--persona-font);", "color:var(--primary)",
+		".c5 .ht{", "color:#202020",
+	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("style.css lacks %q", want)
+		}
+	}
+	if PersonaLabel != "Your title" {
+		t.Fatalf("PersonaLabel = %q, want %q", PersonaLabel, "Your title")
+	}
+	for id := range wrapped.HighlightLines {
+		if highlightEmoji[id] == "" {
+			t.Errorf("highlightEmoji missing %q", id)
 		}
 	}
 	for _, gone := range []string{".c5 .ach", ".c5 .t-legendary", ".c5 .t-epic", ".c5 .t-common", ".c5 .tier", "@keyframes rv-medal", "@keyframes rv-star", "@keyframes twinkle", "@keyframes shine-once", "padding-box"} {
@@ -547,9 +559,9 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	page := string(p)
 	for _, want := range []string{
 		`<div class="hl"><div class="hh">Highlights</div><div class="hlist">`,
-		`<div class="hi" data-highlight="total_tokens"><div class="hv">420M tokens</div><div class="ht">` + wrapped.HighlightLines["total_tokens"] + `</div></div>`,
-		`<div class="hi" data-highlight="longest_focus"><div class="hv">4h 15m</div><div class="ht">` + wrapped.HighlightLines["longest_focus"] + `</div></div>`,
-		`<div class="hi" data-highlight="longest_streak"><div class="hv">14 days</div><div class="ht">` + wrapped.HighlightLines["longest_streak"] + `</div></div>`,
+		`<div class="hi" data-highlight="total_tokens"><div class="hv"><span class="he" aria-hidden="true">&#x26A1;</span><span class="hn">420M tokens</span></div><div class="ht">` + wrapped.HighlightLines["total_tokens"] + `</div></div>`,
+		`<div class="hi" data-highlight="longest_focus"><div class="hv"><span class="he" aria-hidden="true">&#x23F1;&#xFE0F;</span><span class="hn">4h 15m</span></div><div class="ht">` + wrapped.HighlightLines["longest_focus"] + `</div></div>`,
+		`<div class="hi" data-highlight="longest_streak"><div class="hv"><span class="he" aria-hidden="true">&#x1F525;</span><span class="hn">14 days</span></div><div class="ht">` + wrapped.HighlightLines["longest_streak"] + `</div></div>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("persona card lacks %q", want)
