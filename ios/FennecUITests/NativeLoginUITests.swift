@@ -33,6 +33,7 @@ final class NativeLoginUITests: XCTestCase {
         if backendUnavailable {
             let error = app.descendants(matching: .any)["sign-in-error"].firstMatch
             XCTAssertTrue(error.waitForExistence(timeout: 30))
+            XCTAssertTrue(app.staticTexts["Couldn't finish sign-in. Try again."].exists)
             XCTAssertTrue(button.isEnabled)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "Apple-Backend-Not-Deployed"
