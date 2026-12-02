@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -358,5 +361,206 @@ func TestWrappedNotesGeneric(t *testing.T) {
 	r.Agents = map[string]wrapped.Stats{"claude": {Tokens: &wrapped.Tokens{Total: 1}, Models: &wrapped.ModelStats{}}, "codex": {Tokens: &wrapped.Tokens{Total: 2}, Models: &wrapped.ModelStats{}}}
 	if notes := wrappedNotes(r, nil); len(notes) != 0 {
 		t.Fatalf("notes without gaps %q", notes)
+	}
+}
+
+func TestWrappedDefaultDoesNotAskAgents(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "y\n", true)
+	asked := 0
+	f.io.resolveAgent = func(string) bool { return true }
+	f.io.askAgent = func(context.Context, string, string) (string, error) {
+		asked++
+		return "should not run", nil
+	}
+	if err := runWrapped([]string{"--yes", "--no-open"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 0 {
+		t.Fatalf("expected 0 asks without --ask-agent, got %d", asked)
+	}
+}
+
+func TestWrappedAskAgentPicksThreeSkipsUnaskableAndZeroUsage(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+
+	f := newWrappedFake(t, []string{"grokbot", "grok", "claude", "codex", "cursor", "pi", "kimi"}, "", false)
+	f.io.now = func() time.Time { return now }
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		return wrapped.Report{
+			Year:    2026,
+			Persona: wrapped.PersonaResult{Persona: "conductor", Title: "Conductor"},
+			Total:   wrapped.Stats{Sessions: 200, ActiveDays: 40, MessagesFromMe: 900, WordsFromMe: 12000},
+			Agents: map[string]wrapped.Stats{
+				// Higher sessions/recency but unaskable (no safe read-only mode) -> skipped without spending an ask.
+				"grokbot": {Sessions: 90, LastUsed: now.Add(-1 * day)},
+				"grok":    {Sessions: 80, LastUsed: now.Add(-1 * day)},
+				"kimi":    {Sessions: 70, LastUsed: now.Add(-1 * day)},
+				// Askable, recent, installed -> picked #1.
+				"claude": {Sessions: 40, Tokens: &wrapped.Tokens{Total: 5000}, LastUsed: now.Add(-2 * day)},
+				// Askable, recent, NOT installed -> skipped without spending an ask.
+				"pi": {Sessions: 35, LastUsed: now.Add(-2 * day)},
+				// Askable, recent, installed -> picked #2.
+				"codex": {Sessions: 20, Tokens: &wrapped.Tokens{Total: 3000}, LastUsed: now.Add(-3 * day)},
+				// Askable, older (>30d), installed -> picked #3 (since only 2 recent askable installed).
+				"cursor": {Sessions: 50, Tokens: &wrapped.Tokens{Total: 9000}, LastUsed: now.Add(-45 * day)},
+				// Zero usage -> never asked even if askable & installed.
+				"agy": {Sessions: 0, LastUsed: now},
+			},
+		}
+	}
+	f.io.resolveAgent = func(agent string) bool {
+		return agent != "pi"
+	}
+	var asked []string
+	f.io.askAgent = func(_ context.Context, agent, prompt string) (string, error) {
+		asked = append(asked, agent)
+		if !strings.HasPrefix(prompt, wrapped.AskPromptMarker+"\n") {
+			t.Errorf("prompt for %s missing marker", agent)
+		}
+		return "Quote from " + agent + ".", nil
+	}
+
+	if err := runWrapped([]string{"--yes", "--ask-agent", "--json"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	wantAsked := []string{"claude", "codex", "cursor"}
+	if !reflect.DeepEqual(asked, wantAsked) {
+		t.Fatalf("asked = %v, want %v", asked, wantAsked)
+	}
+	var decoded wrapped.Report
+	if err := json.Unmarshal(f.stdout.Bytes(), &decoded); err != nil {
+		t.Fatalf("decode json: %v", err)
+	}
+	if len(decoded.AgentQuotes) != 3 || decoded.AgentQuotes[0].Agent != "claude" || decoded.AgentQuotes[2].Agent != "cursor" {
+		t.Fatalf("unexpected quotes in JSON: %+v", decoded.AgentQuotes)
+	}
+	stderr := f.stderr.String()
+	for _, want := range []string{"Asking Claude Code... done\n", "Asking Codex... done\n", "Asking Cursor... done\n"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestWrappedAskAgentRuntimeFailureCapsAtThreeAndSkipsQuietly(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+
+	f := newWrappedFake(t, []string{"claude", "codex", "cursor", "pi"}, "", false)
+	f.io.now = func() time.Time { return now }
+	f.io.askTimeout = 50 * time.Millisecond
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		return wrapped.Report{
+			Year:  2026,
+			Total: wrapped.Stats{Sessions: 100, ActiveDays: 20},
+			Agents: map[string]wrapped.Stats{
+				"claude": {Sessions: 40, LastUsed: now.Add(-1 * day)},
+				"codex":  {Sessions: 30, LastUsed: now.Add(-1 * day)},
+				"cursor": {Sessions: 20, LastUsed: now.Add(-1 * day)},
+				"pi":     {Sessions: 10, LastUsed: now.Add(-1 * day)},
+			},
+		}
+	}
+	f.io.resolveAgent = func(string) bool { return true }
+	var asked []string
+	f.io.askAgent = func(ctx context.Context, agent, _ string) (string, error) {
+		asked = append(asked, agent)
+		switch agent {
+		case "claude":
+			return "", errors.New("exit status 1")
+		case "codex":
+			<-ctx.Done()
+			return "", ctx.Err()
+		case "cursor":
+			return "Fast hands, clean diffs.", nil
+		default:
+			return "unexpected 4th ask", nil
+		}
+	}
+
+	if err := runWrapped([]string{"--yes", "--ask-agent", "--json"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	// Never runs a 4th ask (pi) when one of the first 3 picked fails or times out.
+	wantAsked := []string{"claude", "codex", "cursor"}
+	if !reflect.DeepEqual(asked, wantAsked) {
+		t.Fatalf("asked = %v, want %v", asked, wantAsked)
+	}
+	var decoded wrapped.Report
+	if err := json.Unmarshal(f.stdout.Bytes(), &decoded); err != nil {
+		t.Fatalf("decode json: %v", err)
+	}
+	if len(decoded.AgentQuotes) != 1 || decoded.AgentQuotes[0].Agent != "cursor" || decoded.AgentQuotes[0].Line != "Fast hands, clean diffs." {
+		t.Fatalf("quotes = %+v", decoded.AgentQuotes)
+	}
+	stderr := f.stderr.String()
+	for _, want := range []string{"Asking Claude Code... skipped\n", "Asking Codex... skipped\n", "Asking Cursor... done\n"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestRunLocalAgentAskSubprocessIsolationAndStdoutOnly(t *testing.T) {
+	// Fake "fen" executable script that records cwd and argv, writes noisy stderr,
+	// and prints the reply on stdout only.
+	dir := t.TempDir()
+	cwdLog := filepath.Join(dir, "cwd.txt")
+	argvLog := filepath.Join(dir, "argv.txt")
+	fakeExe := filepath.Join(dir, "fake-fen")
+	script := "#!/bin/sh\n" +
+		"pwd > " + cwdLog + "\n" +
+		"printf '%s\\n' \"$@\" > " + argvLog + "\n" +
+		"echo 'MCP server returned 404 Not Found' >&2\n" +
+		"if [ \"$FENNEC_TEST_SLEEP\" = \"1\" ]; then sleep 5; fi\n" +
+		"echo 'Sharp prompts and calm shipping.'\n"
+	if err := os.WriteFile(fakeExe, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runLocalAgentAskWithExe(context.Background(), fakeExe, "claude", wrapped.AskPromptMarker+"\nstats")
+	if err != nil {
+		t.Fatalf("runLocalAgentAskWithExe: %v", err)
+	}
+	if got := wrapped.CleanAgentQuote(out); got != "Sharp prompts and calm shipping." {
+		t.Fatalf("quote = %q (stderr leaked or stdout lost)", got)
+	}
+	if strings.Contains(out, "404") {
+		t.Fatalf("stderr noise leaked into stdout: %q", out)
+	}
+
+	recordedCwdBytes, err := os.ReadFile(cwdLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordedCwd := strings.TrimSpace(string(recordedCwdBytes))
+	if !strings.HasPrefix(filepath.Base(recordedCwd), wrapped.AskTempDirPrefix) {
+		t.Fatalf("cwd %q does not have prefix %q", recordedCwd, wrapped.AskTempDirPrefix)
+	}
+	if _, err := os.Stat(recordedCwd); !os.IsNotExist(err) {
+		t.Fatalf("temp cwd %q was not cleaned up", recordedCwd)
+	}
+
+	argvBytes, err := os.ReadFile(argvLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Split(strings.TrimSuffix(string(argvBytes), "\n"), "\n")
+	wantPrefix := []string{"local-agent", "claude", "-p", "--tools", "", "--no-session-persistence", "--"}
+	if len(argv) < len(wantPrefix) || !reflect.DeepEqual(argv[:len(wantPrefix)], wantPrefix) {
+		t.Fatalf("argv = %v, want prefix %v", argv, wantPrefix)
+	}
+
+	// Timeout cancels and kills the subprocess promptly.
+	t.Setenv("FENNEC_TEST_SLEEP", "1")
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := runLocalAgentAskWithExe(ctx, fakeExe, "claude", wrapped.AskPromptMarker+"\nstats"); err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("timeout took too long: %v", time.Since(start))
 	}
 }

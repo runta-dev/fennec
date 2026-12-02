@@ -964,3 +964,74 @@ func TestComparisonBookTitlesItalicAndEscaped(t *testing.T) {
 		t.Fatal("unescaped <script> leaked into rendered HTML")
 	}
 }
+
+func TestPersonaCardAgentQuotes(t *testing.T) {
+	// With no agent quotes, the persona card has no agent-quote section or has-quotes class.
+	r0 := report(t)
+	p0, err := Card(r0, pos(r0, "persona"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s0 := regexp.MustCompile(`(?s)<section.*</section>`).FindString(string(p0))
+	if strings.Contains(s0, `class="aq"`) || strings.Contains(s0, "has-quotes") || strings.Contains(s0, "What your agent") {
+		t.Fatalf("persona card without quotes must omit agent quote section: %s", s0)
+	}
+
+	// Single quote uses singular label.
+	r1 := report(t)
+	r1.ApplyAgentQuotes([]wrapped.AgentQuote{
+		{Agent: "claude", Line: "Short prompts, crisp edits, zero wasted turns."},
+	})
+	p1, err := Card(r1, pos(r1, "persona"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1 := string(p1)
+	if !strings.Contains(s1, `class="card c5 has-quotes"`) ||
+		!strings.Contains(s1, `<div class="ah">What your agent says</div>`) ||
+		!strings.Contains(s1, `data-agent-quote="claude"`) ||
+		!strings.Contains(s1, `&ldquo;Short prompts, crisp edits, zero wasted turns.&rdquo;`) {
+		t.Fatalf("single agent quote render mismatch")
+	}
+
+	// Multiple quotes (capped at 3) use plural label and render both normal and long replies cleanly.
+	longReply := "You arrive with a clear plan, keep every handoff tight, ask sharp follow-up questions when the diff gets tricky, and turn messy bugs into calm, tested commits before the day is even halfway done."
+	r3 := report(t)
+	r3.ApplyAgentQuotes([]wrapped.AgentQuote{
+		{Agent: "claude", Line: "You keep every session focused and fast."},
+		{Agent: "codex", Line: longReply},
+		{Agent: "cursor", Line: "Built 42 sessions with steady momentum."},
+		{Agent: "pi", Line: "Fourth quote must be capped."},
+	})
+	p3, err := Card(r3, pos(r3, "persona"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s3 := string(p3)
+	if !strings.Contains(s3, `<div class="ah">What your agents say</div>`) ||
+		strings.Count(s3, `class="aqm"`) != 3 ||
+		strings.Contains(s3, `data-agent-quote="pi"`) ||
+		!strings.Contains(s3, html.EscapeString(longReply)) {
+		t.Fatalf("multi-agent quote render mismatch")
+	}
+	visible := stripTags(s3)
+	if regexp.MustCompile(`\bAI\b|(?i)favou?rite`).MatchString(visible) {
+		t.Fatalf("agent quotes card violates copy rules: %q", visible)
+	}
+	cssBytes, _ := assets.ReadFile("assets/style.css")
+	css := string(cssBytes)
+	aqStart := strings.Index(css, ".c5 .aq{")
+	if aqStart < 0 {
+		t.Fatal("style.css missing .c5 .aq rule")
+	}
+	aqEnd := strings.Index(css[aqStart:], "/* Story entry animation")
+	if aqEnd < 0 {
+		t.Fatal("style.css missing Story entry animation marker")
+	}
+	aqCSS := css[aqStart : aqStart+aqEnd]
+	for _, bad := range []string{"box-shadow", "linear-gradient", "radial-gradient", "text-shadow"} {
+		if strings.Contains(aqCSS, bad) {
+			t.Errorf("agent quotes CSS must stay flat without %q", bad)
+		}
+	}
+}

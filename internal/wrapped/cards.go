@@ -375,9 +375,17 @@ func buildCards(r Report) []Card {
 	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Team"}[pp.Team],
 		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
 	bars := StatBars(p.Axes, pp.Night, pp.Team, pp.Chatty)
+	personaVars := map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r)}
+	if len(r.AgentQuotes) > 0 {
+		quotes := r.AgentQuotes
+		if len(quotes) > MaxAskAgents {
+			quotes = quotes[:MaxAskAgents]
+		}
+		personaVars["agent_quotes"] = quotes
+	}
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v10", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: "Your crew agrees.",
-		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r)}}
+		Vars:     personaVars}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b

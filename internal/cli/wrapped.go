@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,13 +14,17 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"fennec/internal/launcher"
 	"fennec/internal/wrapped"
 	"fennec/internal/wrapped/render"
 )
 
-const wrappedUsage = "usage: fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
+const wrappedUsage = "usage: fen wrapped [--yes] [--year <yyyy>] [--ask-agent] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
+
+const defaultAskAgentTimeout = 90 * time.Second
 
 // wrappedIO is what "fen wrapped" talks to; tests replace it.
 type wrappedIO struct {
@@ -36,6 +41,9 @@ type wrappedIO struct {
 	collect          func(home string, opt wrapped.Options) wrapped.Report
 	detect           func(home string) []string
 	displayName      func() string
+	askTimeout       time.Duration
+	resolveAgent     func(agent string) bool
+	askAgent         func(ctx context.Context, agent, prompt string) (string, error)
 }
 
 // wrappedCommand builds the local year in review. It lists the agents
@@ -55,14 +63,24 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 		home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS, hostname: host,
 		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
 		collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
+		askTimeout:   defaultAskAgentTimeout,
+		resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },
+		askAgent:     runLocalAgentAsk,
 	})
 }
 
 type wrappedFlags struct {
-	year              int
-	yes, json, noOpen bool
-	htmlDir, chrome   string
-	lines             map[string]string
+	year                        int
+	yes, json, noOpen, askAgent bool
+	htmlDir, chrome             string
+	lines                       map[string]string
+}
+
+// shouldAskAgents decides whether this wrapped run asks local agents for a
+// short line about the user's year. Kept in one place so gating or consent
+// can be added later without changing callers.
+func shouldAskAgents(f wrappedFlags) bool {
+	return f.askAgent
 }
 
 func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
@@ -71,6 +89,8 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 		switch arguments[i] {
 		case "--yes":
 			f.yes = true
+		case "--ask-agent":
+			f.askAgent = true
 		case "--json":
 			f.json = true
 		case "--no-open":
@@ -215,6 +235,9 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	}
 	if len(report.Agents) == 0 {
 		return fmt.Errorf("No agent history could be read for %d, so there is nothing to wrap yet. Check that this account can read the agents' folders.", f.year)
+	}
+	if shouldAskAgents(f) {
+		askLocalAgents(&report, w)
 	}
 	if f.json {
 		data, err := wrapped.Encode(report)
@@ -463,4 +486,115 @@ func (q quietLog) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+func localAgentAvailable(agent, home string, getenv func(string) string) bool {
+	if !launcher.Supported[agent] {
+		return false
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	path := ""
+	if getenv != nil {
+		path = getenv("PATH")
+	}
+	shimDir := filepath.Join(home, ".local", "share", "fennec", "shims")
+	_, err = launcher.ResolveOriginal(agent, path, shimDir, self)
+	return err == nil
+}
+
+// askLocalAgents picks up to wrapped.MaxAskAgents ranked askable local agents
+// (skipping unsupported or missing agents without spending an ask) and runs
+// each picked agent once. A runtime failure or empty reply is skipped quietly
+// without starting an extra ask.
+func askLocalAgents(report *wrapped.Report, w wrappedIO) {
+	resolve := w.resolveAgent
+	if resolve == nil {
+		resolve = func(agent string) bool { return localAgentAvailable(agent, w.home, w.getenv) }
+	}
+	ask := w.askAgent
+	if ask == nil {
+		ask = runLocalAgentAsk
+	}
+	timeout := w.askTimeout
+	if timeout <= 0 {
+		timeout = defaultAskAgentTimeout
+	}
+	var picked []string
+	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
+		if _, ok := wrapped.AskAgentArgs(agent, ""); !ok {
+			continue
+		}
+		if !resolve(agent) {
+			continue
+		}
+		picked = append(picked, agent)
+		if len(picked) >= wrapped.MaxAskAgents {
+			break
+		}
+	}
+	var quotes []wrapped.AgentQuote
+	for _, agent := range picked {
+		name := wrapped.AgentNames[agent]
+		if name == "" {
+			name = agent
+		}
+		fmt.Fprintf(w.stderr, "Asking %s... ", name)
+		prompt := wrapped.BuildAskPrompt(*report, agent)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		raw, err := ask(ctx, agent, prompt)
+		cancel()
+		quote := wrapped.CleanAgentQuote(raw)
+		if err != nil || quote == "" {
+			fmt.Fprintln(w.stderr, "skipped")
+			continue
+		}
+		fmt.Fprintln(w.stderr, "done")
+		quotes = append(quotes, wrapped.AgentQuote{Agent: agent, Line: quote})
+	}
+	if len(quotes) > 0 {
+		report.ApplyAgentQuotes(quotes)
+	}
+}
+
+func runLocalAgentAsk(ctx context.Context, agent, prompt string) (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return runLocalAgentAskWithExe(ctx, exe, agent, prompt)
+}
+
+func runLocalAgentAskWithExe(ctx context.Context, exe, agent, prompt string) (string, error) {
+	args, ok := wrapped.AskAgentArgs(agent, prompt)
+	if !ok {
+		return "", fmt.Errorf("agent %q does not support read-only ask mode", agent)
+	}
+	tmpDir, err := os.MkdirTemp("", wrapped.AskTempDirPrefix)
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	argv := append([]string{"local-agent", agent}, args...)
+	cmd := exec.CommandContext(ctx, exe, argv...)
+	cmd.Dir = tmpDir
+	cmd.Stdin = nil
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	cmd.WaitDelay = 2 * time.Second
+	if err := cmd.Run(); err != nil {
+		return "", err
+	}
+	return stdout.String(), nil
 }

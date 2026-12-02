@@ -343,6 +343,32 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .ht{margin-top:20px;font-size:28px;line-height:1.35;color:#202020;text-wrap:balance}
 .c5 .foot .url{font-size:26px;color:var(--muted)}
 
+/* persona agent quotes: flat brand-orange accent rule, no glows, gradients, or shadows */
+.c5.has-quotes .label{margin-top:96px}
+.c5.has-quotes .art{width:260px;height:260px;margin:10px auto 0}
+.c5.has-quotes .lede{margin-top:8px;font-size:34px}
+.c5.has-quotes .h{font-size:90px;letter-spacing:-3.5px}
+.c5.has-quotes .h.long{font-size:76px;letter-spacing:-3px}
+.c5.has-quotes .pl{margin-top:6px;font-size:29px;line-height:1.22}
+.c5.has-quotes .stats{margin-top:10px;gap:6px}
+.c5.has-quotes .sb .sp{margin-top:22px}
+.c5.has-quotes .sb .ends{margin-top:6px;font-size:18px}
+.c5.has-quotes .hl{margin-top:26px}
+.c5.has-quotes .hh{font-size:24px;letter-spacing:2.8px}
+.c5.has-quotes .hlist{margin-top:16px;gap:36px}
+.c5.has-quotes .he{font-size:30px}
+.c5.has-quotes .hn{font-size:46px;letter-spacing:-1.8px}
+.c5.has-quotes .ht{margin-top:8px;font-size:22px;line-height:1.3}
+.c5 .aq{margin-top:26px;padding-top:20px;border-top:1px solid var(--border)}
+.c5 .ah{font-size:24px;font-weight:700;letter-spacing:2.8px;text-transform:uppercase;color:#202020;line-height:1}
+.c5 .aqlist{margin-top:18px;display:flex;flex-direction:column;gap:16px}
+.c5 .aqm{border-left:4px solid var(--primary);padding-left:20px}
+.c5 .aqw{display:flex;align-items:center;gap:12px}
+.c5 .aqw .ic{width:32px;height:32px;border-radius:8px;font-size:16px}
+.c5 .aqw .ic img{width:20px;height:20px}
+.c5 .aqn{font-size:23px;font-weight:600;letter-spacing:-.3px;color:#202020}
+.c5 .aqt{margin-top:6px;font-size:25px;font-weight:500;line-height:1.3;color:#202020;overflow-wrap:anywhere}
+
 /* Story entry animation. story.js adds these classes and the --d delays when
    a card is shown: text appears word by word at reading pace, key items
    (persona name, headline numbers) pause and then pop, bars grow.
@@ -379,6 +405,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .story .c5.pre:not(.skip) .pre-lede{display:inline}
 .story .c5.pre:not(.skip) .rev-lede{display:none}
 .story .c5.pre:not(.skip) .persona-name,.story .c5.pre:not(.skip) .pl,.story .c5.pre:not(.skip) .stats,.story .c5.pre:not(.skip) .hl{opacity:0;visibility:hidden}
+.story .c5.pre:not(.skip) .aq{opacity:0;visibility:hidden}
 .story .c5.on.pre .art,.story .c5.on.pre .pre-lede{animation:rv-fade .3s ease-out both}
 .story .c5.on.revealed .rev-lede,.story .c5.on.revealed .persona-name{animation:rv-fade .35s ease-out both}
 /* a tap finishes the entry at once */
@@ -392,7 +419,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .start .ss div:nth-child(1){animation-delay:.85s}
 .start .ss div:nth-child(2){animation-delay:1s}
 .start .ss div:nth-child(3){animation-delay:1.15s}
-@media (prefers-reduced-motion:reduce){.story .card *,.story .card *:before,.story .card *:after,.start .first *{animation:none!important}.story .c5.pre .art{filter:none}.story .c5.pre .pre-lede{display:none}.story .c5.pre .rev-lede{display:inline}.story .c5.pre .persona-name,.story .c5.pre .pl,.story .c5.pre .stats,.story .c5.pre .hl{opacity:1;visibility:visible}}
+@media (prefers-reduced-motion:reduce){.story .card *,.story .card *:before,.story .card *:after,.start .first *{animation:none!important}.story .c5.pre .art{filter:none}.story .c5.pre .pre-lede{display:none}.story .c5.pre .rev-lede{display:inline}.story .c5.pre .persona-name,.story .c5.pre .pl,.story .c5.pre .stats,.story .c5.pre .hl,.story .c5.pre .aq{opacity:1;visibility:visible}}
 
 /* Wide screens: the portrait card sits centered like a physical card on a
    soft backdrop whose glow follows the card's accent. The card itself is

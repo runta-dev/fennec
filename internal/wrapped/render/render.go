@@ -206,6 +206,12 @@ type highlight struct {
 	Emoji             template.HTML
 }
 
+type agentQuote struct {
+	ID   string
+	Who  who
+	Text string
+}
+
 // highlightHeadline keeps the rendered highlight figure concise so every
 // highlight stays on one line across the 3-column grid; the unit word sits
 // in the playful line beneath it (except durations like "4h 15m" / "45 min").
@@ -417,6 +423,8 @@ type view struct {
 		Axes                                   []string
 		Bars                                   []statBar
 		Highlights                             []highlight
+		QuotesLabel                            string
+		AgentQuotes                            []agentQuote
 		Crew                                   int
 	}
 	Tokens struct {
@@ -515,6 +523,35 @@ func equation(v any) wrapped.Equation {
 }
 
 func str(v any) string { s, _ := v.(string); return s }
+
+func cardAgentQuotes(v any, fallback []wrapped.AgentQuote) []wrapped.AgentQuote {
+	var raw []wrapped.AgentQuote
+	switch qs := v.(type) {
+	case []wrapped.AgentQuote:
+		raw = qs
+	case []any:
+		for _, item := range qs {
+			if m, ok := item.(map[string]any); ok {
+				raw = append(raw, wrapped.AgentQuote{Agent: str(m["agent"]), Line: str(m["line"])})
+			}
+		}
+	default:
+		raw = fallback
+	}
+	var out []wrapped.AgentQuote
+	for _, q := range raw {
+		q.Agent = strings.TrimSpace(q.Agent)
+		q.Line = wrapped.CleanAgentQuote(q.Line)
+		if q.Agent == "" || q.Line == "" {
+			continue
+		}
+		out = append(out, q)
+		if len(out) >= wrapped.MaxAskAgents {
+			break
+		}
+	}
+	return out
+}
 
 func short(s string) string {
 	if len(s) > 3 {
@@ -639,6 +676,14 @@ func build(r wrapped.Report) view {
 					}
 					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, Emoji: highlightEmoji[h.ID]})
 				}
+			}
+			for _, q := range cardAgentQuotes(c.Vars["agent_quotes"], r.AgentQuotes) {
+				v.Persona.AgentQuotes = append(v.Persona.AgentQuotes, agentQuote{ID: q.Agent, Who: agent(q.Agent), Text: q.Line})
+			}
+			if len(v.Persona.AgentQuotes) == 1 {
+				v.Persona.QuotesLabel = "What your agent says"
+			} else if len(v.Persona.AgentQuotes) > 1 {
+				v.Persona.QuotesLabel = "What your agents say"
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
 		case "models":
