@@ -3,8 +3,29 @@
 The Linux browser uses the TigerVNC server from Runta's cloud-computer
 implementation (`assets/runta-vnc-session`). It keeps the same 1280x720,
 24-bit RFB display and shared input semantics. Unlike Runta's full XFCE
-session, it starts only Openbox and a fullscreen Chromium application window, with
+session, it starts only Openbox and a maximized normal Chromium window, with
 X authentication and a mode-0600 RFB Unix socket. There is no VNC TCP listener.
+The complete framebuffer includes the browser's tab strip and editable address
+bar. Chromium does not use kiosk or app mode. noVNC scales the full 1280x720
+screen to fit the available area without cropping; pointer coordinates remain
+in framebuffer space, including the browser toolbar. Existing open sessions
+keep their launch mode until closed; an upgrade must not restart a user's
+active login merely to change its window chrome.
+
+The full-browser follow-up was verified on Jarvis in an independent background
+Desktop window. Its real noVNC WebView displayed a disposable Linux session,
+with an isolated board fixture and a loopback-only encrypted test forward.
+Inline canvas 447x251.4375 and expanded canvas 1256x706.5 both preserve the
+1280x720 framebuffer ratio. A native click at the scaled address-bar position,
+private paste of `https://example.org`, and Enter navigated the remote browser
+from example.com to example.org. Each native action retained foreground PID174
+and pasteboard count152. Browser geometry was outer1279x719, inner1271x628,
+screen1280x720: browser chrome is included, not clipped out of a page stream.
+Jarvis's inactive desktop session omits WebKit layers from whole-window capture;
+the attached screenshots are labeled actual Desktop WebView captures, not
+composited whole-window evidence. The Linux live RFB regression also checks
+visible browser chrome, address-bar navigation, two field clicks with toolbar
+offsets, and successful synthetic keyboard login.
 
 The client reuses Errand's noVNC 1.5.0 dependency, shared-session setup,
 scaled viewport, fixed remote resolution, read-only preview/fullscreen interaction

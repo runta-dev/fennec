@@ -3,6 +3,7 @@ package computer
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -109,6 +110,35 @@ func TestLivePrivateScreen(t *testing.T) {
 	// can still be lost, so probe the real input path: type until a key shows
 	// up in the field, then clear it.
 	waitUntil(t, ctx, session, `document.readyState == "complete" && document.activeElement && document.activeElement.name == "user"`)
+	waitUntil(t, ctx, session, `window.outerHeight - window.innerHeight >= 60 && window.outerWidth <= screen.width && window.outerHeight <= screen.height`)
+	keyEvent(0xffe3, 1)
+	key('l')
+	keyEvent(0xffe3, 0)
+	waitUntil(t, ctx, session, `!document.hasFocus()`)
+	for _, value := range website.URL + "/?addressbar=verified" {
+		key(uint32(value))
+	}
+	key(0xff0d)
+	waitUntil(t, ctx, session, `location.search === "?addressbar=verified" && document.readyState === "complete" && document.activeElement.name === "user"`)
+	for _, field := range []string{"password", "user"} {
+		var point [2]float64
+		for _, page := range session.pages(ctx) {
+			position := evaluate(ctx, page.WebSocket, `(()=>{const rect=document.querySelector('[name="`+field+`"]'), bounds=rect.getBoundingClientRect();return JSON.stringify([screenX+(outerWidth-innerWidth)/2+bounds.x+bounds.width/2,screenY+outerHeight-innerHeight+bounds.y+bounds.height/2])})()`)
+			if text, ok := position.(string); ok {
+				if err := json.Unmarshal([]byte(text), &point); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if point[0] <= 0 || point[1] <= 0 || point[0] >= 1280 || point[1] >= 720 {
+			t.Fatalf("field is outside the framebuffer: %v", point)
+		}
+		for _, buttons := range []byte{1, 0} {
+			event := binary.BigEndian.AppendUint16([]byte{5, buttons}, uint16(point[0]))
+			write(binary.BigEndian.AppendUint16(event, uint16(point[1])))
+		}
+		waitUntil(t, ctx, session, `document.activeElement.name === "`+field+`"`)
+	}
 	for !evaluateTrue(ctx, session, `document.activeElement.value.length > 0`) {
 		if ctx.Err() != nil {
 			t.Fatalf("typed keys never reached the page; URLs: %v", session.URLs(context.Background()))
