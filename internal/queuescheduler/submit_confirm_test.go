@@ -22,6 +22,9 @@ type fakeAgent struct {
 	presses, gets int
 	starting      int    // terminal.send calls refused while the TUI settles
 	refuse        string // refuse every send with this kind
+	readable      bool   // terminal.read works (otherwise it is an error)
+	statusless    bool   // never reports status or advances turn (Cursor CLI)
+	reads         int
 }
 
 func (a *fakeAgent) query(_ context.Context, method string, params any) (json.RawMessage, error) {
@@ -57,6 +60,16 @@ func (a *fakeAgent) query(_ context.Context, method string, params any) (json.Ra
 			a.submit()
 		}
 		return json.RawMessage(`{"turn":0}`), nil
+	case "terminal.read":
+		a.reads++
+		if !a.readable {
+			return nil, errors.New("unexpected core operation terminal.read")
+		}
+		text := "→ \n"
+		if a.pending {
+			text = "→ [Pasted text #1 +35 lines]\n"
+		}
+		return json.Marshal(map[string]any{"text": text, "complete": true, "how": "screen"})
 	case "terminal.get":
 		a.gets++
 		if a.status == "" && a.gets > a.reportAfter {
@@ -73,15 +86,19 @@ func (a *fakeAgent) query(_ context.Context, method string, params any) (json.Ra
 
 func (a *fakeAgent) submit() {
 	a.pending, a.sent = false, true
-	a.turn++
-	a.status = "working"
+	if !a.statusless {
+		a.turn++
+		a.status = "working"
+	}
 }
 
 func fastConfirm(t *testing.T) {
-	window, poll, settle, settlePolls := confirmWindow, confirmPoll, settleWindow, settlePoll
-	confirmWindow, confirmPoll = 300*time.Millisecond, time.Millisecond
+	window, poll, settle, settlePolls, resubmit := confirmWindow, confirmPoll, settleWindow, settlePoll, resubmitAfter
+	confirmWindow, confirmPoll, resubmitAfter = 300*time.Millisecond, time.Millisecond, 20*time.Millisecond
 	settleWindow, settlePoll = 300*time.Millisecond, time.Millisecond
-	t.Cleanup(func() { confirmWindow, confirmPoll, settleWindow, settlePoll = window, poll, settle, settlePolls })
+	t.Cleanup(func() {
+		confirmWindow, confirmPoll, settleWindow, settlePoll, resubmitAfter = window, poll, settle, settlePolls, resubmit
+	})
 }
 
 func textRequest(session string) board.Request {
@@ -177,5 +194,44 @@ func TestRefusedSendCanBeRetried(t *testing.T) {
 	agent.refuse = ""
 	if err := SendRequest(context.Background(), store, agent.query, "t1", request, "prompt"); err != nil || !agent.sent {
 		t.Fatalf("retry after a refusal did not send: err=%v sent=%v", err, agent.sent)
+	}
+}
+
+// Cursor CLI reports no status, so its turn never moves. A swallowed Enter
+// leaves "[Pasted text #1 +35 lines]" in the input box, and only the screen
+// shows it.
+func TestStatuslessAgentWithPastedPlaceholderGetsEnterAgain(t *testing.T) {
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir()}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, drops: 1, readable: true}
+	if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("88888888888888888888888888888888"), "prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if !agent.sent || agent.presses != 1 {
+		t.Fatalf("placeholder was not submitted once more: sent=%v presses=%d", agent.sent, agent.presses)
+	}
+}
+
+func TestStatuslessAgentWithSubmittedPromptIsLeftAlone(t *testing.T) {
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir()}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, readable: true}
+	if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("99999999999999999999999999999999"), "prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if agent.reads == 0 || agent.presses != 0 {
+		t.Fatalf("expected screen reads without Enter presses: reads=%d presses=%d", agent.reads, agent.presses)
+	}
+}
+
+func TestStatuslessAgentEnterIsBoundedAndNeverPressedBlind(t *testing.T) {
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir()}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, drops: 1 << 30, readable: true}
+	if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if agent.presses != maxResubmits {
+		t.Fatalf("pressed Enter %d times, want %d", agent.presses, maxResubmits)
 	}
 }
