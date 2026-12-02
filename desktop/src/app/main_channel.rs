@@ -14,6 +14,15 @@ use super::*;
 
 pub(crate) struct MainState {
     forms: std::cell::RefCell<std::collections::HashMap<(String, u64), forms::FormDraft>>,
+    /// FEN-585: optimistic proposal state while its POST is in flight, so a
+    /// concurrent channel poll cannot flash Approve/Reject buttons back.
+    pub(super) proposal_in_flight: std::collections::HashMap<(String, u64), String>,
+    /// FEN-585: confirmed non-pending proposal states returned by the board,
+    /// fenced against a stale poll that started before the POST finished.
+    pub(super) proposal_decided: std::collections::HashMap<(String, u64), board::WatcherProposal>,
+    /// FEN-585: short localized failure hint shown inline when deciding a
+    /// proposal fails instead of silently rolling back.
+    pub(super) proposal_errors: std::collections::HashMap<(String, u64), String>,
     /// The project whose channel this is (FEN-298).
     pub(super) project: Option<String>,
     pub(super) channel: board::MainChannel,
@@ -207,6 +216,9 @@ impl MainState {
         });
         Self {
             forms: Default::default(),
+            proposal_in_flight: Default::default(),
+            proposal_decided: Default::default(),
+            proposal_errors: Default::default(),
             channel: board::MainChannel::default(),
             loaded: false,
             input,
@@ -875,6 +887,9 @@ impl FennecWindow {
             read
         };
         channel.messages.retain(|message| !agenda_event(message) && !reply_failure_notice(message));
+        if let Some(project) = self.main.project.clone() {
+            self.reconcile_proposals(&project, &mut channel);
+        }
         if let (Some(project), Some(message)) = (
             self.main.project.clone(),
             channel.messages.iter().filter(|message| !message.system && !message.body.trim().is_empty()).max_by_key(|message| message.id),

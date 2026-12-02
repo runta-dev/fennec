@@ -1329,10 +1329,16 @@ impl MainChannel {
         self.working = later.working;
         self.handled = later.handled;
         self.next = later.next;
+        let oldest = self.older.then(|| self.messages.first().map(|m| m.id)).flatten();
         for m in later.messages {
             match self.messages.binary_search_by_key(&m.id, |x| x.id) {
                 Ok(i) => self.messages[i] = m,
-                Err(i) => self.messages.insert(i, m),
+                Err(i) => {
+                    if oldest.is_some_and(|first| m.id < first) {
+                        continue;
+                    }
+                    self.messages.insert(i, m);
+                }
             }
         }
         // The board keeps 500 (`MainKeep`); so does the copy here.

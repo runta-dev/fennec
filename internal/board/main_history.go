@@ -461,6 +461,8 @@ func proposalOutcome(p *WatcherProposal) string {
 		return "created directly (low risk)"
 	case ProposalSuperseded:
 		return "replaced by a newer proposal"
+	case ProposalClosed:
+		return "no longer needed"
 	}
 	return "waiting for the person"
 }

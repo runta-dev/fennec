@@ -869,6 +869,27 @@ func (s Store) supersede(project string, id int) {
 	})
 }
 
+// closePendingWatcherProposals closes pending proposals targeting a watcher
+// that is no longer active (e.g. retired by its script or stopped by the person),
+// so stale Approve/Reject cards do not remain actionable.
+func (s Store) closePendingWatcherProposals(project, name string) {
+	if name == "" {
+		return
+	}
+	s.changeMain(project, func(c *MainChannel) error {
+		for i := range c.Messages {
+			p := c.Messages[i].Proposal
+			if p == nil || p.State != ProposalPending || p.Demand != nil || p.Decision != nil || p.Agenda != nil {
+				continue
+			}
+			if p.Watcher.Name == name {
+				p.State = ProposalClosed
+			}
+		}
+		return nil
+	})
+}
+
 // Decisions.
 const (
 	DecideApprove = "approve"
@@ -987,9 +1008,16 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 			p.State = ProposalApproved
 		case decision == DecideApprove:
 			if err := applyProposal(f, p, id, now); err != nil {
-				return err
+				if errors.Is(err, ErrDecided) {
+					// Watcher was already retired/stopped while this card was pending:
+					// close the stale card so clients stop showing Approve/Reject.
+					p.State = ProposalClosed
+				} else {
+					return err
+				}
+			} else {
+				p.State = ProposalApproved
 			}
-			p.State = ProposalApproved
 		default:
 			p.State, p.Reason = ProposalRejected, reason
 			w := p.Watcher
@@ -1022,17 +1050,21 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 	rejections = f.Rejected
 	// FEN-442: the person's answer counts in the watcher's ledger (a reason
 	// given after the click is not a second answer).
-	if deciding && out.Proposal != nil {
+	if deciding && out.Proposal != nil && (out.Proposal.State == ProposalApproved || out.Proposal.State == ProposalRejected) {
 		if err := s.LedgerProposal(project, out.Proposal.Watcher.Name, decision == DecideApprove, reason); err != nil {
 			log.Printf("watcher ledger %s: %v", project, err)
 		}
 	}
 	if stopping && out.Proposal != nil {
+		s.closePendingWatcherProposals(project, out.Proposal.Watcher.Name)
 		// FEN-442's weight: a stop is the person's clearest "no" to a
 		// watcher (it is retired already, so a pause doesn't matter here).
 		if _, err := s.LedgerFeedback(project, out.Proposal.Watcher.Name, FeedbackStopped, -1, reason); err != nil {
 			log.Printf("watcher ledger %s: %v", project, err)
 		}
+	}
+	if out.Proposal != nil && out.Proposal.Action == ProposeRetire && out.Proposal.State == ProposalApproved {
+		s.closePendingWatcherProposals(project, out.Proposal.Watcher.Name)
 	}
 	if decision != DecideApprove {
 		if err := s.writeRejectionKnowledge(project, rejections); err != nil {
@@ -1140,6 +1172,7 @@ func (s Store) StopWatcher(project, name, by string) error {
 	if err != nil || !stopped {
 		return err
 	}
+	s.closePendingWatcherProposals(project, name)
 	if _, err := s.LedgerFeedback(project, name, FeedbackStopped, -1, ""); err != nil {
 		log.Printf("watcher ledger %s: %v", project, err)
 	}
@@ -1159,6 +1192,9 @@ func (s Store) RetireWatcher(project, name, why string) (bool, error) {
 		w.State, w.Retired, w.RetiredWhy, w.Rev, done = WatcherRetired, &now, why, w.Rev+1, true
 		return nil
 	})
+	if err == nil && done {
+		s.closePendingWatcherProposals(project, name)
+	}
 	return done, err
 }
 

@@ -316,3 +316,104 @@ func TestStopWatcherFromItsDetailPage(t *testing.T) {
 		t.Fatalf("face state: %+v", l.Faces)
 	}
 }
+
+func TestRetireAndStopClosePendingProposals(t *testing.T) {
+	s, p := watcherProject(t)
+	if _, err := s.ProposeWatcher(p.ID, ProposeCreate, recheck("a"), "watch a", 0); err != nil {
+		t.Fatal(err)
+	}
+	w := recheck("a")
+	w.Every = Span(6 * time.Hour)
+	up, err := s.ProposeWatcher(p.ID, ProposeUpdate, w, "fix schedule", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := s.RetireWatcher(p.ID, "a", "one-shot fired")
+	if err != nil || !done {
+		t.Fatalf("RetireWatcher: done=%v err=%v", done, err)
+	}
+	if pr := card(t, s, p, up.ID); pr.State != ProposalClosed {
+		t.Fatalf("pending update after retire: got %q, want %q", pr.State, ProposalClosed)
+	}
+
+	b := recheck("b")
+	b.Watch.Ref = "FEN-2"
+	if _, err := s.ProposeWatcher(p.ID, ProposeCreate, b, "watch b", 0); err != nil {
+		t.Fatal(err)
+	}
+	b.Every = Span(3 * time.Hour)
+	upB, err := s.ProposeWatcher(p.ID, ProposeUpdate, b, "update b", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StopWatcher(p.ID, "b", "shiqi"); err != nil {
+		t.Fatal(err)
+	}
+	if pr := card(t, s, p, upB.ID); pr.State != ProposalClosed {
+		t.Fatalf("pending update after stop: got %q, want %q", pr.State, ProposalClosed)
+	}
+}
+
+func TestApproveStalePendingProposalAfterWatcherRetired(t *testing.T) {
+	s, p := watcherProject(t)
+	if _, err := s.ProposeWatcher(p.ID, ProposeCreate, recheck("a"), "watch a", 0); err != nil {
+		t.Fatal(err)
+	}
+	w := recheck("a")
+	w.Every = Span(6 * time.Hour)
+	up, err := s.ProposeWatcher(p.ID, ProposeUpdate, w, "fix schedule", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a legacy channel where the watcher was retired while the proposal stayed pending.
+	if _, err := s.changeWatchers(p.ID, func(f *WatcherFile) error {
+		cur := f.Find("a")
+		now := s.now()
+		cur.State, cur.Retired, cur.RetiredWhy, cur.Rev = WatcherRetired, &now, "fired", cur.Rev+1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.DecideWatcher(p.ID, up.ID, DecideApprove, "shiqi", "")
+	if err != nil {
+		t.Fatalf("approving stale pending proposal: %v", err)
+	}
+	if out.Proposal == nil || out.Proposal.State != ProposalClosed {
+		t.Fatalf("stale proposal state: %+v", out.Proposal)
+	}
+	if pr := card(t, s, p, up.ID); pr.State != ProposalClosed {
+		t.Fatalf("persisted stale proposal state: got %q, want %q", pr.State, ProposalClosed)
+	}
+}
+
+func TestSupersededProposalIncludedInAfterDelta(t *testing.T) {
+	s, p := watcherProject(t)
+	if _, err := s.ProposeWatcher(p.ID, ProposeCreate, recheck("a"), "watch a", 0); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.ProposeWatcher(p.ID, ProposeRetire, Watcher{Name: "a"}, "first retire", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.ProposeWatcher(p.ID, ProposeRetire, Watcher{Name: "a"}, "second retire", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Main(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delta := c.After(first.ID)
+	var sawFirst, sawSecond bool
+	for _, m := range delta.Messages {
+		if m.ID == first.ID && m.Proposal != nil && m.Proposal.State == ProposalSuperseded {
+			sawFirst = true
+		}
+		if m.ID == second.ID && m.Proposal != nil && m.Proposal.State == ProposalPending {
+			sawSecond = true
+		}
+	}
+	if !sawFirst || !sawSecond {
+		t.Fatalf("After(%d) should include superseded #%d and pending #%d: got %+v", first.ID, first.ID, second.ID, delta.Messages)
+	}
+}

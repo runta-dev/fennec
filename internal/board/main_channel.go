@@ -593,7 +593,7 @@ func (c MainChannel) After(id int) MainChannel {
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
 	messages := make([]MainMessage, 0, len(c.Messages)-i)
 	for _, message := range c.Messages[:i] {
-		if message.Computer != nil {
+		if message.Computer != nil || message.Proposal != nil {
 			messages = append(messages, message)
 		}
 	}

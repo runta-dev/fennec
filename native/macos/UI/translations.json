@@ -248,6 +248,7 @@
     "desktop.watcher_retire": {"en-GB": "Retire", "en-US": "Retire", "zh-CN": "停用"},
     "desktop.proposal_approved": {"en-GB": "Approved", "en-US": "Approved", "zh-CN": "已批准"},
     "desktop.proposal_rejected": {"en-GB": "Rejected", "en-US": "Rejected", "zh-CN": "已拒绝"},
+    "desktop.proposal_failed": {"en-GB": "Couldn't update. Try again.", "en-US": "Couldn't update. Try again.", "zh-CN": "未能生效，请重试。"},
     "desktop.ingestion_stop": {"en-GB": "Stop routine", "en-US": "Stop routine", "zh-CN": "停止例行任务"},
     "desktop.ingestion_stop_confirm": {"en-GB": "Stop this routine?", "en-US": "Stop this routine?", "zh-CN": "停止这个例行任务？"},
     "desktop.ingestion_stop_yes": {"en-GB": "Stop", "en-US": "Stop", "zh-CN": "停止"},
