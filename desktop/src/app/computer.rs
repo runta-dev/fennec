@@ -260,6 +260,8 @@ mod native {
             let host: Retained<AnyObject> = msg_send![&*surface.container, superview];
             let rect: Rect = msg_send![&*host, bounds];
             let overlay = surface.container.clone();
+            let identifier = NSString::from_str("fennec-computer-expanded");
+            let _: () = msg_send![&*overlay, setIdentifier: &*identifier];
             set_frame(&overlay, rect);
             let _: () = msg_send![&*overlay, setAutoresizingMask: 18usize];
             let _: () = msg_send![&*overlay, setWantsLayer: Bool::YES];
@@ -371,7 +373,8 @@ mod native {
 
     unsafe extern "C-unwind" fn preview_hit(view: &AnyObject, _: Sel, point: Point) -> *mut AnyObject {
         let hit: *mut AnyObject = unsafe { msg_send![super(view, class!(NSView)), hitTest: point] };
-        let expanded = surface_id(view).is_some_and(|id| SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some())));
+        let identifier: Option<Retained<NSString>> = unsafe { msg_send![view, identifier] };
+        let expanded = identifier.is_some_and(|identifier| identifier.to_string() == "fennec-computer-expanded");
         if hit.is_null() || expanded { hit } else { view as *const AnyObject as *mut AnyObject }
     }
 
@@ -387,6 +390,8 @@ mod native {
         SURFACES.with(|surfaces| unsafe {
             let mut surfaces = surfaces.borrow_mut();
             let Some(surface) = surfaces.get_mut(&id) else { return; };
+            let identifier = NSString::from_str("fennec-computer-preview");
+            let _: () = msg_send![&*surface.container, setIdentifier: &*identifier];
             let _: () = msg_send![&*surface.web, setAutoresizingMask: 0usize];
             let _: () = msg_send![&*surface.container, setAutoresizingMask: 0usize];
             set_frame(&surface.web, surface.inline_frame);
