@@ -302,7 +302,7 @@
     "desktop.agenda_section_goal": {"en-US": "Goals", "zh-CN": "目标"},
     "desktop.agenda_section_now": {"en-US": "Priorities", "zh-CN": "当前优先级"},
     "desktop.agenda_section_next": {"en-US": "Upcoming milestones", "zh-CN": "后续里程碑"},
-    "desktop.agenda_section_later": {"en-US": "Deferred", "zh-CN": "暂缓"},
+    "desktop.agenda_section_later": {"en-US": "Backlog", "zh-CN": "暂缓"},
     "desktop.agenda_section_done": {"en-US": "Shipped", "zh-CN": "已交付"},
     "desktop.ago_now": {"en-US": "just now", "zh-CN": "刚刚"},
     "desktop.ago_minutes": {"en-US": "{n} min ago", "zh-CN": "{n} 分钟前"},

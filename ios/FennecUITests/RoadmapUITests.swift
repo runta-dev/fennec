@@ -45,7 +45,7 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 5))
         assertRoadmapOrder(
             app,
-            titles: ["Goals", "Priorities", "Upcoming milestones", "Deferred", "Shipped"],
+            titles: ["Goals", "Priorities", "Upcoming milestones", "Backlog", "Shipped"],
             screenshotName: "ios-roadmap-en"
         )
     }

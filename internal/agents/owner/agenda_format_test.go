@@ -18,7 +18,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
 	for _, want := range []string{"Five sections, each a nested task tree", `"## Agenda format"`, "rewrite AGENDA.md into the format first",
-		"Direction → Goals", "Not now and Parking lot → Deferred", "merge it into Shipped",
+		"Direction → Goals", "Not now and Parking lot → Backlog", "merge it into Shipped",
 		"Before opening a thread or adding an agenda item", "Human requests and any work beyond small repairs",
 		"Review Routines, Dirty work and existing upkeep children individually", "move completed upkeep children",
 		"Bad grouping:", "agenda action=reviewed", "Their verification, blockers and follow-up measurements stay with that outcome"} {
@@ -38,7 +38,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 
 func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	runner, store, project, now, _ := agendaRunner(t, QuotaTight)
-	body := "## Goals\n- Watch TV at home\n\n## Priorities\n- [ ] TV tools and playback stay usable\n  - [ ] Connect the TV to the tailnet (TV-9)\n  - [x] Fast-forward the repository (TV-8)\n\n## Upcoming milestones\n\n## Deferred\n\n## Shipped\n"
+	body := "## Goals\n- Watch TV at home\n\n## Priorities\n- [ ] TV tools and playback stay usable\n  - [ ] Connect the TV to the tailnet (TV-9)\n  - [x] Fast-forward the repository (TV-8)\n\n## Upcoming milestones\n\n## Backlog\n\n## Shipped\n"
 	withAgenda(t, store, project, body)
 	if _, err := store.ChangeAgenda(project.ID, func(agenda *board.AgendaBook) error {
 		agenda.Reviewed = ""

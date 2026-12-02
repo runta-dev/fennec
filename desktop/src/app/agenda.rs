@@ -242,7 +242,7 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            // #868 & FEN-557: display order is Goals → Priorities → Upcoming milestones → Deferred → Shipped,
+            // #868 & FEN-557: display order is Goals → Priorities → Upcoming milestones → Backlog → Shipped,
             // with Shipped items sorted newest first by the times shown.
             let order = shown_order_with_sections(&blocks, &times, &doc.sections);
             let mut done = false;
@@ -753,7 +753,7 @@ impl SectionRole {
             "goals" | "goal" | "目标" => return Self::Goal,
             "priorities" | "当前优先级" | "now" | "现在" => return Self::Now,
             "upcoming milestones" | "后续里程碑" | "next" | "接下来" => return Self::Next,
-            "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
+            "backlog" | "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
             "shipped" | "已交付" | "recently done" | "最近完成" | "done" => return Self::Done,
             _ => {}
         }
@@ -814,7 +814,7 @@ pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> 
 }
 
 /// #868 & FEN-557: the order blocks are drawn in. Sections are ordered as
-/// Goals → Priorities → Upcoming milestones → Deferred → Shipped (unknown
+/// Goals → Priorities → Upcoming milestones → Backlog → Shipped (unknown
 /// headings after). Inside Shipped (done), top-level items go newest first by
 /// the time each shows (`row_times`), and the sub-items under each too, each
 /// carrying its own sub-items along; items without a time go last, keeping
@@ -1102,7 +1102,7 @@ mod tests {
     }
 
     /// FEN-557: old and new headings in both languages map to the canonical
-    /// roles, render in Goals → Priorities → Upcoming milestones → Deferred → Shipped
+    /// roles, render in Goals → Priorities → Upcoming milestones → Backlog → Shipped
     /// order, and carry localized titles in both app languages.
     #[test]
     fn old_and_new_headings_map_to_roadmap_roles_and_order() {
@@ -1111,7 +1111,7 @@ mod tests {
             ("目标", SectionRole::Goal), ("Goal", SectionRole::Goal), ("Goals", SectionRole::Goal), ("Direction", SectionRole::Goal),
             ("现在", SectionRole::Now), ("Now", SectionRole::Now), ("当前优先级", SectionRole::Now), ("Priorities", SectionRole::Now), ("Focus", SectionRole::Now),
             ("接下来", SectionRole::Next), ("Next", SectionRole::Next), ("后续里程碑", SectionRole::Next), ("Upcoming milestones", SectionRole::Next),
-            ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
+            ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Backlog", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
             ("最近完成", SectionRole::Done), ("Recently done", SectionRole::Done), ("已交付", SectionRole::Done), ("Shipped", SectionRole::Done),
             ("Custom", SectionRole::Other),
         ] {
@@ -1126,7 +1126,7 @@ mod tests {
             ("agenda_section_goal", "Goals", "目标"),
             ("agenda_section_now", "Priorities", "当前优先级"),
             ("agenda_section_next", "Upcoming milestones", "后续里程碑"),
-            ("agenda_section_later", "Deferred", "暂缓"),
+            ("agenda_section_later", "Backlog", "暂缓"),
             ("agenda_section_done", "Shipped", "已交付"),
             ("agenda_metrics", "Roadmap alignment", "Roadmap 对齐"),
             ("agenda_week", "This week", "本周 Roadmap"),

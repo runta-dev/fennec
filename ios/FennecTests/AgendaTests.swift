@@ -60,6 +60,7 @@ final class AgendaTests: XCTestCase {
         XCTAssertEqual(AgendaSection(title: "Goals", role: "", body: "").canonicalRole, "goal")
         XCTAssertEqual(AgendaSection(title: "Priorities", role: "", body: "").canonicalRole, "now")
         XCTAssertEqual(AgendaSection(title: "Upcoming milestones", role: "", body: "").canonicalRole, "next")
+        XCTAssertEqual(AgendaSection(title: "Backlog", role: "", body: "").canonicalRole, "later")
         XCTAssertEqual(AgendaSection(title: "Deferred", role: "", body: "").canonicalRole, "later")
         XCTAssertEqual(AgendaSection(title: "Shipped", role: "", body: "").canonicalRole, "done")
         XCTAssertEqual(AgendaSection(title: "当前优先级", role: "", body: "").canonicalRole, "now")

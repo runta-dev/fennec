@@ -328,7 +328,7 @@ struct AgendaSection: Codable, Hashable {
         case "goals", "goal", "目标": return "goal"
         case "priorities", "当前优先级", "now", "现在": return "now"
         case "upcoming milestones", "后续里程碑", "next", "接下来": return "next"
-        case "deferred", "暂缓", "later", "以后": return "later"
+        case "backlog", "deferred", "暂缓", "later", "以后": return "later"
         case "shipped", "已交付", "recently done", "最近完成", "done": return "done"
         default: break
         }

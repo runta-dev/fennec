@@ -24,8 +24,8 @@ fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut Test
     let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
     assert!(goal.origin.y < now.origin.y, "Goals before Priorities");
     assert!(now.origin.y < next.origin.y, "Priorities before Upcoming milestones");
-    assert!(next.origin.y < later.origin.y, "Upcoming milestones before Deferred");
-    assert!(later.origin.y < done.origin.y, "Deferred before Shipped");
+    assert!(next.origin.y < later.origin.y, "Upcoming milestones before Backlog");
+    assert!(later.origin.y < done.origin.y, "Backlog before Shipped");
     assert!(archive.center().y >= done.top() && archive.center().y <= done.bottom(), "archive button sits on Shipped heading");
 }
 

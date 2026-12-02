@@ -49,7 +49,7 @@ var agendaTitles = map[string]struct {
 	sections    []string
 	maintenance string
 }{
-	"en": {[]string{"Goals", "Priorities", "Upcoming milestones", "Deferred", "Shipped"}, "Maintenance"},
+	"en": {[]string{"Goals", "Priorities", "Upcoming milestones", "Backlog", "Shipped"}, "Maintenance"},
 	"zh": {[]string{"目标", "当前优先级", "后续里程碑", "暂缓", "已交付"}, "维护"},
 }
 
@@ -62,6 +62,7 @@ var agendaCompat = map[string]string{
 	"next":          AgendaNext,
 	"接下来":           AgendaNext,
 	"later":         AgendaLater,
+	"deferred":      AgendaLater,
 	"以后":            AgendaLater,
 	"recently done": AgendaDone,
 	"最近完成":          AgendaDone,
@@ -192,7 +193,7 @@ func AgendaItem(line string) (text string, task, done, ok bool) {
 // AgendaText fills the placeholders of prompt text: {GOAL}, {NOW},
 // {NEXT}, {LATER}, {DONE}, {MAINTENANCE} (the English titles; the format
 // rules give the Chinese ones), {SECTIONS} ("Goals / Priorities / Upcoming
-// milestones / Deferred / Shipped") and {AGENDA_FORMAT} (the format rules).
+// milestones / Backlog / Shipped") and {AGENDA_FORMAT} (the format rules).
 func AgendaText(s string) string {
 	en, zh := agendaTitles["en"], agendaTitles["zh"]
 	fill := strings.NewReplacer(

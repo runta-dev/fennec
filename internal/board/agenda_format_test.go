@@ -67,17 +67,17 @@ func TestAgendaSections(t *testing.T) {
 	if got := strings.Join(AgendaTitles("zh"), " / "); got != "目标 / 当前优先级 / 后续里程碑 / 暂缓 / 已交付" {
 		t.Fatal(got)
 	}
-	if got := strings.Join(AgendaTitles("en"), " / "); got != "Goals / Priorities / Upcoming milestones / Deferred / Shipped" {
+	if got := strings.Join(AgendaTitles("en"), " / "); got != "Goals / Priorities / Upcoming milestones / Backlog / Shipped" {
 		t.Fatal(got)
 	}
-	if got := strings.Join(AgendaTitles("fr"), " / "); got != "Goals / Priorities / Upcoming milestones / Deferred / Shipped" {
+	if got := strings.Join(AgendaTitles("fr"), " / "); got != "Goals / Priorities / Upcoming milestones / Backlog / Shipped" {
 		t.Fatal("an unknown language is English:", got)
 	}
 	for head, want := range map[string]string{
 		"目标": AgendaGoal, "Goals": AgendaGoal, "Goal": AgendaGoal,
 		"当前优先级": AgendaNow, "Priorities": AgendaNow, "现在": AgendaNow, "Now": AgendaNow,
 		"后续里程碑": AgendaNext, "Upcoming milestones": AgendaNext, "接下来": AgendaNext, "Next": AgendaNext,
-		"暂缓": AgendaLater, "Deferred": AgendaLater, "以后": AgendaLater, "Later": AgendaLater,
+		"暂缓": AgendaLater, "Backlog": AgendaLater, "Deferred": AgendaLater, "以后": AgendaLater, "Later": AgendaLater,
 		"已交付": AgendaDone, "Shipped": AgendaDone, "最近完成": AgendaDone, "recently done": AgendaDone,
 	} {
 		if role, legacy := AgendaRole(head); role != want || legacy {
@@ -140,9 +140,12 @@ func TestAgendaOldFormat(t *testing.T) {
 			t.Errorf("%s: %q lacks %q", name, why, c.want)
 		}
 	}
-	// Existing FEN-484 headings and order, and new FEN-557 headings and order, both pass without rewrite.
+	// Existing FEN-484 headings and order, FEN-557 Deferred heading, and new Backlog headings all pass without rewrite.
 	if why := AgendaOldFormat("# Agenda\n\n## 目标\n\n- 方向\n\n## 当前优先级\n\n- [ ] 事项\n\n## 后续里程碑\n\n- [ ] 下一步\n\n## 暂缓\n\n- 以后再看\n\n## 已交付\n\n- [x] 已完成\n"); why != "" {
 		t.Fatalf("new roadmap format rejected: %s", why)
+	}
+	if why := AgendaOldFormat("# Agenda\n\n## Goals\n\n- Direction\n\n## Priorities\n\n- [ ] Priority\n\n## Upcoming milestones\n\n- [ ] Milestone\n\n## Deferred\n\n- Later idea\n\n## Shipped\n\n- [x] Done\n"); why != "" {
+		t.Fatalf("existing Deferred heading rejected: %s", why)
 	}
 }
 
@@ -151,7 +154,7 @@ func TestAgendaOldFormat(t *testing.T) {
 func TestAgendaFormatRules(t *testing.T) {
 	f := AgendaFormat()
 	for _, want := range []string{
-		"Goals / Priorities / Upcoming milestones / Deferred / Shipped", "目标 / 当前优先级 / 后续里程碑 / 暂缓 / 已交付", "nested list",
+		"Goals / Priorities / Upcoming milestones / Backlog / Shipped", "目标 / 当前优先级 / 后续里程碑 / 暂缓 / 已交付", "nested list",
 		`"- [ ] " with its metric`, `indented two spaces`, "One thing per line", "reads on its own", `never a bare area`,
 		"each second-level item ends with the thread", "Top-level items carry none", "no section carries message numbers (#N)",
 		"two or three plain", "clear this section", "7 days", "move it whole into Shipped", "every language",
@@ -174,7 +177,7 @@ func TestAgendaFormatRules(t *testing.T) {
 func TestAgendaTemplateLanguage(t *testing.T) {
 	s := testStore(t)
 	en, _ := s.CreateProject(Project{Name: "Tiles"})
-	if c, err := s.Agenda(en.ID); err != nil || !strings.Contains(c.Body, "## Goals\n\n## Priorities\n\n## Upcoming milestones\n\n## Deferred\n\n## Shipped\n") {
+	if c, err := s.Agenda(en.ID); err != nil || !strings.Contains(c.Body, "## Goals\n\n## Priorities\n\n## Upcoming milestones\n\n## Backlog\n\n## Shipped\n") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	zh, _ := s.CreateProject(Project{Name: "Kiln"})
