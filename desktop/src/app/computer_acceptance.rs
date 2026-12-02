@@ -220,6 +220,21 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
                     key(&window, &character.to_string(), code, 0);
                 }
             }
+            "quality" => {
+                let quality = command["quality"].as_u64().unwrap_or(2).min(9);
+                let script = NSString::from_str(&format!("window.fennecComputerQuality?.({quality})"));
+                let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+            }
+            "latency-arm" => {
+                let script = NSString::from_str(include_str!("computer_latency.js"));
+                let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+            }
+            "move" => {
+                let x = command["x"].as_f64().unwrap_or(100.0);
+                let y = command["y"].as_f64().unwrap_or(100.0);
+                let script = NSString::from_str(&format!("(()=>{{const canvas=document.querySelector('#screen canvas');document.documentElement.dispatchEvent(new MouseEvent('mouseenter'));canvas.dispatchEvent(new MouseEvent('mousemove',{{clientX:{x},clientY:{y},bubbles:true}}));}})()"));
+                let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+            }
             "tab" => key(&window, "\t", 48, 0),
             "enter" => key(&window, "\r", 36, 0),
             "backspace" => key(&window, "\u{7f}", 51, 0),
@@ -260,7 +275,7 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
             let text: Retained<NSString> = msg_send![value, description];
             let _ = std::fs::write(&output, text.to_string());
         });
-        let script = NSString::from_str("JSON.stringify({host:location.host,session:location.pathname.split('/').pop(),input:window.fennecComputerState?.(),connected:document.getElementById('status').hidden,background:getComputedStyle(document.body).backgroundColor,close:document.getElementById('fennec-computer-close')?.title,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
+        let script = NSString::from_str("JSON.stringify({host:location.host,session:location.pathname.split('/').pop(),input:window.fennecComputerState?.(),latency:window.fennecLatency,connected:document.getElementById('status').hidden,background:getComputedStyle(document.body).backgroundColor,close:document.getElementById('fennec-computer-close')?.title,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
         let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: &*completion];
     }
 }

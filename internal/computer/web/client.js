@@ -13,7 +13,8 @@ let frameTimeout;
 let interactive = false;
 const pressed = new Map();
 let pointer = {clientX: 0, clientY: 0};
-window.fennecComputerState = () => ({interactive, viewOnly: rfb?.viewOnly, captured: !!document.captureElement});
+window.fennecComputerState = () => ({interactive, viewOnly: rfb?.viewOnly, captured: !!document.captureElement, quality: rfb?.qualityLevel, compression: rfb?.compressionLevel, cursor: target.querySelector('canvas')?.style.cursor});
+window.fennecComputerQuality = quality => { if (rfb && Number.isInteger(quality) && quality >= 0 && quality <= 9) rfb.qualityLevel = quality; };
 function releaseInput() {
   const canvas = target.querySelector('canvas');
   if (document.captureElement) for (const button of [0, 1, 2]) canvas?.dispatchEvent(new MouseEvent('mouseup', {...pointer, button, bubbles: true}));
@@ -29,6 +30,7 @@ window.fennecComputerMode = active => {
   if (rfb) { rfb.viewOnly = !active; rfb.focusOnClick = active; }
 };
 document.addEventListener('mousedown', () => { if (rfb && interactive) rfb.viewOnly = false; }, true);
+document.documentElement.addEventListener('mouseenter', () => { if (rfb && interactive) rfb.viewOnly = false; });
 document.addEventListener('mousemove', event => { pointer = {clientX: event.clientX, clientY: event.clientY}; }, true);
 document.documentElement.addEventListener('mouseleave', () => {
   releaseInput();
@@ -58,6 +60,8 @@ function connect() {
   rfb.focusOnClick = interactive;
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
+  rfb.qualityLevel = 2;
+  rfb.compressionLevel = 2;
   rfb.addEventListener('connect', () => {
     framePoll = setInterval(() => {
       const canvas = target.querySelector('canvas');

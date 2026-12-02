@@ -455,6 +455,7 @@ mod native {
             let _: () = msg_send![&*host, addSubview: &*overlay];
             let window: Retained<AnyObject> = msg_send![&*host, window];
             let _: Bool = msg_send![&*window, makeFirstResponder: &*surface.web];
+            let _: () = msg_send![&*window, invalidateCursorRectsForView: &*host];
             mode(&surface.web, true);
             fade(&overlay, true);
             surface.expanded = Some(overlay);
@@ -619,7 +620,10 @@ mod native {
                 let is_view: Bool = msg_send![&*responder, isKindOfClass: class!(NSView)];
                 if is_view.as_bool() {
                     let inside: Bool = msg_send![&*responder, isDescendantOf: web];
-                    if inside.as_bool() { let _: Bool = msg_send![&*window, makeFirstResponder: &*host]; }
+                    if inside.as_bool() {
+                        let _: Bool = msg_send![&*window, makeFirstResponder: &*host];
+                        let _: () = msg_send![&*window, invalidateCursorRectsForView: &*host];
+                    }
                 }
             }
         }
@@ -631,7 +635,7 @@ mod native {
             let color: gpui::Rgba = crate::ui::c(name).into();
             format!("rgba({},{},{},{})", color.r * 255.0, color.g * 255.0, color.b * 255.0, color.a)
         };
-        let options = serde_json::json!({"icon": String::from_utf8_lossy(icon), "label": super::t("close"), "muted": color("f_muted"), "text": color("f_text"), "hover": color("f_line"), "background": color("f_bg")});
+        let options = serde_json::json!({"icon": String::from_utf8_lossy(icon), "label": super::t("computer_close"), "muted": color("f_muted"), "text": color("f_text"), "hover": color("f_line"), "background": color("f_bg")});
         options.to_string()
     }
 

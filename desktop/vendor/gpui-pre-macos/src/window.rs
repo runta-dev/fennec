@@ -2549,6 +2549,9 @@ extern "C" fn reset_cursor_rects(this: &Object, _: Sel) {
     // below is a valid NSCursor.
     unsafe {
         let _: () = msg_send![super(this, class!(NSView)), resetCursorRects];
+        if computer_owns_keyboard(this) {
+            return;
+        }
 
         let window_state = get_window_state(this);
         let cursor_style = window_state.lock().cursor_style;

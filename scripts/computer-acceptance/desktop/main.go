@@ -24,15 +24,25 @@ type result struct {
 	WebFrame        []float64 `json:"web_frame"`
 	Hidden          bool      `json:"container_hidden"`
 	Parent          string    `json:"web_parent"`
+	LayerZ          float64   `json:"layer_z"`
+	MaskActive      bool      `json:"mask_active"`
 }
 type state struct {
 	Input struct {
-		Interactive bool `json:"interactive"`
-		ViewOnly    bool `json:"viewOnly"`
-		Captured    bool `json:"captured"`
+		Interactive bool   `json:"interactive"`
+		ViewOnly    bool   `json:"viewOnly"`
+		Captured    bool   `json:"captured"`
+		Cursor      string `json:"cursor"`
+		Quality     int    `json:"quality"`
 	} `json:"input"`
-	Connected bool                                  `json:"connected"`
-	Canvas    struct{ X, Y, Width, Height float64 } `json:"canvas"`
+	Connected  bool   `json:"connected"`
+	Background string `json:"background"`
+	Close      string `json:"close"`
+	Latency    struct {
+		Samples  []float64 `json:"samples"`
+		TimedOut int       `json:"timedOut"`
+	} `json:"latency"`
+	Canvas struct{ X, Y, Width, Height float64 } `json:"canvas"`
 }
 
 func require(ok bool, message string) {
@@ -111,14 +121,83 @@ func main() {
 	flag.StringVar(&browser, "browser", "", "Synthetic browser session ID")
 	flag.StringVar(&project, "project", "", "Synthetic project ID")
 	flag.StringVar(&output, "output", "", "Evidence directory")
-	phase := flag.String("phase", "focus", "focus, scroll, channel, or unfocused")
+	phase := flag.String("phase", "focus", "focus, scroll, channel, unfocused, compositing, or latency")
+	message := flag.String("message", "", "Jump to an existing browser message")
+	hover := flag.String("hover", "", "Thread card hover position x,y")
 	flag.Parse()
 	require(shot != "" && browser != "" && project != "" && output != "", "all paths and IDs required")
 	require(os.MkdirAll(output, 0700) == nil, "create output")
 	request("main:" + project)
 	time.Sleep(time.Second)
+	if *message != "" {
+		request("main-jump:" + *message)
+		time.Sleep(2 * time.Second)
+	}
 	inline, web := action("inline", "inspect")
 	require(web.Input.ViewOnly && !web.Input.Interactive, "inline captures input")
+	if *phase == "latency" {
+		action("expand", "expand")
+		time.Sleep(time.Second)
+		_, web = action("expanded", "inspect")
+		remote("input", web, 300, 280)
+		action("armed", "latency-arm")
+		samples := []map[string]any{}
+		for index := 0; index < 24; index++ {
+			quality := 6
+			if index%2 == 1 {
+				quality = 2
+			}
+			probe(fmt.Sprintf("quality-%02d", index), map[string]any{"action": "quality", "quality": quality})
+			time.Sleep(400 * time.Millisecond)
+			probe(fmt.Sprintf("key-%02d", index), map[string]any{"action": "type", "text": "x"})
+			deadline := time.Now().Add(12 * time.Second)
+			for time.Now().Before(deadline) {
+				time.Sleep(200 * time.Millisecond)
+				_, web = action(fmt.Sprintf("echo-%02d", index), "inspect")
+				if len(web.Latency.Samples) > index {
+					break
+				}
+			}
+			require(len(web.Latency.Samples) == index+1 && web.Latency.TimedOut == 0, "remote marker did not echo key")
+			samples = append(samples, map[string]any{"quality": quality, "ms": web.Latency.Samples[index]})
+		}
+		data, _ := json.MarshalIndent(samples, "", "  ")
+		os.WriteFile(filepath.Join(output, "latency.json"), data, 0600)
+		fmt.Println("LATENCY_PASS", string(data))
+		action("escape", "escape")
+		return
+	}
+	if *phase == "compositing" {
+		require(*hover != "", "hover coordinate required")
+		for _, language := range []string{"en-US", "zh-CN"} {
+			request("language:" + language)
+			for _, theme := range []string{"dark", "light"} {
+				label := language + "-" + theme
+				request("theme:" + theme)
+				request("hover:10,10")
+				time.Sleep(time.Second)
+				before, _ := action(label+"-inline", "inspect")
+				request("hover:" + *hover)
+				time.Sleep(time.Second)
+				hovered, live := action(label+"-hover", "inspect")
+				require(!hovered.Hidden && hovered.MaskActive && live.Connected, "hover removed live preview or did not show summary")
+				require(hovered.Parent == before.Parent, "hover replaced browser")
+				request("hover:10,10")
+				time.Sleep(300 * time.Millisecond)
+				action(label+"-expand", "expand")
+				time.Sleep(500 * time.Millisecond)
+				full, live := action(label+"-fullscreen", "inspect")
+				require(full.LayerZ > 1 && !full.MaskActive && live.Input.Interactive, "fullscreen remains below native animations or masked")
+				require(live.Background != "rgba(0, 0, 0, 0)" && live.Close != "", "fullscreen chrome is transparent or unlabelled")
+				action(label+"-escape", "escape")
+				time.Sleep(500 * time.Millisecond)
+				closed, live := action(label+"-closed", "inspect")
+				require(closed.LayerZ == 0 && live.Input.ViewOnly && closed.Parent == before.Parent, "exit changed browser lifetime or stacking")
+			}
+		}
+		fmt.Println("COMPOSITING_PASS")
+		return
+	}
 	initialInput := channelInput()
 	if *phase == "unfocused" {
 		click("open-unfocused", inline.Bounds[2]/2, inline.Bounds[3]/2)

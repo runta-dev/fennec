@@ -53,10 +53,21 @@ test('a visible page with matching corners and center clears the spinner', () =>
 test('inline preview never forwards clipboard or enables input on a click', () => {
   const check = client();
   check.event('mousedown');
+  check.event('mouseenter');
   check.event('paste', {clipboardData: {getData: () => 'private'}});
   assert.equal(check.rfb.viewOnly, true);
   assert.equal(check.rfb.focusOnClick, false);
   assert.deepEqual(check.rfb.pastes, []);
+});
+
+test('low bandwidth profile lowers JPEG bytes without raising CPU compression cost', () => {
+  const check = client();
+  assert.equal(check.rfb.qualityLevel, 2);
+  assert.equal(check.rfb.compressionLevel, 2);
+  check.context.window.fennecComputerQuality(6);
+  assert.equal(check.rfb.qualityLevel, 6);
+  check.context.window.fennecComputerQuality(-1);
+  assert.equal(check.rfb.qualityLevel, 6);
 });
 
 test('fullscreen allows input, leaving releases capture, closing stays readonly', () => {

@@ -20,6 +20,7 @@ import (
 func main() {
 	output := flag.String("output", "", "Evidence directory")
 	terminal := flag.String("terminal", "fen", "Cloud terminal executable")
+	latency := flag.Bool("latency", false, "Open the synthetic key-to-frame probe")
 	appendProject := flag.String("append-project", "", "Append a refresh-test message to an existing synthetic acceptance project")
 	flag.Parse()
 	if *appendProject != "" {
@@ -99,6 +100,10 @@ func main() {
 		writer.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(writer, `<html><body style="font:24px system-ui;padding:80px;background:#f5f6fa"><h1>Signed in</h1><p>Welcome, demo.</p><p>Desktop browser acceptance succeeded.</p></body></html>`)
 	})
+	mux.HandleFunc("/latency", func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(writer, `<!doctype html><html><body style="margin:0;background:#e9edf3;font:24px system-ui"><main style="padding:60px"><h1>Remote input verification</h1><p>Synthetic text only. Nothing is submitted.</p><input autofocus id="input" style="font:28px system-ui;width:600px;height:52px"><p><a href="#" style="cursor:pointer">Hover this link</a></p><div id="marker" style="position:fixed;left:8px;bottom:8px;width:48px;height:48px;background:black"></div></main><script>let count=0;document.querySelector('input').addEventListener('input',()=>{document.querySelector('#marker').style.background=++count%2?'white':'black'});</script></body></html>`)
+	})
 	mux.HandleFunc("/", func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(writer, page)
@@ -111,6 +116,9 @@ func main() {
 	go server.Serve(listener)
 	defer server.Close()
 	url := "http://" + listener.Addr().String()
+	if *latency {
+		url += "/latency"
+	}
 	result, err := exec.Command(*terminal, "computer", "start", project.ID, url, "Sign in to continue").Output()
 	if err != nil {
 		panic(err)

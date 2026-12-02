@@ -131,7 +131,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	defer reader.Close()
 	defer writer.Close()
 	server := newCommand("Xtigervnc", "-displayfd", "3", "-geometry", "1280x720", "-depth", "24", "-nolisten", "tcp", "-auth", authPath,
-		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-AlwaysShared", "-desktop", "Browser")
+		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-AlwaysShared", "-FrameRate", "20", "-desktop", "Browser")
 	server.ExtraFiles = []*os.File{writer}
 	if err = session.start(server); err != nil {
 		return nil, err

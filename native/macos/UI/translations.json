@@ -305,6 +305,7 @@
     "desktop.computer_expand": {"en-US": "Expand", "zh-CN": "放大"},
     "desktop.computer_reconnecting": {"en-US": "Reconnecting…", "zh-CN": "正在重新连接…"},
     "desktop.computer_unavailable": {"en-US": "Browser unavailable", "zh-CN": "浏览器暂不可用"},
+    "desktop.computer_close": {"en-US": "Close", "zh-CN": "关闭"},
     "desktop.notification_sounds": {"en-US": "Notification sounds", "zh-CN": "通知音效"},
     "desktop.on": {"en-US": "On", "zh-CN": "开启"},
     "desktop.off": {"en-US": "Off", "zh-CN": "关闭"},

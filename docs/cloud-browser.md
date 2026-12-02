@@ -61,6 +61,26 @@ pasteboard. The private Cmd+V check remains scoped to the cloud WebView.
 
 ## Setup
 
+### Hover/fullscreen regression follow-up
+
+The thread-summary hover previously participated in `overlay_open`, which
+both replaced the browser with a plain rectangle and hid its native container.
+It did not disconnect VNC. Summary cards now mask only their actual footprint
+out of the live native preview, leaving the rest of the same WebView visible.
+Fullscreen elevates its opaque container above the native animation layer
+(including running spinners) and restores its inline stacking order on exit.
+Its header and close control use the app palette, refreshed without replacing
+the button or connection when appearance or language changes.
+
+Discord's QR login is a separate unresolved network dependency: on the existing
+cloud computer, Chromium reports HTTP 403 during the WebSocket handshake to
+`wss://remote-auth-gateway.discord.gg/?v=2`. An HTTP/1.1 upgrade probe also
+returns Cloudflare's block page. FEN-554 previously recorded the same result.
+The page and VNC are rendering; no QR code was observed, so QR acceptance must
+not be marked passed. Keep the existing email/password/2FA login available;
+do not bypass TLS verification or hide the upstream rejection. A successful
+QR check requires the site's gateway to accept the cloud connection.
+
 ### Fresh Integration machine evidence (FEN-597)
 
 FEN-597's report of 2026-12-02 21:22 (UTC+8) records a fresh managed
