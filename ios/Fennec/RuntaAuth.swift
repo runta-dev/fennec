@@ -2,6 +2,7 @@ import AuthenticationServices
 import FennecCore
 import Foundation
 import Observation
+import OSLog
 import Security
 
 /// Runta sign-in through the Fennec client's own account package
@@ -33,6 +34,7 @@ final class RuntaAuth {
     private(set) var failureDetail: String?
 
     let environment: RuntaEnvironment
+    private static let logger = Logger(subsystem: "com.runta.fennec.ios", category: "AppleSignIn")
 
     init(environment: RuntaEnvironment) {
         self.environment = environment
@@ -127,12 +129,28 @@ final class RuntaAuth {
                 return
             }
         case .failure(let error):
+            let detail = Self.appleAuthorizationFailure(error)
+            Self.logger.error("stage=native_authorization environment=\(self.environment.rawValue, privacy: .public) \(detail, privacy: .public)")
             if (error as? ASAuthorizationError)?.code == .canceled {
                 cancelSignIn()
             } else {
-                failSignIn("Apple authorization could not be completed")
+                failSignIn(detail)
             }
         }
+    }
+
+    nonisolated static func appleAuthorizationFailure(_ error: Error) -> String {
+        func code(_ error: NSError) -> String {
+            let allowed = [ASAuthorizationErrorDomain, "AKAuthenticationError", NSOSStatusErrorDomain, NSCocoaErrorDomain]
+            let domain = allowed.contains(error.domain) ? error.domain : "other"
+            return "\(domain) code=\(error.code)"
+        }
+        let native = error as NSError
+        var detail = "Apple authorization could not be completed: \(code(native))"
+        if let underlying = native.userInfo[NSUnderlyingErrorKey] as? NSError {
+            detail += "; underlying \(code(underlying))"
+        }
+        return detail
     }
 
     /// The browser came back with something that isn't a sign-in callback:

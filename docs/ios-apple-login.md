@@ -1,5 +1,18 @@
 # Native Apple sign-in on iPhone
 
+Release validation exports a local IPA before uploading. It checks both the
+distribution signature and embedded profile for the Apple entitlement and the
+expected application identifier. If an unsigned archive loses the capability
+during export, the release script preserves the source entitlements with an
+ad-hoc archive signature and exports again. A missing capability blocks upload.
+
+Native authorization failures record the environment, allowlisted NSError domain,
+numeric code, and one underlying domain/code in the `AppleSignIn` OSLog category.
+The sign-in error details expose the same diagnostic. Descriptions, userInfo,
+tokens, email addresses, and nonce values are never included. A failure at this
+stage happens before Supabase ID-token verification; check the device signature
+and provisioning profile before changing provider credentials.
+
 The login screen uses Apple's logo and localized Sign in with Apple text in a
 black or white button, opening AuthenticationServices' native authorization.
 The logo path comes unchanged from Apple's `Logo-Sign-in-with-Apple.dmg`

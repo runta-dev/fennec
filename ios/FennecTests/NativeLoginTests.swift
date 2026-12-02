@@ -1,8 +1,23 @@
 import FennecCore
+import AuthenticationServices
 import XCTest
 @testable import Fennec
 
 final class NativeLoginTests: XCTestCase {
+    func testAppleAuthorizationDiagnosticsKeepCodesWithoutProviderPayloads() {
+        let underlying = NSError(domain: "AKAuthenticationError", code: -7026, userInfo: [NSLocalizedDescriptionKey: "private-token"])
+        let error = NSError(domain: ASAuthorizationErrorDomain, code: 1000, userInfo: [
+            NSUnderlyingErrorKey: underlying,
+            NSLocalizedDescriptionKey: "private-email",
+            "token": "private-token"
+        ])
+        let detail = RuntaAuth.appleAuthorizationFailure(error)
+        XCTAssertTrue(detail.contains("code=1000"))
+        XCTAssertTrue(detail.contains("AKAuthenticationError code=-7026"))
+        XCTAssertFalse(detail.contains("private-"))
+        XCTAssertFalse(RuntaAuth.appleAuthorizationFailure(NSError(domain: "private-token", code: 7)).contains("private-token"))
+    }
+
     func testAppleButtonCopyFollowsAppLanguage() {
         let english = L10n.text("ios.apple_signin", language: "en-US")
         let chinese = L10n.text("ios.apple_signin", language: "zh-CN")

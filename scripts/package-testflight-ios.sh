@@ -118,6 +118,8 @@ xcodebuild -project ios/Fennec.xcodeproj -scheme Fennec -configuration Release \
   MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" "${signing[@]}" \
   archive
 
+archived_app="$archive/Products/Applications/Fennec.app"
+
 options="$work/ExportOptions.plist"
 cat > "$options" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -125,7 +127,7 @@ cat > "$options" <<EOF
 <plist version="1.0">
 <dict>
   <key>method</key><string>app-store-connect</string>
-  <key>destination</key><string>upload</string>
+  <key>destination</key><string>export</string>
   <key>teamID</key><string>$APPLE_TEAM_ID</string>
   <key>signingStyle</key><string>$([ "$manual" = true ] && echo manual || echo automatic)</string>
   <key>manageAppVersionAndBuildNumber</key><false/>
@@ -135,9 +137,38 @@ $(if $manual; then printf '  <key>provisioningProfiles</key><dict><key>%s</key><
 </plist>
 EOF
 
-# Signs for the App Store and uploads; TestFlight processes the build after.
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
   -exportPath "$work/export" "${auth[@]}"
+
+ditto -x -k "$work/export/Fennec.ipa" "$work/ipa"
+exported_app="$work/ipa/Payload/Fennec.app"
+codesign -d --entitlements :- "$exported_app" > "$work/export-entitlements.plist"
+if ! $manual && [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin:0' "$work/export-entitlements.plist" 2>/dev/null || true)" != Default ]; then
+  echo 'Unsigned archive export omitted Sign in with Apple; preserving source entitlements before re-export'
+  codesign --force --sign - --entitlements ios/Fennec/Fennec.entitlements "$archived_app"
+  codesign -d --entitlements :- "$archived_app" > "$work/archive-entitlements.plist"
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin:0' "$work/archive-entitlements.plist")" = Default ] \
+    || { echo '::error::Archive is missing Sign in with Apple entitlement' >&2; exit 1; }
+  xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
+    -exportPath "$work/reexport" "${auth[@]}"
+  rm -rf "$work/ipa"
+  ditto -x -k "$work/reexport/Fennec.ipa" "$work/ipa"
+fi
+codesign --verify --deep --strict "$exported_app"
+codesign -d --entitlements :- "$exported_app" > "$work/export-entitlements.plist"
+security cms -D -i "$exported_app/embedded.mobileprovision" > "$work/export-profile.plist"
+for specification in "$work/export-entitlements.plist|" "$work/export-profile.plist|Entitlements:"; do
+  plist=${specification%%|*}
+  prefix=${specification#*|}
+  [ "$(/usr/libexec/PlistBuddy -c "Print :${prefix}com.apple.developer.applesignin:0" "$plist")" = Default ] \
+    || { echo '::error::Exported app or profile is missing Sign in with Apple entitlement' >&2; exit 1; }
+  [ "$(/usr/libexec/PlistBuddy -c "Print :${prefix}application-identifier" "$plist")" = "$APPLE_TEAM_ID.$bundle_id" ] \
+    || { echo '::error::Exported app or profile has the wrong application identifier' >&2; exit 1; }
+done
+echo "Verified Apple entitlement in distribution signature and provisioning profile for $APPLE_TEAM_ID.$bundle_id"
+/usr/libexec/PlistBuddy -c 'Set :destination upload' "$options"
+xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
+  -exportPath "$work/upload" "${auth[@]}"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   printf '## Fennec for iPhone %s (%s)\n\nUploaded to App Store Connect; it appears in TestFlight once Apple finishes processing.\n' "$version" "$build" >> "$GITHUB_STEP_SUMMARY"
