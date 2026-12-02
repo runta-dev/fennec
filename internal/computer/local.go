@@ -25,13 +25,24 @@ func ServeLocal(ctx context.Context, dial func(context.Context) (net.Conn, error
 	defer listener.Close()
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}
 	defer transport.CloseIdleConnections()
+	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, Handler: localHandler(transport)}
+	stop := context.AfterFunc(ctx, func() { server.Close() })
+	defer stop()
+	err = server.Serve(listener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func localHandler(transport http.RoundTripper) http.Handler {
 	proxy := &httputil.ReverseProxy{Transport: transport, Director: func(request *http.Request) {
 		request.URL.Scheme, request.URL.Host, request.Host = "http", "computer.fennec", "computer.fennec"
 		request.Header.Del("Origin")
 		request.Header.Del("Cookie")
 	}, ErrorHandler: func(writer http.ResponseWriter, _ *http.Request, _ error) { http.Error(writer, "unavailable", 503) }}
 	validID := regexp.MustCompile(`^[a-f0-9]{32}$`)
-	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Host != DesktopAddress || (request.Header.Get("Origin") != "" && request.Header.Get("Origin") != "http://"+DesktopAddress) || request.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			http.Error(writer, "access denied", 403)
 			return
@@ -39,7 +50,7 @@ func ServeLocal(ctx context.Context, dial func(context.Context) (net.Conn, error
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("Referrer-Policy", "no-referrer")
 		writer.Header().Set("X-Content-Type-Options", "nosniff")
-		writer.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'")
+		writer.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws://"+DesktopAddress+"; img-src data:; frame-ancestors 'none'")
 		if request.Method != "GET" {
 			http.Error(writer, "method not allowed", 405)
 			return
@@ -65,12 +76,5 @@ func ServeLocal(ctx context.Context, dial func(context.Context) (net.Conn, error
 			return
 		}
 		writer.Write(data)
-	})}
-	stop := context.AfterFunc(ctx, func() { server.Close() })
-	defer stop()
-	err = server.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	return err
+	})
 }

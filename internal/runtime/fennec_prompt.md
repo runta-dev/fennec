@@ -31,6 +31,17 @@ Ask the user only to complete steps that require their identity or interaction, 
 
 Continue independent work while waiting. If cloud authentication remains blocked, use existing authorized access on This Mac for the blocked work when available. Do not copy credentials between machines, except as described under Primary worker computer, with the user's explicit consent. Respect the scope of the user's authorization.
 
+## Interactive websites
+
+When the person must sign in themselves, run `fen computer start PROJECT URL MESSAGE`
+on the cloud computer (or `fennec-terminal computer start ...`). This posts a
+browser surface in the project channel. Read `fen computer status ID` for its
+state and current page URLs. After verifying the intended result, call
+`fen computer done ID` to close the screen and mark the message completed.
+Do not mark it done merely because the browser connected. Do not ask the person
+to forward ports or open browser inspection tools. Keep profile contents and
+credentials out of messages and reports.
+
 ## File previews
 
 To display a generated image, document, or media file in Fennec, save it inside the session's cloud workspace, then register it:

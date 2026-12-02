@@ -28,7 +28,12 @@ Snap dependency. Root launches the browser as the dedicated unprivileged
 
 `deploy/byoc/Dockerfile` includes the same dependencies for new self-hosted
 machines. `deploy/computer/Dockerfile` can extend an existing Fennec image.
-Runta-managed image selection is separate from this Docker image.
+Runta-managed image rollout must be verified separately: the production
+catalog still pins the `clean` image to `base:20260815T201502Z`. A newer rootfs
+build script containing VNC does not prove that this published bundle includes
+it. Until an updated managed base is published and checked, use the setup
+script on those machines. Runta images can use their existing unprivileged
+`runta` account if the dedicated browser user has not been provisioned.
 
 ## Agent commands (on the cloud computer)
 

@@ -102,6 +102,24 @@ func Serve(ctx context.Context, home string) error {
 		return err
 	}
 	service := &Service{Home: home, records: make(map[string]*Record)}
+	store := board.Store{Home: home, Role: "cloud"}
+	projects, err := store.MainProjects()
+	if err != nil {
+		return err
+	}
+	for _, project := range projects {
+		channel, err := store.Main(project)
+		if err != nil {
+			return err
+		}
+		for _, message := range channel.Messages {
+			if message.Computer != nil && message.Computer.State == "active" {
+				if err := store.FinishComputer(project, message.Computer.ID, "failed"); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	server := &http.Server{Handler: service, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	stop := context.AfterFunc(ctx, func() { server.Close() })
 	defer stop()

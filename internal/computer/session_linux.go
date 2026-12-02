@@ -50,6 +50,9 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	if os.Geteuid() == 0 {
 		account, err = user.Lookup("fennec-browser")
 		if err != nil {
+			account, err = user.Lookup("runta")
+		}
+		if err != nil {
 			return nil, errors.New("run deploy/computer/setup.sh first")
 		}
 	}
@@ -145,8 +148,10 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 		return nil, errors.New("virtual screen startup timed out")
 	}
 	env = append(env, "DISPLAY="+session.Display)
-	if err = session.start(newCommand("openbox", "--sm-disable")); err != nil {
-		return nil, err
+	if _, lookupErr := exec.LookPath("openbox"); lookupErr == nil {
+		if err = session.start(newCommand("openbox", "--sm-disable")); err != nil {
+			return nil, err
+		}
 	}
 	browser := ""
 	for _, candidate := range []string{"chromium", "chromium-browser", "google-chrome-stable"} {
@@ -158,7 +163,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	if browser == "" {
 		return nil, errors.New("run deploy/computer/setup.sh first")
 	}
-	if err = session.start(newCommand(browser, "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--remote-debugging-port=0", "--password-store=basic", "--user-data-dir="+filepath.Join(root, "profile"), "--start-maximized", "--app="+address)); err != nil {
+	if err = session.start(newCommand(browser, "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--remote-debugging-port=0", "--password-store=basic", "--user-data-dir="+filepath.Join(root, "profile"), "--window-size=1280,720", "--window-position=0,0", "--start-maximized", "--app="+address)); err != nil {
 		return nil, err
 	}
 	return session, nil
