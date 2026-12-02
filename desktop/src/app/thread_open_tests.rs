@@ -671,3 +671,179 @@ fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppConte
     assert!(cx.debug_bounds("main-event-102").is_none(), "routine thread event hidden");
     assert!(cx.debug_bounds("main-event-103").is_none(), "routine thread event hidden");
 }
+
+/// FEN-584: helper to build a detailed thread with `origin`, a folded brief,
+/// earlier messages, and a final report.
+fn detailed_request(number: u64, status: &str, messages: Vec<crate::board::Message>) -> Request {
+    Request {
+        number,
+        title: format!("Request {number}"),
+        status: status.into(),
+        agent: "claude".into(),
+        origin: Some(crate::board::Origin {
+            author: "shiqimei".into(),
+            body: "Please fix this issue and report back.".into(),
+            at: "2026-12-02T08:00:00Z".into(),
+            ..Default::default()
+        }),
+        messages,
+        ..Default::default()
+    }
+}
+
+fn thread_msg(id: u64, agent: &str, body: String) -> crate::board::Message {
+    crate::board::Message {
+        id,
+        author: if agent.is_empty() { "shiqimei".into() } else { agent.into() },
+        agent: agent.into(),
+        at: "2026-12-02T08:10:00Z".into(),
+        body,
+        ..Default::default()
+    }
+}
+
+fn long_markdown(heading: &str, lines: usize) -> String {
+    let mut s = format!("{heading}\n\n");
+    for i in 1..=lines {
+        s.push_str(&format!("- Line {i}: details about the change and verification step.\n"));
+    }
+    s
+}
+
+#[gpui::test]
+fn overview_opens_at_start_of_long_final_report(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| {
+        app.board_scope = None;
+        app.requests.get_mut("fennec").unwrap().push(request(4, "resolved", ""));
+    });
+    for (n, status) in [(2, "review"), (4, "resolved")] {
+        open(&app, cx, n);
+        let detail = detailed_request(
+            n,
+            status,
+            vec![
+                thread_msg(1, "", "Owner agent brief for the worker.".into()),
+                thread_msg(2, "claude", long_markdown("Earlier progress update", 30)),
+                thread_msg(3, "claude", long_markdown("Final report first line", 60)),
+            ],
+        );
+        app.update(cx, |app, cx| {
+            app.session_modal.as_mut().unwrap().detail = Some(detail);
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        let view = cx.debug_bounds("overview-conversation").expect("overview list");
+        let last = cx.debug_bounds("main-message-m3").expect("final report bubble");
+        let (offset, max) = app.read_with(cx, |app, _| {
+            let s = &app.session_modal.as_ref().unwrap().scroll;
+            (s.offset().y, s.max_offset().y)
+        });
+        assert!(max > px(200.0), "conversation should scroll ({status})");
+        assert!(offset < px(-10.0), "should not stop at top of conversation ({status}): offset={offset:?}");
+        assert!(offset > -max + px(50.0), "should not jump to bottom of long report ({status}): offset={offset:?}, max={max:?}");
+        assert!(
+            last.top() >= view.top() && last.top() - view.top() < px(80.0),
+            "final report should start near top of overview ({status}): last.top={:?}, view.top={:?}",
+            last.top(),
+            view.top()
+        );
+        assert!(
+            last.bottom() > view.bottom(),
+            "long final report should extend past the viewport ({status})"
+        );
+        close(&app, cx);
+    }
+}
+
+#[gpui::test]
+fn overview_clamps_to_bottom_for_short_final_report(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 2);
+    let detail = detailed_request(
+        2,
+        "review",
+        vec![
+            thread_msg(1, "", "Owner agent brief.".into()),
+            thread_msg(2, "claude", long_markdown("Earlier long investigation", 50)),
+            thread_msg(3, "claude", "Done, fixed in main.".into()),
+        ],
+    );
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(max > px(100.0), "conversation should scroll");
+    assert!(
+        (offset - (-max)).abs() <= px(1.0),
+        "short final report should clamp cleanly to bottom: offset={offset:?}, -max={:?}",
+        -max
+    );
+}
+
+#[gpui::test]
+fn overview_keeps_following_bottom_for_working_thread(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 1);
+    let tab = cx.debug_bounds("modal-tab-overview").expect("Overview tab");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
+
+    let mut detail = detailed_request(
+        1,
+        "working",
+        vec![
+            thread_msg(1, "", "Owner agent brief.".into()),
+            thread_msg(2, "claude", long_markdown("Streaming progress", 60)),
+        ],
+    );
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail.clone());
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(max > px(200.0), "working conversation should scroll");
+    assert!(
+        (offset - (-max)).abs() <= px(1.0),
+        "working thread stays at bottom: offset={offset:?}, -max={:?}",
+        -max
+    );
+
+    // A new report arrives and the thread transitions to review while at bottom:
+    // it lands at the start of the new final report.
+    detail.status = "review".into();
+    detail.messages.push(thread_msg(3, "claude", long_markdown("Final report", 60)));
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let view = cx.debug_bounds("overview-conversation").expect("overview list");
+    let last = cx.debug_bounds("main-message-m3").expect("final report bubble");
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(offset > -max + px(50.0), "final report should land at its start, not bottom");
+    assert!(
+        last.top() >= view.top() && last.top() - view.top() < px(80.0),
+        "final report should start near top: last.top={:?}, view.top={:?}",
+        last.top(),
+        view.top()
+    );
+}

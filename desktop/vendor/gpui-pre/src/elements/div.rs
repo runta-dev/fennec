@@ -1991,6 +1991,10 @@ impl Element for Div {
             bounds.size
         } else if let Some(scroll_handle) = self.interactivity.tracked_scroll_handle.as_ref() {
             let mut state = scroll_handle.0.borrow_mut();
+            // Fennec (FEN-584): keep `bounds` in the same frame as `child_bounds`
+            // so `scroll_to_active_item` (called right below) lands at the exact
+            // target on the first frame too, before `clamp_scroll_offset` runs.
+            state.bounds = bounds;
             state.child_bounds = Vec::with_capacity(request_layout.child_layout_ids.len());
             for child_layout_id in &request_layout.child_layout_ids {
                 let child_bounds = window.layout_bounds(*child_layout_id);

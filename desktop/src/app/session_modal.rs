@@ -29,7 +29,7 @@ pub(crate) struct SessionModal {
     pub thread: Option<(String, u64)>,
     pub tab: ModalTab,
     /// The thread with its messages, for the overview.
-    detail: Option<board::Request>,
+    pub(super) detail: Option<board::Request>,
     /// FEN-398: the first read of `detail` failed (it is read again in 3 s);
     /// the overview says so instead of showing its skeleton.
     load_failed: bool,
@@ -38,10 +38,11 @@ pub(crate) struct SessionModal {
     /// The Session tab is resuming the thread's ended session.
     resuming: bool,
     /// FEN-440: the conversation's scroll, its scrollbar's grab (FEN-416),
-    /// and how many messages it drew last (a new one scrolls to it).
-    scroll: ScrollHandle,
+    /// and the last drawn (item count, working) pair so initial load and
+    /// new messages position the viewport without jumping.
+    pub(super) scroll: ScrollHandle,
     scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
-    drawn: std::cell::Cell<usize>,
+    drawn: std::cell::Cell<(usize, bool)>,
     /// FEN-440: the request the owner agent wrote for the working agent,
     /// shown under the person's own words: always folded until clicked
     /// (the user, on FEN-440: "collapse this by default").
@@ -464,16 +465,36 @@ impl FennecWindow {
         // (`bubbles` draws one only for a row with `at`).
         let (mut items, _) = bubbles::bubbles(rows, None);
         // Right under the person's words (item 0: no dividers before it).
+        let has_brief = brief_el.is_some();
         if let Some(brief) = brief_el {
             items.insert(1.min(items.len()), brief);
         }
-        // Open at the newest message; a new one is followed while the
-        // conversation is at (or near) its bottom.
-        let count = items.len() + usize::from(working);
-        let before = m.drawn.replace(count);
+        // FEN-584: for a finished/review thread, open at the top of the
+        // latest message so the user reads the final report from its first
+        // line (short reports clamp to the bottom in gpui prepaint).
+        // Working threads keep following the bottom for live output.
+        let last_message_ix = if items.is_empty() {
+            None
+        } else if has_brief && items.len() == 2 {
+            Some(0)
+        } else {
+            Some(items.len() - 1)
+        };
+        let item_count = items.len();
+        let (prev_items, prev_working) = m.drawn.replace((item_count, working));
         let at_bottom = m.scroll.offset().y <= -m.scroll.max_offset().y + px(48.0);
-        if count != before && (before == 0 || at_bottom) {
-            m.scroll.scroll_to_bottom();
+        let should_scroll = (prev_items == 0 && (item_count > 0 || working))
+            || (item_count > prev_items && at_bottom)
+            || (working && !prev_working && at_bottom);
+        if should_scroll {
+            if working {
+                m.scroll.scroll_to_bottom();
+            } else if let Some(ix) = last_message_ix {
+                // Match `overview-conversation`'s `pt(12.0)` top inset.
+                m.scroll.scroll_to_item_at(ix, px(12.0));
+            } else {
+                m.scroll.scroll_to_bottom();
+            }
         }
         let list = v_flex()
             .id("overview-conversation")
