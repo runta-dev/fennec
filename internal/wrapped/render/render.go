@@ -336,12 +336,12 @@ type view struct {
 		Ticks                          []bool
 	}
 	Persona struct {
-		Art                                    template.URL
-		Slot, Verdict, Frame, Lead, Name, Line string
-		Axes                                   []string
-		Bars                                   []statBar
-		Highlights                             []highlight
-		Crew                                   int
+		Art                             template.URL
+		Slot, Verdict, Lead, Name, Line string
+		Axes                            []string
+		Bars                            []statBar
+		Highlights                      []highlight
+		Crew                            int
 	}
 	Tokens struct {
 		Lead, Head, Unit, Footnote, Tagline string
@@ -524,7 +524,6 @@ func build(r wrapped.Report) view {
 			}
 			if name, ok := strings.CutPrefix(head, "You're the "); ok {
 				v.Persona.Lead, v.Persona.Name = "You're the", name
-				v.Persona.Frame = str(c.Vars["callsign"])
 			} else {
 				v.Persona.Name = head
 			}

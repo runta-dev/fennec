@@ -103,7 +103,7 @@ func TestEveryPersonaMapping(t *testing.T) {
 		}
 		r := Report{Persona: got, Agents: map[string]Stats{}}
 		c := cardByIDIn(buildCards(r), "persona")
-		if c.Lines[0] != "You're the "+names[id] || c.Vars["callsign"] != "They gave you a callsign." || c.Lines[1] != persona(id).Praise {
+		if c.Lines[0] != "You're the "+names[id] || c.Vars["callsign"] != nil || c.Lines[1] != persona(id).Praise {
 			t.Errorf("%s card %q", id, c.Lines)
 		}
 		if ValidateLine(persona(id).Praise) != nil || regexp.MustCompile(`[0-9]|\bAI\b`).MatchString(persona(id).Praise+persona(id).Title) {

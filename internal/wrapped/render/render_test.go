@@ -119,7 +119,11 @@ func TestCardCopyAndArt(t *testing.T) {
 	}
 	p, _ = Card(r, pos(r, "persona"))
 	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), `<div class="stats">`) ||
-		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `<div class="frame">They gave you a callsign.</div><div class="lede">You&#39;re the</div>`) || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
+		!strings.Contains(string(p), `<div class="lede">You&#39;re the</div>`) ||
+		!strings.Contains(string(p), `class="hero h o persona-name`) ||
+		strings.Contains(strings.ToLower(string(p)), "callsign") ||
+		strings.Contains(string(p), `class="frame"`) ||
+		!strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
 	}
 	// Three spectrums with poles at both ends; no conclusion word on the left, no numbers.
@@ -750,5 +754,81 @@ func TestEntryAnimation(t *testing.T) {
 		if strings.Contains(string(p), "<script") {
 			t.Errorf("card %d image page carries a script", n)
 		}
+	}
+}
+
+// The persona card opens with "You are..." and a black silhouette derived
+// from the same persona art, then reveals the persona name and full-color
+// art together after a short beat. Callsign copy is gone; single-card PNGs
+// and reduced motion skip straight to the revealed state.
+func TestPersonaSilhouetteReveal(t *testing.T) {
+	cssBytes, _ := assets.ReadFile("assets/style.css")
+	jsBytes, _ := assets.ReadFile("assets/story.js")
+	css, js := string(cssBytes), string(jsBytes)
+
+	// No callsign copy or frame hook remains anywhere.
+	r := report(t)
+	deckBytes, err := Deck(r, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deck := string(deckBytes)
+	cardBytes, err := Card(r, pos(r, "persona"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := string(cardBytes)
+	for _, hay := range []string{deck, card, css, js} {
+		if strings.Contains(strings.ToLower(hay), "callsign") || strings.Contains(hay, "They gave you") {
+			t.Fatal("callsign copy still present")
+		}
+	}
+	if strings.Contains(css, ".c5 .frame") || strings.Contains(js, "'.frame'") {
+		t.Fatal("stale .frame styling or timer remains")
+	}
+
+	// Silhouette step: "You are..." + existing art forced black via CSS filter.
+	if !strings.Contains(deck, `<div class="lede"><span class="pre-lede">You are&hellip;</span><span class="rev-lede">You&#39;re the</span></div>`) {
+		t.Fatal("story persona card lacks You are... teaser and revealed lead")
+	}
+	for _, want := range []string{
+		`.c5{--persona-font:inherit}`,
+		`.c5 .persona-name{font-family:var(--persona-font)}`,
+		`.story .c5.pre:not(.skip) .art{filter:brightness(0)}`,
+		`.story .c5.pre:not(.skip) .pre-lede{display:inline}`,
+		`.story .c5.pre:not(.skip) .rev-lede{display:none}`,
+		`.story .c5.on.revealed .rev-lede,.story .c5.on.revealed .persona-name{animation:rv-fade`,
+		`.story .c5.pre .art{filter:none}`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %q", want)
+		}
+	}
+
+	// Single-card non-interactive render skips straight to the revealed state.
+	cardBody := card[strings.Index(card, "<body"):]
+	if strings.Contains(cardBody, "pre-lede") || strings.Contains(cardBody, "You are&hellip;") || strings.Contains(cardBody, `class="card c5 pre"`) {
+		t.Fatal("single-card render must skip straight to the revealed state")
+	}
+	if !strings.Contains(cardBody, `<div class="lede">You&#39;re the</div>`) || !strings.Contains(cardBody, `class="hero h o persona-name`) {
+		t.Fatal("single-card render missing revealed persona title hook")
+	}
+
+	// Story script swaps silhouette to revealed state together after a 1.25s beat,
+	// without scale/bounce animations on persona art or name, and honors still/skip.
+	for _, want := range []string{
+		`REVEAL=BEAT*1.25`,
+		`function stopReveal(c)`,
+		`if(!still&&kind(c)==='c5')`,
+		`c.classList.add('pre')`,
+		`c.classList.remove('pre');c.classList.add('revealed')`,
+		`else if(k==='c5'){t=REVEAL+.35;beat();words('.pl');`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("story.js lacks %q", want)
+		}
+	}
+	if strings.Contains(js, `k==='c5'){q('.art')`) || strings.Contains(js, `words('.frame')`) || strings.Contains(js, `hero('.h')`) {
+		t.Error("story.js c5 reveal must not use old callsign or pop/artin scale animations")
 	}
 }

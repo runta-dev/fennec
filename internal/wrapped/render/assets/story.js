@@ -3,7 +3,7 @@
   var segs=[].slice.call(document.querySelectorAll('.seg'));
   var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var music=document.getElementById('music'), mute=document.getElementById('mute');
-  var at=0, timer=null, started=false, AUTO=7000, HOLD=1800, BEAT=1;
+  var at=0, timer=null, started=false, AUTO=7000, HOLD=1800, BEAT=1, REVEAL=BEAT*1.25;
   // Pause: the button, the space bar, or holding a finger or the mouse on
   // the card. Paused, the segment freezes and nothing advances; prev and
   // next still move and stay paused. left is the time the card has left.
@@ -29,7 +29,7 @@
   // extra time the finished card stays up before auto-advance.
   var ACCENT={ct:'rgba(240,120,24,.34)',c2:'rgba(240,120,24,.30)',c3:'rgba(18,196,176,.30)',c4:'rgba(77,123,255,.30)',cm:'rgba(123,77,255,.32)',ca:'rgba(123,77,255,.30)',c5:'rgba(244,170,40,.36)',cv:'rgba(240,120,24,.30)'};
   function kind(c){for(var k in ACCENT)if(c.classList.contains(k))return k;return 'ct';}
-  var revealEnd=0, ctimers=[];
+  var revealEnd=0, revealT=null, ctimers=[];
   function dwell(c){var end=(c._end||0)*1000;return kind(c)==='c5'?(end||AUTO+2000)+4500:Math.max(AUTO,end)+HOLD;}
   function revealing(){var c=cards[at];return !still&&c&&c._end&&Date.now()<revealEnd;}
   function parseNum(txt){
@@ -60,10 +60,15 @@
       },k.at*1000);
     });
   }
-  function finish(c){revealEnd=0;if(c){c.classList.add('skip');stopCounts(c);}}
+  function stopReveal(c){clearTimeout(revealT);revealT=null;if(c)c.classList.remove('pre','revealed');}
+  function finish(c){revealEnd=0;if(c){stopReveal(c);c.classList.add('skip');stopCounts(c);}}
   function begin(c,force){
-    stopCounts(c);cards.forEach(function(o){o.classList.remove('skip');});
+    stopCounts(c);cards.forEach(function(o){stopReveal(o);o.classList.remove('skip');});
     if(force){c.classList.remove('on');void c.offsetWidth;c.classList.add('on');}
+    if(!still&&kind(c)==='c5'){
+      c.classList.add('pre');
+      revealT=setTimeout(function(){revealT=null;c.classList.remove('pre');c.classList.add('revealed');},REVEAL*1000);
+    }
     startCounts(c);
     revealEnd=Date.now()+((c._end||0)*1000)+300;
   }
@@ -88,7 +93,7 @@
     var k=kind(card),t=0,g=k==='c5'?.75:1,counts=[];
     function q(s){return [].slice.call(card.querySelectorAll(s));}
     function mark(e,cls,d){e.classList.add(cls);e.style.setProperty('--d',d.toFixed(2)+'s');}
-    var textSel={ct:['.q','.beats .in'],c2:['.q','.beats .in'],c3:['.q','.beats .in'],c4:['.q','.beats .in'],cm:['.q'],ca:['.sty'],c5:['.frame','.lede','.pl'],cv:['.q']}[k]||[];
+    var textSel={ct:['.q','.beats .in'],c2:['.q','.beats .in'],c3:['.q','.beats .in'],c4:['.q','.beats .in'],cm:['.q'],ca:['.sty'],c5:['.pl'],cv:['.q']}[k]||[];
     var W=0;textSel.forEach(function(s){q(s).forEach(function(e){W+=(e.textContent.trim().split(/\s+/).length||0);});});
     var step=Math.max(22,Math.min(k==='c5'?44:60,1700/Math.max(W,1)))/1000;
     function rv(s,gap){q(s).forEach(function(e){mark(e,'rv',t);t+=gap*g;});}
@@ -117,7 +122,7 @@
         [].slice.call(c.querySelectorAll('text')).forEach(function(x){mark(x,'fd',d2+i*.09+.45);});});
       if(cols.length)t=d2+cols.length*.09+.7;rv('.lg',.15);rv('.note',0);}
     else if(k==='ca'){hero('.persona');beat();words('.sty');rv('.kpi',.15);rv('.excl',.15);box('.panel');each('.panel .ag',.2,grow);rv('.note',0);}
-    else if(k==='c5'){q('.art').forEach(function(e){mark(e,'artin',t);t+=.3;});words('.frame');words('.lede');hero('.h');beat();words('.pl');
+    else if(k==='c5'){t=REVEAL+.35;beat();words('.pl');
       q('.sb').forEach(function(e){mark(e,'bp',t);t+=.2;});t+=1.25+1.5;rv('.hh',.1);
       each('.hlist .hi',.22);t+=.3;}
     else if(k==='cv'){words('.q');beat();each('.tips .tp',.3);rv('.note',0);}

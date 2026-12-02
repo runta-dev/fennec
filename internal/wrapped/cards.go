@@ -250,9 +250,6 @@ func AgentHistoryPath(agent, goos string) string {
 	}
 }
 
-// CallsignLine frames the persona reveal.
-const CallsignLine = "They gave you a callsign."
-
 // The tokens card's one-line footnote; the "at least" form shows only when
 // some agent keeps no token counts locally.
 const (
@@ -380,7 +377,7 @@ func buildCards(r Report) []Card {
 	bars := StatBars(p.Axes, pp.Night, pp.Team, pp.Chatty)
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v10", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: "Your crew agrees.",
-		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r), "callsign": CallsignLine}}
+		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r)}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b
