@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Default Fennec runtime shape: 2-8 vCPU, 4-16 GiB memory, 100 GiB disk. An
+// Legacy Fennec runtime shape without a plan: 2-8 vCPU, 4-16 GiB memory, 100 GiB disk. An
 // idle machine holds 2 vCPU and 4 GiB and bursts with its load up to the
 // limits. SharedRuntimeMaxVCPUs is sent as limits.vcpus; an API that predates
 // dynamic vCPU rejects that field, so creation falls back to a fixed
@@ -82,8 +82,9 @@ type Client struct {
 	// carrier that survives daemon replacement. Recovery can still dial fresh.
 	RetainSSHHome string
 	// CreateShape sizes a newly created shared runtime (the plan's machine).
-	// The zero value means StarterShape.
-	CreateShape Shape
+	// The zero value means LegacyShape.
+	CreateShape        Shape
+	ResolveCreateShape func(context.Context) Shape
 }
 
 // APIError is a non-2xx answer. Code is the Runta JSON error code ("" when the
@@ -354,7 +355,11 @@ func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, 
 		Data Runtime `json:"data"`
 	}
 	var err error
-	intents := sharedCreateIntents(c.CreateShape)
+	createShape := c.CreateShape
+	if c.ResolveCreateShape != nil {
+		createShape = c.ResolveCreateShape(ctx)
+	}
+	intents := sharedCreateIntents(createShape)
 	for i, body := range intents {
 		var encodedIntent []byte
 		if encodedIntent, err = json.Marshal(body); err != nil {
@@ -409,7 +414,7 @@ func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, 
 // its own idempotency key because the key digests the body.
 func sharedCreateIntents(create Shape) []map[string]any {
 	if create == (Shape{}) {
-		create = StarterShape
+		create = LegacyShape
 	}
 	shape := func(dynamicVCPU, disk bool) map[string]any {
 		vcpus := fixedSharedRuntimeVCPUs
@@ -551,6 +556,9 @@ func (c *Client) Resume(ctx context.Context, id string) error {
 // vCPU and disk are left alone: changing them needs a restart or full
 // shutdown, so existing runtimes get the 2-8 vCPU / 100 GiB shape on recreate.
 func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expectedOwner string) Runtime {
+	if HasShape(r, StarterShape) || HasShape(r, ProShape) {
+		return r
+	}
 	if r.ID == "" || r.Resources == nil || r.Status == "deleting" || r.Status == "deleted" {
 		return r
 	}
@@ -568,6 +576,9 @@ func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expect
 		}
 		r = fresh
 		rev = fresh.Revision
+		if HasShape(r, StarterShape) || HasShape(r, ProShape) {
+			return r
+		}
 		if r.Resources != nil && r.Resources.Requests.Memory == SharedRuntimeBaselineMemoryMiB && r.Resources.Limits.Memory == SharedRuntimeMaxMemoryMiB {
 			return r
 		}

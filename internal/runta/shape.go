@@ -18,9 +18,8 @@ type Shape struct {
 	DiskGiB      uint32
 }
 
-// StarterShape is the default Fennec machine; the Starter plan's monthly hours
-// cover it at its limits for a whole month.
-var StarterShape = Shape{
+// LegacyShape preserves the machine size when plans are unavailable.
+var LegacyShape = Shape{
 	VCPUs:        SharedRuntimeVCPUs,
 	MaxVCPUs:     SharedRuntimeMaxVCPUs,
 	MemoryMiB:    SharedRuntimeBaselineMemoryMiB,
@@ -28,9 +27,9 @@ var StarterShape = Shape{
 	DiskGiB:      SharedRuntimeDiskGiB,
 }
 
-// ProShape is the Pro plan machine: 8 vCPU and 16 GiB held, bursting to
-// 16 vCPU and 32 GiB, with 200 GiB of disk.
-var ProShape = Shape{VCPUs: 8, MaxVCPUs: 16, MemoryMiB: 16384, MaxMemoryMiB: 32768, DiskGiB: 200}
+var StarterShape = Shape{VCPUs: 2, MaxVCPUs: 4, MemoryMiB: 4096, MaxMemoryMiB: 8192, DiskGiB: 50}
+
+var ProShape = Shape{VCPUs: 4, MaxVCPUs: 8, MemoryMiB: 8192, MaxMemoryMiB: 16384, DiskGiB: 100}
 
 // ShapeForPlan returns the machine a plan pays for ("pro", "starter", or ""
 // without a plan).
@@ -38,7 +37,31 @@ func ShapeForPlan(plan string) Shape {
 	if plan == "pro" {
 		return ProShape
 	}
-	return StarterShape
+	if plan == "starter" {
+		return StarterShape
+	}
+	return LegacyShape
+}
+
+func (c *Client) CurrentPlanShape(ctx context.Context) Shape {
+	var identity struct {
+		Data struct {
+			OrganizationID string `json:"organization_id"`
+		} `json:"data"`
+	}
+	if err := c.request(ctx, http.MethodGet, "/v2/me", nil, "", &identity); err != nil || identity.Data.OrganizationID == "" {
+		return LegacyShape
+	}
+	var response struct {
+		Data struct {
+			Plan string `json:"plan"`
+		} `json:"data"`
+	}
+	path := "/v2/organizations/" + url.PathEscape(identity.Data.OrganizationID) + "/billing/plan"
+	if err := c.request(ctx, http.MethodGet, path, nil, "", &response); err != nil {
+		return LegacyShape
+	}
+	return ShapeForPlan(response.Data.Plan)
 }
 
 // HasShape reports whether r has the vCPU and memory of s. Disk is not

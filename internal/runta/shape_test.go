@@ -20,7 +20,7 @@ func shapedRuntime(s Shape, disk uint32) Runtime {
 }
 
 func TestShapeForPlanAndMatching(t *testing.T) {
-	if ShapeForPlan("pro") != ProShape || ShapeForPlan("starter") != StarterShape || ShapeForPlan("") != StarterShape {
+	if ShapeForPlan("pro") != ProShape || ShapeForPlan("starter") != StarterShape || ShapeForPlan("") != LegacyShape {
 		t.Fatal("plan shapes")
 	}
 	if !HasShape(shapedRuntime(ProShape, 200), ProShape) || HasShape(shapedRuntime(StarterShape, 100), ProShape) {
@@ -32,6 +32,40 @@ func TestShapeForPlanAndMatching(t *testing.T) {
 	}
 	if HasShape(Runtime{}, StarterShape) {
 		t.Fatal("missing resources must not match")
+	}
+}
+
+func TestCurrentPlanShape(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		plan   string
+		want   Shape
+	}{
+		{"disabled", http.StatusServiceUnavailable, "pro", Shape{2, 8, 4096, 16384, 100}},
+		{"unavailable", http.StatusPreconditionFailed, "starter", Shape{2, 8, 4096, 16384, 100}},
+		{"no subscription", http.StatusOK, "", Shape{2, 8, 4096, 16384, 100}},
+		{"starter", http.StatusOK, "starter", Shape{2, 4, 4096, 8192, 50}},
+		{"pro", http.StatusOK, "pro", Shape{4, 8, 8192, 16384, 100}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v2/me" {
+					fmt.Fprint(w, `{"data":{"organization_id":"org"}}`)
+					return
+				}
+				if r.URL.Path != "/v2/organizations/org/billing/plan" {
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+				w.WriteHeader(test.status)
+				fmt.Fprintf(w, `{"data":{"plan":%q}}`, test.plan)
+			}))
+			defer server.Close()
+			client := Client{Endpoint: server.URL, Token: "secret"}
+			if got := client.CurrentPlanShape(context.Background()); got != test.want {
+				t.Fatalf("got %+v, want %+v", got, test.want)
+			}
+		})
 	}
 }
 
@@ -53,7 +87,7 @@ func TestSetShapeKeepsTheLargerDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	requests, limits := body["resources"]["requests"], body["resources"]["limits"]
-	if _, sent := requests["disk_gib"]; sent || requests["vcpus"] != 2 || requests["memory_mib"] != 4096 || limits["vcpus"] != 8 || limits["memory_mib"] != 16384 {
+	if _, sent := requests["disk_gib"]; sent || requests["vcpus"] != 2 || requests["memory_mib"] != 4096 || limits["vcpus"] != 4 || limits["memory_mib"] != 8192 {
 		t.Fatalf("body %+v", body)
 	}
 }
@@ -72,10 +106,10 @@ func TestSetShapeRetriesWithoutARefusedDisk(t *testing.T) {
 	}))
 	defer server.Close()
 	c := Client{Endpoint: server.URL, Token: "secret"}
-	if _, err := c.SetShape(context.Background(), shapedRuntime(StarterShape, 100), ProShape); err != nil {
+	if _, err := c.SetShape(context.Background(), shapedRuntime(StarterShape, 50), ProShape); err != nil {
 		t.Fatal(err)
 	}
-	if len(bodies) != 2 || !strings.Contains(bodies[0], `"disk_gib":200`) || strings.Contains(bodies[1], "disk_gib") || !strings.Contains(bodies[1], `"vcpus":16`) {
+	if len(bodies) != 2 || !strings.Contains(bodies[0], `"disk_gib":100`) || strings.Contains(bodies[1], "disk_gib") || !strings.Contains(bodies[1], `"vcpus":8`) {
 		t.Fatalf("bodies %q", bodies)
 	}
 }
@@ -108,12 +142,28 @@ func TestCreateIntentsUseThePlanShape(t *testing.T) {
 		return r["requests"].(map[string]any), r["limits"].(map[string]any)
 	}
 	requests, limits := resources(sharedCreateIntents(ProShape)[0])
-	if requests["vcpus"] != 8 || requests["memory_mib"] != uint64(16384) || requests["disk_gib"] != uint32(200) ||
-		limits["vcpus"] != uint32(16) || limits["memory_mib"] != uint64(32768) {
+	if requests["vcpus"] != 4 || requests["memory_mib"] != uint64(8192) || requests["disk_gib"] != uint32(100) ||
+		limits["vcpus"] != uint32(8) || limits["memory_mib"] != uint64(16384) {
 		t.Fatalf("pro intent %v %v", requests, limits)
 	}
 	requests, limits = resources(sharedCreateIntents(Shape{})[0])
 	if requests["vcpus"] != 2 || limits["vcpus"] != uint32(8) || requests["disk_gib"] != uint32(100) {
 		t.Fatalf("default intent %v %v", requests, limits)
+	}
+}
+
+func TestResourceReconciliationPreservesPlanShapes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("plan resources must not be patched: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	client := Client{Endpoint: server.URL}
+	for _, shape := range []Shape{StarterShape, ProShape} {
+		runtime := shapedRuntime(shape, shape.DiskGiB)
+		got := client.reconcileSharedResources(context.Background(), runtime, "owner")
+		if !HasShape(got, shape) {
+			t.Fatalf("plan resources changed: %+v", got.Resources)
+		}
 	}
 }
