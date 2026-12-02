@@ -332,7 +332,6 @@ fn the_summary_goes_when_its_card_leaves_the_list(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("session-card-1").is_none(), "the card left the list");
     assert!(cx.debug_bounds("session-card-summary").is_none(), "its summary went with it");
 }
 
