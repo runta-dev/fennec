@@ -93,6 +93,33 @@ func TestExpiryDoesNotWaitForPollInterval(t *testing.T) {
 		}
 	}
 }
+
+// FEN-633: a code that expired while its token request was in flight said
+// "Couldn't sign in, try again" instead of that the code expired.
+func TestExpiryDuringTokenRequestIsExpiry(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, server.URL)
+	m.mu.Lock()
+	session, epoch := m.resetLocked("authorizing")
+	m.mu.Unlock()
+	code, stop := context.WithTimeout(session, 100*time.Millisecond)
+	defer stop()
+	m.pollTokenFrom(code, epoch, "private", 0, 5*time.Second)
+	if s := m.Snapshot(); s.Status != "signed_out" || s.Error != "authorization_expired" {
+		t.Fatalf("got %+v, want signed_out with authorization_expired", s)
+	}
+}
+
 func TestLogoutIgnoresLateAuthorization(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

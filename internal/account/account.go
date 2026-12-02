@@ -526,6 +526,13 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 		}
 		status, err := m.post(ctx, "token", map[string]string{"device_code": deviceCode}, &response)
 		if err != nil {
+			// The code's deadline can pass while this request is in flight;
+			// that is the same expiry as one between polls (FEN-633), not
+			// a failed sign-in.
+			if ctx.Err() != nil {
+				m.fail(epoch, "authorization_expired")
+				return
+			}
 			m.fail(epoch, "authorization_failed")
 			return
 		}
