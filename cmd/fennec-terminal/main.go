@@ -10,13 +10,13 @@ import (
 	"fennec/internal/agents/owner"
 	"fennec/internal/agylog"
 	"fennec/internal/board"
-	"fennec/internal/channel"
 	"fennec/internal/chatlog"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cloudarchive"
 	"fennec/internal/cloudops"
 	"fennec/internal/commandstream"
 	"fennec/internal/cpusched"
+	"fennec/internal/discord"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
@@ -174,6 +174,12 @@ func run() (int, error) {
 		defer stop()
 		return 0, sensors.Command(ctx, os.Args[2:], os.Stdout)
 	}
+	// Discord Routine listener and reply CLI (FEN-554).
+	if len(os.Args) >= 2 && os.Args[1] == "discord" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, discord.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
 	}
@@ -201,12 +207,6 @@ func run() (int, error) {
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
 		board.RenderIcon = projecticon.FromSVG // `queue icon` (FEN-267)
 		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
-		board.WaitLaunches()
-		return 0, err
-	}
-	// External feedback intake (FEN-224): the public server and reply().
-	if len(os.Args) >= 2 && os.Args[1] == "channel" {
-		err := channel.Command(home, os.Args[2:], os.Stdin, os.Stdout)
 		board.WaitLaunches()
 		return 0, err
 	}
@@ -264,7 +264,13 @@ func run() (int, error) {
 		// They are their own module (internal/agents/owner, FEN-443): they
 		// get the board and the supervisor, nothing else, and call the
 		// model through Magpie only (FEN-314).
-		owner.Start(ctx, owner.Deps{Board: store, Ingestions: supervisor})
+		owner.Start(ctx, owner.Deps{
+			Board:      store,
+			Ingestions: supervisor,
+			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
+				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
+			},
+		})
 		scheduler.Run(ctx)
 		return 0, nil
 	}

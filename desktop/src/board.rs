@@ -47,19 +47,6 @@ pub fn control_call(method: &str, mut params: Value) -> Result<Value> {
     crate::control::call(method, params)
 }
 
-/// Where outside messages become the project's requests (FEN-228): a
-/// Discord channel, the web widget, a Slack channel or X mentions. Each
-/// message is a new request; `on` pauses the channel.
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-#[serde(default)]
-pub struct Channel {
-    pub id: String,
-    pub kind: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub source: String,
-    pub on: bool,
-}
-
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Worker {
@@ -92,7 +79,6 @@ pub struct Project {
     /// The agents "multiple" picks among (#896); empty (projects from
     /// before) picks among the turned-on workers.
     pub agents: Vec<String>,
-    pub channels: Vec<Channel>,
     pub open: usize,
     pub needs_you: usize,
 }
@@ -603,7 +589,7 @@ mod thread_tests {
             "channels":[{"id":"discord-1","kind":"discord","tags":["discord"],"on":true}]
         }))
         .unwrap();
-        assert_eq!(p.channels[0].kind, "discord");
+        assert_eq!(p.id, "fennec");
     }
 
     #[test]

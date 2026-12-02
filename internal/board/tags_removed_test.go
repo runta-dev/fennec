@@ -33,7 +33,7 @@ func containsKey(t *testing.T, data []byte, key string) bool {
 // journal, so peers drop them too; the requests keep working.
 func TestDropTagsRemovesOldTagKeys(t *testing.T) {
 	s := testStore(t)
-	p, err := s.CreateProject(Project{Name: "Old", Channels: []Channel{{ID: "discord", Kind: "discord", On: true}}})
+	p, err := s.CreateProject(Project{Name: "Old"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestDropTagsRemovesOldTagKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What an older build left: tag keys on the project, its channel and the request.
+	// What an older build left: tag keys on the project, its legacy channel and the request.
 	projectPath := filepath.Join(s.projectDir(p.ID), "project.json")
 	requestPath := s.requestPath(p.ID, r.Number)
 	old := func(path string, change func(map[string]any)) {
@@ -58,7 +58,7 @@ func TestDropTagsRemovesOldTagKeys(t *testing.T) {
 	}
 	old(projectPath, func(v map[string]any) {
 		v["tags"] = []map[string]string{{"id": "bug", "label": "Bug"}, {"id": "feedback", "label": "Feedback"}}
-		v["channels"].([]any)[0].(map[string]any)["tags"] = []string{"feedback"}
+		v["channels"] = []map[string]any{{"id": "discord", "kind": "discord", "on": true, "tags": []string{"feedback"}}}
 	})
 	old(requestPath, func(v map[string]any) {
 		v["tag"], v["tags"], v["tag_auto"] = "bug", []string{"bug", "feedback"}, true
@@ -88,7 +88,7 @@ func TestDropTagsRemovesOldTagKeys(t *testing.T) {
 	if got, err := s.Reply(p.ID, r.Number, "me", "", "still here"); err != nil || got.Title != r.Title || len(got.Messages) != 2 {
 		t.Fatal(got, err)
 	}
-	if got, _ := s.Project(p.ID); len(got.Channels) != 1 || !got.Channels[0].On {
-		t.Fatal(got.Channels)
+	if got, err := s.Project(p.ID); err != nil || got.Name != "Old" {
+		t.Fatal(got, err)
 	}
 }
