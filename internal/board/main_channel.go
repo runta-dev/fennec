@@ -79,6 +79,7 @@ type MainMessage struct {
 	// posted this owner agent reply (FEN-410), e.g. ["board-patrol"]:
 	// retained for trigger history and feedback attribution.
 	Watchers []string `json:"watchers,omitempty"`
+	Setup    []string `json:"setup,omitempty"`
 	// Proposal makes an owner agent's message a watcher proposal card
 	// (FEN-441): Body says why; the person approves or rejects it.
 	Proposal *WatcherProposal `json:"proposal,omitempty"`

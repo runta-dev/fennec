@@ -17,6 +17,7 @@ import (
 // it), then After. Reviews are more threads whose Mark done goes under the
 // message; ReplyTo the thread events it answers.
 type MainReply struct {
+	Setup   []string
 	Text    string
 	Notice  string
 	Items   []MainReplyItem
@@ -85,10 +86,23 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	}
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: s.now(),
+		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: s.now(), Setup: slices.Clone(r.Setup),
 			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
 		c.Next++
 		c.Messages = append(c.Messages, m)
+		if r.Notice == "" {
+			for _, name := range slices.Compact(slices.Sorted(slices.Values(r.Setup))) {
+				state, exists := c.ConnectionFollowups[name]
+				if !exists || state.Attempts == 0 || state.LastWake.After(m.At) || (r.Seen > 0 && r.Seen < state.WakeID) {
+					continue
+				}
+				if state.Reminders == 0 || state.LastReminder.Before(state.LastWake) {
+					state.Reminders++
+					state.LastReminder = m.At
+					c.ConnectionFollowups[name] = state
+				}
+			}
+		}
 		if r.Seen > 0 && r.Seen >= c.Handled {
 			c.Working = false
 		}

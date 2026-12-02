@@ -275,7 +275,8 @@ var toolList = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"text":  map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"setup": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Routine identifiers whose login/setup instructions this message delivers (from a service setup wake). Include only services with a concrete next action or an explicit login blocker in this message. Records actual reminder delivery; unrelated updates do not count."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
 				"items": map[string]any{"type": "array",
@@ -364,6 +365,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return "Finished.", nil
 	case "post":
 		var in struct {
+			Setup       []string
 			Text, After string
 			Review      []string
 			Items       []struct{ Ref, Text string }
@@ -407,7 +409,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
-		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify}
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Setup: in.Setup}
 		if t.Model != nil {
 			reply.Model = *t.Model
 		}

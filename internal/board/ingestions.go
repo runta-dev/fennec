@@ -276,9 +276,10 @@ type OwnerWake struct {
 	// "stuck 12 min"; the owner agent's action is appended to it.
 	Finding string `json:"finding"`
 	// The finding's numbers, for the Ingestions feed (IngestionEvent).
-	Minutes int    `json:"minutes,omitempty"`
-	Count   int    `json:"count,omitempty"`
-	Other   string `json:"other,omitempty"`
+	Minutes     int      `json:"minutes,omitempty"`
+	Count       int      `json:"count,omitempty"`
+	Other       string   `json:"other,omitempty"`
+	Connections []string `json:"connections,omitempty"`
 	// FEN-442: the version of the watcher's logic that found it, and the
 	// command still running in the thread's session then ("" for none),
 	// so what the finding leads to can be judged later.

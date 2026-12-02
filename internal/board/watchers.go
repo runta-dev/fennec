@@ -1167,6 +1167,7 @@ func (s Store) RetireWatcher(project, name, why string) (bool, error) {
 // wake.note), without a proposal.
 func (s Store) UpdateWatcher(project, name string, change func(*Watcher)) (Watcher, error) {
 	var out Watcher
+	connectionChanged := false
 	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
 		w := f.Find(name)
 		if w == nil || w.State != WatcherActive {
@@ -1177,10 +1178,14 @@ func (s Store) UpdateWatcher(project, name string, change func(*Watcher)) (Watch
 		if err := next.Normalize(); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
+		connectionChanged = next.Connection != w.Connection
 		*w = next
 		out = next
 		return nil
 	})
+	if err == nil && connectionChanged {
+		_, err = s.FollowUpRoutineConnections(project, "board-patrol", s.now())
+	}
 	return out, err
 }
 
