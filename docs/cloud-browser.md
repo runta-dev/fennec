@@ -26,11 +26,20 @@ Google's signed Chrome apt repository, as Runta does, to avoid the Chromium
 Snap dependency. Root launches the browser as the dedicated unprivileged
 `fennec-browser` account. Chromium's sandbox stays enabled.
 
-The default Docker runtime tested for FEN-559 blocks Chromium's namespace
-sandbox even with `chromium-sandbox` installed. The image's SSH and bootstrap
-tests pass, but its live browser test does not. Do not publish this image as
-a validated browser runtime or disable the browser sandbox as a workaround.
-The live browser test passes on the current Ubuntu cloud computer.
+Docker's default seccomp profile blocks Chromium's namespace sandbox.
+`fen cloud byoc deploy` supplies `internal/byoc/browser-seccomp.json` for new
+containers. Manual deployments must pass this file with `--security-opt
+seccomp=...` (see `deploy/byoc/README.md`). This preserves Chromium's sandbox
+and the syscall allowlist; it does not use privileged containers or an
+unconfined seccomp policy. Both the Ubuntu VM and the Debian container with
+this profile pass the live browser login test. Existing containers must be
+recreated with their existing home volume and this option to use the browser.
+
+The seccomp profile is reused without modification from Microsoft Playwright,
+`utils/docker/seccomp_profile.json` at commit
+`6160f8f2f0c64f7c680f8dc8755ce64b3f0b80e9`, under Apache-2.0. Its license is
+included beside the profile. It adds the namespace operations needed by
+Chromium to Docker's default profile.
 
 `deploy/byoc/Dockerfile` includes the same dependencies for new self-hosted
 machines. `deploy/computer/Dockerfile` can extend an existing Fennec image.
