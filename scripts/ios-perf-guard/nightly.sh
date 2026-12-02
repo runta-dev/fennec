@@ -87,8 +87,8 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
   else
     git -C \"\$wt\" checkout -q --detach --force \"$SHA\"
   fi
-  mobile_tree=\$(git -C \"\$wt\" rev-parse HEAD:mobile)
-  core_cache=\$HOME/.cache/ios-perf-guard/core-\$mobile_tree
+  core_sources=\$(git -C \"\$wt\" ls-tree HEAD mobile internal third_party go.mod go.sum | shasum -a 256 | awk '{print \$1}')
+  core_cache=\$HOME/.cache/ios-perf-guard/core-\$core_sources
   if [ ! -d \"\$core_cache/FennecCore.xcframework\" ]; then
     (cd \"\$wt\" && make ios-core > $remote_dir/core.log 2>&1)
     rm -rf \"\$core_cache\" && mkdir -p \"\$core_cache\"
@@ -98,6 +98,14 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
     ditto \"\$core_cache/FennecCore.xcframework\" \"\$wt/ios/Frameworks/FennecCore.xcframework\"
   fi
   (cd \"\$wt/ios\" && xcodegen generate >/dev/null)
+  {
+    echo source=$SHA
+    echo core_sources=\$core_sources
+    git -C \"\$wt\" ls-tree HEAD mobile internal third_party go.mod go.sum
+    shasum -a 256 \"\$wt/ios/Frameworks/FennecCore.xcframework/ios-arm64-simulator/FennecCore.framework/FennecCore\"
+    xcodebuild -version
+    go version
+  } > $remote_dir/build-provenance.log
 
   # Ensure a dedicated iPhone 18 Pro simulator clone exists so we never touch other agents' simulators.
   udid=\$(xcrun simctl list devices available | grep -m1 \"^[[:space:]]*$SIM_NAME (\" | sed -E 's/.*\\(([0-9A-F-]+)\\).*/\\1/' || true)

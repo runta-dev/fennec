@@ -140,6 +140,10 @@ The 04:30 (UTC+8) timer runs the new suite after the existing suites. The existi
 opens repair requests for budget failures, missing samples or sustained
 regressions. Worker exclusion covers the shared fixture/output paths. Harness
 failures now write `FAIL` instead of leaving a stale previous `PASS`.
+The native-framework cache key includes `mobile`, shared `internal` packages,
+`third_party`, `go.mod` and `go.sum`; changing shared Go code cannot silently
+reuse a framework built from an older source snapshot. The archived
+`build-provenance.log` records these source trees, the framework digest and tools.
 
 ## 3. Thresholds & Regression Policy
 
