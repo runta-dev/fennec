@@ -266,15 +266,6 @@ impl Attachment {
     pub fn display_size(&self) -> String {
         format_bytes(self.size)
     }
-
-    pub fn short_ext(&self) -> Option<String> {
-        let ext = std::path::Path::new(&self.name).extension()?.to_str()?;
-        let ext = ext.trim();
-        if ext.is_empty() || ext.len() > 6 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return None;
-        }
-        Some(ext.to_ascii_uppercase())
-    }
 }
 
 pub fn format_bytes(bytes: u64) -> String {
