@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -231,8 +233,11 @@ func WebLogin(ctx context.Context, opts WebLoginOptions, stdout io.Writer) error
 
 // WebPollOptions configures one gentle keep-alive + read-only DM check.
 type WebPollOptions struct {
+	Home       string
 	ProfileDir string
 	StatePath  string
+	Project    string
+	Watcher    string
 	MaxDMs     int
 }
 
@@ -271,6 +276,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	}
 
 	if st.LoggedOut {
+		updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "reauth", "Discord Web session expired; re-login required")
 		ev := sessionExpiredEvent(time.Now().UTC())
 		raw, _ := json.Marshal(ev)
 		_, _ = stdout.Write(append(raw, '\n'))
@@ -278,13 +284,16 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		return nil
 	}
 	if !st.HasApp {
+		updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "reauth", "Unable to read Discord personal DMs; check login state")
 		return fmt.Errorf("discord web: page did not finish loading (path=%s)", st.Path)
 	}
 
 	var dms []webDMChannel
 	if err := session.evalJSON(ctx, jsListDMs, &dms); err != nil {
+		updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "reauth", "Unable to read Discord personal DMs; check login state")
 		return fmt.Errorf("discord web: list DMs: %w", err)
 	}
+	updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "connected", "Personal DMs connected")
 
 	// Prioritize unread DMs first, then recent DMs, capped at opts.MaxDMs.
 	var candidates []webDMChannel
@@ -379,11 +388,160 @@ func sessionExpiredEvent(now time.Time) RoutineEvent {
 		Key:  "discord-web-session-expired-" + day,
 		Link: webLoginURL,
 		Detail: "The cloud Chromium Discord Web session is logged out. " +
-			"Do not auto-retry login; notify the user so they can scan a fresh QR code or re-authenticate.",
+			"Do not auto-retry login; notify the user so they can re-authenticate in the cloud browser.",
 		Data: MessageData{
 			Source: "discord_web",
 			Kind:   "session_expired",
 			Link:   webLoginURL,
 		},
 	}
+}
+
+func updateWatcherConnection(home, project, watcher, state, note string) {
+	home = strings.TrimSpace(home)
+	project = strings.TrimSpace(project)
+	watcher = strings.TrimSpace(watcher)
+	if home == "" || project == "" || watcher == "" {
+		return
+	}
+	store := board.Store{Home: home, Role: "cloud"}
+	file, err := store.Watchers(project)
+	if err != nil {
+		return
+	}
+	existing := file.Find(watcher)
+	if existing == nil || existing.State != board.WatcherActive {
+		return
+	}
+	if existing.Connection == state && existing.ConnectionNote == note {
+		return
+	}
+	if _, err := store.UpdateWatcher(project, watcher, func(w *board.Watcher) {
+		w.Connection = state
+		w.ConnectionNote = note
+	}); err != nil {
+		log.Printf("discord web: update watcher %s/%s connection=%s: %v", project, watcher, state, err)
+	}
+}
+
+// ImportWebProfile copies a logged-in Chromium user-data-dir (such as one from
+// `fennec-terminal computer start`) into dstDir with 0700/0600 permissions,
+// omitting transient lock and DevTools files, and swaps it atomically.
+func ImportWebProfile(srcDir, dstDir string) error {
+	srcDir = strings.TrimSpace(srcDir)
+	dstDir = strings.TrimSpace(dstDir)
+	if srcDir == "" || dstDir == "" {
+		return errors.New("discord web-import-profile: both source and destination directories are required")
+	}
+	info, err := os.Stat(srcDir)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("discord web-import-profile: source directory %q is not readable", srcDir)
+	}
+	unlock, err := lockProfile(dstDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	parent := filepath.Dir(dstDir)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(parent, ".profile-import-*")
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(stage, 0700); err != nil {
+		_ = os.RemoveAll(stage)
+		return err
+	}
+	cleanupStage := true
+	defer func() {
+		if cleanupStage {
+			_ = os.RemoveAll(stage)
+		}
+	}()
+
+	err = filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(srcDir, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		base := filepath.Base(rel)
+		if shouldSkipProfileEntry(base) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		target := filepath.Join(stage, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0700)
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		return copyFilePrivate(path, target)
+	})
+	if err != nil {
+		return fmt.Errorf("discord web-import-profile: copy failed: %w", err)
+	}
+
+	backup := dstDir + ".prev"
+	_ = os.RemoveAll(backup)
+	hadExisting := false
+	if _, err := os.Stat(dstDir); err == nil {
+		if err := os.Rename(dstDir, backup); err != nil {
+			return fmt.Errorf("discord web-import-profile: backup existing profile: %w", err)
+		}
+		hadExisting = true
+	}
+	if err := os.Rename(stage, dstDir); err != nil {
+		if hadExisting {
+			_ = os.Rename(backup, dstDir)
+		}
+		return fmt.Errorf("discord web-import-profile: activate imported profile: %w", err)
+	}
+	cleanupStage = false
+	if hadExisting {
+		_ = os.RemoveAll(backup)
+	}
+	return nil
+}
+
+func shouldSkipProfileEntry(base string) bool {
+	switch base {
+	case "SingletonLock", "SingletonSocket", "SingletonCookie", "DevToolsActivePort", "LOCK", "RunningChromeVersion":
+		return true
+	}
+	return strings.HasPrefix(base, "Singleton")
+}
+
+func copyFilePrivate(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
