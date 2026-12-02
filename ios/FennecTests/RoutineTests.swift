@@ -93,6 +93,12 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(face.connection, "reauth")
         XCTAssertEqual(face.connection_note, "Awaiting QR login")
         XCTAssertEqual(face.connectionKey, "desktop.connection_reauth")
+        for connection in ["connected", "disconnected", "error", ""] {
+            var hiddenFace = face
+            hiddenFace.connection = connection
+            XCTAssertNil(hiddenFace.connectionKey)
+            XCTAssertNil(hiddenFace.connectionText)
+        }
         XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "en-US"), "Needs re-login")
         XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
     }

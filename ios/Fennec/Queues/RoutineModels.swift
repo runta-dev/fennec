@@ -19,10 +19,7 @@ struct RoutineFace: Decodable {
 
     var connectionKey: String? {
         switch connection {
-        case "connected": return "desktop.connection_connected"
         case "reauth": return "desktop.connection_reauth"
-        case "disconnected": return "desktop.connection_disconnected"
-        case "error": return "desktop.connection_error"
         default: return nil
         }
     }

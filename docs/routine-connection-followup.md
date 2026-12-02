@@ -27,5 +27,7 @@ It explains the affected capability and provides a current authorization link
 or an available embedded login, keeps the login alive, and verifies recovery.
 First-time setup uses the same path. Tokens and passwords never go through chat.
 
-The actionable status-label UI is a separate proposal for owner acceptance;
-this backend change does not introduce an unapproved interaction.
+Only `reauth` displays a localized Needs re-login label in Desktop and iOS
+routine lists and details. Other connection states remain available to the
+owner but have no status label. Login and setup actions belong in the channel;
+routine status labels have no login buttons or click actions.
