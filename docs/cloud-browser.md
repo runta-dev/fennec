@@ -3,7 +3,7 @@
 The Linux browser uses the TigerVNC server from Runta's cloud-computer
 implementation (`assets/runta-vnc-session`). It keeps the same 1280x720,
 24-bit RFB display and shared input semantics. Unlike Runta's full XFCE
-session, it starts only Openbox and a maximized normal Chromium window, with
+session, it starts only Openbox and a shared maximized normal Chromium window, with
 X authentication and a mode-0600 RFB Unix socket. There is no VNC TCP listener.
 The complete framebuffer includes the browser's tab strip and editable address
 bar. Chromium does not use kiosk or app mode. noVNC scales the full 1280x720
@@ -26,6 +26,17 @@ the attached screenshots are labeled actual Desktop WebView captures, not
 composited whole-window evidence. The Linux live RFB regression also checks
 visible browser chrome, address-bar navigation, two field clicks with toolbar
 offsets, and successful synthetic keyboard login.
+
+## Persistent Profile, Shared CDP Browser, and Keep-Alive (FEN-647)
+
+- **Fixed persistent profile:** `fen computer` stores Chromium's user-data-dir at `<browser-home>/.fennec-computer/profile` (`/var/lib/fennec-browser/.fennec-computer/profile` on machines initialized by `deploy/computer/setup.sh`, or `/home/runta/.fennec-computer/profile` on fresh managed VMs). `FENNEC_COMPUTER_PROFILE` overrides this path for isolated tests. Per-process runtime files (`Xauthority`, `vnc.sock`) live in a separate temporary `runtime-*` directory that is cleaned up on exit without touching the profile.
+- **Disk-sweep safety:** `/root/.local/bin/cloud-disk-sweep` only cleans rebuildable Cargo/Go caches, old `fennec-terminal` binaries, stale `/tmp` entries, apt caches, journals, and dangling Docker images; it never touches `/var/lib/fennec-browser/.fennec-computer/profile` or `~/.fen`.
+- **No SingletonLock conflicts:** `fennec-terminal computer serve` maintains one shared resident Chromium instance on the fixed profile. Additional `fen computer start` calls open and activate new tabs in that browser via CDP instead of spawning competing Chrome processes. `fen computer done` closes only that session's tab (keeping an `about:blank` tab if it was the last tab) so cookies stay warm and flush cleanly on shutdown (`Browser.close` via CDP before `SIGTERM`). After a crash or reboot, stale `SingletonLock`/`SingletonSocket`/`SingletonCookie`/`DevToolsActivePort` files belonging to dead PIDs are cleaned before launch.
+- **CDP endpoint for agents and Routines:** `fennec-terminal computer cdp` ensures the shared resident browser is running and prints its loopback DevTools endpoint JSON (`profile`, `http_url`, `ws_url`, `port`, `running`).
+- **Login keep-alive script:** `scripts/browser-keepalive.mjs` connects to `fennec-terminal computer cdp`, opens a background tab (never stealing focus from an interactive login screen), visits the service's lightweight check URL to refresh sliding cookies, closes the temporary tab, and emits a Routine `fire` JSON line (deduplicated per service per day) only when the session is logged out. It never exports or logs cookies, tokens, headers, or response bodies.
+  - Built-in services: `google` (every `6h`), `stripe` (every `4h`), `metronome` (every `4h`), `discord` (every `12h`; skip if `discord-web-dm` is active), `github` (every `12h`).
+  - Add a new service to `~/.fen/computer/keepalive-services.json`:
+    `node scripts/browser-keepalive.mjs --add <id> --name "<Name>" --check-url "<URL>" --login-url "<URL>" --logged-out "<pattern>" --every "4h"`
 
 The client reuses Errand's noVNC 1.5.0 dependency, shared-session setup,
 scaled viewport, fixed remote resolution, read-only preview/fullscreen interaction

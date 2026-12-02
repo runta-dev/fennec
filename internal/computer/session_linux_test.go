@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,10 +30,67 @@ func TestValidateURL(t *testing.T) {
 	}
 }
 
+func TestCleanStaleProfileLocks(t *testing.T) {
+	dir := t.TempDir()
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stale lock pointing at a non-existent PID must be removed.
+	lockPath := filepath.Join(dir, "SingletonLock")
+	if err := os.Symlink(fmt.Sprintf("%s-999999", host), lockPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "DevToolsActivePort"), []byte("12345\n/devtools/browser/x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cleanStaleProfileLocks(dir)
+	if _, err := os.Lstat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("expected stale SingletonLock to be removed, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "DevToolsActivePort")); !os.IsNotExist(err) {
+		t.Fatalf("expected stale DevToolsActivePort to be removed, err=%v", err)
+	}
+
+	// Live lock pointing at our own PID on this host must be preserved.
+	if err := os.Symlink(fmt.Sprintf("%s-%d", host, os.Getpid()), lockPath); err != nil {
+		t.Fatal(err)
+	}
+	cleanStaleProfileLocks(dir)
+	if _, err := os.Lstat(lockPath); err != nil {
+		t.Fatalf("expected live SingletonLock to be preserved, err=%v", err)
+	}
+}
+
+func tempBrowserProfileDir(t *testing.T) string {
+	t.Helper()
+	account, uid, gid, err := browserAccount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(account.HomeDir, ".fennec-computer")
+	if err := os.MkdirAll(base, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		_ = os.Chown(base, uid, gid)
+	}
+	parent, err := os.MkdirTemp(base, "test-profile-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		_ = os.Chown(parent, uid, gid)
+	}
+	t.Cleanup(func() { os.RemoveAll(parent) })
+	return filepath.Join(parent, "profile")
+}
+
 func TestLivePrivateScreen(t *testing.T) {
 	if os.Getenv("FENNEC_COMPUTER_LIVE") != "1" {
 		t.Skip("requires installed cloud browser dependencies")
 	}
+	t.Setenv("FENNEC_COMPUTER_PROFILE", tempBrowserProfileDir(t))
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	website := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -181,6 +240,73 @@ func TestLivePrivateScreen(t *testing.T) {
 	if _, err := session.Dial(ctx); err == nil {
 		t.Fatal("closed screen accepted a connection")
 	}
+}
+
+func TestLivePersistentProfileAndSharedTabs(t *testing.T) {
+	if os.Getenv("FENNEC_COMPUTER_LIVE") != "1" {
+		t.Skip("requires installed cloud browser dependencies")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	t.Setenv("FENNEC_COMPUTER_PROFILE", tempBrowserProfileDir(t))
+
+	website := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/login":
+			http.SetCookie(writer, &http.Cookie{
+				Name:     "fennec_session",
+				Value:    "persisted",
+				Path:     "/",
+				MaxAge:   3600,
+				HttpOnly: true,
+			})
+			http.Redirect(writer, request, "/me", http.StatusFound)
+		case "/me":
+			cookie, err := request.Cookie("fennec_session")
+			if err != nil || cookie.Value != "persisted" {
+				http.Redirect(writer, request, "/signed-out", http.StatusFound)
+				return
+			}
+			writer.Header().Set("Content-Type", "text/html")
+			io.WriteString(writer, `<div id="state">authenticated</div>`)
+		default:
+			writer.Header().Set("Content-Type", "text/html")
+			io.WriteString(writer, `<div id="state">signed-out</div>`)
+		}
+	}))
+	defer website.Close()
+
+	// 1. Start browser, log in, verify second CDP tab shares session and closing tab keeps browser alive.
+	first, err := Start(ctx, website.URL+"/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, ctx, first, `document.getElementById("state") && document.getElementById("state").textContent == "authenticated"`)
+
+	tabID, err := first.OpenTab(ctx, website.URL+"/me", false)
+	if err != nil {
+		first.Close()
+		t.Fatalf("OpenTab failed: %v", err)
+	}
+	if err := first.CloseTab(ctx, tabID); err != nil {
+		first.Close()
+		t.Fatalf("CloseTab failed: %v", err)
+	}
+	if !first.Running() {
+		t.Fatal("shared browser exited after closing a tab")
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Restart browser on the exact same profile; cookie must persist across restart.
+	second, err := Start(ctx, website.URL+"/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	waitUntil(t, ctx, second, `document.getElementById("state") && document.getElementById("state").textContent == "authenticated"`)
 }
 
 // waitUntil polls the browser's page through DevTools until expression is true.

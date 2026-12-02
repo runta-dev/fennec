@@ -36,6 +36,7 @@ check-ui:
 	node --test scripts/tests/nightly-release.mjs
 	node --test scripts/tests/release-r2-channels.mjs
 	node --test scripts/tests/fen-install.mjs
+	node --test scripts/tests/browser-keepalive.mjs
 	node --check internal/gui/assets/app.js
 	node --check native/macos/UI/panel.js
 	node --check native/macos/UI/agent-login.js
