@@ -312,8 +312,11 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             .py(px(9.0))
             // FEN-426: Grok Bot's surface (18 px radius, 0.5 px edge); a
             // one-line message of the person's is still a pill (FEN-348).
-            .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill), agent))
-            .when(row.form_card, |d| d.w(px(560.0)).p(px(16.0)).rounded(px(24.0)).when(crate::settings::get().dark, |d| d.bg(c("f_card"))))
+            .map(|d| if row.form_card {
+                d.w(px(560.0)).p(px(16.0)).rounded(px(24.0))
+                    .bg(if crate::settings::get().dark { c("f_card") } else { c("f_text").opacity(fill) })
+                    .border(px(ui::HAIRLINE)).border_color(c("f_text").opacity(0.04))
+            } else { ui::bubble_surface(d, c("f_text").opacity(fill), agent) })
             .map(|d| {
                 let key = row.key.clone();
                 let markdown = |id: String, body: SharedString| {
