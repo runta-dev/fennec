@@ -345,7 +345,7 @@ func (s Store) materializeObjects(state ReplicaState, only map[string]bool) erro
 
 // Sync is private to the paired resident channel. Contiguous per-origin batches
 // avoid acknowledging gaps. Callers send all events after the peer's cursor.
-const syncBatchBytes = 512 << 10
+const syncBatchBytes = 256 << 10
 
 func (s Store) Sync(in Exchange) (Exchange, error) {
 	unlock, err := s.lock()

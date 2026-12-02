@@ -122,7 +122,13 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				}
 				continue
 			}
-			step, cancel := context.WithTimeout(lifecycle, 8*time.Second)
+			stepTimeout := 8 * time.Second
+			if peerSeen == nil || !store.InitialSyncDone() {
+				// Initial catch-up transfers full event batches over the
+				// resident link and needs more headroom than an idle poll (FEN-587).
+				stepTimeout = 30 * time.Second
+			}
+			step, cancel := context.WithTimeout(lifecycle, stepTimeout)
 			// Old peers would drop image fields and start an incomplete request.
 			// Wait for the matching cloud service before publishing any new records.
 			transport, transportErr := channel.get(step)
