@@ -238,14 +238,22 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .sb .sp .tick{position:absolute;left:50%;top:-9px;bottom:-9px;width:4px;margin-left:-2px;background:#202020;border-radius:2px}
 .c5 .sb .sp .mk{position:absolute;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;background:#fff;border:5px solid #202020;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .c5 .sb .ends{display:flex;justify-content:space-between;margin-top:8px;font-size:20px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#777}
-/* tokens card: agents side by side so the insight never overlaps */
-.ct .panel{display:flex;gap:18px;padding:22px 26px}
-.ct .m{flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:12px;padding:6px 0;border-top:0}
-.ct .m+.m{border-left:1px solid var(--border);padding-left:18px}
-.ct .m .ic{width:64px;height:64px;border-radius:16px}
-.ct .m .ic img{width:40px;height:40px}
-.ct .mn{font-size:32px}
-.ct .sig{font-size:26px;line-height:1.25}
+/* tokens card: clean 4-column, at most 2-row agent grid */
+.ct .panel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:20px 24px}
+.ct .panel.cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}
+.ct .panel.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ct .panel.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ct .panel.cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ct .m{min-width:0;flex-direction:column;align-items:flex-start;gap:10px;padding:8px 16px;border-top:0}
+.ct .m:nth-child(4n+1){padding-left:4px}
+.ct .m:nth-child(4n){padding-right:4px}
+.ct .m:not(:nth-child(4n+1)){border-left:1px solid var(--border)}
+.ct .m:nth-child(n+5){border-top:1px solid var(--border);padding-top:18px;margin-top:10px}
+.ct .m>div{width:100%;min-width:0}
+.ct .m .ic{width:56px;height:56px;border-radius:14px;font-size:28px}
+.ct .m .ic img{width:34px;height:34px}
+.ct .mn{font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct .sig{font-size:22px;line-height:1.25}
 /* opening: the agents have been talking */
 .c1 .qs{font-size:104px;letter-spacing:-4.5px;line-height:1.04}
 .c1 .subs{margin-top:46px;font-size:54px;font-weight:500;letter-spacing:-1px;line-height:1.5;color:var(--faint)}

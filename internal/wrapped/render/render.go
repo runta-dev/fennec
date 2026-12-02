@@ -106,6 +106,7 @@ func PastePrompt() string {
 type pasteAgent struct{ ID, Name string }
 
 type tokenRow struct {
+	ID        string
 	Who       who
 	Total     string
 	Untracked bool
@@ -246,6 +247,7 @@ var highlightEmoji = map[string]template.HTML{
 	"active_days":            "&#x1F4C5;",
 	"peak_concurrent_agents": "&#x1F916;",
 	"agents_used":            "&#x1F916;",
+	"models_used":            "&#x1F9ED;",
 }
 
 type modelSeg struct {
@@ -440,6 +442,7 @@ type view struct {
 		AtLeast                             bool
 		Eq                                  wrapped.Equation
 		EqRight                             citedText
+		Cols                                int
 		Rows                                []tokenRow
 	}
 	Models struct {
@@ -580,11 +583,16 @@ func build(r wrapped.Report) view {
 			v.Tokens.Tagline = line(c, 3)
 			v.Tokens.Head, v.Tokens.Unit = head, "tokens."
 			if rows, ok := c.Vars["rows"].([]map[string]any); ok {
+				if len(rows) > wrapped.MaxTokenRows {
+					rows = rows[:wrapped.MaxTokenRows]
+				}
 				for _, m := range rows {
+					id := str(m["agent"])
 					share, _ := m["part_pct"].(int)
-					v.Tokens.Rows = append(v.Tokens.Rows, tokenRow{agent(str(m["agent"])), strings.TrimSuffix(str(m["line"]), " tokens"), m["untracked"] == true, max(share, 2)})
+					v.Tokens.Rows = append(v.Tokens.Rows, tokenRow{id, agent(id), strings.TrimSuffix(str(m["line"]), " tokens"), m["untracked"] == true, max(share, 2)})
 				}
 			}
+			v.Tokens.Cols = min(max(len(v.Tokens.Rows), 1), 4)
 		case "words":
 			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(line(c, 1), " ") // "106,232" / "words to me."

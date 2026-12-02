@@ -550,6 +550,8 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 		{"longest_back_and_forth", "18 turns", "18"},
 		{"longest_streak", "14 days", "14"},
 		{"active_days", "29 days", "29"},
+		{"models_used", "7 models", "7"},
+		{"agents_used", "5 agents", "5"},
 	} {
 		if got := highlightHeadline(tc.id, tc.in); got != tc.want {
 			t.Errorf("highlightHeadline(%q, %q) = %q, want %q", tc.id, tc.in, got, tc.want)
@@ -1049,5 +1051,60 @@ func TestAllSupportedBrandsHaveLogos(t *testing.T) {
 				t.Fatalf("card %d for brand %q missing embedded logo image", n, id)
 			}
 		}
+	}
+	// Removed duplicate grok-bot.svg must stay absent from embedded assets.
+	if _, err := assets.ReadFile("assets/grok-bot.svg"); err == nil {
+		t.Fatal("unused assets/grok-bot.svg should not exist")
+	}
+}
+
+func TestTokensCardGridAndCap(t *testing.T) {
+	// 10 rows passed into render.build must be capped defensively at MaxTokenRows (8),
+	// use the 4-column grid class, and show no "more" chip.
+	var rows []map[string]any
+	ids := []string{"claude", "codex", "cursor", "pi", "grok", "agy", "nova", "forge", "grokbot", "kimi"}
+	for i, id := range ids {
+		row := map[string]any{"agent": id, "line": "100 tokens", "part_pct": 10}
+		if i >= 8 {
+			row["untracked"] = true
+			row["line"] = wrapped.NotTracked
+		}
+		rows = append(rows, row)
+	}
+	r := wrapped.Report{
+		Year: 2026,
+		Cards: []wrapped.Card{{
+			ID:       "tokens",
+			Lines:    []string{"Your crew went through", "at least 1.1 billion tokens.", "", "One small prompt."},
+			Footnote: wrapped.TokensFootnoteAtLeast,
+			Vars:     map[string]any{"rows": rows, "at_least": true},
+		}},
+	}
+	pageBytes, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(pageBytes)
+	if !strings.Contains(page, `<div class="panel cols-4">`) {
+		t.Fatalf("expected 4-column grid panel on tokens card")
+	}
+	if count := strings.Count(page, `<div class="m" data-agent="`); count != wrapped.MaxTokenRows {
+		t.Fatalf("rendered %d agent cells, want %d", count, wrapped.MaxTokenRows)
+	}
+	if strings.Contains(page, `data-agent="grokbot"`) || strings.Contains(page, `data-agent="kimi"`) {
+		t.Fatalf("overflow agents beyond 8 must be hidden")
+	}
+	if strings.Contains(strings.ToLower(page), "+2 more") || strings.Contains(strings.ToLower(page), "2 more") {
+		t.Fatalf("tokens card must not show a more chip")
+	}
+
+	// 3 agents use a 3-column grid so there is no empty trailing track.
+	r.Cards[0].Vars["rows"] = rows[:3]
+	p3, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(p3), `<div class="panel cols-3">`) {
+		t.Fatalf("expected 3-column grid panel for 3 agents")
 	}
 }

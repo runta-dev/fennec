@@ -53,8 +53,8 @@
  {{if .Tokens.AtLeast}}<div class="atl">at least</div>{{end}}<div class="big{{if .Tokens.AtLeast}} lb{{end}}"><span class="o">{{.Tokens.Head}}</span></div>
  <div class="t">{{.Tokens.Unit}}</div>
  {{with .Tokens.Eq}}{{if .Sign}}<div class="bk eq apollo">{{$.Tokens.RefIcon}} <span class="sg">{{.Sign}}</span> <span class="r">{{template "cited" $.Tokens.EqRight}}</span>{{with $.Tokens.Tagline}}<div class="tg">{{.}}</div>{{end}}</div>{{end}}{{end}}
- <div class="panel">{{range .Tokens.Rows}}
-  <div class="m">{{template "icon" .Who}}<div><div class="mn">{{.Who.Name}}</div><div class="sig">{{if .Untracked}}<span class="ut">{{.Total}}</span>{{else}}<span class="shr"><i style="width:{{.Share}}%"></i></span>{{end}}</div></div></div>{{end}}
+ <div class="panel cols-{{.Tokens.Cols}}">{{range .Tokens.Rows}}
+  <div class="m" data-agent="{{.ID}}">{{template "icon" .Who}}<div><div class="mn">{{.Who.Name}}</div><div class="sig">{{if .Untracked}}<span class="ut">{{.Total}}</span>{{else}}<span class="shr"><i style="width:{{.Share}}%"></i></span>{{end}}</div></div></div>{{end}}
  </div>
  {{template "insight" index .Beats "tokens"}}
  <div class="note">{{.Tokens.Footnote}}</div></div>

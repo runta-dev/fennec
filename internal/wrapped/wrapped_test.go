@@ -849,3 +849,103 @@ func TestUntrackedIsGeneric(t *testing.T) {
 		t.Fatalf("models untracked %v", got)
 	}
 }
+
+func TestAgentsMatchCollectors(t *testing.T) {
+	if len(Agents) != len(collectors) {
+		t.Fatalf("Agents (%d) and collectors (%d) differ: %v", len(Agents), len(collectors), Agents)
+	}
+	seen := map[string]bool{}
+	for _, id := range Agents {
+		if seen[id] {
+			t.Fatalf("duplicate agent %q in Agents", id)
+		}
+		seen[id] = true
+		if collectors[id] == nil {
+			t.Fatalf("agent %q in Agents has no collector", id)
+		}
+	}
+	for id := range collectors {
+		if !seen[id] {
+			t.Fatalf("collector %q missing from Agents", id)
+		}
+	}
+}
+
+func TestTokensCardOrderingCapAndUntrackedLast(t *testing.T) {
+	// 10 agents: 7 tracked (including an exact token tie broken by sessions desc)
+	// + 3 untracked (even with very high sessions, untracked must go last).
+	// Cap is MaxTokenRows (8), hiding the 2 overflow agents while keeping at_least true.
+	r := Report{
+		Year: 2026,
+		Agents: map[string]Stats{
+			"kimi":    {Sessions: 200, Unavailable: []string{"tokens"}},
+			"grokbot": {Sessions: 120, Unavailable: []string{"tokens"}},
+			"nova":    {Sessions: 90, Unavailable: []string{"tokens"}},
+			"pi":      {Sessions: 15, Tokens: &Tokens{Total: 100_000_000}},
+			"claude":  {Sessions: 40, Tokens: &Tokens{Total: 500_000_000}},
+			"codex":   {Sessions: 25, Tokens: &Tokens{Total: 300_000_000}},
+			"cursor":  {Sessions: 50, Tokens: &Tokens{Total: 300_000_000}}, // ties codex on tokens, higher sessions
+			"grok":    {Sessions: 10, Tokens: &Tokens{Total: 50_000_000}},
+			"agy":     {Sessions: 8, Tokens: &Tokens{Total: 25_000_000}},
+			"forge":   {Sessions: 5, Tokens: &Tokens{Total: 10_000_000}},
+		},
+		Total: Stats{Tokens: &Tokens{Total: 1_285_000_000}},
+	}
+	c, ok := tokensCard(r)
+	if !ok {
+		t.Fatal("expected tokens card")
+	}
+	rows := c.Vars["rows"].([]map[string]any)
+	if len(rows) != MaxTokenRows {
+		t.Fatalf("got %d rows, want cap %d", len(rows), MaxTokenRows)
+	}
+	gotOrder := make([]string, len(rows))
+	for i, row := range rows {
+		gotOrder[i] = row["agent"].(string)
+	}
+	wantOrder := []string{"claude", "cursor", "codex", "pi", "grok", "agy", "forge", "kimi"}
+	if !slices.Equal(gotOrder, wantOrder) {
+		t.Fatalf("row order = %v, want %v", gotOrder, wantOrder)
+	}
+	if rows[7]["untracked"] != true || rows[6]["untracked"] == true {
+		t.Fatalf("expected tracked first and untracked last: %+v", rows)
+	}
+	if c.Vars["at_least"] != true || c.Footnote != TokensFootnoteAtLeast {
+		t.Fatalf("lower-bound metadata lost: at_least=%v footnote=%q", c.Vars["at_least"], c.Footnote)
+	}
+
+	// Even when all 8 displayed rows are tracked and the untracked agents are
+	// capped out at positions 9-10, at_least and the lower-bound footnote stay set.
+	rAllTrackedTop8 := Report{
+		Year: 2026,
+		Agents: map[string]Stats{
+			"claude":  {Sessions: 10, Tokens: &Tokens{Total: 800}},
+			"codex":   {Sessions: 10, Tokens: &Tokens{Total: 700}},
+			"cursor":  {Sessions: 10, Tokens: &Tokens{Total: 600}},
+			"pi":      {Sessions: 10, Tokens: &Tokens{Total: 500}},
+			"grok":    {Sessions: 10, Tokens: &Tokens{Total: 400}},
+			"agy":     {Sessions: 10, Tokens: &Tokens{Total: 300}},
+			"nova":    {Sessions: 10, Tokens: &Tokens{Total: 200}},
+			"forge":   {Sessions: 10, Tokens: &Tokens{Total: 100}},
+			"grokbot": {Sessions: 500, Unavailable: []string{"tokens"}},
+			"kimi":    {Sessions: 400, Unavailable: []string{"tokens"}},
+		},
+		Total: Stats{Tokens: &Tokens{Total: 3600}},
+	}
+	c2, ok := tokensCard(rAllTrackedTop8)
+	if !ok {
+		t.Fatal("expected tokens card")
+	}
+	rows2 := c2.Vars["rows"].([]map[string]any)
+	if len(rows2) != MaxTokenRows {
+		t.Fatalf("got %d rows, want %d", len(rows2), MaxTokenRows)
+	}
+	for _, row := range rows2 {
+		if row["untracked"] == true {
+			t.Fatalf("untracked agent leaked into top 8 tracked: %+v", row)
+		}
+	}
+	if c2.Vars["at_least"] != true || c2.Footnote != TokensFootnoteAtLeast {
+		t.Fatalf("capped-out untracked agents must still mark total as lower bound: at_least=%v footnote=%q", c2.Vars["at_least"], c2.Footnote)
+	}
+}

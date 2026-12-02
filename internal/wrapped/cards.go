@@ -36,6 +36,9 @@ func Regular(s Stats) bool { return s.Sessions >= 3 && s.MessagesFromMe >= 10 }
 // MaxCrewRows is the most agents the crew card lists, ranked by usage.
 const MaxCrewRows = 5
 
+// MaxTokenRows is the most agents the tokens card grid displays (4 per row, 2 rows).
+const MaxTokenRows = 8
+
 // crewRoles are the fixed crew card rows. Each agent shows ONE signature
 // stat: the first of its candidates the collector has (sessions and turns
 // need a count above zero; the hour needs timestamped activity).
@@ -150,20 +153,47 @@ func tokensCard(r Report) (Card, bool) {
 	gone := map[string]bool{}
 	for _, agent := range Untracked(r, "tokens") {
 		gone[agent] = true
-		missing = append(missing, displayNames[agent])
+		missing = append(missing, agentDisplayName(agent))
 		untracked = append(untracked, map[string]any{"agent": agent, "untracked": true, "line": NotTracked})
 	}
-	for _, agent := range Agents {
-		s, ok := r.Agents[agent]
-		if !ok || gone[agent] || s.Tokens == nil {
-			continue
+	eachAgent(r, func(agent string, s Stats) {
+		if gone[agent] || s.Tokens == nil {
+			return
 		}
 		t := *s.Tokens
 		rows = append(rows, map[string]any{"agent": agent, "total": t.Total, "input": t.Input, "output": t.Output,
 			"cache_read": t.CacheRead, "cache_write": t.CacheWrite, "line": grouped(int(t.Total)) + " tokens"})
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["total"].(int64) > rows[j]["total"].(int64) })
+	})
+	sort.SliceStable(rows, func(i, j int) bool {
+		ti, tj := rows[i]["total"].(int64), rows[j]["total"].(int64)
+		if ti != tj {
+			return ti > tj
+		}
+		ai, aj := rows[i]["agent"].(string), rows[j]["agent"].(string)
+		si, sj := r.Agents[ai], r.Agents[aj]
+		if si.Sessions != sj.Sessions {
+			return si.Sessions > sj.Sessions
+		}
+		if ni, nj := agentDisplayName(ai), agentDisplayName(aj); ni != nj {
+			return ni < nj
+		}
+		return ai < aj
+	})
+	sort.SliceStable(untracked, func(i, j int) bool {
+		ai, aj := untracked[i]["agent"].(string), untracked[j]["agent"].(string)
+		si, sj := r.Agents[ai], r.Agents[aj]
+		if si.Sessions != sj.Sessions {
+			return si.Sessions > sj.Sessions
+		}
+		if ni, nj := agentDisplayName(ai), agentDisplayName(aj); ni != nj {
+			return ni < nj
+		}
+		return ai < aj
+	})
 	rows = append(rows, untracked...)
+	if len(rows) > MaxTokenRows {
+		rows = rows[:MaxTokenRows]
+	}
 	total := r.Total.Tokens.Total
 	// With an agent's tokens untracked, the total is a lower bound.
 	atLeast := len(missing) > 0
@@ -261,16 +291,17 @@ const (
 // a metric.
 const NotTracked = "not tracked locally"
 
-// Untracked lists, in Agents order, the detected agents whose local data
-// cannot supply metric ("tokens", "models", ...), from the coverage the
-// readers record in Stats.Unavailable, never from agent names.
+// Untracked lists, in Agents order (then sorted extra keys), the detected
+// agents whose local data cannot supply metric ("tokens", "models", ...),
+// from the coverage the readers record in Stats.Unavailable, never from
+// agent names.
 func Untracked(r Report, metric string) []string {
 	var out []string
-	for _, agent := range Agents {
-		if s, ok := r.Agents[agent]; ok && slices.Contains(s.Unavailable, metric) {
+	eachAgent(r, func(agent string, s Stats) {
+		if slices.Contains(s.Unavailable, metric) {
 			out = append(out, agent)
 		}
-	}
+	})
 	return out
 }
 
