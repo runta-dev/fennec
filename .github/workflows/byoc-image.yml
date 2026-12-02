@@ -11,6 +11,7 @@ on:
       # The end-to-end test exercises the daemon, broker, preparation and
       # terminal service as well as the image.
       - deploy/byoc/**
+      - deploy/computer/**
       - cmd/fennec-cloud/**
       - cmd/fennec-terminal/**
       - internal/**
@@ -22,6 +23,7 @@ on:
   pull_request:
     paths:
       - deploy/byoc/**
+      - deploy/computer/**
       - cmd/fennec-cloud/**
       - cmd/fennec-terminal/**
       - internal/**

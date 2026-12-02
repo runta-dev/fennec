@@ -1073,6 +1073,8 @@ impl FennecWindow {
             &self.main.channel.messages,
             self.requests.get(&project).map(Vec::as_slice),
         );
+        super::computer::retain(&visible.iter().filter(|message| !self.overlay_open() && plan.spacer(&message.id.to_string()).is_none()).filter_map(|message| message.computer.as_ref())
+            .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>());
         for m in visible {
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {
@@ -1106,6 +1108,18 @@ impl FennecWindow {
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
+            if let Some(computer) = m.computer.as_ref().filter(|_| m.agent) {
+                rows.push(bubbles::Row {
+                    key: row_key,
+                    agent: true,
+                    at: m.at.clone(),
+                    body: if computer.state == "done" { SharedString::default() } else { SharedString::from(m.body.clone()) },
+                    images: Some(self.computer_message(computer, window)),
+                    divider_spacer,
+                    ..Default::default()
+                });
+                continue;
+            }
             // FEN-441: a proposal (trigger, thread, agenda). FEN-477 (#727): a
             // plain agent message with its buttons in it, not a card.
             if let Some(p) = m.proposal.as_ref().filter(|_| m.agent) {

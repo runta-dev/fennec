@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fennec/internal/computer"
 	"fennec/internal/control"
 	"fennec/internal/hookbridge"
 	"fennec/internal/sessionid"
@@ -20,6 +21,13 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	}
 	if arguments[0] == "session" {
 		return true, fenSessionCommand(arguments[1:], output)
+	}
+	if arguments[0] == "computer" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return true, err
+		}
+		return true, computer.Command(context.Background(), home, arguments[1:], output)
 	}
 	args := append([]string{}, arguments...)
 	if len(args) > 1 && args[len(args)-1] == "--json" && args[0] != "launch" && args[0] != "send" {

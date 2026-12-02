@@ -14,6 +14,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/guardian"
 	"fennec/internal/launcher"
+	"fennec/internal/launchprofile"
 	"fennec/internal/localssh"
 	"fennec/internal/runta"
 	"fennec/internal/sandbox"
@@ -348,8 +349,14 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 					defer s.mu.Unlock()
 					if s.epoch == epoch {
 						s.channel = channel
+						listingStarted := time.Now()
+						var firstListing sync.Once
 						channel.mu.Lock()
 						channel.onListing = func(ctx context.Context, data []byte) {
+							firstListing.Do(func() {
+								log.Printf("session preparation first list ready elapsed_ms=%d", time.Since(listingStarted).Milliseconds())
+								launchprofile.Record("prepare.first_list", listingStarted, time.Since(listingStarted))
+							})
 							s.mu.Lock()
 							observe := s.loginObserver
 							s.mu.Unlock()

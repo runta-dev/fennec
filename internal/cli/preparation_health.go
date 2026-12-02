@@ -14,10 +14,6 @@ type preparationHealthTransport interface {
 	Operate(context.Context, cloudops.Operation) (json.RawMessage, error)
 }
 
-func reusableEarlyResident(home, fingerprint string, err error) bool {
-	return err == nil && fingerprint != "" && installationCheckpointMatches(home, fingerprint)
-}
-
 func reusableConfigurationCheckpoint(ctx context.Context, home, configuration string, check func(context.Context, string) error) (preparationCheckpoint, bool) {
 	checkpoint, ok := loadPreparationCheckpoint(home)
 	if !ok || configuration == "" || checkpoint.ConfigurationFingerprint != configuration {

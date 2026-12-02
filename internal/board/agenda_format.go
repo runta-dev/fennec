@@ -56,13 +56,13 @@ var agendaTitles = map[string]struct {
 var agendaCompat = map[string]string{
 	"goal":          AgendaGoal,
 	"now":           AgendaNow,
-	"现在":          AgendaNow,
+	"现在":            AgendaNow,
 	"next":          AgendaNext,
-	"接下来":        AgendaNext,
+	"接下来":           AgendaNext,
 	"later":         AgendaLater,
-	"以后":          AgendaLater,
+	"以后":            AgendaLater,
 	"recently done": AgendaDone,
-	"最近完成":      AgendaDone,
+	"最近完成":          AgendaDone,
 	"done":          AgendaDone,
 }
 

@@ -10,6 +10,7 @@ import (
 	"fennec/internal/launchprofile"
 	"fennec/internal/updater"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +62,17 @@ func installUpdateControl(home, executable string, settings *desktopSettings, ne
 				defer cancel()
 				// Help never restores credentials, starts a daemon or launches
 				// an agent. macOS evaluates the verified bundle before main.
-				return exec.CommandContext(warm, filepath.Join(candidate, "Contents/MacOS/fen"), "fen", "--help").Run()
+				if err := exec.CommandContext(warm, filepath.Join(candidate, "Contents/MacOS/fen"), "fen", "--help").Run(); err != nil {
+					return err
+				}
+				return nil
+			}
+			ops.PrepareServices = func(ctx context.Context, candidate string) error {
+				defer launchprofile.Begin("update.prewarm_sessions")()
+				if err := prepareSessionUpdate(ctx, home, filepath.Join(candidate, "Contents/Resources")); err != nil {
+					log.Printf("session service update prewarm deferred: %v", err)
+				}
+				return nil
 			}
 			baseOpenUI := ops.OpenUI
 			ops.OpenUI = func(openCtx context.Context, appPath string) error {

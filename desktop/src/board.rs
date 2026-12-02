@@ -266,15 +266,6 @@ impl Attachment {
     pub fn display_size(&self) -> String {
         format_bytes(self.size)
     }
-
-    pub fn short_ext(&self) -> Option<String> {
-        let ext = std::path::Path::new(&self.name).extension()?.to_str()?;
-        let ext = ext.trim();
-        if ext.is_empty() || ext.len() > 6 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return None;
-        }
-        Some(ext.to_ascii_uppercase())
-    }
 }
 
 pub fn format_bytes(bytes: u64) -> String {
@@ -926,6 +917,7 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
+	pub computer: Option<ComputerMessage>,
     pub id: u64,
     pub author: String,
     pub agent: bool,
@@ -950,6 +942,13 @@ pub struct MainMessage {
     pub quote: Option<MainQuote>,
     /// FEN-441: the owner agent's watcher proposal card; `body` says why.
     pub proposal: Option<WatcherProposal>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ComputerMessage {
+    pub id: String,
+    pub state: String,
 }
 
 /// FEN-441: a watcher proposal card: what the owner agent wants to start,

@@ -137,19 +137,3 @@ func TestGatewayReuseIsIndependentOfCredentialsButRequiresScopeAndHealth(t *test
 		t.Fatal("stopped gateway reused")
 	}
 }
-
-func TestEarlyResidentRejectsOutdatedExecutable(t *testing.T) {
-	home := t.TempDir()
-	if err := writePublicJSON(installationCheckpointPath(home), map[string]string{"fingerprint": "old-artifact"}); err != nil {
-		t.Fatal(err)
-	}
-	if reusableEarlyResident(home, "new-artifact", nil) {
-		t.Fatal("upgrade started the old resident before installing the new binary")
-	}
-	if !reusableEarlyResident(home, "old-artifact", nil) {
-		t.Fatal("unchanged restart lost early session recovery")
-	}
-	if reusableEarlyResident(home, "", nil) {
-		t.Fatal("unknown binary reused")
-	}
-}

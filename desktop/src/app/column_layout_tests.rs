@@ -391,6 +391,16 @@ fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
     let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
     for pair in tabs.windows(2) {
         assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
+        assert!((pair[1].left() - pair[0].right() - px(super::project_panel::SIDE_TAB_GAP)).abs() < px(1.0), "tab gap preserved");
+    }
+    // FEN-555 (#1392): lock right-sidebar tab typography and spacing so adding
+    // content never silently shrinks the segment tabs.
+    assert_eq!(super::project_panel::SIDE_TAB_FONT_SIZE, 13.0);
+    assert_eq!(super::project_panel::SIDE_TAB_PX, 11.0);
+    assert_eq!(super::project_panel::SIDE_TAB_HEIGHT, 26.0);
+    assert_eq!(super::project_panel::SIDE_TAB_GAP, 4.0);
+    for tab in tabs {
+        assert!((tab.size.height - px(26.0)).abs() < px(1.0), "tab height stays 26 px");
     }
 }
 

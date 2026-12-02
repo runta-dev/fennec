@@ -81,6 +81,8 @@ const (
 	SocketMagpieWeb          = "magpie-web"
 	CapabilityMagpieWeb      = "magpie_web_v1"
 	SocketPreview            = "preview"
+	SocketComputer           = "computer"
+	CapabilityComputer       = "computer_v1"
 	CapabilityPreview        = "preview_http_v1"
 	SocketBoard              = "board"
 	CapabilityBoard          = "board_http_v1"
@@ -128,7 +130,7 @@ func (frame Frame) validateOpen() error {
 		return fmt.Errorf("invalid stream identity")
 	}
 	if frame.Type == "socket" {
-		if (frame.Target == SocketCommand || frame.Target == SocketMagpieWeb || frame.Target == SocketPreview || frame.Target == SocketBoard) && frame.Message == "" && frame.Term == "" {
+		if (frame.Target == SocketCommand || frame.Target == SocketMagpieWeb || frame.Target == SocketPreview || frame.Target == SocketBoard || frame.Target == SocketComputer) && frame.Message == "" && frame.Term == "" {
 			return nil
 		}
 		if frame.Target == SocketDeviceRelay && regexp.MustCompile(`^[a-f0-9]{8,64}$`).MatchString(frame.Message) && frame.Term == "" {
