@@ -67,7 +67,7 @@ func attachThroughLocalSocket(t *testing.T, extra Frame) <-chan Frame {
 	if !transport.Supports(CapabilityViewHold) {
 		t.Fatal("test server should offer view hold")
 	}
-	directory, err := os.MkdirTemp("", "fen534")
+	directory, err := os.MkdirTemp("/tmp", "fen534")
 	if err != nil {
 		t.Fatal(err)
 	}
