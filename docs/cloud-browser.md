@@ -27,6 +27,22 @@ composited whole-window evidence. The Linux live RFB regression also checks
 visible browser chrome, address-bar navigation, two field clicks with toolbar
 offsets, and successful synthetic keyboard login.
 
+Production verification on 2026-12-02 at approximately 18:18 UTC (FEN-559):
+FEN-647 confirmed that deployed `45f8f65f` includes `444bedbe`; the resident
+Chrome uses `--start-maximized` and the fixed persistent profile. No additional
+deployment or restart was performed. Channel message 2207, session
+`2a17cd4c17a84b1931643986d86fcd6b`, was observed through a read-only Desktop
+WebView in an independent Jarvis background window. The channel layout was a
+fixture containing the actual message; the VNC pixels came from the user's
+live production browser, not the earlier disposable acceptance browser.
+The captured inline screen includes the complete tab strip and address bar.
+State readback confirms `interactive:false`, `viewOnly:true`, `captured:false`,
+and a 447x251.4375 canvas. No remote mouse/keyboard input or tab navigation was
+sent. After closing only the observer window and its temporary proxy, the
+user's session remained active and both service/browser PIDs were unchanged.
+Evidence is retained under the FEN-559 workspace `live-toolbar/`; the PNG is
+an actual WebView capture, not a composited full-window screenshot.
+
 ## Persistent Profile, Shared CDP Browser, and Keep-Alive (FEN-647)
 
 - **Fixed persistent profile:** `fen computer` stores Chromium's user-data-dir at `<browser-home>/.fennec-computer/profile` (`/var/lib/fennec-browser/.fennec-computer/profile` on machines initialized by `deploy/computer/setup.sh`, or `/home/runta/.fennec-computer/profile` on fresh managed VMs). `FENNEC_COMPUTER_PROFILE` overrides this path for isolated tests. Per-process runtime files (`Xauthority`, `vnc.sock`) live in a separate temporary `runtime-*` directory that is cleaned up on exit without touching the profile.
