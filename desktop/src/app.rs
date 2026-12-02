@@ -412,6 +412,7 @@ impl FennecWindow {
         };
         if connect && !crate::preview::active() {
             this.apply_desktop_preferences(window, cx);
+            this.follow_desktop_preferences(window, cx);
             this.restore_local_state(window, cx);
             this.start_local_state(window, cx);
             this.start_activity(window, cx);

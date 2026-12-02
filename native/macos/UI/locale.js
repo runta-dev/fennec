@@ -12,10 +12,14 @@ function systemLanguage(tag = globalThis.navigator?.language || '') {
   if (tag.startsWith('en-gb')) return 'en-GB';
   return 'en-US';
 }
-let language = systemLanguage();
-try { language = localStorage.getItem('language') || language; } catch (_) {}
-if (!supportedLanguages.includes(language)) language = systemLanguage();
-languageSelect.value = language;
+// FEN-588: the setting is "system" (follow the Mac, the default) or a
+// language; `language` is the one shown.
+let languageSetting = 'system';
+try { languageSetting = localStorage.getItem('language') || languageSetting; } catch (_) {}
+if (languageSetting !== 'system' && !supportedLanguages.includes(languageSetting)) languageSetting = 'system';
+function shownLanguage(setting) { return setting === 'system' ? systemLanguage() : setting; }
+let language = shownLanguage(languageSetting);
+languageSelect.value = languageSetting;
 const textSources = new WeakMap();
 const attrSources = new WeakMap();
 const messageToken = /\[\[i18n:([a-zA-Z][a-zA-Z0-9_.]*)\]\]/g;
@@ -91,10 +95,11 @@ const observer = new MutationObserver(records => {
   if (needsLocalization(records)) localize();
 });
 languageSelect.onchange = () => {
-  language = languageSelect.value;
-  try { localStorage.setItem('language', language); } catch (_) {}
+  languageSetting = languageSelect.value;
+  language = shownLanguage(languageSetting);
+  try { localStorage.setItem('language', languageSetting); } catch (_) {}
   localize();
-  window.webkit?.messageHandlers?.fennec?.postMessage('language:' + language);
+  window.webkit?.messageHandlers?.fennec?.postMessage('language:' + languageSetting);
 };
 localize();
 window.webkit?.messageHandlers?.fennec?.postMessage('native-language:' + language);

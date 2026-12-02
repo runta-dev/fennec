@@ -1,6 +1,10 @@
 package cli
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"testing"
+)
 
 func TestPanelLanguageFollowsSystem(t *testing.T) {
 	for tag, want := range map[string]string{
@@ -14,22 +18,19 @@ func TestPanelLanguageFollowsSystem(t *testing.T) {
 	}
 }
 
-// FEN-29: a Mac whose system language is English must not start in Chinese.
+// FEN-29, FEN-588: a new install follows the system language ("system", so
+// a later change of the Mac's language is followed too), and a saved choice
+// is kept.
 func TestNewSettingsStartInSystemLanguage(t *testing.T) {
-	previous := systemPreferredLanguage
-	t.Cleanup(func() { systemPreferredLanguage = previous })
-	for system, want := range map[string]string{"en-CN": "en-US", "zh-Hans-CN": "zh-CN"} {
-		systemPreferredLanguage = func() string { return system }
-		settings := newDesktopSettingsWithMagpie(t.TempDir(), func() bool { return false })
-		if got := settings.snapshot().(desktopPreferences).Language; got != want {
-			t.Errorf("system %q: new settings language = %q, want %q", system, got, want)
-		}
-	}
 	home := t.TempDir()
-	systemPreferredLanguage = func() string { return "zh-Hans-CN" }
-	newDesktopSettingsWithMagpie(home, func() bool { return false })
-	systemPreferredLanguage = func() string { return "en-US" }
+	if got := newDesktopSettingsWithMagpie(home, func() bool { return false }).snapshot().(desktopPreferences).Language; got != "system" {
+		t.Errorf("new settings language = %q, want system", got)
+	}
+	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	if _, err := settings.set(false)(context.Background(), json.RawMessage(`{"language":"zh-CN"}`)); err != nil {
+		t.Fatal(err)
+	}
 	if got := newDesktopSettingsWithMagpie(home, func() bool { return false }).snapshot().(desktopPreferences).Language; got != "zh-CN" {
-		t.Errorf("saved language replaced by system language: %q", got)
+		t.Errorf("saved language replaced: %q", got)
 	}
 }

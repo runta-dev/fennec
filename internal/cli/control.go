@@ -180,6 +180,8 @@ func defaultBaseCredentials(home, executable string) account.Credentials {
 
 func newControlApplication(ctx context.Context, home, executable string) (*account.Manager, *daemonServices, *controlplane.Controller) {
 	settings := newDesktopSettings(home)
+	// FEN-588: one Appearance and Language for the menu bar and Desktop.
+	_ = settings.shareAppearance(home)
 	initialEnv := runta.ActiveEnvironment(home)
 	baseCreds := defaultBaseCredentials(home, executable)
 	credentials := &account.ScopedCredentials{
@@ -236,7 +238,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installPlanResize(ctx, services)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)
-	installDesktopWindowSettings(home, controller)
+	installDesktopWindowSettings(home, controller, settings)
 	installLogExport(home, executable, controller)
 	controller.Settings = func() any {
 		auditRes, _ := auditStore.Query(audit.QueryOptions{SummaryOnly: true})

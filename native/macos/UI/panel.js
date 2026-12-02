@@ -157,6 +157,11 @@ document.querySelector('#logout').onclick = () => {
   userMenu.hidden = true;
   send('logout');
 };
+// FEN-588: the Account tab's own Sign out (the account name's menu keeps one too).
+document.querySelector('#account-sign-out').onclick = () => {
+  userMenu.hidden = true;
+  send('logout');
+};
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') userMenu.hidden = true;
 });
@@ -490,6 +495,7 @@ window.renderAuthorized = (isSelfHosted = false) => {
   header.setAttribute('data-i18n',headerKey);
   header.removeAttribute('title');
   renderAccountMenu();
+  document.querySelector('#account-sign-out').hidden = false;
   header.disabled = false;
   header.classList.remove('login');
   header.classList.add('account-link');
@@ -674,11 +680,11 @@ function renderAccountMenu() {
   // A Runta account can switch to a server of its own; a paired server unpairs first.
   const own = document.querySelector('#use-own-server');
   if (own) own.hidden = selfHosted;
-  const label = document.querySelector('#logout span');
-  if (!label) return;
   const key = selfHosted ? 'ui.unpair_server' : 'ui.sign_out';
-  label.setAttribute('data-i18n',key);
-  label.textContent = selfHosted ? "[[i18n:ui.unpair_server]]" : "[[i18n:ui.sign_out]]";
+  for (const label of document.querySelectorAll('#logout span,#account-sign-out span')) {
+    label.setAttribute('data-i18n',key);
+    label.textContent = selfHosted ? "[[i18n:ui.unpair_server]]" : "[[i18n:ui.sign_out]]";
+  }
 }
 let currentProfileName = '';
 window.renderProfile = (name, fallback = false) => {
@@ -698,6 +704,7 @@ window.renderSignedOut = () => {
   currentProfileName = '';
   selfHosted = false;
   renderAccountMenu();
+  document.querySelector('#account-sign-out').hidden = true;
   document.querySelector('#app-footer').hidden = false;
   window.resetAgentLogin?.();
   authorized = false;
@@ -726,8 +733,9 @@ window.renderSignedOut = () => {
   tab('agents');
   send('refresh');
 };
-const appearance = {value:'system'};
-try { appearance.value = localStorage.getItem('appearance') || 'system'; } catch (_) {}
+// FEN-588: dark until the saved setting arrives, like a new install.
+const appearance = {value:'dark'};
+try { appearance.value = localStorage.getItem('appearance') || 'dark'; } catch (_) {}
 function applyAppearance() {
   document.documentElement.dataset.theme = appearance.value;
   try { localStorage.setItem('appearance', appearance.value); } catch (_) {}
@@ -752,7 +760,13 @@ themeButtons.forEach((button,index)=>{
   event.preventDefault();themeButtons[next].click();themeButtons[next].focus();
  };
 });
-window.exportLocalPreferences = () => ({theme:appearance.value,language:document.querySelector('#language')?.value || systemLanguage()});
+// Imported once by a daemon that has no settings yet. A language is sent only
+// when one was saved here, so a new install keeps following the system.
+window.exportLocalPreferences = () => {
+ const value={theme:appearance.value};
+ try{const saved=localStorage.getItem('language');if(saved==='system'||supportedLanguages.includes(saved))value.language=saved;}catch(_){}
+ return value;
+};
 window.renderMagpiePreference = enabled => {
  if(magpieEnabled!==enabled){nativeModelStates.clear();nativeModelRequests.clear();nativeAccountStates.clear();nativeAccountPending.clear();localGatewayModels.clear();localGatewayPending.clear();}
  magpieEnabled=enabled;
@@ -779,9 +793,10 @@ window.renderPreferences = value => {
  window.renderSandboxPreferences?.(value);
  window.renderAgents(detectedAgents);
  if(['system','light','dark'].includes(value.theme) && appearance.value!==value.theme){appearance.value=value.theme;applyAppearance();}
- if(typeof supportedLanguages!=='undefined' && supportedLanguages.includes(value.language) && language!==value.language){
-  language=value.language;languageSelect.value=language;
-  try{localStorage.setItem('language',language);}catch(_){}
+ // FEN-588: the one language setting, shared with the Desktop window.
+ if(typeof supportedLanguages!=='undefined' && (value.language==='system'||supportedLanguages.includes(value.language)) && languageSetting!==value.language){
+  languageSetting=value.language;language=shownLanguage(languageSetting);languageSelect.value=languageSetting;
+  try{localStorage.setItem('language',languageSetting);}catch(_){}
   localize();
   window.rerenderUpdater?.();
   window.rerenderDeveloper?.();

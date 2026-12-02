@@ -25,6 +25,9 @@ type desktopSettings struct {
 	mu      sync.Mutex
 	path    string
 	value   desktopPreferences
+	// changed is closed and replaced after every saved change, so the
+	// Desktop window can wait for the menu bar's edits (FEN-588).
+	changed chan struct{}
 }
 type desktopPreferences struct {
 	Revision uint64 `json:"revision"`
@@ -40,10 +43,16 @@ type desktopPreferences struct {
 	SandboxMode     string   `json:"sandbox_mode,omitempty"`
 	SandboxNetwork  bool     `json:"sandbox_network,omitempty"`
 	SandboxRoots    []string `json:"sandbox_roots,omitempty"`
-	Theme           string   `json:"theme"`
-	Language        string   `json:"language"`
-	Initialized     bool     `json:"initialized"`
-	PredictiveEcho  string   `json:"predictive_echo,omitempty"`
+	// Theme and Language are the app's one Appearance and Language setting,
+	// shared by the menu bar panel and the Desktop window (FEN-588). Language
+	// is "system" (follow the Mac) or one of the panel's languages.
+	Theme       string `json:"theme"`
+	Language    string `json:"language"`
+	Initialized bool   `json:"initialized"`
+	// SharedAppearance records that the Desktop window's own theme and
+	// language (desktop-settings.json, before FEN-588) were moved here.
+	SharedAppearance bool   `json:"shared_appearance,omitempty"`
+	PredictiveEcho   string `json:"predictive_echo,omitempty"`
 	// The Agents view's Get started card: hidden by the user, or finished.
 	GetStartedHidden bool `json:"get_started_hidden,omitempty"`
 	GetStartedDone   bool `json:"get_started_done,omitempty"`
@@ -111,10 +120,11 @@ func newDesktopSettings(home string) *desktopSettings {
 	return newDesktopSettingsWithMagpie(home, func() bool { return installedMagpie(home, "/Applications", agent.ExecutableSearchPath(home)) })
 }
 func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSettings {
-	settings := &desktopSettings{path: filepath.Join(home, ".config/fennec/settings.json"), value: desktopPreferences{Theme: "system", Language: "zh-CN"}}
+	settings := &desktopSettings{path: filepath.Join(home, ".config/fennec/settings.json"), value: desktopPreferences{Theme: "system", Language: "zh-CN"}, changed: make(chan struct{})}
 	if _, err := os.Lstat(settings.path); os.IsNotExist(err) {
-		// A new install starts in the system language (FEN-29).
-		settings.value.Language = panelLanguage(systemPreferredLanguage())
+		// A new install starts dark, like the Desktop window always did, and
+		// follows the system language (FEN-29, FEN-588).
+		settings.value.Theme, settings.value.Language, settings.value.SharedAppearance = "dark", "system", true
 		settings.value.Magpie = installed()
 		// Publish complete defaults once, without replacing a concurrent explicit choice.
 		_ = initializeDesktopPreferences(settings.path, settings.value)
@@ -199,7 +209,65 @@ func validDesktop(value desktopPreferences) bool {
 			return false
 		}
 	}
-	return map[string]bool{"system": true, "light": true, "dark": true}[value.Theme] && map[string]bool{"zh-CN": true, "zh-TW": true, "en-US": true, "en-GB": true, "ja": true, "ko": true}[value.Language]
+	return map[string]bool{"system": true, "light": true, "dark": true}[value.Theme] && validAppLanguage(value.Language)
+}
+
+// validAppLanguage: "system" or a language the panel is translated into.
+func validAppLanguage(language string) bool {
+	return map[string]bool{"system": true, "zh-CN": true, "zh-TW": true, "en-US": true, "en-GB": true, "ja": true, "ko": true}[language]
+}
+
+// shareAppearance moves the Desktop window's own Appearance and Language
+// (desktop-settings.json before FEN-588) into these settings once. Where the
+// two differed, the Desktop window's choice wins; without a Desktop file the
+// menu bar's choice stays.
+func (s *desktopSettings) shareAppearance(home string) error {
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.value.SharedAppearance {
+		return nil
+	}
+	next := s.value
+	var window struct {
+		Theme    string `json:"theme"`
+		Language string `json:"language"`
+	}
+	if raw, err := os.ReadFile(filepath.Join(home, ".config/fennec/desktop-settings.json")); err == nil && json.Unmarshal(raw, &window) == nil {
+		if window.Theme == "system" || window.Theme == "light" || window.Theme == "dark" {
+			next.Theme = window.Theme
+		}
+		if validAppLanguage(window.Language) {
+			next.Language = window.Language
+		}
+	}
+	next.SharedAppearance = true
+	next.Revision++
+	if err := writePublicJSON(s.path, next); err != nil {
+		return err
+	}
+	s.value = next
+	s.notifyLocked()
+	return nil
+}
+
+// notifyLocked wakes everyone waiting in changes. Callers hold s.mu.
+func (s *desktopSettings) notifyLocked() {
+	if s.changed != nil {
+		close(s.changed)
+	}
+	s.changed = make(chan struct{})
+}
+
+// watch returns a channel closed at the next saved change.
+func (s *desktopSettings) watch() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	return s.changed
 }
 func (s *desktopSettings) snapshot() any { s.mu.Lock(); defer s.mu.Unlock(); return s.value }
 
@@ -384,6 +452,7 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			return nil, err
 		}
 		s.value = next
+		s.notifyLocked()
 		return next, nil
 	}
 }

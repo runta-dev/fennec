@@ -25,6 +25,11 @@ enum L10n {
     }
     /// A system language tag as one of the panel's languages (FEN-29: a new
     /// install starts in the system language, not Chinese).
+    /// FEN-588: the language shown for the app's setting, which is "system"
+    /// (follow the Mac) or one of the panel's languages.
+    static func shownLanguage(_ setting: String) -> String {
+        setting == "system" ? panelLanguage(Locale.preferredLanguages.first ?? "en-US") : setting
+    }
     static func panelLanguage(_ tag: String) -> String {
         let tag = tag.lowercased().replacingOccurrences(of: "_", with: "-")
         if ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].contains(where: { tag.hasPrefix($0) }) { return "zh-TW" }

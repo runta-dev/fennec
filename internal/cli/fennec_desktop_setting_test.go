@@ -94,7 +94,11 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"revision":3,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"queue_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	win := newDesktopWindowSettings(home).get()
+	shared := newDesktopSettings(home)
+	if err := shared.shareAppearance(home); err != nil {
+		t.Fatal(err)
+	}
+	win := newDesktopWindowSettings(home, shared).get()
 	if !win.NotificationSounds || win.Theme != "light" || win.Language != "zh-CN" || win.FontSize != 16 || win.RailWidth != 340 {
 		t.Fatalf("desktop window settings not preserved across upgrade: %+v", win)
 	}
@@ -103,7 +107,7 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"notification_sounds":false,"revision":4,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"queue_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	winOff := newDesktopWindowSettings(home).get()
+	winOff := windowSettings(home).get()
 	if winOff.NotificationSounds {
 		t.Fatalf("notification_sounds=false was reset to true on upgrade: %+v", winOff)
 	}

@@ -97,27 +97,29 @@ impl State {
         }
     }
     pub fn load() -> Self {
-        let value = std::env::var_os("HOME")
-            .and_then(|home| {
-                std::fs::read(
-                    std::path::PathBuf::from(home).join(".config/fennec/desktop-settings.json"),
-                )
-                .ok()
-            })
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        let config = std::env::var_os("HOME")
+            .map(|home| std::path::PathBuf::from(home).join(".config/fennec"));
+        let read = |name: &str| {
+            config
+                .as_ref()
+                .and_then(|dir| std::fs::read(dir.join(name)).ok())
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        };
+        let mut value = read("desktop-settings.json")
             .and_then(|mut v| {
-                if let Some(o) = v.as_object_mut()
-                    && o.get("rail_default").and_then(Value::as_u64) != Some(RAIL_DEFAULT as u64)
-                {
-                    o.insert("rail_width".into(), json!(0));
-                    o.insert("rail_default".into(), json!(RAIL_DEFAULT));
+                if let Some(o) = v.as_object_mut() {
+                    if o.get("rail_default").and_then(Value::as_u64) != Some(RAIL_DEFAULT as u64) {
+                        o.insert("rail_width".into(), json!(0));
+                        o.insert("rail_default".into(), json!(RAIL_DEFAULT));
+                    }
+                    // FEN-588: Appearance and Language live in settings.json.
+                    o.remove("theme");
+                    o.remove("language");
                 }
                 serde_json::from_value::<Preferences>(v).ok()
             })
             .filter(|p| {
-                ["system", "light", "dark"].contains(&p.theme.as_str())
-                    && ["system", "en-US", "zh-CN"].contains(&p.language.as_str())
-                    && (8..=32).contains(&p.font_size)
+                (8..=32).contains(&p.font_size)
                     && p.padding_x <= 32
                     && p.padding_y <= 32
                     && (180..=480).contains(&p.sidebar_width)
@@ -125,12 +127,31 @@ impl State {
                     && (p.rail_width == 0 || (240..=400).contains(&p.rail_width))
             })
             .unwrap_or_default();
+        if let Some(shared) = read("settings.json") {
+            apply_shared(&mut value, &shared);
+        }
         Self {
             value,
             ..Default::default()
         }
     }
 }
+
+/// FEN-588: the menu bar and this window share one Appearance and Language,
+/// saved in settings.json; a value the daemon would refuse is ignored.
+pub(crate) fn apply_shared(p: &mut Preferences, shared: &Value) {
+    if let Some(theme) = shared["theme"].as_str().filter(|t| ["system", "light", "dark"].contains(t)) {
+        p.theme = theme.into();
+    }
+    if let Some(language) = shared["language"].as_str().filter(|l| LANGUAGES.contains(l)) {
+        p.language = language.into();
+    }
+}
+
+/// The languages the shared setting can hold (the panel's, and "system").
+/// This window's copy is English or Simplified Chinese; see `i18n::set_language`.
+pub(crate) const LANGUAGES: &[&str] = &["system", "en-US", "en-GB", "zh-CN", "zh-TW", "ja", "ko"];
+
 impl FennecWindow {
     pub(crate) fn apply_desktop_preferences(
         &mut self,
@@ -210,6 +231,51 @@ impl FennecWindow {
                 };
                 cx.notify();
             });
+        }));
+    }
+    /// FEN-588: follows Appearance and Language (and the rest) changed
+    /// elsewhere, such as in the menu bar's Settings, as soon as they are
+    /// saved. `desktop.settings.watch` answers on a change or after 20 s.
+    pub(crate) fn follow_desktop_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(revision) = this.update(cx, |this, _| this.app_preferences.value.revision) else {
+                    return;
+                };
+                let result = cx
+                    .background_spawn(async move {
+                        crate::control::call("desktop.settings.watch", json!({ "revision": revision }))
+                            .and_then(|v| Ok(serde_json::from_value::<Preferences>(v)?))
+                    })
+                    .await;
+                let Ok(mut value) = result else {
+                    // The daemon is restarting (or predates the watch).
+                    cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+                    continue;
+                };
+                let Ok(waiting) = this.update_in(cx, |this, window, cx| {
+                    if this.app_preferences.saving {
+                        return true;
+                    }
+                    if value.revision != this.app_preferences.value.revision {
+                        if this.column_resize_busy() {
+                            value.queue_width = this.app_preferences.value.queue_width;
+                        }
+                        if this.rail_resize_busy() {
+                            value.rail_width = this.app_preferences.value.rail_width;
+                        }
+                        this.app_preferences.value = value;
+                        this.apply_desktop_preferences(window, cx);
+                    }
+                    false
+                }) else {
+                    return;
+                };
+                if waiting {
+                    // Our own save answers with the new settings.
+                    cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+                }
+            }
         }));
     }
     /// Reads the account's billing and plan for Settings › Billing & plan.
@@ -712,13 +778,13 @@ impl FennecWindow {
                                             .child(choice(
                                                 "language-en",
                                                 "English".into(),
-                                                p.language == "en-US",
+                                                p.language.starts_with("en"),
                                                 json!({"language":"en-US"}),
                                             ))
                                             .child(choice(
                                                 "language-zh",
                                                 t("app_chinese"),
-                                                p.language == "zh-CN",
+                                                p.language.starts_with("zh"),
                                                 json!({"language":"zh-CN"}),
                                             ))
                                             .into_any_element(),
@@ -1076,5 +1142,23 @@ mod billing_tests {
         assert_eq!(super::group(150000.0), "150,000");
         assert_eq!(super::group(12.0), "12");
         assert_eq!(super::group(-3.0), "0");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Preferences, apply_shared};
+    use serde_json::json;
+
+    /// FEN-588: Appearance and Language come from the shared settings.json;
+    /// a value the daemon would refuse keeps the default.
+    #[test]
+    fn shared_settings_set_appearance_and_language() {
+        let mut p = Preferences::default();
+        assert_eq!((p.theme.as_str(), p.language.as_str()), ("dark", "system"));
+        apply_shared(&mut p, &json!({"theme": "light", "language": "ja"}));
+        assert_eq!((p.theme.as_str(), p.language.as_str()), ("light", "ja"));
+        apply_shared(&mut p, &json!({"theme": "blue", "language": "fr"}));
+        assert_eq!((p.theme.as_str(), p.language.as_str()), ("light", "ja"));
     }
 }

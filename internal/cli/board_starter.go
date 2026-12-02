@@ -21,16 +21,19 @@ func starterQueueCopy(home string) (name, description string) {
 	return catalog.Text("desktop.starter_queue_name", language), catalog.Text("desktop.starter_queue_description", language)
 }
 
-// starterQueueLanguage follows the window's language setting, then the
-// system's first preferred language, as DesktopWindow.swift passes it.
+// starterQueueLanguage follows the app's language setting (settings.json,
+// shared by the menu bar and the Desktop window since FEN-588), then the
+// system's first preferred language, as DesktopWindow.swift passes it. The
+// Desktop window's copy is English or Simplified Chinese.
 func starterQueueLanguage(home string) string {
 	var prefs struct {
 		Language string `json:"language"`
 	}
-	if raw, err := os.ReadFile(filepath.Join(home, ".config/fennec/desktop-settings.json")); err == nil && json.Unmarshal(raw, &prefs) == nil {
-		if prefs.Language == "zh-CN" || prefs.Language == "en-US" {
-			return prefs.Language
+	if raw, err := os.ReadFile(filepath.Join(home, ".config/fennec/settings.json")); err == nil && json.Unmarshal(raw, &prefs) == nil && validAppLanguage(prefs.Language) && prefs.Language != "system" {
+		if strings.HasPrefix(prefs.Language, "zh") {
+			return "zh-CN"
 		}
+		return "en-US"
 	}
 	language := systemPreferredLanguage()
 	if strings.HasPrefix(strings.ToLower(language), "zh") {

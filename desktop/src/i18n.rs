@@ -7,16 +7,18 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 static OVERRIDE: AtomicU8 = AtomicU8::new(0);
 pub fn set_language(language: &str) {
-    OVERRIDE.store(
-        if language == "system" {
-            0
-        } else if language == "zh-CN" {
-            2
-        } else {
-            1
-        },
-        Ordering::Relaxed,
-    );
+    OVERRIDE.store(override_for(language), Ordering::Relaxed);
+}
+/// FEN-588: the shared setting may hold any panel language ("zh-TW", "ja",
+/// ...); this window's copy is English or Simplified Chinese.
+fn override_for(language: &str) -> u8 {
+    if language == "system" {
+        0
+    } else if language.starts_with("zh") {
+        2
+    } else {
+        1
+    }
 }
 pub fn language() -> &'static str {
     match OVERRIDE.load(Ordering::Relaxed) {
@@ -90,7 +92,16 @@ pub fn tf(key: &str, args: &[(&str, &str)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::CATALOG;
+    use super::{CATALOG, override_for};
+
+    /// FEN-588: any language the shared setting holds picks this window's
+    /// English or Simplified Chinese copy; "system" follows the Mac.
+    #[test]
+    fn shared_languages_map_to_the_window_copy() {
+        for (language, want) in [("system", 0), ("zh-CN", 2), ("zh-TW", 2), ("en-US", 1), ("en-GB", 1), ("ja", 1), ("ko", 1)] {
+            assert_eq!(override_for(language), want, "{language}");
+        }
+    }
 
     /// Every literal `t("…")` / `tf("…")` key in the window's source names a
     /// catalog row. `t` adds the `desktop.` prefix itself, so a key written
