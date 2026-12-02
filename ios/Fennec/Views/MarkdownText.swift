@@ -44,6 +44,7 @@ enum MarkdownBlock: Equatable {
     /// Parsing runs on every redraw (each poll redraws the conversation), so
     /// results are kept per text; replies don't change once written.
     @MainActor private static var inlineCache: [String: AttributedString] = [:]
+    @MainActor private static var textCache: [String: Text] = [:]
     @MainActor private static var blockCache: [String: [MarkdownBlock]] = [:]
 
     @MainActor static func inline(_ text: String) -> AttributedString {
@@ -57,6 +58,7 @@ enum MarkdownBlock: Equatable {
     /// Inline Markdown as Text, with `**bold**` drawn at semibold like the rest of
     /// Fennec (THI-187); SwiftUI would draw the strong intent at full bold.
     @MainActor static func inlineText(_ text: String) -> Text {
+        if let cached = textCache[text] { return cached }
         let value = inline(text)
         var out = Text(verbatim: "")
         for run in value.runs {
@@ -69,6 +71,8 @@ enum MarkdownBlock: Equatable {
             piece.inlinePresentationIntent = intent.isEmpty ? nil : intent
             out = Text("\(out)\(Text(piece).fontWeight(.semibold))")
         }
+        if textCache.count > 4000 { textCache.removeAll() }
+        textCache[text] = out
         return out
     }
 

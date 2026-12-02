@@ -1,5 +1,7 @@
 #if DEBUG
+import CryptoKit
 import Foundation
+import FennecCore
 import QuartzCore
 import SwiftUI
 
@@ -48,9 +50,11 @@ final class PerfFixtureBoard {
     let threadCount: Int
     let formMessageID: Int
     let sourceKind: String
+    var fixtureSHA256 = "synthetic"
 
     var networkProfile: PerfNetworkProfile = .normal
     var endpointDelaysMs: [String: Double] = [:]
+    private(set) var transferSamples: [[String: Any]] = []
 
     private var responses: [String: Data]
     private var prefixes: [String: Data]
@@ -58,6 +62,14 @@ final class PerfFixtureBoard {
     private var nextMessageID: Int
     private var nextRequestNumber: Int
     private var callSequence = 0
+    private var mobileResponses: [String: Data] = [:]
+
+    var largestThreadNumber: Int {
+        openThreadNumbers.max {
+            (responses["/v1/projects/\(primaryProject)/requests/\($0)"]?.count ?? 0) <
+            (responses["/v1/projects/\(primaryProject)/requests/\($1)"]?.count ?? 0)
+        } ?? 1
+    }
 
     init(
         primaryProject: String,
@@ -124,11 +136,15 @@ final class PerfFixtureBoard {
                 break
             }
         }
+        let wireBytes = FennecmobileBoardResponseWireSize(method, responseData)
         delayMs += networkProfile.simulatedDelayMs(
             requestBytes: requestBytes,
-            responseBytes: responseData.count,
+            responseBytes: wireBytes,
             sequence: seq
         )
+        transferSamples.append(["method": method, "path": path, "profile": networkProfile.name,
+                                "request_bytes": requestBytes, "decoded_bytes": responseData.count,
+                                "response_wire_bytes": wireBytes, "modeled_delay_ms": delayMs])
         if delayMs > 0 {
             try await Task.sleep(for: .milliseconds(delayMs))
         }
@@ -136,6 +152,48 @@ final class PerfFixtureBoard {
     }
 
     private func resolve(method: String, path: String, body: Any?) throws -> Data {
+        if method == "GET", path.hasSuffix("?view=mobile") {
+            if let cached = mobileResponses[path] { return cached }
+            let base = String(path.split(separator: "?")[0])
+            guard let data = responses[base] else { throw URLError(.fileDoesNotExist) }
+            func project(_ request: [String: Any]) -> [String: Any] {
+                var request = request
+                if let runs = request["runs"] as? [[String: Any]] {
+                    request["runs"] = runs.map { run in run.filter { $0.key != "input_uids" && $0.key != "input_after" } }
+                }
+                if let messages = request["messages"] as? [[String: Any]] {
+                    request["messages"] = messages.map { message in message.filter { $0.key != "uid" && $0.key != "run_id" } }
+                }
+                return request
+            }
+            let object = try JSONSerialization.jsonObject(with: data)
+            if let list = object as? [[String: Any]] {
+                let encoded = try JSONSerialization.data(withJSONObject: list.map(project))
+                mobileResponses[path] = encoded
+                return encoded
+            }
+            if let request = object as? [String: Any] {
+                let encoded = try JSONSerialization.data(withJSONObject: project(request))
+                mobileResponses[path] = encoded
+                return encoded
+            }
+            throw URLError(.cannotParseResponse)
+        }
+        if (path.hasSuffix("/actions") || path.hasSuffix("/actions?receipt=1") || (method == "PATCH" && path.contains("/requests/"))), method == "POST" || method == "PATCH" {
+            let base = String(path.split(separator: "?")[0]).replacingOccurrences(of: "/actions", with: "")
+            guard let data = responses[base],
+                  var request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw URLError(.fileDoesNotExist)
+            }
+            let payload = body as? [String: Any] ?? [:]
+            request["status"] = method == "POST" ? "resolved" : payload["status"]
+            request["updated"] = ISO8601DateFormatter().string(from: .now)
+            responses[base] = try JSONSerialization.data(withJSONObject: request)
+            mobileResponses[base + "?view=mobile"] = nil
+            if !path.hasSuffix("?receipt=1") { return responses[base]! }
+            let fields: Set<String> = ["number", "title", "status", "author", "created", "updated", "failure", "closed"]
+            return try JSONSerialization.data(withJSONObject: request.filter { fields.contains($0.key) })
+        }
         if method == "POST" {
             if path == "/v1/time_zone" {
                 return Data("{}".utf8)
@@ -326,7 +384,7 @@ final class PerfFixtureBoard {
             threadCount = openThreads.count
         }
 
-        return PerfFixtureBoard(
+        let board = PerfFixtureBoard(
             primaryProject: primary,
             secondaryProject: secondary,
             openThreadNumbers: openThreads,
@@ -341,6 +399,8 @@ final class PerfFixtureBoard {
             nextMessageID: maxMsgID + 100,
             nextRequestNumber: 10_000
         )
+        board.fixtureSHA256 = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
+        return board
     }
 
     /// Generates a deterministic fixture matching a real heavy Fennec account:
@@ -641,6 +701,40 @@ enum PerfLaunchConfig {
             return loaded
         }
         return PerfFixtureBoard.makeRealisticAccountFixture()
+    }
+}
+
+@MainActor
+final class PerfHomeReadyProbe: NSObject {
+    static let shared = PerfHomeReadyProbe()
+    private var link: CADisplayLink?
+    private var frames = 0
+    private var recorded = false
+
+    func start() {
+        guard PerfLaunchConfig.enabled, !recorded, link == nil else { return }
+        let displayLink = CADisplayLink(target: self, selector: #selector(frame))
+        link = displayLink
+        CATransaction.flush()
+        displayLink.add(to: .main, forMode: .common)
+    }
+
+    @objc private func frame() {
+        frames += 1
+        guard frames >= 2 else { return }
+        link?.invalidate()
+        link = nil
+        recorded = true
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var query: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&query, UInt32(query.count), &info, &size, nil, 0) == 0 else { return }
+        let started = Double(info.kp_proc.p_starttime.tv_sec) + Double(info.kp_proc.p_starttime.tv_usec) / 1_000_000
+        let ready = Date().timeIntervalSince1970
+        let report: [String: Any] = ["pid": getpid(), "process_start": started, "home_ready": ready, "duration_ms": (ready - started) * 1000]
+        if let data = try? JSONSerialization.data(withJSONObject: report) {
+            try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json"), options: .atomic)
+        }
     }
 }
 #endif

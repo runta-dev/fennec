@@ -15,7 +15,8 @@ All benchmarks run against a real-account-scale fixture generated from a copy of
 
 ### UI Operations (`ios/FennecUITests/IOSLaunchPerformanceUITests.swift` & `ios/FennecTests/IOSPerformanceBenchmarkTests.swift`)
 - **Launch & Sign-In** (out-of-process `XCUIApplication` on iOS Simulator, 5 iterations after 1 warmup):
-  - `ios.cold_start_ms`: terminated app launch to interactive home screen (`search-requests` ready).
+  - `ios.cold_start_ms`: launch dispatch to the second display-link tick after the loaded home search button appears. The app records the ready timestamp; the runner checks the kernel process-start timestamp to reject stale markers. This includes launch dispatch, process creation, fixture loading, data decoding and initial layout. It excludes XCTest work after the home is already ready.
+  - `ios.cold_start_xctest_wall_ms`: retained diagnostic of the original launch-to-accessibility-poll wall time, including automation session setup, XCTest idle waits and polling delays. It has no separate budget.
   - `ios.warm_start_ms`: backgrounded app reactivation (`press(.home)` -> `activate()`) to interactive home screen.
   - `ios.post_login_first_screen_ms`: sign-in completion tap to interactive home screen with real-scale projects loaded.
 - **Interactive Views & Scroll** (in-process `UIHostingController` + `CATransaction.flush()` + `CADisplayLink` frame commit inside `Fennec.app` on iOS Simulator, 7 iterations after 1 warmup):
@@ -35,6 +36,22 @@ All benchmarks run against a real-account-scale fixture generated from a copy of
 - **Weak 3G profile** (5 iterations after 1 warmup, deterministic Network Link Conditioner 3G model: 150 ms RTT, 100 KB/s bandwidth cap, ±15 ms jitter):
   - `ios.net_weak_project_list_ms`, `ios.net_weak_channel_page_ms`, `ios.net_weak_thread_list_ms`, `ios.net_weak_thread_detail_ms`, `ios.net_weak_send_message_ms`, `ios.net_weak_status_change_ms`.
 
+The weak-link model charges response transfer against encoded bytes for GETs and uncompressed bytes for mutations, matching the mobile SSH command policy. It includes local compression-model work and JSON decoding; it is not a live remote-server benchmark. GET commands request the versioned `br1` lossless payload from `board-call`, retaining the existing gzip shell wrapper for compatibility: old servers ignore the environment option and their JSON still gets gzip compression. The client unwraps gzip, then decodes `br1` when present. The benchmark shares the production Brotli encoder; Go's gzip encoder models the outer shell gzip stream. Encoder-specific outer-frame byte differences and SSH framing are not modeled. Raw unit reports retain per-call decoded bytes, modeled wire bytes, request bytes, profile and delay. Thresholds, sample counts, RTT and bandwidth are unchanged.
+
+Network thread operations select the largest full thread in the snapshot, so a newly opened, tiny request cannot make the detail regression disappear. UI thread-open samples still cycle through all eight snapshot threads. Before/after comparisons must reuse the same immutable fixture; retain its SHA-256 and thread numbers in the result sidecar. The original FEN-649 snapshot was deleted by its runner, so its historical numbers cannot be presented as a perfectly matched workload.
+
+## FEN-655 measurement audit
+
+The original FEN-649 list and project weak-link samples charged uncompressed JSON even though `mobile/board.go` already piped those reads through `gzip` before the SSH link. HTTP gzip alone does not establish the mobile wire format: the mobile client runs `board-call` on the cloud computer. Thread-detail reads previously used the uncompressed resident command path; FEN-655 compresses those reads too while preserving resident-channel reuse and read retry behavior.
+
+The original launch log provides direct evidence of harness overhead: a measured launch begins at 6.82 s, automation setup begins at 7.05 s, idle waiting starts at 9.37 s, and the accessibility check begins at 11.29 s but first polls at 12.30 s. The resulting 5.66 s includes automation and polling work, not just app readiness. The replacement keeps the same start boundary and records readiness in the app after loaded content commits; the old wall-clock observation remains in every launch report for comparison. Changing a threshold or dropping a slow sample is not permitted.
+
+Status changes now request a compact persisted receipt, update the existing row and thread from that receipt and preserve conversation history. They no longer synchronously download the whole request list followed by the whole thread. A refused or malformed response restores the prior status. Older servers that ignore the receipt query still return a decodable full request.
+
+Mobile list and detail reads opt into `?view=mobile`. This preserves every conversation message, attachment, related request and run/session reference while omitting dispatch-only `input_uids` and `input_after` from run records and `uid`/`run_id` from messages. In the fixed FEN-655 snapshot the longest thread carries 28,570 bytes of input UID arrays that the Swift models never decode. General API responses and stored dispatch state retain those fields. The fixture caches each projected byte response, like its existing recorded endpoints, rather than repeatedly parsing and re-encoding mock server JSON on the phone.
+
+Long threads render visible messages with `LazyVStack` and explicit scroll-position tracking. Initial placement and new messages still target the start of the latest reply; the long-history UI regression test verifies that the opening viewport contains that reply and that older messages remain reachable. Concurrent detail reads share an in-flight task; equal snapshots avoid publishing duplicate observation updates. Inline Markdown caches its composed `Text` as well as parsed runs.
+
 ## 3. Thresholds & Regression Policy
 
 Evaluated by `scripts/ios-perf-guard/judge.go`:
@@ -53,3 +70,4 @@ Results are stored in `~/.fen/ios-perf-guard/` on the cloud computer:
 - `history.jsonl`: append-only run history for trend & 2-consecutive-run regression detection.
 - `runs/<timestamp>.json`: archived full JSON snapshot per run.
 - `raw-unit.json` / `raw-launch.json`: latest raw XCTest outputs.
+- `fixture.json` / `fixture.sha256`: private retained input for reproducing the latest run. Set `IOS_PERF_GUARD_FIXTURE=/absolute/path/to/fixture.json` to repeat a comparison without reading a changing board. Do not commit real-account fixtures or message contents.

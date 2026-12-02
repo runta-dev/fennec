@@ -50,6 +50,10 @@ func (s Store) registerFormRoutes(mux *http.ServeMux) {
 			return
 		}
 		writer.Header().Set("Content-Type", "application/json")
+		if request.URL.Query().Get("receipt") == "1" {
+			json.NewEncoder(writer).Encode(statusReceipt(result))
+			return
+		}
 		json.NewEncoder(writer).Encode(result)
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/main/forms/{msg}", func(writer http.ResponseWriter, request *http.Request) {

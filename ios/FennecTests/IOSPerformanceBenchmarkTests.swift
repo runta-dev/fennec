@@ -485,7 +485,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         let store = makeStore(board: board)
         await store.refresh()
 
-        let threadNum = board.openThreadNumbers.first ?? 1
+        let threadNum = board.largestThreadNumber
         var out: [String: [Double]] = [:]
 
         // 1. Project list (+ active project refresh)
@@ -585,6 +585,9 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
                 "device_name": UIDevice.current.name,
                 "os_version": UIDevice.current.systemVersion,
                 "fixture_source": board.sourceKind,
+                "fixture_sha256": board.fixtureSHA256,
+                "thread_numbers": board.openThreadNumbers,
+                "network_thread_number": board.largestThreadNumber,
                 "projects": board.projectCount,
                 "threads": board.threadCount,
                 "channel_messages": board.channelMessageCount,
@@ -592,6 +595,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
                 "measurement_boundary": "in-process UIHostingController + CADisplayLink frame commit and QueueStore decode/transport",
             ],
             "metrics": encodedMetrics,
+            "transfers": board.transferSamples,
         ]
 
         let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

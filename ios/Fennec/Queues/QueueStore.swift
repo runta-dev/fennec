@@ -238,7 +238,7 @@ final class QueueStore {
     }
 
     func loadRequests(_ project: String) async throws {
-        applyRequests(project, try await get("/v1/projects/\(project)/requests", as: [BoardRequest].self))
+        applyRequests(project, try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self))
     }
 
     private func applyRequests(_ project: String, _ read: [BoardRequest]) {
@@ -449,11 +449,17 @@ final class QueueStore {
         Task.detached(priority: .utility) { try? data.write(to: cache, options: .atomic) }
     }
 
+    @ObservationIgnored private var threadLoads: [String: Task<BoardRequest, Error>] = [:]
+
     func loadThread(_ project: String, _ number: Int) async {
         let number = boardNumber(project, number)
         guard hasBackend, number > 0 else { return }
         let key = "\(project)/\(number)"
-        if let request = try? await get("/v1/projects/\(project)/requests/\(number)", as: BoardRequest.self) {
+        let pending = threadLoads[key]
+        let task = pending ?? Task { try await self.get("/v1/projects/\(project)/requests/\(number)?view=mobile", as: BoardRequest.self) }
+        if pending == nil { threadLoads[key] = task }
+        defer { if pending == nil { threadLoads[key] = nil } }
+        if let request = try? await task.value {
             threadLoadFailed.remove(key)
             applyThread(project, number, request)
         } else if threads[key] == nil {
@@ -465,6 +471,7 @@ final class QueueStore {
         var request = read
         if pendingStatus.contains("\(project)/\(number)"), let local = thread(project, number) { request.status = local.status }
         mergePendingReplies(project, number, into: &request)
+        guard threads["\(project)/\(number)"] != request else { return }
         threads["\(project)/\(number)"] = request
         if var list = requests[project], let i = list.firstIndex(where: { $0.number == number }) {
             list[i].status = request.status
@@ -778,15 +785,26 @@ final class QueueStore {
         }
         if !hasBackend { return }
         pendingStatus.insert(key)
-        let ok = await change(project, number: number) {
+        do {
+            let data: Data
             if status == "resolved" {
-                _ = try await call("POST", "/v1/projects/\(project)/requests/\(number)/actions", ["action": "done", "author": author])
+                data = try await call("POST", "/v1/projects/\(project)/requests/\(number)/actions?receipt=1", ["action": "done", "author": author])
             } else {
-                _ = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)", ["status": status])
+                data = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)?receipt=1", ["status": status])
             }
-        }
-        pendingStatus.remove(key)
-        if !ok {
+            let receipt = try JSONDecoder().decode(BoardRequest.self, from: data)
+            guard receipt.number == number else { throw URLError(.badServerResponse) }
+            pendingStatus.remove(key)
+            demoUpdate(project, number) {
+                $0.status = receipt.status
+                $0.updated = receipt.updated
+                $0.failure = receipt.failure
+                $0.closed = receipt.closed
+            }
+            saveCache()
+        } catch {
+            pendingStatus.remove(key)
+            actionError = error.localizedDescription
             if justResolved == key { justResolved = nil }
             withAnimation(.smooth(duration: 0.3)) { demoUpdate(project, number) { $0.status = previous } }
             UINotificationFeedbackGenerator().notificationOccurred(.error)

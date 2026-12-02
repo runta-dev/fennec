@@ -230,6 +230,11 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.Requests(r.PathValue("id"))
+		if r.URL.Query().Get("view") == "mobile" {
+			for index := range list {
+				list[index].Request = requestForMobile(list[index].Request)
+			}
+		}
 		reply(w, list, err)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests/index", func(w http.ResponseWriter, r *http.Request) {
@@ -294,6 +299,9 @@ func (s Store) Handler() http.Handler {
 			req, err := s.Request(r.PathValue("id"), n)
 			if err == nil {
 				req = s.RequestForUI(req)
+				if r.URL.Query().Get("view") == "mobile" {
+					req = requestForMobile(req)
+				}
 			}
 			// THI-103: the thread carries its links and backlinks.
 			related, _ := s.Related(r.PathValue("id"), n)
@@ -320,6 +328,10 @@ func (s Store) Handler() http.Handler {
 				req, err = s.Stop(r.PathValue("id"), n, "", StopDone)
 			} else {
 				req, err = s.Change(r.PathValue("id"), n, body.Status)
+			}
+			if r.URL.Query().Get("receipt") == "1" {
+				reply(w, statusReceipt(req), err)
+				return
 			}
 			reply(w, req, err)
 		}

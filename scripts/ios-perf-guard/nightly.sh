@@ -38,9 +38,16 @@ log "measuring iOS commit $SHA in $work"
 (cd "$TREE" && go build -o "$work/perf-guard" ./scripts/perf-guard) || { log "build perf-guard failed"; exit 2; }
 
 # Build real-account-scale fixture from a copy of the board (live board never written).
-mkdir -p "$work/home/.fen"
-cp -a "$BOARD" "$work/home/.fen/board" || exit 2
-"$work/perf-guard" fixture -home "$work/home" -out "$work/fixture.json" || exit 2
+if [ -n "${IOS_PERF_GUARD_FIXTURE:-}" ]; then
+  cp "$IOS_PERF_GUARD_FIXTURE" "$work/fixture.json" || exit 2
+else
+  mkdir -p "$work/home/.fen"
+  cp -a "$BOARD" "$work/home/.fen/board" || exit 2
+  "$work/perf-guard" fixture -home "$work/home" -out "$work/fixture.json" || exit 2
+fi
+chmod 600 "$work/fixture.json"
+cp "$work/fixture.json" "$RESULTS/fixture.json"
+sha256sum "$RESULTS/fixture.json" > "$RESULTS/fixture.sha256"
 
 SSH_OPTS=(-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20)
 

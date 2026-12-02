@@ -8,7 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+
+	"fennec/internal/boardwire"
 )
 
 // Command runs `fennec-terminal reply` and `fennec-terminal request` for agents
@@ -129,6 +132,10 @@ func Call(home, method, path string, body io.Reader, out io.Writer) error {
 		json.Unmarshal(w.Body.Bytes(), &fault)
 		return fmt.Errorf("board-call: %d %s", w.Code, fault.Error)
 	}
-	_, err := out.Write(w.Body.Bytes())
+	data := w.Body.Bytes()
+	if method == http.MethodGet && os.Getenv("FENNEC_BOARD_WIRE") == "br1" {
+		data = boardwire.Encode(data)
+	}
+	_, err := out.Write(data)
 	return err
 }

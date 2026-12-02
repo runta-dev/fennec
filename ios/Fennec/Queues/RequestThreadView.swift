@@ -17,20 +17,16 @@ struct RequestThreadView: View {
     @State private var bannerBounce = 0
     @State private var composerFocused = false
     @State private var composerResetRevision = 0
+    @State private var scrollPosition = ScrollPosition(edge: .bottom)
 
     var body: some View {
         let project = queues.project(projectID)
         let request = queues.thread(projectID, number)
         Group {
             if let project, let request {
-                ScrollViewReader { proxy in
+                Group {
                     ScrollView {
-                        // Not lazy (FEN-70): a lazy stack anchored at the bottom
-                        // guessed the height of rows it hadn't built, so opening a
-                        // thread (and the full messages replacing the latest one)
-                        // scrolled past the real content: blank until you scrolled.
-                        // Threads are short enough to build all at once.
-                        VStack(alignment: .leading, spacing: 14) {
+                        LazyVStack(alignment: .leading, spacing: 14) {
                             if let related = request.related, !related.isEmpty {
                                 LinkedRequestsCard(related: related, project: project) { n in path.append(.thread(projectID, n)) }
                             }
@@ -40,6 +36,8 @@ struct RequestThreadView: View {
                                 ThreadMessage(message: message, project: project, showOwner: hasFeedback,
                                               openRequest: { n in path.append(.thread(projectID, n)) })
                                     .id(message.id)
+                                    .accessibilityElement(children: .contain)
+                                    .accessibilityIdentifier("thread-message-\(message.id)")
                             }
                             if request.status_ == .resolved, let closed = request.closed { ClosureCard(closure: closed) }
                             if request.status_ == .failed { FailureCard(request: request) }
@@ -52,22 +50,26 @@ struct RequestThreadView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
+                        .scrollTargetLayout()
                         .animation(.smooth(duration: 0.3), value: request.status)
                     }
-                    .defaultScrollAnchor(.bottom)
+                    .defaultScrollAnchor(.bottom, for: .initialOffset)
+                    .defaultScrollAnchor(.bottom, for: .alignment)
+                    .scrollPosition($scrollPosition)
+                    .accessibilityIdentifier("request-thread-scroll")
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: request.messages?.count) { old, _ in
                         // The first full load jumps without animation; only new
                         // messages in an open thread slide in.
-                        if old == nil { scrollToLatest(proxy) }
-                        else { withAnimation { scrollToLatest(proxy) } }
+                        if old == nil { scrollToLatest() }
+                        else { withAnimation { scrollToLatest() } }
                     }
                     .task(id: number) {
                         // Markdown, images and the composer inset settle after the
                         // first layout; land on the latest message once they have,
                         // like ChatView does.
                         try? await Task.sleep(for: .milliseconds(250))
-                        scrollToLatest(proxy)
+                        scrollToLatest()
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) { bottom(request, project) }
@@ -210,12 +212,12 @@ struct RequestThreadView: View {
     /// every time to read it. The scroll view clamps, so when the rest of the
     /// thread fits on screen this still shows the bottom with Mark done
     /// (FEN-114). Without messages it falls back to the bottom sentinel.
-    private func scrollToLatest(_ proxy: ScrollViewProxy) {
+    private func scrollToLatest() {
         let request = queues.thread(projectID, number)
         if let request, let last = (request.messages ?? [request.latest].compactMap { $0 }).last {
-            proxy.scrollTo(last.id, anchor: .top)
+            scrollPosition.scrollTo(id: last.id, anchor: .top)
         } else {
-            proxy.scrollTo("bottom", anchor: .bottom)
+            scrollPosition.scrollTo(edge: .bottom)
         }
     }
 

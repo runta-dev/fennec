@@ -7,6 +7,7 @@ import XCTest
 /// Outputs JSON to FENNEC_IOS_LAUNCH_PERF_OUT
 /// (default: /tmp/fennec-ios-perf/launch-bench.json).
 final class IOSLaunchPerformanceUITests: XCTestCase {
+    private var coldStartWallSamples: [Double] = []
     private static let defaultFixturePath = "/tmp/fennec-ios-perf/fixture.json"
     private static let defaultOutputPath = "/tmp/fennec-ios-perf/launch-bench.json"
 
@@ -19,6 +20,7 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         var metrics: [String: [Double]] = [:]
 
         metrics["ios.cold_start_ms"] = try measureColdStart(iterations: iterations)
+        metrics["ios.cold_start_xctest_wall_ms"] = coldStartWallSamples
         metrics["ios.warm_start_ms"] = try measureWarmStart(iterations: iterations)
         metrics["ios.post_login_first_screen_ms"] = try measurePostLoginFirstScreen(iterations: iterations)
 
@@ -38,6 +40,45 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         return args
     }
 
+    func testLongThreadOpensOnContentAndCanScrollHistory() throws {
+        let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: Self.defaultFixturePath))) as? [String: Any])
+        let metadata = try XCTUnwrap(fixture["perf_guard"] as? [String: Any])
+        let project = try XCTUnwrap(metadata["project"] as? String)
+        let numbers = try XCTUnwrap(metadata["threads"] as? [Int])
+        let responses = try XCTUnwrap(fixture["responses"] as? [String: Any])
+        let requests = numbers.compactMap { responses["/v1/projects/\(project)/requests/\($0)"] as? [String: Any] }
+        let request = try XCTUnwrap(requests.max {
+            (($0["messages"] as? [Any])?.count ?? 0) < (($1["messages"] as? [Any])?.count ?? 0)
+        })
+        let number = try XCTUnwrap(request["number"] as? Int)
+        let messages = try XCTUnwrap(request["messages"] as? [[String: Any]])
+        let lastID = try XCTUnwrap(messages.last?["id"] as? Int)
+        XCTAssertGreaterThan(messages.count, 20)
+        let app = XCUIApplication()
+        app.launchArguments = baseLaunchArguments(signedOut: false)
+        app.launch()
+        XCTAssertTrue(app.buttons["search-requests"].waitForExistence(timeout: 20))
+        app.buttons["search-requests"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText(String(number))
+        let hit = app.descendants(matching: .any)["request-\(number)"].firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        hit.tap()
+        XCTAssertTrue(app.buttons["request-menu"].waitForExistence(timeout: 5))
+        let scroll = app.scrollViews["request-thread-scroll"]
+        let latest = app.descendants(matching: .any)["thread-message-\(lastID)"].firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertTrue(latest.frame.intersects(scroll.frame), "long thread opened on blank space")
+        try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/thread-latest.png"))
+        for _ in 0..<3 { scroll.swipeDown() }
+        let rows = scroll.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "thread-message-"))
+        XCTAssertTrue(rows.allElementsBoundByIndex.contains { $0.identifier != "thread-message-\(lastID)" && $0.frame.intersects(scroll.frame) }, "older history is not reachable")
+        try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/thread-history.png"))
+        app.terminate()
+    }
+
     private func measureColdStart(iterations: Int) throws -> [Double] {
         var samples: [Double] = []
         // 1 warmup launch to warm Simulator dyld cache
@@ -45,12 +86,25 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             let app = XCUIApplication()
             app.terminate()
             app.launchArguments = baseLaunchArguments(signedOut: false)
+            let markerURL = URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json")
+            try? FileManager.default.removeItem(at: markerURL)
             let start = CFAbsoluteTimeGetCurrent()
             app.launch()
             let ready = app.buttons["search-requests"].waitForExistence(timeout: 20)
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
             XCTAssertTrue(ready, "cold start did not reach interactive home screen")
-            if i > 0 { samples.append(elapsedMs) }
+            let marker = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: markerURL)) as? [String: Any])
+            let processStart = try XCTUnwrap(marker["process_start"] as? Double)
+            XCTAssertGreaterThan(processStart, start + kCFAbsoluteTimeIntervalSince1970)
+            let homeReady = try XCTUnwrap(marker["home_ready"] as? Double)
+            let duration = (homeReady - (start + kCFAbsoluteTimeIntervalSince1970)) * 1000
+            XCTAssertGreaterThan(duration, 0)
+            XCTAssertLessThanOrEqual(duration, elapsedMs)
+            print("FEN-655 cold start: launch-to-ready=\(duration)ms XCTest-wall=\(elapsedMs)ms")
+            if i > 0 {
+                samples.append(duration)
+                coldStartWallSamples.append(elapsedMs)
+            }
             app.terminate()
         }
         return samples
@@ -124,7 +178,7 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             "at": ISO8601DateFormatter().string(from: .now),
             "provenance": [
                 "platform": "ios-simulator",
-                "measurement_boundary": "XCUIApplication launch/activate/login tap to interactive home screen (search-requests button visible)",
+                "measurement_boundary": "Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); legacy XCTest wall samples retained. Warm/login: XCUIApplication activate/login tap to search button visible.",
             ],
             "metrics": encodedMetrics,
         ]

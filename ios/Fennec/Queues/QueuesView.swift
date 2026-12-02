@@ -137,6 +137,11 @@ struct QueuesView: View {
                         .disabled(queues.projects.isEmpty)
                         .accessibilityLabel(L10n.text("ios.search_requests"))
                         .accessibilityIdentifier("search-requests")
+                        #if DEBUG
+                        .task(id: queues.loaded) {
+                            if queues.loaded && !queues.projects.isEmpty { PerfHomeReadyProbe.shared.start() }
+                        }
+                        #endif
                 }
             }
             .modifier(QueueDestinations(path: $path))
