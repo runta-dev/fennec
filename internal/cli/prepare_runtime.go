@@ -47,14 +47,12 @@ func preparedAgentIDs(cloudIDs []string, installed, selected map[string]bool) []
 	return ids
 }
 
-// savedTakeoverAgents reads the agents the daemon saved when the user chose
-// them for takeover.
-func savedTakeoverAgents(home string) map[string]bool {
-	var saved struct {
-		Agents []string `json:"agents"`
-	}
-	data, err := os.ReadFile(cloudtarget.TakeoverPreferencesPath(home))
-	if err != nil || len(data) > 8192 || json.Unmarshal(data, &saved) != nil {
+// savedTakeoverAgents reads the agents the daemon saved for runtimeID when the
+// user chose them for takeover. A selection saved for another computer is
+// ignored, as the daemon does when it restores the same file.
+func savedTakeoverAgents(path, runtimeID string) map[string]bool {
+	saved, ok := cloudtarget.ReadTakeoverPreferences(path, runtimeID)
+	if !ok {
 		return nil
 	}
 	selected := make(map[string]bool, len(saved.Agents))
@@ -87,30 +85,37 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			discoveredInstalled[item.ID] = true
 		}
 	}
-	versions := []setup.Agent{}
-	ids := preparedAgentIDs(agent.CloudAgentIDs(), discoveredInstalled, savedTakeoverAgents(home))
-	for _, id := range ids {
-		versions = append(versions, setup.Agent{ID: id, Version: "latest"})
+	// The selection belongs to the verified computer, so the prepared inventory
+	// is fixed in the verified callback below. Until then use the default one.
+	allIDs := agent.CloudAgentIDs()
+	agentVersions := func(ids []string) []setup.Agent {
+		versions := make([]setup.Agent, 0, len(ids))
+		for _, id := range ids {
+			versions = append(versions, setup.Agent{ID: id, Version: "latest"})
+		}
+		return versions
 	}
-	localRoutes := make([]setup.AgentRoute, len(versions))
+	ids := preparedAgentIDs(allIDs, discoveredInstalled, nil)
+	versions := agentVersions(ids)
+	allRoutes := make([]setup.AgentRoute, len(allIDs))
 	localReady := make(chan struct{})
 	go func() {
 		defer close(localReady)
 		defer launchprofile.Begin("prepare.local_routes")()
 		var workers sync.WaitGroup
-		for i, version := range versions {
+		for i, id := range allIDs {
 			workers.Add(1)
 			go func(i int, version setup.Agent) {
 				defer workers.Done()
 				if prefs.magpieFor(version.ID) {
-					localRoutes[i] = setup.ConfiguredAgentRoutes(home, []setup.Agent{version})[0]
-					if localRoutes[i].Problem == "local_gateway_not_found" {
-						localRoutes[i].Problem = "model_selection_required"
+					allRoutes[i] = setup.ConfiguredAgentRoutes(home, []setup.Agent{version})[0]
+					if allRoutes[i].Problem == "local_gateway_not_found" {
+						allRoutes[i].Problem = "model_selection_required"
 					}
 				} else {
-					localRoutes[i] = setup.AgentRoute{Agent: version.ID}
+					allRoutes[i] = setup.AgentRoute{Agent: version.ID}
 				}
-			}(i, version)
+			}(i, setup.Agent{ID: id, Version: "latest"})
 		}
 		workers.Wait()
 	}()
@@ -137,7 +142,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				return err
 			}
 		}
-		go func(owner, id string) {
+		ids = preparedAgentIDs(allIDs, discoveredInstalled, savedTakeoverAgents(computer.TakeoverPreferencesPath(), resolved.ID))
+		versions = agentVersions(ids)
+		go func(owner, id string, ids []string, versions []setup.Agent) {
 			defer close(inputsReady)
 			select {
 			case <-ctx.Done():
@@ -145,8 +152,16 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				return
 			case <-localReady:
 			}
+			localRoutes := make([]setup.AgentRoute, 0, len(ids))
+			for _, want := range ids {
+				for i, candidate := range allIDs {
+					if candidate == want {
+						localRoutes = append(localRoutes, allRoutes[i])
+					}
+				}
+			}
 			inputs = gatherPreparationInputs(ctx, home, scope, owner, id, artifacts, prefs, ids, versions, localRoutes)
-		}(resolved.Owner, resolved.ID)
+		}(resolved.Owner, resolved.ID, ids, versions)
 		return nil
 	})
 	if err != nil {

@@ -276,12 +276,7 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 	}
 	if runtimeID != "" && s.config.RuntimeID == "" {
 		s.config.RuntimeID = runtimeID
-		var saved struct {
-			RuntimeID string   `json:"runtime_id"`
-			Agents    []string `json:"agents"`
-			Roots     []string `json:"roots"`
-		}
-		if data, err := os.ReadFile(cloudtarget.TakeoverPreferencesPath(s.home)); err == nil && json.Unmarshal(data, &saved) == nil && saved.RuntimeID == runtimeID {
+		if saved, ok := cloudtarget.ReadTakeoverPreferences(cloudtarget.TakeoverPreferencesPath(s.home), runtimeID); ok {
 			for _, id := range saved.Agents {
 				if launcher.Supported[id] {
 					s.selected[id] = true
