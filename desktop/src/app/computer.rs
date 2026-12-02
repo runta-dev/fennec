@@ -46,7 +46,7 @@ mod native {
     use gpui::{Bounds, Pixels, Window};
     use objc2::{class, msg_send};
     use objc2::encode::{Encode, Encoding};
-    use objc2::rc::Retained;
+    use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyObject, Bool};
     use objc2_foundation::NSString;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -97,7 +97,7 @@ mod native {
                 let configuration: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
                 let store: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore];
                 let _: () = msg_send![&*configuration, setWebsiteDataStore: &*store];
-                let allocated: Retained<AnyObject> = msg_send![class!(WKWebView), alloc];
+                let allocated: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
                 let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: Rect::default(), configuration: &*configuration];
                 let container: Retained<AnyObject> = msg_send![class!(NSView), new];
                 let _: () = msg_send![&*container, setWantsLayer: Bool::YES];
@@ -135,7 +135,7 @@ mod native {
             let mut surfaces = surfaces.borrow_mut();
             let Some(surface) = surfaces.get_mut(id) else { return; };
             if surface.expanded.is_some() { return; }
-            let allocated: Retained<AnyObject> = msg_send![class!(NSWindow), alloc];
+            let allocated: Allocated<AnyObject> = msg_send![class!(NSWindow), alloc];
             let rect = Rect { origin: Point { x: 100.0, y: 100.0 }, size: Size { width: 1024.0, height: 576.0 } };
             let window: Retained<AnyObject> = msg_send![allocated, initWithContentRect: rect, styleMask: 15usize, backing: 2usize, defer: Bool::NO];
             let _: () = msg_send![&*window, setReleasedWhenClosed: Bool::NO];

@@ -205,6 +205,16 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 	record := &Record{ID: id, Project: input.Project, State: "active", Message: message.ID, Session: session}
 	record.Profile = filepath.Join(session.Root, "profile")
 	service.records[id] = record
+	go func() {
+		<-session.done[len(session.done)-1]
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		if record.State == "active" {
+			record.State = "failed"
+			store.FinishComputer(record.Project, record.ID, "failed")
+			session.Close()
+		}
+	}()
 	writer.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(writer).Encode(record)
 }
