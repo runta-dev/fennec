@@ -437,11 +437,12 @@ pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
 /// and style as drawn project icons (FEN-380: flat, round like Grok Bot's
 /// avatars; no gradient, edge or shadow).
 /// A project without an icon yet: its initial on a pale tint of its colour,
-/// like the drawn icons (FEN-474: a deep line of the hue on its tint in
-/// light, a light line on a dark tint in dark).
+/// A project's initial in a vibrant solid circle, matching the high-contrast
+/// drawn icons (FEN-598 scheme A: saturated solid circle + bold white letter,
+/// readable on both dark and light sidebars).
 pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
     let hue = crate::settings::parse_hex(color).unwrap_or(c("orange"));
-    let (tint, ink) = mark_colors(hue, crate::settings::get().dark);
+    let (bg, ink) = mark_colors(hue);
     let initial: String = name
         .chars()
         .find(|ch| ch.is_alphanumeric())
@@ -451,25 +452,24 @@ pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
         .size(px(size))
         .flex_none()
         .rounded_full()
-        .bg(tint)
+        .bg(bg)
         .text_color(ink)
-        .text_size(px((size * 0.44).round()))
-        .font_weight(FontWeight::MEDIUM)
+        .text_size(px((size * 0.46).round()))
+        .font_weight(FontWeight::BOLD)
         .flex()
         .items_center()
         .justify_center()
         .child(initial)
 }
 
-/// The tint and the letter colour of `project_mark`, near the palette of
-/// drawn icons (`projectIconColors` in internal/board/project_icon.go).
-fn mark_colors(hue: Hsla, dark: bool) -> (Hsla, Hsla) {
-    let s = hue.s.min(0.9);
-    if dark {
-        (hsla(hue.h, s * 0.45, 0.19, 1.0), hsla(hue.h, s * 0.85, 0.80, 1.0))
-    } else {
-        (hsla(hue.h, s, 0.93, 1.0), hsla(hue.h, s * 0.75, 0.38, 1.0))
-    }
+/// The vibrant solid circle and pure white letter colour of `project_mark`,
+/// harmonised with `projectIconColors` in internal/board/project_icon.go (FEN-598).
+fn mark_colors(hue: Hsla) -> (Hsla, Hsla) {
+    let s = if hue.s < 0.08 { 0.16 } else { hue.s.clamp(0.68, 0.88) };
+    // Keep lightness in a vivid mid-range so white text and both dark (#0e0e0e)
+    // and light (#f2f2f5) sidebars stay clearly separated.
+    let l = if hue.h > 0.10 && hue.h < 0.22 { 0.44 } else { 0.48 };
+    (hsla(hue.h, s, l, 1.0), hsla(0.0, 0.0, 1.0, 1.0))
 }
 
 /// The starter project's fox for the current appearance (FEN-474).

@@ -24,11 +24,12 @@ var RenderIcon func(svg []byte) (string, error)
 // maxDescription is the longest project description, in characters.
 const maxDescription = 300
 
-// iconStyle tells the agent how to draw a project icon (FEN-474): only a
-// line glyph on the 24 grid, and a palette colour; Fennec draws the rest.
+// iconStyle tells the agent how to draw a project icon (FEN-598 scheme A):
+// a bold, rounded white silhouette on a vibrant solid circle; Fennec owns the
+// palette, sizing, and rendering.
 func iconStyle(p Project) string {
-	return fmt.Sprintf(`Icon style (a thin line glyph on a pale tint, like Fennec's other project icons): write only the glyph, as an SVG with viewBox="0 0 24 24" in the style of Lucide icons: strokes only, fill="none" and stroke="currentColor", with no fills, colours, stroke widths, text or transforms of your own. Fennec draws every line %s wide with round caps and joins, centres the glyph in the round icon and adds the tinted background, in a light and a dark version. Draw one simple object that stands for what the project is (a few shapes, nothing decorative, no letters), filling about 18 to 20 of the 24 units and centred on the grid, so it still reads at 20 px; draw a dot as a <circle> with r="0.25". Use only <path>, <circle>, <ellipse>, <rect>, <line>, <polyline> and <polygon>, at most %d of them. Pick the colour that suits the project by adding its name after the file: %s (without one it is %s).`,
-		ProjectIconStroke, watcherIconShapes, strings.Join(ProjectIconColorNames, ", "), DefaultIconColor(p.ID))
+	return fmt.Sprintf(`Icon style (a bold, rounded white silhouette on a vibrant solid circle, like Fennec's other project icons): write only the foreground glyph as an SVG with viewBox="0 0 24 24", using filled, plump, rounded shapes (fill="currentColor", generous corner radii and smooth curves — not thin line art). For 1 to 3 clear interior cutouts (such as eyes, a screen, or a >_ prompt), use fill="background" (or fill="none" with stroke="background" and stroke-width around %s); do not use custom hex colours, gradients, shadows, text, or transforms. Fennec centres the glyph large (62%% of the round icon) in pure white on a saturated solid circle that reads crisply on both dark and light sidebars. Draw one simple, unmistakable object for the project filling about 19 to 20 of the 24 units so it still reads at 20 px. Use only <path>, <circle>, <ellipse>, <rect>, <line>, <polyline> and <polygon>, at most %d of them. Pick the colour that suits the project by adding its name after the file: %s (without one it is %s).`,
+		ProjectIconCutoutStroke, watcherIconShapes, strings.Join(ProjectIconColorNames, ", "), DefaultIconColor(p.ID))
 }
 
 // ProjectInfo is what `queue project` prints: the project as people see it in

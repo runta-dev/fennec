@@ -22,7 +22,7 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	r, _ = s.Request(p.ID, r.Number)
 
 	prompt := RunPrompt(p, r, "fennec-terminal queue")
-	for _, want := range []string{"no description and no icon yet", "fennec-terminal queue describe " + p.ID + " 1 claude calm-fox", "fennec-terminal queue icon " + p.ID + " 1 claude calm-fox <file.svg> <colour>", `viewBox="0 0 24 24"`, "stroke=\"currentColor\"", "indigo", DefaultIconColor(p.ID)} {
+	for _, want := range []string{"no description and no icon yet", "fennec-terminal queue describe " + p.ID + " 1 claude calm-fox", "fennec-terminal queue icon " + p.ID + " 1 claude calm-fox <file.svg> <colour>", `viewBox="0 0 24 24"`, `fill="currentColor"`, `fill="background"`, "indigo", DefaultIconColor(p.ID)} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, prompt)
 		}
@@ -42,18 +42,18 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	var drawn []string
 	RenderIcon = func(svg []byte) (string, error) { drawn = append(drawn, string(svg)); return pngIcon, nil }
 	glyph := filepath.Join(t.TempDir(), "delivery.svg")
-	os.WriteFile(glyph, []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M3 11h18"/></svg>`), 0o600)
+	os.WriteFile(glyph, []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor"/><rect x="7" y="9" width="10" height="4" rx="1" fill="background"/></svg>`), 0o600)
 	out.Reset()
 	if err := AgentCommand(s.Home, []string{"icon", p.ID, "1", "claude", "calm-fox", glyph, "teal"}, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	p, _ = s.Project(p.ID)
-	if p.Icon != pngIcon || p.IconDark != pngIcon || p.Description != "Parcel tracking for the courier app." {
+	if p.Icon != pngIcon || p.IconDark != "" || p.Description != "Parcel tracking for the courier app." {
 		t.Fatalf("%+v", p)
 	}
-	// Fennec drew both versions: the teal tints, our stroke, the glyph's shapes.
-	if len(drawn) != 2 || !strings.Contains(drawn[0], `fill="#d1f3f2"`) || !strings.Contains(drawn[1], `fill="#0a3535"`) ||
-		!strings.Contains(drawn[0], `stroke-width="1.6"`) || strings.Contains(drawn[0], `stroke-width="2"`) || !strings.Contains(drawn[0], `<path d="M3 11h18"/>`) {
+	// Fennec drew one vibrant teal icon (works in both light and dark) with white foreground and teal cutout.
+	if len(drawn) != 1 || !strings.Contains(drawn[0], `fill="#0d9488"`) ||
+		!strings.Contains(drawn[0], `fill="#ffffff"`) || !strings.Contains(drawn[0], `rx="3" ry="3"`) {
 		t.Fatalf("%q", drawn)
 	}
 	for _, bad := range []string{"crimson"} {
@@ -61,10 +61,10 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 			t.Fatalf("colour %q accepted", bad)
 		}
 	}
-	filled := filepath.Join(t.TempDir(), "filled.svg")
+	filled := filepath.Join(t.TempDir(), "custom-color.svg")
 	os.WriteFile(filled, []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#f00"/></svg>`), 0o600)
 	if err := AgentCommand(s.Home, []string{"icon", p.ID, "1", "claude", "calm-fox", filled}, nil, &out); err == nil {
-		t.Fatal("a filled glyph was accepted")
+		t.Fatal("a custom-colour glyph was accepted")
 	}
 	if note := projectInfoNote(p, r, "fen queue"); strings.Contains(note, "yet") || !strings.Contains(note, "fen queue project "+p.ID) {
 		t.Fatal(note)
