@@ -31,7 +31,7 @@ func newWrappedFake(t *testing.T, found []string, input string, tty bool) *wrapp
 		open:   func(p string) error { f.opened = append(f.opened, p); return nil },
 		now:    func() time.Time { return time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC) },
 		chrome: func(string, string) string { return "" },
-		writeDeck: func(r wrapped.Report, dir, chrome, music, name string, log io.Writer) error {
+		writeDeck: func(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
 			io.WriteString(log, "wrote "+filepath.Join(dir, "index.html")+"\n")
 			io.WriteString(log, "no music: put a looping track somewhere\n")
 			if err := os.MkdirAll(dir, 0700); err != nil {
@@ -234,7 +234,10 @@ func TestWrappedOpenFailureFallsBack(t *testing.T) {
 }
 
 func TestWrappedJSONAndFlags(t *testing.T) {
-	for _, args := range [][]string{{"--json", "--html"}, {"--json", "--no-open"}, {"--json", "--chrome", "x"}, {"--ask-agents"}, {"--year", "1999"}} {
+	if strings.Contains(wrappedUsage, "--music") || strings.Contains(fenControlHelp, "--music") {
+		t.Fatalf("wrapped help/usage still mentions --music")
+	}
+	for _, args := range [][]string{{"--json", "--html"}, {"--json", "--no-open"}, {"--json", "--chrome", "x"}, {"--ask-agents"}, {"--music", "track.mp3"}, {"--music"}, {"--year", "1999"}} {
 		f := newWrappedFake(t, []string{"claude"}, "y\n", true)
 		if err := runWrapped(args, f.io); err == nil || err.Error() != wrappedUsage {
 			t.Fatalf("%v: %v", args, err)

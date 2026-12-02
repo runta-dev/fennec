@@ -167,10 +167,10 @@ func TestOutputDirMustBeIgnored(t *testing.T) {
 func TestWriteHTMLWithoutChrome(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	var log strings.Builder
-	if err := Write(report(t), dir, "", "", "", &log); err != nil {
+	if err := Write(report(t), dir, "", "", &log); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || !strings.Contains(log.String(), "no local Chrome") || !strings.Contains(log.String(), "music.mp3") {
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || !strings.Contains(log.String(), "no local Chrome") || !strings.Contains(log.String(), "music.mp3") || strings.Contains(log.String(), "--music") {
 		t.Fatalf("log %q %v", log.String(), err)
 	}
 }
@@ -263,7 +263,7 @@ func TestDisplayNameFallbacks(t *testing.T) {
 func TestNameStaysOutOfJSON(t *testing.T) {
 	r := report(t)
 	dir := filepath.Join(t.TempDir(), "out")
-	if err := Write(r, dir, "", "", "Fixture Sharer", io.Discard); err != nil {
+	if err := Write(r, dir, "", "Fixture Sharer", io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	page, _ := os.ReadFile(filepath.Join(dir, "index.html"))

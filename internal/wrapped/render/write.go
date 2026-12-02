@@ -43,9 +43,8 @@ func personaCard(r wrapped.Report) int {
 }
 
 // Write puts index.html and, when chrome is set, card-1.png .. card-N.png, one per card
-// into dir. music, when set, is copied to dir/music.mp3; an existing
-// dir/music.mp3 is used as is. Notes go to log.
-func Write(r wrapped.Report, dir, chrome, music, name string, log io.Writer) error {
+// into dir. An existing dir/music.mp3 is used as is. Notes go to log.
+func Write(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
 	if err := CheckOutputDir(dir); err != nil {
 		return err
 	}
@@ -53,19 +52,10 @@ func Write(r wrapped.Report, dir, chrome, music, name string, log io.Writer) err
 		return err
 	}
 	track := filepath.Join(dir, "music.mp3")
-	if music != "" {
-		data, err := os.ReadFile(music)
-		if err != nil {
-			return fmt.Errorf("--music: %w", err)
-		}
-		if err = os.WriteFile(track, data, 0600); err != nil {
-			return err
-		}
-	}
 	_, err := os.Stat(track)
 	hasMusic := err == nil
 	if !hasMusic {
-		fmt.Fprintf(log, "no music: put a looping track at %s (or pass --music <file>) to add sound\n", track)
+		fmt.Fprintf(log, "no music: put a looping track at %s to add sound\n", track)
 	}
 	pngs := chrome != ""
 	if !pngs {
