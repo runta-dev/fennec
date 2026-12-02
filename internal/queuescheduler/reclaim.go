@@ -45,6 +45,7 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 	inUse := map[string]bool{}
 	current := map[string]bool{}
 	pending := []item{}
+	stops := []item{}
 	all := []board.Summary{}
 	for _, p := range projects {
 		// Read only: every 2 s, so the summaries aren't copied (FEN-468).
@@ -55,6 +56,9 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 		}
 		for _, r := range list {
 			all = append(all, r)
+			if r.Stop != nil {
+				stops = append(stops, item{p.ID, r})
+			}
 			current[r.ExecutionSession()] = true
 			if r.Status == board.Resolved {
 				pending = append(pending, item{p.ID, r})
@@ -72,7 +76,11 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 			live[v.ID] = append(live[v.ID], v)
 		}
 	}
+	gone := map[string]bool{}
 	end := func(t Session) bool {
+		if gone[t.Address] {
+			return true
+		}
 		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err := ender.End(attempt, t.Address)
 		cancel()
@@ -80,6 +88,7 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 			s.report(err)
 			return false
 		}
+		gone[t.Address] = true
 		return true
 	}
 	for _, r := range all {
@@ -87,6 +96,13 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 			if run.Location == s.Store.Role && run.Session != "" && len(live[run.Session]) > 0 {
 				hereLive = true
 			}
+		}
+	}
+	// A stop someone asked for (FEN-615) ends its session now, even in
+	// the middle of a turn: that is what stopping means.
+	for _, r := range stops {
+		if !s.stop(r.project, r.request, listed, end) {
+			hereLive = true
 		}
 	}
 	ended := map[string]bool{}
@@ -148,4 +164,32 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 		}
 	}
 	return hereLive
+}
+
+// stop carries out request r's pending stop on this computer: it ends every
+// live terminal of the stopped session, or labelled with the request, busy
+// or not, then records it (board.Store.Stopped). Only the computer that runs
+// the request acts. It reports false when a terminal could not be ended.
+func (s Scheduler) stop(project string, r board.Summary, listed []Session, end func(Session) bool) bool {
+	if r.RunLocation != "" && r.RunLocation != s.Store.Role {
+		return true
+	}
+	session := r.Stop.Session
+	ok := true
+	for _, t := range listed {
+		if t.State != "live" || t.Address == "" {
+			continue
+		}
+		if t.ID != session && !(t.ID != "" && t.ID == r.ExecutionSession()) && !(t.Project == project && t.Request == r.Number) {
+			continue
+		}
+		if !end(t) {
+			ok = false
+		}
+	}
+	if ok {
+		_, err := s.Store.Stopped(project, r.Number, session)
+		s.report(err)
+	}
+	return ok
 }

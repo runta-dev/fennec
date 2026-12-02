@@ -298,7 +298,7 @@ var toolList = []map[string]any{
 	{
 		"name": "thread",
 		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent). " +
-			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = start a failed or needs-you thread again at once). " +
+			"action=status changes a thread's status (needs ref and status: done = mark it done, stopping its session first if it is still running; stop = stop a running thread's session without closing it (it then needs the person); reopen = reopen a done thread; retry = start it again at once, stopping a running session first). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
 			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying). " +
 			"action=ask puts a decision or manual action request only the person can handle about a needs-you thread to them, as its own short channel message with semantic buttons (needs ref and question; kind = \"approve\" for Approve / Disagree [default], or \"action\" for I did it / Not now when asking the person to perform a step themselves; approve = the follow-up the primary button sends the thread, or, when its agent waits on a question in its session, answers / allow as for answer). The primary button sends that answer to the thread for them, so they type nothing; the secondary button sends nothing and tells you. One ask per thread; it replaces your earlier unanswered ask about it. Never put such a question inside a summary or another post.",
@@ -317,7 +317,7 @@ var toolList = []map[string]any{
 				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
 				"agent":       map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
 				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer, ask: the thread, e.g. FEN-12."},
-				"status":      map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
+				"status":      map[string]any{"type": "string", "enum": []string{"done", "stop", "reopen", "retry"}},
 				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images or files the person posted in the channel, to give the thread's agent."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of files or images the person posted in the channel, to give the thread's agent."},
@@ -551,29 +551,57 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
-		var r board.Request
+		r, err := t.Store.Request(p.ID, n)
+		if err != nil {
+			return "", err
+		}
+		// FEN-615: a running thread is stopped first (its session ends even
+		// mid-turn), never refused for running and never shown as failed.
+		running := r.Running()
 		switch status {
 		case "done":
-			r, err = t.Store.Change(p.ID, n, board.Resolved)
+			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopDone)
+		case "stop":
+			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopOnly)
 		case "reopen":
+			if r.Status != board.Resolved {
+				return fmt.Sprintf("%s-%d is already open (%s).", p.Key, n, r.Status), nil
+			}
 			r, err = t.Store.Change(p.ID, n, board.NeedsYou)
 		case "retry":
-			r, err = t.Store.Retry(p.ID, n)
+			if running {
+				r, err = t.Store.Stop(p.ID, n, t.Author, board.StopRetry)
+			} else {
+				r, err = t.Store.Retry(p.ID, n)
+			}
 		default:
-			return "", errors.New("status is done, reopen or retry")
+			return "", errors.New("status is done, stop, reopen or retry")
 		}
 		if errors.Is(err, board.ErrConflict) {
+			if status == "stop" {
+				return "", fmt.Errorf("%s-%d is %s, not running; nothing to stop", p.Key, n, r.Status)
+			}
 			return "", fmt.Errorf("%s-%d is %s; %s does not apply to it", p.Key, n, r.Status, status)
 		}
 		if err != nil {
 			return "", err
 		}
-		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), map[string]string{"done": "marked done", "reopen": "reopened", "retry": "retried"}[status], status, "")
+		verb := map[string]string{"done": "marked done", "stop": "stopped", "reopen": "reopened", "retry": "retried"}[status]
+		if running && status == "done" {
+			verb = "stopped and marked done"
+		}
+		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), verb, status, "")
 		if r.Trigger != "" && status == "done" {
 			// #572: a trigger's thread closes in its activity, not the channel.
 			ref := fmt.Sprintf("%s-%d", p.Key, n)
 			t.Store.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: r.Trigger, Kind: board.IngestionAction, Ref: ref, Number: n,
 				Text: ref + " done: " + oneLine(r.Title, 120), Code: "closed", Verb: "done", Detail: oneLine(r.Title, 160)})
+		}
+		switch {
+		case running && status == "retry":
+			return fmt.Sprintf("Stopping %s-%d's run; a new run starts as soon as its session has ended.", p.Key, n), nil
+		case running:
+			return fmt.Sprintf("%s-%d is now %s; its session is being stopped.", p.Key, n, r.Status), nil
 		}
 		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
 	case "follow_up":

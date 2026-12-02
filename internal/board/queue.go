@@ -225,7 +225,9 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	if err != nil {
 		return r, err
 	}
-	if r.Session != session || r.Agent != agent {
+	// A run someone stopped no longer reports (FEN-615): its session is
+	// being ended, and the thread already shows what the stop decided.
+	if r.Session != session || r.Agent != agent || r.Stop != nil && r.Stop.Session == r.ExecutionSession() {
 		return r, ErrConflict
 	}
 	// An agent cannot mark a request done; its finished work awaits review.

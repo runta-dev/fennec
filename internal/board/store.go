@@ -251,6 +251,9 @@ type Request struct {
 	// wake. Empty: the person asked for it. The owner agent marks such a
 	// thread done itself when it is finished, without asking the person.
 	Trigger string `json:"trigger,omitempty"`
+	// Stop is a stop someone asked for that the scheduler has not carried
+	// out yet (FEN-615, stop.go): it ends the session even mid-turn.
+	Stop *Stopping `json:"stop,omitempty"`
 }
 
 // Summary is a request without its thread, for lists.

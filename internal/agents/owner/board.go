@@ -79,6 +79,9 @@ type ThreadBoard interface {
 	SetRequestTrigger(project string, n int, trigger string) error
 	Change(project string, n int, status string) (board.Request, error)
 	Retry(project string, n int) (board.Request, error)
+	// Stop stops a running thread's session, then leaves it needs-you,
+	// done or retried (FEN-615).
+	Stop(project string, n int, by, then string) (board.Request, error)
 	FollowUp(project string, n int, author, body string, attachments []board.Attachment) (board.Request, error)
 	Answer(project string, n int, a board.Answer) (board.Request, error)
 	// PostDecision puts a needs-you thread's decision to the person, with

@@ -45,7 +45,7 @@ func (s Store) begin(p Project, r *Request, now time.Time) {
 		// agents it picks among.
 		agent = p.DefaultAgent()
 	}
-	r.Updated, r.Reclaim, r.Closed = now, false, nil
+	r.Updated, r.Reclaim, r.Closed, r.Stop = now, false, nil, nil
 	clearQuestion(r)
 	if agent == "" {
 		r.Status, r.Failure, r.Session, r.RunLocation = Failed, NoAgentFailure, "", ""
