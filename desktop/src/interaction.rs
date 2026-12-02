@@ -95,7 +95,8 @@ pub fn row(key: &str, item: AnyElement) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{begin, rekey, sent, view, SAMPLE};
+    use std::time::Instant;
 
     #[test]
     fn cached_rows_become_visible_without_another_child_paint() {
