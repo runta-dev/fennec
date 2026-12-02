@@ -119,7 +119,7 @@ func TestRunsOnClaudeAndFallsBackToCodex(t *testing.T) {
 	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
 	lastAgent := func() (string, string) {
 		c, _ := s.Main(p.ID)
-		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working {
+		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working && c.InFlight == nil {
 			return m.Body, m.Model
 		}
 		return "", ""
@@ -212,7 +212,7 @@ func TestRunFollowsTheSavedModelOrder(t *testing.T) {
 	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
 	reply := func() string {
 		c, _ := s.Main(p.ID)
-		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working {
+		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working && c.InFlight == nil {
 			return m.Model
 		}
 		return ""

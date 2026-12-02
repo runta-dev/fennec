@@ -124,7 +124,8 @@ func TestNoOtherModelPath(t *testing.T) {
 }
 
 func TestMagpieUnavailableRetriesSilently(t *testing.T) {
-	defer func(a, b time.Duration) { retryFirst, retryMax = a, b }(retryFirst, retryMax)
+	prevFirst, prevMax := retryFirst, retryMax
+	t.Cleanup(func() { retryFirst, retryMax = prevFirst, prevMax })
 	retryFirst, retryMax = 300*time.Millisecond, 300*time.Millisecond
 	f := newFakeMagpie(t)
 	dead, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -243,7 +244,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 	runOwner(t, ctx, Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}})
 	lastAgent := func() string {
 		c, _ := s.Main(p.ID)
-		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working {
+		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working && c.InFlight == nil {
 			return m.Body
 		}
 		return ""
