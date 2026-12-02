@@ -169,7 +169,7 @@ func TestAgendaAlignPace(t *testing.T) {
 		t.Fatal(err)
 	}
 	aw := agendaWakes(t, s, p)
-	if len(aw) != 1 || !strings.Contains(aw[0].Body, "approved the metrics") || !strings.Contains(aw[0].Body, "{NOW}") && !strings.Contains(aw[0].Body, "milestone in Now") {
+	if len(aw) != 1 || !strings.Contains(aw[0].Body, "approved the metrics") || !strings.Contains(aw[0].Body, "{NOW}") && !strings.Contains(aw[0].Body, "milestone in Priorities") {
 		t.Fatalf("approve wake: %+v", aw)
 	}
 	takeAll(t, s, p)
@@ -262,7 +262,7 @@ func TestAgendaAlignWiring(t *testing.T) {
 	}
 	r.Agenda.AlignOff = false
 	sys := r.systemPrompt(p.ID)
-	for _, want := range []string{"Agenda alignment: when the agenda is empty", "agenda action=metrics", `"Agenda alignment" (议程对齐)`} {
+	for _, want := range []string{"Agenda alignment: when the agenda is empty", "agenda action=metrics", `"Roadmap alignment" (Roadmap 对齐)`} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
