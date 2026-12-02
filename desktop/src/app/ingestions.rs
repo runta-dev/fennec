@@ -94,23 +94,33 @@ pub(crate) enum StopStep {
 }
 
 impl FennecWindow {
-    /// Keeps the shown project's ingestion list fresh in the background
-    /// (every 9 s, whichever tab is showing), so the Ingestions tab opens on
-    /// it at once; and the open modal's ingestion every 3 s. The list is a
+    /// Keeps the shown project's ingestion list fresh while the Routines tab
+    /// shows it (every 9 s), reads each project's once so the tab opens on it
+    /// at once; and the open modal's ingestion every 3 s. The list is a
     /// few hundred bytes; the cost of a read is the trip to the cloud board
     /// (about 0.3 s from the Mac), so nothing waits on it on screen.
     pub(super) fn follow_ingestions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let mut round = 0u64;
+            // FEN-468: the list is read in the background only while the
+            // Routines tab shows it, and once per project so the tab still
+            // opens on it at once; trigger changes in the channel read it
+            // too (triggers_changed). It was read every 9 s on any tab: a
+            // trip to the cloud board through the Mac daemon each time.
+            let mut prefetched: Option<String> = None;
             loop {
-                let Ok((list, open)) = this.update(cx, |this, _| {
-                    (this.channel_project().map(str::to_owned), this.ingestion_modal.is_some())
+                let Ok((list, open, shown)) = this.update(cx, |this, _| {
+                    (this.channel_project().map(str::to_owned), this.ingestion_modal.is_some(), this.side_tab == SideTab::Ingestions)
                 }) else {
                     return;
                 };
                 let alive = this.update(cx, |this, cx| {
-                    if let Some(project) = list.filter(|_| round % 3 == 0) {
-                        this.fetch_ingestion_list(project, cx);
+                    if let Some(project) = list {
+                        let first = prefetched.as_deref() != Some(project.as_str()) && !this.ingestion_feeds.contains_key(&project);
+                        if first || shown && round % 3 == 0 {
+                            prefetched = Some(project.clone());
+                            this.fetch_ingestion_list(project, cx);
+                        }
                     }
                     if open {
                         this.fetch_ingestion_detail(cx);
