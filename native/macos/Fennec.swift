@@ -167,6 +167,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         item.button?.action = #selector(statusItemClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         buildPopup()
+        // FEN-609: Desktop asks the menu bar app to open on Agents (or directly
+        // on an agent's model picker when object names an agent id).
+        DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.runta.fennec.open-panel"), object: nil, queue: .main) { [weak self] note in
+            guard let self, !self.installationPending else { return }
+            let agent = (note.object as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            self.refreshAgents()
+            self.showPopupInForeground()
+            self.render("openAgentsTab", [agent])
+        }
 	    prepareApplicationInstallation { [weak self] application in
 	        guard let self,let application else{return}
 	        self.control.useInstalledApplication(application)

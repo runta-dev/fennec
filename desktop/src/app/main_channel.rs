@@ -73,10 +73,14 @@ pub(crate) struct MainState {
     /// A channel came back scrolled up (FEN-322): the read that catches it
     /// up doesn't move the list.
     hold_scroll: bool,
-    /// FEN-336: whether the last frame drew the typing bubble. When it
-    /// appears with the list at the bottom, the list scrolls to show it
-    /// whole (it comes without a new message, which is what scrolls).
+    /// FEN-336: whether the last frame drew the typing bubble (or FEN-609's
+    /// agent readiness notice). When it appears with the list at the bottom,
+    /// the list scrolls to show it whole (it comes without a new message, which
+    /// is what scrolls).
     typing_shown: std::cell::Cell<bool>,
+    /// FEN-609: whether any cloud agent/model is configured, from `state.get`.
+    pub(super) agent_readiness: readiness::AgentReadiness,
+    agent_readiness_polling: bool,
     /// FEN-344: the messages rising into place now (`enter`).
     entering: std::cell::RefCell<enter::Entering>,
     /// FEN-382: the list gliding down to a new message (`follow`).
@@ -246,6 +250,8 @@ impl MainState {
             prewarmed_scope: None,
             hold_scroll: false,
             typing_shown: std::cell::Cell::new(false),
+            agent_readiness: readiness::AgentReadiness::ReadyOrUnknown,
+            agent_readiness_polling: false,
             entering: Default::default(),
             follow: std::cell::Cell::new(None),
             jump: Default::default(),
@@ -608,6 +614,7 @@ impl FennecWindow {
     pub(super) fn open_main(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
         let again = self.main.project.as_deref() == Some(project.as_str());
         self.sync_main(project, window, cx);
+        self.refresh_agent_readiness(cx);
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         if again {
             self.main.follow.set(None);
@@ -1036,6 +1043,57 @@ impl FennecWindow {
         if let Some((project, message_id)) = play_notify {
             self.play_notify_sound(&project, message_id, now);
         }
+        if !self.main.channel.working && self.main.channel.awaiting_agent() {
+            self.refresh_agent_readiness(cx);
+        }
+    }
+
+    /// FEN-609: reads `state.get` from the local daemon to check whether any
+    /// cloud agent/model is configured. While the channel is waiting on an
+    /// unconfigured agent, rechecks every 2 s until an agent is ready so the
+    /// notice disappears as soon as the person signs in or picks a model.
+    pub(super) fn refresh_agent_readiness(&mut self, cx: &mut Context<Self>) {
+        if self.board_scope.is_none() || crate::preview::active() || crate::shot::background() {
+            return;
+        }
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let state = cx
+                .background_spawn(async { crate::control::call("state.get", serde_json::json!({})).ok() })
+                .await;
+            let Some(state) = state else {
+                return;
+            };
+            let next = readiness::parse_agent_readiness(&state);
+            let schedule_recheck = this
+                .update(cx, |this, cx| {
+                    if this.main.agent_readiness != next {
+                        this.main.agent_readiness = next.clone();
+                        cx.notify();
+                    }
+                    let waiting = !this.main.channel.working
+                        && (this.main.channel.awaiting_agent()
+                            || this.main.pending.iter().any(|p| p.failed.is_none()));
+                    if next.is_blocked() && waiting && !this.main.agent_readiness_polling {
+                        this.main.agent_readiness_polling = true;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if schedule_recheck {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.main.agent_readiness_polling = false;
+                    let waiting = !this.main.channel.working
+                        && (this.main.channel.awaiting_agent()
+                            || this.main.pending.iter().any(|p| p.failed.is_none()));
+                    if this.main.agent_readiness.is_blocked() && waiting {
+                        this.refresh_agent_readiness(cx);
+                    }
+                });
+            }
+        }));
     }
 
     /// FEN-550: plays the prewarmed in-process notification chime when enabled.
@@ -1152,6 +1210,7 @@ impl FennecWindow {
         self.main.follow.set(None);
         self.main.scroll.scroll_to_bottom();
         cx.notify();
+        self.refresh_agent_readiness(cx);
         self.post_pending(project, token, window, cx);
     }
 
@@ -1597,10 +1656,17 @@ impl FennecWindow {
         // A failed send wakes nobody, so it shows no typing bubble. A sent
         // one shows it until the owner agent answers (FEN-336): while it is
         // on its way, while no owner agent has taken it, and while one works.
-        let working = self.main.channel.working
-            || self.main.channel.awaiting_agent()
+        // FEN-609: when no cloud agent or model is available, suppress the
+        // typing indicator and show a restrained prompt guiding the person to
+        // sign in or choose a model in the menu bar.
+        let owner_working = self.main.channel.working;
+        let waiting_for_reply = self.main.channel.awaiting_agent()
             || self.main.pending.iter().any(|p| p.failed.is_none());
-        if working && !self.main.typing_shown.get() {
+        let agent_notice = (!owner_working && waiting_for_reply && self.main.agent_readiness.is_blocked())
+            .then(|| self.main.agent_readiness.clone());
+        let working = owner_working || (waiting_for_reply && agent_notice.is_none());
+        let trailing = working || agent_notice.is_some();
+        if trailing && !self.main.typing_shown.get() {
             // The last frame's offset: at the bottom, it stays there with the
             // bubble below the last message in view, not under the box.
             let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0);
@@ -1610,11 +1676,11 @@ impl FennecWindow {
                 self.main.scroll.scroll_to_bottom();
             }
         }
-        self.main.typing_shown.set(working);
+        self.main.typing_shown.set(trailing);
         // FEN-452: what this frame built, measured at the next one; off
         // plan (the items changed with no notify of the window), the next
         // frame builds everything.
-        if self.main.cull.borrow_mut().built(&plan, built.keys, built.full, working) {
+        if self.main.cull.borrow_mut().built(&plan, built.keys, built.full, trailing) {
             window.request_animation_frame();
         }
         let empty = self.main.loaded && items.is_empty();
@@ -1673,7 +1739,38 @@ impl FennecWindow {
             )
             .children(items)
             // FEN-318: a typing bubble, not a line of text.
-            .when(working, |d| d.child(bubbles::typing(last_rise)));
+            .when(working, |d| d.child(bubbles::typing(last_rise)))
+            // FEN-609: when no agent or model is configured, guide the person
+            // to the menu bar instead of spinning the typing dots forever.
+            .when_some(agent_notice, |d, readiness| {
+                let (hint, button_label, button_id, target_agent) = match readiness {
+                    readiness::AgentReadiness::ModelSelectionRequired { agent } => (
+                        t("channel_choose_model_hint"),
+                        t("channel_choose_model"),
+                        "main-agent-choose-model",
+                        Some(agent),
+                    ),
+                    _ => (
+                        t("channel_sign_in_agent_hint"),
+                        t("channel_open_menubar"),
+                        "main-agent-open-menubar",
+                        None,
+                    ),
+                };
+                let action = super::mark_done::message_button(
+                    SharedString::from(button_id),
+                    None,
+                    button_label,
+                    window,
+                )
+                .debug_selector(move || button_id.to_owned())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    readiness::open_menubar_panel(target_agent.as_deref());
+                    this.refresh_agent_readiness(cx);
+                }))
+                .into_any_element();
+                d.child(bubbles::agent_notice(hint, action, last_rise))
+            });
         let list = if revealing { waiting::reveal(episode, list) } else { list.into_any_element() };
         // FEN-406: the list ends above the composer (Grok Bot's input dock is
         // a block under its transcript too), and its last `LIST_FADE` px fade
@@ -1837,6 +1934,7 @@ mod forms;
 #[cfg(test)]
 mod jump_tests;
 mod quote;
+pub(super) mod readiness;
 mod waiting;
 #[cfg(test)]
 mod waiting_tests;

@@ -197,6 +197,29 @@ pub(super) fn typing(rise: f32) -> AnyElement {
         .into_any_element()
 }
 
+/// FEN-609: when no agent or model is available to answer the person's message,
+/// show a restrained notice bubble with a menu-bar action instead of spinning
+/// the typing indicator forever.
+pub(super) fn agent_notice(message: String, action: AnyElement, rise: f32) -> AnyElement {
+    h_flex()
+        .w_full()
+        .pt(px(10.0))
+        .child(lowered(
+            v_flex()
+                .id("main-agent-notice")
+                .debug_selector(|| "main-agent-notice".into())
+                .max_w(relative(0.8))
+                .px(px(14.0))
+                .py(px(9.0))
+                .gap(px(10.0))
+                .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill(true)), true))
+                .child(div().text_size(px(13.5)).text_color(c("f_text")).child(message))
+                .child(h_flex().w_full().justify_end().child(action)),
+            rise,
+        ))
+        .into_any_element()
+}
+
 /// The typing dots' size and spacing.
 pub(crate) const DOT: f32 = 6.0;
 pub(crate) const DOT_GAP: f32 = 4.0;

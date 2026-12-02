@@ -184,13 +184,19 @@ let pendingAgentRender = false;
 let agentEffortEditing = false;
 const finishEffortEditing=()=>{if(!agentEffortEditing)return;agentEffortEditing=false;requestAnimationFrame(()=>{if(pendingAgentRender&&!modelSaving&&!agentEffortEditing){pendingAgentRender=false;window.renderAgents(detectedAgents);}});};
 window.addEventListener('pointerup',finishEffortEditing);window.addEventListener('pointercancel',finishEffortEditing);window.addEventListener('keyup',finishEffortEditing);
-// Get started sends the user here when an agent still needs a model: open its
-// row (where the model picker is) and bring it into view.
+// Get started (FEN-596) and Desktop (FEN-609) send the user here when an agent
+// still needs a model: switch to Agents, open its row (where the model picker
+// is), and bring it into view.
 window.openAgentDetail = id => {
+  if (typeof tab === 'function') tab('agents');
   const head = document.querySelector(`#agent-list .agent-head[aria-controls="detail-${id}"]`);
   if (!head) return;
   if (expandedAgent !== id) head.click();
   head.scrollIntoView?.({behavior:'smooth',block:'start'});
+};
+window.openAgentsTab = id => {
+  if (typeof tab === 'function') tab('agents');
+  if (id) window.openAgentDetail(id);
 };
 
 window.renderAgents = agents => {

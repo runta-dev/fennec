@@ -619,6 +619,38 @@
       "en-US": "Sign in to Fennec to run requests in the cloud",
       "zh-CN": "登录 Fennec 后可在云端运行请求"
     },
+    "desktop.channel_sign_in_agent_hint": {
+      "en-GB": "Sign in to an agent in the menu bar to get replies.",
+      "en-US": "Sign in to an agent in the menu bar to get replies.",
+      "ja": "メニューバーでエージェントにサインインすると返信を受け取れます。",
+      "ko": "메뉴 막대에서 에이전트에 로그인하면 답변을 받을 수 있습니다.",
+      "zh-CN": "在菜单栏登录智能体后即可回复。",
+      "zh-TW": "在選單列登入智慧代理後即可回覆。"
+    },
+    "desktop.channel_open_menubar": {
+      "en-GB": "Open menu bar",
+      "en-US": "Open menu bar",
+      "ja": "メニューバーを開く",
+      "ko": "메뉴 막대 열기",
+      "zh-CN": "打开菜单栏",
+      "zh-TW": "打開選單列"
+    },
+    "desktop.channel_choose_model_hint": {
+      "en-GB": "Choose a model in the menu bar to get replies.",
+      "en-US": "Choose a model in the menu bar to get replies.",
+      "ja": "メニューバーでモデルを選択すると返信を受け取れます。",
+      "ko": "메뉴 막대에서 모델을 선택하면 답변을 받을 수 있습니다.",
+      "zh-CN": "在菜单栏选择模型后即可回复。",
+      "zh-TW": "在選單列選擇模型後即可回覆。"
+    },
+    "desktop.channel_choose_model": {
+      "en-GB": "Choose a model",
+      "en-US": "Choose a model",
+      "ja": "モデルを選択",
+      "ko": "모델 선택",
+      "zh-CN": "选择模型",
+      "zh-TW": "選擇模型"
+    },
     "desktop.status": {"en-US": "Status", "zh-CN": "状态"},
     "desktop.tags": {"en-US": "Tags", "zh-CN": "标签"},
     "desktop.terminal_closed": {"en-US": "Disconnected", "zh-CN": "已断开"},
