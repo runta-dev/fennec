@@ -42,6 +42,7 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	withAgenda(t, store, project, body)
 	if _, err := store.ChangeAgenda(project.ID, func(agenda *board.AgendaBook) error {
 		agenda.Reviewed = ""
+		agenda.Reformat = *now
 		return nil
 	}); err != nil {
 		t.Fatal(err)

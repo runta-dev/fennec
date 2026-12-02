@@ -212,7 +212,9 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 			oldFormat += "review outcome grouping and completed upkeep for this content revision"
 		}
 	}
-	reformat := oldFormat != "" && now.Sub(a.Reformat) >= reformatGap
+	reviewRevision := board.AgendaReviewRevision(text)
+	firstReview := text != "" && a.Reviewed != reviewRevision && a.ReviewRequested == ""
+	reformat := oldFormat != "" && (firstReview || now.Sub(a.Reformat) >= reformatGap)
 	if reformat {
 		why = append(why, "agenda format")
 	}
@@ -274,6 +276,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		b.Last, b.Woke = now, now
 		if reformat {
 			b.Reformat = now
+			b.ReviewRequested = reviewRevision
 		}
 		if weekly {
 			b.Asked = week
