@@ -12,6 +12,19 @@ import (
 	"testing"
 )
 
+func TestKnowledgeReadRoutes(t *testing.T) {
+	for _, path := range []string{"/v1/projects/fennec-c98514/knowledge/index", "/v1/projects/fennec-c98514/knowledge/index/40", "/v1/projects/fennec-c98514/knowledge/doc/decisions/one"} {
+		if !knowledgeRead.MatchString(path) {
+			t.Fatalf("knowledge read is not bounded: %s", path)
+		}
+	}
+	for _, path := range []string{"/v1/projects/x/knowledge", "/v1/projects/x/knowledge/index/no", "/v1/projects/x/requests/1"} {
+		if knowledgeRead.MatchString(path) {
+			t.Fatalf("unrelated read matched: %s", path)
+		}
+	}
+}
+
 func TestBoardReadScriptCompressesAndPreservesFailures(t *testing.T) {
 	home := t.TempDir()
 	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")

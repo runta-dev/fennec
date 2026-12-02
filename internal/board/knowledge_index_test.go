@@ -60,6 +60,9 @@ func TestKnowledgeIndexManyNotes(t *testing.T) {
 	if d := first.Items[5].Description; len([]rune(d)) > 161 || !strings.HasSuffix(d, "…") {
 		t.Fatalf("description not one short line: %q", d)
 	}
+	if first.Items[5].Type != "Decision" {
+		t.Fatalf("list lost note type: %q", first.Items[5].Type)
+	}
 	t.Logf("first page of %d notes: %d bytes in %v", n, len(raw), took)
 
 	seen := map[string]bool{}

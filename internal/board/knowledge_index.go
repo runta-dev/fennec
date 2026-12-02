@@ -24,6 +24,7 @@ import (
 // or history.
 type KnowledgeEntry struct {
 	ID          string   `json:"id"`
+	Type        string   `json:"type,omitempty"`
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
 	Status      string   `json:"status,omitempty"`
@@ -222,6 +223,7 @@ func readEntry(id, path string) (KnowledgeEntry, bool) {
 	}
 	return KnowledgeEntry{
 		ID:          id,
+		Type:        c.Type,
 		Title:       oneLine(c.Title, 200),
 		Description: oneLine(c.Description, 160),
 		Status:      c.Status,

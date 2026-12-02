@@ -21,6 +21,14 @@ final class QueueStore {
     /// of showing its skeleton until a read succeeds.
     var threadLoadFailed: Set<String> = []
     var knowledge: [String: [KnowledgeConcept]] = [:]
+    var knowledgeNext: [String: Int] = [:]
+    var knowledgeLoading: Set<String> = []
+    var knowledgeFailed: Set<String> = []
+    var knowledgeRetryMore: Set<String> = []
+    var knowledgeNotes: [String: KnowledgeConcept] = [:]
+    var knowledgeNoteLoading: Set<String> = []
+    var knowledgeNoteFailed: Set<String> = []
+    @ObservationIgnored var knowledgeReader: ((String) async throws -> Data)?
     var loaded = false
     /// The last read failed; the list shows what it had (38, 38b).
     var unavailable = false
@@ -423,13 +431,58 @@ final class QueueStore {
         }
     }
 
-    func loadKnowledge(_ project: String) async {
-        guard core != nil else { return }
-        if let concepts = try? await get("/v1/projects/\(project)/knowledge", as: [KnowledgeConcept].self) {
-            knowledge[project] = concepts
-        } else if knowledge[project] == nil {
-            knowledge[project] = []  // end the loading skeleton
+    func loadKnowledge(_ project: String, more: Bool = false) async {
+        guard core != nil || knowledgeReader != nil, !knowledgeLoading.contains(project) else { return }
+        let offset = more ? knowledgeNext[project] ?? 0 : 0
+        if more && offset == 0 { return }
+        knowledgeLoading.insert(project)
+        knowledgeFailed.remove(project)
+        defer { knowledgeLoading.remove(project) }
+        do {
+            let suffix = offset == 0 ? "" : "/\(offset)"
+            let page: KnowledgePage = try await readKnowledge("/v1/projects/\(project)/knowledge/index\(suffix)")
+            let next = page.next ?? 0
+            guard next == 0 || next > offset else { throw QueueError.demo }
+            var items = offset == 0 ? [] : knowledge[project] ?? []
+            for item in page.items {
+                if let index = items.firstIndex(where: { $0.id == item.id }) {
+                    items[index] = item
+                } else {
+                    items.append(item)
+                }
+            }
+            knowledge[project] = items
+            knowledgeNext[project] = next
+        } catch {
+            knowledgeFailed.insert(project)
+            if more { knowledgeRetryMore.insert(project) } else { knowledgeRetryMore.remove(project) }
         }
+    }
+
+    func knowledgeNote(_ project: String, _ id: String) -> KnowledgeConcept? {
+        knowledgeNotes["\(project)/\(id)"] ?? knowledge[project]?.first { $0.id == id && $0.body != nil }
+    }
+
+    func loadKnowledgeNote(_ project: String, _ id: String) async {
+        guard core != nil || knowledgeReader != nil else { return }
+        let key = "\(project)/\(id)"
+        guard !knowledgeNoteLoading.contains(key) else { return }
+        knowledgeNoteLoading.insert(key)
+        knowledgeNoteFailed.remove(key)
+        defer { knowledgeNoteLoading.remove(key) }
+        do {
+            let note: KnowledgeConcept = try await readKnowledge("/v1/projects/\(project)/knowledge/doc/\(id)")
+            knowledgeNotes[key] = note
+        } catch {
+            knowledgeNoteFailed.insert(key)
+        }
+    }
+
+    private func readKnowledge<T: Decodable>(_ path: String) async throws -> T {
+        if let knowledgeReader {
+            return try JSONDecoder().decode(T.self, from: try await knowledgeReader(path))
+        }
+        return try await get(path, as: T.self)
     }
 
     static func person(in list: [BoardRequest]) -> String {
@@ -829,6 +882,31 @@ extension QueueStore {
         store.loaded = true
         store.lastSync = .now
 #if DEBUG
+        if let state = UserDefaults.standard.string(forKey: "PreviewKnowledgeState") {
+            store.knowledge = [:]
+            var failedList = false
+            var failedNote = false
+            store.knowledgeReader = { path in
+                if state == "failed" && !failedList {
+                    failedList = true
+                    throw URLError(.timedOut)
+                }
+                if path.contains("/doc/") {
+                    if state == "failed" && !failedNote {
+                        failedNote = true
+                        throw URLError(.cannotDecodeContentData)
+                    }
+                    return try JSONEncoder().encode(KnowledgeConcept(id: "note-0", type: "decision", title: "Note 0", body: "The complete note is read only when opened."))
+                }
+                let offset = path.hasSuffix("/40") ? 40 : 0
+                let items = (offset..<offset + 40).map {
+                    KnowledgeConcept(id: "note-\($0)", type: "decision", title: "Note \($0)", description: String(repeating: "A short description. ", count: 6))
+                }
+                let data = try JSONSerialization.data(withJSONObject: ["items": try JSONSerialization.jsonObject(with: JSONEncoder().encode(items)), "next": offset == 0 ? 40 : 0])
+                try await Task.sleep(for: .seconds(0.5 + Double(data.count) / 30_000))
+                return data
+            }
+        }
         if let state = UserDefaults.standard.string(forKey: "PreviewProjectsState") {
             store.projects = []
             store.requests = [:]

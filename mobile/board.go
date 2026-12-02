@@ -32,6 +32,8 @@ var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.?=&%-]*$`)
 // that share the link, which took the list 2.3 s instead of 1.1 s (FEN-248).
 var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests$`)
 
+var knowledgeRead = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/knowledge/(index(?:/[0-9]+)?|doc/[A-Za-z0-9/_.%-]+)$`)
+
 // boardScript runs one board API call on the cloud computer, the way the
 // desktop app does there (`fennec-terminal board-call`); the body, if any,
 // goes on standard input.
@@ -64,7 +66,7 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	defer func() { err = boardError(classify(err)) }()
 	script := func(string) (string, error) { return boardScript(method, path) }
 	if method == "GET" {
-		if path != "/v1/projects" && !requestList.MatchString(path) {
+		if path != "/v1/projects" && !requestList.MatchString(path) && !knowledgeRead.MatchString(path) {
 			raw, _, err := s.runRead(script)
 			return string(raw), err
 		}

@@ -298,18 +298,18 @@ struct KnowledgeView: View {
 
     var body: some View {
         let concepts = (queues.knowledge[projectID] ?? []).filter {
-            query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || ($0.body ?? "").localizedCaseInsensitiveContains(query)
+            query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || ($0.description ?? "").localizedCaseInsensitiveContains(query)
         }
         // FEN-449: TASTE and GOAL first, in the board's order, under their own header.
         // FEN-454: the taste shared by all projects above them, under its own header.
         let global = concepts.filter { $0.global == true }
         let fixed = concepts.filter { $0.fixed == true && $0.global != true }
-        let groups = Dictionary(grouping: concepts.filter { $0.fixed != true }) { $0.type ?? "" }
+        let groups = Dictionary(grouping: concepts.filter { $0.fixed != true }) { ($0.type ?? "").lowercased() }
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if queues.knowledge[projectID] == nil {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if queues.knowledge[projectID] == nil && !queues.knowledgeFailed.contains(projectID) {
                     ListSkeleton().padding(.horizontal, -16)
-                } else if concepts.isEmpty {
+                } else if concepts.isEmpty && !queues.knowledgeFailed.contains(projectID) && (queues.knowledgeNext[projectID] ?? 0) == 0 {
                     Text(L10n.text("desktop.nothing_here")).font(.rowBody).foregroundStyle(Theme.fg2).padding(.top, 30)
                 }
                 if !global.isEmpty {
@@ -347,6 +347,14 @@ struct KnowledgeView: View {
                         }
                     }
                 }
+                if queues.knowledgeFailed.contains(projectID) {
+                    KnowledgeFailure(message: "desktop.k_list_failed") {
+                        await queues.loadKnowledge(projectID, more: queues.knowledgeRetryMore.contains(projectID))
+                    }
+                } else if let next = queues.knowledgeNext[projectID], next > 0 {
+                    ListSkeleton().padding(.horizontal, -16)
+                        .task(id: next) { await queues.loadKnowledge(projectID, more: true) }
+                }
             }
             .padding(16)
         }
@@ -359,7 +367,7 @@ struct KnowledgeView: View {
     }
 
     static func typeLabel(_ type: String) -> String {
-        switch type {
+        switch type.lowercased() {
         case "decision": L10n.text("desktop.section_decisions")
         case "architecture": L10n.text("desktop.section_architecture")
         case "glossary": L10n.text("desktop.section_glossary")
@@ -377,9 +385,13 @@ struct ConceptView: View {
     @Binding var path: [QueueRoute]
 
     var body: some View {
-        let concept = queues.knowledge[projectID]?.first { $0.id == conceptID }
+        let concept = queues.knowledgeNote(projectID, conceptID)
         ScrollView {
-            if let concept {
+            if queues.knowledgeNoteFailed.contains("\(projectID)/\(conceptID)") {
+                KnowledgeFailure(message: "desktop.k_open_failed") {
+                    await queues.loadKnowledgeNote(projectID, conceptID)
+                }.padding(16)
+            } else if let concept {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(concept.title).font(.system(size: 22, weight: .semibold))
                     HStack(spacing: 6) {
@@ -402,9 +414,12 @@ struct ConceptView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ListSkeleton().padding(.top, 16)
             }
         }
         .pageBackground()
+        .task(id: conceptID) { await queues.loadKnowledgeNote(projectID, conceptID) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -427,5 +442,20 @@ struct ConceptView: View {
         guard let regex = try? NSRegularExpression(pattern: #"\[\[([A-Za-z0-9_./-]+)\]\]"#) else { return body }
         let range = NSRange(body.startIndex..., in: body)
         return regex.stringByReplacingMatches(in: body, range: range, withTemplate: "[$1](fennec-concept://$1)")
+    }
+}
+
+private struct KnowledgeFailure: View {
+    var message: String
+    var retry: () async -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(L10n.text(message)).font(.rowBody).foregroundStyle(Theme.fg2)
+            Button(L10n.text("desktop.k_retry")) { Task { await retry() } }
+                .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
     }
 }

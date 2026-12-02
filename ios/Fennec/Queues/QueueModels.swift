@@ -274,6 +274,11 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var global: Bool?
 }
 
+struct KnowledgePage: Decodable {
+    var items: [KnowledgeConcept]
+    var next: Int?
+}
+
 /// RFC 3339 with or without fractional seconds (the board writes nanoseconds).
 func boardDate(_ text: String) -> Date? {
     let plain = ISO8601DateFormatter()
