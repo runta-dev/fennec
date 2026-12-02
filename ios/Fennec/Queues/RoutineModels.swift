@@ -19,10 +19,7 @@ struct RoutineFace: Decodable {
 
     var connectionKey: String? {
         switch connection {
-        case "connected": return "desktop.connection_connected"
         case "reauth": return "desktop.connection_reauth"
-        case "disconnected": return "desktop.connection_disconnected"
-        case "error": return "desktop.connection_error"
         default: return nil
         }
     }
@@ -218,11 +215,15 @@ struct RoutineProposal: Decodable {
     var isRoutine: Bool { ["create", "update", "retire", "logic"].contains(action ?? "") }
     /// FEN-545: a decision about a thread: Approve sends the prepared answer.
     var isDecision: Bool { action == "decision" }
+    /// FEN-571: a decision asking the person to perform a manual action ("I did it" / "Not now").
+    var isActionDecision: Bool { isDecision && decision?.isAction == true }
 }
 
 struct RoutineDecision: Decodable {
     var number: Int?
     var ref: String?
+    var kind: String?
+    var isAction: Bool { kind == "action" }
 }
 
 struct RoutineReference: Decodable {

@@ -39,12 +39,18 @@ func WordBook(words int) (b Book, times int, ok bool) {
 var smallNumbers = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
 	"eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"}
 
-// numberWord spells zero to twenty; above that it says "more than twenty".
+// numberWord spells zero to thirty; above that it says "more than thirty".
 func numberWord(n int) string {
 	if n >= 0 && n < len(smallNumbers) {
 		return smallNumbers[n]
 	}
-	return "more than twenty"
+	if n > 20 && n < 30 {
+		return "twenty-" + smallNumbers[n-20]
+	}
+	if n == 30 {
+		return "thirty"
+	}
+	return "more than thirty"
 }
 
 // WordEquation is "106,232 words = more than The Hobbit 📖", or for

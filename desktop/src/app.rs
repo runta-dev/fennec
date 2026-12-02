@@ -749,6 +749,10 @@ impl FennecWindow {
             (Some("theme"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
                 crate::settings::set_dark(which == "dark");
             }
+            (Some("language"), Some(which @ ("en-US" | "zh-CN")), _) if crate::preview::active() || crate::shot::background() => {
+                self.app_preferences.value.language = which.into();
+                self.apply_desktop_preferences(window, cx);
+            }
             // FEN-33: the Settings theme buttons, for live shots of a theme
             // switch (the same change as clicking System / Light / Dark).
             (Some("theme"), Some(which @ ("system" | "light" | "dark")), _) => {

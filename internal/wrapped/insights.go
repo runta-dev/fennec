@@ -73,10 +73,10 @@ func wordsBeat(r Report) Beat {
 	return Beat{"words_neutral", "You write to your agents like a teammate.", "Say what done looks like at the start of each task."}
 }
 
-// crewBeat, in priority order: overlapping sessions, one dominant agent,
+// crewBeat, in priority order: parallel sessions, one dominant agent,
 // else neutral.
-// parallelSessions: overlapping sessions hold TeamOverlapCutoff percent or
-// more of active time.
+// parallelSessions: TeamMinSessions (3+) concurrent sessions hold
+// TeamOverlapCutoff percent or more of active time.
 func parallelSessions(r Report) bool {
 	in := PersonaInputFrom(r)
 	return in.ActiveMinutes > 0 && in.OverlapMinutes*100 >= TeamOverlapCutoff*in.ActiveMinutes

@@ -66,27 +66,177 @@ const MaxModelRows = 4
 // isAuto is a router name, not a model, so it is never the most-used model.
 func isAuto(model string) bool { return model == "default" || model == "auto" }
 
-// agentModels splits one agent's records by model.
-func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool) {
-	counts := map[string]float64{}
-	per := ""
-	for model, t := range s.TokensByModel {
-		if t.Total > 0 {
-			counts[model] += float64(t.Total)
-			per = "tokens"
+// isNonUserModel reports internal background reviewer model IDs (such as
+// Codex's Guardian approval reviewer, "codex-auto-review") where no underlying
+// model ID is recorded in local logs. They are excluded from model rankings,
+// splits, and timelines while their tokens remain in session and token totals.
+func isNonUserModel(model string) bool { return modelName(model) == "codex-auto-review" }
+
+func hasNamedModel(counts map[string]float64) bool {
+	for model, n := range counts {
+		if n > 0 && model != "unknown" {
+			return true
 		}
 	}
-	if per == "" && s.Models != nil {
-		for model, n := range s.Models.ByModel {
-			if n > 0 {
-				counts[model] += float64(n)
+	return false
+}
+
+// agentModelProfile returns one agent's per-month and year model volumes using
+// a single measure across all model cards: tokens where per-model tokens are
+// recorded (excluding non-user reviewer models), else turns/replies/sessions.
+func agentModelProfile(s Stats) (byMonth map[string]map[string]float64, year map[string]float64, per string) {
+	if slices.Contains(s.Unavailable, "models") {
+		return nil, nil, ""
+	}
+	if len(s.TokensByMonth) > 0 {
+		tm := map[string]map[string]float64{}
+		ty := map[string]float64{}
+		for month, counts := range s.TokensByMonth {
+			for model, n := range counts {
+				if n <= 0 || isNonUserModel(model) {
+					continue
+				}
+				if tm[month] == nil {
+					tm[month] = map[string]float64{}
+				}
+				tm[month][model] += float64(n)
+				ty[model] += float64(n)
 			}
 		}
-		per = map[string]string{"turn": "turns", "reply": "replies", "session": "sessions"}[s.Models.CountedPer]
-		if per == "" {
-			per = "uses"
+		if len(ty) > 0 && (hasNamedModel(ty) || s.Models == nil) {
+			return tm, ty, "tokens"
 		}
 	}
+	if len(s.TokensByModel) > 0 {
+		ty := map[string]float64{}
+		for model, t := range s.TokensByModel {
+			if t.Total <= 0 || isNonUserModel(model) {
+				continue
+			}
+			ty[model] += float64(t.Total)
+		}
+		if len(ty) > 0 && (hasNamedModel(ty) || s.Models == nil) {
+			return nil, ty, "tokens"
+		}
+	}
+	if s.Models == nil {
+		return nil, nil, ""
+	}
+	um := map[string]map[string]float64{}
+	for month, counts := range s.Models.ByMonth {
+		for model, n := range counts {
+			if n <= 0 || isNonUserModel(model) {
+				continue
+			}
+			if um[month] == nil {
+				um[month] = map[string]float64{}
+			}
+			um[month][model] += float64(n)
+		}
+	}
+	uy := map[string]float64{}
+	for model, n := range s.Models.ByModel {
+		if n <= 0 || isNonUserModel(model) {
+			continue
+		}
+		uy[model] += float64(n)
+	}
+	if len(uy) == 0 {
+		for _, counts := range um {
+			for model, n := range counts {
+				uy[model] += n
+			}
+		}
+	}
+	if len(uy) == 0 {
+		return nil, nil, ""
+	}
+	if len(um) == 0 {
+		um = nil
+	}
+	per = map[string]string{"turn": "turns", "reply": "replies", "session": "sessions"}[s.Models.CountedPer]
+	if per == "" {
+		per = "uses"
+	}
+	return um, uy, per
+}
+
+type modelRollupData struct {
+	yearScores  map[string]float64
+	monthScores map[string]map[string]float64
+	distinct    map[string]bool
+	found       bool
+}
+
+// modelRollup computes cross-agent model scores once for the year headline,
+// model rank, and monthly/quarterly breakdown. Each agent's weight
+// (max(MessagesFromMe, 1)) is allocated across its (month, model) volumes in
+// proportion to its year total in its native measure (tokens when available,
+// else uses), so summing monthScores across all months equals yearScores.
+func modelRollup(r Report) modelRollupData {
+	out := modelRollupData{
+		yearScores:  map[string]float64{},
+		monthScores: map[string]map[string]float64{},
+		distinct:    map[string]bool{},
+	}
+	eachAgent(r, func(_ string, s Stats) {
+		byMonth, year, _ := agentModelProfile(s)
+		var total float64
+		for _, n := range year {
+			total += n
+		}
+		if total == 0 {
+			return
+		}
+		out.found = true
+		weight := float64(max(s.MessagesFromMe, 1))
+		for model, n := range year {
+			out.yearScores[model] += weight * n / total
+			if !isAuto(model) && !isNonUserModel(model) {
+				out.distinct[model] = true
+			}
+		}
+		for month, counts := range byMonth {
+			if out.monthScores[month] == nil {
+				out.monthScores[month] = map[string]float64{}
+			}
+			for model, n := range counts {
+				out.monthScores[month][model] += weight * n / total
+			}
+		}
+		if s.Models != nil {
+			for model, n := range s.Models.ByModel {
+				if n > 0 && !isAuto(model) && !isNonUserModel(model) {
+					out.distinct[model] = true
+				}
+			}
+		}
+		for model, tok := range s.TokensByModel {
+			if tok.Total > 0 && !isAuto(model) && !isNonUserModel(model) {
+				out.distinct[model] = true
+			}
+		}
+	})
+	return out
+}
+
+func rankScores(score map[string]float64, distinct map[string]bool) []string {
+	models := make([]string, 0, len(distinct))
+	for model := range distinct {
+		models = append(models, model)
+	}
+	sort.Slice(models, func(i, j int) bool {
+		if score[models[i]] != score[models[j]] {
+			return score[models[i]] > score[models[j]]
+		}
+		return models[i] < models[j]
+	})
+	return models
+}
+
+// agentModels splits one agent's records by model.
+func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool) {
+	_, counts, per := agentModelProfile(s)
 	var total float64
 	for _, n := range counts {
 		total += n
@@ -129,103 +279,30 @@ func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool) 
 // rankedModels is named models in year-score order, Auto excluded. Both
 // model cards use this order so a model keeps the same color.
 func rankedModels(r Report) []string {
-	score := map[string]float64{}
-	distinct := map[string]bool{}
-	eachAgent(r, func(agent string, s Stats) {
-		_, shares, has := agentModels(agent, s)
-		if !has || slices.Contains(s.Unavailable, "models") {
-			return
-		}
-		weight := float64(max(s.MessagesFromMe, 1))
-		for model, share := range shares {
-			if !isAuto(model) {
-				score[model] += weight * share
-				distinct[model] = true
-			}
-		}
-		if s.Models != nil {
-			for model := range s.Models.ByModel {
-				if !isAuto(model) {
-					distinct[model] = true
-				}
-			}
-		}
-		for model, tok := range s.TokensByModel {
-			if !isAuto(model) && tok.Total > 0 {
-				distinct[model] = true
-			}
-		}
-	})
-	models := make([]string, 0, len(distinct))
-	for model := range distinct {
-		models = append(models, model)
-	}
-	sort.Slice(models, func(i, j int) bool {
-		if score[models[i]] != score[models[j]] {
-			return score[models[i]] > score[models[j]]
-		}
-		return models[i] < models[j]
-	})
-	return models
+	rollup := modelRollup(r)
+	return rankScores(rollup.yearScores, rollup.distinct)
 }
 
 func modelsCard(r Report) (Card, bool) {
-	score := map[string]float64{}
-	distinct := map[string]bool{}
-	found := false
-	eachAgent(r, func(agent string, s Stats) {
-		_, shares, has := agentModels(agent, s)
-		if !has || slices.Contains(s.Unavailable, "models") {
-			return
-		}
-		found = true
-		weight := float64(max(s.MessagesFromMe, 1))
-		for model, share := range shares {
-			if !isAuto(model) {
-				score[model] += weight * share
-				distinct[model] = true
-			}
-		}
-		if s.Models != nil {
-			for model := range s.Models.ByModel {
-				if !isAuto(model) {
-					distinct[model] = true
-				}
-			}
-		}
-	})
-	if !found {
+	rollup := modelRollup(r)
+	if !rollup.found {
 		return Card{}, false
 	}
-	mostUsed := ""
-	for model, v := range score {
-		if mostUsed == "" || v > score[mostUsed] || v == score[mostUsed] && model < mostUsed {
-			mostUsed = model
-		}
-	}
+	mostUsed := topScore(rollup.yearScores)
 	if mostUsed == "" {
 		mostUsed = "default"
 	}
-	n := len(distinct)
+	n := len(rollup.distinct)
 	tried := "You stuck with one model all year."
 	if n > 1 {
 		tried = "You tried " + numberWord(n) + " models this year."
 	}
 	foot := "Split by tokens where the logs count them per model, else by turns, replies or sessions."
-	grain, periods, claudeNote := modelTime(r)
+	grain, periods, claudeNote := modelTimeFromRollup(r, rollup)
 	if claudeNote {
 		foot += " " + ClaudeCleanupNote
 	}
-	models := make([]string, 0, len(distinct))
-	for model := range distinct {
-		models = append(models, model)
-	}
-	sort.Slice(models, func(i, j int) bool {
-		if score[models[i]] != score[models[j]] {
-			return score[models[i]] > score[models[j]]
-		}
-		return models[i] < models[j]
-	})
+	models := rankScores(rollup.yearScores, rollup.distinct)
 	vars := map[string]any{"most_used": mostUsed, "models": models, "ranked_models": models}
 	if grain != TimeGrainYear && len(periods) > 0 {
 		vars["time_grain"] = grain
@@ -345,14 +422,14 @@ func modelsByAgentCard(r Report) (Card, bool) {
 		}
 		rows = append(rows, a)
 		if s.Models != nil {
-			for model := range s.Models.ByModel {
-				if !isAuto(model) {
+			for model, n := range s.Models.ByModel {
+				if n > 0 && !isAuto(model) && !isNonUserModel(model) {
 					distinct[model] = true
 				}
 			}
 		}
 		for model, tok := range s.TokensByModel {
-			if !isAuto(model) && tok.Total > 0 {
+			if !isAuto(model) && !isNonUserModel(model) && tok.Total > 0 {
 				distinct[model] = true
 			}
 		}

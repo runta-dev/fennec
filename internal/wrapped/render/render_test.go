@@ -1,10 +1,12 @@
 package render
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"html"
 	"html/template"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -962,5 +964,90 @@ func TestComparisonBookTitlesItalicAndEscaped(t *testing.T) {
 	}
 	if strings.Contains(page, "<script>alert(1)</script>") {
 		t.Fatal("unescaped <script> leaked into rendered HTML")
+	}
+}
+
+// brandsWithoutOfficialMark lists any supported agent explicitly allowed to
+// use the single-letter fallback because the vendor publishes no official mark.
+var brandsWithoutOfficialMark = map[string]bool{}
+
+// Every supported agent in wrapped.Agents plus Fennec must map to a locally
+// bundled logo asset and render an <img> (never a letter placeholder) in crew
+// rows and quote speaker headers.
+func TestAllSupportedBrandsHaveLogos(t *testing.T) {
+	allBrands := append(append([]string{}, wrapped.Agents...), "fennec")
+	for _, id := range allBrands {
+		if brandsWithoutOfficialMark[id] {
+			continue
+		}
+		file := icons[id]
+		if file == "" {
+			t.Fatalf("supported brand %q lacks an entry in icons", id)
+		}
+		raw, err := assets.ReadFile("assets/" + file)
+		if err != nil || len(raw) == 0 {
+			t.Fatalf("supported brand %q asset %q unreadable or empty: %v", id, file, err)
+		}
+		w := agent(id)
+		switch {
+		case strings.HasSuffix(file, ".svg"):
+			if !strings.Contains(string(raw), "<svg") {
+				t.Fatalf("brand %q asset %q is not an SVG", id, file)
+			}
+			if network.Match(raw) {
+				t.Fatalf("brand %q asset %q contains a remote URL", id, file)
+			}
+			if !strings.HasPrefix(string(w.Icon), "data:image/svg+xml;base64,") {
+				t.Fatalf("brand %q did not resolve to an SVG data URL", id)
+			}
+		case strings.HasSuffix(file, ".png"):
+			cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+			if err != nil || cfg.Width == 0 || cfg.Height == 0 {
+				t.Fatalf("brand %q PNG %q decode failed: %v (%dx%d)", id, file, err, cfg.Width, cfg.Height)
+			}
+			if !w.Full || !strings.HasPrefix(string(w.Icon), "data:image/png;base64,") {
+				t.Fatalf("brand %q PNG did not resolve as a full PNG data URL (full=%v)", id, w.Full)
+			}
+		default:
+			t.Fatalf("brand %q uses unsupported asset format %q", id, file)
+		}
+	}
+
+	// Verify rendered HTML for quote speaker and crew rows embeds an <img> for
+	// every supported agent and never falls back to a bare letter initial.
+	letterFallback := regexp.MustCompile(`<div class="ic[^"]*">[A-Z]</div>`)
+	for _, id := range allBrands {
+		if brandsWithoutOfficialMark[id] {
+			continue
+		}
+		r := wrapped.Report{
+			Year: 2026,
+			Cards: []wrapped.Card{
+				{
+					ID: "words", Speaker: id,
+					Lines: []string{names[id] + ` says... "You never stop typing."`, "120 words to me.", "That's the start of a great short story."},
+				},
+				{
+					ID: "crew", Speaker: id,
+					Lines: []string{names[id] + ` says... "You run a whole crew."`},
+					Vars: map[string]any{
+						"rows": []map[string]any{{"agent": id, "role": "The scout", "tagline": "Tries every idea first", "line": "5 sessions"}},
+					},
+				},
+			},
+		}
+		for n := 1; n <= Cards(r); n++ {
+			pageBytes, err := Card(r, n)
+			if err != nil {
+				t.Fatalf("render card %d for %q: %v", n, id, err)
+			}
+			page := string(pageBytes)
+			if letterFallback.MatchString(page) {
+				t.Fatalf("card %d for brand %q fell back to letter placeholder: %q", n, id, letterFallback.FindString(page))
+			}
+			if !strings.Contains(page, `<img alt="" src="data:image/`) {
+				t.Fatalf("card %d for brand %q missing embedded logo image", n, id)
+			}
+		}
 	}
 }

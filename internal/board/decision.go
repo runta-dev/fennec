@@ -27,21 +27,35 @@ const ProposalClosed = "closed"
 // DecisionMaxRunes caps a decision message: a question, not a report.
 const DecisionMaxRunes = 300
 
+// Decision button semantics (FEN-571):
+//   - DecisionApprove ("approve", default): Approve / Disagree for plans, choices, or permissions.
+//   - DecisionAction ("action"): I did it / Not now when asking the person to perform a manual step.
+const (
+	DecisionApprove = "approve"
+	DecisionAction  = "action"
+)
+
 // Decision is a decision message's content; the message Body is the
 // question with the recommendation, in the person's language.
 type Decision struct {
 	// Number and Ref name the thread the answer goes to.
 	Number int    `json:"number"`
 	Ref    string `json:"ref,omitempty"`
-	// Reply is the follow-up Approve sends to the thread.
+	// Kind selects the button semantics: "approve" (default/empty) or "action".
+	Kind string `json:"kind,omitempty"`
+	// Reply is the follow-up Approve / I did it sends to the thread.
 	Reply string `json:"reply,omitempty"`
-	// Answer is the answer Approve gives the question the thread's agent
+	// Answer is the answer Approve / I did it gives the question the thread's agent
 	// waits on in its session (its Question names the question); Author,
-	// UID and time are filled in when the person approves.
+	// UID and time are filled in when the person confirms.
 	Answer *Answer `json:"answer,omitempty"`
-	// Sent: Approve gave the thread its answer.
+	// Sent: the primary action gave the thread its answer.
 	Sent bool `json:"sent,omitempty"`
 }
+
+// IsAction reports whether the decision asks the person to perform an action
+// themselves (I did it / Not now) rather than approve a proposal.
+func (d Decision) IsAction() bool { return d.Kind == DecisionAction }
 
 // Ask is the one line a needs-you thread is waiting on, as the owner agent
 // put it to the person (FEN-545): the Sessions list shows it.
@@ -57,7 +71,13 @@ type Ask struct {
 func (s Store) PostDecision(project string, n int, body string, d Decision, seen int) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	d.Reply = strings.TrimSpace(d.Reply)
+	d.Kind = strings.TrimSpace(d.Kind)
+	if d.Kind == "" {
+		d.Kind = DecisionApprove
+	}
 	switch {
+	case d.Kind != DecisionApprove && d.Kind != DecisionAction:
+		return MainMessage{}, fmt.Errorf("%w: kind must be %q or %q", ErrInvalid, DecisionApprove, DecisionAction)
 	case body == "":
 		return MainMessage{}, fmt.Errorf("%w: question: the question and your recommendation, one or two sentences", ErrInvalid)
 	case utf8.RuneCountInString(body) > DecisionMaxRunes || strings.Contains(body, "\n\n"):
@@ -180,11 +200,18 @@ func (s Store) decideDecision(project string, id int, decision, by, reason strin
 		return out, err
 	}
 	if state == ProposalRejected {
-		body := fmt.Sprintf("## Decision turned down\n\nThe person disagreed with your decision message #%d on %s (%q). Nothing was sent to the thread. Don't send your recommendation. If their other messages say what they want, route that to %s with thread answer or follow_up; otherwise ask them in one short line what they want instead.", id, d.Ref, oneLine(out.Body, 300), d.Ref)
+		var body string
+		finding := "decision turned down"
+		if d.IsAction() {
+			finding = "action deferred"
+			body = fmt.Sprintf("## Action deferred\n\nThe person clicked \"Not now\" on your action request #%d for %s (%q). Nothing was sent to the thread. Do not repeat the request immediately; wait for them to act or follow up on the normal backoff schedule, unless they posted new instructions.", id, d.Ref, oneLine(out.Body, 300))
+		} else {
+			body = fmt.Sprintf("## Decision turned down\n\nThe person disagreed with your decision message #%d on %s (%q). Nothing was sent to the thread. Don't send your recommendation. If their other messages say what they want, route that to %s with thread answer or follow_up; otherwise ask them in one short line what they want instead.", id, d.Ref, oneLine(out.Body, 300), d.Ref)
+		}
 		if out.Proposal.Reason != "" {
 			body += " They said: " + oneLine(out.Proposal.Reason, 600)
 		}
-		if _, err := s.WakeOwner(project, OwnerWake{Ingestion: "board-patrol", Kind: "needs-you", Ref: d.Ref, Number: d.Number, Finding: "decision turned down"}, body); err != nil {
+		if _, err := s.WakeOwner(project, OwnerWake{Ingestion: "board-patrol", Kind: "needs-you", Ref: d.Ref, Number: d.Number, Finding: finding}, body); err != nil {
 			return out, err
 		}
 	}

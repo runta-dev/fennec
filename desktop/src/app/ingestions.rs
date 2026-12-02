@@ -1380,10 +1380,7 @@ const ICON_ALPHA: f32 = 0.68;
 
 fn connection_badge(face: &board::WatcherFace) -> Option<(String, &'static str)> {
     let (key, color) = match face.connection.as_str() {
-        "connected" => ("connection_connected", "ok"),
         "reauth" => ("connection_reauth", "working"),
-        "error" => ("connection_error", "danger"),
-        "disconnected" => ("connection_disconnected", "f_muted"),
         _ => return None,
     };
     Some((t(key), color))

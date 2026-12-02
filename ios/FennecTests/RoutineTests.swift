@@ -93,6 +93,12 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(face.connection, "reauth")
         XCTAssertEqual(face.connection_note, "Awaiting QR login")
         XCTAssertEqual(face.connectionKey, "desktop.connection_reauth")
+        for connection in ["connected", "disconnected", "error", ""] {
+            var hiddenFace = face
+            hiddenFace.connection = connection
+            XCTAssertNil(hiddenFace.connectionKey)
+            XCTAssertNil(hiddenFace.connectionText)
+        }
         XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "en-US"), "Needs re-login")
         XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
     }
@@ -153,5 +159,46 @@ final class RoutineTests: XCTestCase {
         ]
         XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: muted, isInitialLoad: false, enabled: false))
         sound.reset()
+    }
+
+    func testDecisionProposalKindDecoding() throws {
+        let json = """
+        {
+          "messages": [
+            {
+              "id": 1,
+              "agent": true,
+              "body": "Rename the TV in Tailscale.",
+              "proposal": {
+                "action": "decision",
+                "state": "pending",
+                "decision": {"number": 9, "ref": "PRI-9", "kind": "action"}
+              }
+            },
+            {
+              "id": 2,
+              "agent": true,
+              "body": "Switch DNS back to AdGuard?",
+              "proposal": {
+                "action": "decision",
+                "state": "pending",
+                "decision": {"number": 10, "ref": "PRI-10"}
+              }
+            }
+          ],
+          "working": false
+        }
+        """
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: Data(json.utf8))
+        let messages = try XCTUnwrap(channel.messages)
+        XCTAssertEqual(messages.count, 2)
+        let actionProposal = try XCTUnwrap(messages[0].proposal)
+        XCTAssertTrue(actionProposal.isDecision)
+        XCTAssertTrue(actionProposal.isActionDecision)
+        XCTAssertEqual(actionProposal.decision?.ref, "PRI-9")
+        let approveProposal = try XCTUnwrap(messages[1].proposal)
+        XCTAssertTrue(approveProposal.isDecision)
+        XCTAssertFalse(approveProposal.isActionDecision)
+        XCTAssertEqual(approveProposal.decision?.ref, "PRI-10")
     }
 }
