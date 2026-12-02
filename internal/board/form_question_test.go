@@ -115,3 +115,50 @@ func TestFormCannotDeliverAfterQuestionReplacement(t *testing.T) {
 		t.Fatal("delayed form answered new question")
 	}
 }
+
+func TestFormPreservesEachNativeTextAnswer(t *testing.T) {
+	store, project, request, _ := waitingFormQuestion(t)
+	question := Question{ID: "address", App: "claude-code", Kind: "question", Items: []QuestionItem{{Question: "Street"}, {Question: "City"}}}
+	if _, err := store.SetQuestion(project.ID, request.Number, request.Session, question); err != nil {
+		t.Fatal(err)
+	}
+	message, err := store.PostForm(project.ID, "Address", MessageForm{Kind: "form", Number: request.Number, Fields: []FormField{
+		{ID: "street", Label: "Street", Kind: "text", Required: true},
+		{ID: "city", Label: "City", Kind: "text", Required: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Values: map[string]FormValue{"street": {Text: "42 Example Road"}, "city": {Text: "Tokyo"}}}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Request(project.ID, request.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Answer == nil || after.Answer.Question != "address" || after.Answer.TextFor(0) != "42 Example Road" || after.Answer.TextFor(1) != "Tokyo" {
+		t.Fatal("typed answers crossed question boundaries")
+	}
+}
+
+func TestDecisionFormUsesNativePermissionAnswer(t *testing.T) {
+	store, project, request, _ := waitingFormQuestion(t)
+	question := Question{ID: "permission", App: "claude-code", Kind: "permission", Text: "approve Bash: make test"}
+	if _, err := store.SetQuestion(project.ID, request.Number, request.Session, question); err != nil {
+		t.Fatal(err)
+	}
+	message, err := store.PostForm(project.ID, "Run checks?", MessageForm{Kind: "decision", Number: request.Number})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Action: "approve"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Request(project.ID, request.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Answer == nil || after.Answer.Question != "permission" || after.Answer.Allow == nil || !*after.Answer.Allow {
+		t.Fatal("decision did not answer exact permission")
+	}
+}

@@ -144,7 +144,7 @@ final class QueueStore {
             var error: NSError?
             let sealed = FennecmobileSealFormSubmission(project, message, formJSON, submissionJSON, &error)
             if let error { throw error }
-            guard let data = sealed?.data(using: .utf8), let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.cannotEncodeContentData) }
+            guard let result = try JSONSerialization.jsonObject(with: Data(sealed.utf8)) as? [String: Any] else { throw URLError(.cannotParseResponse) }
             payload = result
         }
         _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", payload)

@@ -53,6 +53,9 @@ func TestDeviceSealingAndScopeBinding(t *testing.T) {
 	if client.StoreSealed(context.Background(), reference, sealed, opened.Grant.Scope, opened.Grant.Target) != nil {
 		t.Fatal("rejected original sealed input")
 	}
+	if client.StoreSealed(context.Background(), reference, sealed, opened.Grant.Scope, opened.Grant.Target) != nil {
+		t.Fatal("lost ingestion receipt cannot be retried")
+	}
 	other, err := Open(t.TempDir(), bytes.Repeat([]byte{8}, 32))
 	if err != nil {
 		t.Fatal(err)
