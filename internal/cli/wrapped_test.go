@@ -265,6 +265,9 @@ func TestWrappedJSONAndFlags(t *testing.T) {
 	if strings.Contains(wrappedUsage, "--music") || strings.Contains(fenControlHelp, "--music") {
 		t.Fatalf("wrapped help/usage still mentions --music")
 	}
+	if strings.Contains(fenControlHelp, "lists the agents it found") || !strings.Contains(fenControlHelp, "asks before reading; --yes skips the question") {
+		t.Fatalf("wrapped help has outdated consent wording")
+	}
 	for _, args := range [][]string{{"--json", "--html"}, {"--json", "--no-open"}, {"--json", "--chrome", "x"}, {"--ask-agents"}, {"--music", "track.mp3"}, {"--music"}, {"--year", "1999"}} {
 		f := newWrappedFake(t, []string{"claude"}, "y\n", true)
 		if err := runWrapped(args, f.io); err == nil || err.Error() != wrappedUsage {

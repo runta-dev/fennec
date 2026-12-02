@@ -38,10 +38,10 @@ type wrappedIO struct {
 	displayName      func() string
 }
 
-// wrappedCommand builds the local year in review. It lists the agents
-// found on this computer (existence checks only), asks before reading,
-// then writes the page into the cache folder and opens it in the browser.
-// --json prints the numbers instead; nothing is sent anywhere.
+// wrappedCommand builds the local year in review. It asks before reading;
+// --yes skips the question. It then writes the page into the cache folder
+// and opens it in the browser. --json prints the numbers instead; nothing
+// is sent anywhere.
 func wrappedCommand(arguments []string, output io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
