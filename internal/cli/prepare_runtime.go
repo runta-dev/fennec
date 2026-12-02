@@ -25,7 +25,9 @@ import (
 // prepareRuntime is shared by the standalone daemon and the legacy command.
 // Its cancellation belongs to the caller's account lifecycle.
 type preparationRetainer struct {
-	Runtime    func(resolvedComputer) error
+	Runtime func(resolvedComputer) error
+	// Inventory receives the agents this pass configures once they are fixed.
+	Inventory  func([]string)
 	Connection func(string, *ssh.Client) bool
 	Terminal   func(string, *terminalstream.Transport) bool
 }
@@ -144,6 +146,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		}
 		ids = preparedAgentIDs(allIDs, discoveredInstalled, savedTakeoverAgents(computer.TakeoverPreferencesPath(), resolved.ID))
 		versions = agentVersions(ids)
+		if len(retain) == 1 && retain[0].Inventory != nil {
+			retain[0].Inventory(ids)
+		}
 		go func(owner, id string, ids []string, versions []setup.Agent) {
 			defer close(inputsReady)
 			select {

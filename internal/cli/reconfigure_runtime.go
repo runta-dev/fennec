@@ -44,6 +44,7 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 	prefs := newDesktopSettings(s.home).value
 	magpie := prefs.Magpie
 	ids := agent.CloudAgentIDs()
+	s.setInventory(epoch, true, ids)
 	nativeAgents := prefs.nativeAgents(ids)
 	sourceIDs := ids
 	{
@@ -136,6 +137,8 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 		return true, err
 	}
 	if result.NeedsSetup {
+		// The full preparation that follows takes its own inventory.
+		s.setInventory(epoch, true, nil)
 		return false, nil
 	}
 	s.mu.Lock()

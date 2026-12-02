@@ -75,6 +75,8 @@ type daemonServices struct {
 	config                                     brokerConfiguration
 	selected                                   map[string]bool
 	ready                                      map[string]bool
+	preparing                                  bool
+	inventory                                  map[string]bool
 	brokerRunning, brokerReady, connectorReady bool
 	connectorAddress                           string
 	connectorInput                             *io.PipeWriter
@@ -224,6 +226,8 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 	if err != nil {
 		return err
 	}
+	s.setInventory(epoch, true, nil)
+	defer s.setInventory(epoch, false, nil)
 	if handled, err := s.reconfigureExisting(ctx, epoch, output); handled {
 		return err
 	}
@@ -235,6 +239,8 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 	}}
 	return prepareRuntime(ctx, computer, io.MultiWriter(output, events), preparationRetainer{Runtime: func(resolved resolvedComputer) error {
 		return s.initialize(lifecycle, computer, epoch, resolved.Owner)
+	}, Inventory: func(ids []string) {
+		s.setInventory(epoch, true, ids)
 	}, Connection: func(runtimeID string, connection *ssh.Client) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -261,6 +267,39 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 		return true
 	}})
 }
+
+// setInventory records whether a preparation pass is running and the agents it
+// has fixed for configuration. A nil ids means the pass has not taken its
+// inventory yet, or that none is running.
+func (s *daemonServices) setInventory(epoch uint64, preparing bool, ids []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.epoch != epoch {
+		return
+	}
+	s.preparing = preparing
+	s.inventory = nil
+	if ids != nil {
+		s.inventory = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			s.inventory[id] = true
+		}
+	}
+}
+
+// needsPass reports whether enabling agent requires another preparation. A
+// running pass decides by its own inventory, since the readiness published by
+// an earlier pass says nothing about what this one will configure. With no
+// pass running, readiness already published is enough.
+func (s *daemonServices) needsPass(agent string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.preparing {
+		return !s.inventory[agent]
+	}
+	return !s.ready[agent]
+}
+
 func decodeText(event map[string]json.RawMessage, key string) string {
 	var value string
 	json.Unmarshal(event[key], &value)
