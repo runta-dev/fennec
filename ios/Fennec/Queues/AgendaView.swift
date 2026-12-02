@@ -14,11 +14,13 @@ struct AgendaView: View {
             if let note = queues.knowledgeNote(projectID, "AGENDA") {
                 VStack(alignment: .leading, spacing: 18) {
                     if let sections = note.sections {
-                        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                            if !section.body.isEmpty {
+                        ForEach(Array(AgendaSection.ordered(sections).enumerated()), id: \.offset) { _, section in
+                            if !section.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack {
-                                        Text(section.title).font(.system(size: 15, weight: .semibold))
+                                        Text(section.displayTitle)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .accessibilityIdentifier("agenda-section-\(section.canonicalRole.isEmpty ? "other" : section.canonicalRole)")
                                         Spacer()
                                         if section.canArchive {
                                             Button {

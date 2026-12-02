@@ -17,7 +17,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
 	for _, want := range []string{"Five sections, each a nested task tree", `"## Agenda format"`, "rewrite AGENDA.md into the format first",
-		"Direction → Goal", "Not now and Parking lot → Later", "merge it into Recently done"} {
+		"Direction → Goals", "Not now and Parking lot → Deferred", "merge it into Shipped"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

@@ -436,7 +436,7 @@ func TestAlignmentSection(t *testing.T) {
 func TestAgendaPrompt(t *testing.T) {
 	r, s, p, _, _ := agendaRunner(t, QuotaTight)
 	sys := r.systemPrompt(p.ID)
-	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: start only necessary repairs", "Review, pending acceptance", "Break Next milestones into threads"} {
+	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: start only necessary repairs", "Review, pending acceptance", "Break Upcoming milestones into threads"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

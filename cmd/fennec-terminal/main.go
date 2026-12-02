@@ -15,6 +15,7 @@ import (
 	"fennec/internal/cloudarchive"
 	"fennec/internal/cloudops"
 	"fennec/internal/commandstream"
+	"fennec/internal/computer"
 	"fennec/internal/cpusched"
 	"fennec/internal/discord"
 	"fennec/internal/gateway"
@@ -182,6 +183,11 @@ func run() (int, error) {
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "computer" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, computer.Command(ctx, home, os.Args[2:], os.Stdout)
 	}
 	if len(os.Args) == 4 && os.Args[1] == "board-call" {
 		err := board.Call(home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
@@ -554,6 +560,9 @@ func run() (int, error) {
 		}, cloudops.Operator(runtime), func(ctx context.Context, target string) (net.Conn, error) {
 			if target == terminalstream.SocketPreview {
 				return (preview.Store{Home: home}).Dial(ctx)
+			}
+			if target == terminalstream.SocketComputer {
+				return computer.DialService(ctx, home)
 			}
 			if target == terminalstream.SocketBoard {
 				// Without systemd nothing restarts an exited scheduler, so

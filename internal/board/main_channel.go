@@ -29,8 +29,9 @@ import (
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
-	ID     int    `json:"id"`
-	Author string `json:"author"`
+	Computer *ComputerMessage `json:"computer,omitempty"`
+	ID       int              `json:"id"`
+	Author   string           `json:"author"`
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
 	Agent bool `json:"agent,omitempty"`

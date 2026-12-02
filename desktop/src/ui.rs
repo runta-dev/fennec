@@ -266,6 +266,19 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/chevron.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg>"##),
     ("icons/file.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></g></svg>"##),
     ("icons/file-text.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></g></svg>"##),
+    // FEN-537: flat vector file-format thumbnail layers (32×38 grid, no shadows).
+    ("icons/file-thumb-base.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38"><rect x="0.5" y="0.5" width="31" height="37" rx="5.5" fill="#000"/></svg>"##),
+    ("icons/file-thumb-band.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38"><path fill="#000" d="M0.5 27H31.5V32A5.5 5.5 0 0 1 26 37.5H6A5.5 5.5 0 0 1 0.5 32Z"/></svg>"##),
+    ("icons/file-thumb-border.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38"><rect x="0.5" y="0.5" width="31" height="37" rx="5.5" fill="none" stroke="#000" stroke-width="1"/></svg>"##),
+    ("icons/file-thumb-doc.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="5" y="6.5" width="22" height="3.2" rx="1.6"/><rect x="5" y="12.5" width="22" height="3.2" rx="1.6"/><rect x="5" y="18.5" width="13" height="3.2" rx="1.6"/></svg>"##),
+    ("icons/file-thumb-pdf.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5.5h8.5L23 11v11.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 8 22.5v-15.5A1.5 1.5 0 0 1 9 5.5Z"/><path d="M17.5 5.5V11H23"/><path d="M11.5 15.5h9M11.5 19.5h6"/></svg>"##),
+    ("icons/file-thumb-sheet.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="5" y="6.5" width="9.5" height="3.8" rx="1.2"/><rect x="17.5" y="6.5" width="9.5" height="3.8" rx="1.2"/><rect x="5" y="12.5" width="9.5" height="3.8" rx="1.2"/><rect x="17.5" y="12.5" width="9.5" height="3.8" rx="1.2"/><rect x="5" y="18.5" width="9.5" height="3.8" rx="1.2"/><rect x="17.5" y="18.5" width="9.5" height="3.8" rx="1.2"/></svg>"##),
+    ("icons/file-thumb-slide.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="6.5" width="21" height="14.5" rx="2"/><path d="M11 17v-3.5M16 17v-6M21 17v-4.5"/></svg>"##),
+    ("icons/file-thumb-archive.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="13" y="5.5" width="3" height="2.4" rx="0.8"/><rect x="16" y="8.5" width="3" height="2.4" rx="0.8"/><rect x="13" y="11.5" width="3" height="2.4" rx="0.8"/><rect x="16" y="14.5" width="3" height="2.4" rx="0.8"/><rect x="12.5" y="18" width="7" height="5" rx="1.6"/></svg>"##),
+    ("icons/file-thumb-audio.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="6" y="12" width="2.6" height="5" rx="1.3"/><rect x="10.4" y="8.5" width="2.6" height="12" rx="1.3"/><rect x="14.7" y="6" width="2.6" height="17" rx="1.3"/><rect x="19" y="9.5" width="2.6" height="10" rx="1.3"/><rect x="23.4" y="11.5" width="2.6" height="6" rx="1.3"/></svg>"##),
+    ("icons/file-thumb-video.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><path d="M11.5 8.8c0-1.3 1.4-2.1 2.5-1.4l9.2 5.7c1.1.7 1.1 2.2 0 2.9L14 21.7c-1.1.7-2.5-.1-2.5-1.4V8.8Z"/></svg>"##),
+    ("icons/file-thumb-code.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 10.5 6.5 14.5 11 18.5M21 10.5l4.5 4-4.5 4M17.5 8.5l-3 12"/></svg>"##),
+    ("icons/file-thumb-other.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="6" y="9.5" width="20" height="3" rx="1.5"/><rect x="6" y="15.5" width="14" height="3" rx="1.5"/></svg>"##),
     // FEN-445: watcher icons, on a 24 grid with the stroke the owner
     // agent's drawings get (1.85 = 1.23 px at 16 px, Grok Bot's Routines
     // icons) and their proportions: a round icon is a circle r 10.5, a
@@ -374,6 +387,16 @@ pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
     svg()
         .path(SharedString::from(format!("icons/{name}.svg")))
         .size(px(size))
+        .flex_none()
+        .text_color(color)
+}
+
+/// A flat vector SVG layer sized to `width × height` (used for file-format thumbnails).
+pub fn icon_rect(name: &str, width: f32, height: f32, color: Hsla) -> Svg {
+    svg()
+        .path(SharedString::from(format!("icons/{name}.svg")))
+        .w(px(width))
+        .h(px(height))
         .flex_none()
         .text_color(color)
 }

@@ -19,7 +19,7 @@ func TestArchiveAgendaHistoryAlignmentAndIsolation(t *testing.T) {
 			title := AgendaTitle(language, AgendaDone)
 			for _, id := range []string{project.ID, other.ID} {
 				_, _, err := store.EditKnowledge(id, KnowledgeEdit{ID: AgendaDoc, Action: KnowledgeRewrite,
-					Text: "# Agenda\n\n## Goal\n\nKeep this goal\n\n## " + title + "\n\n- [x] Shipped\n  - [x] Details\n\n### Milestone\n\nFinished\n\n## Now\n\n- [ ] Next task\n", Why: "fixture"})
+					Text: "# Agenda\n\n## Goal\n\nKeep this goal\n\n## " + title + "\n\n- [x] Completed item\n  - [x] Details\n\n### Milestone\n\nFinished\n\n## Now\n\n- [ ] Next task\n", Why: "fixture"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -36,7 +36,7 @@ func TestArchiveAgendaHistoryAlignmentAndIsolation(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &doc); err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(doc.Body, "Shipped") || strings.Contains(doc.Body, "Finished") ||
+			if strings.Contains(doc.Body, "Completed item") || strings.Contains(doc.Body, "Finished") ||
 				!strings.Contains(doc.Body, "## "+title+"\n") || !strings.Contains(doc.Body, "Keep this goal") || !strings.Contains(doc.Body, "- [ ] Next task") {
 				t.Fatalf("unexpected archive: %s", doc.Body)
 			}
@@ -67,7 +67,7 @@ func TestArchiveAgendaHistoryAlignmentAndIsolation(t *testing.T) {
 				t.Fatal("repeat archive added history")
 			}
 			untouched, _ := store.Agenda(other.ID)
-			if !strings.Contains(untouched.Body, "Shipped") {
+			if !strings.Contains(untouched.Body, "Completed item") {
 				t.Fatal("changed another project")
 			}
 		})

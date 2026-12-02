@@ -968,7 +968,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        }
 	        if fennecDesktopLaunchPending {
 	            fennecDesktopLaunchPending = false
-	            if fennecDesktopOn { openDesktop() }
+	            if fennecDesktopOn && !CommandLine.arguments.contains("--background") { openDesktop() }
 	        }
 	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
@@ -1059,8 +1059,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let text = events[kind]?[field], let data = text.data(using: .utf8), let value = try? JSONSerialization.jsonObject(with: data) { render(function,[value]) }
         }
         if (state["services"] as? [String:Any])?["prepared_before"] as? Bool == true { preparationState["prepared_before"] = "true" }
-        render("renderPreparation", [preparationState])
         let services = state["services"] as? [String:Any] ?? [:]
+        preparationState["session_service_ready"] = services["broker_ready"] as? Bool == true ? "true" : "false"
+        render("renderPreparation", [preparationState])
         let selected = Set(services["selected"] as? [String] ?? [])
         if selected != takeoverAgents { desktop.update(["agents": Array(selected).sorted()]) }
         takeoverAgents = selected

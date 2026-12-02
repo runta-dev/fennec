@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fennec/internal/agentcmd"
 	"fennec/internal/cloudtarget"
+	"fennec/internal/computer"
 	"flag"
 	"fmt"
 	"io"
@@ -33,6 +34,16 @@ func Run(arguments []string, output io.Writer) error {
 		return nil
 	}
 	switch arguments[0] {
+	case "prepare-session-update":
+		return prepareSessionUpdateCommand(arguments[1:])
+	case "computer":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+		defer cancel()
+		return computer.Command(ctx, home, arguments[1:], output)
 	case "preview":
 		home, err := os.UserHomeDir()
 		if err != nil {

@@ -160,12 +160,13 @@ func MatchingInstalledApplication(ctx context.Context, source, candidate string,
 
 type Operations struct {
 	// Warm may execute only side-effect-free startup after signature verification.
-	Warm    func(context.Context, string) error
-	StopUI  func(context.Context, string, string) (bool, error)
-	OpenUI  func(context.Context, string) error
-	Verify  func(context.Context, string) error
-	Copy    func(context.Context, string, string) error
-	Publish func(string, string) error
+	Warm            func(context.Context, string) error
+	PrepareServices func(context.Context, string) error
+	StopUI          func(context.Context, string, string) (bool, error)
+	OpenUI          func(context.Context, string) error
+	Verify          func(context.Context, string) error
+	Copy            func(context.Context, string, string) error
+	Publish         func(string, string) error
 }
 
 // Prepared owns a private, verified candidate on the destination volume. Its
@@ -291,6 +292,14 @@ func Prepare(ctx context.Context, source, destination string, replace bool, ops 
 			if err != nil {
 				return nil, err
 			}
+		}
+	}
+	if ops.PrepareServices != nil {
+		if err := ops.PrepareServices(ctx, incoming); err != nil {
+			return nil, err
+		}
+		if !seal.matches(incoming) {
+			return nil, ErrUnverifiedApplication
 		}
 	}
 	verifiedIncoming, err := os.Lstat(incoming)

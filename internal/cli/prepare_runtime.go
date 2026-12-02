@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,7 @@ type preparationRetainer struct {
 }
 
 func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Writer, retain ...preparationRetainer) error {
+	started := time.Now()
 	defer launchprofile.Begin("prepare.total")()
 	ctx, cancelPreparation := context.WithCancel(ctx)
 	defer cancelPreparation()
@@ -89,7 +91,14 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	var recorded bytes.Buffer
 	output = io.MultiWriter(output, &recorded)
 	scope := computer.Scope()
+	stageStarted, previousStage := time.Now(), "local_inputs"
+	finishStage := func() {
+		log.Printf("session preparation stage=%s elapsed_ms=%d total_ms=%d", previousStage, time.Since(stageStarted).Milliseconds(), time.Since(started).Milliseconds())
+	}
+	defer func() { finishStage() }()
 	emit := func(stage, id, status string) {
+		finishStage()
+		stageStarted, previousStage = time.Now(), stage
 		json.NewEncoder(output).Encode(map[string]string{"type": "runtime_progress", "stage": stage, "runtime_id": id, "status": status})
 	}
 	emit("allocating", "", "")
@@ -153,52 +162,19 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			return err
 		}
 		resident = transport
+		log.Printf("session preparation resident ready elapsed_ms=%d", time.Since(started).Milliseconds())
+		launchprofile.Record("prepare.sessions_ready", started, time.Since(started))
 		return nil
 	}
-	// Resume early only when this build's installation was already confirmed.
-	// Protocol compatibility alone cannot prove the running service includes an
-	// updated configuration reader or new operation. Starting the old executable
-	// before replacing it leaves the broker bound to old code for this lifetime.
-	// Unchanged daemon restarts still resume before account synchronization.
 	installation, installationErr := installationFingerprint(home, scope, runtime.ID, versions, artifacts)
-	residentChecked := false
-	residentFingerprint := ""
-	if retained && retain[0].Terminal != nil && reusableEarlyResident(home, installation, installationErr) {
-		command := fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=%d`, terminalstream.ProtocolVersion)
-		checked := false
-		select {
-		case <-inputsReady:
-			if inputs.err == nil && inputs.fingerprintErr == nil {
-				if _, ok := readPreparationCheckpoint(home, inputs.fingerprint); ok {
-					command = checkpointTerminalCommandForMarker(inputs.fingerprint, ids, "prepared-runtime", magpie)
-					checked = true
-				}
-			}
-		default:
-		}
-		// Local credential gathering can finish just after this point. Check the
-		// last complete remote snapshot in the same exec as resident startup,
-		// then reuse that proof only if the fresh inputs match it below.
-		if !checked {
-			if previous, ok := loadPreparationCheckpoint(home); ok {
-				command = checkpointTerminalCommandForMarker(previous.Fingerprint, ids, "prepared-runtime", magpie)
-				residentFingerprint = previous.Fingerprint
-				checked = true
-			}
-		} else {
-			residentFingerprint = inputs.fingerprint
-		}
-		check, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := startResident(check, command)
-		cancel()
-		residentChecked = err == nil && checked
-		if err != nil && checked {
-			check, cancel = context.WithTimeout(ctx, 5*time.Second)
-			err = startResident(check, fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=%d`, terminalstream.ProtocolVersion))
+	if retained && retain[0].Terminal != nil && installationErr == nil {
+		if command, err := setup.InstalledTerminalCommand(artifacts, terminalstream.ProtocolVersion); err == nil {
+			check, cancel := context.WithTimeout(ctx, 3*time.Second)
+			err = startResident(check, command)
 			cancel()
-		}
-		if err == nil {
-			json.NewEncoder(output).Encode(map[string]string{"type": "shared_services_ready", "runtime_id": runtime.ID})
+			if err == nil {
+				json.NewEncoder(output).Encode(map[string]string{"type": "shared_services_ready", "runtime_id": runtime.ID})
+			}
 		}
 	}
 	select {
@@ -250,7 +226,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				if err != nil && transport != nil {
 					transport.Close()
 				}
-			} else if !residentChecked || residentFingerprint != fingerprint {
+			} else {
 				err = healthCheck(check, fingerprint, ids, "prepared-runtime", magpie)
 			}
 			healthDone()
@@ -330,6 +306,10 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			stepWG.Add(1)
 			go func(st setupStep) {
 				defer stepWG.Done()
+				started := time.Now()
+				defer func() {
+					log.Printf("session preparation install=%s elapsed_ms=%d", st.stage, time.Since(started).Milliseconds())
+				}()
 				defer launchprofile.Begin("prepare.install." + st.stage)()
 				if runErr := st.run(stepCtx); runErr != nil {
 					stepMu.Lock()

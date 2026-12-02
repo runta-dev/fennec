@@ -12,6 +12,24 @@ use serde_json::json;
 const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
+fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 接下来\n\n- [ ] Upcoming milestone\n\n## 以后\n\n- Deferred idea\n";
+    let (_, cx) = window_with(cx, "fen557-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    // Blocks: 0 Goal, 1 item, 2 Done, 3 item, 4 Now, 5 item, 6 Next, 7 item, 8 Later, 9 item.
+    let goal = cx.debug_bounds("agenda-heading-0").expect("goal heading");
+    let now = cx.debug_bounds("agenda-heading-4").expect("now heading");
+    let next = cx.debug_bounds("agenda-heading-6").expect("next heading");
+    let later = cx.debug_bounds("agenda-heading-8").expect("later heading");
+    let done = cx.debug_bounds("agenda-heading-2").expect("done heading");
+    let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
+    assert!(goal.origin.y < now.origin.y, "Goals before Priorities");
+    assert!(now.origin.y < next.origin.y, "Priorities before Upcoming milestones");
+    assert!(next.origin.y < later.origin.y, "Upcoming milestones before Deferred");
+    assert!(later.origin.y < done.origin.y, "Deferred before Shipped");
+    assert!(archive.center().y >= done.top() && archive.center().y <= done.bottom(), "archive button sits on Shipped heading");
+}
+
+#[gpui::test]
 fn archive_button_clears_only_after_confirmation(cx: &mut TestAppContext) {
     let project = "fen528-archive";
     let before = json!({"id":"AGENDA", "body":"## Recently done\n\n- [x] Shipped\n\n## Now\n\n- [ ] Keep working\n"});
