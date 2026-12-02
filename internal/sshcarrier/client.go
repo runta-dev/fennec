@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fennec/internal/connectivity"
+	"fennec/internal/sshtransport"
 	"fmt"
 	"io"
 	"net"
@@ -29,6 +30,7 @@ type Config struct {
 	KeyPath   string `json:"key_path"`
 	Scope     string `json:"scope"`
 	NoDelay   bool   `json:"no_delay"`
+	Transport string `json:"transport,omitempty"`
 }
 
 func (c Config) key() string {
@@ -280,26 +282,8 @@ func RunWorker(ctx context.Context, home, path string) error {
 	health := defaultHealthPolicy()
 	health.network = network
 	return serve(ctx, listener, signer, func(ctx context.Context) (*ssh.Client, error) {
-		raw, err := (&net.Dialer{KeepAlive: 15 * time.Second}).DialContext(ctx, "tcp", config.Address)
-		if err != nil {
-			return nil, err
-		}
-		if tcp, ok := raw.(*net.TCPConn); ok {
-			tcp.SetNoDelay(config.NoDelay)
-		}
-		stop := context.AfterFunc(ctx, func() { raw.Close() })
-		defer stop()
-		conn, channels, requests, err := ssh.NewClientConn(raw, config.Address, &ssh.ClientConfig{
+		return sshtransport.Dial(ctx, config.Address, config.Transport, &ssh.ClientConfig{
 			User: config.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.FixedHostKey(host),
-		})
-		if err != nil {
-			raw.Close()
-			return nil, err
-		}
-		if ctx.Err() != nil {
-			conn.Close()
-			return nil, ctx.Err()
-		}
-		return ssh.NewClient(conn, channels, requests), nil
+		}, config.NoDelay)
 	}, defaultIdle, health)
 }

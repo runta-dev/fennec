@@ -31,6 +31,7 @@ macos-run: macos
 
 .PHONY: check-ui test-connector
 check-ui:
+	node --test website/deploy/ssh-tunnel.test.js
 	node --test scripts/tests/download-channels.mjs
 	node --test scripts/tests/nightly-release.mjs
 	node --test scripts/tests/release-r2-channels.mjs

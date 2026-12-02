@@ -9,7 +9,7 @@ binding = "ASSETS"
 directory = "../dist/client"
 not_found_handling = "404-page"
 # Release downloads come from R2 (worker.js); everything else is static.
-run_worker_first = ["/download/*"]
+run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*"]
 
 [[r2_buckets]]
 binding = "RELEASES"

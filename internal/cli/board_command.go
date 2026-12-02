@@ -15,25 +15,39 @@ import (
 	"fennec/internal/control"
 )
 
-const cloudBoardWaitTimeout = 45 * time.Second
+const cloudBoardWaitTimeout = 20 * time.Second
 
 func callBoardWithWait(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
-	deadline := time.Now().Add(cloudBoardWaitTimeout)
+	if method == "board.call" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, cloudBoardWaitTimeout)
+		defer cancel()
+	}
 	for {
 		err := client.Call(ctx, method, params, into)
 		if err == nil {
 			return nil
 		}
 		var fault *control.Fault
-		if method != "board.call" || !errors.As(err, &fault) || fault.Code != "not_ready" || !fault.Retryable || time.Now().After(deadline) {
+		if method == "board.call" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return cloudBoardTimeout()
+		}
+		if method != "board.call" || !errors.As(err, &fault) || fault.Code != "not_ready" || !fault.Retryable {
 			return err
 		}
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return cloudBoardTimeout()
+			}
 			return ctx.Err()
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+func cloudBoardTimeout() error {
+	return &control.Fault{Code: "unavailable", Message: "Could not connect to the cloud computer within 20 seconds. Run 'fen status' to check preparation and sign-in. If SSH is blocked, run 'fen daemon stop', then 'FEN_SSH_TRANSPORT=https fen projects' to use HTTPS. First-time setup may still be running; retry after it is ready.", Retryable: true}
 }
 
 func fenProjectsCommand(args []string, output io.Writer) error {

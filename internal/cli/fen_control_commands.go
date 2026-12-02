@@ -8,6 +8,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/hookbridge"
 	"fennec/internal/sessionid"
+	"fennec/internal/updater"
 	"fmt"
 	"io"
 	"os"
@@ -39,6 +40,13 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	method := ""
 	params := map[string]any{}
 	switch args[0] {
+	case "--version", "version":
+		if len(args) != 1 {
+			return true, fmt.Errorf("usage: fen --version")
+		}
+		executable, _ := os.Executable()
+		_, err := fmt.Fprintln(output, updater.BundleVersion(updater.BundlePath(executable)))
+		return true, err
 	case "projects":
 		return true, fenProjectsCommand(args[1:], output)
 	case "threads":

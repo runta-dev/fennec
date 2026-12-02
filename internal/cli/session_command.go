@@ -55,6 +55,10 @@ func ExitCode(err error) int {
 	if errors.As(err, &commandError) {
 		return commandError.exit
 	}
+	var fault *control.Fault
+	if errors.As(err, &fault) && fault.Code == "unavailable" {
+		return 5
+	}
 	return 1
 }
 

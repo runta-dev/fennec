@@ -75,7 +75,14 @@ func TestIncompatibleLeaseCannotDisruptCompatiblePeer(t *testing.T) {
 }
 
 func TestWorkerCannotImportApplicationServices(t *testing.T) {
-	entries, err := os.ReadDir(".")
+	for _, directory := range []string{".", "../sshtransport"} {
+		checkTransportImports(t, directory)
+	}
+}
+
+func checkTransportImports(t *testing.T, directory string) {
+	t.Helper()
+	entries, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,13 +91,13 @@ func TestWorkerCannotImportApplicationServices(t *testing.T) {
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+		file, err := parser.ParseFile(token.NewFileSet(), directory+"/"+name, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, spec := range file.Imports {
 			path, _ := strconv.Unquote(spec.Path.Value)
-			if strings.HasPrefix(path, "fennec/") && path != "fennec/internal/connectivity" && path != "fennec/internal/launchprofile" {
+			if strings.HasPrefix(path, "fennec/") && path != "fennec/internal/connectivity" && path != "fennec/internal/launchprofile" && path != "fennec/internal/sshtransport" {
 				t.Errorf("transport-only worker acquired application dependency: %s imports %s", name, path)
 			}
 		}
