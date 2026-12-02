@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fennec/internal/agent"
 	"fennec/internal/cloudops"
+	"fennec/internal/cloudtarget"
 	"fennec/internal/launchprofile"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
@@ -27,6 +28,40 @@ type preparationRetainer struct {
 	Runtime    func(resolvedComputer) error
 	Connection func(string, *ssh.Client) bool
 	Terminal   func(string, *terminalstream.Transport) bool
+}
+
+// preparedAgentIDs keeps the cloud agents worth preparing: those installed on
+// this computer, those that always run in the cloud, and those the user
+// selected for takeover even when they are not installed here.
+func preparedAgentIDs(cloudIDs []string, installed, selected map[string]bool) []string {
+	var ids []string
+	for _, id := range cloudIDs {
+		if len(installed) > 0 && !installed[id] && !selected[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" && id != "inkwell" {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		ids = cloudIDs
+	}
+	return ids
+}
+
+// savedTakeoverAgents reads the agents the daemon saved when the user chose
+// them for takeover.
+func savedTakeoverAgents(home string) map[string]bool {
+	var saved struct {
+		Agents []string `json:"agents"`
+	}
+	data, err := os.ReadFile(cloudtarget.TakeoverPreferencesPath(home))
+	if err != nil || len(data) > 8192 || json.Unmarshal(data, &saved) != nil {
+		return nil
+	}
+	selected := make(map[string]bool, len(saved.Agents))
+	for _, id := range saved.Agents {
+		selected[id] = true
+	}
+	return selected
 }
 
 func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Writer, retain ...preparationRetainer) error {
@@ -53,16 +88,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		}
 	}
 	versions := []setup.Agent{}
-	var ids []string
-	for _, id := range agent.CloudAgentIDs() {
-		if len(discoveredInstalled) > 0 && !discoveredInstalled[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" && id != "inkwell" {
-			continue
-		}
-		ids = append(ids, id)
-	}
-	if len(ids) == 0 {
-		ids = agent.CloudAgentIDs()
-	}
+	ids := preparedAgentIDs(agent.CloudAgentIDs(), discoveredInstalled, savedTakeoverAgents(home))
 	for _, id := range ids {
 		versions = append(versions, setup.Agent{ID: id, Version: "latest"})
 	}
