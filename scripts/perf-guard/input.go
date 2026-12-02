@@ -120,12 +120,7 @@ func inputBench(args []string) error {
 	runErr := func() error {
 		capture := func() (*image.RGBA, error) {
 			start := time.Now()
-			reader, err := connectFramebuffer(*address, password)
-			if err != nil {
-				return nil, err
-			}
-			frame, err := reader.capture(bounds)
-			reader.Close()
+			frame, err := client.capture(bounds)
 			captures = append(captures, float64(time.Since(start))/float64(time.Millisecond))
 			return frame, err
 		}

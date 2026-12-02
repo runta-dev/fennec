@@ -142,3 +142,20 @@ func TestFirstVisitFixturePreservesOriginalAndAddsDistinctChannels(t *testing.T)
 		t.Fatal("accepted reused first-visit ids")
 	}
 }
+
+func TestFirstVisitMetricsRequireCompleteUncachedRun(t *testing.T) {
+	sample := map[string]any{"operation": "open_first", "cached": false, "milliseconds": float64(30)}
+	report := map[string]any{"samples": []any{sample}}
+	metric := "desktop.open_channel_first_ms"
+	if len(desktopMetrics(report)[metric]) != 0 {
+		t.Fatal("accepted partial run")
+	}
+	report["first_visit_complete"] = true
+	if len(desktopMetrics(report)[metric]) != 1 {
+		t.Fatal("rejected completed first visit")
+	}
+	sample["cached"] = true
+	if len(desktopMetrics(report)[metric]) != 0 {
+		t.Fatal("accepted cache hit")
+	}
+}

@@ -51,7 +51,7 @@ reports=()
 remote='~/.cache/perf-guard'
 if gzip -9 -c "$work/fixture.json" | "${SSH_WORKER[@]}" "umask 077; mkdir -p $remote && gunzip > $remote/fixture.json" \
   && "${SSH_WORKER[@]}" "set -e; export PATH=/opt/homebrew/bin:/usr/local/go/bin:\$PATH
-      rc=0; rm -f $remote/desktop.json $remote/menubar.json $remote/input.json
+      rc=0; rm -f $remote/desktop.json $remote/first-visit.json $remote/menubar.json $remote/input.json
       cd ~/repos/runta-dev/fennec && git fetch -q origin main
       ~/.local/bin/fennec-macbook-dev-build --build-only --tag perf-guard $SHA >$remote/build.log 2>&1
       rm -rf $remote/app $remote/src && mkdir -p $remote/src
@@ -60,11 +60,14 @@ if gzip -9 -c "$work/fixture.json" | "${SSH_WORKER[@]}" "umask 077; mkdir -p $re
       (cd $remote/src && go build -o $remote/perf-guard ./scripts/perf-guard)
       $remote/perf-guard desktop -as-console-user=false -binary $remote/app/Fennec.app/Contents/MacOS/fennec-desktop \
         -fixture $remote/fixture.json -dir $remote/run -out $remote/desktop.json -source $SHA || rc=\$?
+      $remote/perf-guard desktop -as-console-user=false -binary $remote/app/Fennec.app/Contents/MacOS/fennec-desktop \
+        -fixture $remote/fixture.json -dir $remote/first-run -out $remote/first-visit.json -source $SHA -only open_first || rc=\$?
       FENNEC_MENUBAR_BENCH=$remote/menubar.json FENNEC_MENUBAR_BENCH_SAMPLES=10 FENNEC_MENUBAR_BENCH_SOURCE=$SHA \
         $remote/app/Fennec.app/Contents/MacOS/Fennec >$remote/menubar.log 2>&1 || rc=\$?
       bash $remote/src/scripts/perf-guard/vm-input.sh $remote/app/Fennec.app $remote/fixture.json $remote/perf-guard $SHA $remote/input.json || rc=\$?
       rm -f $remote/fixture.json; exit \$rc"; then :; else log "jarvis ui suite failed (its report says why)"; fi
 "${SCP_WORKER[@]}" "$WORKER:.cache/perf-guard/desktop.json" "$work/desktop.json" 2>/dev/null && reports+=("$work/desktop.json")
+"${SCP_WORKER[@]}" "$WORKER:.cache/perf-guard/first-visit.json" "$work/first-visit.json" 2>/dev/null && reports+=("$work/first-visit.json")
 "${SCP_WORKER[@]}" "$WORKER:.cache/perf-guard/menubar.json" "$work/menubar.json" 2>/dev/null && reports+=("$work/menubar.json")
 "${SCP_WORKER[@]}" "$WORKER:.cache/perf-guard/input.json" "$work/input.json" 2>/dev/null && reports+=("$work/input.json")
 "${SSH_WORKER[@]}" "rm -f $remote/fixture.json" 2>/dev/null || true

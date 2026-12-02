@@ -130,6 +130,9 @@ func desktopMetrics(report map[string]any) map[string][]float64 {
 	for _, raw := range samples {
 		s, _ := raw.(map[string]any)
 		op, _ := s["operation"].(string)
+		if op == "open_first" && (report["first_visit_complete"] != true || s["cached"] != false) {
+			continue
+		}
 		ms, _ := s["milliseconds"].(float64)
 		if op == "scroll" {
 			out["desktop.scroll_worst_frame_ms"] = append(out["desktop.scroll_worst_frame_ms"], ms)

@@ -53,6 +53,8 @@ but have no current, kept, or on-disk channel state. The action refuses a cache
 hit. The fixture aliases exist only in the private runner fixture, deleted
 afterward. Its 300 ms p95 budget matches the existing cold-channel budget;
 the boundary remains action dispatch to visible-row CPU paint, not WAN fetch.
+Nightly invokes `desktop -only open_first` in a separate process and report,
+so these extra sidebar projects cannot change the original 41 workloads.
 
 `desktop.system_input_to_pixels_ms` starts the host monotonic clock immediately
 before the RFB key-down write and ends when the received guest compositor
@@ -61,6 +63,7 @@ composer and seeds `i`; calibration and all measured `m` and BackSpace events
 go through the VM keyboard, never `set_value` or application event dispatch.
 Preparation activates only the guest application and then stops the synthetic
 background frame driver before timing; input uses the normal display path.
+The VM receives a fixed additional 30-second settling period before samples.
 Calibration compares settled `i`/`im` images, excludes changing pixels such as
 the caret, and requires a two-dimensional glyph. Each of 50 samples first
 observes the reset pixels, preventing stale typed frames from passing. A
@@ -74,8 +77,8 @@ with no cloud server. This is a virtual keyboard-to-observed-compositor
 measurement, **not hardware key-switch-to-photon latency**: it includes guest
 input, rendering, composition and VNC capture/transport, and excludes keyboard
 electronics and physical display scanout. Capture cost is not subtracted.
-Each snapshot uses a fresh authenticated loopback RFB reader because Tart can
-hold repeated requests for unchanged regions; connection cost is included.
+One authenticated loopback RFB connection carries keys and pixel updates;
+connection setup is outside the per-key measurement.
 It must not be compared directly with CPU-paint-only or real-device numbers.
 
 The p95 ceiling is **100 ms**, using Google's RAIL input-to-paint response goal
@@ -121,7 +124,7 @@ Results are stored on the cloud computer in `~/.fen/perf-guard/`:
   `warnings[]`, `skipped[]`), `"provenance"`, and `"notes"`.
 - `history.jsonl`: append-only JSONL, one `Run` object per execution.
 - `runs/<timestamp>.json`: immutable per-run JSON snapshots.
-- `raw-board.json`, `raw-desktop.json`, `raw-menubar.json`, `raw-mac.json`:
+- `raw-board.json`, `raw-desktop.json`, `raw-first-visit.json`, `raw-input.json`, `raw-menubar.json`, `raw-mac.json`:
   latest raw component reports with full sample arrays and provenance.
 - Systemd journal: `journalctl -u perf-guard`.
 
@@ -132,7 +135,9 @@ go build -o /tmp/perf-guard ./scripts/perf-guard
 /tmp/perf-guard fixture -home <copy> -out fixture.json
 /tmp/perf-guard board -home <copy> -out board.json -source <sha>
 /tmp/perf-guard desktop -binary .../fennec-desktop -fixture fixture.json -dir /tmp/pg -out desktop.json -source <sha>
+/tmp/perf-guard desktop -binary .../fennec-desktop -fixture fixture.json -dir /tmp/pg-first -out first-visit.json -source <sha> -only open_first
+bash scripts/perf-guard/vm-input.sh /absolute/Fennec.app /absolute/fixture.json /absolute/perf-guard <sha> /absolute/input.json
 FENNEC_MENUBAR_BENCH=/tmp/menubar.json FENNEC_MENUBAR_BENCH_SOURCE=<sha> .../Fennec.app/Contents/MacOS/Fennec
 /tmp/perf-guard mac -ssh Shiqis-MacBook-Pro.local -project <id> -out mac.json
-/tmp/perf-guard judge -results ~/.fen/perf-guard -source <sha> board.json desktop.json menubar.json mac.json
+/tmp/perf-guard judge -results ~/.fen/perf-guard -source <sha> board.json desktop.json first-visit.json input.json menubar.json mac.json
 ```

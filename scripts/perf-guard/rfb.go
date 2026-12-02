@@ -130,7 +130,7 @@ func (client *framebuffer) key(symbol uint32) error {
 func (client *framebuffer) capture(region image.Rectangle) (*image.RGBA, error) {
 	client.SetDeadline(time.Now().Add(3 * time.Second))
 	if region.Empty() || !region.In(client.pixels.Bounds()) {
-		return nil, fmt.Errorf("invalid capture region %v", region)
+		return nil, fmt.Errorf("invalid capture region %v for display %v", region, client.pixels.Bounds())
 	}
 	request := []byte{3, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 	binary.BigEndian.PutUint16(request[2:], uint16(region.Min.X))

@@ -27,7 +27,7 @@ func desktop(args []string) error {
 	source := fs.String("source", "", "Desktop source commit")
 	count := fs.Int("count", 10, "samples per operation")
 	inputReady := fs.String("input-ready", "", "VM-only: prepare system-input measurement and wait for this path plus .done")
-	only := fs.String("only", "", "comma-separated operations to run (cold_start,open,open_cold,switch,send,tabs,settings,form,thread,scroll,idle); default all")
+	only := fs.String("only", "", "comma-separated operations; default original suite, open_first uses its own fixture process")
 	asUser := fs.Bool("as-console-user", false, "start Desktop through launchctl asuser (needs root); by default it starts directly, which works over ssh as the console user")
 	fs.Parse(args)
 	if *binary == "" || *fixturePath == "" || *dir == "" || *out == "" {
@@ -58,7 +58,7 @@ func desktop(args []string) error {
 	}
 	g := meta.PerfGuard
 	want := func(op string) bool {
-		return *only == "" || strings.Contains(","+*only+",", ","+op+",")
+		return (*only == "" && op != "open_first") || strings.Contains(","+*only+",", ","+op+",")
 	}
 	if g.Project == "" || g.Other == "" {
 		return fmt.Errorf("fixture names no two projects")
@@ -293,6 +293,17 @@ func desktop(args []string) error {
 		"kind": "desktop", "source": *source, "host": host, "at": time.Now().UTC().Format(time.RFC3339),
 		"fixture": g, "samples": samples, "idle": idle,
 		"boundary": "programmatic UI action to CPU paint end of the frame showing the result, in a background window on a preview fixture of the account (no network); scroll is main-thread time per frame; idle counts the window's own animation-frame requests and main-thread CPU",
+	}
+	if want("open_first") {
+		firstCount := 0
+		for _, sample := range samples {
+			if sample["operation"] == "open_first" {
+				firstCount++
+			}
+		}
+		report["first_visit_complete"] = failure == nil && firstCount == *count
+		report["synthetic_first_visit_projects"] = *count
+		report["local_channel_cache"] = "fresh isolated directory; preview disables disk writes; each synthetic ID visited once"
 	}
 	if failure != nil {
 		report["failure"] = failure.Error()
