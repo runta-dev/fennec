@@ -112,8 +112,11 @@ workspace; repository artifacts contain usage metadata only.
   preparation boundary with a test gateway, not end-to-end model response time.
   Host CPU busy was 11% / 14% / 9%, steal 0%, eight CPUs available.
 - Before source: `df3030838d86bcff88ae287a5adedaf44e8e9242`, already containing
-  FEN-520 `14ebd92a` and `143e0a5f`. After: the FEN-525 implementation introducing
-  this report. Its scheduling/dispatch logic was not changed.
+  FEN-520 `14ebd92a` and `143e0a5f`. Measured after source: the FEN-525 patch
+  initially committed as `5ccbedb4`, then rebased as `e929d51a` onto concurrent
+  main changes. Its scheduling/dispatch logic was not changed. Rebase also
+  integrates FEN-527's additional needs-you context, which was not present in
+  either measured replay variant; do not attribute its added input to FEN-525.
 - Token measurement windows: 2026-12-02 09:29–09:36 (UTC+8) before and
   09:44–09:48 (UTC+8) after; individual UTC start/finish timestamps are in JSONL.
   Latency checks ran at 09:51 (UTC+8). The knowledge probe ran afterward against
@@ -128,3 +131,14 @@ After deployment, use a deployment-bounded production window and compare
 `model_wake/...` groups, reuse proportions and model-call counts. A mixed rolling
 24-hour window includes the old binary and FEN-520's changed wake distribution;
 it is not a valid independent before/after measurement of this patch.
+
+## Cloud deployment
+
+Deployed `e929d51a56e62fc25711bcde94152f90b1a86721` at approximately
+2026-12-02 10:08 (UTC+8), built from a clean Git archive with
+`CGO_ENABLED=0 go build -trimpath -ldflags='-s -w'`. Rebased owner/CLI tests and
+`make check` passed. The systemd queue service was active and its running
+executable matched the built SHA-256:
+`d3c0416378188bb8d925919a5d3c0949044dbaa24fc66ba3953041415d8362f8`.
+The digest directory contains `source.txt` recording the source commit. No
+native client code changed in FEN-525; deployment is the cloud queue runtime.
