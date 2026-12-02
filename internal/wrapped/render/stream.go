@@ -174,9 +174,36 @@ func lighten(hex string, frac float64) string {
 	return fmt.Sprintf("#%02x%02x%02x", mix(r), mix(g), mix(b))
 }
 
-// writeTopSeg puts the period's top model name inside its deep-color
-// segment: the name on one line and the percent below, or a single
-// "Name · 12.3%" line when the segment is too short for two lines.
+// splitTwoLines splits a multi-word model name into two balanced lines so
+// longer names fit cleanly inside narrow bars without truncation.
+func splitTwoLines(s string) (string, string, bool) {
+	fields := strings.Fields(s)
+	if len(fields) < 2 {
+		return "", "", false
+	}
+	bestI := 1
+	bestMax := len(s) + 1
+	bestDiff := len(s) + 1
+	for i := 1; i < len(fields); i++ {
+		l := strings.Join(fields[:i], " ")
+		r := strings.Join(fields[i:], " ")
+		m := max(len(l), len(r))
+		d := len(l) - len(r)
+		if d < 0 {
+			d = -d
+		}
+		if m < bestMax || (m == bestMax && d < bestDiff) {
+			bestI, bestMax, bestDiff = i, m, d
+		}
+	}
+	return strings.Join(fields[:bestI], " "), strings.Join(fields[bestI:], " "), true
+}
+
+// writeTopSeg puts the period's top model name inside its deep-color segment,
+// strictly preferring:
+//  1. full display name (single line, 2-line wrap, or "Name · pct%"),
+//  2. deterministic abbreviation (vendor dropped, e.g. "Fable 5.2", "Neon 4"),
+//  3. percent only when even the abbreviation cannot fit.
 func writeTopSeg(b *strings.Builder, cx, y, h, w float64, model string, share float64, fill string) {
 	name := wrapped.ModelLabel(model)
 	if model == "others" {
@@ -185,28 +212,77 @@ func writeTopSeg(b *strings.Builder, cx, y, h, w float64, model string, share fl
 	pct := pctText(share * 100)
 	inner := w - 16
 	cy := y + h/2
-	nameFont := fitFont(name, inner, 22, 16)
-	const gap = 10.0
-	pctFont := 22.0
-	twoH := nameFont + gap + pctFont
-	if nameFont > 0 && h >= twoH+16 {
-		fmt.Fprintf(b, `<text class="seg name" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
-			cx, cy-(gap+pctFont)/2, fill, nameFont, html.EscapeString(name))
-		fmt.Fprintf(b, `<text class="seg pct" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
-			cx, cy+(nameFont+gap)/2, fill, pctFont, html.EscapeString(pct))
+
+	tryLabel := func(label string, singleMin, wrapMax, wrapMin, oneMin, pctMin float64) bool {
+		const gap = 10.0
+		if nameFont := fitFont(label, inner, 22, singleMin); nameFont > 0 {
+			if pctFont := fitFont(pct, inner, 22, pctMin); pctFont > 0 && h >= nameFont+gap+pctFont+16 {
+				fmt.Fprintf(b, `<text class="seg name" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
+					cx, cy-(gap+pctFont)/2, fill, nameFont, html.EscapeString(label))
+				fmt.Fprintf(b, `<text class="seg pct" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
+					cx, cy+(nameFont+gap)/2, fill, pctFont, html.EscapeString(pct))
+				return true
+			}
+		}
+		if l1, l2, ok := splitTwoLines(label); ok {
+			longest := l1
+			if len(l2) > len(longest) {
+				longest = l2
+			}
+			const lineGap = 4.0
+			if nameFont := fitFont(longest, inner, wrapMax, wrapMin); nameFont > 0 {
+				if pctFont := fitFont(pct, inner, 20, pctMin); pctFont > 0 {
+					totalH := 2*nameFont + lineGap + gap + pctFont
+					if h >= totalH+16 {
+						topY := cy - totalH/2
+						y1 := topY + nameFont/2
+						y2 := topY + nameFont + lineGap + nameFont/2
+						yp := topY + 2*nameFont + lineGap + gap + pctFont/2
+						fmt.Fprintf(b, `<text class="seg name" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
+							cx, y1, fill, nameFont, html.EscapeString(l1))
+						fmt.Fprintf(b, `<text class="seg name" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
+							cx, y2, fill, nameFont, html.EscapeString(l2))
+						fmt.Fprintf(b, `<text class="seg pct" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
+							cx, yp, fill, pctFont, html.EscapeString(pct))
+						return true
+					}
+				}
+			}
+		}
+		one := label + " · " + pct
+		if oneFont := fitFont(one, inner, 20, oneMin); oneFont > 0 && h >= oneFont+12 {
+			fmt.Fprintf(b, `<text class="seg" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
+				cx, cy, fill, oneFont, html.EscapeString(one))
+			return true
+		}
+		return false
+	}
+
+	if tryLabel(name, 14, 20, 13, 13, 13) {
 		return
 	}
-	one := name + " · " + pct
-	oneFont := fitFont(one, inner, 20, 13)
-	if oneFont > 0 && h >= oneFont+12 {
+	if model != "others" {
+		if abbr := wrapped.ShortModelLabel(model); abbr != "" && abbr != name {
+			if tryLabel(abbr, 12, 18, 12, 12, 12) {
+				return
+			}
+		}
+	}
+	if lab, font, ok := pctLabelSized(share, h, w); ok {
 		fmt.Fprintf(b, `<text class="seg" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="%.0f" font-weight="600">%s</text>`,
-			cx, cy, fill, oneFont, html.EscapeString(one))
-		return
+			cx, cy, fill, font, lab)
 	}
-	if lab, ok := pctLabel(share, h, w); ok {
-		fmt.Fprintf(b, `<text class="seg" x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" fill="%s" font-size="22" font-weight="600">%s</text>`,
-			cx, cy, fill, lab)
+}
+
+func pctLabelSized(share, height, width float64) (label string, font float64, ok bool) {
+	if height < 40 || width < 44 {
+		return "", 0, false
 	}
+	pct := pctText(share * 100)
+	if f := fitFont(pct, width-16, 22, 14); f > 0 {
+		return html.EscapeString(pct), f, true
+	}
+	return "", 0, false
 }
 
 func pctLabel(share, height, width float64) (label string, ok bool) {
@@ -282,9 +358,13 @@ func flowSeries(periods []wrapped.ModelPeriod) (models []string, values [][]floa
 		idx[id] = len(list)
 		list = append(list, scored{id, v, v})
 	}
+	periodTops := map[string]bool{}
 	for _, p := range periods {
 		if p.Missing {
 			continue
+		}
+		if p.Model != "" && p.Model != "others" {
+			periodTops[p.Model] = true
 		}
 		var total float64
 		for _, sh := range p.Parts {
@@ -317,7 +397,7 @@ func flowSeries(periods []wrapped.ModelPeriod) (models []string, values [][]floa
 	})
 	var named, rest []scored
 	for _, s := range list {
-		if s.id == "others" || s.max < minNamedMax {
+		if s.id == "others" || (s.max < minNamedMax && !periodTops[s.id]) {
 			rest = append(rest, s)
 			continue
 		}
@@ -337,8 +417,32 @@ func flowSeries(periods []wrapped.ModelPeriod) (models []string, values [][]floa
 		}
 	}
 	if len(named) > maxNamedSeries {
-		rest = append(named[maxNamedSeries:], rest...)
-		named = named[:maxNamedSeries]
+		// Never fold any period's top model into Other; keep all period tops
+		// named and fill remaining slots up to maxNamedSeries by total share.
+		var kept, extra []scored
+		for _, s := range named {
+			if periodTops[s.id] {
+				kept = append(kept, s)
+			} else {
+				extra = append(extra, s)
+			}
+		}
+		if room := maxNamedSeries - len(kept); room > 0 {
+			if room > len(extra) {
+				room = len(extra)
+			}
+			kept = append(kept, extra[:room]...)
+			rest = append(extra[room:], rest...)
+		} else {
+			rest = append(extra, rest...)
+		}
+		sort.Slice(kept, func(i, j int) bool {
+			if kept[i].total != kept[j].total {
+				return kept[i].total > kept[j].total
+			}
+			return kept[i].id < kept[j].id
+		})
+		named = kept
 	}
 	keep := map[string]bool{}
 	for _, s := range named {

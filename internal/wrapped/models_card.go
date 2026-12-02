@@ -43,6 +43,52 @@ func ModelLabel(id string) string {
 	return strings.Join(out, " ")
 }
 
+var modelVendorPrefixes = map[string]bool{
+	"claude": true, "gemini": true, "gpt": true, "grok": true,
+	"deepseek": true, "qwen": true, "llama": true, "mistral": true,
+	"kimi": true, "muse": true, "openai": true, "anthropic": true,
+	"google": true, "xai": true, "cursor": true,
+}
+
+func isVersionToken(s string) bool {
+	return s != "" && s[0] >= '0' && s[0] <= '9'
+}
+
+// ShortModelLabel returns a deterministic compact label for tight chart bars
+// by dropping a leading vendor word while keeping the distinctive model word
+// and version (e.g. "Claude Fable 5.2" -> "Fable 5.2", "Gemini 4 Neon" ->
+// "Neon 4", "GPT 6 Astra" -> "Astra 6", "Claude 3.5 Sonnet" -> "Sonnet 3.5").
+// Names where dropping the vendor leaves only a version (like "GPT 5.3" or
+// "Grok 4.7") keep their full ModelLabel.
+func ShortModelLabel(id string) string {
+	label := ModelLabel(id)
+	parts := strings.Fields(label)
+	if len(parts) <= 1 {
+		return label
+	}
+	if !modelVendorPrefixes[strings.ToLower(parts[0])] {
+		if len(parts) >= 3 && isVersionToken(parts[1]) {
+			return parts[0] + " " + parts[1]
+		}
+		return label
+	}
+	var words, versions []string
+	for _, p := range parts[1:] {
+		if isVersionToken(p) {
+			versions = append(versions, p)
+		} else {
+			words = append(words, p)
+		}
+	}
+	if len(words) == 0 {
+		return label
+	}
+	if len(versions) > 0 {
+		return words[0] + " " + versions[0]
+	}
+	return strings.Join(words, " ")
+}
+
 // ModelShare is one model's share of an agent's records.
 type ModelShare struct {
 	Model   string  `json:"model"`
@@ -116,7 +162,7 @@ func agentModelProfile(s Stats) (byMonth map[string]map[string]float64, year map
 			ty[model] += float64(t.Total)
 		}
 		if len(ty) > 0 && (hasNamedModel(ty) || s.Models == nil) {
-			return nil, ty, "tokens"
+			return distributeTokensByMonth(ty, s.Models), ty, "tokens"
 		}
 	}
 	if s.Models == nil {
@@ -161,6 +207,65 @@ func agentModelProfile(s Stats) (byMonth map[string]map[string]float64, year map
 	return um, uy, per
 }
 
+// distributeTokensByMonth allocates an agent's year-level per-model tokens
+// across months using its Models.ByMonth use shares when TokensByMonth is
+// absent (such as older exports). Each model's year tokens split across the
+// months where that model was used; if a token model has no monthly uses, it
+// splits by the agent's overall monthly use shares so summing across months
+// reproduces year tokens exactly.
+func distributeTokensByMonth(ty map[string]float64, ms *ModelStats) map[string]map[string]float64 {
+	if ms == nil || len(ms.ByMonth) == 0 {
+		return nil
+	}
+	perModelMonth := map[string]map[string]float64{}
+	perModelTotal := map[string]float64{}
+	monthTotal := map[string]float64{}
+	var overallTotal float64
+	for month, counts := range ms.ByMonth {
+		for model, n := range counts {
+			if n <= 0 || isNonUserModel(model) {
+				continue
+			}
+			v := float64(n)
+			if perModelMonth[model] == nil {
+				perModelMonth[model] = map[string]float64{}
+			}
+			perModelMonth[model][month] += v
+			perModelTotal[model] += v
+			monthTotal[month] += v
+			overallTotal += v
+		}
+	}
+	if overallTotal == 0 {
+		return nil
+	}
+	tm := map[string]map[string]float64{}
+	for model, tok := range ty {
+		if tok <= 0 {
+			continue
+		}
+		if tot := perModelTotal[model]; tot > 0 {
+			for month, n := range perModelMonth[model] {
+				if tm[month] == nil {
+					tm[month] = map[string]float64{}
+				}
+				tm[month][model] += tok * n / tot
+			}
+		} else {
+			for month, n := range monthTotal {
+				if tm[month] == nil {
+					tm[month] = map[string]float64{}
+				}
+				tm[month][model] += tok * n / overallTotal
+			}
+		}
+	}
+	if len(tm) == 0 {
+		return nil
+	}
+	return tm
+}
+
 type modelRollupData struct {
 	yearScores  map[string]float64
 	monthScores map[string]map[string]float64
@@ -168,17 +273,58 @@ type modelRollupData struct {
 	found       bool
 }
 
+// agentModelWeight returns an agent's activity weight for cross-agent model
+// rollups. It uses real recorded activity (messages -> sessions -> model uses
+// -> native volume) and never collapses to equal weight 1 when messages are
+// absent.
+func agentModelWeight(s Stats, yearTotal float64) float64 {
+	if s.MessagesFromMe > 0 {
+		return float64(s.MessagesFromMe)
+	}
+	if s.Sessions > 0 {
+		return float64(s.Sessions)
+	}
+	if s.Models != nil {
+		var uses int
+		for model, n := range s.Models.ByModel {
+			if n > 0 && !isNonUserModel(model) {
+				uses += n
+			}
+		}
+		if uses > 0 {
+			return float64(uses)
+		}
+		if s.Models.Uses > 0 {
+			return float64(s.Models.Uses)
+		}
+	}
+	return yearTotal
+}
+
 // modelRollup computes cross-agent model scores once for the year headline,
-// model rank, and monthly/quarterly breakdown. Each agent's weight
-// (max(MessagesFromMe, 1)) is allocated across its (month, model) volumes in
-// proportion to its year total in its native measure (tokens when available,
-// else uses), so summing monthScores across all months equals yearScores.
+// model rank, and monthly/quarterly breakdown. When at least one agent has
+// modelAgentMinDays of model records, shorter-lived agents are excluded so
+// Card 05 and Card 06 agree on who counts. Each included agent's activity
+// weight is allocated across its (month, model) volumes in proportion to its
+// year total in its native measure (tokens when available, else uses), so
+// summing monthScores across all months equals yearScores.
 func modelRollup(r Report) modelRollupData {
 	out := modelRollupData{
 		yearScores:  map[string]float64{},
 		monthScores: map[string]map[string]float64{},
 		distinct:    map[string]bool{},
 	}
+	hasQualified := false
+	eachAgent(r, func(_ string, s Stats) {
+		_, year, _ := agentModelProfile(s)
+		var total float64
+		for _, n := range year {
+			total += n
+		}
+		if total > 0 && modelDays(s) >= modelAgentMinDays {
+			hasQualified = true
+		}
+	})
 	eachAgent(r, func(_ string, s Stats) {
 		byMonth, year, _ := agentModelProfile(s)
 		var total float64
@@ -188,8 +334,11 @@ func modelRollup(r Report) modelRollupData {
 		if total == 0 {
 			return
 		}
+		if hasQualified && modelDays(s) < modelAgentMinDays {
+			return
+		}
 		out.found = true
-		weight := float64(max(s.MessagesFromMe, 1))
+		weight := agentModelWeight(s, total)
 		for model, n := range year {
 			out.yearScores[model] += weight * n / total
 			if !isAuto(model) && !isNonUserModel(model) {
