@@ -301,6 +301,37 @@ fn an_earlier_page_keeps_the_view_still(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("main-message-40").is_some(), "the earlier page is in the list");
 }
 
+/// FEN-620: scrolled to the very top, the anchor was the first message's
+/// time divider. An earlier page close in time takes that divider away, so
+/// the anchor pointed one item too far up and the view dropped by about a
+/// message (seen on Jarvis: ~95 px).
+#[gpui::test]
+fn an_earlier_page_keeps_the_view_still_from_the_very_top(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.channel = page(41, 80, true);
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| app.main.scroll.set_offset(point(px(0.0), px(0.0))));
+    cx.update(|_, cx| app.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let before = cx.debug_bounds("main-message-41").expect("message 41 shows").top();
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.put_older(page(11, 40, true));
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let after = cx.debug_bounds("main-message-41").expect("message 41 still shows").top();
+    assert!((after - before).abs() < px(1.0), "no jump: {before:?} → {after:?}");
+}
+
 #[gpui::test]
 fn main_notify_chimes_only_when_notify_advances(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
