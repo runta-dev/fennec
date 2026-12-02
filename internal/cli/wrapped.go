@@ -192,7 +192,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 		if !w.stdinTTY {
 			return errors.New("fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes")
 		}
-		fmt.Fprint(w.stderr, "Continue? [y/n] ")
+		fmt.Fprint(w.stderr, "Continue? [Y/n] ")
 		// Enter or y means yes. End of input with no answer is not a yes.
 		answer, err := bufio.NewReader(w.stdin).ReadString('\n')
 		a := strings.ToLower(strings.TrimSpace(answer))

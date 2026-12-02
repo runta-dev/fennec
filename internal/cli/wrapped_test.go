@@ -93,7 +93,7 @@ func TestWrappedDecline(t *testing.T) {
 			"  Claude Code  ~/.claude/{projects,transcripts}\n" +
 			"  Codex        ~/.codex/{sessions,archived_sessions}\n" +
 			"  Cursor       ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats\n" +
-			"Continue? [y/n] Nothing was read.\n"
+			"Continue? [Y/n] Nothing was read.\n"
 		if f.stderr.String() != want || f.collected != 0 || f.stdout.Len() != 0 || len(f.opened) != 0 {
 			t.Fatalf("%q: stderr %q collected %d", answer, f.stderr.String(), f.collected)
 		}
@@ -120,7 +120,7 @@ func TestWrappedConsentCopyAndLinuxPath(t *testing.T) {
 		"  Pi           ~/.pi/agent/sessions",
 		"  Kimi Code    ~/.kimi-code/sessions",
 		"  Antigravity  ~/.gemini/antigravity-cli/brain",
-		"Continue? [y/n] ",
+		"Continue? [Y/n] ",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("consent output lacks %q:\n%s", want, got)
@@ -151,7 +151,7 @@ func TestWrappedYesOpensCachePageAndRebuilds(t *testing.T) {
 		t.Fatalf("opened %v stdout %q", f.opened, f.stdout.String())
 	}
 	got := f.stderr.String()
-	for _, want := range []string{"Continue? [y/n] ", "Codex: no activity in 2026.\n", "Cursor keeps no token counts locally, so token totals are a lower bound.\n",
+	for _, want := range []string{"Continue? [Y/n] ", "Codex: no activity in 2026.\n", "Cursor keeps no token counts locally, so token totals are a lower bound.\n",
 		"Cursor keeps no model names locally, so the models card uses your other agents.\n", "No local Chrome found", "Opened your 2026 Wrapped in your browser.\n"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("stderr %q lacks %q", got, want)
