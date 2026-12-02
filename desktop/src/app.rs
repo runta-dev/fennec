@@ -2358,7 +2358,7 @@ impl FennecWindow {
             .child(self.side_top(p, cx))
             // FEN-482 (#791): the tabs stay put; only what is under them
             // scrolls (FEN-318 had them scroll with the list).
-            .child(div().w_full().flex_none().px(px(14.0)).child(self.side_head(p, slide, cx)))
+            .child(div().w_full().flex_none().px(px(14.0)).child(self.side_head(slide, cx)))
             .child(
                 v_flex()
                     .id("requests")

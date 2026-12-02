@@ -62,7 +62,7 @@ impl FennecWindow {
     /// top row since FEN-581, so the tabs never move. The user had the project's large
     /// icon and name removed from here: the sidebar already shows which
     /// project this is, so the pane starts with the tabs.
-    pub(super) fn side_head(&self, p: &Project, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn side_head(&self, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("side-head")
             .debug_selector(|| "side-head".into())
