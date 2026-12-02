@@ -1,11 +1,18 @@
 options => {
-  if (document.getElementById('fennec-computer-close')) return;
+  for (const name of ['background', 'muted', 'text', 'hover']) document.documentElement.style.setProperty(`--computer-${name}`, options[name]);
+  const existing = document.getElementById('fennec-computer-close');
+  if (existing) {
+    existing.title = options.label;
+    existing.setAttribute('aria-label', options.label);
+    return;
+  }
   const style = document.createElement('style');
   style.textContent = `
-    #fennec-computer-close{display:none;position:absolute;right:4px;top:4px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:${options.muted};align-items:center;justify-content:center;cursor:pointer;box-shadow:none}
+    html.fennec-fullscreen,html.fennec-fullscreen body{background:var(--computer-background)}
+    #fennec-computer-close{display:none;position:absolute;right:4px;top:4px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--computer-muted);align-items:center;justify-content:center;cursor:pointer;box-shadow:none}
     #fennec-computer-close svg{width:17px;height:17px;stroke:currentColor}
-    #fennec-computer-close:hover{background:${options.hover};color:${options.text}}
-    #fennec-computer-close:active{background:color-mix(in srgb,${options.text} 12%,transparent)}
+    #fennec-computer-close:hover{background:var(--computer-hover);color:var(--computer-text)}
+    #fennec-computer-close:active{background:color-mix(in srgb,var(--computer-text) 12%,transparent)}
     html.fennec-fullscreen #fennec-computer-close{display:flex}
     html.fennec-fullscreen #screen{position:absolute;top:40px;height:calc(100% - 40px)}
   `;

@@ -28,7 +28,7 @@ impl FennecWindow {
         if computer.state != "active" {
             return self.state_badge(false, t("computer_unavailable"), None, 12.0);
         }
-        if self.overlay_open() {
+        if self.covers_panes() {
             return div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element();
         }
         let id = computer.id.clone();
@@ -41,6 +41,13 @@ impl FennecWindow {
             }).w_full().aspect_ratio(16.0 / 9.0),
         ).into_any_element()
     }
+}
+
+pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, window: &Window) {
+    #[cfg(target_os = "macos")]
+    native::occlude(bounds, window);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (bounds, window);
 }
 
 pub(super) fn retain(ids: &[String], inline: &[String]) {
@@ -94,7 +101,7 @@ mod native {
     unsafe impl Encode for Size { const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]); }
     unsafe impl Encode for Rect { const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]); }
 
-    struct Surface { container: Retained<AnyObject>, web: Retained<AnyObject>, expanded: Option<Retained<AnyObject>>, closing: bool, inline_frame: Rect, clip_frame: Rect }
+    struct Surface { container: Retained<AnyObject>, web: Retained<AnyObject>, expanded: Option<Retained<AnyObject>>, closing: bool, inline_frame: Rect, clip_frame: Rect, chrome: String }
     impl Drop for Surface {
         fn drop(&mut self) { unsafe {
             restore_focus(&self.web, &self.container);
@@ -106,6 +113,37 @@ mod native {
     }
     thread_local! { static SURFACES: RefCell<HashMap<String, Surface>> = RefCell::new(HashMap::new()); }
     thread_local! { static ENDPOINT: RefCell<Option<String>> = const { RefCell::new(None) }; }
+    thread_local! { static OCCLUSION: RefCell<Option<Rect>> = const { RefCell::new(None) }; }
+
+    pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, window: &Window) {
+        let height = f64::from(f32::from(window.viewport_size().height));
+        let rect = bounds.map(|bounds| Rect {
+            origin: Point { x: f64::from(f32::from(bounds.left())), y: height - f64::from(f32::from(bounds.bottom())) },
+            size: Size { width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)) },
+        });
+        OCCLUSION.with(|current| *current.borrow_mut() = rect);
+        SURFACES.with(|surfaces| { for surface in surfaces.borrow().values() { mask(surface); } });
+    }
+
+    fn mask(surface: &Surface) { unsafe {
+        let layer: Retained<AnyObject> = msg_send![&*surface.container, layer];
+        let occlusion = OCCLUSION.with(|current| *current.borrow());
+        if surface.expanded.is_some() || occlusion.is_none() {
+            let _: () = msg_send![&*layer, setMask: std::ptr::null::<AnyObject>()];
+            return;
+        }
+        let occlusion = occlusion.unwrap();
+        let bounds: Rect = msg_send![&*surface.container, bounds];
+        let hole = Rect { origin: Point { x: occlusion.origin.x - surface.clip_frame.origin.x, y: occlusion.origin.y - surface.clip_frame.origin.y }, size: occlusion.size };
+        let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRect: bounds];
+        let _: () = msg_send![&*path, appendBezierPathWithRoundedRect: hole, xRadius: 12.0f64, yRadius: 12.0f64];
+        let shape: Retained<AnyObject> = msg_send![class!(CAShapeLayer), layer];
+        let cg_path: *const std::ffi::c_void = msg_send![&*path, CGPath];
+        let _: () = msg_send![&*shape, setPath: cg_path];
+        let rule = NSString::from_str("even-odd");
+        let _: () = msg_send![&*shape, setFillRule: &*rule];
+        let _: () = msg_send![&*layer, setMask: &*shape];
+    } }
 
     pub(super) fn active() -> bool { SURFACES.with(|surfaces| !surfaces.borrow().is_empty()) }
 
@@ -335,6 +373,9 @@ mod native {
                 let _: () = msg_send![&*configuration, setWebsiteDataStore: &*store];
                 let allocated: Allocated<AnyObject> = msg_send![web_class(), alloc];
                 let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: Rect::default(), configuration: &*configuration];
+                let key = NSString::from_str("drawsBackground");
+                let no: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithBool: Bool::NO];
+                let _: () = msg_send![&*web, setValue: &*no, forKey: &*key];
                 let _: () = msg_send![&*web, setHidden: Bool::YES];
                 let container: Retained<AnyObject> = msg_send![preview_class(), new];
                 let _: () = msg_send![&*container, setWantsLayer: Bool::YES];
@@ -348,8 +389,13 @@ mod native {
                 let _: () = msg_send![&*container, addSubview: &*web];
                 ENDPOINT.with(|endpoint| load(&web, id, endpoint.borrow().as_deref()));
                 let _: () = msg_send![host, addSubview: &*container];
-                Surface { container, web, expanded: None, closing: false, inline_frame: Rect::default(), clip_frame: Rect::default() }
+                Surface { container, web, expanded: None, closing: false, inline_frame: Rect::default(), clip_frame: Rect::default(), chrome: String::new() }
             });
+            let chrome = chrome_options();
+            if surface.chrome != chrome {
+                install_chrome(&surface.web);
+                surface.chrome = chrome;
+            }
             let host_bounds: Rect = msg_send![host, bounds];
             let flipped: Bool = msg_send![host, isFlipped];
             let left = f64::from(f32::from(clipped.left()));
@@ -367,6 +413,7 @@ mod native {
                 set_frame(&surface.web, web_frame);
                 set_hidden(&surface.container, width == 0.0 || height == 0.0);
             }
+            mask(surface);
         });
         if probing {
             probe(id);
@@ -387,11 +434,14 @@ mod native {
             let _: () = msg_send![&*overlay, setAutoresizingMask: 18usize];
             let _: () = msg_send![&*overlay, setWantsLayer: Bool::YES];
             let layer: Retained<AnyObject> = msg_send![&*overlay, layer];
-            let color: Retained<AnyObject> = msg_send![class!(NSColor), colorWithWhite: 0.0f64, alpha: 0.86f64];
+            let background: gpui::Rgba = crate::ui::c("f_bg").into();
+            let color: Retained<AnyObject> = msg_send![class!(NSColor), colorWithSRGBRed: background.r as f64, green: background.g as f64, blue: background.b as f64, alpha: 1.0f64];
             let color: *const std::ffi::c_void = msg_send![&*color, CGColor];
             let _: () = msg_send![&*layer, setBackgroundColor: color];
             let _: () = msg_send![&*layer, setCornerRadius: 0.0f64];
             let _: () = msg_send![&*layer, setBorderWidth: 0.0f64];
+            let _: () = msg_send![&*layer, setZPosition: 2.0f64];
+            let _: () = msg_send![&*layer, setMask: std::ptr::null::<AnyObject>()];
             let frame = Rect { origin: Point { x: 12.0, y: 12.0 }, size: Size { width: (rect.size.width-24.0).max(1.0), height: (rect.size.height-24.0).max(1.0) } };
             let _: () = msg_send![&*surface.web, setFrame: frame];
             let _: () = msg_send![&*surface.web, setAutoresizingMask: 18usize];
@@ -525,10 +575,12 @@ mod native {
             let _: () = msg_send![&*layer, setBackgroundColor: color];
             let _: () = msg_send![&*layer, setCornerRadius: 12.0f64];
             let _: () = msg_send![&*layer, setBorderWidth: 1.0f64];
+            let _: () = msg_send![&*layer, setZPosition: 0.0f64];
             let _: () = msg_send![&*layer, setOpacity: 1.0f32];
             set_hidden(&surface.container, surface.clip_frame.size.width == 0.0 || surface.clip_frame.size.height == 0.0);
             surface.expanded = None;
             surface.closing = false;
+            mask(surface);
         });
     }
 
@@ -570,13 +622,18 @@ mod native {
         }
     } }
 
-    fn install_chrome(web: &AnyObject) { unsafe {
+    fn chrome_options() -> String {
         let icon = crate::ui::FILES.iter().find(|(path, _)| *path == "icons/close.svg").unwrap().1;
         let color = |name| {
             let color: gpui::Rgba = crate::ui::c(name).into();
             format!("rgba({},{},{},{})", color.r * 255.0, color.g * 255.0, color.b * 255.0, color.a)
         };
-        let options = serde_json::json!({"icon": String::from_utf8_lossy(icon), "label": super::t("close"), "muted": color("f_muted"), "text": color("f_text"), "hover": color("f_line")});
+        let options = serde_json::json!({"icon": String::from_utf8_lossy(icon), "label": super::t("close"), "muted": color("f_muted"), "text": color("f_text"), "hover": color("f_line"), "background": color("f_bg")});
+        options.to_string()
+    }
+
+    fn install_chrome(web: &AnyObject) { unsafe {
+        let options = chrome_options();
         let script = NSString::from_str(&format!("({})({options})", include_str!("computer_chrome.js")));
         let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
     } }

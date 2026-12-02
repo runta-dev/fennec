@@ -78,6 +78,7 @@ impl FennecWindow {
 
     /// The panel for the hovered card of project `p`, if it has a summary.
     pub(super) fn summary_panel(&self, p: &Project, visible: &[u64], window: &Window) -> Option<AnyElement> {
+        super::computer::occlude(None, window);
         let n = self.summary.shown?;
         if self.session_modal.is_some() {
             return None;
@@ -152,6 +153,7 @@ impl FennecWindow {
         .w(px(ARROW + 1.0))
         .h(px(ARROW * 2.0));
         let panel = v_flex()
+            .relative()
             .id("session-card-summary")
             .debug_selector(|| "session-card-summary".into())
             .w(px(width))
@@ -163,6 +165,7 @@ impl FennecWindow {
             .border_color(border)
             .shadow_lg()
             .occlude()
+            .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude(Some(bounds), window)).absolute().inset_0())
             .child(
                 h_flex()
                     .flex_none()
