@@ -93,3 +93,47 @@ fn form_multi_keeps_other_with_selected_options(cx: &mut TestAppContext) {
         assert!(form_values(draft, &form.fields[..1], cx).is_some());
     }));
 }
+
+#[gpui::test]
+fn form_carets_match_composer_across_themes(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    use gpui_base::input::native_caret;
+    let previous_theme = crate::settings::get().dark;
+    let previous_native = native_caret::enabled();
+    let (app, cx) = window(cx);
+    native_caret::set_enabled(true);
+    for dark in [true, false] {
+        crate::settings::set_dark(dark);
+        cx.update(|window, cx| app.update(cx, |app, cx| {
+            app.sync_input_styles(cx);
+            window.activate_window();
+            cx.notify();
+        }));
+        for (step, field) in ["region", "name"].into_iter().enumerate() {
+            cx.update(|_, cx| app.update(cx, |app, cx| {
+                app.main.forms.borrow_mut().get_mut(&("forms".into(), 1)).unwrap().step = step;
+                cx.notify();
+            }));
+            cx.run_until_parked();
+            let targets = app.read_with(cx, |app, cx| {
+                let input = app.main.forms.borrow()[&("forms".into(), 1)].inputs[field].clone();
+                [
+                    (app.main.input.entity_id(), app.main.input.read(cx).focus_handle(cx)),
+                    (input.entity_id(), input.read(cx).focus_handle(cx)),
+                ]
+            });
+            let mut widths = Vec::new();
+            for (id, focus) in targets {
+                cx.update(|window, cx| focus.focus(window, cx));
+                cx.run_until_parked();
+                let caret = native_caret::carets().into_iter().find(|caret| caret.input == id).unwrap();
+                assert_eq!(caret.color, crate::ui::c("f_text"));
+                assert_eq!(caret.bounds.len(), 1);
+                widths.push(caret.bounds[0].size.width);
+            }
+            assert_eq!(widths[0], widths[1]);
+        }
+    }
+    crate::settings::set_dark(previous_theme);
+    native_caret::set_enabled(previous_native);
+}
