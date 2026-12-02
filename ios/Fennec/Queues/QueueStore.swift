@@ -114,6 +114,11 @@ final class QueueStore {
         _ = try await call("POST", "/v1/projects/\(project)/main/messages", ["author": author, "body": text])
     }
 
+    func channelThumbnails(_ project: String, message: Int) async throws -> [String: String] {
+        struct Response: Decodable { var thumbnails: [String: String] }
+        return try await get("/v1/projects/\(project)/main/thumbnails/\(message)", as: Response.self).thumbnails
+    }
+
     func decideRoutine(_ project: String, message: Int, decision: String) async throws {
         _ = try await call("POST", "/v1/projects/\(project)/main/proposals/\(message)", ["author": author, "decision": decision])
     }

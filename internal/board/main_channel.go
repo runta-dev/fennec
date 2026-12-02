@@ -188,6 +188,21 @@ func (s Store) mainLock(project string) (func(), error) {
 
 // Main reads a project's channel; an empty one before the first message.
 func (s Store) Main(project string) (MainChannel, error) {
+	c, err := s.readMain(project)
+	if err != nil {
+		return c, err
+	}
+	for _, message := range c.Messages {
+		for _, attachment := range message.Attachments {
+			if attachment.Thumbnail != "" {
+				return s.changeMain(project, func(*MainChannel) error { return nil })
+			}
+		}
+	}
+	return c, nil
+}
+
+func (s Store) readMain(project string) (MainChannel, error) {
 	var c MainChannel
 	if err := checkMainProject(project); err != nil {
 		return c, err
@@ -214,7 +229,7 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 		return MainChannel{}, err
 	}
 	defer unlock()
-	c, err := s.Main(project)
+	c, err := s.readMain(project)
 	if err != nil {
 		return c, err
 	}
@@ -225,7 +240,7 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 	if len(c.Messages) > MainKeep {
 		c.Messages = append([]MainMessage(nil), c.Messages[len(c.Messages)-MainKeep:]...)
 	}
-	if err = writeJSON(s.mainPath(project), c); err != nil {
+	if err = s.writeMain(project, &c); err != nil {
 		return c, err
 	}
 	// Every message also goes into its day's record (FEN-310), which keeps
@@ -234,6 +249,39 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 	logArchive(project, s.archiveMessages(project, all))
 	notifyChanged()
 	return c, nil
+}
+
+func (s Store) writeMain(project string, channel *MainChannel) error {
+	for _, message := range channel.Messages {
+		for _, attachment := range message.Attachments {
+			if attachment.Thumbnail == "" {
+				continue
+			}
+			if !attachmentID.MatchString(attachment.ID) {
+				return ErrInvalid
+			}
+			if err := writeJSON(s.thumbnailPath(attachment.ID), attachment.Thumbnail); err != nil {
+				return err
+			}
+		}
+	}
+	bare := channel.Bare()
+	if err := writeJSON(s.mainPath(project), bare); err != nil {
+		return err
+	}
+	*channel = bare
+	return nil
+}
+
+func (s Store) MainForUI(channel MainChannel) MainChannel {
+	channel = channel.Bare()
+	for index := range channel.Messages {
+		for image := range channel.Messages[index].Attachments {
+			attachment := &channel.Messages[index].Attachments[image]
+			attachment.Thumbnail = s.RefreshThumbnail(*attachment)
+		}
+	}
+	return channel
 }
 
 // PostMain adds a message to a project's channel: the person's (agent
@@ -636,7 +684,7 @@ func (s Store) MigrateMain() (string, error) {
 		return "", nil
 	}
 	c.Working = false
-	if err := writeJSON(s.mainPath(best.ID), c); err != nil {
+	if err := s.writeMain(best.ID, &c); err != nil {
 		return "", err
 	}
 	if err := os.Rename(s.legacyMainPath(), s.legacyMainPath()+".migrated"); err != nil {

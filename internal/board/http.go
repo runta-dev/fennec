@@ -469,6 +469,8 @@ func (s Store) Handler() http.Handler {
 		send := func(w http.ResponseWriter, c MainChannel, err error) {
 			if bare && err == nil {
 				c = c.Bare()
+			} else if err == nil {
+				c = s.MainForUI(c)
 			}
 			reply(w, c, err)
 		}

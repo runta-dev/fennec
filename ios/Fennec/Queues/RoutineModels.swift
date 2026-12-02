@@ -148,6 +148,7 @@ struct RoutineMessage: Decodable, Identifiable {
     var system: Bool?
     var at: String?
     var proposal: RoutineProposal?
+    var attachments: [BoardAttachment]?
 }
 
 struct RoutineProposal: Decodable {

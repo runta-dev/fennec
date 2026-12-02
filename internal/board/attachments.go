@@ -296,7 +296,17 @@ func currentThumbnail(a Attachment) bool {
 // RefreshThumbnail returns a's thumbnail, remade from the original when it was
 // stored by an older version. The remade one is saved with the attachment's
 // metadata; request files keep their copy so replication is unaffected.
+func (s Store) thumbnailPath(id string) string {
+	return filepath.Join(s.attachmentDir(), id+".thumbnail.json")
+}
+
 func (s Store) RefreshThumbnail(a Attachment) string {
+	if !attachmentID.MatchString(a.ID) {
+		return a.Thumbnail
+	}
+	if a.Thumbnail == "" {
+		_ = readJSON(s.thumbnailPath(a.ID), &a.Thumbnail)
+	}
 	if currentThumbnail(a) {
 		return a.Thumbnail
 	}
@@ -306,6 +316,9 @@ func (s Store) RefreshThumbnail(a Attachment) string {
 	}
 	if currentThumbnail(saved) {
 		return saved.Thumbnail
+	}
+	if a.Thumbnail == "" {
+		a.Thumbnail = saved.Thumbnail
 	}
 	data, err := os.ReadFile(s.AttachmentPath(saved))
 	if err != nil {

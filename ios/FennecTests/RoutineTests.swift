@@ -2,6 +2,15 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testChannelKeepsImageReferencesWithoutInlineThumbnails() throws {
+        let data = Data(#"{"messages":[{"id":1,"attachments":[{"id":"image-id","size":123,"width":640,"height":480}]}]}"#.utf8)
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)
+        let image = try XCTUnwrap(channel.messages?.first?.attachments?.first)
+        XCTAssertEqual(image.id, "image-id")
+        XCTAssertEqual(image.width, 640)
+        XCTAssertNil(image.thumbnail)
+    }
+
     @MainActor
     func testSharedSVGIconRenders() async {
         let source = RoutineDemo.feed.ingestions!.first!.icon(nil)

@@ -205,6 +205,7 @@ struct RoutineChannelView: View {
                                 Text(routine.displayTitle).fontWeight(.medium)
                             }
                             MarkdownText(text: message.body ?? "")
+                            ChannelMessageImages(projectID: projectID, message: message)
                             if let proposal = message.proposal, proposal.isRoutine {
                                 proposalActions(message.id, proposal)
                             }
@@ -308,5 +309,35 @@ struct RoutineChannelView: View {
         defer { busy = false }
         do { try await queues.decideRoutine(projectID, message: id, decision: decision); await load() }
         catch { failed = true }
+    }
+}
+
+private struct ChannelMessageImages: View {
+    var projectID: String
+    var message: RoutineMessage
+    @Environment(QueueStore.self) private var queues
+    @State private var thumbnails: [String: String] = [:]
+
+    private var images: [BoardAttachment] {
+        (message.attachments ?? []).map { attachment in
+            var image = attachment
+            image.thumbnail = thumbnails[image.id] ?? image.thumbnail
+            return image
+        }
+    }
+
+    var body: some View {
+        AttachmentThumbnails(attachments: images, trailing: message.agent != true)
+            .task(id: "\(projectID)/\(message.id)") {
+                guard images.contains(where: { $0.thumbnail?.isEmpty != false }) else { return }
+                while !Task.isCancelled {
+                    do {
+                        thumbnails = try await queues.channelThumbnails(projectID, message: message.id)
+                        return
+                    } catch {
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                    }
+                }
+            }
     }
 }

@@ -378,9 +378,8 @@ func TestMainChannelBareAndThumbnails(t *testing.T) {
 	if c := channel("/main/bare/last/1"); len(c.Messages) != 1 || !c.Older || c.Stamp() != "3-0" {
 		t.Fatalf("bare page: %+v", c)
 	}
-	// Reading bare never strips the stored channel.
-	if stored, _ := s.Main("p1"); image(stored).Thumbnail == "" {
-		t.Fatal("stored thumbnail stripped")
+	if stored, _ := s.Main("p1"); image(stored).Thumbnail != "" {
+		t.Fatal("stored channel contains thumbnail bytes")
 	}
 	code, body := get(fmt.Sprintf("/main/thumbnails/1.%d.99", m.ID))
 	var got struct{ Thumbnails map[string]string }

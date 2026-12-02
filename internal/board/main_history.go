@@ -173,7 +173,7 @@ func (s Store) ImportMainArchive(project string) error {
 		return err
 	}
 	defer unlock()
-	c, err := s.Main(project)
+	c, err := s.readMain(project)
 	if err != nil {
 		return err
 	}

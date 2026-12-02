@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -304,9 +305,37 @@ func measureExternalPosts(t *testing.T) (time.Duration, time.Duration, string) {
 	day := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { day = day.Add(7 * time.Minute); return day }
 	for i := 0; i < 500; i++ {
-		s.PostMain(p.ID, "shiqimei", fmt.Sprintf("message %d: %s", i, strings.Repeat("words ", 60)), i%2 == 1)
+		s.PostMain(p.ID, "shiqimei", fmt.Sprintf("message %d: %s", i, strings.Repeat("words ", 240)), i%2 == 1)
 	}
-	s.TakeMain(p.ID)
+	channel, err := s.Main(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range channel.Messages {
+		if index%10 == 0 {
+			channel.Messages[index].Attachments = []board.Attachment{{
+				ID: fmt.Sprintf("%064x", index+1), Name: "screenshot.png", MediaType: "image/png",
+				Size: 100000, Width: 1920, Height: 1080,
+				Thumbnail: "data:image/jpeg;base64," + strings.Repeat("A", 20000),
+			}}
+		}
+	}
+	encoded, err := json.Marshal(channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.MainDir(p.ID), "channel.json"), encoded, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("legacy channel fixture: %d bytes, %d messages, 50 image references, 1001100 thumbnail bytes", len(encoded), len(channel.Messages))
+	if _, err := s.TakeMain(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := os.ReadFile(filepath.Join(s.MainDir(p.ID), "channel.json"))
+	if err != nil || strings.Contains(string(stored), "data:image/") {
+		t.Fatalf("channel must keep image references without inline data: %v", err)
+	}
+	t.Logf("stored channel: %d bytes", len(stored))
 	s.SetMainWorking(p.ID, false)
 	s.Now = nil
 	f := newFakeMagpie(t)
