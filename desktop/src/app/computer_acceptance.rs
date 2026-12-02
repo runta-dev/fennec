@@ -257,7 +257,7 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
             let text: Retained<NSString> = msg_send![value, description];
             let _ = std::fs::write(&output, text.to_string());
         });
-        let script = NSString::from_str("JSON.stringify({input:window.fennecComputerState?.(),connected:document.getElementById('status').hidden,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
+        let script = NSString::from_str("JSON.stringify({host:location.host,session:location.pathname.split('/').pop(),input:window.fennecComputerState?.(),connected:document.getElementById('status').hidden,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
         let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: &*completion];
     }
 }
