@@ -80,10 +80,32 @@ pub(super) struct Cull {
     heights: HashMap<String, f32>,
     /// The list's width those heights were laid out at.
     width: f32,
+    /// FEN-676: last measured viewport height and first-item start offset,
+    /// kept so returning from Settings or switching back to a kept project
+    /// can cull off-screen messages on the first frame.
+    view_h: f32,
+    start: f32,
+    /// FEN-676: fingerprint of everything that can shape messages (viewport,
+    /// language, requests, messages); reused on `restore` only when unchanged.
+    shape_stamp: u64,
+    /// FEN-676: set on channel reopen or project switch back to a kept
+    /// channel to reuse previously measured heights on the first frame.
+    restore: Option<Restore>,
     /// The window's notify count the heights were measured after.
     notifies: u64,
     /// The last build didn't come out as planned: build all next frame.
     stale: bool,
+}
+
+/// FEN-676: where the list is positioned when returning to a channel whose
+/// item heights are already measured.
+#[derive(Clone, Copy)]
+pub(super) enum Restore {
+    /// At the bottom (reopening the same channel, or a kept channel left at
+    /// the bottom).
+    Bottom,
+    /// At a previously saved scroll offset `y` (negative pixels).
+    Offset(f32),
 }
 
 /// What may change in this frame's items besides what's in view.
@@ -125,6 +147,45 @@ impl Plan {
 }
 
 impl Cull {
+    /// FEN-676: records heights and list geometry from the last layout before
+    /// leaving the channel (for Settings or another project), so returning can
+    /// reuse them even when only one frame ran before leaving.
+    pub(super) fn capture(&mut self, scroll: &ScrollHandle) {
+        let view = scroll.bounds();
+        let width = f32::from(view.size.width);
+        let view_h = f32::from(view.size.height);
+        let laid_out = scroll.children_count() == 1 + self.keys.len() + usize::from(self.typing);
+        if !laid_out || width <= 0.5 {
+            return;
+        }
+        if (width - self.width).abs() > 0.5 {
+            self.heights.clear();
+            self.width = width;
+            self.stale = true;
+        }
+        self.view_h = view_h;
+        if let Some(first) = scroll.bounds_for_item(0) {
+            self.start = f32::from(first.bottom() - view.top());
+        }
+        for (i, key) in self.keys.iter().enumerate() {
+            if self.full[i] {
+                if let Some(b) = scroll.bounds_for_item(i + 1) {
+                    self.heights.insert(key.clone(), f32::from(b.size.height));
+                }
+            }
+        }
+        if self.heights.len() > self.keys.len() {
+            let keep: std::collections::HashSet<&String> = self.keys.iter().collect();
+            self.heights.retain(|k, _| keep.contains(k));
+        }
+    }
+
+    /// FEN-676: asks the next `plan` to reuse previously measured heights at
+    /// `at` if `shape_stamp` and list width still match.
+    pub(super) fn restore(&mut self, at: Restore) {
+        self.restore = Some(at);
+    }
+
     /// Takes the heights of the items the last frame built in full from its
     /// layout, then plans this frame: with `allowed` and nothing changed
     /// since they were measured, items wholly outside the view and the way
@@ -132,8 +193,15 @@ impl Cull {
     /// With `Change::Front`, the items in front of the last build's are new
     /// (built in full), and so is the one they now sit above (it may lose
     /// its time divider or join a run of the same side).
-    pub(super) fn plan(&mut self, scroll: &ScrollHandle, allowed: bool, toward: Toward, change: Change) -> Plan {
-        let mut plan = self.plan_spacers(scroll, allowed, toward);
+    pub(super) fn plan(
+        &mut self,
+        scroll: &ScrollHandle,
+        allowed: bool,
+        toward: Toward,
+        change: Change,
+        shape_stamp: u64,
+    ) -> Plan {
+        let mut plan = self.plan_spacers(scroll, allowed, toward, shape_stamp);
         if change == Change::Front && !plan.spacers.is_empty() {
             for key in self.keys.iter().take(2) {
                 plan.spacers.remove(key);
@@ -143,9 +211,44 @@ impl Cull {
         plan
     }
 
-    fn plan_spacers(&mut self, scroll: &ScrollHandle, allowed: bool, toward: Toward) -> Plan {
+    fn plan_spacers(&mut self, scroll: &ScrollHandle, allowed: bool, toward: Toward, shape_stamp: u64) -> Plan {
         let view = scroll.bounds();
         let width = f32::from(view.size.width);
+        let prev_stamp = self.shape_stamp;
+        self.shape_stamp = shape_stamp;
+        let notifies = window_gen();
+        // A `keep_shapes` covers only the notify it came with.
+        KEEP_SHAPES.with(|k| k.set(false));
+
+        if let Some(restore) = self.restore.take() {
+            self.notifies = notifies;
+            self.stale = false;
+            if !allowed || self.keys.is_empty() || self.width <= 0.5 || self.view_h <= 0.5 || shape_stamp != prev_stamp {
+                return Plan::default();
+            }
+            if width > 0.5 && (width - self.width).abs() > 0.5 {
+                self.heights.clear();
+                self.width = width;
+                return Plan::default();
+            }
+            let view_h = if f32::from(view.size.height) > 0.5 { f32::from(view.size.height) } else { self.view_h };
+            let mut tops = Vec::with_capacity(self.keys.len());
+            let mut y = self.start;
+            for key in &self.keys {
+                let Some(&h) = self.heights.get(key) else { return Plan::default() };
+                tops.push((y, h));
+                y += h;
+            }
+            let total_h = y + super::LIST_FADE + 8.0;
+            let max_top = (total_h - view_h).max(0.0);
+            let top = match restore {
+                Restore::Bottom => max_top,
+                Restore::Offset(oy) => (-oy).clamp(0.0, max_top),
+            };
+            let margin = view_h.max(MARGIN);
+            return self.spacers(&tops, top - margin, top + view_h + margin);
+        }
+
         let laid_out = scroll.children_count() == 1 + self.keys.len() + usize::from(self.typing);
         if (width - self.width).abs() > 0.5 {
             // Another width wraps the text anew: measure everything again.
@@ -153,6 +256,10 @@ impl Cull {
             self.width = width;
             self.stale = true;
         } else if laid_out {
+            self.view_h = f32::from(view.size.height);
+            if let Some(first) = scroll.bounds_for_item(0) {
+                self.start = f32::from(first.bottom() - view.top());
+            }
             for (i, key) in self.keys.iter().enumerate() {
                 if self.full[i] {
                     if let Some(b) = scroll.bounds_for_item(i + 1) {
@@ -166,9 +273,6 @@ impl Cull {
                 self.heights.retain(|k, _| keep.contains(k));
             }
         }
-        let notifies = window_gen();
-        // A `keep_shapes` covers only the notify it came with.
-        KEEP_SHAPES.with(|k| k.set(false));
         let fresh = laid_out && !self.stale && notifies == self.notifies;
         // From the next build on, heights are measured after this notify.
         self.notifies = notifies;

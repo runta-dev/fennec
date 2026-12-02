@@ -87,6 +87,13 @@ pub(super) fn retain(ids: &[String], inline: &[String]) {
     let _ = (ids, inline);
 }
 
+/// FEN-676: hides inline browser surfaces while a modal covers the channel
+/// pane without rebuilding the channel list underneath.
+pub(super) fn hide_inline() {
+    #[cfg(target_os = "macos")]
+    native::hide_inline();
+}
+
 pub(super) fn snapshot(id: &str) {
     #[cfg(target_os = "macos")]
     if crate::preview::active() || crate::shot::background() {
@@ -391,6 +398,16 @@ mod native {
             for (id, surface) in surfaces.iter() {
                 if surface.expanded.is_none() {
                     set_hidden(&surface.container, !inline.contains(id));
+                }
+            }
+        });
+    }
+
+    pub(super) fn hide_inline() {
+        SURFACES.with(|surfaces| {
+            for surface in surfaces.borrow().values() {
+                if surface.expanded.is_none() {
+                    set_hidden(&surface.container, true);
                 }
             }
         });

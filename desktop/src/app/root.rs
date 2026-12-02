@@ -92,6 +92,15 @@ impl FennecWindow {
             || self.image_viewer.is_some()
     }
 
+    /// FEN-676: whether a full-window modal covers the channel pane so window
+    /// notifies (modal detail loads, reveal/swap animations) should not
+    /// rebuild the channel underneath.
+    pub(crate) fn channel_covered(&self) -> bool {
+        self.session_modal.is_some()
+            || self.ingestion_modal.is_some()
+            || self.image_viewer.is_some()
+    }
+
     pub(crate) fn motion_entity(&mut self, cx: &mut Context<Self>) -> Entity<MotionLayer> {
         self.panes(cx).motion.clone()
     }

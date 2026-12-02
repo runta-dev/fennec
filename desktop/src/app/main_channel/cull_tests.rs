@@ -204,6 +204,106 @@ fn a_send_at_the_bottom_builds_only_the_view_and_the_bubble(cx: &mut TestAppCont
     assert_eq!(full, items, "a plain notify of the window builds every message");
 }
 
+/// FEN-676: while a thread modal covers the channel, window notifies (detail
+/// load, reveal/swap animations) do not rebuild the channel pane underneath.
+/// Once the modal closes, the channel catches up with any deferred changes.
+#[gpui::test]
+fn opening_a_thread_modal_does_not_rebuild_the_channel_underneath(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_thread("alpha".into(), 1, window, cx);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    // Focusing the modal triggers one window refresh, which must stay culled
+    // rather than doing a full rebuild of every loaded message.
+    let (full, items) = built(&app, cx);
+    assert!(full < items / 3, "opening thread modal triggered a full channel rebuild: {full} of {items}");
+    // Subsequent window notifies while the modal is open (detail load, reveal,
+    // backdrop blur, animations) must not rebuild the channel pane at all.
+    let after_open = crate::bench::channel_builds_here();
+    for _ in 0..5 {
+        notify(&app, cx);
+    }
+    assert_eq!(
+        crate::bench::channel_builds_here() - after_open,
+        0,
+        "channel pane must not rebuild while covered by the thread modal"
+    );
+    // Closing the modal lets the channel catch up on the deferred notify.
+    let before_close = crate::bench::channel_builds_here();
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.close_session_modal(window, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert!(
+        crate::bench::channel_builds_here() > before_close,
+        "channel pane should rebuild after the thread modal closes"
+    );
+}
+
+/// FEN-676: returning to a channel from Settings reuses previously measured
+/// heights and builds only the messages near the viewport, not every loaded
+/// message.
+#[gpui::test]
+fn returning_from_settings_builds_only_the_view(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let (_, max) = offsets(&app, cx);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.go(Route::Settings("alpha".into(), crate::project_settings::Tab::General), window, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.go(Route::Project("alpha".into()), window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let (full, items) = built(&app, cx);
+    assert!(full > 0 && full < items / 3, "reopening from Settings built {full} of {items} items");
+    assert_eq!(spacers_in_view(&app, cx), 0, "everything in view is built");
+    let (y, m) = offsets(&app, cx);
+    assert_eq!(m, max, "list height matches the full build");
+    assert_eq!(y, -m, "reopened channel sits at the bottom");
+}
+
+/// FEN-676: switching away to another project and returning to a kept channel
+/// reuses its measured heights and builds only the messages near the viewport.
+#[gpui::test]
+fn switching_back_to_a_kept_project_builds_only_the_view(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let (_, max) = offsets(&app, cx);
+    app.update(cx, |app, _| {
+        app.projects.push(Project { id: "beta".into(), name: "beta".into(), key: "BE".into(), ..Default::default() });
+    });
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.go(Route::Project("beta".into()), window, cx);
+            let messages: Vec<MainMessage> = (1..=10).map(message).collect();
+            app.show_main(MainChannel { messages, handled: Some(10), next: 11, ..Default::default() }, false, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.go(Route::Project("alpha".into()), window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let (full, items) = built(&app, cx);
+    assert!(full > 0 && full < items / 3, "switching back built {full} of {items} items");
+    assert_eq!(spacers_in_view(&app, cx), 0, "everything in view is built");
+    let (y, m) = offsets(&app, cx);
+    assert_eq!(m, max, "list height matches the full build");
+    assert_eq!(y, -m, "returned channel sits at the bottom");
+}
+
 /// A message in view keeps its place on screen across a notify of the
 /// window (everything built again) and a scroll back and forth.
 #[gpui::test]

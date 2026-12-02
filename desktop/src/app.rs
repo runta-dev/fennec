@@ -1416,6 +1416,12 @@ impl FennecWindow {
             self.pending_focus = Some(self.shown_tab(address));
         }
         if self.route.as_ref() != Some(&route) {
+            if matches!(&self.route, Some(Route::Project(_))) && !matches!(&route, Route::Project(_)) {
+                // FEN-676: capture measured message heights before unmounting
+                // the channel (e.g. opening Settings), so returning can cull
+                // off-screen messages on the first frame.
+                self.main.capture_cull();
+            }
             // Only the session on screen streams: every attached terminal shares one
             // paced connection to the cloud computer, so a busy hidden agent would
             // delay the echo of what is typed here. Coming back attaches again
@@ -3114,6 +3120,8 @@ impl Render for FennecWindow {
             computer::retain(&[], &[]);
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
+        } else if self.channel_covered() {
+            computer::hide_inline();
         }
         let main = match &route {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),

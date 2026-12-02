@@ -160,6 +160,11 @@ pub(crate) struct KeptChannel {
     replying: Option<board::MainQuote>,
     /// FEN-582: hydrated from disk cache, awaiting first server refresh.
     pub(super) from_disk: bool,
+    /// FEN-676: measured item heights and parsed Markdown kept across project
+    /// switches so returning to this channel culls off-screen messages on the
+    /// first frame.
+    cull: cull::Cull,
+    derived: derived::DerivedCache,
 }
 
 /// A message on its way, with the images pasted into it (FEN-294).
@@ -277,6 +282,10 @@ impl MainState {
         }
     }
 
+    pub(super) fn capture_cull(&self) {
+        self.cull.borrow_mut().capture(&self.scroll);
+    }
+
     /// FEN-322: shows another project's channel. The one shown is kept with
     /// its scroll position; the other comes back as it was left, else from the
     /// per-scope disk cache (FEN-582), else starts empty until its first read.
@@ -294,6 +303,7 @@ impl MainState {
         }
         self.switch_channel(main_draft(project), window, cx);
         if let Some(old) = self.project.take().filter(|_| self.loaded) {
+            self.cull.borrow_mut().capture(&self.scroll);
             let offset = self.scroll.offset().y;
             let bottom = offset <= -self.scroll.max_offset().y + px(2.0);
             self.kept.insert(
@@ -305,6 +315,8 @@ impl MainState {
                     offset: (!bottom).then_some(offset),
                     replying: self.replying.take(),
                     from_disk: self.from_disk,
+                    cull: self.cull.take(),
+                    derived: self.derived.take(),
                 },
             );
         }
@@ -334,12 +346,22 @@ impl MainState {
                 self.loaded = true;
                 self.from_disk = kept.from_disk;
                 self.hold_scroll = kept.offset.is_some();
+                *self.cull.get_mut() = kept.cull;
+                *self.derived.get_mut() = kept.derived;
                 match kept.offset {
-                    Some(y) => self.scroll.set_offset(point(px(0.0), y)),
-                    None => self.scroll.scroll_to_bottom(),
+                    Some(y) => {
+                        self.cull.get_mut().restore(cull::Restore::Offset(f32::from(y)));
+                        self.scroll.set_offset(point(px(0.0), y));
+                    }
+                    None => {
+                        self.cull.get_mut().restore(cull::Restore::Bottom);
+                        self.scroll.scroll_to_bottom();
+                    }
                 }
             }
             None => {
+                *self.cull.get_mut() = cull::Cull::default();
+                *self.derived.get_mut() = derived::DerivedCache::default();
                 if let Some(cached) = scope.and_then(|s| disk_cache::load_project(&s.0, project)) {
                     let seen = cached.last_id();
                     self.channel = cached;
@@ -626,6 +648,9 @@ impl FennecWindow {
         if again {
             self.main.follow.set(None);
             self.main.scroll.scroll_to_bottom();
+            if self.main.loaded {
+                self.main.cull.borrow_mut().restore(cull::Restore::Bottom);
+            }
         }
     }
 
@@ -690,6 +715,8 @@ impl FennecWindow {
                                 offset: None,
                                 replying: None,
                                 from_disk: true,
+                                cull: Default::default(),
+                                derived: Default::default(),
                             },
                         );
                     }
@@ -779,6 +806,8 @@ impl FennecWindow {
                                 offset: None,
                                 replying: None,
                                 from_disk: false,
+                                cull: Default::default(),
+                                derived: Default::default(),
                             },
                         );
                     }
@@ -1478,7 +1507,6 @@ impl FennecWindow {
             (None, None) => cull::Toward::Here,
         };
         let change = if self.main.older_anchor.get().is_some() { cull::Change::Front } else { cull::Change::None };
-        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change);
         // FEN-300: chat bubbles, with a time between messages far apart.
         let mut rows: Vec<bubbles::Row> = Vec::new();
         let project = self.main.project.clone().unwrap_or_default();
@@ -1510,6 +1538,60 @@ impl FennecWindow {
             &self.main.channel.messages,
             self.requests.get(&project).map(Vec::as_slice),
         );
+        // FEN-676: fingerprint of everything that can shape messages, so
+        // reopening the channel or switching back to a kept project can reuse
+        // previously measured heights when nothing changed.
+        let shape_stamp = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            let vp = window.viewport_size();
+            ((f32::from(vp.width) * 2.0) as i32, (f32::from(vp.height) * 2.0) as i32).hash(&mut h);
+            ((self.rail_width(window) * 2.0) as i32, self.side_hidden, (self.queue_width(window) * 2.0) as i32).hash(&mut h);
+            ((crate::settings::ui_font_size() * 2.0) as i32, crate::i18n::language()).hash(&mut h);
+            (&project, &key, known_stamp, self.main.loading_older, self.main.channel.working, self.main.agent_readiness.is_blocked()).hash(&mut h);
+            if let Some(reqs) = self.requests.get(&project) {
+                for r in reqs {
+                    (r.number, &r.status, self.is_just_done(&project, r.number)).hash(&mut h);
+                }
+            }
+            visible.len().hash(&mut h);
+            for m in &visible {
+                (
+                    m.id,
+                    m.agent,
+                    m.system,
+                    &m.at,
+                    m.body.len(),
+                    &m.notice,
+                    m.attachments.len(),
+                    m.reviews.len(),
+                    m.review_items.len(),
+                    m.quote.is_some(),
+                )
+                    .hash(&mut h);
+                if let Some(f) = &m.form {
+                    (&f.kind, &f.state, f.fields.len()).hash(&mut h);
+                }
+                if let Some(c) = &m.computer {
+                    (&c.id, &c.state).hash(&mut h);
+                }
+                if let Some(p) = &m.proposal {
+                    (
+                        &p.state,
+                        self.main.proposal_in_flight.get(&(project.clone(), m.id)),
+                        self.main.proposal_decided.get(&(project.clone(), m.id)).map(|d| &d.state),
+                        self.main.proposal_errors.get(&(project.clone(), m.id)),
+                    )
+                        .hash(&mut h);
+                }
+            }
+            self.main.pending.len().hash(&mut h);
+            for p in &self.main.pending {
+                (p.token, p.sent.as_ref().map(|m| m.id), p.failed.is_some()).hash(&mut h);
+            }
+            h.finish()
+        };
+        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change, shape_stamp);
         let active_computers = visible.iter().filter_map(|message| message.computer.as_ref())
             .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>();
         let inline_computers = visible.iter().filter(|message| !self.covers_panes() && plan.spacer(&message.id.to_string()).is_none())

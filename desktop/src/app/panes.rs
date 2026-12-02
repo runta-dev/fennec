@@ -23,6 +23,9 @@ use super::*;
 pub(crate) struct Pane {
     root: WeakEntity<FennecWindow>,
     id: PaneId,
+    /// FEN-676: a window notify arrived while a modal covered this pane, so
+    /// it was deferred until the modal closes.
+    deferred: bool,
     _observe: Subscription,
 }
 
@@ -62,8 +65,14 @@ impl FennecWindow {
                 cx.new(|cx| Pane {
                     root: root.downgrade(),
                     id,
-                    _observe: cx.observe(&root, move |_, _, cx| {
+                    deferred: false,
+                    _observe: cx.observe(&root, move |pane: &mut Pane, root, cx| {
                         if id == PaneId::Channel {
+                            if root.read(cx).channel_covered() {
+                                pane.deferred = true;
+                                return;
+                            }
+                            pane.deferred = false;
                             // FEN-392: every notify of the window, once.
                             crate::bench::cause("window");
                             // FEN-452: what shapes a message may have changed.
@@ -94,15 +103,24 @@ impl FennecWindow {
             PaneId::Queue => &panes.queue,
             // The window's own view isn't a pane (`root.rs` caches it).
             PaneId::Window => return div().into_any_element(),
-        };
+        }
+        .clone();
+        if id == PaneId::Channel && !self.channel_covered() && pane.read(cx).deferred {
+            pane.update(cx, |p, cx| {
+                p.deferred = false;
+                crate::bench::cause("window");
+                super::main_channel::cull::window_notified();
+                cx.notify();
+            });
+        }
         if !cached() {
             // Measuring the old way (bench.rs): drawn on every frame.
-            return div().flex().child(pane.clone()).map(|mut d| {
+            return div().flex().child(pane).map(|mut d| {
                 d.style().refine(&style);
                 d
             }).into_any_element();
         }
-        pane.clone().cached(style).into_any_element()
+        pane.cached(style).into_any_element()
     }
 
     /// Follows `bench::no_cache` between frames, drawing everything afresh

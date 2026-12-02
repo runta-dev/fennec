@@ -140,6 +140,11 @@ fn sidebar_preview_uses_the_same_rule_after_reload(cx: &mut TestAppContext) {
 #[gpui::test]
 fn switching_back_shows_the_channel_at_once(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.main.scroll.scroll_to_bottom();
+        cx.notify();
+    });
+    cx.run_until_parked();
     assert!(cx.debug_bounds("main-message-40").is_some(), "alpha's newest message shows");
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
