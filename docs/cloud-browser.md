@@ -187,6 +187,30 @@ with the FEN-559 queue report. That independent-window implementation is now
 superseded by the read-only preview/fullscreen overlay. Its evidence does not
 replace acceptance of the new interaction or a fresh managed runtime test.
 
+The replacement interaction was verified on 2026-12-02 with `ed6de512`;
+`4566eb12` adds reproducible background wheel/mouseleave probes. Jarvis used
+a real cloud browser with a fixture channel and a loopback-only test tunnel.
+MacBook used the real board and production resident transport. Both verified
+read-only inline state, same-window fullscreen entry, native click/type/Cmd+V,
+successful synthetic login to `/welcome`, and Escape returning focus to GPUI.
+Jarvis also verified the close button, outside click, mouseleave release, and
+DOM wheel forwarding (the cloud page's scrollY changed from 0 to 120).
+On MacBook, completing the live fullscreen session via `computer done` removed
+the surface after the real board update and left the existing Done badge.
+Each probe preserved its before/after foreground PID and general pasteboard
+count. Capture is app-local automation, not a physical-input usability study.
+
+MacBook own-window captures include the real composited browser: rounded
+Discord preview, fullscreen synthetic form, and completion. Jarvis's inactive
+login session omits WebKit from its own-window capture; its WebView recording
+is labeled separately. Evidence and timestamped source frames are retained
+in the FEN-559 workspace's `final-modal` directory. An initial recording failed
+because Linux OOM killed the disposable Chromium renderer; after reloading,
+the complete login passed. Do not present that failed recording as success.
+The separate Discord TLS failure was fixed by synchronizing the already
+system-trusted Runta egress CA into the browser user's NSS stores. The real
+Discord login page now renders; no personal Discord authentication was done.
+
 ### Fresh managed machine acceptance
 
 This remains a separate paid provisioning check. After the account owner
