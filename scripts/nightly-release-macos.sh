@@ -54,7 +54,11 @@ stable_before=$(gh api "repos/$repo/releases/latest" -q .tag_name)
 public_before=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://runfennec.com/download/fennec/latest)
 releases=$(gh api "repos/$repo/releases?per_page=100")
 existing=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .tag_name' <<< "$releases")
-if [[ -z "$existing" ]]; then
+draft=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .draft' <<< "$releases")
+if [[ "$draft" == true ]]; then
+  jq -e --arg tag "$tag" --arg sha "$source_sha" '.[] | select(.tag_name == $tag) | .target_commitish == $sha and .prerelease == true' <<< "$releases"
+fi
+if [[ -z "$existing" || "$draft" == true ]]; then
   checks=$(gh run list -R "$repo" -w ci.yml --commit "$source_sha" --limit 1 --json databaseId -q '.[0].databaseId')
   [[ -n "$checks" ]]
   build_url="https://github.com/$repo/actions/runs/$checks"
@@ -79,9 +83,14 @@ if [[ -z "$existing" ]]; then
   jq -e --arg sha "$source_sha" --arg version "$version" '.source_sha == $sha and .version == $version and .notarized == true' "$work/provenance.json"
   for kind in app dmg; do jq -e '.status == "Accepted"' "$work/notarization-$kind.json"; done
   printf 'Nightly from main %s.\n\nBuilt, Developer ID signed, notarized, stapled and verified by the release pipeline.\n\n## Known limits\n\nApple Silicon only. Nightly builds are experimental. There is no in-app nightly channel selector; install manually.\n' "$source_sha" > "$work/notes.md"
-  gh release create "$tag" -R "$repo" --target "$source_sha" --prerelease --latest=false \
-    --title "Fennec $version" --notes-file "$work/notes.md" \
-    "$work"/*.dmg "$work"/*.zip "$work"/*-components.json "$work"/notarization-*.json "$work/provenance.json" "$work/SHA256SUMS"
+  assets=("$work"/*.dmg "$work"/*.zip "$work"/*-components.json "$work"/notarization-*.json "$work/provenance.json" "$work/SHA256SUMS")
+  if [[ "$draft" == true ]]; then
+    gh release upload "$tag" -R "$repo" --clobber "${assets[@]}"
+    gh release edit "$tag" -R "$repo" --draft=false --prerelease --latest=false --notes-file "$work/notes.md"
+  else
+    gh release create "$tag" -R "$repo" --target "$source_sha" --prerelease --latest=false \
+      --title "Fennec $version" --notes-file "$work/notes.md" "${assets[@]}"
+  fi
 else
   gh release download "$tag" -R "$repo" -p SHA256SUMS -p provenance.json -D "$work" --clobber
   jq -e --arg sha "$source_sha" '.source_sha == $sha and .notarized == true' "$work/provenance.json"
