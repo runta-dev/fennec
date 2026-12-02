@@ -77,6 +77,10 @@ echo "Verified SHA256 $actual"
 
 mkdir "$tmp/x"
 tar -xzf "$tmp/$archive" -C "$tmp/x" || fail "could not unpack $archive"
+# 0.5.28 archives hold a bare fen; later ones bin/fen and share/fennec.
+if [ ! -f "$tmp/x/bin/fen" ] && [ -f "$tmp/x/fen" ]; then
+  mkdir -p "$tmp/x/bin" && mv "$tmp/x/fen" "$tmp/x/bin/fen"
+fi
 [ -f "$tmp/x/bin/fen" ] || fail "$archive holds no fen binary"
 # fen uploads these to the cloud computer; it finds them in ../share/fennec.
 share="$dir/../share/fennec"
