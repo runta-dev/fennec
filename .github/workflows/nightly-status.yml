@@ -1,0 +1,31 @@
+name: macOS nightly
+run-name: macOS nightly ${{ inputs.result }} — ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      result:
+        type: choice
+        options: [success, failure, skipped]
+        required: true
+      version:
+        type: string
+        required: true
+      detail:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  result:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report scheduled release result
+        env:
+          RESULT: ${{ inputs.result }}
+          DETAIL: ${{ inputs.detail }}
+        run: |
+          printf '%s\n' "$DETAIL" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$RESULT" = failure ]; then
+            echo '::error::macOS nightly failed; see the build link and cloud service journal in the summary'
+            exit 1
+          fi

@@ -27,6 +27,7 @@ macos-run: macos
 
 .PHONY: check-ui test-connector
 check-ui:
+	node --test scripts/tests/download-channels.mjs
 	node --check internal/gui/assets/app.js
 	node --check native/macos/UI/panel.js
 	node --check native/macos/UI/agent-login.js

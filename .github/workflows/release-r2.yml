@@ -70,13 +70,15 @@ jobs:
           [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] || { echo '::error::R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are not set in the release-r2 environment'; exit 1; }
           if [ "$LATEST" = true ]; then ./scripts/sync-release-r2.sh "$TAG"; else ./scripts/sync-release-r2.sh "$TAG" --no-latest; fi
       - name: Check the public download
-        if: steps.latest.outputs.latest == 'true'
+        if: steps.latest.outputs.latest == 'true' || contains(env.TAG, '-nightly.')
         run: |
           set -euo pipefail
           case "$TAG" in fennec-cua-v*) product=computer-use; version="${TAG#fennec-cua-v}" ;; *) product=fennec; version="${TAG#v}" ;; esac
+          channel=latest
+          if [[ "$version" == *-nightly.* ]]; then channel=nightly; fi
           for host in fennec.runta.com runfennec.com; do
-            location=$(curl -fsS -o /dev/null -w '%{redirect_url}' "https://$host/download/$product/latest")
+            location=$(curl -fsS -o /dev/null -w '%{redirect_url}' "https://$host/download/$product/$channel")
             case "$location" in */download/$product/v$version/*) echo "$host -> $location" ;; *) echo "::error::$host latest is $location, not v$version"; exit 1 ;; esac
             curl -fsSI "$location" >/dev/null
           done
-          echo "Downloads: https://fennec.runta.com/download/$product/latest -> v$version" >> "$GITHUB_STEP_SUMMARY"
+          echo "Downloads: https://fennec.runta.com/download/$product/$channel -> v$version" >> "$GITHUB_STEP_SUMMARY"

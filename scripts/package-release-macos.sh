@@ -74,7 +74,7 @@ else
   [[ "$identity" != - ]] || { echo 'A dry run still needs a signing identity' >&2; exit 1; }
 fi
 version="${FENNEC_VERSION:-0.3.$(TZ=Asia/Singapore date +%m%d%H%M | sed 's/^0*//')}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid version' >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]{8}\.[0-9a-f]{12})?$ ]] || { echo 'Invalid version' >&2; exit 1; }
 export FENNEC_VERSION="$version" FENNEC_SIGN_IDENTITY="$identity" FENNEC_RELEASE=1
 # Releases carry Fennec Terminal so its Settings switch exists for every user;
 # the feature itself stays off until they turn it on.

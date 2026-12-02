@@ -1,0 +1,10 @@
+[Unit]
+Description=Fennec macOS nightly at 03:00 Singapore time
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Singapore
+Persistent=true
+Unit=fennec-nightly.service
+
+[Install]
+WantedBy=timers.target

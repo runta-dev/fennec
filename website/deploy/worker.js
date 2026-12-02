@@ -12,22 +12,23 @@ const PRODUCTS = {
   fennec: { '': 'dmg', dmg: 'dmg', zip: 'zip', checksums: 'checksums' },
   'computer-use': { '': 'dmg', dmg: 'dmg', full: 'full', core: 'core', checksums: 'checksums' },
 };
-const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
+const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]{8}\.[0-9a-f]{12})?$/;
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function notFound() {
   return new Response('Not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
-async function latest(env, url, product, kind) {
+async function latest(env, url, product, kind, channel = 'latest') {
   const name = PRODUCTS[product][kind ?? ''];
   if (!name) return notFound();
-  const obj = await env.RELEASES.get(`${product}/latest.json`);
+  const obj = await env.RELEASES.get(`${product}/${channel}.json`);
   if (!obj) return notFound();
   const info = await obj.json();
   // 0.1.0 of computer-use has no disk image: its default is the full archive.
   const file = info && info.files && (info.files[name] || (!kind && info.files.full));
   if (!file || !VERSION.test('v' + info.version) || !FILE.test(file)) return notFound();
+  if (info.version.includes('-nightly.') !== (channel === 'nightly')) return notFound();
   const to = new URL(`/download/${product}/v${info.version}/${file}`, url);
   return new Response(null, { status: 302, headers: { location: to.toString(), 'cache-control': 'no-store' } });
 }
@@ -77,6 +78,7 @@ export default {
     const product = parts[0];
     if (!Object.hasOwn(PRODUCTS, product)) return notFound();
     if (parts[1] === 'latest' && parts.length <= 3) return latest(env, url, product, parts[2]);
+    if (product === 'fennec' && parts[1] === 'nightly' && parts.length <= 3) return latest(env, url, product, parts[2], 'nightly');
     if (parts.length === 3 && VERSION.test(parts[1]) && FILE.test(parts[2])) {
       return file(env, request, parts.join('/'), parts[2]);
     }

@@ -1,0 +1,12 @@
+[Unit]
+Description=Build and publish the Fennec macOS nightly
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/.local/lib/fennec-nightly/nightly-release-macos.sh
+TimeoutStartSec=3h
+Environment=HOME=/root
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+UMask=0077

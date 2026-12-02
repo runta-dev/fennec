@@ -39,7 +39,16 @@ case "$tag" in
     latest_files=$(jq -n --arg dmg "$dmg" --arg zip "$zip" '{dmg:$dmg, zip:$zip, checksums:"SHA256SUMS"}') ;;
   *) echo "Unknown tag $tag" >&2; exit 2 ;;
 esac
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Bad version in $tag" >&2; exit 2; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]{8}\.[0-9a-f]{12})?$ ]] || { echo "Bad version in $tag" >&2; exit 2; }
+channel=latest
+if [[ "$version" == *-nightly.* ]]; then
+  [[ "$product" == fennec ]] || { echo 'Nightly is only supported for Fennec' >&2; exit 2; }
+  test "$(gh release view "$tag" -R "$repo" --json isPrerelease -q .isPrerelease)" = true || { echo 'Nightly must be a prerelease' >&2; exit 1; }
+  channel=nightly
+  set_latest=1
+elif [[ $set_latest == 1 ]]; then
+  test "$(gh release view "$tag" -R "$repo" --json isPrerelease -q .isPrerelease)" = false || { echo 'A prerelease cannot become latest' >&2; exit 1; }
+fi
 test "$(gh release view "$tag" -R "$repo" --json isDraft -q .isDraft)" = false || { echo "$tag is a draft" >&2; exit 1; }
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fennec-r2.XXXXXX")
@@ -83,6 +92,6 @@ done
 if [[ $set_latest == 1 ]]; then
   jq -n --arg product "$product" --arg version "$version" --arg tag "$tag" --argjson files "$latest_files" \
     '{product:$product, version:$version, tag:$tag, files:$files}' > latest.json
-  put "$product/latest.json" latest.json application/json no-store
-  echo "$product/latest.json -> $version"
+  put "$product/$channel.json" latest.json application/json no-store
+  echo "$product/$channel.json -> $version"
 fi
