@@ -1203,6 +1203,7 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 	if err != nil {
 		return r, err
 	}
+	now := s.now()
 	switch status {
 	case "":
 		// Nothing to change: older clients still send tags here (FEN-326).
@@ -1216,7 +1217,6 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 		if r.Status == Resolved {
 			return r, nil
 		}
-		now := s.now()
 		r.DoneAt = &now
 		r.Reclaim = true
 		r.Status = Resolved
@@ -1230,7 +1230,7 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 	default:
 		return r, ErrInvalid
 	}
-	r.Updated = s.now()
+	r.Updated = now
 	return r, s.commit(s.requestPath(project, n), r)
 }
 

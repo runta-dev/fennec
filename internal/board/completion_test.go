@@ -34,7 +34,7 @@ func TestCompletionTimeTracksDoneTransition(t *testing.T) {
 			case "close":
 				request, err = store.Close(project.ID, request.Number, request.Session, request.Agent, "Answered", "Discussion answered")
 			}
-			if err != nil || !request.CompletionTime().Equal(done) {
+			if err != nil || !request.CompletionTime().Equal(done) || !request.Updated.Equal(done) {
 				t.Fatalf("completion: %+v, %v", request, err)
 			}
 			now = now.Add(6 * time.Minute)
@@ -91,6 +91,25 @@ func TestRunningStopAndFollowUpCompletion(t *testing.T) {
 	request, err = store.FollowUp(project.ID, request.Number, "me", "Try again", nil)
 	if err != nil || request.DoneAt != nil || !request.CompletionTime().IsZero() {
 		t.Fatalf("follow-up kept completion: %+v, %v", request, err)
+	}
+}
+
+func TestCompletionUsesOneClockReading(t *testing.T) {
+	store := testStore(t)
+	project, err := store.CreateProject(Project{Name: "Completion clock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := store.CreateRequest(project.ID, "me", "Hello", "Run hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Stop(project.ID, request.Number, "me", StopOnly); err != nil {
+		t.Fatal(err)
+	}
+	done, err := store.Change(project.ID, request.Number, Resolved)
+	if err != nil || !done.CompletionTime().Equal(done.Updated) {
+		t.Fatalf("completion and board update differ: %+v, %v", done, err)
 	}
 }
 
