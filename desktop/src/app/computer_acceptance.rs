@@ -24,10 +24,14 @@ unsafe impl Encode for Rect { const ENCODING: Encoding = Encoding::Struct("CGRec
 static PRIVATE_BOARD: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
 static ORIGINAL_NAMED: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 thread_local! { static SYSTEM_BOARD: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) }; }
+thread_local! { static RECORDING: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) }; }
 
 unsafe extern "C" {
     fn class_getClassMethod(class: *const AnyClass, selector: Sel) -> *mut std::ffi::c_void;
     fn method_setImplementation(method: *mut std::ffi::c_void, implementation: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    fn CGEventCreateScrollWheelEvent(source: *const std::ffi::c_void, units: u32, count: u32, ...) -> *mut std::ffi::c_void;
+    fn CFRelease(value: *const std::ffi::c_void);
+    fn CGWindowListCreateImage(bounds: Rect, option: u32, window: u32, image_option: u32) -> *mut std::ffi::c_void;
 }
 
 unsafe extern "C" fn private_general(_: *mut AnyObject, _: Sel) -> *mut AnyObject {
@@ -102,6 +106,35 @@ fn key(window: &AnyObject, text: &str, code: u16, flags: usize) {
 
 fn frame(value: Rect) -> Value { json!([value.origin.x, value.origin.y, value.size.width, value.size.height]) }
 
+fn capture_window(number: u32, output: &Path) {
+    unsafe {
+        let capture = CGWindowListCreateImage(Rect { origin: Point { x: f64::INFINITY, y: f64::INFINITY }, size: Size::default() }, 8, number, 1);
+        if capture.is_null() { return; }
+        let allocated: objc2::rc::Allocated<AnyObject> = msg_send![class!(NSBitmapImageRep), alloc];
+        let bitmap: Retained<AnyObject> = msg_send![allocated, initWithCGImage: capture];
+        let properties: Retained<AnyObject> = msg_send![class!(NSDictionary), new];
+        let data: Retained<AnyObject> = msg_send![&*bitmap, representationUsingType: 4usize, properties: &*properties];
+        let output = NSString::from_str(&output.to_string_lossy());
+        let _: Bool = msg_send![&*data, writeToFile: &*output, atomically: Bool::YES];
+        CFRelease(capture);
+    }
+}
+
+fn capture_web(web: &AnyObject, output: std::path::PathBuf) {
+    unsafe {
+        let completion = block2::RcBlock::new(move |image: *mut AnyObject, error: *mut AnyObject| {
+            if image.is_null() || !error.is_null() { return; }
+            let data: Retained<AnyObject> = msg_send![image, TIFFRepresentation];
+            let bitmap: Retained<AnyObject> = msg_send![class!(NSBitmapImageRep), imageRepWithData: &*data];
+            let properties: Retained<AnyObject> = msg_send![class!(NSDictionary), new];
+            let data: Retained<AnyObject> = msg_send![&*bitmap, representationUsingType: 4usize, properties: &*properties];
+            let output = NSString::from_str(&output.to_string_lossy());
+            let _: Bool = msg_send![&*data, writeToFile: &*output, atomically: Bool::YES];
+        });
+        let _: () = msg_send![web, takeSnapshotWithConfiguration: std::ptr::null::<AnyObject>(), completionHandler: &*completion];
+    }
+}
+
 pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, path: &Path) {
     if !crate::shot::background() { return; }
     let before = frontmost();
@@ -110,6 +143,39 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
     unsafe {
         let window: Retained<AnyObject> = msg_send![web, window];
         match command["action"].as_str().unwrap_or("inspect") {
+            "record-start" => {
+                let number: isize = msg_send![&*window, windowNumber];
+                let directory = std::path::PathBuf::from(format!("{}.recording", path.display()));
+                let _ = std::fs::create_dir_all(&directory);
+                let counter = std::cell::Cell::new(0u32);
+                let started = std::time::Instant::now();
+                let recorded_web = Retained::retain(web as *const AnyObject as *mut AnyObject).unwrap();
+                let block = block2::RcBlock::new(move |timer: *mut AnyObject| {
+                    if started.elapsed().as_secs() >= 60 { let _: () = msg_send![timer, invalidate]; return; }
+                    let index = counter.get();
+                    capture_window(number as u32, &directory.join(format!("{index:06}.png")));
+                    capture_web(&recorded_web, directory.join(format!("{index:06}-web.png")));
+                    let _ = std::fs::write(directory.join(format!("{index:06}.time")), started.elapsed().as_secs_f64().to_string());
+                    counter.set(index + 1);
+                });
+                RECORDING.with(|recording| {
+                    if let Some(timer) = recording.borrow_mut().take() { let _: () = msg_send![&*timer, invalidate]; }
+                    let timer: Retained<AnyObject> = msg_send![class!(NSTimer), scheduledTimerWithTimeInterval: (1.0f64 / 15.0), repeats: Bool::YES, block: &*block];
+                    recording.replace(Some(timer));
+                });
+            }
+            "record-stop" => RECORDING.with(|recording| {
+                if let Some(timer) = recording.borrow_mut().take() { let _: () = msg_send![&*timer, invalidate]; }
+            }),
+            "endpoint" => {
+                let address = command["url"].as_str().unwrap_or("");
+                if address.starts_with("http://127.0.0.1:") {
+                    let address = NSString::from_str(address);
+                    let url: Retained<AnyObject> = msg_send![class!(NSURL), URLWithString: &*address];
+                    let request: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: &*url];
+                    let _: *mut AnyObject = msg_send![web, loadRequest: &*request];
+                }
+            }
             "click" => {
                 let bounds: Rect = msg_send![web, bounds];
                 let flipped: Bool = msg_send![web, isFlipped];
@@ -140,6 +206,16 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
             }
             "tab" => key(&window, "\t", 48, 0),
             "enter" => key(&window, "\r", 36, 0),
+            "escape" => key(&window, "\u{1b}", 53, 0),
+            "scroll" => {
+                let delta = command["delta"].as_i64().unwrap_or(-400) as i32;
+                let event = CGEventCreateScrollWheelEvent(std::ptr::null(), 0, 1, delta);
+                if !event.is_null() {
+                    let event_object: Retained<AnyObject> = msg_send![class!(NSEvent), eventWithCGEvent: event];
+                    let _: () = msg_send![web, scrollWheel: &*event_object];
+                    CFRelease(event);
+                }
+            }
             "paste" => {
                 private_clipboard(command["text"].as_str().unwrap_or(""));
                 key(&window, "v", 9, 1usize << 20);
@@ -149,6 +225,7 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
         let visible: Bool = msg_send![&*window, isVisible];
         let number: isize = msg_send![&*window, windowNumber];
         let hidden: Bool = msg_send![container, isHidden];
+        capture_window(number as u32, Path::new(&format!("{}.native-window.png", path.display())));
         let bounds: Rect = msg_send![web, bounds];
         let clip: Rect = msg_send![container, frame];
         let native_frame: Rect = msg_send![web, frame];
@@ -162,7 +239,7 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
             let text: Retained<NSString> = msg_send![value, description];
             let _ = std::fs::write(&output, text.to_string());
         });
-        let script = NSString::from_str("JSON.stringify({connected:document.getElementById('status').hidden,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
+        let script = NSString::from_str("JSON.stringify({input:window.fennecComputerState?.(),connected:document.getElementById('status').hidden,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
         let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: &*completion];
     }
 }

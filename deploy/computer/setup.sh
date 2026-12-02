@@ -14,7 +14,7 @@ esac
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-  ca-certificates curl tigervnc-standalone-server xauth dbus-x11 \
+  ca-certificates curl libnss3-tools tigervnc-standalone-server xauth dbus-x11 \
   fonts-liberation fonts-noto-cjk openbox
 
 if [[ "$ID" == debian ]]; then

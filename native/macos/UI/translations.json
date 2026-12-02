@@ -289,6 +289,7 @@
     "desktop.icon": {"en-US": "Icon", "zh-CN": "图标"},
     "desktop.done": {"en-US": "Done", "zh-CN": "已完成"},
     "desktop.computer_expand": {"en-US": "Expand", "zh-CN": "放大"},
+    "desktop.computer_reconnecting": {"en-US": "Reconnecting…", "zh-CN": "正在重新连接…"},
     "desktop.computer_unavailable": {"en-US": "Browser unavailable", "zh-CN": "浏览器暂不可用"},
     "desktop.notification_sounds": {"en-US": "Notification sounds", "zh-CN": "通知音效"},
     "desktop.on": {"en-US": "On", "zh-CN": "开启"},

@@ -121,6 +121,9 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 		}
 		return command
 	}
+	if err := syncBrowserCA(account.HomeDir, newCommand); err != nil {
+		return nil, err
+	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -163,7 +166,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	if browser == "" {
 		return nil, errors.New("run deploy/computer/setup.sh first")
 	}
-	if err = session.start(newCommand(browser, "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--remote-debugging-port=0", "--password-store=basic", "--user-data-dir="+filepath.Join(root, "profile"), "--window-size=1280,720", "--window-position=0,0", "--start-maximized", "--app="+address)); err != nil {
+	if err = session.start(newCommand(browser, "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--remote-debugging-port=0", "--password-store=basic", "--user-data-dir="+filepath.Join(root, "profile"), "--window-size=1280,720", "--window-position=0,0", "--kiosk", "--app="+address)); err != nil {
 		return nil, err
 	}
 	return session, nil

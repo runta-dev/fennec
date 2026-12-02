@@ -2603,7 +2603,15 @@ extern "C" fn handle_key_equivalent(this: &Object, _: Sel, native_event: id) -> 
             if is_view == YES {
                 let descendant: BOOL = msg_send![responder, isDescendantOf: this];
                 if descendant == YES {
-                    return msg_send![responder, performKeyEquivalent: native_event];
+                    let mut view = responder;
+                    while !view.is_null() && view != this as *const Object as id {
+                        let handles: BOOL = msg_send![view, respondsToSelector: sel!(fennecPerformKeyEquivalent:)];
+                        if handles == YES {
+                            return msg_send![view, fennecPerformKeyEquivalent: native_event];
+                        }
+                        view = msg_send![view, superview];
+                    }
+                    return NO;
                 }
             }
         }

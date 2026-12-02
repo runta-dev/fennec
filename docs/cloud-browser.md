@@ -3,15 +3,24 @@
 The Linux browser uses the TigerVNC server from Runta's cloud-computer
 implementation (`assets/runta-vnc-session`). It keeps the same 1280x720,
 24-bit RFB display and shared input semantics. Unlike Runta's full XFCE
-session, it starts only Openbox and a Chromium application window, with
+session, it starts only Openbox and a fullscreen Chromium application window, with
 X authentication and a mode-0600 RFB Unix socket. There is no VNC TCP listener.
 
 The client reuses Errand's noVNC 1.5.0 dependency, shared-session setup,
-scaled viewport and fixed remote resolution. Fennec replaces Errand's public
+scaled viewport, fixed remote resolution, read-only preview/fullscreen interaction
+pattern, and visual-frame readiness check. Fennec replaces Errand's public
 VNC gateway/tickets with the existing authenticated resident byte stream.
 The local daemon's loopback WebSocket bridge accepts only its own origin.
 Desktop hosts noVNC in a nonpersistent WKWebView. Browser credentials stay
 in the Linux profile; the WebView only receives RFB pixels and input.
+
+The rounded inline image is a live, read-only preview. Clicking it moves the
+same WebView into a fullscreen overlay within the existing Desktop window.
+Only that view accepts remote input. Esc, the close control, or a click outside
+the browser returns to the channel. Leaving the browser releases pointer capture
+and pressed keys; clicking inside restores browser focus. No system-wide event
+tap, pointer lock, or separate window is used. The overlay uses the shared
+dialog timing curves, including Reduce Motion, for its native layer fades.
 
 ## Setup
 
@@ -25,6 +34,14 @@ The installer is repeatable. Debian installs Chromium; Ubuntu amd64 uses
 Google's signed Chrome apt repository, as Runta does, to avoid the Chromium
 Snap dependency. Root launches the browser as the dedicated unprivileged
 `fennec-browser` account. Chromium's sandbox stays enabled.
+
+On managed machines, each browser launch synchronizes the already system-trusted
+Runta egress CA into that user's two NSS databases, following Runta's
+`assets/runta-sync-nss-ca`. `libnss3-tools` is installed by setup. The CA must
+pass the system trust check before import; TLS verification is never disabled.
+This fixes Discord's `NET::ERR_CERT_AUTHORITY_INVALID` under the dedicated
+browser account. A socket handshake alone no longer clears the loading state:
+the client waits for a rendered framebuffer, as Errand does.
 
 Docker's default seccomp profile blocks Chromium's namespace sandbox.
 `fen cloud byoc deploy` supplies `internal/byoc/browser-seccomp.json` for new
@@ -77,13 +94,14 @@ they are not uploaded or included in reports.
 FENNEC_COMPUTER_LIVE=1 go test -race -v ./internal/computer
 go test ./internal/board ./internal/terminalstream ./cmd/fennec-terminal
 make check
+node --test internal/computer/web/client.test.cjs
 ```
 
 The live test launches the real browser, negotiates RFB over its Unix socket,
 receives a framebuffer update, types a synthetic login through RFB keyboard
 events, and checks the resulting URL. It closes only processes it started.
 Desktop acceptance additionally requires a real message, pointer input,
-Cmd+V, expansion, scroll/overlay clipping, and completion in a background
+Cmd+V, fullscreen entry/exit, scroll/overlay clipping, and completion in a background
 test window. These UI checks are not replaced by the Linux test.
 
 ### Background Desktop acceptance
@@ -108,35 +126,45 @@ completion must arrive through the real board poll. Write `main:PROJECT` to
 For a native input probe, write JSON to `/tmp/browser.png.computer.json`, then
 write `computer-probe:ID` to `/tmp/browser.png.request`. Supported actions are
 `inspect`, `click` (WebView point coordinates `x`, `y`), `type` (`text`), `tab`,
-`enter`, `paste` (`text`), `expand`, and `collapse`. These hooks are disabled
+`enter`, `paste` (`text`), `escape`, `scroll` (`delta`), `expand`, and `collapse`.
+The isolated-worker `endpoint` action accepts only a loopback test URL.
+These hooks are disabled
 outside explicit background screenshot mode. They send native events to the
 test window, never global input. Paste uses an isolated process-local named
 pasteboard and the native Cmd+V path. It leaves the user's general pasteboard
 unchanged. The result records foreground PID and clipboard change count
 before/after, responder, window number, and native clipping geometry.
 
-1. Click **Check click**, type the username, and paste the access code. Check
-   the three `/state` flags and take a screenshot after each action.
-2. Expand, operate the separate window, and submit the login. Confirm
-   `signed_in` and `fen computer status ID` reporting `/welcome`.
+1. Verify the preview reports `interactive:false, viewOnly:true`. Typing or
+   pasting there must not reach the remote page. Click the preview and verify
+   fullscreen entry preserves the native window number.
+2. In fullscreen, click **Check click**, type the username, paste the access
+   code, and submit. Check all four `/state` flags and `computer status ID`
+   reporting `/welcome`. Take evidence after each action.
 3. Write `scroll-up:N` to the request file to move the test channel. Check
-   partial clipping, fully culled inline content, and the expanded window
-   remaining usable. Return with `scroll-up:0` and collapse the window.
+   partial clipping, fully culled inline content, and the fullscreen view
+   remaining usable. Check remote page scrolling separately. Exercise Esc,
+   outside-click and close-button exits; confirm the responder returns to
+   GPUI and remote input becomes read-only. Repeat in English and Chinese.
 4. Call `fen computer done ID`; wait for the actual board update. Verify the
    completed badge and `{"surface":false}` from a fresh native probe.
 
 `computer-shot:ID` writes a real WKWebView PNG to `/tmp/browser.png.web.png`.
 The ordinary GPUI PNG captures layout but omits native subviews: retain both
 images with geometry metadata rather than interpreting its blank native slot
-as an empty browser. Background checks establish interaction and state, not
-foreground animation smoothness.
+as an empty browser. The native probe also attempts an own-window capture at
+`/tmp/browser.png.native-window.png`; availability depends on the window server.
+Never capture another user's display or activate a foreground window to obtain
+evidence. Background checks establish interaction and state, not physical input.
 
 Cmd+V is handled by the native WebView and forwarded to the noVNC paste
-handler. GPUI lets a focused native child handle key equivalents first.
+handler. GPUI calls only the WebView's narrow shortcut handler, never forwards
+`performKeyEquivalent:` back into the responder chain. This avoids recursive
+key routing. Unsupported shortcuts remain with AppKit.
 Active browser surfaces survive inline list culling; only their inline
-containers are hidden, so an expanded window stays connected during scrolling.
+containers are hidden, so the fullscreen overlay stays connected during scrolling.
 
-Acceptance on 2026-12-02 used the existing Ubuntu cloud computer and a separate
+Earlier acceptance on 2026-12-02 used the existing Ubuntu cloud computer and a separate
 MacBook Desktop window with real board data. Native click, typing and Cmd+V
 set all three synthetic-site flags. The expanded window submitted the login;
 `computer status` reported `/welcome`. Scrolling moved the inline container
@@ -145,8 +173,9 @@ offscreen clip. The expanded window remained present during that scroll check.
 After `computer done`, a real board refresh left only the standard Done badge
 and the native probe reported `surface:false`. Every input probe preserved
 the foreground PID and system pasteboard change count. Evidence is retained
-with the FEN-559 queue report; the background checks do not claim physical
-foreground input or a fresh managed runtime test.
+with the FEN-559 queue report. That independent-window implementation is now
+superseded by the read-only preview/fullscreen overlay. Its evidence does not
+replace acceptance of the new interaction or a fresh managed runtime test.
 
 ### Fresh managed machine acceptance
 

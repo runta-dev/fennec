@@ -1,19 +1,83 @@
 import RFB from '@novnc/novnc/lib/rfb.js';
+import {releaseCapture} from '@novnc/novnc/lib/util/events.js';
+import {getKeysym} from '@novnc/novnc/lib/input/util.js';
 
 const target = document.getElementById('screen');
 const status = document.getElementById('status');
+const reconnecting = new URLSearchParams(location.search).get('reconnecting') || '';
 const id = location.pathname.split('/').pop();
 let rfb;
 let retry;
+let framePoll;
+let frameTimeout;
+let interactive = false;
+const pressed = new Map();
+let pointer = {clientX: 0, clientY: 0};
+window.fennecComputerState = () => ({interactive, viewOnly: rfb?.viewOnly, captured: !!document.captureElement});
+function releaseInput() {
+  const canvas = target.querySelector('canvas');
+  if (document.captureElement) for (const button of [0, 1, 2]) canvas?.dispatchEvent(new MouseEvent('mouseup', {...pointer, button, bubbles: true}));
+  for (const [code, keysym] of pressed) rfb?.sendKey(keysym, code, false);
+  pressed.clear();
+  releaseCapture();
+  rfb?.blur();
+  if (rfb) rfb.viewOnly = true;
+}
+window.fennecComputerMode = active => {
+  releaseInput();
+  interactive = active;
+  if (rfb) { rfb.viewOnly = !active; rfb.focusOnClick = active; }
+};
+document.addEventListener('mousedown', () => { if (rfb && interactive) rfb.viewOnly = false; }, true);
+document.addEventListener('mousemove', event => { pointer = {clientX: event.clientX, clientY: event.clientY}; }, true);
+document.documentElement.addEventListener('mouseleave', () => {
+  releaseInput();
+  window.webkit?.messageHandlers.computer.postMessage('blur');
+});
+window.addEventListener('blur', releaseInput);
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') {
+    if (interactive && !rfb?.viewOnly && event.code) pressed.set(event.code, getKeysym(event));
+    return;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  releaseInput();
+  window.webkit?.messageHandlers.computer.postMessage('close');
+}, true);
+document.addEventListener('keyup', event => { pressed.delete(event.code); }, true);
 function connect() {
   clearTimeout(retry);
+  clearInterval(framePoll);
+  clearTimeout(frameTimeout);
   rfb?.disconnect();
   status.hidden = false;
   rfb = new RFB(target, `ws://${location.host}/vnc?id=${encodeURIComponent(id)}`, {shared: true, wsProtocols: ['binary']});
+  rfb.viewOnly = !interactive;
+  rfb.focusOnClick = interactive;
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
-  rfb.addEventListener('connect', () => { status.hidden = true; });
-  rfb.addEventListener('disconnect', () => { status.hidden = false; retry = setTimeout(connect, 1500); });
+  rfb.addEventListener('connect', () => {
+    framePoll = setInterval(() => {
+      const canvas = target.querySelector('canvas');
+      if (!canvas?.width || !canvas.height) return;
+      const context = canvas.getContext('2d', {willReadFrequently: true});
+      if (!context) return;
+      const xs = [0, Math.floor(canvas.width / 2), canvas.width - 1];
+      const ys = [0, Math.floor(canvas.height / 2), canvas.height - 1];
+      const samples = xs.flatMap(x => ys.map(y => context.getImageData(x, y, 1, 1).data));
+      const visible = [0, 1, 2].some(channel => {
+        const values = samples.map(pixel => pixel[channel]);
+        return Math.max(...values) - Math.min(...values) > 6;
+      });
+      if (!visible) return;
+      status.hidden = true;
+      clearInterval(framePoll);
+      clearTimeout(frameTimeout);
+    }, 100);
+    frameTimeout = setTimeout(() => { status.textContent = reconnecting; }, 8000);
+  });
+  rfb.addEventListener('disconnect', () => { clearInterval(framePoll); clearTimeout(frameTimeout); status.textContent = reconnecting; status.hidden = false; retry = setTimeout(connect, 1500); });
   rfb.addEventListener('securityfailure', () => { status.hidden = false; });
 }
 document.addEventListener('keydown', event => {
@@ -21,7 +85,7 @@ document.addEventListener('keydown', event => {
 }, true);
 document.addEventListener('paste', event => {
   const text = event.clipboardData?.getData('text/plain');
-  if (!text || !rfb) return;
+  if (!text || !rfb || !interactive || rfb.viewOnly) return;
   event.preventDefault();
   rfb.sendKey(0xffeb, 'MetaLeft', false);
   rfb.sendKey(0xffec, 'MetaRight', false);
@@ -30,6 +94,7 @@ document.addEventListener('paste', event => {
   rfb.sendKey(0x76, 'KeyV');
   rfb.sendKey(0xffe3, 'ControlLeft', false);
 });
-window.addEventListener('pagehide', () => { clearTimeout(retry); rfb?.disconnect(); });
+window.addEventListener('pagehide', () => { clearTimeout(retry); clearInterval(framePoll); clearTimeout(frameTimeout); rfb?.disconnect(); });
 window.addEventListener('resize', () => { if (rfb) rfb.scaleViewport = true; });
 connect();
+window.webkit?.messageHandlers.computer.postMessage('ready');

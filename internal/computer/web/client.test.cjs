@@ -1,0 +1,61 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const vm = require('node:vm');
+
+function client() {
+  const handlers = new Map();
+  const messages = [];
+  const target = {querySelector: () => ({dispatchEvent() {}})};
+  const status = {};
+  class RFB {
+    constructor() { this.handlers = {}; this.pastes = []; this.keys = []; RFB.current = this; }
+    addEventListener(name, callback) { this.handlers[name] = callback; }
+    disconnect() {}
+    blur() {}
+    sendKey(...values) { this.keys.push(values); }
+    clipboardPasteFrom(text) { this.pastes.push(text); }
+  }
+  const add = (name, callback) => { const list = handlers.get(name) || []; list.push(callback); handlers.set(name, list); };
+  const context = {
+    RFB, URLSearchParams, clearTimeout() {}, setTimeout() {}, clearInterval() {}, setInterval() {}, getKeysym: () => 0xffe3,
+    MouseEvent: class { constructor(type, props) { Object.assign(this, {type}, props); } },
+    location: {pathname: '/s/test', host: '127.0.0.1:47824', search: ''},
+    document: {captureElement: null, getElementById: id => id === 'screen' ? target : status, addEventListener: add, documentElement: {addEventListener: add}},
+    window: {addEventListener: add, webkit: {messageHandlers: {computer: {postMessage: message => messages.push(message)}}}},
+    releaseCapture() { context.document.captureElement = null; },
+  };
+  vm.runInNewContext(readFileSync(__dirname + '/client.js', 'utf8').replace(/^import .*;\n/gm, ''), context);
+  return {context, messages, rfb: RFB.current, event(name, values = {}) { for (const handler of handlers.get(name) || []) handler({preventDefault() {}, stopImmediatePropagation() {}, ...values}); }};
+}
+
+test('inline preview never forwards clipboard or enables input on a click', () => {
+  const check = client();
+  check.event('mousedown');
+  check.event('paste', {clipboardData: {getData: () => 'private'}});
+  assert.equal(check.rfb.viewOnly, true);
+  assert.equal(check.rfb.focusOnClick, false);
+  assert.deepEqual(check.rfb.pastes, []);
+});
+
+test('fullscreen allows input, leaving releases capture, closing stays readonly', () => {
+  const check = client();
+  check.context.window.fennecComputerMode(true);
+  check.event('paste', {clipboardData: {getData: () => 'demo'}});
+  assert.deepEqual(check.rfb.pastes, ['demo']);
+  check.context.document.captureElement = {};
+  check.event('keydown', {key: 'Control', code: 'ControlLeft'});
+  check.event('mouseleave');
+  assert.equal(check.rfb.viewOnly, true);
+  assert.equal(check.context.document.captureElement, null);
+  assert.equal(check.messages.at(-1), 'blur');
+  assert.deepEqual(check.rfb.keys.at(-1), [0xffe3, 'ControlLeft', false]);
+  check.event('mousedown');
+  assert.equal(check.rfb.viewOnly, false);
+  check.event('keydown', {key: 'Escape'});
+  assert.equal(check.rfb.viewOnly, true);
+  assert.equal(check.messages.at(-1), 'close');
+  check.context.window.fennecComputerMode(false);
+  check.event('mousedown');
+  assert.equal(check.rfb.viewOnly, true);
+});
