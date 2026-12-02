@@ -402,6 +402,7 @@ body.story{--glow:rgba(240,120,24,.3);transition:--glow .9s ease}
 .story.desk,.story.desk .start{background:radial-gradient(70% 62% at 50% 46%,var(--glow),transparent 72%),radial-gradient(40% 50% at 12% 8%,rgba(255,255,255,.05),transparent 70%),linear-gradient(160deg,#1b1714 0%,#101013 55%,#15110e 100%)}
 .story.desk .card{border-radius:40px;box-shadow:0 90px 180px -40px rgba(0,0,0,.65),0 0 0 2px rgba(255,255,255,.07),0 0 280px 20px var(--glow)}
 .story.desk .bars{left:50%;right:auto;width:calc(1080px*var(--s,.4));transform:translateX(-50%);top:calc(50vh - 960px*var(--s,.4) - 22px)}
+cite{font-style:italic;font-weight:inherit;color:inherit}
 /* App-icon PNGs carry their own rounded frame: drop the tile border/background. */
 .card .wrap .ic.full{background:transparent;border:0;border-radius:0;overflow:visible}
 .card .wrap .ic.full img{width:116%;height:116%;object-fit:contain;display:block}

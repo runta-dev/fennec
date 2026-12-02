@@ -5,6 +5,7 @@
 {{define "brand"}}<div class="top"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="tag">{{.Tag}}</div></div>{{end}}
 {{define "icon"}}<div class="ic{{if .Full}} full{{end}}">{{if .Icon}}<img alt="" src="{{.Icon}}">{{else}}{{.Initial}}{{end}}</div>{{end}}
 {{define "speaker"}}<div class="spk">{{template "icon" .}}<span class="nm">{{.Name}}</span><span class="says">says&hellip;</span></div>{{end}}
+{{define "cited"}}{{.Before}}{{if .Title}}<cite>{{.Title}}</cite>{{end}}{{.After}}{{end}}
 {{define "equation"}}<div class="bk eq"><span class="l">{{.Left}}</span> <span class="sg">{{.Sign}}</span> <span class="r">{{.Right}}</span></div>{{end}}
 {{define "insight"}}{{with .}}<div class="beats"><div class="in">{{.Insight}}</div></div>{{end}}{{end}}
 {{define "opening"}}<section class="card c1" id="card-{{index .Pos "opening"}}"><div class="wrap">{{template "hdr" (frame . "opening" "Your year")}}
@@ -18,7 +19,7 @@
  <div class="q">&ldquo;{{.Words.Quote}}&rdquo;</div>
  <div class="rule"></div>
  <div class="n"><span class="o">{{.Words.Count}}</span> {{.Words.CountRest}}</div>
- {{with .Words.Book}}<div class="bookq"><svg class="book" viewBox="0 0 120 140" aria-hidden="true"><rect x="14" y="10" width="92" height="118" rx="8" fill="#fde7cf"/><rect x="10" y="6" width="92" height="116" rx="8" fill="#f07818"/><rect x="10" y="6" width="16" height="116" rx="6" fill="#c95f0c"/><path d="M26 122 h76 v6 a6 6 0 0 1 -6 6 h-64 a6 6 0 0 1 -6 -6 z" fill="#fff8ef" stroke="#f6c9a0" stroke-width="2"/><path d="M80 6 v34 l8 -7 l8 7 v-34 z" fill="#fff4e8"/><rect x="40" y="40" width="44" height="5" rx="2.5" fill="#fff" opacity=".55"/><rect x="40" y="52" width="30" height="5" rx="2.5" fill="#fff" opacity=".4"/></svg><div class="bt">{{.}}</div></div>{{end}}
+ {{if .Words.Book.NonEmpty}}<div class="bookq"><svg class="book" viewBox="0 0 120 140" aria-hidden="true"><rect x="14" y="10" width="92" height="118" rx="8" fill="#fde7cf"/><rect x="10" y="6" width="92" height="116" rx="8" fill="#f07818"/><rect x="10" y="6" width="16" height="116" rx="6" fill="#c95f0c"/><path d="M26 122 h76 v6 a6 6 0 0 1 -6 6 h-64 a6 6 0 0 1 -6 -6 z" fill="#fff8ef" stroke="#f6c9a0" stroke-width="2"/><path d="M80 6 v34 l8 -7 l8 7 v-34 z" fill="#fff4e8"/><rect x="40" y="40" width="44" height="5" rx="2.5" fill="#fff" opacity=".55"/><rect x="40" y="52" width="30" height="5" rx="2.5" fill="#fff" opacity=".4"/></svg><div class="bt">{{template "cited" .Words.Book}}</div></div>{{end}}
  {{template "insight" index .Beats "words"}}
  <div class="note">{{.Words.Footnote}}</div></div>
  {{template "ftr" (frame . "words" "")}}</section>{{end}}
@@ -51,7 +52,7 @@
  <div class="q">{{.Tokens.Lead}}</div>
  {{if .Tokens.AtLeast}}<div class="atl">at least</div>{{end}}<div class="big{{if .Tokens.AtLeast}} lb{{end}}"><span class="o">{{.Tokens.Head}}</span></div>
  <div class="t">{{.Tokens.Unit}}</div>
- {{with .Tokens.Eq}}{{if .Sign}}<div class="bk eq apollo">{{$.Tokens.RefIcon}} <span class="sg">{{.Sign}}</span> <span class="r">{{.Right}}</span>{{with $.Tokens.Tagline}}<div class="tg">{{.}}</div>{{end}}</div>{{end}}{{end}}
+ {{with .Tokens.Eq}}{{if .Sign}}<div class="bk eq apollo">{{$.Tokens.RefIcon}} <span class="sg">{{.Sign}}</span> <span class="r">{{template "cited" $.Tokens.EqRight}}</span>{{with $.Tokens.Tagline}}<div class="tg">{{.}}</div>{{end}}</div>{{end}}{{end}}
  <div class="panel">{{range .Tokens.Rows}}
   <div class="m">{{template "icon" .Who}}<div><div class="mn">{{.Who.Name}}</div><div class="sig">{{if .Untracked}}<span class="ut">{{.Total}}</span>{{else}}<span class="shr"><i style="width:{{.Share}}%"></i></span>{{end}}</div></div></div>{{end}}
  </div>

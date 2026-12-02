@@ -339,6 +339,50 @@ func art(id string, fallback template.URL) template.URL {
 	return fallback
 }
 
+// citedText holds a comparison line split around an optional book or work
+// title so html/template renders the title inside <cite> with standard
+// escaping and no raw HTML construction.
+type citedText struct {
+	Before, Title, After string
+}
+
+func (c citedText) NonEmpty() bool { return c.Before != "" || c.Title != "" || c.After != "" }
+
+func splitTitle(text, title string) citedText {
+	if title != "" {
+		if before, after, ok := strings.Cut(text, title); ok {
+			return citedText{Before: before, Title: title, After: after}
+		}
+	}
+	return citedText{Before: text}
+}
+
+func bookTitleFor(text, explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	for _, b := range wrapped.Books {
+		if strings.Contains(text, b.Title) {
+			return b.Title
+		}
+	}
+	return ""
+}
+
+func tokenRefTitleFor(refID, text string) string {
+	for _, ref := range wrapped.TokenRefs {
+		if ref.ID == refID {
+			return ref.Title
+		}
+	}
+	for _, ref := range wrapped.TokenRefs {
+		if ref.Title != "" && strings.Contains(text, ref.Title) {
+			return ref.Title
+		}
+	}
+	return ""
+}
+
 type view struct {
 	CSS        template.CSS
 	Brand1     brand
@@ -355,7 +399,7 @@ type view struct {
 	Words      struct {
 		Speaker                           who
 		Quote, Count, CountRest, Footnote string
-		Book                              string
+		Book                              citedText
 	}
 	Crew struct {
 		Speaker         who
@@ -380,6 +424,7 @@ type view struct {
 		RefIcon                             template.HTML
 		AtLeast                             bool
 		Eq                                  wrapped.Equation
+		EqRight                             citedText
 		Rows                                []tokenRow
 	}
 	Models struct {
@@ -514,7 +559,9 @@ func build(r wrapped.Report) view {
 			head := strings.TrimSuffix(line(c, 1), " tokens.") // "2.4 billion" or "at least 2.4 billion"
 			head, v.Tokens.AtLeast = strings.CutPrefix(head, "at least ")
 			v.Tokens.Eq = equation(c.Vars["compare_eq"])
-			v.Tokens.RefIcon = refIcons[str(c.Vars["compare_ref"])]
+			refID := str(c.Vars["compare_ref"])
+			v.Tokens.EqRight = splitTitle(v.Tokens.Eq.Right, tokenRefTitleFor(refID, v.Tokens.Eq.Right))
+			v.Tokens.RefIcon = refIcons[refID]
 			v.Tokens.Tagline = line(c, 3)
 			v.Tokens.Head, v.Tokens.Unit = head, "tokens."
 			if rows, ok := c.Vars["rows"].([]map[string]any); ok {
@@ -526,7 +573,8 @@ func build(r wrapped.Report) view {
 		case "words":
 			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(line(c, 1), " ") // "106,232" / "words to me."
-			v.Words.Book = line(c, 2)                                          // "That's more than The Hobbit."
+			bookLine := line(c, 2)                                             // "That's more than The Hobbit."
+			v.Words.Book = splitTitle(bookLine, bookTitleFor(bookLine, str(c.Vars["book"])))
 		case "crew":
 			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			rows, _ := c.Vars["rows"].([]map[string]any)

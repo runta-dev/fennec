@@ -884,3 +884,83 @@ func TestPersonaSilhouetteReveal(t *testing.T) {
 		t.Error("story.js c5 reveal must not use old callsign or pop/artin scale animations")
 	}
 }
+
+// Book and work titles in comparison lines are rendered inside <cite> via
+// html/template escaping (italic only, no color/weight change, no raw HTML).
+func TestComparisonBookTitlesItalicAndEscaped(t *testing.T) {
+	css, _ := assets.ReadFile("assets/style.css")
+	if !strings.Contains(string(css), "cite{font-style:italic;font-weight:inherit;color:inherit}") {
+		t.Fatal("style.css lacks italic-only cite rule")
+	}
+
+	// All 5 books in wrapped.Books italicize cleanly on the words card.
+	for _, b := range wrapped.Books {
+		r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+			ID: "words", Speaker: "claude",
+			Lines: []string{"You never stop typing.", "1,250,000 words to me.", "That's more than twice " + b.Title + "."},
+			Vars:  map[string]any{"book": b.Title},
+		}}}
+		p, err := Card(r, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `<div class="bt">That&#39;s more than twice <cite>` + html.EscapeString(b.Title) + `</cite>.</div>`
+		if !strings.Contains(string(p), want) {
+			t.Errorf("%q: card lacks %q", b.Title, want)
+		}
+	}
+
+	// Short-story fallback has no book title and renders no <cite>.
+	shortRep := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+		ID: "words", Speaker: "claude",
+		Lines: []string{"You never stop typing.", "100 words to me.", "That's the start of a great short story."},
+	}}}
+	if p, err := Card(shortRep, 1); err != nil || strings.Contains(string(p), "<cite>") {
+		t.Fatalf("short story card should not contain <cite>: %v", err)
+	}
+
+	// Work titles in TokenRefs italicize; non-work refs stay roman.
+	for _, ref := range wrapped.TokenRefs {
+		eq := wrapped.Equation{Left: "100 tokens", Sign: "\u2248", Right: ref.Label + " \u00d7 3"}
+		r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+			ID:    "tokens",
+			Lines: []string{"Your crew went through", "100 tokens.", eq.Sign + " " + eq.Right, ref.Tagline},
+			Vars:  map[string]any{"compare_eq": eq, "compare_ref": ref.ID},
+		}}}
+		p, err := Card(r, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(p)
+		if ref.Title == "" {
+			if strings.Contains(page, "<cite>") {
+				t.Errorf("non-work ref %q unexpectedly rendered <cite>", ref.ID)
+			}
+			continue
+		}
+		want := `<cite>` + html.EscapeString(ref.Title) + `</cite>`
+		if !strings.Contains(page, want) {
+			t.Errorf("work ref %q lacks %q", ref.ID, want)
+		}
+	}
+
+	// A title containing < and & must be HTML-escaped by html/template.
+	evilTitle := `Cats & Dogs <script>alert(1)</script>`
+	evilRep := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+		ID: "words", Speaker: "claude",
+		Lines: []string{"You never stop typing.", "100,000 words to me.", "That's more than " + evilTitle + "."},
+		Vars:  map[string]any{"book": evilTitle},
+	}}}
+	p, err := Card(evilRep, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(p)
+	wantEscaped := `<div class="bt">That&#39;s more than <cite>Cats &amp; Dogs &lt;script&gt;alert(1)&lt;/script&gt;</cite>.</div>`
+	if !strings.Contains(page, wantEscaped) {
+		t.Fatalf("escaped title missing; want %q", wantEscaped)
+	}
+	if strings.Contains(page, "<script>alert(1)</script>") {
+		t.Fatal("unescaped <script> leaked into rendered HTML")
+	}
+}
