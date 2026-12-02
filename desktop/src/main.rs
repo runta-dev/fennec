@@ -242,6 +242,30 @@ fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
                 let _: () = msg_send![window, makeKeyAndOrderFront: std::ptr::null_mut::<AnyObject>()];
             }
         }
+        if shot::background() {
+            if let Some(output) = std::env::var_os("FENNEC_DESKTOP_BACKGROUND_FRAMES").map(std::path::PathBuf::from) {
+                let request = output.with_extension("request");
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                    if handle.update(cx, |_, _, _| ()).is_err() { break; }
+                    if !request.exists() { continue; }
+                    let _ = std::fs::remove_file(&request);
+                    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+                    let started = Instant::now();
+                    let mut samples = Vec::new();
+                    for frame in 0..600 {
+                        let deadline = started + Duration::from_secs_f64(frame as f64 / 60.0);
+                        cx.background_executor().timer(deadline.saturating_duration_since(Instant::now())).await;
+                        if handle.update(cx, |_, _, _| ()).is_err() { break; }
+                        let at = Instant::now();
+                        draw();
+                        samples.push(serde_json::json!({"at_ms": at.duration_since(started).as_secs_f64() * 1000.0, "draw_ms": at.elapsed().as_secs_f64() * 1000.0}));
+                    }
+                    let report = serde_json::json!({"utc_epoch": utc, "boundary": "background AppKit displayLayer callback, manually paced at 60 Hz; not physical display FPS", "samples": samples});
+                    let _ = std::fs::write(&output, report.to_string());
+                }
+            }
+        }
     })
     .detach();
 }

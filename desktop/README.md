@@ -107,3 +107,14 @@ No shell opens by itself: a terminal opens from the rail or from a thread
 (its agent's peek card or View session), and Command-T adds a shell tab. Closing the last terminal returns to the queue;
 if its group has surviving shell tabs, an existing tab is promoted without
 restarting its process.
+# Background motion measurement
+
+For an independent live background capture process, set
+`FENNEC_DESKTOP_BACKGROUND_FRAMES=/tmp/agenda-frames.json` together with
+`FENNEC_DESKTOP_SHOT` and `FENNEC_DESKTOP_SHOT_BACKGROUND=1`. Touch
+`/tmp/agenda-frames.request` to drive 600 AppKit frame callbacks at 60 Hz.
+The JSON records callback start times and durations, including the UTC epoch.
+This exercises an occluded window without activating it. It measures manually
+paced local rendering, not physical display FPS; pair results with source,
+hardware, workload and location provenance. Normal processes never run this hook.
+
