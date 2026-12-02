@@ -35,7 +35,7 @@ var threadLookupTools = []map[string]any{
 				"until":      map[string]any{"type": "string", "description": "Only threads updated (created) before this: YYYY-MM-DD (that whole day is included) or an RFC 3339 time."},
 				"by_created": map[string]any{"type": "boolean", "description": "since/until apply to the creation time instead of the last update."},
 				"offset":     map[string]any{"type": "integer", "description": "Results to skip, for the next page."},
-				"limit":      map[string]any{"type": "integer", "description": "Results per page (default 20, at most 50)."},
+				"limit":      map[string]any{"type": "integer", "description": "Results per page (default 10, at most 50)."},
 			},
 			"required":             []string{"query"},
 			"additionalProperties": false,
@@ -52,7 +52,7 @@ var threadLookupTools = []map[string]any{
 				"until":      map[string]any{"type": "string", "description": "YYYY-MM-DD (whole day included) or RFC 3339; threads updated (created) before it."},
 				"by_created": map[string]any{"type": "boolean"},
 				"offset":     map[string]any{"type": "integer"},
-				"limit":      map[string]any{"type": "integer", "description": "Default 20, at most 50."},
+				"limit":      map[string]any{"type": "integer", "description": "Default 10, at most 50."},
 			},
 			"additionalProperties": false,
 		},
@@ -109,7 +109,7 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 		loc := p.Location()
 		q := board.ThreadQuery{Text: in.Query, ByCreated: in.ByCreated, Offset: max(in.Offset, 0), Limit: in.Limit}
 		if q.Limit <= 0 {
-			q.Limit = 20
+			q.Limit = 10
 		}
 		q.Limit = min(q.Limit, threadMaxPage)
 		if q.Statuses, err = board.ThreadStatuses(in.Status); err != nil {
@@ -135,7 +135,7 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 		for _, h := range hits {
 			fmt.Fprintf(&b, "%s-%d [%s] %s (created %s, updated %s)\n", p.Key, h.Number, statusName(h.Status), oneLine(h.Title, 120), when(h.Created, loc), when(h.Updated, loc))
 			if h.Snippet != "" {
-				fmt.Fprintf(&b, "  %s: %s\n", h.Field, h.Snippet)
+				fmt.Fprintf(&b, "  %s: %s\n", h.Field, oneLine(h.Snippet, 200))
 			}
 		}
 		shown := q.Offset + len(hits)

@@ -28,6 +28,7 @@ type ownerSession struct {
 	last     time.Time // end of its last model call
 	context  int       // its last call's prompt tokens plus its answer
 	board    string    // the board it was last given
+	needsYou string    // normalized needs-you context it was last given (FEN-604)
 	// knowledge is the global TASTE, TASTE.md and AGENDA.md as of its last turn
 	// (FEN-449, FEN-454).
 	knowledge []knowledgeDocument

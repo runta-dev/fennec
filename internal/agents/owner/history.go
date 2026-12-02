@@ -20,7 +20,7 @@ import (
 // it), only the day files are listed, and nothing can be written or run.
 
 const (
-	historyMaxOutput  = 32 << 10
+	historyMaxOutput  = 12 << 10
 	historyReadLines  = 400
 	historyMaxMatches = 200
 )

@@ -316,7 +316,7 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 			// #570: not the person's to accept.
 			fmt.Fprintf(b, "Opened by the trigger %s, not by the person: if it did what it was for, mark it done yourself and post nothing about it; if not, follow up on it yourself as the system prompt says.\n", req.Trigger)
 		}
-		writeBackground(b, req, 3000)
+		writeBackground(b, req, 1200)
 	}
 	list, err := r.Store.Requests(project)
 	if err != nil {

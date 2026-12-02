@@ -431,7 +431,16 @@ func (t Tools) showWatcher(w board.Watcher) string {
 	if data, err := os.ReadFile(filepath.Join(dir, "output.log")); err == nil {
 		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 		lines = lines[max(0, len(lines)-40):]
-		fmt.Fprintf(&b, "\n### Last lines of its log (output.log; \"! \" is stderr)\n```\n%s\n```\n", strings.Join(lines, "\n"))
+		tail := strings.Join(lines, "\n")
+		const maxWatcherLogBytes = 4000
+		if len(tail) > maxWatcherLogBytes {
+			cut := tail[len(tail)-maxWatcherLogBytes:]
+			if nl := strings.IndexByte(cut, '\n'); nl >= 0 && nl < len(cut)-1 {
+				cut = cut[nl+1:]
+			}
+			tail = fmt.Sprintf("… (earlier log truncated; showing last %d bytes)\n%s", len(cut), strings.ToValidUTF8(cut, ""))
+		}
+		fmt.Fprintf(&b, "\n### Last lines of its log (output.log; \"! \" is stderr)\n```\n%s\n```\n", tail)
 	} else {
 		b.WriteString("\nNo log yet: it hasn't run.\n")
 	}

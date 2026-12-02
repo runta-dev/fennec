@@ -884,19 +884,43 @@ func outcomeSection(f board.WatcherLogicFile, now time.Time) string {
 			t := tally[v]
 			fmt.Fprintf(&b, "  v%d: %d positive, %d negative, %d unclear, %d waiting\n", v, t.Positive, t.Negative, t.Unclear, t.Pending)
 		}
+		// FEN-604: show at most 3 recent clear outcomes for the active version
+		// (falling back to older versions only when the active version has none);
+		// full history is available via ingestion action=outcomes.
+		const maxShownOutcomes = 3
 		shown := 0
-		for i := len(f.Outcomes) - 1; i >= 0 && shown < 6; i-- {
+		omitted := 0
+		activeOnly := false
+		for i := len(f.Outcomes) - 1; i >= 0; i-- {
+			o := f.Outcomes[i]
+			if o.Watcher == name && o.Version == active && (o.Verdict == board.OutcomePositive || o.Verdict == board.OutcomeNegative) {
+				activeOnly = true
+				break
+			}
+		}
+		for i := len(f.Outcomes) - 1; i >= 0; i-- {
 			o := f.Outcomes[i]
 			if o.Watcher != name || (o.Verdict != board.OutcomePositive && o.Verdict != board.OutcomeNegative) {
+				continue
+			}
+			if activeOnly && o.Version != active {
+				omitted++
+				continue
+			}
+			if shown >= maxShownOutcomes {
+				omitted++
 				continue
 			}
 			shown++
 			running := "nothing running"
 			if o.Running != "" {
-				running = "running " + oneLine(o.Running, 80)
+				running = "running " + oneLine(o.Running, 50)
 			}
 			fmt.Fprintf(&b, "  %s v%d %s %s (%s ago): %s %d min silent, %s, thread %q; %s\n", o.Verdict, o.Version, o.Ref, o.Verb,
-				ago(now.Sub(o.At)), o.Kind, o.Gap, running, oneLine(o.Title, 60), oneLine(o.Why, 160))
+				ago(now.Sub(o.At)), o.Kind, o.Gap, running, oneLine(o.Title, 45), oneLine(o.Why, 100))
+		}
+		if omitted > 0 {
+			fmt.Fprintf(&b, "  (%d earlier clear outcomes omitted; ingestion action=outcomes for full history)\n", omitted)
 		}
 	}
 	return b.String()

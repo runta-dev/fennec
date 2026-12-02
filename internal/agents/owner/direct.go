@@ -510,8 +510,14 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				// Everything answered; the next message may go on in this
 				// conversation (FEN-420).
 				if !r.Strategy.NoReuse && !r.Reuse.Off && a.first != nil && a.context > 0 {
+					savedBoard := boardNow
+					if a.acted {
+						savedBoard = r.boardContext(project)
+					}
+					needsNow, _ := r.Store.NeedsYouContextIn(project, now, r.now())
 					kept := &ownerSession{id: a.session, model: a.model, messages: a.messages, last: a.lastCall,
-						context: a.context, board: boardNow, knowledge: r.knowledgeDocuments(project), seen: seen, turns: turns + runTurns,
+						context: a.context, board: savedBoard, needsYou: normalizeNeedsYou(needsNow),
+						knowledge: r.knowledgeDocuments(project), seen: seen, turns: turns + runTurns,
 						pendingFinish: a.pendingFinish}
 					if kept.pendingFinish && r.Magpie != nil && r.finishFlushAfter() > 0 {
 						delay := r.finishFlushAfter()

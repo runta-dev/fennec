@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -268,18 +267,96 @@ func (r Runner) knowledgeDocuments(project string) []knowledgeDocument {
 }
 
 func (r Runner) knowledgeDelta(project string, previous []knowledgeDocument) string {
+	prevByID := make(map[string]knowledgeDocument, len(previous))
+	for _, old := range previous {
+		prevByID[old.id] = old
+	}
 	var changed strings.Builder
 	for _, document := range r.knowledgeDocuments(project) {
-		if !slices.Contains(previous, document) {
-			changed.WriteString(document.prompt)
-			for _, old := range previous {
-				if old.id == document.id && old.prompt == document.prompt {
-					fmt.Fprintf(&changed, "(Changed outside the excerpt; knowledge action=read id=%s has the complete current text.)\n", document.id)
-				}
+		old, had := prevByID[document.id]
+		if had && old == document {
+			continue
+		}
+		if had && old.prompt == document.prompt {
+			// FEN-604: change was outside the prompt excerpt; do not resend
+			// the identical 6 KB excerpt.
+			head, _, _ := strings.Cut(document.prompt, "\n")
+			fmt.Fprintf(&changed, "%s\n(Changed outside the excerpt; knowledge action=read id=%s has the complete current text.)\n", head, document.id)
+			continue
+		}
+		if had && !strings.Contains(old.prompt, "(empty so far)") && !strings.Contains(document.prompt, "(empty so far)") {
+			if diff := knowledgePromptDiff(old.prompt, document.prompt); diff != "" && len(diff) < len(document.prompt)/2 {
+				changed.WriteString(diff)
+				continue
 			}
 		}
+		changed.WriteString(document.prompt)
 	}
 	return changed.String()
+}
+
+// knowledgePromptDiff returns a compact line-level diff between two prompt
+// excerpts (keeping the document heading and nearest section heading for each
+// changed line) so a one-line AGENDA/TASTE edit does not resend 6 KB (FEN-604).
+func knowledgePromptDiff(oldPrompt, newPrompt string) string {
+	oldLines := strings.Split(strings.TrimRight(oldPrompt, "\n"), "\n")
+	newLines := strings.Split(strings.TrimRight(newPrompt, "\n"), "\n")
+	if len(oldLines) == 0 || len(newLines) == 0 {
+		return ""
+	}
+	head := newLines[0]
+	oldCounts := make(map[string]int, len(oldLines))
+	for _, l := range oldLines[1:] {
+		oldCounts[l]++
+	}
+	newCounts := make(map[string]int, len(newLines))
+	for _, l := range newLines[1:] {
+		newCounts[l]++
+	}
+	var removed, added []string
+	oldRemaining := make(map[string]int, len(newCounts))
+	for k, v := range newCounts {
+		oldRemaining[k] = v
+	}
+	for _, l := range oldLines[1:] {
+		if oldRemaining[l] > 0 {
+			oldRemaining[l]--
+		} else {
+			removed = append(removed, l)
+		}
+	}
+	newRemaining := make(map[string]int, len(oldCounts))
+	for k, v := range oldCounts {
+		newRemaining[k] = v
+	}
+	section := ""
+	lastAddedSection := ""
+	for _, l := range newLines[1:] {
+		if strings.HasPrefix(l, "#") {
+			section = l
+		}
+		if newRemaining[l] > 0 {
+			newRemaining[l]--
+		} else {
+			if section != "" && section != lastAddedSection && section != l {
+				added = append(added, section)
+				lastAddedSection = section
+			}
+			added = append(added, "+ "+l)
+		}
+	}
+	if len(removed) == 0 && len(added) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (changed lines since your last turn; unchanged lines still apply)\n", head)
+	for _, l := range removed {
+		fmt.Fprintf(&b, "- %s\n", l)
+	}
+	for _, l := range added {
+		b.WriteString(l + "\n")
+	}
+	return b.String()
 }
 
 func init() {

@@ -448,10 +448,16 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 // writeTurn is the new messages and what to do with them, the end of a
 // fresh conversation's first message and of a reused one's next.
 func (r Runner) writeTurn(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage) {
+	r.writeTurnWith(b, project, c, taken, "")
+}
+
+func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage, prevNeedsYou string) {
 	loc := r.zone(project)
 	b.WriteString(r.routineConnectionContext(project, taken))
-	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil {
-		b.WriteString(needs)
+	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil && needs != "" {
+		if prevNeedsYou == "" || hasNeedsYouWake(taken) || normalizeNeedsYou(needs) != prevNeedsYou {
+			b.WriteString(needs)
+		}
 	}
 	writeNew(b, taken, loc)
 	writeFindings(b, taken, loc)
@@ -502,8 +508,35 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
 	}
 	b.WriteString("\n# Board changes since your last turn\n\n")
 	b.WriteString(boardDelta(o.board, boardNow))
-	r.writeTurn(&b, project, c, taken)
+	r.writeTurnWith(&b, project, c, taken, o.needsYou)
 	return b.String()
+}
+
+func hasNeedsYouWake(messages []board.MainMessage) bool {
+	for _, m := range messages {
+		if m.Wake != nil && m.Wake.Kind == "needs-you" {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeNeedsYou strips the ticking "Waiting: Xm; " duration from
+// NeedsYouContextIn so unchanged needs-you items are not resent on every
+// reused wake (FEN-604).
+func normalizeNeedsYou(s string) string {
+	if s == "" {
+		return ""
+	}
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "Waiting: ") {
+			if _, rest, ok := strings.Cut(line, "; "); ok {
+				lines[i] = rest
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // boardDelta is what changed between two board descriptions: thread lines
@@ -675,8 +708,10 @@ func (r Runner) followPrompt(project string, more []board.MainMessage, interrupt
 	loc := r.zone(project)
 	text := followPrompt(more, interrupted, loc)
 	text += r.routineConnectionContext(project, more)
-	if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
-		text += needs
+	if board.HasPersonMessage(more) || hasNeedsYouWake(more) {
+		if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
+			text += needs
+		}
 	}
 	var b strings.Builder
 	writeFindings(&b, more, loc)
