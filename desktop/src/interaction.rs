@@ -22,6 +22,15 @@ struct Sample {
     painted: bool,
 }
 
+impl Sample {
+    fn accepts(&self, key: &str) -> bool {
+        match self.row.as_deref() {
+            Some(expected) => expected == key,
+            None => self.operation != "send",
+        }
+    }
+}
+
 thread_local! {
     static SAMPLE: RefCell<Option<Sample>> = const { RefCell::new(None) };
 }
@@ -37,6 +46,14 @@ pub fn sent(row: String) {
     SAMPLE.with(|sample| {
         if let Some(sample) = sample.borrow_mut().as_mut() {
             sample.row = Some(row);
+        }
+    });
+}
+
+pub fn rekey(from: &str, to: &str) {
+    SAMPLE.with(|sample| {
+        if let Some(sample) = sample.borrow_mut().as_mut() {
+            if sample.row.as_deref() == Some(from) { sample.row = Some(to.into()); }
         }
     });
 }
@@ -59,7 +76,7 @@ pub fn row(key: &str, item: AnyElement) -> AnyElement {
             if visible.size.width > px(0.0) && visible.size.height > px(0.0) {
                 SAMPLE.with(|sample| {
                     if let Some(sample) = sample.borrow_mut().as_mut() {
-                        if sample.row.as_deref().is_none_or(|expected| expected == key) {
+                        if sample.accepts(&key) {
                             sample.painted = sample.ready;
                         }
                     }
@@ -67,6 +84,28 @@ pub fn row(key: &str, item: AnyElement) -> AnyElement {
             }
         }).absolute().size_full(),
     ).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sending_requires_its_own_bubble_even_when_confirmed_before_paint() {
+        begin("send", "project", true);
+        SAMPLE.with(|sample| assert!(!sample.borrow().as_ref().unwrap().accepts("old")));
+        sent("pending-1".into());
+        rekey("unrelated", "99");
+        SAMPLE.with(|sample| assert!(sample.borrow().as_ref().unwrap().accepts("pending-1")));
+        rekey("pending-1", "42");
+        SAMPLE.with(|sample| {
+            let mut sample = sample.borrow_mut();
+            let sample = sample.take().unwrap();
+            assert!(sample.accepts("42"));
+            assert!(!sample.accepts("pending-1"));
+            assert!(!sample.accepts("old"));
+        });
+    }
 }
 
 pub fn frame_end() {

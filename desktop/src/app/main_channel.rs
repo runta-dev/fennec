@@ -667,6 +667,7 @@ impl FennecWindow {
             if let Some(i) = self.main.pending.iter().position(|p| p.is(m)) {
                 let p = self.main.pending.remove(i);
                 // Same bubble, now the board's: its rise goes on, not again.
+                crate::interaction::rekey(&p.row_key(), &m.id.to_string());
                 entering.rekey(&p.row_key(), m.id.to_string());
             } else if rise && m.id > before {
                 entering.start(m.id.to_string(), now);
@@ -811,7 +812,6 @@ impl FennecWindow {
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.main.project.clone() else { return };
-        crate::interaction::action("send", &project, self.main.loaded);
         let text = self.main.input.read(cx).value().trim().to_owned();
         let key = self.main.key.clone();
         // FEN-294: images still importing; it goes out once they're in.
@@ -827,6 +827,7 @@ impl FennecWindow {
         if self.board_scope.is_none() {
             return;
         }
+        crate::interaction::action("send", &project, self.main.loaded);
         let token = PENDING_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let floor = self.main.channel.next.max(1);
         // FEN-366: a quote reply carries the message it answers.
@@ -895,6 +896,7 @@ impl FennecWindow {
                             let from = p.row_key();
                             p.sent = Some(m);
                             let to = p.row_key();
+                            crate::interaction::rekey(&from, &to);
                             if shown {
                                 this.main.entering.get_mut().rekey(&from, to);
                             }
