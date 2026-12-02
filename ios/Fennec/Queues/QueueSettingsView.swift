@@ -404,7 +404,7 @@ struct ConceptView: View {
                         if let status = concept.status, !status.isEmpty { pill(status.capitalized) }
                     }
                     if let by = concept.generated_by, !by.isEmpty {
-                        Text("\(L10n.text("desktop.written_by")) \(by)" + ((concept.sources ?? []).isEmpty ? "" : " · " + (concept.sources ?? []).joined(separator: ", ")))
+                        Text("\(L10n.text("desktop.written_by")) \(ActorName.display(by))" + ((concept.sources ?? []).isEmpty ? "" : " · " + (concept.sources ?? []).joined(separator: ", ")))
                             .font(.system(size: 12.5)).foregroundStyle(Theme.fg3)
                     }
                     MarkdownText(text: Self.linked(concept.body ?? ""))

@@ -400,7 +400,7 @@ struct ClosureCard: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.working)
                     .frame(width: 16, height: 16)
-                Text(AgentKind(launcherID: closure.by)?.displayName ?? closure.by)
+                Text(ActorName.display(closure.by))
                 Text(L10n.text("desktop.closed_this_request"))
                 if let date = closure.date { Text("· \(shortTime(date))") }
             }
@@ -448,7 +448,7 @@ struct ThreadMessage: View {
                     if let agent = message.agent.flatMap(AgentKind.init(launcherID:)) {
                         AgentIcon(agent: agent, size: 16)
                         Text(agent.displayName)
-                    } else { Text(message.agent ?? "") }
+                    } else { Text(ActorName.display(message.agent ?? "")) }
                     if let date = message.date { Text("· \(shortTime(date))") }
                 }
                 .font(.system(size: 12.5)).foregroundStyle(Theme.fg2)

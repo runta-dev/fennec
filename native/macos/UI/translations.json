@@ -185,7 +185,7 @@
     "desktop.main_quote_gone": {"en-US": "That message is no longer in the channel", "zh-CN": "原消息已不在频道里"},
     "desktop.main_loading": {"en-US": "Loading messages…", "zh-CN": "正在加载消息…"},
     "desktop.main_connecting": {"en-US": "Connecting to the cloud computer…", "zh-CN": "正在连接云电脑…"},
-    "desktop.main_owner_agent": {"en-US": "Owner agent", "zh-CN": "Owner agent"},
+    "desktop.main_owner_agent": {"en-US": "Fennec", "zh-CN": "Fennec"},
     "desktop.start_agent": {"en-US": "Start an agent", "zh-CN": "启动 Agent"},
     "desktop.action_failed": {"en-US": "Could not complete this action, try again", "zh-CN": "未能完成操作，请重试"},
     "desktop.this_mac": {"en-US": "This Mac · Open cloud computer", "zh-CN": "本机 · 打开云电脑"},
