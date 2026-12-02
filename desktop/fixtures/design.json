@@ -9,7 +9,12 @@
         {"provider": "codex", "name": "Codex", "plan": "pro", "windows": [
           {"name": "7 days", "used": 12, "left": 88, "resets_at": "2026-12-08T03:05:53Z"}]},
         {"provider": "cursor", "name": "Cursor", "plan": "Team", "windows": [
-          {"name": "Cursor Models", "used": 7.5, "left": 92.5, "resets_at": "2026-12-07T22:12:21Z"}]}
+          {"name": "Cursor Models", "used": 7.5, "left": 92.5, "resets_at": "2026-12-07T22:12:21Z"},
+          {"name": "Other Models", "used": 100, "left": 0, "resets_at": "2026-12-07T22:12:21Z", "aside": true},
+          {"name": "Total", "used": 22.6, "left": 77.4, "resets_at": "2026-12-07T22:12:21Z"}]},
+        {"provider": "zai", "name": "Z.ai", "plan": "max", "resets": {"count": 4}, "windows": [
+          {"name": "5 hours", "used": 0, "left": 100, "span_secs": 18000},
+          {"name": "7 days", "used": 100, "left": 0, "resets_at": "2026-12-04T14:19:23Z", "span_secs": 604800}]}
       ],
       "read_at": "2026-12-01T14:47:38Z"
     },
