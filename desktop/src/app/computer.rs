@@ -33,11 +33,11 @@ impl FennecWindow {
         }
         let id = computer.id.clone();
         v_flex().w(px(640.0)).max_w_full().min_w_0().rounded(px(12.0)).bg(c("f_line")).child(
-            canvas(|_, _, _| {}, move |bounds, _, window, _| {
+            canvas(|_, _, _| {}, move |bounds, _, window, cx| {
                 #[cfg(target_os = "macos")]
-                native::place(&id, bounds, window);
+                native::place(&id, bounds, window, cx);
                 #[cfg(not(target_os = "macos"))]
-                let _ = (&id, bounds, window);
+                let _ = (&id, bounds, window, cx);
             }).w_full().aspect_ratio(16.0 / 9.0),
         ).into_any_element()
     }
@@ -68,7 +68,7 @@ pub(super) fn probe(id: &str) {
 
 #[cfg(target_os = "macos")]
 mod native {
-    use gpui::{Bounds, Pixels, Window};
+    use gpui::{px, AppContext as _, Bounds, Pixels, Window};
     use objc2::{class, msg_send, sel};
     use objc2::encode::{Encode, Encoding};
     use objc2::rc::{Allocated, Retained};
@@ -128,6 +128,73 @@ mod native {
         let _: *mut AnyObject = msg_send![web, loadRequest: &*request];
     } }
 
+    /// FEN-606: how long a card must be in view and still before its live
+    /// browser is made. Making the first WKWebView costs ~100 ms on the main
+    /// thread (WebKit's process pool, a web content process, attaching to the
+    /// window), which used to land in whatever frame first painted the card:
+    /// while scrolling, even one where the card was in the list's margin,
+    /// clipped away. Until then the card shows its background.
+    const STILL: std::time::Duration = std::time::Duration::from_millis(150);
+
+    /// A card waiting to hold still: where it was painted, since when, and
+    /// whether a frame to look again is on its way.
+    struct Waiting { bounds: Bounds<Pixels>, since: std::time::Instant, asked: bool }
+
+    thread_local! {
+        static WAITING: RefCell<HashMap<String, Waiting>> = RefCell::new(HashMap::new());
+        /// Surfaces a `computer-probe` asked for: made at once.
+        static WANTED: RefCell<std::collections::HashSet<String>> = RefCell::new(Default::default());
+    }
+
+    /// Whether `id`'s browser may be made in this paint; otherwise asks for
+    /// a frame once it may have held still.
+    fn ready(id: &str, bounds: Bounds<Pixels>, visible: bool, window: &Window, cx: &mut gpui::App) -> bool {
+        if WANTED.with(|wanted| wanted.borrow().contains(id)) {
+            WAITING.with(|waiting| waiting.borrow_mut().remove(id));
+            return true;
+        }
+        if !visible {
+            WAITING.with(|waiting| waiting.borrow_mut().remove(id));
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let ask = WAITING.with(|waiting| {
+            let mut waiting = waiting.borrow_mut();
+            let entry = waiting.entry(id.to_owned()).or_insert(Waiting { bounds, since: now, asked: false });
+            if entry.bounds != bounds {
+                entry.bounds = bounds;
+                entry.since = now;
+            }
+            if now.duration_since(entry.since) >= STILL {
+                waiting.remove(id);
+                return None;
+            }
+            let ask = !entry.asked;
+            entry.asked = true;
+            Some(ask)
+        });
+        match ask {
+            None => true,
+            Some(ask) => {
+                if ask {
+                    let handle = window.window_handle();
+                    let id = id.to_owned();
+                    cx.spawn(async move |cx| {
+                        cx.background_executor().timer(STILL).await;
+                        WAITING.with(|waiting| {
+                            if let Some(entry) = waiting.borrow_mut().get_mut(&id) {
+                                entry.asked = false;
+                            }
+                        });
+                        let _ = cx.update_window(handle, |_, window, _| window.refresh());
+                    })
+                    .detach();
+                }
+                false
+            }
+        }
+    }
+
     fn paste(web: &AnyObject, event: &AnyObject) -> bool {
         unsafe {
             let flags: usize = msg_send![event, modifierFlags];
@@ -176,6 +243,7 @@ mod native {
     }
 
     pub(super) fn probe(id: &str) {
+        WANTED.with(|wanted| wanted.borrow_mut().insert(id.to_owned()));
         let id = id.to_owned();
         let block = block2::RcBlock::new(move |_: *mut AnyObject| run_probe(&id));
         unsafe {
@@ -184,6 +252,9 @@ mod native {
     }
 
     fn run_probe(id: &str) {
+        // FEN-606: not made yet: the next paint makes it and probes again.
+        if !SURFACES.with(|surfaces| surfaces.borrow().contains_key(id)) { return; }
+        WANTED.with(|wanted| wanted.borrow_mut().remove(id));
         let Some(path) = crate::shot::path() else { return; };
         let input = format!("{}.computer.json", path.display());
         let command: serde_json::Value = match std::fs::read(&input).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()) {
@@ -229,6 +300,7 @@ mod native {
     }
 
     pub(super) fn retain(ids: &[String], inline: &[String]) {
+        WAITING.with(|waiting| waiting.borrow_mut().retain(|id, _| ids.contains(id)));
         SURFACES.with(|surfaces| {
             let mut surfaces = surfaces.borrow_mut();
             surfaces.retain(|id, _| ids.contains(id));
@@ -240,13 +312,17 @@ mod native {
         });
     }
 
-    pub(super) fn place(id: &str, bounds: Bounds<Pixels>, window: &Window) {
+    pub(super) fn place(id: &str, bounds: Bounds<Pixels>, window: &Window, cx: &mut gpui::App) {
         if id.len() != 32 || !id.bytes().all(|value| value.is_ascii_hexdigit()) { return; }
         let Ok(handle) = HasWindowHandle::window_handle(window) else { return; };
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return; };
         let host = unsafe { &*(handle.ns_view.as_ptr() as *const AnyObject) };
         let mask = window.content_mask().bounds;
         let clipped = bounds.intersect(&mask);
+        let made = SURFACES.with(|surfaces| surfaces.borrow().contains_key(id));
+        let visible = clipped.size.width > px(0.0) && clipped.size.height > px(0.0);
+        if !made && !ready(id, bounds, visible, window, cx) { return; }
+        let probing = !made && WANTED.with(|wanted| wanted.borrow().contains(id));
         SURFACES.with(|surfaces| unsafe {
             let mut surfaces = surfaces.borrow_mut();
             let surface = surfaces.entry(id.to_owned()).or_insert_with(|| {
@@ -292,6 +368,9 @@ mod native {
                 set_hidden(&surface.container, width == 0.0 || height == 0.0);
             }
         });
+        if probing {
+            probe(id);
+        }
     }
 
     pub(super) fn expand(id: &str) {
