@@ -32,7 +32,7 @@ func dataURL(name, mime string) template.URL {
 	return template.URL("data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data))
 }
 
-var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "xai.svg", "grokbot": "grokbot.svg", "fennec": "fennec.svg"}
+var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "xai.svg", "grokbot": "grokbot.png", "fennec": "fennec.svg"}
 
 var names = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok CLI", "grokbot": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
 
@@ -43,6 +43,7 @@ var emoji = map[string]template.HTML{"claude": "&#x1F9E0;", "codex": "&#x1F3A5;"
 type who struct {
 	Name, Initial string
 	Icon          template.URL
+	Full          bool
 }
 
 func agent(id string) who {
@@ -51,8 +52,13 @@ func agent(id string) who {
 		name = id
 	}
 	w := who{Name: name, Initial: strings.ToUpper(name[:1])}
-	if icons[id] != "" {
-		w.Icon = dataURL(icons[id], "image/svg+xml")
+	if file := icons[id]; file != "" {
+		mime := "image/svg+xml"
+		if strings.HasSuffix(file, ".png") {
+			mime = "image/png"
+			w.Full = true
+		}
+		w.Icon = dataURL(file, mime)
 	}
 	return w
 }

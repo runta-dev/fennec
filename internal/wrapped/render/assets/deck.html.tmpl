@@ -3,7 +3,7 @@
 <div class="label">{{if .Num}}<b>{{printf "%02d" .Num}}</b> / {{end}}{{.Title}}</div>{{end}}
 {{define "ftr"}}<div class="foot"><div class="dots" aria-hidden="true">{{range .Dots}}<i{{if .}} class="on"{{end}}></i>{{end}}</div><span class="url">fennec.runta.com</span>{{if .Story}}<div class="ctl"><button type="button" class="pz" aria-pressed="false" aria-label="Pause">&#x275A;&#x275A; Pause</button>{{if .PNG}}<button type="button" class="sv" data-png="{{.PNG}}" data-file="{{.File}}">Save image</button>{{end}}{{if .Share}}<button type="button" class="sx"{{if eq .ID "persona"}} id="share"{{end}} data-share="{{.ShareText}}" data-crew="{{.Crew}}"{{if .PNG}} data-png="{{.PNG}}"{{end}}>Share to X</button>{{end}}{{with .Zip}}<button type="button" class="sa" data-zip="{{.}}">Save all images</button>{{end}}</div>{{end}}</div>{{end}}
 {{define "brand"}}<div class="top"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="tag">{{.Tag}}</div></div>{{end}}
-{{define "icon"}}<div class="ic">{{if .Icon}}<img alt="" src="{{.Icon}}">{{else}}{{.Initial}}{{end}}</div>{{end}}
+{{define "icon"}}<div class="ic{{if .Full}} full{{end}}">{{if .Icon}}<img alt="" src="{{.Icon}}">{{else}}{{.Initial}}{{end}}</div>{{end}}
 {{define "speaker"}}<div class="spk">{{template "icon" .}}<span class="nm">{{.Name}}</span><span class="says">says&hellip;</span></div>{{end}}
 {{define "equation"}}<div class="bk eq"><span class="l">{{.Left}}</span> <span class="sg">{{.Sign}}</span> <span class="r">{{.Right}}</span></div>{{end}}
 {{define "insight"}}{{with .}}<div class="beats"><div class="in">{{.Insight}}</div></div>{{end}}{{end}}

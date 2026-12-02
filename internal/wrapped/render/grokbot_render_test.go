@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -9,28 +10,31 @@ import (
 )
 
 func TestGrokBotAndGrokCLIRender(t *testing.T) {
-	xaiSVG, err := assets.ReadFile("assets/xai.svg")
+	if _, err := assets.ReadFile("assets/xai.svg"); err != nil {
+		t.Fatal(err)
+	}
+	botPNG, err := assets.ReadFile("assets/grokbot.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	botSVG, err := assets.ReadFile("assets/grokbot.svg")
+	cfg, err := png.DecodeConfig(bytes.NewReader(botPNG))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("grokbot.png decode: %v", err)
 	}
-	if bytes.Equal(xaiSVG, botSVG) {
-		t.Fatal("grokbot.svg must not reuse xai.svg")
+	if cfg.Width != 128 || cfg.Height != 128 {
+		t.Fatalf("grokbot.png size=%dx%d, want 128x128", cfg.Width, cfg.Height)
 	}
-	lower := strings.ToLower(string(botSVG))
-	for _, forbidden := range []string{"gradient", "filter", "shadow", "glow", "<defs"} {
-		if strings.Contains(lower, forbidden) {
-			t.Errorf("grokbot.svg must stay restrained, found %q", forbidden)
-		}
-	}
-	if icons["grok"] != "xai.svg" || icons["grokbot"] != "grokbot.svg" {
+	if icons["grok"] != "xai.svg" || icons["grokbot"] != "grokbot.png" {
 		t.Fatalf("icons: grok=%q grokbot=%q", icons["grok"], icons["grokbot"])
 	}
 	if names["grok"] != "Grok CLI" || names["grokbot"] != "Grok Bot" {
 		t.Fatalf("names: grok=%q grokbot=%q", names["grok"], names["grokbot"])
+	}
+	if w := agent("grokbot"); !w.Full || !strings.HasPrefix(string(w.Icon), "data:image/png;base64,") {
+		t.Fatalf("grokbot agent icon: full=%v iconPrefix=%q", w.Full, string(w.Icon)[:min(len(w.Icon), 32)])
+	}
+	if w := agent("grok"); w.Full || !strings.HasPrefix(string(w.Icon), "data:image/svg+xml;base64,") {
+		t.Fatalf("grok agent icon: full=%v iconPrefix=%q", w.Full, string(w.Icon)[:min(len(w.Icon), 32)])
 	}
 
 	r := wrapped.Report{
@@ -66,7 +70,7 @@ func TestGrokBotAndGrokCLIRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(deck)
-	for _, want := range []string{"Grok CLI", "Grok Bot", "not tracked locally", `data-agent="grok"`, `data-agent="grokbot"`} {
+	for _, want := range []string{"Grok CLI", "Grok Bot", "not tracked locally", `data-agent="grok"`, `data-agent="grokbot"`, `<div class="ic full"><img alt="" src="data:image/png;base64,`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("deck missing %q", want)
 		}
