@@ -1,6 +1,7 @@
 package owner
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,10 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
 	for _, want := range []string{"Five sections, each a nested task tree", `"## Agenda format"`, "rewrite AGENDA.md into the format first",
-		"Direction → Goals", "Not now and Parking lot → Deferred", "merge it into Shipped"} {
+		"Direction → Goals", "Not now and Parking lot → Deferred", "merge it into Shipped",
+		"Before opening a thread or adding an agenda item", "Human requests and any work beyond small repairs",
+		"Review Routines, Dirty work and existing upkeep children individually", "move completed upkeep children",
+		"Bad grouping:", "agenda action=reviewed"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
@@ -29,6 +33,76 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 	}
 	if strings.Contains(sys, "Fennec") && strings.Contains(board.AgendaFormat(), "Fennec") {
 		t.Fatal("the format names one project") // #565
+	}
+}
+
+func TestAgendaOutcomeReviewMigration(t *testing.T) {
+	runner, store, project, now, _ := agendaRunner(t, QuotaTight)
+	body := "## Goals\n- Watch TV at home\n\n## Priorities\n- [ ] TV tools and playback stay usable\n  - [ ] Connect the TV to the tailnet (TV-9)\n  - [x] Fast-forward the repository (TV-8)\n\n## Upcoming milestones\n\n## Deferred\n\n## Shipped\n"
+	withAgenda(t, store, project, body)
+	if _, err := store.ChangeAgenda(project.ID, func(agenda *board.AgendaBook) error {
+		agenda.Reviewed = ""
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if why := board.AgendaOldFormat(body); why != "" {
+		t.Fatalf("fixture must pass the old structural check: %s", why)
+	}
+	tick(runner, project, *now)
+	wakes := agendaWakes(t, store, project)
+	if len(wakes) != 1 || !strings.Contains(wakes[0].Body, "review outcome grouping and completed upkeep") {
+		t.Fatalf("existing project did not get a semantic review: %+v", wakes)
+	}
+	if book(t, store, project).Reviewed != "" {
+		t.Fatal("scheduling a review must not acknowledge it")
+	}
+	drain(t, store, project)
+	*now = now.Add(time.Hour)
+	tick(runner, project, *now)
+	if len(agendaWakes(t, store, project)) != 0 {
+		t.Fatal("review repeated within the daily retry gap")
+	}
+	*now = now.Add(24 * time.Hour)
+	tick(runner, project, *now)
+	if len(agendaWakes(t, store, project)) != 1 {
+		t.Fatal("unacknowledged review was not retried")
+	}
+	drain(t, store, project)
+	tools := Tools{Store: store, Project: project.ID}
+	read, err := tools.knowledge(json.RawMessage(`{"action":"read","id":"AGENDA"}`))
+	if err != nil || !strings.Contains(read, "review_revision: "+board.AgendaReviewRevision(body)) {
+		t.Fatalf("missing review revision: %s, %v", read, err)
+	}
+	if _, err := tools.agenda(json.RawMessage(`{"action":"reviewed","revision":"stale"}`)); err == nil {
+		t.Fatal("stale content acknowledged")
+	}
+	repaired := strings.Replace(body, "- [ ] TV tools and playback stay usable\n  - [ ] Connect the TV to the tailnet (TV-9)\n  - [x] Fast-forward the repository (TV-8)", "- [ ] The TV connects remotely through the tailnet\n  - [ ] Connect the TV to the tailnet (TV-9)", 1)
+	repaired += "- [x] The repository matches upstream\n  - [x] Fast-forward the repository (TV-8)\n"
+	withAgenda(t, store, project, repaired)
+	acknowledge, _ := json.Marshal(map[string]string{"action": "reviewed", "revision": board.AgendaReviewRevision(repaired)})
+	if _, err := tools.agenda(acknowledge); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(25 * time.Hour)
+	tick(runner, project, *now)
+	for _, wake := range agendaWakes(t, store, project) {
+		if strings.Contains(wake.Body, "## Agenda format") {
+			t.Fatal("unchanged reviewed content got another review")
+		}
+	}
+	drain(t, store, project)
+	withAgenda(t, store, project, body)
+	if _, err := store.ChangeAgenda(project.ID, func(agenda *board.AgendaBook) error {
+		agenda.Reviewed = board.AgendaReviewRevision(repaired)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(25 * time.Hour)
+	tick(runner, project, *now)
+	if wakes := agendaWakes(t, store, project); len(wakes) != 1 || !strings.Contains(wakes[0].Body, "## Agenda format") {
+		t.Fatal("changed content did not trigger another semantic review")
 	}
 }
 

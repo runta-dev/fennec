@@ -111,6 +111,7 @@ type AgendaBook struct {
 	// Reformat is when a session last asked the owner agent to rewrite an
 	// agenda not yet in the format (FEN-484), so it asks at most daily.
 	Reformat time.Time `json:"reformat,omitzero"`
+	Reviewed string    `json:"reviewed,omitempty"`
 }
 
 type AgendaDispatch struct {
