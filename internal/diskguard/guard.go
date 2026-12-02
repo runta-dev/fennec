@@ -1,0 +1,1118 @@
+package diskguard
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// RequestKey identifies a board request by lowercase project prefix and number.
+type RequestKey struct {
+	Prefix string
+	Number int
+}
+
+// Config controls disk guard thresholds, cache caps, and testable hooks.
+type Config struct {
+	Home                     string
+	MountPath                string
+	TmpDir                   string
+	ThresholdPct             int
+	GoCacheCapMB             int64
+	GoCachePressureCapMB     int64
+	CargoTargetCapMB         int64
+	CargoTargetPressureCapMB int64
+	NpmCacheCapMB            int64
+	MiseCachePressureCapMB   int64
+	LogMaxBytes              int64
+	DryRun                   bool
+	ForcePressure            bool
+
+	Now         func() time.Time
+	DiskUsage   func(path string) (DiskStats, error)
+	ActivePaths func() []string
+	ProcRunning func(names ...string) bool
+	RunCmd      func(ctx context.Context, name string, args ...string) (string, error)
+}
+
+func (c Config) withDefaults() Config {
+	if c.Home == "" {
+		c.Home, _ = os.UserHomeDir()
+	}
+	if c.MountPath == "" {
+		c.MountPath = "/"
+	}
+	if c.TmpDir == "" {
+		c.TmpDir = "/tmp"
+	}
+	if c.ThresholdPct <= 0 {
+		c.ThresholdPct = 85
+	}
+	if c.GoCacheCapMB <= 0 {
+		c.GoCacheCapMB = 2048
+	}
+	if c.GoCachePressureCapMB <= 0 {
+		c.GoCachePressureCapMB = 512
+	}
+	if c.CargoTargetCapMB <= 0 {
+		c.CargoTargetCapMB = 6144
+	}
+	if c.CargoTargetPressureCapMB <= 0 {
+		c.CargoTargetPressureCapMB = 2048
+	}
+	if c.NpmCacheCapMB <= 0 {
+		c.NpmCacheCapMB = 512
+	}
+	if c.MiseCachePressureCapMB <= 0 {
+		c.MiseCachePressureCapMB = 256
+	}
+	if c.LogMaxBytes <= 0 {
+		c.LogMaxBytes = 5 * 1024 * 1024
+	}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	if c.DiskUsage == nil {
+		c.DiskUsage = defaultDiskUsage
+	}
+	if c.ActivePaths == nil {
+		c.ActivePaths = defaultActivePaths
+	}
+	if c.ProcRunning == nil {
+		c.ProcRunning = defaultProcRunning
+	}
+	if c.RunCmd == nil {
+		c.RunCmd = defaultRunCmd
+	}
+	return c
+}
+
+func defaultRunCmd(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	return out.String(), err
+}
+
+// StepResult records what a single cleanup step reclaimed.
+type StepResult struct {
+	Name       string   `json:"name"`
+	Removed    int      `json:"removed"`
+	FreedBytes int64    `json:"freed_bytes"`
+	Skipped    string   `json:"skipped,omitempty"`
+	Details    []string `json:"details,omitempty"`
+}
+
+// DirUsage summarizes a top-level directory size for diagnostics.
+type DirUsage struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
+// Report is the full outcome of a disk guard run.
+type Report struct {
+	Timestamp          time.Time    `json:"timestamp"`
+	ThresholdPct       int          `json:"threshold_pct"`
+	Pressure           bool         `json:"pressure"`
+	DryRun             bool         `json:"dry_run"`
+	Before             DiskStats    `json:"before"`
+	After              DiskStats    `json:"after"`
+	FreedMB            int64        `json:"freed_mb"`
+	StillOverThreshold bool         `json:"still_over_threshold"`
+	Steps              []StepResult `json:"steps"`
+	TopDirs            []DirUsage   `json:"top_dirs,omitempty"`
+}
+
+// ProtectedPaths returns absolute paths that must never be deleted or modified by cleanup.
+func ProtectedPaths(home string) []string {
+	var paths []string
+	// Persistent cloud browser profile (FEN-647: holds Google login).
+	paths = append(paths, "/var/lib/fennec-browser")
+	if home != "" {
+		h := filepath.Clean(home)
+		paths = append(paths,
+			filepath.Join(h, ".fen"),
+			filepath.Join(h, ".local", "fennec", "previews"),
+			filepath.Join(h, ".claude"),
+			filepath.Join(h, ".codex"),
+			filepath.Join(h, ".gemini"),
+			filepath.Join(h, ".ssh"),
+			filepath.Join(h, ".config"),
+		)
+	}
+	return paths
+}
+
+// IsProtected returns true if path is a protected root, user data dir, or browser profile.
+func IsProtected(path, home string) bool {
+	if path == "" {
+		return true
+	}
+	clean := filepath.Clean(path)
+	if clean == "/" || clean == "." {
+		return true
+	}
+	if home != "" {
+		h := filepath.Clean(home)
+		if clean == h || clean == filepath.Join(h, "repos") {
+			return true
+		}
+	}
+	for _, p := range ProtectedPaths(home) {
+		p = filepath.Clean(p)
+		if clean == p || strings.HasPrefix(clean, p+string(filepath.Separator)) || strings.HasPrefix(p, clean+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func safeRemoveAll(path, home string, dryRun bool) error {
+	if IsProtected(path, home) {
+		return fmt.Errorf("refusing to remove protected path: %s", path)
+	}
+	if dryRun {
+		return nil
+	}
+	return os.RemoveAll(path)
+}
+
+func pathInUse(target string, activePaths []string) bool {
+	clean := filepath.Clean(target)
+	prefix := clean + string(filepath.Separator)
+	for _, a := range activePaths {
+		ac := filepath.Clean(a)
+		if ac == clean || strings.HasPrefix(ac, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// LoadRequestStatuses reads all board projects and returns (lowercaseKey, number) -> status.
+func LoadRequestStatuses(home string) map[RequestKey]string {
+	out := map[RequestKey]string{}
+	projectsRoot := filepath.Join(home, ".fen", "board", "projects")
+	entries, err := os.ReadDir(projectsRoot)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		projDir := filepath.Join(projectsRoot, e.Name())
+		prefix := projectPrefix(projDir, e.Name())
+		reqDir := filepath.Join(projDir, "requests")
+		files, err := os.ReadDir(reqDir)
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(reqDir, f.Name()))
+			if err != nil {
+				continue
+			}
+			var req struct {
+				Number int    `json:"number"`
+				Status string `json:"status"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil || req.Number <= 0 {
+				continue
+			}
+			out[RequestKey{Prefix: prefix, Number: req.Number}] = strings.ToLower(strings.TrimSpace(req.Status))
+		}
+	}
+	return out
+}
+
+func projectPrefix(projDir, dirName string) string {
+	raw, err := os.ReadFile(filepath.Join(projDir, "project.json"))
+	if err == nil {
+		var p struct {
+			Key string `json:"key"`
+		}
+		if json.Unmarshal(raw, &p) == nil && strings.TrimSpace(p.Key) != "" {
+			return strings.ToLower(strings.TrimSpace(p.Key))
+		}
+	}
+	base := strings.SplitN(dirName, "-", 2)[0]
+	if len(base) >= 3 {
+		return strings.ToLower(base[:3])
+	}
+	return strings.ToLower(base)
+}
+
+var requestTokenRe = regexp.MustCompile(`(?i)(?:^|[-_])([a-z]{2,6})[-_]?(\d+)(?:$|[-_])`)
+
+// MatchRequestStatus extracts a known board request key from a directory or tag name.
+func MatchRequestStatus(name string, statuses map[RequestKey]string) (RequestKey, string, bool) {
+	matches := requestTokenRe.FindAllStringSubmatch(name, -1)
+	for _, m := range matches {
+		prefix := strings.ToLower(m[1])
+		num, err := strconv.Atoi(m[2])
+		if err != nil || num <= 0 {
+			continue
+		}
+		k := RequestKey{Prefix: prefix, Number: num}
+		if st, ok := statuses[k]; ok {
+			return k, st, true
+		}
+	}
+	return RequestKey{}, "", false
+}
+
+func isFinishedStatus(status string) bool {
+	return status == "done" || status == "resolved" || status == "closed"
+}
+
+// ReclaimWorktrees removes rebuildable build outputs and clean, pushed worktrees
+// belonging to finished (done/resolved) requests.
+func ReclaimWorktrees(ctx context.Context, cfg Config, statuses map[RequestKey]string, activePaths []string) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "worktrees"}
+	reposRoot := filepath.Join(cfg.Home, "repos")
+	owners, err := os.ReadDir(reposRoot)
+	if err != nil {
+		res.Skipped = "no repos dir"
+		return res
+	}
+	cargoBusy := cfg.ProcRunning("cargo", "rustc")
+	pruneRepos := map[string]bool{}
+
+	for _, owner := range owners {
+		if !owner.IsDir() {
+			continue
+		}
+		ownerDir := filepath.Join(reposRoot, owner.Name())
+		entries, err := os.ReadDir(ownerDir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if isProtectedRepoName(name) {
+				continue
+			}
+			key, status, ok := MatchRequestStatus(name, statuses)
+			if !ok || !isFinishedStatus(status) {
+				continue
+			}
+			full := filepath.Join(ownerDir, name)
+			if pathInUse(full, activePaths) {
+				continue
+			}
+
+			// Step 1: Always reclaim heavy rebuildable build outputs inside finished thread dirs,
+			// even if the worktree itself has unpushed commits that we preserve.
+			for _, rel := range []string{"target", "desktop/target", "node_modules", "website/node_modules", "dashboard/node_modules"} {
+				if (rel == "target" || rel == "desktop/target") && cargoBusy {
+					continue
+				}
+				sub := filepath.Join(full, rel)
+				info, err := os.Lstat(sub)
+				if err != nil || !info.IsDir() {
+					continue
+				}
+				if pathInUse(sub, activePaths) {
+					continue
+				}
+				sz := dirSize(sub)
+				if err := safeRemoveAll(sub, cfg.Home, cfg.DryRun); err == nil {
+					res.FreedBytes += sz
+					res.Removed++
+					res.Details = append(res.Details, fmt.Sprintf("build:%s/%s (%dMB)", name, rel, sz/(1024*1024)))
+				}
+			}
+
+			// Step 2: If it is a git checkout/worktree with clean status and no unpushed commits, remove it.
+			gitPath := filepath.Join(full, ".git")
+			gitInfo, err := os.Lstat(gitPath)
+			if err != nil {
+				continue
+			}
+			if !isCleanAndPushed(ctx, cfg, full) {
+				continue
+			}
+			sz := dirSize(full)
+			if !cfg.DryRun {
+				removeVendorSymlinks(full)
+			}
+			if !gitInfo.IsDir() {
+				if mainRepo := resolveMainRepo(full); mainRepo != "" {
+					pruneRepos[mainRepo] = true
+					if !cfg.DryRun {
+						if _, err := cfg.RunCmd(ctx, "git", "-C", mainRepo, "worktree", "remove", "--force", full); err != nil {
+							_ = safeRemoveAll(full, cfg.Home, cfg.DryRun)
+						}
+					}
+					res.FreedBytes += sz
+					res.Removed++
+					res.Details = append(res.Details, fmt.Sprintf("worktree:%s (%s-%d %s, %dMB)", name, strings.ToUpper(key.Prefix), key.Number, status, sz/(1024*1024)))
+					continue
+				}
+			}
+			if err := safeRemoveAll(full, cfg.Home, cfg.DryRun); err == nil {
+				res.FreedBytes += sz
+				res.Removed++
+				res.Details = append(res.Details, fmt.Sprintf("checkout:%s (%s-%d %s, %dMB)", name, strings.ToUpper(key.Prefix), key.Number, status, sz/(1024*1024)))
+			}
+		}
+	}
+
+	if !cfg.DryRun {
+		for repo := range pruneRepos {
+			_, _ = cfg.RunCmd(ctx, "git", "-C", repo, "worktree", "prune")
+		}
+	}
+	return res
+}
+
+func isProtectedRepoName(name string) bool {
+	switch name {
+	case "fennec", "runta", "magpie", "fennec-perf-guard", "fennec-ios-perf-guard", "kiln", "strata", "shiqimei.github.io":
+		return true
+	}
+	return false
+}
+
+var vendorSymlinkRe = regexp.MustCompile(`^[ T]{2} desktop/vendor/(ghostty|herdr-core)$`)
+
+func isCleanAndPushed(ctx context.Context, cfg Config, dir string) bool {
+	stOut, err := cfg.RunCmd(ctx, "git", "-C", dir, "status", "--porcelain")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(stOut, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if vendorSymlinkRe.MatchString(line) {
+			continue
+		}
+		return false
+	}
+	unpushed, err := cfg.RunCmd(ctx, "git", "-C", dir, "log", "HEAD", "--not", "--remotes", "--oneline")
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(unpushed) == ""
+}
+
+func removeVendorSymlinks(dir string) {
+	for _, rel := range []string{"desktop/vendor/ghostty", "desktop/vendor/herdr-core"} {
+		p := filepath.Join(dir, rel)
+		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			_ = os.Remove(p)
+		}
+	}
+}
+
+func resolveMainRepo(worktreeDir string) string {
+	raw, err := os.ReadFile(filepath.Join(worktreeDir, ".git"))
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(string(raw))
+	const prefix = "gitdir:"
+	if !strings.HasPrefix(line, prefix) {
+		return ""
+	}
+	gitDir := strings.TrimSpace(strings.TrimPrefix(line, prefix))
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(worktreeDir, gitDir)
+	}
+	gitDir = filepath.Clean(gitDir)
+	// Expected: <mainRepo>/.git/worktrees/<name>
+	marker := string(filepath.Separator) + ".git" + string(filepath.Separator) + "worktrees" + string(filepath.Separator)
+	idx := strings.Index(gitDir, marker)
+	if idx <= 0 {
+		return ""
+	}
+	return gitDir[:idx]
+}
+
+// TrimGoCache enforces a size cap on ~/.cache/go-build by removing oldest entries first.
+func TrimGoCache(cfg Config, pressure bool) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "go_cache"}
+	cacheDir := filepath.Join(cfg.Home, ".cache", "go-build")
+	if _, err := os.Stat(cacheDir); err != nil {
+		return res
+	}
+	now := cfg.Now()
+	capBytes := cfg.GoCacheCapMB * 1024 * 1024
+	maxAge := 24 * time.Hour
+	recentGuard := 10 * time.Minute
+	if pressure {
+		capBytes = cfg.GoCachePressureCapMB * 1024 * 1024
+		maxAge = 6 * time.Hour
+	}
+
+	type fileEntry struct {
+		path    string
+		size    int64
+		modTime time.Time
+	}
+	var files []fileEntry
+	var total int64
+	_ = filepath.WalkDir(cacheDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if name == "README" || name == "trim.txt" {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		sz := info.Size()
+		total += sz
+		files = append(files, fileEntry{path: p, size: sz, modTime: info.ModTime()})
+		return nil
+	})
+
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].modTime.Before(files[j].modTime)
+	})
+
+	for _, f := range files {
+		age := now.Sub(f.modTime)
+		if age < recentGuard {
+			continue
+		}
+		if total <= capBytes && age < maxAge {
+			break
+		}
+		if !cfg.DryRun {
+			if err := os.Remove(f.path); err != nil {
+				continue
+			}
+		}
+		total -= f.size
+		res.FreedBytes += f.size
+		res.Removed++
+	}
+	return res
+}
+
+// TrimCargoTargets prunes stale incremental/build subdirs and enforces a size cap
+// across shared Cargo target directories when no cargo/rustc is running.
+func TrimCargoTargets(cfg Config, pressure bool) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "cargo_targets"}
+	if cfg.ProcRunning("cargo", "rustc") {
+		res.Skipped = "cargo or rustc running"
+		return res
+	}
+	now := cfg.Now()
+	incMaxAge := 12 * time.Hour
+	buildMaxAge := 24 * time.Hour
+	capBytes := cfg.CargoTargetCapMB * 1024 * 1024
+	if pressure {
+		incMaxAge = 1 * time.Hour
+		buildMaxAge = 2 * time.Hour
+		capBytes = cfg.CargoTargetPressureCapMB * 1024 * 1024
+	}
+
+	targets := []string{
+		filepath.Join(cfg.Home, ".cache", "cargo-target"),
+		filepath.Join(cfg.Home, "repos", "runta-dev", "fennec", "desktop", "target"),
+		filepath.Join(cfg.Home, "repos", "runta-dev", "runta", "target"),
+	}
+
+	type candidate struct {
+		path     string
+		size     int64
+		newest   time.Time
+		priority int // 0 = incremental (drop first), 1 = build variant
+	}
+	var candidates []candidate
+	var totalBytes int64
+
+	for _, t := range targets {
+		if _, err := os.Stat(t); err != nil {
+			continue
+		}
+		totalBytes += dirSize(t)
+		for _, prof := range []string{"debug", "release"} {
+			incRoot := filepath.Join(t, prof, "incremental")
+			if dirs, err := os.ReadDir(incRoot); err == nil {
+				for _, d := range dirs {
+					if !d.IsDir() {
+						continue
+					}
+					p := filepath.Join(incRoot, d.Name())
+					newest := newestModTime(p)
+					sz := dirSize(p)
+					if now.Sub(newest) >= incMaxAge {
+						if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
+							res.FreedBytes += sz
+							totalBytes -= sz
+							res.Removed++
+							continue
+						}
+					}
+					candidates = append(candidates, candidate{path: p, size: sz, newest: newest, priority: 0})
+				}
+			}
+			buildRoot := filepath.Join(t, prof, "build")
+			if crates, err := os.ReadDir(buildRoot); err == nil {
+				for _, crate := range crates {
+					if !crate.IsDir() {
+						continue
+					}
+					cDir := filepath.Join(buildRoot, crate.Name())
+					hashes, err := os.ReadDir(cDir)
+					if err != nil {
+						continue
+					}
+					for _, h := range hashes {
+						if !h.IsDir() {
+							continue
+						}
+						p := filepath.Join(cDir, h.Name())
+						newest := newestModTime(p)
+						sz := dirSize(p)
+						if now.Sub(newest) >= buildMaxAge {
+							if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
+								res.FreedBytes += sz
+								totalBytes -= sz
+								res.Removed++
+								continue
+							}
+						}
+						candidates = append(candidates, candidate{path: p, size: sz, newest: newest, priority: 1})
+					}
+				}
+			}
+		}
+	}
+
+	if totalBytes > capBytes {
+		sort.Slice(candidates, func(i, j int) bool {
+			if candidates[i].priority != candidates[j].priority {
+				return candidates[i].priority < candidates[j].priority
+			}
+			return candidates[i].newest.Before(candidates[j].newest)
+		})
+		for _, c := range candidates {
+			if totalBytes <= capBytes {
+				break
+			}
+			if err := safeRemoveAll(c.path, cfg.Home, cfg.DryRun); err == nil {
+				res.FreedBytes += c.size
+				totalBytes -= c.size
+				res.Removed++
+			}
+		}
+	}
+	return res
+}
+
+// TrimPackageCaches trims npm (_npx/_cacache) and mise download caches when over budget.
+func TrimPackageCaches(cfg Config, pressure bool) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "pkg_caches"}
+	now := cfg.Now()
+
+	npxAge := 24 * time.Hour
+	if pressure {
+		npxAge = 1 * time.Hour
+	}
+	npxDir := filepath.Join(cfg.Home, ".npm", "_npx")
+	if entries, err := os.ReadDir(npxDir); err == nil {
+		for _, e := range entries {
+			p := filepath.Join(npxDir, e.Name())
+			if now.Sub(newestModTime(p)) >= npxAge {
+				sz := dirSize(p)
+				if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
+					res.FreedBytes += sz
+					res.Removed++
+				}
+			}
+		}
+	}
+
+	npmDir := filepath.Join(cfg.Home, ".npm")
+	if dirSize(npmDir) > cfg.NpmCacheCapMB*1024*1024 {
+		cacache := filepath.Join(npmDir, "_cacache")
+		if _, err := os.Stat(cacache); err == nil {
+			sz := dirSize(cacache)
+			if err := safeRemoveAll(cacache, cfg.Home, cfg.DryRun); err == nil {
+				res.FreedBytes += sz
+				res.Removed++
+			}
+		}
+	}
+
+	if pressure {
+		miseCache := filepath.Join(cfg.Home, ".cache", "mise")
+		if sz := dirSize(miseCache); sz > cfg.MiseCachePressureCapMB*1024*1024 {
+			if entries, err := os.ReadDir(miseCache); err == nil {
+				for _, e := range entries {
+					p := filepath.Join(miseCache, e.Name())
+					esz := dirSize(p)
+					if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
+						res.FreedBytes += esz
+						res.Removed++
+					}
+				}
+			}
+		}
+	}
+	return res
+}
+
+var transientTmpPrefixes = []string{
+	"go-build",
+	"perf-guard.",
+	"ios-perf-guard.",
+	"puppeteer_dev_chrome_profile-",
+}
+
+// CleanTmp removes orphaned temporary build/test/profile directories in /tmp and /tmp/claude-0.
+func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, pressure bool) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "tmp"}
+	now := cfg.Now()
+
+	transientAge := 2 * time.Hour
+	claudeAge := 12 * time.Hour
+	generalAge := 48 * time.Hour
+	if pressure {
+		transientAge = 15 * time.Minute
+		claudeAge = 2 * time.Hour
+		generalAge = 12 * time.Hour
+	}
+
+	cleanDir := func(base string, isClaude bool) {
+		entries, err := os.ReadDir(base)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if !isClaude && isSystemTmpName(name) {
+				continue
+			}
+			full := filepath.Join(base, name)
+			if pathInUse(full, activePaths) {
+				continue
+			}
+			age := now.Sub(newestModTime(full))
+			shouldDelete := false
+			if isClaude {
+				shouldDelete = age >= claudeAge
+			} else if hasAnyPrefix(name, transientTmpPrefixes) {
+				shouldDelete = age >= transientAge
+			} else if _, st, ok := MatchRequestStatus(name, statuses); ok && isFinishedStatus(st) {
+				shouldDelete = age >= 1*time.Hour
+			} else if age >= generalAge {
+				shouldDelete = true
+			}
+			if !shouldDelete {
+				continue
+			}
+			sz := dirSize(full)
+			if err := safeRemoveAll(full, cfg.Home, cfg.DryRun); err == nil {
+				res.FreedBytes += sz
+				res.Removed++
+			}
+		}
+	}
+
+	cleanDir(cfg.TmpDir, false)
+	cleanDir(filepath.Join(cfg.TmpDir, "claude-0"), true)
+	return res
+}
+
+func isSystemTmpName(name string) bool {
+	if name == "claude-0" || strings.HasPrefix(name, ".X") || strings.HasPrefix(name, ".font-") || strings.HasPrefix(name, ".ICE-") {
+		return true
+	}
+	for _, p := range []string{"systemd-", "tmux-", "ssh-"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAnyPrefix(s string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// DockerImage describes a local Docker image for obsolete-image selection.
+type DockerImage struct {
+	Repository string
+	Tag        string
+	ID         string
+	CreatedAt  time.Time
+}
+
+// SelectObsoleteDockerImages returns image refs/IDs that can be safely removed:
+//   - older tags when a repository has >= 2 tags and the older tag has no container using it
+//   - fennec-cloud:fen<N> test images whose board request is finished and unused
+func SelectObsoleteDockerImages(images []DockerImage, inUseIDs map[string]bool, statuses map[RequestKey]string) []string {
+	byRepo := map[string][]DockerImage{}
+	for _, img := range images {
+		if img.Repository == "" || img.Repository == "<none>" || img.Tag == "" || img.Tag == "<none>" {
+			continue
+		}
+		byRepo[img.Repository] = append(byRepo[img.Repository], img)
+	}
+	seen := map[string]bool{}
+	var drop []string
+	add := func(ref string) {
+		if !seen[ref] {
+			seen[ref] = true
+			drop = append(drop, ref)
+		}
+	}
+
+	for repo, list := range byRepo {
+		sort.Slice(list, func(i, j int) bool {
+			return list[i].CreatedAt.After(list[j].CreatedAt)
+		})
+		for i, img := range list {
+			if inUseIDs[img.ID] {
+				continue
+			}
+			ref := img.Repository + ":" + img.Tag
+			if repo == "fennec-cloud" {
+				if _, st, ok := MatchRequestStatus(img.Tag, statuses); ok && isFinishedStatus(st) {
+					add(ref)
+					continue
+				}
+			}
+			if i > 0 {
+				add(ref)
+			}
+		}
+	}
+	sort.Strings(drop)
+	return drop
+}
+
+// CleanDocker prunes Docker build cache, dangling images, superseded tags, and resolved test images.
+func CleanDocker(ctx context.Context, cfg Config, statuses map[RequestKey]string, pressure bool) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "docker"}
+	if _, err := exec.LookPath("docker"); err != nil {
+		res.Skipped = "docker not installed"
+		return res
+	}
+	if !cfg.DryRun {
+		if pressure {
+			_, _ = cfg.RunCmd(ctx, "docker", "builder", "prune", "-af")
+		} else {
+			_, _ = cfg.RunCmd(ctx, "docker", "builder", "prune", "-f", "--keep-storage=1GB")
+		}
+		_, _ = cfg.RunCmd(ctx, "docker", "image", "prune", "-f")
+	}
+
+	inUse := map[string]bool{}
+	if psOut, err := cfg.RunCmd(ctx, "docker", "ps", "-aq"); err == nil {
+		ids := strings.Fields(psOut)
+		if len(ids) > 0 {
+			args := append([]string{"inspect", "--format", "{{.Image}}"}, ids...)
+			if inspOut, err := cfg.RunCmd(ctx, "docker", args...); err == nil {
+				for _, line := range strings.Split(inspOut, "\n") {
+					if id := strings.TrimSpace(line); id != "" {
+						inUse[id] = true
+					}
+				}
+			}
+		}
+	}
+
+	imgOut, err := cfg.RunCmd(ctx, "docker", "images", "--no-trunc", "--format", "{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.CreatedAt}}")
+	if err != nil {
+		return res
+	}
+	var imgs []DockerImage
+	for _, line := range strings.Split(imgOut, "\n") {
+		parts := strings.Split(line, "\t")
+		if len(parts) < 4 {
+			continue
+		}
+		created := parseDockerTime(parts[3])
+		imgs = append(imgs, DockerImage{
+			Repository: parts[0],
+			Tag:        parts[1],
+			ID:         parts[2],
+			CreatedAt:  created,
+		})
+	}
+	for _, ref := range SelectObsoleteDockerImages(imgs, inUse, statuses) {
+		if !cfg.DryRun {
+			if _, err := cfg.RunCmd(ctx, "docker", "rmi", ref); err != nil {
+				continue
+			}
+		}
+		res.Removed++
+		res.Details = append(res.Details, "rmi:"+ref)
+	}
+	return res
+}
+
+func parseDockerTime(s string) time.Time {
+	s = strings.TrimSpace(s)
+	// Docker prints e.g. "2026-12-02 06:15:30 +0000 UTC"
+	fields := strings.Fields(s)
+	if len(fields) >= 3 {
+		if t, err := time.Parse("2006-01-02 15:04:05 -0700", strings.Join(fields[:3], " ")); err == nil {
+			return t
+		}
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t
+	}
+	return time.Time{}
+}
+
+// CleanOldTerminalBinaries removes unused fennec-terminal version dirs older than 1 hour.
+func CleanOldTerminalBinaries(cfg Config, activePaths []string) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "terminal_binaries"}
+	termRoot := filepath.Join(cfg.Home, ".local", "fennec", "terminal")
+	entries, err := os.ReadDir(termRoot)
+	if err != nil {
+		return res
+	}
+	keep := map[string]bool{}
+	if target, err := os.Readlink(filepath.Join(cfg.Home, ".local", "fennec", "bin", "fennec-terminal")); err == nil {
+		keep[filepath.Clean(filepath.Dir(target))] = true
+	}
+	now := cfg.Now()
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		full := filepath.Clean(filepath.Join(termRoot, e.Name()))
+		if keep[full] || pathInUse(full, activePaths) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || now.Sub(info.ModTime()) < time.Hour {
+			continue
+		}
+		sz := dirSize(full)
+		if err := safeRemoveAll(full, cfg.Home, cfg.DryRun); err == nil {
+			res.FreedBytes += sz
+			res.Removed++
+		}
+	}
+	return res
+}
+
+// RotateLogs caps sweep/guard log files and vacuums systemd journal to 100M.
+func RotateLogs(ctx context.Context, cfg Config) StepResult {
+	cfg = cfg.withDefaults()
+	res := StepResult{Name: "logs"}
+	logFiles := []string{
+		filepath.Join(cfg.Home, ".local", "state", "cloud-disk-sweep.log"),
+		filepath.Join(cfg.Home, ".local", "state", "cloud-disk-guard.log"),
+	}
+	keepBytes := cfg.LogMaxBytes / 4
+	if keepBytes <= 0 {
+		keepBytes = 1024 * 1024
+	}
+	for _, lf := range logFiles {
+		info, err := os.Stat(lf)
+		if err != nil || info.Size() <= cfg.LogMaxBytes {
+			continue
+		}
+		freed := info.Size() - keepBytes
+		if !cfg.DryRun {
+			if err := truncateKeepTail(lf, keepBytes); err != nil {
+				continue
+			}
+		}
+		res.FreedBytes += freed
+		res.Removed++
+	}
+	if !cfg.DryRun {
+		_, _ = cfg.RunCmd(ctx, "journalctl", "--vacuum-size=100M")
+	}
+	return res
+}
+
+func truncateKeepTail(path string, keep int64) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if int64(len(data)) <= keep {
+		return nil
+	}
+	tail := data[int64(len(data))-keep:]
+	if idx := bytes.IndexByte(tail, '\n'); idx >= 0 && idx+1 < len(tail) {
+		tail = tail[idx+1:]
+	}
+	return os.WriteFile(path, tail, 0o644)
+}
+
+// Run executes the full disk guard cycle and returns a structured Report.
+func Run(ctx context.Context, cfg Config) (Report, error) {
+	cfg = cfg.withDefaults()
+	before, err := cfg.DiskUsage(cfg.MountPath)
+	if err != nil {
+		return Report{}, err
+	}
+	pressure := cfg.ForcePressure || before.UsePct >= cfg.ThresholdPct
+	statuses := LoadRequestStatuses(cfg.Home)
+	activePaths := cfg.ActivePaths()
+
+	steps := []StepResult{
+		ReclaimWorktrees(ctx, cfg, statuses, activePaths),
+		TrimCargoTargets(cfg, pressure),
+		TrimGoCache(cfg, pressure),
+		TrimPackageCaches(cfg, pressure),
+		CleanTmp(cfg, statuses, activePaths, pressure),
+		CleanOldTerminalBinaries(cfg, activePaths),
+		CleanDocker(ctx, cfg, statuses, pressure),
+		RotateLogs(ctx, cfg),
+	}
+
+	after, err := cfg.DiskUsage(cfg.MountPath)
+	if err != nil {
+		after = before
+	}
+	freedMB := int64(after.AvailMB) - int64(before.AvailMB)
+	if freedMB < 0 {
+		freedMB = 0
+	}
+	rep := Report{
+		Timestamp:          cfg.Now().UTC(),
+		ThresholdPct:       cfg.ThresholdPct,
+		Pressure:           pressure,
+		DryRun:             cfg.DryRun,
+		Before:             before,
+		After:              after,
+		FreedMB:            freedMB,
+		StillOverThreshold: after.UsePct >= cfg.ThresholdPct,
+		Steps:              steps,
+	}
+	if rep.StillOverThreshold {
+		rep.TopDirs = TopConsumers(cfg)
+	}
+	return rep, nil
+}
+
+// TopConsumers measures the largest known directories on the cloud machine.
+func TopConsumers(cfg Config) []DirUsage {
+	cfg = cfg.withDefaults()
+	candidates := []string{
+		filepath.Join(cfg.Home, "repos"),
+		filepath.Join(cfg.Home, ".local"),
+		filepath.Join(cfg.Home, ".fen"),
+		filepath.Join(cfg.Home, ".cache"),
+		filepath.Join(cfg.Home, "go"),
+		filepath.Join(cfg.Home, ".cargo"),
+		filepath.Join(cfg.Home, ".npm"),
+		cfg.TmpDir,
+	}
+	if cfg.Home == "/root" {
+		candidates = append(candidates, "/var/lib/containerd")
+	}
+	var out []DirUsage
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		out = append(out, DirUsage{Path: p, Bytes: dirSize(p)})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Bytes > out[j].Bytes
+	})
+	if len(out) > 6 {
+		out = out[:6]
+	}
+	return out
+}
+
+func dirSize(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if !d.IsDir() {
+			if info, err := d.Info(); err == nil {
+				total += info.Size()
+			}
+		}
+		return nil
+	})
+	return total
+}
+
+func newestModTime(root string) time.Time {
+	var newest time.Time
+	info, err := os.Lstat(root)
+	if err == nil {
+		newest = info.ModTime()
+	}
+	if err != nil || !info.IsDir() {
+		return newest
+	}
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil && fi.ModTime().After(newest) {
+			newest = fi.ModTime()
+		}
+		return nil
+	})
+	return newest
+}
+
+// FormatSummary renders a concise single-line summary for logs and reports.
+func (r Report) FormatSummary() string {
+	var parts []string
+	for _, s := range r.Steps {
+		if s.Removed > 0 || s.FreedBytes > 0 {
+			parts = append(parts, fmt.Sprintf("%s=%d/%dMB", s.Name, s.Removed, s.FreedBytes/(1024*1024)))
+		}
+	}
+	detail := "none"
+	if len(parts) > 0 {
+		detail = strings.Join(parts, " ")
+	}
+	return fmt.Sprintf("disk %d%% -> %d%% (%dMB -> %dMB avail, freed %dMB, pressure=%v, reclaimed: %s)",
+		r.Before.UsePct, r.After.UsePct, r.Before.AvailMB, r.After.AvailMB, r.FreedMB, r.Pressure, detail)
+}
+
+var errLockBusy = errors.New("another cloud-disk-guard instance is running")

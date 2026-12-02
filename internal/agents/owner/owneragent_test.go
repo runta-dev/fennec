@@ -52,9 +52,50 @@ func TestThreadTool(t *testing.T) {
 	if last := r.Messages[len(r.Messages)-1]; last.Body != "Use the system setting too." || last.Author != "shiqimei" {
 		t.Fatalf("follow-up message %+v", last)
 	}
-	// A working request can't be marked done; the error says why.
-	if out, err = tools.Call("thread", json.RawMessage(`{"action":"status","ref":"`+ref+`","status":"done"}`)); err == nil || !strings.Contains(err.Error(), "working") {
-		t.Fatalf("done on working = %q, %v", out, err)
+	// FEN-615: a running thread is never refused. reopen leaves it open,
+	// stop stops its session (needs-you, not failed), retry stops and
+	// starts it again, done stops it and marks it done.
+	call := func(status string) string {
+		t.Helper()
+		out, err := tools.Call("thread", json.RawMessage(`{"action":"status","ref":"`+ref+`","status":"`+status+`"}`))
+		if err != nil {
+			t.Fatalf("%s on working: %v", status, err)
+		}
+		return out
+	}
+	if out = call("reopen"); !strings.Contains(out, "already open (working)") {
+		t.Fatalf("reopen on working = %q", out)
+	}
+	if out = call("stop"); !strings.Contains(out, "being stopped") {
+		t.Fatalf("stop = %q", out)
+	}
+	if r, _ = s.Request(p.ID, n); r.Status != board.NeedsYou || r.Failure != board.StoppedNote || r.Stop == nil {
+		t.Fatalf("after stop %s %q %+v", r.Status, r.Failure, r.Stop)
+	}
+	if _, err = tools.Call("thread", json.RawMessage(`{"action":"status","ref":"`+ref+`","status":"stop"}`)); err == nil || !strings.Contains(err.Error(), "not running") {
+		t.Fatalf("stop twice: %v", err)
+	}
+	if out = call("retry"); !strings.Contains(out, "is now working") {
+		t.Fatalf("retry on stopped = %q", out)
+	}
+	if out = call("retry"); !strings.Contains(out, "new run starts") {
+		t.Fatalf("retry on working = %q", out)
+	}
+	// The scheduler ends the session, then the new run starts.
+	if r, _ = s.Request(p.ID, n); r.Status != board.NeedsYou || r.Stop == nil || r.Stop.Then != board.StopRetry {
+		t.Fatalf("retry while running: %s %+v", r.Status, r.Stop)
+	}
+	if r, _ = s.Stopped(p.ID, n, r.Stop.Session); r.Status != board.Working || r.Stop != nil {
+		t.Fatalf("after the stop: %s %+v", r.Status, r.Stop)
+	}
+	if out = call("done"); !strings.Contains(out, "is now done; its session is being stopped") {
+		t.Fatalf("done on working = %q", out)
+	}
+	if r, _ = s.Request(p.ID, n); r.Status != board.Resolved || r.Failure != "" || r.Stop == nil || r.Stop.Then != board.StopDone {
+		t.Fatalf("after done %s %q %+v", r.Status, r.Failure, r.Stop)
+	}
+	if out = call("done"); !strings.Contains(out, "is now done.") {
+		t.Fatalf("done twice = %q", out)
 	}
 	if _, err = tools.Call("post", json.RawMessage(`{"text":"Filed NR-1."}`)); err != nil {
 		t.Fatal(err)

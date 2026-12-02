@@ -50,7 +50,7 @@ func syncProject(input io.Reader, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if computer.Owner != user || computer.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+	if computer.Owner != user || !runta.IsFennecRuntime(computer) {
 		return fmt.Errorf("cloud computer ownership mismatch")
 	}
 	if computer.Status != "running" || computer.Degraded {

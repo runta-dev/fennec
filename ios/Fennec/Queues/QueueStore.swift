@@ -30,6 +30,7 @@ final class QueueStore {
     var knowledgeNoteFailed: Set<String> = []
     @ObservationIgnored var knowledgeReader: ((String) async throws -> Data)?
     @ObservationIgnored var agendaWriter: ((String) async throws -> Data)?
+    @ObservationIgnored var boardCaller: ((String, String, Any?) async throws -> Data)?
     var agendaArchiving: Set<String> = []
     private var agendaGeneration: [String: Int] = [:]
     var loaded = false
@@ -41,9 +42,12 @@ final class QueueStore {
     @ObservationIgnored private let defaults = UserDefaults.standard
     /// Images added in the demo, kept on the phone by ID.
     @ObservationIgnored fileprivate var demoImages: [String: Data] = [:]
-    /// Who requests and replies are from. The desktop uses the Mac's user
-    /// name; the phone uses the name most of this board's requests carry.
+    /// Who requests and replies were from before the account's name was
+    /// known: the name most of this board's requests carry.
     var me = ""
+    /// FEN-631: the signed-in account's name. New writes are signed with it,
+    /// and the person's own messages show it, whichever device sent them.
+    var accountName: String?
 
     var selectedID: String? {
         didSet {
@@ -69,7 +73,7 @@ final class QueueStore {
     func project(_ id: String) -> BoardProject? { projects.first { $0.id == id } }
     private func applyProjects(_ list: [BoardProject]) {
         let previous = selected?.id
-        projects = list
+        projects = list.filter { !$0.isArchived }
         if selected?.id != previous { sendFollow() }
     }
     func list(_ project: String) -> [BoardRequest] { requests[project] ?? [] }
@@ -86,7 +90,11 @@ final class QueueStore {
 
     // MARK: Reading
 
+    /// True when the store has either a live Go core or an injected board caller.
+    private var hasBackend: Bool { core != nil || boardCaller != nil }
+
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
+        if let boardCaller { return try await boardCaller(method, path, body) }
         guard let core else { throw QueueError.demo }
         var text = ""
         if let body { text = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self) }
@@ -98,13 +106,25 @@ final class QueueStore {
         try JSONDecoder().decode(T.self, from: try await call("GET", path))
     }
 
+    /// FEN-650: the models Fennec replies on, in the order set in Settings
+    /// (one setting for every project, kept on the cloud computer).
+    func modelOrder() async throws -> ModelOrderList {
+        if core == nil && boardCaller == nil { return ModelOrderList.demo }
+        return try await get("/v1/model_order", as: ModelOrderList.self)
+    }
+
+    func saveModelOrder(_ providers: [String]) async throws -> ModelOrderList {
+        if core == nil && boardCaller == nil { return ModelOrderList.demo.ordered(providers) }
+        return try JSONDecoder().decode(ModelOrderList.self, from: try await call("POST", "/v1/model_order", ["providers": providers]))
+    }
+
     func routines(_ project: String) async throws -> RoutineFeed {
-        if core == nil { return RoutineDemo.feed }
+        if !hasBackend { return RoutineDemo.feed }
         return try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)
     }
 
     func routine(_ project: String, name: String, before: Int? = nil) async throws -> RoutineDetail {
-        if core == nil, let status = RoutineDemo.feed.ingestions?.first(where: { $0.name == name }) {
+        if !hasBackend, let status = RoutineDemo.feed.ingestions?.first(where: { $0.name == name }) {
             return RoutineDetail(status: status, events: [], more: false)
         }
         let query = before.map { "?before=\($0)" } ?? ""
@@ -116,13 +136,15 @@ final class QueueStore {
     }
 
     func routineChannel(_ project: String, before: Int? = nil) async throws -> RoutineChannel {
-        if core == nil { return RoutineChannel(messages: [], working: false) }
+        if !hasBackend { return RoutineChannel(messages: [], working: false) }
         let page = before.map { "/before/\($0)/last/80" } ?? "/last/80"
         return try await get("/v1/projects/\(project)/main/bare\(page)", as: RoutineChannel.self)
     }
 
-    func sendRoutineMessage(_ project: String, text: String) async throws {
-        _ = try await call("POST", "/v1/projects/\(project)/main/messages", ["author": author, "body": text])
+    func sendRoutineMessage(_ project: String, text: String, quote: Int? = nil) async throws {
+        var payload: [String: Any] = ["author": author, "body": text]
+        if let quote { payload["quote"] = quote }
+        _ = try await call("POST", "/v1/projects/\(project)/main/messages", payload)
     }
 
     func channelThumbnails(_ project: String, message: Int) async throws -> [String: String] {
@@ -131,14 +153,31 @@ final class QueueStore {
     }
 
     func decideRoutine(_ project: String, message: Int, decision: String) async throws {
-        _ = try await call("POST", "/v1/projects/\(project)/main/proposals/\(message)", ["author": author, "decision": decision])
+        _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", ["author": author, "action": decision == "reject" ? "decline" : decision])
+    }
+
+    func submitForm(_ project: String, message: Int, form: MessageForm, values: [String: FormValue], secrets: [String: String], action: String) async throws -> MessageForm {
+        let encoded = try JSONEncoder().encode(values)
+        let fields = try JSONSerialization.jsonObject(with: encoded)
+        var payload: [String: Any] = ["author": author, "values": fields, "secrets": secrets, "action": action]
+        if secrets.values.contains(where: { !$0.isEmpty }) {
+            let formJSON = String(decoding: try JSONEncoder().encode(form), as: UTF8.self)
+            let submissionJSON = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+            var error: NSError?
+            let sealed = FennecmobileSealFormSubmission(project, message, formJSON, submissionJSON, &error)
+            if let error { throw error }
+            guard let result = try JSONSerialization.jsonObject(with: Data(sealed.utf8)) as? [String: Any] else { throw URLError(.cannotParseResponse) }
+            payload = result
+        }
+        struct Response: Decodable { var form: MessageForm }
+        return try JSONDecoder().decode(Response.self, from: try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", payload)).form
     }
 
     /// One refresh of the open queue: projects and its requests, read at
     /// the same time (FEN-60). A refresh asked for while one is running
     /// waits for that one instead of starting a second.
     func refresh() async {
-        guard core != nil else { return }
+        guard hasBackend else { return }
         if let running = refreshing {
             await running.value
             // It read the queue that was open then; another was picked since.
@@ -157,7 +196,7 @@ final class QueueStore {
 
     private func readRequests(_ project: String?) async throws -> [BoardRequest]? {
         guard let project else { return nil }
-        return try await get("/v1/projects/\(project)/requests", as: [BoardRequest].self)
+        return try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self)
     }
 
     private func readBoard() async {
@@ -199,7 +238,7 @@ final class QueueStore {
     }
 
     func loadRequests(_ project: String) async throws {
-        applyRequests(project, try await get("/v1/projects/\(project)/requests", as: [BoardRequest].self))
+        applyRequests(project, try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self))
     }
 
     private func applyRequests(_ project: String, _ read: [BoardRequest]) {
@@ -395,7 +434,7 @@ final class QueueStore {
     fileprivate func loadCache() {
         guard let cache, let data = try? Data(contentsOf: cache),
               let saved = try? JSONDecoder().decode(Cached.self, from: data), !saved.projects.isEmpty else { return }
-        projects = saved.projects
+        projects = saved.projects.filter { !$0.isArchived }
         requests[saved.project] = saved.requests
         self.saved = saved
         loaded = true
@@ -410,11 +449,17 @@ final class QueueStore {
         Task.detached(priority: .utility) { try? data.write(to: cache, options: .atomic) }
     }
 
+    @ObservationIgnored private var threadLoads: [String: Task<BoardRequest, Error>] = [:]
+
     func loadThread(_ project: String, _ number: Int) async {
         let number = boardNumber(project, number)
-        guard core != nil, number > 0 else { return }
+        guard hasBackend, number > 0 else { return }
         let key = "\(project)/\(number)"
-        if let request = try? await get("/v1/projects/\(project)/requests/\(number)", as: BoardRequest.self) {
+        let pending = threadLoads[key]
+        let task = pending ?? Task { try await self.get("/v1/projects/\(project)/requests/\(number)?view=mobile", as: BoardRequest.self) }
+        if pending == nil { threadLoads[key] = task }
+        defer { if pending == nil { threadLoads[key] = nil } }
+        if let request = try? await task.value {
             threadLoadFailed.remove(key)
             applyThread(project, number, request)
         } else if threads[key] == nil {
@@ -426,6 +471,7 @@ final class QueueStore {
         var request = read
         if pendingStatus.contains("\(project)/\(number)"), let local = thread(project, number) { request.status = local.status }
         mergePendingReplies(project, number, into: &request)
+        guard threads["\(project)/\(number)"] != request else { return }
         threads["\(project)/\(number)"] = request
         if var list = requests[project], let i = list.firstIndex(where: { $0.number == number }) {
             list[i].status = request.status
@@ -435,7 +481,7 @@ final class QueueStore {
     }
 
     func loadKnowledge(_ project: String, more: Bool = false) async {
-        guard core != nil || knowledgeReader != nil, !knowledgeLoading.contains(project) else { return }
+        guard hasBackend || knowledgeReader != nil, !knowledgeLoading.contains(project) else { return }
         let offset = more ? knowledgeNext[project] ?? 0 : 0
         if more && offset == 0 { return }
         knowledgeLoading.insert(project)
@@ -467,7 +513,7 @@ final class QueueStore {
     }
 
     func loadKnowledgeNote(_ project: String, _ id: String) async {
-        guard core != nil || knowledgeReader != nil else { return }
+        guard hasBackend || knowledgeReader != nil else { return }
         let key = "\(project)/\(id)"
         let generation = agendaGeneration[project, default: 0]
         guard !knowledgeNoteLoading.contains(key) else { return }
@@ -517,7 +563,7 @@ final class QueueStore {
     /// Runs a change, then reloads what it touched. False if it failed.
     @discardableResult
     private func change(_ project: String, number: Int? = nil, _ work: () async throws -> Void) async -> Bool {
-        if core == nil { return true }
+        if !hasBackend { return true }
         do {
             try await work()
             try? await loadRequests(project)
@@ -568,7 +614,7 @@ final class QueueStore {
         let first = trimmed.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
         let title = first.isEmpty ? L10n.text("desktop.image_request") : String(first.prefix(200))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if core == nil { return demoPost(project, title: title, text: trimmed, agent: agent).number }
+        if !hasBackend { return demoPost(project, title: title, text: trimmed, agent: agent).number }
 
         let number = nextLocalNumber
         nextLocalNumber -= 1
@@ -646,7 +692,7 @@ final class QueueStore {
     /// Replies to one thread reach the board in order. A failed one is
     /// taken out again, with an error tap; the thread puts its text back.
     func reply(_ project: String, _ number: Int, text: String, images: [BoardAttachment] = []) async -> Bool {
-        if core == nil { demoReply(project, number, text: text, images: images); return true }
+        if !hasBackend { demoReply(project, number, text: text, images: images); return true }
         // A new request still being posted gets its board number first.
         guard let shown = await onBoard(project, boardNumber(project, number)) else { return false }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -737,13 +783,28 @@ final class QueueStore {
         if justResolved != nil {
             Task { try? await Task.sleep(for: .seconds(4)); if justResolved == key { justResolved = nil } }
         }
-        if core == nil { return }
+        if !hasBackend { return }
         pendingStatus.insert(key)
-        let ok = await change(project, number: number) {
-            _ = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)", ["status": status])
-        }
-        pendingStatus.remove(key)
-        if !ok {
+        do {
+            let data: Data
+            if status == "resolved" {
+                data = try await call("POST", "/v1/projects/\(project)/requests/\(number)/actions?receipt=1", ["action": "done", "author": author])
+            } else {
+                data = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)?receipt=1", ["status": status])
+            }
+            let receipt = try JSONDecoder().decode(BoardRequest.self, from: data)
+            guard receipt.number == number else { throw URLError(.badServerResponse) }
+            pendingStatus.remove(key)
+            demoUpdate(project, number) {
+                $0.status = receipt.status
+                $0.updated = receipt.updated
+                $0.failure = receipt.failure
+                $0.closed = receipt.closed
+            }
+            saveCache()
+        } catch {
+            pendingStatus.remove(key)
+            actionError = error.localizedDescription
             if justResolved == key { justResolved = nil }
             withAnimation(.smooth(duration: 0.3)) { demoUpdate(project, number) { $0.status = previous } }
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -752,7 +813,7 @@ final class QueueStore {
 
     /// Links `number` to `to` as "related" or "duplicate"; "" removes the link.
     func link(_ project: String, _ number: Int, to: Int, kind: String) async {
-        if core == nil { demoLink(project, number, to: to, kind: kind); return }
+        if !hasBackend { demoLink(project, number, to: to, kind: kind); return }
         guard let number = await onBoard(project, number) else { return }
         await change(project, number: number) {
             _ = try await call("POST", "/v1/projects/\(project)/requests/\(number)/links", ["number": to, "kind": kind, "author": author])
@@ -760,7 +821,7 @@ final class QueueStore {
     }
 
     func update(_ project: String, _ change: [String: Any]) async -> Bool {
-        if core == nil { return true }
+        if !hasBackend { return true }
         do {
             let updated = try JSONDecoder().decode(BoardProject.self, from: try await call("PATCH", "/v1/projects/\(project)", change))
             if let i = projects.firstIndex(where: { $0.id == project }) { projects[i] = updated }
@@ -780,11 +841,47 @@ final class QueueStore {
         }
     }
 
-    func create(name: String, key: String, repository: String, org: String, agent: String) async -> BoardProject? {
-        var body: [String: Any] = ["name": name, "org": org, "description": "", "repository": repository,
-                                   "color": "#f38d25", "workers": [["agent": agent, "model": "", "on": true]]]
+    /// FEN-622: the agents ready on the cloud computer (`GET /v1/agents`, the
+    /// same source Desktop and the starter project use, FEN-603). Empty when
+    /// the list cannot be read; new projects then fall back to Claude Code.
+    func readyAgents() async -> [String] {
+        struct Response: Decodable {
+            struct Item: Decodable { var agent: String }
+            var agents: [Item]?
+        }
+        guard let response = try? await get("/v1/agents", as: Response.self) else { return [] }
+        return (response.agents ?? []).map(\.agent)
+    }
+
+    /// FEN-622: a new project uses every agent ready on the cloud computer as
+    /// its Multiple-agents set and workers, matching Desktop (FEN-603). When
+    /// none are known, fall back to Claude Code alone (no `agents` field).
+    static func newProjectBody(name: String, key: String, repository: String, org: String, readyAgents: [String]) -> [String: Any] {
+        var body: [String: Any] = [
+            "name": name,
+            "org": org,
+            "description": "",
+            "repository": repository,
+            "color": "#f38d25",
+        ]
         if !key.isEmpty { body["key"] = key }
-        if core == nil { return nil }
+        var picked: [String] = []
+        for agent in readyAgents where !agent.isEmpty && !picked.contains(agent) {
+            picked.append(agent)
+        }
+        if picked.isEmpty {
+            body["workers"] = [["agent": "claude", "model": "", "on": true]]
+        } else {
+            body["workers"] = picked.map { ["agent": $0, "model": "", "on": true] as [String: Any] }
+            body["agents"] = picked
+        }
+        return body
+    }
+
+    func create(name: String, key: String, repository: String, org: String) async -> BoardProject? {
+        if core == nil && boardCaller == nil { return nil }
+        let ready = await readyAgents()
+        let body = Self.newProjectBody(name: name, key: key, repository: repository, org: org, readyAgents: ready)
         do {
             let project = try JSONDecoder().decode(BoardProject.self, from: try await call("POST", "/v1/projects", body))
             projects.append(project)
@@ -794,20 +891,6 @@ final class QueueStore {
         } catch {
             actionError = L10n.text("desktop.check_repository")
             return nil
-        }
-    }
-
-    func delete(_ project: String) async -> Bool {
-        if core == nil { return true }
-        do {
-            _ = try await call("DELETE", "/v1/projects/\(project)")
-            projects.removeAll { $0.id == project }
-            requests[project] = nil
-            if selectedID == project { selectedID = projects.first?.id }
-            return true
-        } catch {
-            actionError = L10n.text("desktop.delete_queue_failed")
-            return false
         }
     }
 
@@ -827,7 +910,21 @@ final class QueueStore {
         return try await Task.detached { try core.imageData(attachment.id, size: attachment.size) }.value
     }
 
-    private var author: String { me.isEmpty ? "me" : me }
+    var author: String { accountName ?? (me.isEmpty ? "me" : me) }
+
+    /// FEN-631: the name shown for a person's message on this board. The
+    /// board belongs to one account, so a message from neither an agent nor
+    /// someone outside the project is that account's own and shows its name;
+    /// older records keep the Mac login name they were written with, and it
+    /// is shown only when no account name is known.
+    static func shownAuthor(_ author: String?, account: String?) -> String {
+        let author = author ?? ""
+        guard let account = account?.trimmingCharacters(in: .whitespacesAndNewlines), !account.isEmpty,
+              !["system", "agenda", "owner"].contains(author) else { return author }
+        return account
+    }
+
+    func shownAuthor(_ author: String?) -> String { Self.shownAuthor(author, account: accountName) }
 
     private func attachmentsJSON(_ images: [BoardAttachment]) -> [[String: Any]] {
         images.compactMap { image in
@@ -904,7 +1001,8 @@ extension QueueStore {
             sections: [
                 AgendaSection(title: "Goal", role: "goal", body: "- Hand work to agents asynchronously\n- Keep desktop and mobile fast and restrained"),
                 AgendaSection(title: "Recently done", role: "done", body: "- [x] Roadmap rename and section ordering"),
-                AgendaSection(title: "Now", role: "now", body: "- [ ] Ship Fennec iOS to App Store\n- [ ] Keep desktop interactions under 200 ms"),
+                AgendaSection(title: "Now", role: "now", body: "- [ ] Ship Fennec iOS to App Store"),
+                AgendaSection(title: "Working", role: "working", body: "- [ ] Keep desktop interactions under 200 ms"),
                 AgendaSection(title: "Next", role: "next", body: "- [ ] Keep review queue under half a day"),
                 AgendaSection(title: "Later", role: "later", body: "- Keep routines quiet when nothing changed"),
             ]
@@ -943,6 +1041,32 @@ extension QueueStore {
             store.requests = [:]
             store.loaded = state != "loading"
             store.unavailable = state == "failed"
+        }
+        if let raw = UserDefaults.standard.string(forKey: "PreviewReadyAgents") {
+            let readyList = raw == "failed" ? nil : raw.split(separator: ",").map(String.init).filter { !$0.isEmpty }
+            store.boardCaller = { method, path, body in
+                if method == "GET", path == "/v1/agents" {
+                    guard let readyList else { throw URLError(.timedOut) }
+                    return try JSONSerialization.data(withJSONObject: ["agents": readyList.map { ["agent": $0] }])
+                }
+                if method == "POST", path == "/v1/projects", let dict = body as? [String: Any] {
+                    let name = dict["name"] as? String ?? "New Project"
+                    let key = dict["key"] as? String ?? "NEW"
+                    let id = name.lowercased().filter { $0.isLetter || $0.isNumber }
+                    var project: [String: Any] = [
+                        "id": id.isEmpty ? "project" : id,
+                        "key": key,
+                        "name": name,
+                        "workers": dict["workers"] ?? [],
+                    ]
+                    if let agents = dict["agents"] { project["agents"] = agents }
+                    return try JSONSerialization.data(withJSONObject: project)
+                }
+                if method == "GET", path.hasSuffix("/requests") {
+                    return Data("[]".utf8)
+                }
+                throw QueueError.demo
+            }
         }
 #endif
         return store

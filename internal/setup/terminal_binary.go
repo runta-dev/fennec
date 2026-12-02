@@ -66,6 +66,12 @@ func installTerminalBinary(ctx context.Context, artifacts string, open func(cont
 	}
 	digest := sha256.Sum256(data)
 	version := hex.EncodeToString(digest[:])
+	cachedVersion := ""
+	if directory := terminalCacheDir(); directory != "" {
+		if cached, err := os.ReadFile(filepath.Join(directory, "fennec-terminal-linux-"+arch)); err == nil {
+			cachedVersion = fmt.Sprintf("%x", sha256.Sum256(cached))
+		}
+	}
 	checkScript := fmt.Sprintf(`set -eu
 root="$HOME/.local/fennec/terminal/%s"
 bin="$root/fennec-terminal"
@@ -80,9 +86,13 @@ if [ -x "$bin" ] && printf '%%s  %%s\n' '%s' "$bin" | sha256sum -c - >/dev/null 
  printf 'already_installed\n'
 else
  current=$(readlink "$HOME/.local/fennec/bin/fennec-terminal" 2>/dev/null || true)
+ cached="$HOME/.local/fennec/terminal/%s/fennec-terminal"
+ if [ -x "$cached" ] && printf '%%s  %%s\n' '%s' "$cached" | sha256sum -c - >/dev/null 2>&1; then
+  current="$cached"
+ fi
  printf 'current=%%s\n' "$(basename "$(dirname "$current")")"
 fi
-`, version, version, activate)
+`, version, version, activate, cachedVersion, cachedVersion)
 	chk, chkErr := run(checkScript, nil)
 	if chkErr == nil && strings.Contains(string(chk), "already_installed") {
 		mode = "already installed"

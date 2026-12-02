@@ -1,53 +1,115 @@
 use super::*;
 
+#[cfg(target_os = "macos")]
+#[path = "computer_acceptance.rs"]
+mod acceptance;
+
 impl FennecWindow {
-    pub(super) fn computer_message(&self, computer: &board::ComputerMessage, window: &mut Window) -> AnyElement {
-        if computer.state == "done" {
-            return self.state_badge(true, t("done"), None, 12.0);
+    #[cfg(target_os = "macos")]
+    pub(super) fn follow_computer_endpoint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(active) = this.update(cx, |_, _| native::active()) else { break; };
+                if active {
+                    let endpoint = cx.background_spawn(async { crate::control::computer_endpoint() }).await;
+                    if this.update(cx, |_, cx| {
+                        if native::set_endpoint(endpoint) { cx.notify(); }
+                    }).is_err() { break; }
+                }
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+        }));
+    }
+
+    pub(super) fn computer_message(&self, computer: &board::ComputerMessage, _window: &mut Window) -> AnyElement {
+        match status(&computer.state) {
+            Status::Done => return self.state_badge(true, t("done"), None, 12.0),
+            // FEN-645: a closed browser is a normal end, not an error and not
+            // a button: one quiet line, like the message's other secondary
+            // text. A connection that drops while it runs says
+            // "Reconnecting…" inside the frame instead (`native::load`).
+            Status::Closed => return closed_line(),
+            Status::Live => {}
         }
-        if computer.state != "active" {
-            return self.state_badge(false, t("computer_unavailable"), None, 12.0);
-        }
-        if self.overlay_open() {
-            return div().w_full().h(px(346.0)).into_any_element();
+        if self.covers_panes() {
+            return div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element();
         }
         let id = computer.id.clone();
-        let expand_id = id.clone();
-        let heading = h_flex().w_full().justify_end().child(
-            super::mark_done::quiet_message_button(
-                SharedString::from(format!("computer-expand-{id}")), t("computer_expand"), window,
-            ).on_click(move |_, _, _| {
+        v_flex().w(px(640.0)).max_w_full().min_w_0().rounded(px(12.0)).bg(c("f_line")).child(
+            canvas(|_, _, _| {}, move |bounds, _, window, cx| {
                 #[cfg(target_os = "macos")]
-                native::expand(&expand_id);
+                native::place(&id, bounds, window, cx);
                 #[cfg(not(target_os = "macos"))]
-                let _ = &expand_id;
-            }),
-        );
-        v_flex().w_full().min_w(px(320.0)).child(heading).child(
-            canvas(move |bounds, window, _| {
-                #[cfg(target_os = "macos")]
-                native::place(&id, bounds, window);
-                #[cfg(not(target_os = "macos"))]
-                let _ = (&id, bounds, window);
-            }, |_, _, _, _| {}).w_full().h(px(320.0)),
+                let _ = (&id, bounds, window, cx);
+            }).w_full().aspect_ratio(16.0 / 9.0),
         ).into_any_element()
     }
 }
 
-pub(super) fn retain(ids: &[String]) {
+/// FEN-645: what a browser message shows. `active` is the live frame;
+/// `done` is the agent finishing it; anything else (the browser was closed,
+/// its session ended or the cloud computer restarted) is closed for good,
+/// since a closed browser can't be reopened.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Status { Live, Done, Closed }
+
+pub(super) fn status(state: &str) -> Status {
+    match state {
+        "active" => Status::Live,
+        "done" => Status::Done,
+        _ => Status::Closed,
+    }
+}
+
+pub(super) fn closed_line() -> AnyElement {
+    div().text_size(px(12.0)).line_height(px(18.0)).text_color(c("f_muted")).child(t("computer_closed")).into_any_element()
+}
+
+/// FEN-645: the frame's page while this Mac can't reach the browser yet
+/// (no endpoint): the same restrained status as a dropped connection, not a
+/// blank box. The text is escaped; the page loads nothing else.
+pub(super) fn waiting_page(text: &str) -> String {
+    let text = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;height:100%;background:transparent}}#status{{position:absolute;inset:0;background:#8881;color:#888;font:13px system-ui;text-align:center;padding-top:calc(50vh + 24px);box-sizing:border-box}}#status:after{{content:'';position:absolute;left:calc(50% - 9px);top:calc(50% - 9px);width:16px;height:16px;border:2px solid #8884;border-top-color:#888;border-radius:50%;animation:spin 1s linear infinite}}@keyframes spin{{to{{transform:rotate(360deg)}}}}@media(prefers-reduced-motion:reduce){{#status:after{{animation:none}}}}</style></head><body><div id=\"status\" role=\"status\">{text}</div></body></html>")
+}
+
+pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, window: &Window) {
     #[cfg(target_os = "macos")]
-    native::retain(ids);
+    native::occlude(bounds, window);
     #[cfg(not(target_os = "macos"))]
-    let _ = ids;
+    let _ = (bounds, window);
+}
+
+pub(super) fn retain(ids: &[String], inline: &[String]) {
+    #[cfg(target_os = "macos")]
+    native::retain(ids, inline);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (ids, inline);
+}
+
+pub(super) fn snapshot(id: &str) {
+    #[cfg(target_os = "macos")]
+    if crate::preview::active() || crate::shot::background() {
+        native::snapshot(id);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = id;
+}
+
+pub(super) fn probe(id: &str) {
+    #[cfg(target_os = "macos")]
+    if crate::shot::background() { native::probe(id); }
+    #[cfg(not(target_os = "macos"))]
+    let _ = id;
 }
 
 #[cfg(target_os = "macos")]
 mod native {
-    use gpui::{Bounds, Pixels, Window};
-    use objc2::{class, msg_send};
-    use objc2::encode::{Encode, Encoding};
+    use gpui::{px, AppContext as _, Bounds, Pixels, Window};
+    use objc2::{class, msg_send, sel};
+    use objc2::encode::{Encode, Encoding, RefEncode};
     use objc2::rc::{Allocated, Retained};
-    use objc2::runtime::{AnyObject, Bool};
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel, MessageReceiver};
     use objc2_foundation::NSString;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::cell::RefCell;
@@ -57,77 +119,351 @@ mod native {
     unsafe extern "C" {}
 
     #[repr(C)]
-    #[derive(Clone, Copy, Default)]
+    #[derive(Clone, Copy, Default, PartialEq)]
     struct Point { x: f64, y: f64 }
     #[repr(C)]
-    #[derive(Clone, Copy, Default)]
+    #[derive(Clone, Copy, Default, PartialEq)]
     struct Size { width: f64, height: f64 }
     #[repr(C)]
-    #[derive(Clone, Copy, Default)]
+    #[derive(Clone, Copy, Default, PartialEq)]
     struct Rect { origin: Point, size: Size }
     unsafe impl Encode for Point { const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]); }
     unsafe impl Encode for Size { const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]); }
     unsafe impl Encode for Rect { const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]); }
+    /// Opaque Core Graphics objects, typed so objc2's debug-build checks
+    /// match `^{CGColor=}` / `^{CGPath=}` instead of panicking on `^v`.
+    #[repr(C)]
+    struct CGColor { _private: [u8; 0] }
+    #[repr(C)]
+    struct CGPath { _private: [u8; 0] }
+    unsafe impl RefEncode for CGColor { const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[])); }
+    unsafe impl RefEncode for CGPath { const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGPath", &[])); }
 
-    struct Surface { container: Retained<AnyObject>, web: Retained<AnyObject>, expanded: Option<Retained<AnyObject>> }
+    struct Surface { container: Retained<AnyObject>, web: Retained<AnyObject>, expanded: Option<Retained<AnyObject>>, closing: bool, inline_frame: Rect, clip_frame: Rect, chrome: String }
     impl Drop for Surface {
         fn drop(&mut self) { unsafe {
+            restore_focus(&self.web, &self.container);
             let _: () = msg_send![&*self.web, stopLoading];
             let _: () = msg_send![&*self.web, removeFromSuperview];
             let _: () = msg_send![&*self.container, removeFromSuperview];
-            if let Some(window) = &self.expanded { let _: () = msg_send![&**window, close]; }
+            if let Some(overlay) = &self.expanded { let _: () = msg_send![&**overlay, removeFromSuperview]; }
         } }
     }
     thread_local! { static SURFACES: RefCell<HashMap<String, Surface>> = RefCell::new(HashMap::new()); }
+    thread_local! { static ENDPOINT: RefCell<Option<String>> = const { RefCell::new(None) }; }
+    thread_local! { static OCCLUSION: RefCell<Option<Rect>> = const { RefCell::new(None) }; }
 
-    pub(super) fn retain(ids: &[String]) {
-        SURFACES.with(|surfaces| surfaces.borrow_mut().retain(|id, _| ids.contains(id)));
+    pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, _window: &Window) {
+        let rect = bounds.map(|bounds| Rect {
+            origin: Point { x: f64::from(f32::from(bounds.left())), y: f64::from(f32::from(bounds.top())) },
+            size: Size { width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)) },
+        });
+        OCCLUSION.with(|current| *current.borrow_mut() = rect);
+        SURFACES.with(|surfaces| { for surface in surfaces.borrow().values() { apply_mask(surface); } });
     }
 
-    pub(super) fn place(id: &str, bounds: Bounds<Pixels>, window: &Window) {
+    fn apply_mask(surface: &Surface) { unsafe {
+        let layer: Retained<AnyObject> = msg_send![&*surface.container, layer];
+        let occlusion = OCCLUSION.with(|current| *current.borrow());
+        if surface.expanded.is_some() || occlusion.is_none() {
+            let _: () = msg_send![&*layer, setMask: std::ptr::null::<AnyObject>()];
+            return;
+        }
+        let occlusion = occlusion.unwrap();
+        let bounds: Rect = msg_send![&*surface.container, bounds];
+        let host: Retained<AnyObject> = msg_send![&*surface.container, superview];
+        let host_bounds: Rect = msg_send![&*host, bounds];
+        let flipped: Bool = msg_send![&*host, isFlipped];
+        let top = if flipped.as_bool() { surface.clip_frame.origin.y } else { host_bounds.size.height - surface.clip_frame.origin.y - surface.clip_frame.size.height };
+        let hole = Rect { origin: Point { x: occlusion.origin.x - surface.clip_frame.origin.x, y: bounds.size.height - (occlusion.origin.y - top) - occlusion.size.height }, size: occlusion.size };
+        let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRect: bounds];
+        let _: () = msg_send![&*path, appendBezierPathWithRoundedRect: hole, xRadius: 12.0f64, yRadius: 12.0f64];
+        let shape: Retained<AnyObject> = msg_send![class!(CAShapeLayer), layer];
+        let cg_path: *const CGPath = msg_send![&*path, CGPath];
+        let _: () = msg_send![&*shape, setPath: cg_path];
+        let rule = NSString::from_str("even-odd");
+        let _: () = msg_send![&*shape, setFillRule: &*rule];
+        let _: () = msg_send![&*layer, setMask: &*shape];
+    } }
+
+    pub(super) fn active() -> bool { SURFACES.with(|surfaces| !surfaces.borrow().is_empty()) }
+
+    pub(super) fn set_endpoint(endpoint: Option<String>) -> bool {
+        ENDPOINT.with(|current| {
+            if *current.borrow() == endpoint { return false; }
+            *current.borrow_mut() = endpoint.clone();
+            SURFACES.with(|surfaces| {
+                for (id, surface) in surfaces.borrow().iter() { load(&surface.web, id, endpoint.as_deref()); }
+            });
+            true
+        })
+    }
+
+    fn load(web: &AnyObject, id: &str, endpoint: Option<&str>) { unsafe {
+        let Some(endpoint) = endpoint else {
+            let html = NSString::from_str(&super::waiting_page(&super::t("computer_reconnecting")));
+            let _: *mut AnyObject = msg_send![web, loadHTMLString: &*html, baseURL: std::ptr::null::<AnyObject>()];
+            return;
+        };
+        let reconnecting = super::t("computer_reconnecting").as_bytes().iter().map(|byte| format!("%{byte:02X}")).collect::<String>();
+        let address = NSString::from_str(&format!("{endpoint}/s/{id}?reconnecting={reconnecting}"));
+        let url: Retained<AnyObject> = msg_send![class!(NSURL), URLWithString: &*address];
+        let request: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: &*url];
+        let _: *mut AnyObject = msg_send![web, loadRequest: &*request];
+    } }
+
+    /// FEN-606: how long a card must be in view and still before its live
+    /// browser is made. Making the first WKWebView costs ~100 ms on the main
+    /// thread (WebKit's process pool, a web content process, attaching to the
+    /// window), which used to land in whatever frame first painted the card:
+    /// while scrolling, even one where the card was in the list's margin,
+    /// clipped away. Until then the card shows its background.
+    const STILL: std::time::Duration = std::time::Duration::from_millis(150);
+
+    /// A card waiting to hold still: where it was painted, since when, and
+    /// whether a frame to look again is on its way.
+    struct Waiting { bounds: Bounds<Pixels>, since: std::time::Instant, asked: bool }
+
+    thread_local! {
+        static WAITING: RefCell<HashMap<String, Waiting>> = RefCell::new(HashMap::new());
+        /// Surfaces a `computer-probe` asked for: made at once.
+        static WANTED: RefCell<std::collections::HashSet<String>> = RefCell::new(Default::default());
+    }
+
+    /// Whether `id`'s browser may be made in this paint; otherwise asks for
+    /// a frame once it may have held still.
+    fn ready(id: &str, bounds: Bounds<Pixels>, visible: bool, window: &Window, cx: &mut gpui::App) -> bool {
+        if WANTED.with(|wanted| wanted.borrow().contains(id)) {
+            WAITING.with(|waiting| waiting.borrow_mut().remove(id));
+            return true;
+        }
+        if !visible {
+            WAITING.with(|waiting| waiting.borrow_mut().remove(id));
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let ask = WAITING.with(|waiting| {
+            let mut waiting = waiting.borrow_mut();
+            let entry = waiting.entry(id.to_owned()).or_insert(Waiting { bounds, since: now, asked: false });
+            if entry.bounds != bounds {
+                entry.bounds = bounds;
+                entry.since = now;
+            }
+            if now.duration_since(entry.since) >= STILL {
+                waiting.remove(id);
+                return None;
+            }
+            let ask = !entry.asked;
+            entry.asked = true;
+            Some(ask)
+        });
+        match ask {
+            None => true,
+            Some(ask) => {
+                if ask {
+                    let handle = window.window_handle();
+                    let id = id.to_owned();
+                    cx.spawn(async move |cx| {
+                        cx.background_executor().timer(STILL).await;
+                        WAITING.with(|waiting| {
+                            if let Some(entry) = waiting.borrow_mut().get_mut(&id) {
+                                entry.asked = false;
+                            }
+                        });
+                        let _ = cx.update_window(handle, |_, window, _| window.refresh());
+                    })
+                    .detach();
+                }
+                false
+            }
+        }
+    }
+
+    fn paste(web: &AnyObject, event: &AnyObject) -> bool {
+        unsafe {
+            let flags: usize = msg_send![event, modifierFlags];
+            let code: u16 = msg_send![event, keyCode];
+            if flags & (1 << 20) == 0 || flags & ((1 << 17) | (1 << 18) | (1 << 19)) != 0 || code != 9 { return false; }
+            let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), generalPasteboard];
+            let kind = NSString::from_str("public.utf8-plain-text");
+            let text: Option<Retained<NSString>> = msg_send![&*board, stringForType: &*kind];
+            if let Some(text) = text {
+                let encoded = serde_json::to_string(&text.to_string()).unwrap();
+                let script = NSString::from_str(&format!("(()=>{{const data=new DataTransfer();data.setData('text/plain',{encoded});document.dispatchEvent(new ClipboardEvent('paste',{{clipboardData:data,cancelable:true}}));}})()"));
+                let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+            }
+            true
+        }
+    }
+
+    unsafe extern "C-unwind" fn key_equivalent(web: &AnyObject, _: Sel, event: &AnyObject) -> Bool {
+        if escape(web, event) { return Bool::YES; }
+        if paste(web, event) { return Bool::YES; }
+        unsafe { msg_send![super(web, class!(WKWebView)), performKeyEquivalent: event] }
+    }
+
+    unsafe extern "C-unwind" fn local_key_equivalent(web: &AnyObject, _: Sel, event: &AnyObject) -> Bool {
+        Bool::new(escape(web, event) || paste(web, event))
+    }
+
+    unsafe extern "C-unwind" fn key_down(web: &AnyObject, _: Sel, event: &AnyObject) {
+        if escape(web, event) { return; }
+        if !paste(web, event) {
+            unsafe { let _: () = msg_send![super(web, class!(WKWebView)), keyDown: event]; }
+        }
+    }
+
+    fn web_class() -> &'static AnyClass {
+        static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
+        CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"FennecComputerWebView", class!(WKWebView)).unwrap();
+            unsafe {
+                builder.add_method(sel!(performKeyEquivalent:), key_equivalent as unsafe extern "C-unwind" fn(_, _, _) -> _);
+                builder.add_method(sel!(fennecPerformKeyEquivalent:), local_key_equivalent as unsafe extern "C-unwind" fn(_, _, _) -> _);
+                builder.add_method(sel!(keyDown:), key_down as unsafe extern "C-unwind" fn(_, _, _));
+            }
+            builder.register()
+        })
+    }
+
+    pub(super) fn probe(id: &str) {
+        WANTED.with(|wanted| wanted.borrow_mut().insert(id.to_owned()));
+        let id = id.to_owned();
+        let block = block2::RcBlock::new(move |_: *mut AnyObject| run_probe(&id));
+        unsafe {
+            let _: Retained<AnyObject> = msg_send![class!(NSTimer), scheduledTimerWithTimeInterval: 0.0f64, repeats: Bool::NO, block: &*block];
+        }
+    }
+
+    fn run_probe(id: &str) {
+        // FEN-606: not made yet: the next paint makes it and probes again.
+        if !SURFACES.with(|surfaces| surfaces.borrow().contains_key(id)) { return; }
+        WANTED.with(|wanted| wanted.borrow_mut().remove(id));
+        let Some(path) = crate::shot::path() else { return; };
+        let input = format!("{}.computer.json", path.display());
+        let command: serde_json::Value = match std::fs::read(&input).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()) {
+            Some(command) => command,
+            None => return,
+        };
+        match command["action"].as_str() {
+            Some("expand") => expand(id),
+            Some("collapse") => collapse(id),
+            _ => {}
+        }
+        let views = SURFACES.with(|surfaces| {
+            let surfaces = surfaces.borrow();
+            surfaces.get(id).map(|surface| (surface.web.clone(), surface.expanded.as_ref().unwrap_or(&surface.container).clone()))
+        });
+        if let Some((web, container)) = views {
+            super::acceptance::perform(&web, &container, &command, &path);
+        } else {
+            let _ = std::fs::write(format!("{}.computer-result.json", path.display()), "{\"surface\":false}");
+        }
+    }
+
+    pub(super) fn snapshot(id: &str) {
+        let Some(path) = crate::shot::path() else { return; };
+        let output = format!("{}.web.png", path.display());
+        SURFACES.with(|surfaces| unsafe {
+            let surfaces = surfaces.borrow();
+            let Some(surface) = surfaces.get(id) else { return; };
+            let completion = block2::RcBlock::new(move |image: *mut AnyObject, error: *mut AnyObject| {
+                if image.is_null() || !error.is_null() {
+                    let _ = std::fs::write(format!("{output}.error"), "Web snapshot failed");
+                    return;
+                }
+                let tiff: Retained<AnyObject> = msg_send![image, TIFFRepresentation];
+                let bitmap: Retained<AnyObject> = msg_send![class!(NSBitmapImageRep), imageRepWithData: &*tiff];
+                let properties: Retained<AnyObject> = msg_send![class!(NSDictionary), new];
+                let data: Retained<AnyObject> = msg_send![&*bitmap, representationUsingType: 4usize, properties: &*properties];
+                let path = NSString::from_str(&output);
+                let _: Bool = msg_send![&*data, writeToFile: &*path, atomically: Bool::YES];
+            });
+            let _: () = msg_send![&*surface.web, takeSnapshotWithConfiguration: std::ptr::null::<AnyObject>(), completionHandler: &*completion];
+        });
+    }
+
+    pub(super) fn retain(ids: &[String], inline: &[String]) {
+        WAITING.with(|waiting| waiting.borrow_mut().retain(|id, _| ids.contains(id)));
+        SURFACES.with(|surfaces| {
+            let mut surfaces = surfaces.borrow_mut();
+            surfaces.retain(|id, _| ids.contains(id));
+            for (id, surface) in surfaces.iter() {
+                if surface.expanded.is_none() {
+                    set_hidden(&surface.container, !inline.contains(id));
+                }
+            }
+        });
+    }
+
+    pub(super) fn place(id: &str, bounds: Bounds<Pixels>, window: &Window, cx: &mut gpui::App) {
         if id.len() != 32 || !id.bytes().all(|value| value.is_ascii_hexdigit()) { return; }
         let Ok(handle) = HasWindowHandle::window_handle(window) else { return; };
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return; };
         let host = unsafe { &*(handle.ns_view.as_ptr() as *const AnyObject) };
         let mask = window.content_mask().bounds;
         let clipped = bounds.intersect(&mask);
+        let made = SURFACES.with(|surfaces| surfaces.borrow().contains_key(id));
+        let visible = clipped.size.width > px(0.0) && clipped.size.height > px(0.0);
+        if !made && !ready(id, bounds, visible, window, cx) { return; }
+        let probing = !made && WANTED.with(|wanted| wanted.borrow().contains(id));
         SURFACES.with(|surfaces| unsafe {
             let mut surfaces = surfaces.borrow_mut();
             let surface = surfaces.entry(id.to_owned()).or_insert_with(|| {
                 let configuration: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
+                let controller: Retained<AnyObject> = msg_send![&*configuration, userContentController];
+                let handler: Retained<AnyObject> = msg_send![handler_class(), new];
+                let handler_name = NSString::from_str("computer");
+                let _: () = msg_send![&*controller, addScriptMessageHandler: &*handler, name: &*handler_name];
                 let store: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore];
                 let _: () = msg_send![&*configuration, setWebsiteDataStore: &*store];
-                let allocated: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
+                let allocated: Allocated<AnyObject> = msg_send![web_class(), alloc];
                 let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: Rect::default(), configuration: &*configuration];
-                let container: Retained<AnyObject> = msg_send![class!(NSView), new];
+                let key = NSString::from_str("drawsBackground");
+                let no: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithBool: Bool::NO];
+                let _: () = msg_send![&*web, setValue: &*no, forKey: &*key];
+                let _: () = msg_send![&*web, setHidden: Bool::YES];
+                let container: Retained<AnyObject> = msg_send![preview_class(), new];
                 let _: () = msg_send![&*container, setWantsLayer: Bool::YES];
                 let layer: Retained<AnyObject> = msg_send![&*container, layer];
                 let _: () = msg_send![&*layer, setMasksToBounds: Bool::YES];
+                let _: () = msg_send![&*layer, setCornerRadius: 12.0f64];
+                let _: () = msg_send![&*layer, setBorderWidth: 1.0f64];
+                let color: Retained<AnyObject> = msg_send![class!(NSColor), separatorColor];
+                let color: *const CGColor = msg_send![&*color, CGColor];
+                let _: () = msg_send![&*layer, setBorderColor: color];
                 let _: () = msg_send![&*container, addSubview: &*web];
-                let address = NSString::from_str(&format!("http://127.0.0.1:47824/s/{id}"));
-                let url: Retained<AnyObject> = msg_send![class!(NSURL), URLWithString: &*address];
-                let request: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: &*url];
-                let _: *mut AnyObject = msg_send![&*web, loadRequest: &*request];
-                Surface { container, web, expanded: None }
+                ENDPOINT.with(|endpoint| load(&web, id, endpoint.borrow().as_deref()));
+                let _: () = msg_send![host, addSubview: &*container];
+                Surface { container, web, expanded: None, closing: false, inline_frame: Rect::default(), clip_frame: Rect::default(), chrome: String::new() }
             });
-            if let Some(expanded) = &surface.expanded {
-                let visible: Bool = msg_send![&**expanded, isVisible];
-                if visible.as_bool() { return; }
-                surface.expanded = None;
-                let _: () = msg_send![&*surface.container, addSubview: &*surface.web];
+            let chrome = chrome_options();
+            if surface.chrome != chrome {
+                install_chrome(&surface.web);
+                surface.chrome = chrome;
             }
-            let _: () = msg_send![host, addSubview: &*surface.container];
             let host_bounds: Rect = msg_send![host, bounds];
             let flipped: Bool = msg_send![host, isFlipped];
             let left = f64::from(f32::from(clipped.left()));
             let top = f64::from(f32::from(clipped.top()));
-            let width = f64::from(f32::from(clipped.size.width));
-            let height = f64::from(f32::from(clipped.size.height));
+            let width = f64::from(f32::from(clipped.size.width)).max(0.0);
+            let height = f64::from(f32::from(clipped.size.height)).max(0.0);
             let frame = Rect { origin: Point { x: left, y: if flipped.as_bool() { top } else { host_bounds.size.height-top-height } }, size: Size { width, height } };
-            let _: () = msg_send![&*surface.container, setFrame: frame];
             let web_frame = Rect { origin: Point { x: f64::from(f32::from(bounds.left()))-left, y: height-f64::from(f32::from(bounds.bottom()))+top }, size: Size { width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)) } };
-            let _: () = msg_send![&*surface.web, setFrame: web_frame];
+            surface.inline_frame = web_frame;
+            surface.clip_frame = frame;
+            if let Some(overlay) = &surface.expanded {
+                set_frame(overlay, host_bounds);
+            } else {
+                set_frame(&surface.container, frame);
+                set_frame(&surface.web, web_frame);
+                set_hidden(&surface.container, width == 0.0 || height == 0.0);
+            }
+            apply_mask(surface);
         });
+        if probing {
+            probe(id);
+        }
     }
 
     pub(super) fn expand(id: &str) {
@@ -135,13 +471,256 @@ mod native {
             let mut surfaces = surfaces.borrow_mut();
             let Some(surface) = surfaces.get_mut(id) else { return; };
             if surface.expanded.is_some() { return; }
-            let allocated: Allocated<AnyObject> = msg_send![class!(NSWindow), alloc];
-            let rect = Rect { origin: Point { x: 100.0, y: 100.0 }, size: Size { width: 1024.0, height: 576.0 } };
-            let window: Retained<AnyObject> = msg_send![allocated, initWithContentRect: rect, styleMask: 15usize, backing: 2usize, defer: Bool::NO];
-            let _: () = msg_send![&*window, setReleasedWhenClosed: Bool::NO];
-            let _: () = msg_send![&*window, setContentView: &*surface.web];
-            let _: () = msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
-            surface.expanded = Some(window);
+            let host: Retained<AnyObject> = msg_send![&*surface.container, superview];
+            let rect: Rect = msg_send![&*host, bounds];
+            let overlay = surface.container.clone();
+            let identifier = NSString::from_str("fennec-computer-expanded");
+            let _: () = msg_send![&*overlay, setIdentifier: &*identifier];
+            set_frame(&overlay, rect);
+            let _: () = msg_send![&*overlay, setAutoresizingMask: 18usize];
+            let _: () = msg_send![&*overlay, setWantsLayer: Bool::YES];
+            let layer: Retained<AnyObject> = msg_send![&*overlay, layer];
+            let background: gpui::Rgba = crate::ui::c("f_bg").into();
+            let color: Retained<AnyObject> = msg_send![class!(NSColor), colorWithSRGBRed: background.r as f64, green: background.g as f64, blue: background.b as f64, alpha: 1.0f64];
+            let color: *const CGColor = msg_send![&*color, CGColor];
+            let _: () = msg_send![&*layer, setBackgroundColor: color];
+            let _: () = msg_send![&*layer, setCornerRadius: 0.0f64];
+            let _: () = msg_send![&*layer, setBorderWidth: 0.0f64];
+            let _: () = msg_send![&*layer, setZPosition: 2.0f64];
+            let _: () = msg_send![&*layer, setMask: std::ptr::null::<AnyObject>()];
+            let frame = Rect { origin: Point { x: 12.0, y: 12.0 }, size: Size { width: (rect.size.width-24.0).max(1.0), height: (rect.size.height-24.0).max(1.0) } };
+            let _: () = msg_send![&*surface.web, setFrame: frame];
+            let _: () = msg_send![&*surface.web, setAutoresizingMask: 18usize];
+            let _: () = msg_send![&*surface.web, setWantsLayer: Bool::YES];
+            let web_layer: Retained<AnyObject> = msg_send![&*surface.web, layer];
+            let _: () = msg_send![&*web_layer, setCornerRadius: 12.0f64];
+            let _: () = msg_send![&*web_layer, setMasksToBounds: Bool::YES];
+            let _: () = msg_send![&*host, addSubview: &*overlay];
+            let window: Retained<AnyObject> = msg_send![&*host, window];
+            let _: Bool = msg_send![&*window, makeFirstResponder: &*surface.web];
+            let _: () = msg_send![&*window, invalidateCursorRectsForView: &*host];
+            mode(&surface.web, true);
+            fade(&overlay, true);
+            surface.expanded = Some(overlay);
         });
+    }
+
+    fn fade(view: &AnyObject, entering: bool) {
+        unsafe {
+            let key = NSString::from_str("opacity");
+            let animation: Retained<AnyObject> = msg_send![class!(CABasicAnimation), animationWithKeyPath: &*key];
+            let from: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: if entering { 0.0f64 } else { 1.0f64 }];
+            let to: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: if entering { 1.0f64 } else { 0.0f64 }];
+            let _: () = msg_send![&*animation, setFromValue: &*from];
+            let _: () = msg_send![&*animation, setToValue: &*to];
+            let curve = if entering { super::super::motion::DIALOG_CURVE } else { super::super::motion::EXIT };
+            let timing: *mut AnyObject = class!(CAMediaTimingFunction).send_message(Sel::register(c"functionWithControlPoints::::"), (curve.0, curve.1, curve.2, curve.3));
+            let timing = Retained::retain(timing).unwrap();
+            let _: () = msg_send![&*animation, setTimingFunction: &*timing];
+            let duration = super::super::motion::exit_duration(if entering { super::super::motion::DIALOG.duration } else { super::super::motion::DIALOG_OUT });
+            let _: () = msg_send![&*animation, setDuration: duration.as_secs_f64()];
+            let layer: Retained<AnyObject> = msg_send![view, layer];
+            let _: () = msg_send![&*layer, setOpacity: if entering { 1.0f32 } else { 0.0f32 }];
+            let _: () = msg_send![&*layer, addAnimation: &*animation, forKey: &*key];
+        }
+    }
+
+    fn collapse(id: &str) {
+        SURFACES.with(|surfaces| unsafe {
+            let mut surfaces = surfaces.borrow_mut();
+            let Some(surface) = surfaces.get_mut(id) else { return; };
+            let Some(overlay) = &surface.expanded else { return; };
+            if surface.closing { return; }
+            surface.closing = true;
+            mode(&surface.web, false);
+            restore_focus(&surface.web, &surface.container);
+            fade(overlay, false);
+            let _: () = msg_send![&**overlay, performSelector: sel!(finishClose:), withObject: std::ptr::null::<AnyObject>(), afterDelay: super::super::motion::exit_duration(super::super::motion::DIALOG_OUT).as_secs_f64()];
+        });
+    }
+
+    fn surface_id(view: &AnyObject) -> Option<String> {
+        SURFACES.with(|surfaces| surfaces.borrow().iter().find(|(_, surface)| {
+            std::ptr::eq(&*surface.web, view) || std::ptr::eq(&*surface.container, view) || surface.expanded.as_ref().is_some_and(|overlay| std::ptr::eq(&**overlay, view))
+        }).map(|(id, _)| id.clone()))
+    }
+
+    fn mode(web: &AnyObject, interactive: bool) {
+        unsafe {
+            let script = NSString::from_str(if interactive { "window.fennecComputerMode?.(true)" } else { "window.fennecComputerMode?.(false)" });
+            let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+        }
+    }
+
+    unsafe extern "C-unwind" fn script_message(_: &AnyObject, _: Sel, _: &AnyObject, message: &AnyObject) {
+        unsafe {
+            let web: Option<Retained<AnyObject>> = msg_send![message, webView];
+            let Some(web) = web else { return; };
+            let body: Retained<AnyObject> = msg_send![message, body];
+            let body: Retained<NSString> = msg_send![&*body, description];
+            match body.to_string().as_str() {
+                "ready" => {
+                    install_chrome(&web);
+                    set_hidden(&web, false);
+                    if let Some(id) = surface_id(&web) {
+                        let interactive = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some() && !surface.closing));
+                        mode(&web, interactive);
+                    }
+                }
+                "close" => { if let Some(id) = surface_id(&web) { collapse(&id); } }
+                _ => {}
+            }
+        }
+    }
+
+    fn handler_class() -> &'static AnyClass {
+        static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
+        CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"FennecComputerMessages", class!(NSObject)).unwrap();
+            unsafe { builder.add_method(sel!(userContentController:didReceiveScriptMessage:), script_message as unsafe extern "C-unwind" fn(_, _, _, _)); }
+            builder.register()
+        })
+    }
+
+    fn escape(web: &AnyObject, event: &AnyObject) -> bool {
+        let code: u16 = unsafe { msg_send![event, keyCode] };
+        if code != 53 { return false; }
+        if let Some(id) = surface_id(web) { collapse(&id); return true; }
+        false
+    }
+
+    unsafe extern "C-unwind" fn preview_hit(view: &AnyObject, _: Sel, point: Point) -> *mut AnyObject {
+        let hit: *mut AnyObject = unsafe { msg_send![super(view, class!(NSView)), hitTest: point] };
+        let identifier: Option<Retained<NSString>> = unsafe { msg_send![view, identifier] };
+        let expanded = identifier.is_some_and(|identifier| identifier.to_string() == "fennec-computer-expanded");
+        let app: Retained<AnyObject> = unsafe { msg_send![class!(NSApplication), sharedApplication] };
+        let event: Option<Retained<AnyObject>> = unsafe { msg_send![&*app, currentEvent] };
+        if !expanded && event.is_some_and(|event| unsafe {
+            let kind: usize = msg_send![&*event, type];
+            let modifiers: usize = msg_send![&*event, modifierFlags];
+            matches!(kind, 3 | 4) || (matches!(kind, 1 | 2) && modifiers & (1 << 18) != 0)
+        }) { return std::ptr::null_mut(); }
+        if hit.is_null() || expanded { hit } else { view as *const AnyObject as *mut AnyObject }
+    }
+
+    unsafe extern "C-unwind" fn preview_click(view: &AnyObject, _: Sel, _: &AnyObject) {
+        if let Some(id) = surface_id(view) {
+            let expanded = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some()));
+            if expanded { collapse(&id); } else { expand(&id); }
+        }
+    }
+
+    unsafe extern "C-unwind" fn finish_close(view: &AnyObject, _: Sel, _: *mut AnyObject) {
+        let Some(id) = surface_id(view) else { return; };
+        SURFACES.with(|surfaces| unsafe {
+            let mut surfaces = surfaces.borrow_mut();
+            let Some(surface) = surfaces.get_mut(&id) else { return; };
+            let identifier = NSString::from_str("fennec-computer-preview");
+            let _: () = msg_send![&*surface.container, setIdentifier: &*identifier];
+            let _: () = msg_send![&*surface.web, setAutoresizingMask: 0usize];
+            let _: () = msg_send![&*surface.container, setAutoresizingMask: 0usize];
+            set_frame(&surface.web, surface.inline_frame);
+            set_frame(&surface.container, surface.clip_frame);
+            let script = NSString::from_str("window.fennecComputerInline?.()");
+            let _: () = msg_send![&*surface.web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+            let layer: Retained<AnyObject> = msg_send![&*surface.container, layer];
+            let color: Retained<AnyObject> = msg_send![class!(NSColor), clearColor];
+            let color: *const CGColor = msg_send![&*color, CGColor];
+            let _: () = msg_send![&*layer, setBackgroundColor: color];
+            let _: () = msg_send![&*layer, setCornerRadius: 12.0f64];
+            let _: () = msg_send![&*layer, setBorderWidth: 1.0f64];
+            let _: () = msg_send![&*layer, setZPosition: 0.0f64];
+            let _: () = msg_send![&*layer, setOpacity: 1.0f32];
+            set_hidden(&surface.container, surface.clip_frame.size.width == 0.0 || surface.clip_frame.size.height == 0.0);
+            surface.expanded = None;
+            surface.closing = false;
+            apply_mask(surface);
+        });
+    }
+
+    fn preview_class() -> &'static AnyClass {
+        static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
+        CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"FennecComputerPreview", class!(NSView)).unwrap();
+            unsafe {
+                builder.add_method(sel!(hitTest:), preview_hit as unsafe extern "C-unwind" fn(_, _, _) -> _);
+                builder.add_method(sel!(mouseDown:), preview_click as unsafe extern "C-unwind" fn(_, _, _));
+                builder.add_method(sel!(finishClose:), finish_close as unsafe extern "C-unwind" fn(_, _, _));
+            }
+            builder.register()
+        })
+    }
+
+    fn set_frame(view: &AnyObject, frame: Rect) { unsafe {
+        let current: Rect = msg_send![view, frame];
+        if current != frame { let _: () = msg_send![view, setFrame: frame]; }
+    } }
+
+    fn set_hidden(view: &AnyObject, hidden: bool) { unsafe {
+        let current: Bool = msg_send![view, isHidden];
+        if current.as_bool() != hidden { let _: () = msg_send![view, setHidden: Bool::new(hidden)]; }
+    } }
+
+    fn restore_focus(web: &AnyObject, container: &AnyObject) { unsafe {
+        let window: Option<Retained<AnyObject>> = msg_send![container, window];
+        let host: Option<Retained<AnyObject>> = msg_send![container, superview];
+        if let (Some(window), Some(host)) = (window, host) {
+            let responder: Option<Retained<AnyObject>> = msg_send![&*window, firstResponder];
+            if let Some(responder) = responder {
+                let is_view: Bool = msg_send![&*responder, isKindOfClass: class!(NSView)];
+                if is_view.as_bool() {
+                    let inside: Bool = msg_send![&*responder, isDescendantOf: web];
+                    if inside.as_bool() {
+                        let _: Bool = msg_send![&*window, makeFirstResponder: &*host];
+                        let _: () = msg_send![&*window, invalidateCursorRectsForView: &*host];
+                    }
+                }
+            }
+        }
+    } }
+
+    fn chrome_options() -> String {
+        let icon = crate::ui::FILES.iter().find(|(path, _)| *path == "icons/close.svg").unwrap().1;
+        let color = |name| {
+            let color: gpui::Rgba = crate::ui::c(name).into();
+            format!("rgba({},{},{},{})", color.r * 255.0, color.g * 255.0, color.b * 255.0, color.a)
+        };
+        let options = serde_json::json!({"icon": String::from_utf8_lossy(icon), "label": super::t("computer_close"), "muted": color("f_muted"), "text": color("f_text"), "hover": color("f_line"), "background": color("f_bg")});
+        options.to_string()
+    }
+
+    fn install_chrome(web: &AnyObject) { unsafe {
+        let options = chrome_options();
+        let script = NSString::from_str(&format!("({})({options})", include_str!("computer_chrome.js")));
+        let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+    } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{status, waiting_page, Status};
+
+    #[test]
+    fn closed_browser_is_a_quiet_status_not_an_error() {
+        assert_eq!(status("active"), Status::Live);
+        assert_eq!(status("done"), Status::Done);
+        for state in ["failed", "closed", ""] { assert_eq!(status(state), Status::Closed, "{state}"); }
+        let file: serde_json::Value = serde_json::from_str(include_str!("../../../native/macos/UI/translations.json")).unwrap();
+        let rows = &file["messages"];
+        let closed = &rows["desktop.computer_closed"];
+        assert_eq!(closed["en-US"], "Browser closed");
+        // "Browser closed" in Chinese, escaped to keep source English.
+        assert_eq!(closed["zh-CN"], "\u{6d4f}\u{89c8}\u{5668}\u{5df2}\u{5173}\u{95ed}");
+        assert!(rows.get("desktop.computer_unavailable").is_none());
+        // Distinct from the temporary state, which reconnects by itself.
+        assert_ne!(closed["en-US"], rows["desktop.computer_reconnecting"]["en-US"]);
+    }
+
+    #[test]
+    fn unreachable_frame_says_reconnecting_and_escapes_it() {
+        let page = waiting_page("Reconnecting…");
+        assert!(page.contains(">Reconnecting…</div>"));
+        assert!(!page.contains("<script"));
+        assert!(waiting_page("<b>&").contains("&lt;b&gt;&amp;"));
     }
 }

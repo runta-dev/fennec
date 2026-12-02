@@ -241,6 +241,7 @@ func TestTypeAnswerKeys(t *testing.T) {
 		{"two questions", ask(single, multi), board.Answer{Picks: [][]int{{1}, {0, 2}}}, 0, []string{"keys 2", "keys 1", "keys 3", "keys tab", "keys 1"}},
 		{"one multi-select", ask(multi), board.Answer{Picks: [][]int{{1}}}, 0, []string{"keys 2", "keys tab", "keys 1"}},
 		{"typed", ask(single), board.Answer{Text: "Medium"}, 0, []string{"keys 3", "send Medium (force)"}},
+		{"separate typed answers", ask(single, single), board.Answer{Texts: []string{"Medium", "Extra large"}}, 0, []string{"keys 3", "send Medium (force)", "keys 3", "send Extra large (force)", "keys 1"}},
 		{"typed multi-select", ask(single, multi), board.Answer{Picks: [][]int{{0}}, Text: "Pickles"}, 1, []string{"keys esc", "send > Size?\n\nS\n\n> Extras?\n\nPickles"}},
 		{"allow", board.Question{App: "claude-code", Kind: "permission"}, board.Answer{Allow: &yes}, 0, []string{"keys 1"}},
 		{"deny", board.Question{App: "claude-code", Kind: "permission"}, board.Answer{Allow: &no}, 0, []string{"keys esc"}},

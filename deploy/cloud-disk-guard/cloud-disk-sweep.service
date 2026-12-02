@@ -1,0 +1,11 @@
+[Unit]
+Description=Cloud disk guard: reclaim finished worktrees, cap caches, and keep root disk under 85% (FEN-668)
+
+[Service]
+Type=oneshot
+User=root
+Environment=HOME=/root
+Environment=PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/root/.local/bin/cloud-disk-guard sweep --threshold=85 --log=/root/.local/state/cloud-disk-sweep.log

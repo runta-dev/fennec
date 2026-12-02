@@ -48,6 +48,9 @@ type Tools struct {
 	// nothing else (the person, a finished thread) did: its posts are
 	// tagged with them (FEN-410). Empty once anything else is handed over.
 	Watchers *[]string
+	// Wakes are every watcher wake handed to this run (even when mixed with
+	// thread events or messages), so Work progress can record its actions.
+	Wakes *[]board.OwnerWake
 	// Ingestions is the supervisor, for the ingestion tool; nil outside the
 	// queue service.
 	Ingestions IngestionControl
@@ -243,6 +246,28 @@ func personIDs(messages []board.MainMessage) []int {
 
 var toolList = []map[string]any{
 	{
+		"name":        "form",
+		"description": "Ask the person using an inline form. Use kind decision for approval, task for an action they must do (done/cannot), form for fields. Fields have id, label, kind (single/multi/text), required, options [{id,label}], other, format (email/url/number). Stepwise shows one field at a time. Optional number routes the response to a thread. Responses wake you as structured JSON. Do not request passwords, credentials or payment details.",
+		"inputSchema": map[string]any{
+			"type": "object", "required": []string{"question", "form"}, "additionalProperties": false,
+			"properties": map[string]any{
+				"question": map[string]any{"type": "string"},
+				"form": map[string]any{"type": "object", "required": []string{"kind"}, "properties": map[string]any{
+					"kind":   map[string]any{"type": "string", "enum": []string{"form", "decision", "task"}},
+					"number": map[string]any{"type": "integer"}, "stepwise": map[string]any{"type": "boolean"},
+					"question_id": map[string]any{"type": "string", "description": "For a thread waiting on a native question, use its exact question ID. Fields must preserve its question order, labels and option order, with required=true; a permission question needs kind=decision. Omitted IDs are captured from the current question."},
+					"fields": map[string]any{"type": "array", "items": map[string]any{"type": "object", "required": []string{"id", "label", "kind"}, "properties": map[string]any{
+						"id": map[string]any{"type": "string"}, "label": map[string]any{"type": "string"},
+						"kind":     map[string]any{"type": "string", "enum": []string{"single", "multi", "text"}},
+						"required": map[string]any{"type": "boolean"}, "other": map[string]any{"type": "boolean"},
+						"format":  map[string]any{"type": "string", "enum": []string{"email", "url", "number"}},
+						"options": map[string]any{"type": "array", "items": map[string]any{"type": "object", "required": []string{"id", "label"}, "properties": map[string]any{"id": map[string]any{"type": "string"}, "label": map[string]any{"type": "string"}}}},
+					}}},
+				}},
+			},
+		},
+	},
+	{
 		"name":        "finish",
 		"description": "End this turn explicitly, without another model call. Put last in the same batch as final actions once no further results need inspection. Human messages must already be answered with post. Any tool error or refused review button cancels finish so you can recover. Do not use with lookups whose results you still need.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
@@ -253,7 +278,8 @@ var toolList = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"text":  map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"setup": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Routine identifiers whose login/setup instructions this message delivers (from a service setup wake). Include only services with a concrete next action or an explicit login blocker in this message. Records actual reminder delivery; unrelated updates do not count."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
 				"items": map[string]any{"type": "array",
@@ -275,16 +301,17 @@ var toolList = []map[string]any{
 	{
 		"name": "thread",
 		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent). " +
-			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = start a failed or needs-you thread again at once). " +
+			"action=status changes a thread's status (needs ref and status: done = mark it done, stopping its session first if it is still running; stop = stop a running thread's session without closing it (it then needs the person); reopen = reopen a done thread; retry = start it again at once, stopping a running session first). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
 			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying). " +
-			"action=ask puts a decision only the person can make about a needs-you thread to them, as its own short channel message with Approve / Disagree buttons (needs ref and question; approve = the follow-up Approve sends the thread, or, when its agent waits on a question in its session, answers / allow as for answer). Approve sends that answer to the thread for them, so they type nothing; Disagree sends nothing and tells you. One ask per thread; it replaces your earlier unanswered ask about it. Never put such a question inside a summary or another post.",
+			"action=ask puts a decision or manual action request only the person can handle about a needs-you thread to them, as its own short channel message with semantic buttons (needs ref and question; kind = \"approve\" for Approve / Disagree [default], or \"action\" for I did it / Not now when asking the person to perform a step themselves; approve = the follow-up the primary button sends the thread, or, when its agent waits on a question in its session, answers / allow as for answer). The primary button sends that answer to the thread for them, so they type nothing; the secondary button sends nothing and tells you. One ask per thread; it replaces your earlier unanswered ask about it. Never put such a question inside a summary or another post.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action":   map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer", "ask"}},
-				"question": map[string]any{"type": "string", "description": "ask: the message the person sees, in their language: one or two sentences with the exact decision and your recommendation, at most 300 characters, no headings or lists (the details stay in the thread). Don't name the buttons."},
-				"approve":  map[string]any{"type": "string", "description": "ask: the follow-up Approve sends to the thread's agent as the person's answer, complete enough to act on (e.g. \"Approved: go ahead with the four-routine plan you proposed.\"). For a question waiting in the agent's session give answers / allow instead (approve then only adds words)."},
+				"kind":     map[string]any{"type": "string", "enum": []string{"approve", "action"}, "description": "ask: button semantics (default \"approve\"). Use \"approve\" (Approve / Disagree) when asking the person to approve a plan, choice, recommendation, or permission. Use \"action\" (I did it / Not now) when asking the person to perform a manual step themselves (sign in, open a link, change a setting, switch Wi-Fi, configure a dashboard) and confirm once done."},
+				"question": map[string]any{"type": "string", "description": "ask: the message the person sees, in their language: one or two sentences with the exact decision/recommendation or manual step, at most 300 characters, no headings or lists (the details stay in the thread). Don't name the buttons."},
+				"approve":  map[string]any{"type": "string", "description": "ask: the follow-up the primary button (Approve or I did it) sends to the thread's agent as the person's reply, complete enough to act on (e.g. \"Approved: go ahead with the four-routine plan you proposed.\" or \"Done: renamed the device and disabled key expiry.\"). For a question waiting in the agent's session give answers / allow instead (approve then only adds words)."},
 				"answers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer, ask: per question of the agent's question, in order: the chosen option's label (several labels joined with \" + \" for a multi-select), or the person's own words."},
 				"allow":    map[string]any{"type": "boolean", "description": "answer, ask, permission prompt: true allows it, false denies it."},
 				"title":    map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
@@ -293,7 +320,7 @@ var toolList = []map[string]any{
 				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
 				"agent":       map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
 				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer, ask: the thread, e.g. FEN-12."},
-				"status":      map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
+				"status":      map[string]any{"type": "string", "enum": []string{"done", "stop", "reopen", "retry"}},
 				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images or files the person posted in the channel, to give the thread's agent."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of files or images the person posted in the channel, to give the thread's agent."},
@@ -307,6 +334,32 @@ var toolList = []map[string]any{
 // Call runs one tool and returns its text result.
 func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	switch name {
+	case "secret_use":
+		var input struct {
+			Message          int
+			Field, Reference string
+		}
+		if json.Unmarshal(raw, &input) != nil {
+			return "", errors.New("invalid arguments")
+		}
+		status, err := t.Store.UseFormSecret(t.Project, input.Message, input.Field, input.Reference, 0, "")
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("One-time operation completed with HTTP status %d. The reference is consumed.", status), nil
+	case "form":
+		var input struct {
+			Question string
+			Form     board.MessageForm
+		}
+		if json.Unmarshal(raw, &input) != nil {
+			return "", errors.New("invalid arguments")
+		}
+		message, err := t.Store.PostForm(t.Project, input.Question, input.Form)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Posted form message #%d. Its structured response will wake you. Never request secrets in ordinary text fields.", message.ID), nil
 	case "finish":
 		var parameters map[string]any
 		if json.Unmarshal(raw, &parameters) != nil || parameters == nil || len(parameters) != 0 {
@@ -315,6 +368,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return "Finished.", nil
 	case "post":
 		var in struct {
+			Setup       []string
 			Text, After string
 			Review      []string
 			Items       []struct{ Ref, Text string }
@@ -358,7 +412,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
-		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify}
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Setup: in.Setup}
 		if t.Model != nil {
 			reply.Model = *t.Model
 		}
@@ -402,7 +456,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string
-			Question, Approve                             string
+			Kind, Question, Approve                       string
 			// Project is not in the schema; an agent that still names
 			// another project is told it can't file there.
 			Project                      string
@@ -417,7 +471,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return t.answer(in.Ref, in.Answers, in.Allow, in.Text)
 		}
 		if in.Action == "ask" {
-			return t.ask(in.Ref, in.Question, in.Approve, in.Answers, in.Allow)
+			return t.ask(in.Ref, in.Kind, in.Question, in.Approve, in.Answers, in.Allow)
 		}
 		if name := strings.TrimSpace(in.Project); name != "" {
 			if p, err := t.Store.Project(t.Project); err != nil || (name != p.ID && !strings.EqualFold(name, p.Key) && !strings.EqualFold(name, p.Name)) {
@@ -487,6 +541,10 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
 		}
+		ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+		if t.inAgendaWake() {
+			t.recordAgendaAction(ref, r.Number, "create", "filed", oneLine(r.Title, 160), ref+" started: "+oneLine(r.Title, 120))
+		}
 		// #570: a thread filed while acting on triggers alone is the
 		// trigger's, not the person's: closed without their acceptance.
 		if t.Watchers != nil && len(*t.Watchers) > 0 {
@@ -500,31 +558,69 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
-		var r board.Request
+		r, err := t.Store.Request(p.ID, n)
+		if err != nil {
+			return "", err
+		}
+		// FEN-615: a running thread is stopped first (its session ends even
+		// mid-turn), never refused for running and never shown as failed.
+		running := r.Running()
 		switch status {
 		case "done":
-			r, err = t.Store.Change(p.ID, n, board.Resolved)
+			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopDone)
+		case "stop":
+			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopOnly)
 		case "reopen":
+			if r.Status != board.Resolved {
+				return fmt.Sprintf("%s-%d is already open (%s).", p.Key, n, statusName(r.Status)), nil
+			}
 			r, err = t.Store.Change(p.ID, n, board.NeedsYou)
 		case "retry":
-			r, err = t.Store.Retry(p.ID, n)
+			if running {
+				r, err = t.Store.Stop(p.ID, n, t.Author, board.StopRetry)
+			} else {
+				r, err = t.Store.Retry(p.ID, n)
+			}
 		default:
-			return "", errors.New("status is done, reopen or retry")
+			return "", errors.New("status is done, stop, reopen or retry")
 		}
 		if errors.Is(err, board.ErrConflict) {
-			return "", fmt.Errorf("%s-%d is %s; %s does not apply to it", p.Key, n, r.Status, status)
+			if status == "stop" {
+				return "", fmt.Errorf("%s-%d is %s, not running; nothing to stop", p.Key, n, statusName(r.Status))
+			}
+			return "", fmt.Errorf("%s-%d is %s; %s does not apply to it", p.Key, n, statusName(r.Status), status)
 		}
 		if err != nil {
 			return "", err
 		}
-		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), map[string]string{"done": "marked done", "reopen": "reopened", "retry": "retried"}[status], status, "")
+		verb := map[string]string{"done": "marked done", "stop": "stopped", "reopen": "reopened", "retry": "retried"}[status]
+		if running && status == "done" {
+			verb = "stopped and marked done"
+		}
+		ref := fmt.Sprintf("%s-%d", p.Key, n)
+		t.noteAction(n, ref, verb, status, "")
 		if r.Trigger != "" && status == "done" {
 			// #572: a trigger's thread closes in its activity, not the channel.
-			ref := fmt.Sprintf("%s-%d", p.Key, n)
 			t.Store.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: r.Trigger, Kind: board.IngestionAction, Ref: ref, Number: n,
 				Text: ref + " done: " + oneLine(r.Title, 120), Code: "closed", Verb: "done", Detail: oneLine(r.Title, 160)})
 		}
-		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
+		if _, isFinding := t.Findings[n]; !isFinding && t.inAgendaWake() {
+			switch status {
+			case "done":
+				if r.Trigger != board.AgendaName && r.Trigger != board.DemandReviewName {
+					t.recordAgendaAction(ref, n, "done", "closed", oneLine(r.Title, 160), ref+" done: "+oneLine(r.Title, 120))
+				}
+			case "stop", "retry", "reopen":
+				t.recordAgendaAction(ref, n, status, "", oneLine(r.Title, 160), ref+" "+verb+": "+oneLine(r.Title, 120))
+			}
+		}
+		switch {
+		case running && status == "retry":
+			return fmt.Sprintf("Stopping %s-%d's run; a new run starts as soon as its session has ended.", p.Key, n), nil
+		case running:
+			return fmt.Sprintf("%s-%d is now %s; its session is being stopped.", p.Key, n, statusName(r.Status)), nil
+		}
+		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, statusName(r.Status)), nil
 	case "follow_up":
 		p, n, err := t.find(ref)
 		if err != nil {
@@ -537,7 +633,11 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
-		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
+		ref := fmt.Sprintf("%s-%d", p.Key, n)
+		t.noteAction(n, ref, "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
+		if _, isFinding := t.Findings[n]; !isFinding && t.inAgendaWake() {
+			t.recordAgendaAction(ref, n, "follow_up", "", oneLine(text, 300), ref+" follow-up: "+oneLine(text, 120))
+		}
 		return fmt.Sprintf("Sent to %s-%d (%s).", p.Key, n, r.Status), nil
 	}
 	return "", errors.New("action is create, status, follow_up, answer or ask")
@@ -607,9 +707,9 @@ func (t Tools) sessionAnswer(q *board.Question, answers []string, allow *bool, t
 	return a, nil
 }
 
-// ask posts a decision message about a needs-you thread (FEN-545): the
-// person approves it with one click, which sends the prepared answer.
-func (t Tools) ask(ref, question, approve string, answers []string, allow *bool) (string, error) {
+// ask posts a decision message about a needs-you thread (FEN-545, FEN-571):
+// the person confirms with one click, which sends the prepared answer.
+func (t Tools) ask(ref, kind, question, approve string, answers []string, allow *bool) (string, error) {
 	p, n, err := t.find(ref)
 	if err != nil {
 		return "", err
@@ -621,7 +721,7 @@ func (t Tools) ask(ref, question, approve string, answers []string, allow *bool)
 	if r.Status != board.NeedsYou {
 		return "", fmt.Errorf("%s-%d is %s, not waiting on the person; ask only about a needs-you thread (post a plain message otherwise)", p.Key, n, r.Status)
 	}
-	d := board.Decision{Reply: strings.TrimSpace(approve)}
+	d := board.Decision{Kind: strings.TrimSpace(kind), Reply: strings.TrimSpace(approve)}
 	if q := r.Question; r.Asking() && q.Answerable() && r.Answer == nil {
 		if len(answers) > 0 || allow != nil {
 			a, err := t.sessionAnswer(q, answers, allow, approve)
@@ -642,6 +742,9 @@ func (t Tools) ask(ref, question, approve string, answers []string, allow *bool)
 		return "", err
 	}
 	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "asked the person: "+oneLine(question, 120), "ask", oneLine(question, 300))
+	if m.Proposal != nil && m.Proposal.Decision != nil && m.Proposal.Decision.IsAction() {
+		return fmt.Sprintf("Posted action request #%d for %s-%d with I did it / Not now. Clicking \"I did it\" sends your follow-up to the thread; you hear back if they click \"Not now\". Don't repeat the request in a post.", m.ID, p.Key, n), nil
+	}
 	return fmt.Sprintf("Posted decision message #%d for %s-%d with Approve / Disagree. Approve sends your answer to the thread; you hear back only if they disagree. Don't repeat the question in a post.", m.ID, p.Key, n), nil
 }
 

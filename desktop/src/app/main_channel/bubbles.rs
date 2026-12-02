@@ -19,13 +19,17 @@ pub(in crate::app) type MenuOpen = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut
 /// One message of the list, sent or on its way.
 #[derive(Default)]
 pub(in crate::app) struct Row {
+    pub form_card: bool,
     pub key: String,
     pub agent: bool,
     /// When it was sent (RFC 3339); now for a message on its way.
     pub at: String,
     pub body: SharedString,
     pub images: Option<AnyElement>,
-    pub pending: bool,
+    pub content: Option<AnyElement>,
+    /// A message on its way: drawn this opaque (0.55 until the board has
+    /// it, then easing to solid); None is solid.
+    pub pending: Option<f32>,
     /// FEN-312: a thread event, drawn centred as it is instead of a bubble.
     pub note: Option<AnyElement>,
     pub on_link: Option<LinkClick>,
@@ -34,6 +38,10 @@ pub(in crate::app) struct Row {
     /// FEN-338: the message's first parts, each followed by its buttons
     /// (a review list's items); `body` is what comes after the last one.
     pub sections: Vec<(SharedString, Vec<AnyElement>)>,
+    /// FEN-667: the parsed text of each section and then of `body`, kept
+    /// between builds (`DerivedCache::texts`). Empty, or None for a part:
+    /// that part is parsed by a view of its own, kept only while it's drawn.
+    pub texts: Vec<Option<Entity<gpui_base::text::TextViewState>>>,
     /// FEN-344: how far below its place it is drawn while it rises in (px).
     pub rise: f32,
     /// FEN-366: the quote of the message it replies to, above it.
@@ -107,7 +115,9 @@ pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) ->
         let measurement_key = row.key.clone();
         let item = match row.note {
             Some(note) => h_flex()
+                .debug_selector({ let key = row.key.clone(); move || format!("main-message-{key}") })
                 .w_full()
+                .when_some(row.on_menu, |d, open| d.capture_any_mouse_down(open))
                 .justify_center()
                 .pt(px(10.0))
                 .child(lowered(h_flex().w_full().min_w_0().justify_center().child(note), row.rise))
@@ -191,6 +201,29 @@ pub(super) fn typing(rise: f32) -> AnyElement {
                 // FEN-426: Grok Bot's bubble surface, a 36 px pill.
                 .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill(true)), true))
                 .child(typing_dots()),
+            rise,
+        ))
+        .into_any_element()
+}
+
+/// FEN-609: when no agent or model is available to answer the person's message,
+/// show a restrained notice bubble with a menu-bar action instead of spinning
+/// the typing indicator forever.
+pub(super) fn agent_notice(message: String, action: AnyElement, rise: f32) -> AnyElement {
+    h_flex()
+        .w_full()
+        .pt(px(10.0))
+        .child(lowered(
+            v_flex()
+                .id("main-agent-notice")
+                .debug_selector(|| "main-agent-notice".into())
+                .max_w(relative(0.8))
+                .px(px(14.0))
+                .py(px(9.0))
+                .gap(px(10.0))
+                .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill(true)), true))
+                .child(div().text_size(px(13.5)).text_color(c("f_text")).child(message))
+                .child(h_flex().w_full().justify_end().child(action)),
             rise,
         ))
         .into_any_element()
@@ -284,7 +317,9 @@ mod typing_dot_tests {
 /// when there is no text.
 fn bubble(row: Row, follows: bool) -> AnyElement {
     let fill = fill(row.agent);
-    let has_body = !row.body.trim().is_empty() || !row.sections.is_empty();
+    let has_text = !row.body.trim().is_empty() || !row.sections.is_empty();
+    let has_body = has_text || row.content.is_some() || row.form_card;
+    let action_top = if has_text || row.content.is_some() { 10.0 } else { 0.0 };
     let agent = row.agent;
     let actions_row = |key: String, actions: Vec<AnyElement>, top: f32| {
         // Bottom-right of the bubble, one or several (FEN-316).
@@ -309,11 +344,21 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             .py(px(9.0))
             // FEN-426: Grok Bot's surface (18 px radius, 0.5 px edge); a
             // one-line message of the person's is still a pill (FEN-348).
-            .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill), agent))
+            .map(|d| if row.form_card {
+                d.w(px(560.0)).p(px(16.0)).rounded(px(24.0))
+                    .bg(if crate::settings::get().dark { c("f_card") } else { c("f_text").opacity(fill) })
+                    .border(px(ui::HAIRLINE)).border_color(c("f_text").opacity(0.04))
+            } else { ui::bubble_surface(d, c("f_text").opacity(fill), agent) })
             .map(|d| {
                 let key = row.key.clone();
-                let markdown = |id: String, body: SharedString| {
-                    let text = gpui_base::text::TextView::markdown(SharedString::from(id), body)
+                let texts = row.texts;
+                let markdown = |id: String, body: SharedString, part: usize| {
+                    // FEN-667: the part's kept parse, else a view of its own.
+                    let text = match texts.get(part).and_then(Option::as_ref) {
+                        Some(state) => gpui_base::text::TextView::new(state),
+                        None => gpui_base::text::TextView::markdown(SharedString::from(id), body),
+                    };
+                    let text = text
                         .style(ui::markdown_style())
                         .text_size(px(13.5))
                         .text_color(c("f_text"))
@@ -327,7 +372,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 let mut parts: Vec<AnyElement> = Vec::new();
                 let count = row.sections.len();
                 for (i, (text, actions)) in row.sections.into_iter().enumerate() {
-                    parts.push(markdown(format!("main:{key}:{i}"), text).into_any_element());
+                    parts.push(markdown(format!("main:{key}:{i}"), text, i).into_any_element());
                     // FEN-338: an item's Mark done right after the item.
                     let key = key.clone();
                     parts.push(
@@ -344,12 +389,13 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                     );
                 }
                 if !row.body.trim().is_empty() {
-                    parts.push(markdown(format!("main:{key}:{count}"), row.body).into_any_element());
+                    parts.push(markdown(format!("main:{key}:{count}"), row.body, count).into_any_element());
                 }
                 let selector = key.clone();
                 d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
             })
-            .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, 10.0)))
+            .when_some(row.content, |d, content| d.child(div().min_w_0().max_w_full().mt(px(if has_text { 8.0 } else { 0.0 })).child(content)))
+            .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, action_top)))
     });
     // Grok Bot: the quote sits 4 px above the bubble (the column's gap is 8).
     let quote = row.quote.map(|q| div().flex().min_w_0().max_w_full().mb(px(-4.0)).child(q));
@@ -357,7 +403,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
         .w_full()
         .when(!agent, |d| d.justify_end())
         .pt(px(if follows { 4.0 } else { 10.0 }))
-        .when(row.pending, |d| d.opacity(0.55))
+        .when_some(row.pending, |d, opacity| d.opacity(opacity))
         .group(ROW_GROUP)
         .child(lowered(
             v_flex()
@@ -376,7 +422,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .children(loose_actions)
                 .children(text_bubble)
                 .children(row.tray)
-                .when_some(row.on_menu, |d, open| d.on_mouse_down(MouseButton::Right, open)),
+                .when_some(row.on_menu, |d, open| d.capture_any_mouse_down(open)),
             row.rise,
         ))
         .into_any_element()

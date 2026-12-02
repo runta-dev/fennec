@@ -7,7 +7,9 @@ import (
 	"fennec/internal/computer"
 	"fennec/internal/control"
 	"fennec/internal/hookbridge"
+	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
+	"fennec/internal/updater"
 	"fmt"
 	"io"
 	"os"
@@ -39,6 +41,13 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	method := ""
 	params := map[string]any{}
 	switch args[0] {
+	case "--version", "version":
+		if len(args) != 1 {
+			return true, fmt.Errorf("usage: fen --version")
+		}
+		executable, _ := os.Executable()
+		_, err := fmt.Fprintln(output, updater.BundleVersion(updater.BundlePath(executable)))
+		return true, err
 	case "projects":
 		return true, fenProjectsCommand(args[1:], output)
 	case "threads":
@@ -229,8 +238,22 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		method = "sessions." + args[0]
 		params["session_id"] = args[1]
 	case "send":
+		if len(args) >= 2 && args[1] == "--enter" {
+			if len(args) == 4 && args[3] == "--json" {
+				args = args[:3]
+			}
+			if len(args) != 3 {
+				return true, fmt.Errorf("usage: fen send <session-id> <text> | fen send --enter <session-id>")
+			}
+			method = "sessions.send"
+			params = map[string]any{"session_id": args[2], "text": "\r"}
+			break
+		}
 		if len(args) != 3 {
-			return true, fmt.Errorf("usage: fen send <session-id> <text>")
+			return true, fmt.Errorf("usage: fen send <session-id> <text> | fen send --enter <session-id>")
+		}
+		if !cloudruntime.ValidSendInput(args[2]) {
+			return true, fmt.Errorf("input must contain 1-16384 bytes without NUL (use a lone newline/CR or --enter to press Enter)")
 		}
 		method = "sessions.send"
 		params = map[string]any{"session_id": args[1], "text": args[2]}
@@ -388,7 +411,7 @@ Usage: fen [attach [session-id]]
   fen agent account <agent> [local|cloud]
   fen agent finish|cancel <agent> <session-id>
   fen sessions | launch <agent> [-- <agent arguments>]
-  fen stop <session-id> | read <session-id> | send <session-id> <text>
+  fen stop <session-id> | read <session-id> | send <session-id> <text> | send --enter <session-id>  (lone CR/LF or --enter presses Enter)
   fen approvals | approve <id> [--always] | deny <id> | trust clear
   fen sandbox [status | ask | auto | full]
   fen audit [--blocked | --approved] [--limit <n>] [--clear]
@@ -397,7 +420,7 @@ Usage: fen [attach [session-id]]
   fen settings [theme|language <value> | magpie on|off | auto-update on|off]
   fen login-item status|on|off|settings
   fen predict-stats [--json] [--all] [--since <24h|date>]  (local predictive echo statistics per agent version)
-  fen wrapped [--yes] [--year <yyyy>] [--ask-agent] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]  (your year with your agents, read from this computer only: Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity; lists the agents it found and asks before reading, --yes skips the question; --ask-agent asks up to 3 local agents for a short line about your year using your stats only; writes the page to the cache folder and opens it in your browser, --no-open only prints the path, --html writes it to a folder you choose (wrapped-out when none is given), --json prints the numbers instead; PNG cards when a local Chrome is found; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
+  fen wrapped [--yes] [--year <yyyy>] [--ask-agent] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]  (your year with your agents, read from this computer only: Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity; asks before reading; --yes skips the question; --ask-agent asks up to 3 local agents for a short line about your year using your stats only; writes the page to the cache folder and opens it in your browser, --no-open only prints the path, --html writes it to a folder you choose (wrapped-out when none is given), --json prints the numbers instead; PNG cards when a local Chrome is found; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
 
 Picker: ↑/↓ j/k select · enter attach · x kill · r refresh · esc quit
 Control commands return JSON; --json is accepted explicitly.

@@ -6,7 +6,7 @@ not rebuild the application or rerun historical live benchmarks.
 
 ## Current entry points
 
-- [User guide](../README.md) and [Simplified Chinese guide](README_ZH.md): supported
+- [User guide](../README.md) and localized guides ([Simplified Chinese](README_ZH.md), [Traditional Chinese](README_ZH_TW.md), [Japanese](README_JA.md), [Korean](README_KO.md), [Spanish](README_ES.md), [French](README_FR.md), [German](README_DE.md), [Portuguese](README_PT.md), [Russian](README_RU.md)): supported
   agents, setup, sessions, local access, and billing boundaries.
 - [Design](../DESIGN.md): implemented architecture and remaining offline-task
   requirements. The old scaffold descriptions have been removed.

@@ -100,6 +100,7 @@ func serveControl(arguments []string) error {
 	// Acquire the control socket before any Keychain access so competing starts
 	// cannot create duplicate system authorization prompts.
 	return control.Serve(ctx, socket, controller.Handlers(), func() {
+		installComputerServer(ctx, services)
 		if err := refreshInstalledLaunchers(home, executable); err != nil {
 			_ = writePublicJSON(filepath.Join(home, ".config/fennec/diagnostics/launchers.json"), map[string]string{"error": err.Error()})
 		}
@@ -180,6 +181,8 @@ func defaultBaseCredentials(home, executable string) account.Credentials {
 
 func newControlApplication(ctx context.Context, home, executable string) (*account.Manager, *daemonServices, *controlplane.Controller) {
 	settings := newDesktopSettings(home)
+	// FEN-588: one Appearance and Language for the menu bar and Desktop.
+	_ = settings.shareAppearance(home)
 	initialEnv := runta.ActiveEnvironment(home)
 	baseCreds := defaultBaseCredentials(home, executable)
 	credentials := &account.ScopedCredentials{
@@ -232,11 +235,10 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
 	installPreviewServer(ctx, services)
-	installComputerServer(ctx, services)
 	installPlanResize(ctx, services)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)
-	installDesktopWindowSettings(home, controller)
+	installDesktopWindowSettings(home, controller, settings)
 	installLogExport(home, executable, controller)
 	controller.Settings = func() any {
 		auditRes, _ := auditStore.Query(audit.QueryOptions{SummaryOnly: true})
@@ -312,5 +314,6 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installCloudControl(home, services, controller, func(token string) cloudstate.Backend {
 		return runta.NewClient(home, token)
 	})
+	installCloudComputers(home, services, controller, nil)
 	return manager, services, controller
 }

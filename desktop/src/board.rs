@@ -81,6 +81,9 @@ pub struct Project {
     pub agents: Vec<String>,
     pub open: usize,
     pub needs_you: usize,
+    /// FEN-619: archived projects stay in the board with all history intact
+    /// but are hidden from the active sidebar list and shown read-only.
+    pub archived: bool,
 }
 
 impl Project {
@@ -214,6 +217,36 @@ pub struct Message {
     /// e.g. a player on Discord. Messages with neither this nor `agent` are
     /// the project's own people, shown with an Owner badge.
     pub external: Option<External>,
+}
+
+/// Authors the board writes itself, never a person's account (FEN-631).
+const BOARD_AUTHORS: &[&str] = &["system", "agenda", "owner"];
+
+impl Message {
+    /// FEN-631: the name to show for the message's author. The board belongs
+    /// to one account, so a message from neither an agent nor someone outside
+    /// the project (`external`) is that account's own, whichever device sent
+    /// it: it shows the account's name. Older records hold the sending Mac's
+    /// login name (`$USER`) and stay as written; only the shown name changes,
+    /// and without an account name the recorded one is shown.
+    pub fn shown_author(&self, account: Option<&str>) -> String {
+        if !self.agent.is_empty() {
+            return self.agent.clone();
+        }
+        if let Some(e) = self.external.as_ref().filter(|e| !e.name.is_empty()) {
+            return e.name.clone();
+        }
+        person_name(&self.author, account)
+    }
+}
+
+/// FEN-631: a person's message on this account's board shows the account's
+/// name; the board's own authors and an unknown account keep `author`.
+pub fn person_name(author: &str, account: Option<&str>) -> String {
+    match account.map(str::trim).filter(|a| !a.is_empty()) {
+        Some(account) if !BOARD_AUTHORS.contains(&author) => account.to_owned(),
+        _ => author.to_owned(),
+    }
 }
 
 /// The author of Feedback: their name on a channel, and the setup they sent
@@ -509,6 +542,25 @@ pub(crate) mod test_board {
 #[cfg(test)]
 mod thread_tests {
     #[test]
+    fn own_messages_show_the_account_name_fen631() {
+        use super::{External, Message};
+        let from_mac = Message { author: "fenqa608".into(), ..Default::default() };
+        assert_eq!(from_mac.shown_author(Some("Shiqi Mei")), "Shiqi Mei");
+        assert_eq!(from_mac.shown_author(Some("  ")), "fenqa608", "no account name: the recorded author");
+        assert_eq!(from_mac.shown_author(None), "fenqa608");
+        let agent = Message { author: "claude".into(), agent: "claude".into(), ..Default::default() };
+        assert_eq!(agent.shown_author(Some("Shiqi Mei")), "claude");
+        let outside = Message {
+            author: "Edward".into(),
+            external: Some(External { name: "Edward".into(), channel: "discord".into(), context: None }),
+            ..Default::default()
+        };
+        assert_eq!(outside.shown_author(Some("Shiqi Mei")), "Edward");
+        assert_eq!(super::person_name("system", Some("Shiqi Mei")), "system");
+        assert_eq!(super::person_name("shiqimei", Some("Shiqi Mei")), "Shiqi Mei");
+    }
+
+    #[test]
     fn starter_defaults_follow_language_without_changing_saved_copy() {
         let mut project = super::Project {
             id: "starter".into(),
@@ -561,6 +613,17 @@ mod thread_tests {
     }
 
     #[test]
+    fn a_new_project_uses_the_ready_agents() {
+        let body = super::new_project_body(serde_json::json!({"name": "x"}), &["codex".into(), "kimi".into(), "codex".into()]);
+        assert_eq!(body["agents"], serde_json::json!(["codex", "kimi"]));
+        assert_eq!(body["workers"].as_array().unwrap().len(), 2);
+        assert_eq!(body["workers"][0]["agent"], "codex");
+        let none = super::new_project_body(serde_json::json!({"name": "x"}), &[]);
+        assert!(none.get("agents").is_none());
+        assert_eq!(none["workers"], serde_json::json!([{"agent": "claude", "model": "", "on": true}]));
+    }
+
+    #[test]
     fn thread_link_prefers_latest_active_conversation_over_sidebar_order() {
         let request: super::Request = serde_json::from_value(
             serde_json::json!({"runs":[{"session":"older"},{"session":"latest"}]}),
@@ -610,6 +673,29 @@ fn command() -> Option<String> {
     let home = std::env::var_os("HOME")?;
     let local = std::path::Path::new(&home).join(".local/fennec/bin/fennec-terminal");
     local.exists().then(|| local.to_string_lossy().into_owned())
+}
+
+pub fn seal_form_submission(project: &str, message: u64, form: &MessageForm, submission: Value) -> Result<Value> {
+    let has_secrets = submission["secrets"].as_object().is_some_and(|fields| fields.values().any(|value| value.as_str().is_some_and(|text| !text.is_empty())));
+    if !has_secrets { return Ok(submission); }
+    if crate::core_bin::cloud() { bail!("Secure input unavailable"); }
+    let fields: Vec<Value> = form.fields.iter().map(|field| json!({"id":field.id, "use":field.r#use.as_ref().map(|target| json!({
+        "url":target.url, "method":target.method, "header":target.header, "prefix":target.prefix, "json_field":target.json_field, "body":target.body
+    }))})).collect();
+    let home = std::env::var_os("HOME").context("Secure input unavailable")?;
+    let executable = std::path::Path::new(&home).join(".local/fennec/bin/fennec-terminal");
+    let mut child = std::process::Command::new(executable).arg("form-seal")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let write_result = (|| -> Result<()> {
+        let mut input = child.stdin.take().context("Secure input unavailable")?;
+        serde_json::to_writer(&mut input, &json!({"project":project, "message":message, "form":{"session":form.session,"fields":fields}, "submission":submission}))?;
+        Ok(())
+    })();
+    if write_result.is_err() { let _ = child.kill(); }
+    let output = child.wait_with_output()?;
+    write_result?;
+    if !output.status.success() { bail!("Secure input unavailable"); }
+    serde_json::from_slice(&output.stdout).map_err(Into::into)
 }
 
 /// One board call. Blocking: run it from a background task.
@@ -761,6 +847,9 @@ pub fn request(project: &str, n: u64) -> Result<Request> {
 }
 
 pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {
+    if status == "resolved" {
+        return call("POST", &format!("/v1/projects/{project}/requests/{n}/actions"), Some(json!({"action": "done"})));
+    }
     call(
         "PATCH",
         &format!("/v1/projects/{project}/requests/{n}"),
@@ -774,14 +863,29 @@ pub fn create_project(
     description: &str,
     repository: &str,
     color: &str,
-    agent: &str,
+    agents: &[String],
 ) -> Result<Project> {
-    let body = json!({"name": name, "org": org, "description": description, "repository": repository, "color": color, "workers": [{"agent": agent, "model": "", "on": true}]});
-    Ok(serde_json::from_value(call(
-        "POST",
-        "/v1/projects",
-        Some(body),
-    )?)?)
+    let body = json!({"name": name, "org": org, "description": description, "repository": repository, "color": color});
+    Ok(serde_json::from_value(call("POST", "/v1/projects", Some(new_project_body(body, agents)))?)?)
+}
+
+/// FEN-603: a new project uses every agent ready on the cloud computer
+/// (`ready_agents`) as its "Multiple agents" set and workers, like the
+/// starter (`board.WithReadyAgents`). None known: Claude Code, as before.
+pub fn new_project_body(mut body: Value, agents: &[String]) -> Value {
+    let mut picked: Vec<&str> = Vec::new();
+    for a in agents {
+        if !a.is_empty() && !picked.contains(&a.as_str()) {
+            picked.push(a);
+        }
+    }
+    if picked.is_empty() {
+        body["workers"] = json!([{"agent": "claude", "model": "", "on": true}]);
+    } else {
+        body["workers"] = picked.iter().map(|a| json!({"agent": a, "model": "", "on": true})).collect();
+        body["agents"] = json!(picked);
+    }
+    body
 }
 
 /// Puts the projects in this order (FEN-281, dragged in the rail).
@@ -914,13 +1018,16 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 /// One line of a project's main channel (FEN-291; one channel and owner
 /// agent per project since FEN-298): the person's message, or the owner
 /// agent's answer (`agent`).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
-	pub computer: Option<ComputerMessage>,
+    pub form: Option<MessageForm>,
+    pub computer: Option<ComputerMessage>,
     pub id: u64,
     pub author: String,
     pub agent: bool,
+    /// FEN-550: owner agent requested a notification sound with this message.
+    pub notify: bool,
     pub body: String,
     pub notice: String,
     /// Images pasted with the message (FEN-294).
@@ -944,7 +1051,62 @@ pub struct MainMessage {
     pub proposal: Option<WatcherProposal>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct MessageForm {
+    pub kind: String,
+    pub state: String,
+    pub fields: Vec<FormField>,
+    pub stepwise: bool,
+    pub response: Option<FormResponse>,
+    pub session: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct FormField {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub required: bool,
+    pub options: Vec<FormOption>,
+    pub other: bool,
+    pub format: String,
+    pub r#use: Option<FormSecretUse>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct FormSecretUse {
+    pub url: String,
+    pub method: String,
+    pub header: String,
+    pub prefix: String,
+    pub json_field: String,
+    pub body: std::collections::HashMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct FormOption { pub id: String, pub label: String }
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct FormValue {
+    pub text: String,
+    pub picks: Vec<String>,
+    pub other: String,
+    pub secret_ref: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct FormResponse {
+    pub action: String,
+    pub values: std::collections::HashMap<String, FormValue>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct ComputerMessage {
     pub id: String,
@@ -953,7 +1115,7 @@ pub struct ComputerMessage {
 
 /// FEN-441: a watcher proposal card: what the owner agent wants to start,
 /// change or retire, and what the person decided.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherProposal {
     /// create, update or retire.
@@ -978,19 +1140,27 @@ pub struct WatcherProposal {
 }
 
 /// FEN-545: the thread a decision message is about.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Decision {
     pub number: u64,
     #[serde(rename = "ref")]
     pub reference: String,
+    /// FEN-571: "approve" (default/empty) or "action" (I did it / Not now).
+    pub kind: String,
     pub sent: bool,
+}
+
+impl Decision {
+    pub fn is_action(&self) -> bool {
+        self.kind == "action"
+    }
 }
 
 /// FEN-471: an agenda card: the week's (kind "week") or one aligning the
 /// priorities when progress calls for it (kind "align"). The message body
 /// is its Markdown.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct AgendaWeek {
     pub kind: String,
@@ -1004,7 +1174,7 @@ pub struct AgendaWeek {
 
 /// FEN-451: what a proposal card for a new thread carries; the message
 /// body is the one line of what the thread does.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct DemandIdea {
     pub title: String,
@@ -1013,7 +1183,7 @@ pub struct DemandIdea {
 }
 
 /// FEN-451: a thread or channel message a proposal comes from.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct DemandEvidence {
     #[serde(rename = "ref")]
@@ -1022,7 +1192,7 @@ pub struct DemandEvidence {
 }
 
 /// #546: a standing fix: the thread title it files when it fires.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct FixRule {
     pub title: String,
@@ -1030,7 +1200,7 @@ pub struct FixRule {
 
 /// FEN-442: a new version of a watcher's logic, proposed on a card: the
 /// version it replaces, the logic, and the version it became once approved.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct LogicChange {
     pub from: u64,
@@ -1039,7 +1209,7 @@ pub struct LogicChange {
 }
 
 /// FEN-441: one watcher's declaration, as far as the card shows it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Watcher {
     pub name: String,
@@ -1063,7 +1233,7 @@ pub struct Watcher {
     pub stats: WatcherStats,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatchSource {
     /// thread, command or timer.
@@ -1073,14 +1243,14 @@ pub struct WatchSource {
     pub run: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherWake {
     pub on: String,
     pub statuses: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherRetire {
     pub after: String,
@@ -1089,7 +1259,7 @@ pub struct WatcherRetire {
     pub thread_done: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherStats {
     pub checks: u64,
@@ -1097,7 +1267,7 @@ pub struct WatcherStats {
 }
 
 /// FEN-366: the message a quote reply answers: its id, author and start.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainQuote {
     pub id: u64,
@@ -1117,7 +1287,7 @@ impl MainQuote {
 
 /// A review-list item: its thread and the byte offset in the body where
 /// the item ends (FEN-338).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct ReviewItem {
     pub number: u64,
@@ -1125,7 +1295,7 @@ pub struct ReviewItem {
 }
 
 /// The thread a system line is about (FEN-312).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainEvent {
     pub number: u64,
@@ -1179,7 +1349,7 @@ pub fn main_heads(since: &str, wait: std::time::Duration) -> Result<MainHeads> {
 
 /// The main channel as the cloud board keeps it; `working` while an owner
 /// agent handles it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainChannel {
     pub messages: Vec<MainMessage>,
@@ -1237,10 +1407,16 @@ impl MainChannel {
         self.working = later.working;
         self.handled = later.handled;
         self.next = later.next;
+        let oldest = self.older.then(|| self.messages.first().map(|m| m.id)).flatten();
         for m in later.messages {
             match self.messages.binary_search_by_key(&m.id, |x| x.id) {
                 Ok(i) => self.messages[i] = m,
-                Err(i) => self.messages.insert(i, m),
+                Err(i) => {
+                    if oldest.is_some_and(|first| m.id < first) {
+                        continue;
+                    }
+                    self.messages.insert(i, m);
+                }
             }
         }
         // The board keeps 500 (`MainKeep`); so does the copy here.
@@ -1386,8 +1562,9 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment],
 /// FEN-441: approves or rejects a watcher proposal card (`decision`:
 /// approve or reject); the board answers with the updated card.
 pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, reason: &str) -> Result<MainMessage> {
-    let payload = json!({"decision": decision, "author": author, "reason": reason});
-    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/proposals/{id}"), Some(payload))?)?)
+    let action = if decision == "reject" { "decline" } else { decision };
+    let payload = json!({"action": action, "author": author, "reason": reason});
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/forms/{id}"), Some(payload))?)?)
 }
 
 /// FEN-334: a project's ingestions, as the Ingestions tab lists them: each

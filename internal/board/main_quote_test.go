@@ -31,7 +31,6 @@ func TestMainQuoteReply(t *testing.T) {
 	if mine, _ := s.PostMainQuoting("p1", "shiqimei", "again", false, nil, a.ID); mine.Quote == nil || mine.Quote.Agent || mine.Quote.Author != "shiqimei" {
 		t.Fatalf("quote of the person's own message = %+v", mine.Quote)
 	}
-	// A message that isn't there, and a thread event, can't be quoted.
 	if _, err := s.PostMainQuoting("p1", "shiqimei", "x", false, nil, 999); err != ErrInvalid {
 		t.Fatalf("missing quote: %v", err)
 	}
@@ -43,8 +42,8 @@ func TestMainQuoteReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PostMainQuoting("p1", "shiqimei", "x", false, nil, ev.Next-1); err != ErrInvalid {
-		t.Fatalf("quote of an event: %v", err)
+	if reply, err := s.PostMainQuoting("p1", "shiqimei", "x", false, nil, ev.Next-1); err != nil || reply.Quote == nil || reply.Quote.Body != "FEN-3 → review" {
+		t.Fatalf("quote of an event: %+v, %v", reply.Quote, err)
 	}
 }
 

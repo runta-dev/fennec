@@ -3232,6 +3232,21 @@ impl Window {
     }
 
     #[inline]
+    /// Fennec (FEN-606): whether a glyph at `origin` lies wholly outside the
+    /// content mask, so it would be clipped away. Such a glyph is neither
+    /// rasterized nor drawn: text scrolled out of a list (or laid out in
+    /// its margin) used to rasterize every new glyph on the main thread,
+    /// 55 ms in one frame for a page of new CJK text. It is rasterized
+    /// when it comes into view. A glyph reaches at most a few ems from
+    /// its origin; 3 em leaves room for wide and tall ones.
+    fn glyph_clipped(&self, origin: Point<ScaledPixels>, font_size: Pixels) -> bool {
+        let reach = f32::from(font_size) * self.scale_factor() * 3.0;
+        let mask = self.snapped_content_mask().bounds;
+        let (left, top) = (mask.origin.x.0, mask.origin.y.0);
+        let (right, bottom) = (left + mask.size.width.0, top + mask.size.height.0);
+        origin.x.0 + reach < left || origin.x.0 - reach > right || origin.y.0 + reach < top || origin.y.0 - reach > bottom
+    }
+
     fn snapped_content_mask(&self) -> ContentMask<ScaledPixels> {
         ContentMask {
             bounds: self.cover_bounds(self.content_mask().bounds),
@@ -4801,6 +4816,9 @@ impl Window {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
+        if self.glyph_clipped(glyph_origin, font_size) {
+            return Ok(());
+        }
 
         let quantized_origin = Point::new(
             round_half_toward_zero(glyph_origin.x.0 * SUBPIXEL_VARIANTS_X as f32)
@@ -4921,6 +4939,9 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
+        if self.glyph_clipped(glyph_origin, font_size) {
+            return Ok(());
+        }
         let integer_origin = glyph_origin.map(|c| ScaledPixels(round_half_toward_zero(c.0)));
         let params = RenderGlyphParams {
             font_id,

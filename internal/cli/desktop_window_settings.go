@@ -10,17 +10,21 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 type desktopWindowPreferences struct {
 	NotificationSounds bool   `json:"notification_sounds"`
 	Revision           uint64 `json:"revision"`
-	Theme              string `json:"theme"`
-	Language           string `json:"language"`
-	FontSize           int    `json:"font_size"`
-	PaddingX           int    `json:"padding_x"`
-	PaddingY           int    `json:"padding_y"`
-	SidebarWidth       int    `json:"sidebar_width"`
+	// Theme and Language are the app's shared setting (settings.json, see
+	// desktopPreferences): filled in for the Desktop window's reads, not
+	// stored in desktop-settings.json since FEN-588.
+	Theme        string `json:"theme,omitempty"`
+	Language     string `json:"language,omitempty"`
+	FontSize     int    `json:"font_size"`
+	PaddingX     int    `json:"padding_x"`
+	PaddingY     int    `json:"padding_y"`
+	SidebarWidth int    `json:"sidebar_width"`
 	// QueueWidth is the queue request list; 0 means automatic.
 	QueueWidth int `json:"queue_width"`
 	// RailWidth is the sidebar dragged wider or narrower (FEN-304); 0 means
@@ -46,16 +50,21 @@ type desktopWindowSettings struct {
 	mu    sync.Mutex
 	path  string
 	value desktopWindowPreferences
+	// shared holds Appearance and Language for the menu bar and this window.
+	shared *desktopSettings
+	// changed is closed and replaced after every saved window change.
+	changed chan struct{}
 }
 
-func newDesktopWindowSettings(home string) *desktopWindowSettings {
-	s := &desktopWindowSettings{path: filepath.Join(home, ".config/fennec/desktop-settings.json"), value: desktopWindowPreferences{NotificationSounds: true, Theme: "dark", Language: "system", FontSize: 14, PaddingX: 0, PaddingY: 0, SidebarWidth: 252, RailDefault: desktopRailDefault}}
+func newDesktopWindowSettings(home string, shared *desktopSettings) *desktopWindowSettings {
+	s := &desktopWindowSettings{path: filepath.Join(home, ".config/fennec/desktop-settings.json"), shared: shared, changed: make(chan struct{}), value: desktopWindowPreferences{NotificationSounds: true, FontSize: 14, PaddingX: 0, PaddingY: 0, SidebarWidth: 252, RailDefault: desktopRailDefault}}
 	saved := s.value
 	saved.RailDefault = 0
 	if data, err := os.ReadFile(s.path); err == nil && json.Unmarshal(data, &saved) == nil {
 		if saved.RailDefault != desktopRailDefault {
 			saved.RailWidth, saved.RailDefault = 0, desktopRailDefault
 		}
+		saved.Theme, saved.Language = "", ""
 		if validDesktopWindowPreferences(saved) {
 			s.value = saved
 		}
@@ -63,12 +72,56 @@ func newDesktopWindowSettings(home string) *desktopWindowSettings {
 	return s
 }
 func validDesktopWindowPreferences(p desktopWindowPreferences) bool {
-	return (p.Theme == "system" || p.Theme == "light" || p.Theme == "dark") && (p.Language == "system" || p.Language == "en-US" || p.Language == "zh-CN") && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.QueueWidth == 0 || p.QueueWidth >= 240 && p.QueueWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
+	return p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.QueueWidth == 0 || p.QueueWidth >= 240 && p.QueueWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
 }
 func (s *desktopWindowSettings) get() desktopWindowPreferences {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.value
+	return s.withShared(s.value)
+}
+
+// withShared fills in the shared Appearance and Language. The revision is
+// the sum of both files' revisions, so a change on either side moves it.
+func (s *desktopWindowSettings) withShared(p desktopWindowPreferences) desktopWindowPreferences {
+	shared := s.shared.snapshot().(desktopPreferences)
+	p.Theme, p.Language = shared.Theme, shared.Language
+	p.Revision += shared.Revision
+	return p
+}
+
+// desktopSettingsWait bounds one desktop.settings.watch call, well inside the
+// control socket's 30-second budget.
+var desktopSettingsWait = 20 * time.Second
+
+// watch answers once the settings' revision differs from the caller's (a
+// change made here, in the menu bar, or by another client), or after
+// desktopSettingsWait with the unchanged settings.
+func (s *desktopWindowSettings) watch(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p struct {
+		Revision uint64 `json:"revision"`
+	}
+	if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
+		return nil, &control.Fault{Code: "invalid_params", Message: "Check the settings"}
+	}
+	timer := time.NewTimer(desktopSettingsWait)
+	defer timer.Stop()
+	for {
+		s.mu.Lock()
+		own := s.changed
+		s.mu.Unlock()
+		shared := s.shared.watch()
+		if current := s.get(); current.Revision != p.Revision {
+			return current, nil
+		}
+		select {
+		case <-own:
+		case <-shared:
+		case <-timer.C:
+			return s.get(), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p struct {
@@ -90,21 +143,18 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if p.ExpectedRevision != nil && *p.ExpectedRevision != s.value.Revision {
+	if p.ExpectedRevision != nil && *p.ExpectedRevision != s.withShared(s.value).Revision {
 		return nil, &control.Fault{Code: "settings_changed", Message: "Settings changed"}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if p.Theme != nil && *p.Theme != "system" && *p.Theme != "light" && *p.Theme != "dark" || p.Language != nil && !validAppLanguage(*p.Language) {
+		return nil, &control.Fault{Code: "invalid_params", Message: "Check the settings"}
+	}
 	next := s.value
 	if p.NotificationSounds != nil {
 		next.NotificationSounds = *p.NotificationSounds
-	}
-	if p.Theme != nil {
-		next.Theme = *p.Theme
-	}
-	if p.Language != nil {
-		next.Language = *p.Language
 	}
 	if p.FontSize != nil {
 		next.FontSize = *p.FontSize
@@ -127,6 +177,24 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 	if !validDesktopWindowPreferences(next) {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Check the settings"}
 	}
+	// Appearance and Language go to the shared settings, where the menu bar
+	// reads them too.
+	if p.Theme != nil || p.Language != nil {
+		change := map[string]string{}
+		if p.Theme != nil {
+			change["theme"] = *p.Theme
+		}
+		if p.Language != nil {
+			change["language"] = *p.Language
+		}
+		raw, _ := json.Marshal(change)
+		if _, err := s.shared.update(ctx, raw, nil); err != nil {
+			return nil, err
+		}
+	}
+	if next == s.value {
+		return s.withShared(s.value), nil
+	}
 	next.Revision++
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return nil, err
@@ -147,12 +215,15 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 		return nil, err
 	}
 	s.value = next
-	return next, nil
+	close(s.changed)
+	s.changed = make(chan struct{})
+	return s.withShared(next), nil
 }
-func installDesktopWindowSettings(home string, c *controlplane.Controller) {
+func installDesktopWindowSettings(home string, c *controlplane.Controller, shared *desktopSettings) {
 	installDesktopLayout(home, c)
-	s := newDesktopWindowSettings(home)
+	s := newDesktopWindowSettings(home, shared)
 	installDesktopActivity(home, c, s)
 	c.Additional["desktop.settings.get"] = func(context.Context, json.RawMessage) (any, error) { return s.get(), nil }
 	c.Additional["desktop.settings.set"] = s.set
+	c.Additional["desktop.settings.watch"] = s.watch
 }

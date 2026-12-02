@@ -157,6 +157,11 @@ document.querySelector('#logout').onclick = () => {
   userMenu.hidden = true;
   send('logout');
 };
+// FEN-588: the Account tab's own Sign out (the account name's menu keeps one too).
+document.querySelector('#account-sign-out').onclick = () => {
+  userMenu.hidden = true;
+  send('logout');
+};
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') userMenu.hidden = true;
 });
@@ -179,6 +184,21 @@ let pendingAgentRender = false;
 let agentEffortEditing = false;
 const finishEffortEditing=()=>{if(!agentEffortEditing)return;agentEffortEditing=false;requestAnimationFrame(()=>{if(pendingAgentRender&&!modelSaving&&!agentEffortEditing){pendingAgentRender=false;window.renderAgents(detectedAgents);}});};
 window.addEventListener('pointerup',finishEffortEditing);window.addEventListener('pointercancel',finishEffortEditing);window.addEventListener('keyup',finishEffortEditing);
+// Get started (FEN-596) and Desktop (FEN-609) send the user here when an agent
+// still needs a model: switch to Agents, open its row (where the model picker
+// is), and bring it into view.
+window.openAgentDetail = id => {
+  if (typeof tab === 'function') tab('agents');
+  const head = document.querySelector(`#agent-list .agent-head[aria-controls="detail-${id}"]`);
+  if (!head) return;
+  if (expandedAgent !== id) head.click();
+  head.scrollIntoView?.({behavior:'smooth',block:'start'});
+};
+window.openAgentsTab = id => {
+  if (typeof tab === 'function') tab('agents');
+  if (id) window.openAgentDetail(id);
+};
+
 window.renderAgents = agents => {
   detectedAgents = agents;
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
@@ -482,7 +502,7 @@ window.renderAuthorized = (isSelfHosted = false) => {
   selfHosted = isSelfHosted === true;
   window.renderPairingAvailable?.(!selfHosted);
   // iPhone pairing signs in with a Runta account; a self-hosted computer has none.
-  document.querySelector('#app-footer').hidden = selfHosted;
+  window.renderIOSDownload?.();
   document.querySelector('#notice').hidden = true;
   const header = document.querySelector('.header-login');
   const headerKey = selfHosted ? 'ui.your_server' : 'ui.account';
@@ -490,6 +510,7 @@ window.renderAuthorized = (isSelfHosted = false) => {
   header.setAttribute('data-i18n',headerKey);
   header.removeAttribute('title');
   renderAccountMenu();
+  document.querySelector('#account-sign-out').hidden = false;
   header.disabled = false;
   header.classList.remove('login');
   header.classList.add('account-link');
@@ -674,13 +695,16 @@ function renderAccountMenu() {
   // A Runta account can switch to a server of its own; a paired server unpairs first.
   const own = document.querySelector('#use-own-server');
   if (own) own.hidden = selfHosted;
-  const label = document.querySelector('#logout span');
-  if (!label) return;
   const key = selfHosted ? 'ui.unpair_server' : 'ui.sign_out';
-  label.setAttribute('data-i18n',key);
-  label.textContent = selfHosted ? "[[i18n:ui.unpair_server]]" : "[[i18n:ui.sign_out]]";
+  for (const label of document.querySelectorAll('#logout span,#account-sign-out span')) {
+    label.setAttribute('data-i18n',key);
+    label.textContent = selfHosted ? "[[i18n:ui.unpair_server]]" : "[[i18n:ui.sign_out]]";
+  }
 }
 let currentProfileName = '';
+window.renderIOSDownload = hasUsedIOS => {
+  document.querySelector('#app-footer').hidden = !authorized || selfHosted || hasUsedIOS !== false;
+};
 window.renderProfile = (name, fallback = false) => {
   if (selfHosted) return;
   currentProfileName = fallback ? '' : (name || '');
@@ -698,7 +722,8 @@ window.renderSignedOut = () => {
   currentProfileName = '';
   selfHosted = false;
   renderAccountMenu();
-  document.querySelector('#app-footer').hidden = false;
+  document.querySelector('#account-sign-out').hidden = true;
+  document.querySelector('#app-footer').hidden = true;
   window.resetAgentLogin?.();
   authorized = false;
   window.renderPairingAvailable?.(false);
@@ -726,8 +751,9 @@ window.renderSignedOut = () => {
   tab('agents');
   send('refresh');
 };
-const appearance = {value:'system'};
-try { appearance.value = localStorage.getItem('appearance') || 'system'; } catch (_) {}
+// FEN-588: dark until the saved setting arrives, like a new install.
+const appearance = {value:'dark'};
+try { appearance.value = localStorage.getItem('appearance') || 'dark'; } catch (_) {}
 function applyAppearance() {
   document.documentElement.dataset.theme = appearance.value;
   try { localStorage.setItem('appearance', appearance.value); } catch (_) {}
@@ -752,7 +778,13 @@ themeButtons.forEach((button,index)=>{
   event.preventDefault();themeButtons[next].click();themeButtons[next].focus();
  };
 });
-window.exportLocalPreferences = () => ({theme:appearance.value,language:document.querySelector('#language')?.value || systemLanguage()});
+// Imported once by a daemon that has no settings yet. A language is sent only
+// when one was saved here, so a new install keeps following the system.
+window.exportLocalPreferences = () => {
+ const value={theme:appearance.value};
+ try{const saved=localStorage.getItem('language');if(saved==='system'||supportedLanguages.includes(saved))value.language=saved;}catch(_){}
+ return value;
+};
 window.renderMagpiePreference = enabled => {
  if(magpieEnabled!==enabled){nativeModelStates.clear();nativeModelRequests.clear();nativeAccountStates.clear();nativeAccountPending.clear();localGatewayModels.clear();localGatewayPending.clear();}
  magpieEnabled=enabled;
@@ -779,14 +811,15 @@ window.renderPreferences = value => {
  window.renderSandboxPreferences?.(value);
  window.renderAgents(detectedAgents);
  if(['system','light','dark'].includes(value.theme) && appearance.value!==value.theme){appearance.value=value.theme;applyAppearance();}
- if(typeof supportedLanguages!=='undefined' && supportedLanguages.includes(value.language) && language!==value.language){
-  language=value.language;languageSelect.value=language;
-  try{localStorage.setItem('language',language);}catch(_){}
+ // FEN-588: the one language setting, shared with the Desktop window.
+ if(typeof supportedLanguages!=='undefined' && (value.language==='system'||supportedLanguages.includes(value.language)) && languageSetting!==value.language){
+  languageSetting=value.language;language=shownLanguage(languageSetting);languageSelect.value=languageSetting;
+  try{localStorage.setItem('language',languageSetting);}catch(_){}
   localize();
   window.rerenderUpdater?.();
   window.rerenderDeveloper?.();
   window.rerenderSandboxAudit?.();
-   window.rerenderRuntimeMetrics?.();window.rerenderHostMetrics?.();window.rerenderTailnet?.();
+   window.rerenderRuntimeMetrics?.();window.rerenderHostMetrics?.();window.rerenderCloudComputers?.();window.rerenderTailnet?.();
   const trigger=languageSelect.nextElementSibling;
   if(trigger?.classList.contains('choice-trigger')){const label=trigger.querySelector('span');if(label)label.textContent=languageSelect.selectedOptions[0].textContent;}
  }
@@ -1258,7 +1291,7 @@ function drawRuntimeMetrics() {
    : st === 'offline'
     ? t('[[i18n:ui.offline]]')
     : st === 'not_created' ? t('[[i18n:ui.not_created]]')
-    : (st === 'checking' || st === 'unknown') ? t('[[i18n:ui.cloud_status_checking]]')
+    : (st === 'checking' || st === 'unknown') ? t('[[i18n:ui.checking]]')
     : st === 'connecting' ? t('[[i18n:ui.connecting]]')
     : t('[[i18n:ui.cloud_temporarily_unavailable]]');
   head.append(titleWrap, spec);

@@ -26,7 +26,18 @@ export default function Home() {
         <h1 className="hero-enter">Any agent, <span>long-horizon.</span></h1>
         <p className="hero-enter hero-delay-1">Hand Codex, Claude Code, or Antigravity a task that runs for hours. <br/>Fennec keeps it going in the cloud and brings you back to the same session.</p>
         <HeroLoop/>
-        <div className="hero-actions hero-enter hero-delay-2"><Start/><a className="button secondary" href={repo}><Github size={18}/>GitHub</a></div>
+        <div className="hero-actions hero-enter hero-delay-2">
+          <Start/>
+          <a className="button secondary connect-agent-btn" href="#for-agent">
+            <span className="agent-icon-stack" aria-hidden="true">
+              <span className="agent-icon-badge agent-icon-muse"><img src="/icons/muse.svg" width="18" height="18" alt=""/></span>
+              <span className="agent-icon-badge agent-icon-grok"><img src="/icons/grok-bot.svg" width="18" height="18" alt=""/></span>
+              <span className="agent-icon-badge agent-icon-dots"><img src="/icons/dots.svg" width="18" height="18" alt=""/></span>
+            </span>
+            Connect your agent
+          </a>
+          <a className="button secondary" href={repo}><Github size={18}/>GitHub</a>
+        </div>
         <span className="platform-note hero-enter hero-delay-3">macOS · Apple Silicon</span>
       </section>
 
@@ -83,9 +94,10 @@ export default function Home() {
       <section className="landing-for-agent" id="for-agent" aria-labelledby="for-agent-title" data-reveal>
         <div className="for-agent-grid">
           <div className="for-agent-copy">
-            <span className="for-agent-label">For agent</span>
-            <h2 id="for-agent-title">Send one prompt.<br/><span>Sign in end to end.</span></h2>
-            <p>Copy this prompt and send it to Grok Bot or any shell-capable agent. It installs <code>fen</code>, starts device sign-in, and sends you a link to approve in your browser.</p>
+            <span className="for-agent-label">For agents</span>
+            <h2 id="for-agent-title">Connect your agent.<br/><span>Delegate coding to Fennec.</span></h2>
+            <p>Once connected, your personal agent — Muse, Grok Bot, or Dots — can hand coding tasks to Fennec to run on a cloud computer. You assign work, check progress, and review results right in chat.</p>
+            <p>Send this prompt to your agent to get started. It installs <code>fen</code> and sends you a link to approve sign-in.</p>
           </div>
           <AgentPrompt/>
         </div>

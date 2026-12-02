@@ -12,8 +12,8 @@ use super::request_attachments::main_draft;
 use super::motion_layer::PaneId;
 use super::root::Root;
 use super::{FennecWindow, Route};
-use crate::board::{MainChannel, MainMessage, Project};
-use gpui::{px, size, AppContext as _, Entity, TestAppContext, VisualTestContext};
+use crate::board::{MainChannel, MainMessage, Project, Request};
+use gpui::{px, size, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowVisibility};
 
 fn message(id: u64, agent: bool) -> MainMessage {
     MainMessage {
@@ -134,6 +134,29 @@ fn a_status_swap_in_the_queue_pane_leaves_the_list_alone(cx: &mut TestAppContext
     assert_eq!(list_builds() - before, 1, "the list's own frame draws it");
 }
 
+/// FEN-658: while Usages or Roadmap is shown, their relative times are
+/// drawn again once a minute. That tick redraws the side panel only: when
+/// it notified the window, the idle window built the channel's list and
+/// every message's text again (~300 text views on a real account).
+#[gpui::test]
+fn the_side_panels_minute_tick_leaves_the_list_alone(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Agenda] {
+        app.update(cx, |app, _| {
+            app.side_tab = tab;
+            app.side_hidden = false;
+        });
+        cx.run_until_parked();
+        let before = list_builds();
+        for _ in 0..4 {
+            let go_on = cx.update(|_, cx| app.update(cx, |app, cx| app.side_tick_once(cx)));
+            assert!(go_on, "the tick keeps going while {tab:?} is shown");
+            cx.run_until_parked();
+        }
+        assert_eq!(list_builds() - before, 0, "the {tab:?} minute tick builds the message list again");
+    }
+}
+
 /// FEN-464: on macOS a focused composer's caret is a native layer: its
 /// blink notifies nothing, so the window draws no frames for it. Typing
 /// restarts the blink with one notify, and nothing after it.
@@ -187,4 +210,103 @@ fn a_native_caret_blinks_without_frames(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
     assert!(notifies.get() >= before + 3, "gpui's blink ticks every 500 ms");
+}
+
+/// FEN-634: an unfocused window that is still visible keeps running its
+/// spinner; hiding/minimizing/occluding pauses it, and becoming visible again
+/// resumes it immediately without needing focus.
+#[gpui::test]
+fn unfocused_visible_spinner_keeps_running_and_hidden_pauses(cx: &mut TestAppContext) {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| {
+        assert!(!window.is_window_active(), "window starts unfocused");
+        assert!(window.is_visible(), "window starts visible");
+        app.update(cx, |app, cx| {
+            app.requests.insert(
+                "alpha".into(),
+                vec![Request {
+                    number: 1,
+                    title: "Running".into(),
+                    status: "working".into(),
+                    ..Default::default()
+                }],
+            );
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+
+    let layer = cx.update(|_, cx| app.update(cx, |app, cx| app.motion_entity(cx)));
+    let notifies = Rc::new(Cell::new(0usize));
+    let count = notifies.clone();
+    let _observer = cx.update(|_, cx| cx.observe(&layer, move |_, _| count.set(count.get() + 1)));
+
+    // Unfocused but visible: spinner keeps ticking without rebuilding the message list.
+    let list_before = list_builds();
+    for _ in 0..8 {
+        cx.executor().advance_clock(Duration::from_millis(40));
+        cx.run_until_parked();
+    }
+    let while_unfocused = notifies.get();
+    assert!(
+        while_unfocused >= 4,
+        "unfocused visible window must keep animating spinners (got {while_unfocused} notifies)"
+    );
+    assert_eq!(list_builds() - list_before, 0, "spinner ticks must not rebuild the message list");
+
+    // Minimized / occluded / hidden Space: pauses completely.
+    cx.simulate_visibility_change(WindowVisibility::Hidden);
+    cx.run_until_parked();
+    // Drain any single timer that was already in flight when Hidden arrived.
+    cx.executor().advance_clock(Duration::from_millis(50));
+    cx.run_until_parked();
+    let hidden_count = notifies.get();
+    for _ in 0..10 {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        notifies.get(),
+        hidden_count,
+        "hidden/occluded window must stop scheduling spinner frames"
+    );
+
+    // Visible again while still unfocused: immediately resumes.
+    cx.simulate_visibility_change(WindowVisibility::Visible);
+    cx.run_until_parked();
+    let resumed_immediately = notifies.get();
+    assert!(
+        resumed_immediately > hidden_count,
+        "becoming visible again must wake the motion layer immediately"
+    );
+    for _ in 0..8 {
+        cx.executor().advance_clock(Duration::from_millis(40));
+        cx.run_until_parked();
+    }
+    assert!(
+        notifies.get() >= resumed_immediately + 4,
+        "resumed unfocused window must keep animating spinners"
+    );
+
+    // Navigating to a page where the spinner's panel is not shown pauses it.
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.route = Some(Route::AppSettings);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(50));
+    cx.run_until_parked();
+    let away_count = notifies.get();
+    for _ in 0..10 {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        notifies.get(),
+        away_count,
+        "switching away from the spinner's panel must stop scheduling spinner frames"
+    );
 }

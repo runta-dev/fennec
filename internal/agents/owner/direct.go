@@ -33,6 +33,33 @@ import (
 // maxSteps caps the model calls of one turn.
 const maxSteps = 40
 
+// Claude Code moves an open MCP tool call to a background task after 120s and
+// delivers its result as a plain-text <task-notification> that strips inline
+// images to disk (FEN-579). Flush a parked finish tool call before that timeout
+// and never reuse one that has already approached it.
+const (
+	defaultFinishFlushAfter = 90 * time.Second
+	defaultFinishReuseLimit = 105 * time.Second
+	finishFlushTimeout      = 30 * time.Second
+)
+
+func (r Runner) finishFlushAfter() time.Duration {
+	if r.FinishFlushAfter < 0 {
+		return 0
+	}
+	if r.FinishFlushAfter > 0 {
+		return r.FinishFlushAfter
+	}
+	return defaultFinishFlushAfter
+}
+
+func (r Runner) finishReuseLimit() time.Duration {
+	if r.FinishReuseLimit > 0 {
+		return r.FinishReuseLimit
+	}
+	return defaultFinishReuseLimit
+}
+
 // ownerTools are the model's tool definitions.
 var ownerTools = func() []map[string]any {
 	var out []map[string]any
@@ -46,26 +73,31 @@ var ownerTools = func() []map[string]any {
 
 // run is one owner agent run for a project.
 type run struct {
-	magpie   *Magpie
-	model    string // the model it runs on (FEN-485)
-	tools    Tools
-	dir      string
-	history  chan struct{} // closed once the history files are provisioned
+	magpie  *Magpie
+	model   string // the model it runs on (FEN-485)
+	tools   Tools
+	dir     string
+	history chan struct{} // closed once the history files are provisioned
+	// taken is closed once the run's messages are marked handled; tools
+	// that act wait for it, after starting it with take (FEN-593).
+	taken    chan struct{}
+	take     func()
 	messages []chatMessage
 	acted    bool // it called a tool that changed something
 	// actions are those calls, as tool:action (FEN-442: a watcher
 	// review's outcome).
 	actions []string
 	// FEN-420: the conversation's name to Magpie, and what its calls used.
-	session      string
-	now          func() time.Time
-	usage        Calls
-	first        *chatUsage // the run's first call
-	context      int        // the last call's prompt tokens plus its answer
-	lastCall     time.Time
-	components   map[string]float64
-	toolResults  map[string]ToolResultStatistic
-	missingUsage int
+	session       string
+	now           func() time.Time
+	usage         Calls
+	first         *chatUsage // the run's first call
+	context       int        // the last call's prompt tokens plus its answer
+	lastCall      time.Time
+	components    map[string]float64
+	toolResults   map[string]ToolResultStatistic
+	missingUsage  int
+	pendingFinish bool // true when the last turn returned early on finish
 }
 
 type turnResult struct {
@@ -77,6 +109,7 @@ type turnResult struct {
 // added only in whole steps (an assistant message with all its tool
 // results), so an interrupted turn leaves a valid conversation.
 func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
+	r.pendingFinish = false
 	for step := 0; step < maxSteps; step++ {
 		reply, err := r.magpie.chatIn(ctx, r.model, r.session, r.messages, ownerTools, sent)
 		sent = nil
@@ -154,6 +187,7 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 				pending, _ := json.Marshal(done[1:])
 				r.context += len(pending)
 			}
+			r.pendingFinish = true
 			return turnResult{text: text}
 		}
 	}
@@ -181,6 +215,14 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 	}
 	if isLookup(name) {
 		return r.tools.Lookup(name, raw) // reads only: not acting
+	}
+	if r.taken != nil {
+		r.take()
+		select {
+		case <-r.taken:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
 	r.acted = true
 	r.actions = append(r.actions, actionName(name, raw))
@@ -222,14 +264,27 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	if len(pending) == 0 {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(parent, MaxRun)
+	defer cancel()
+	// FEN-609: verify Magpie before claiming the channel and turning Working
+	// on, so a fresh cloud computer with no signed-in agent/model never
+	// flickers the typing indicator on. Once verified this is an atomic load.
+	if err := r.Magpie.verify(ctx); err != nil {
+		return err
+	}
 	last := pending[len(pending)-1].ID
 	background := make(chan struct{})
 	startBackground := sync.OnceFunc(func() { close(background) })
 	// Off the critical path: mark them handled, and render the history.
+	// FEN-593: the take turns Working on, and a reply turns it off only
+	// for messages already taken. A reply that a quick answer posted first
+	// left the channel working after it, so tools that act wait for taken.
 	took := make(chan error, 1)
+	taken := make(chan struct{})
 	go func() {
 		<-background
 		_, err := r.Store.TakeMainThrough(project, last, true)
+		close(taken)
 		took <- err
 	}()
 	dir := r.Store.MainWorkDir(project)
@@ -243,8 +298,6 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	}()
 	defer func() { startBackground(); <-history }()
 
-	ctx, cancel := context.WithTimeout(parent, MaxRun)
-	defer cancel()
 	given := personIDs(pending)
 	seen := last
 	reviews := &Reviews{}
@@ -254,16 +307,13 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	if !watched {
 		watchers = nil
 	}
-	// The model choice and the model's name in the system prompt read
-	// Magpie's model list, which the start-up check may still be fetching:
-	// wait for it (FEN-512). Once verified this is an atomic load; an error
-	// is the request's to report.
-	_ = r.Magpie.verify(ctx)
+	wakes, quiet := wakesOf(pending), allQuiet(pending)
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
-	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, now: r.now,
+	r.noteModel(choice)
+	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
 	a.tools.Model = &a.model
 	// Off the critical path as well (FEN-511): the watcher and demand
 	// bookkeeping writes board files under the board lock and compares the
@@ -274,7 +324,6 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		defer close(noted)
 		r.noteTaken(project, c, pending)
 	}()
-	wakes, quiet := wakesOf(pending), allQuiet(pending)
 	settled := false
 	settle := func() {
 		<-noted // the ledger is settled after the run's triggers are in
@@ -293,6 +342,10 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	rec := usageRecord{At: r.now().UTC(), TTL: r.reuseFor(a.model).ttl().String(), Messages: len(pending)}
 	rec.addWakes(pending)
 	kept, turns := r.sessions.take(project), 0
+	if kept != nil && kept.pendingFinish && r.now().Sub(kept.last) >= r.finishReuseLimit() {
+		log.Printf("main channel %s: owner agent starts fresh; parked finish was idle for %s", project, r.now().Sub(kept.last).Round(time.Second))
+		kept = nil
+	}
 	if kept != nil && kept.model != "" && kept.model != a.model {
 		// Its cache is the other model's: start fresh on this one.
 		log.Printf("main channel %s: owner agent starts fresh on %s (%s); its conversation was on %s", project, a.model, choice.Why, kept.model)
@@ -392,6 +445,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		if person || err != nil {
 			r.fail(project, start, lastText, err)
 		}
+		if err != nil {
+			settled = true
+		}
 		return err
 	}
 	for {
@@ -421,6 +477,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				if errors.As(res.err, &me) && !a.acted && len(a.messages) == untouched && runTurns == 1 {
 					r.Magpie.failed(me.model, r.now())
 					if next := r.Magpie.choose(r.modelQuota(), r.now()); next.Model != a.model {
+						r.noteModel(next)
 						log.Printf("main channel %s: owner agent on %s failed (%v); starts again on %s (%s)", project, a.model, res.err, next.Model, next.Why)
 						stopTurn()
 						a.model = next.Model
@@ -456,8 +513,20 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				// Everything answered; the next message may go on in this
 				// conversation (FEN-420).
 				if !r.Strategy.NoReuse && !r.Reuse.Off && a.first != nil && a.context > 0 {
-					r.sessions.keep(project, &ownerSession{id: a.session, model: a.model, messages: a.messages, last: a.lastCall,
-						context: a.context, board: boardNow, knowledge: r.knowledgeDocuments(project), seen: seen, turns: turns + runTurns})
+					savedBoard := boardNow
+					if a.acted {
+						savedBoard = r.boardContext(project)
+					}
+					needsNow, _ := r.Store.NeedsYouContextIn(project, now, r.now())
+					kept := &ownerSession{id: a.session, model: a.model, messages: a.messages, last: a.lastCall,
+						context: a.context, board: savedBoard, needsYou: normalizeNeedsYou(needsNow),
+						knowledge: r.knowledgeDocuments(project), seen: seen, turns: turns + runTurns,
+						pendingFinish: a.pendingFinish}
+					if kept.pendingFinish && r.Magpie != nil && r.finishFlushAfter() > 0 {
+						delay := r.finishFlushAfter()
+						kept.flushTimer = time.AfterFunc(delay, func() { r.flushPendingFinish(parent, project, kept) })
+					}
+					r.sessions.keep(project, kept)
 				}
 				return nil
 			}
@@ -566,6 +635,54 @@ func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBy
 	}
 }
 
+// flushPendingFinish closes a parked finish tool call before Claude Code's 120s
+// MCP timeout moves it to a background task (FEN-579). Keeping the same model
+// and tool set lets Magpie settle the underlying Claude Code run into normal
+// idle state while preserving the warm prompt cache for subsequent turns.
+func (r Runner) flushPendingFinish(parent context.Context, project string, kept *ownerSession) {
+	if parent != nil && parent.Err() != nil {
+		return
+	}
+	if !r.sessions.claimForFlush(project, kept) {
+		return
+	}
+	msgs := make([]chatMessage, len(kept.messages))
+	copy(msgs, kept.messages)
+	if len(msgs) == 0 || msgs[len(msgs)-1].Role != "tool" {
+		return
+	}
+	msgs[len(msgs)-1].Content = "Finished. No new messages arrived; reply briefly with no tool calls to close the turn."
+
+	base := parent
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(base, finishFlushTimeout)
+	defer cancel()
+	reply, err := r.Magpie.chatIn(ctx, kept.model, kept.id, msgs, ownerTools, nil)
+	if err != nil {
+		log.Printf("main channel %s: flush pending finish: %v", project, err)
+		return
+	}
+	m := reply.Choices[0].Message
+	if len(m.ToolCalls) > 0 {
+		log.Printf("main channel %s: flush pending finish returned %d tool call(s); discarding session", project, len(m.ToolCalls))
+		return
+	}
+	text := "Done."
+	if m.Content != nil && strings.TrimSpace(*m.Content) != "" {
+		text = *m.Content
+	}
+	kept.messages = append(msgs, chatMessage{Role: "assistant", Content: text})
+	kept.pendingFinish = false
+	kept.last = r.now()
+	if u := reply.Usage; u != nil && u.Prompt > 0 {
+		kept.context = u.Prompt + u.Completion
+	}
+	r.sessions.restoreAfterFlush(project, kept)
+	log.Printf("main channel %s: flushed pending finish before MCP timeout (%s)", project, kept.id)
+}
+
 func hasImages(messages []board.MainMessage) bool {
 	for _, m := range messages {
 		if len(m.Attachments) > 0 {
@@ -603,7 +720,7 @@ func (r Runner) contentWith(text string, messages []board.MainMessage, extra []b
 	for _, a := range all {
 		path := r.Store.AttachmentPath(a)
 		data, err := os.ReadFile(path)
-		if !a.IsImage() {
+		if !isImageAttachment(a, data) {
 			if err != nil {
 				notes = append(notes, fmt.Sprintf("file %s (%s) could not be read here", a.ID, a.Name))
 				continue
@@ -611,16 +728,21 @@ func (r Runner) contentWith(text string, messages []board.MainMessage, extra []b
 			images = append(images, map[string]any{"type": "text", "text": formatFileAttachment(path, a, data)})
 			continue
 		}
-		switch {
-		case err != nil:
+		if err != nil {
 			notes = append(notes, fmt.Sprintf("image %s could not be read here", a.ID))
-		case len(data) > maxImageBytes || a.Width > maxImageSide || a.Height > maxImageSide:
+			continue
+		}
+		mediaType, encoded, convErr := prepareOwnerImage(path, a, data)
+		switch {
+		case errors.Is(convErr, errImageTooLarge) || a.Width > maxImageSide || a.Height > maxImageSide:
 			notes = append(notes, fmt.Sprintf("image %s is too large to show you", a.ID))
+		case convErr != nil:
+			notes = append(notes, fmt.Sprintf("image %s (%s) could not be converted for viewing", a.ID, a.MediaType))
 		default:
 			images = append(images,
 				map[string]any{"type": "text", "text": fmt.Sprintf("image %s:", a.ID)},
 				map[string]any{"type": "image_url", "image_url": map[string]any{
-					"url": "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(data),
+					"url": "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(encoded),
 				}})
 		}
 	}

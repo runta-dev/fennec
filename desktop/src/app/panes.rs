@@ -117,6 +117,32 @@ impl FennecWindow {
         }
     }
 
+    /// FEN-606: draws the channel's list again without notifying the
+    /// window: for a change that only the list shows and that shapes none
+    /// of its messages (an earlier page, its spinner). A notify of the
+    /// window would make the list build and measure every message.
+    pub(super) fn notify_channel_pane(&mut self, cx: &mut Context<Self>) {
+        if cached() {
+            let pane = self.panes(cx).channel.clone();
+            pane.update(cx, |_, cx| cx.notify());
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// FEN-658: draws the Queue pane again without notifying the window:
+    /// for a change only the project's side panel shows (the relative times
+    /// on Usages and Roadmap). A notify of the window would also build the
+    /// channel's list and every message's text afresh.
+    pub(super) fn notify_queue_pane(&mut self, cx: &mut Context<Self>) {
+        if cached() {
+            let pane = self.panes(cx).queue.clone();
+            pane.update(cx, |_, cx| cx.notify());
+        } else {
+            cx.notify();
+        }
+    }
+
     /// A pane's view, for tests that notify it as a frame inside it would.
     #[cfg(test)]
     pub(super) fn pane_view(&mut self, id: PaneId, cx: &mut Context<Self>) -> Entity<Pane> {

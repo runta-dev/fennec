@@ -313,7 +313,7 @@ func (s *daemonServices) runtimeMetrics(ctx context.Context, _ json.RawMessage, 
 // paused machines still exist and must never offer creation as recovery.
 func cloudPresenceStatus(runtimes []runta.Runtime, owner string) (string, string) {
 	for _, rt := range runtimes {
-		if rt.Owner == owner && rt.Environment["FENNEC_PURPOSE"] == "shared-v1" && rt.Status != "deleted" {
+		if rt.Owner == owner && runta.IsFennecRuntime(rt) && rt.Status != "deleted" {
 			return "unavailable", rt.ID
 		}
 	}

@@ -58,6 +58,12 @@ struct QueuesView: View {
     @State private var refreshTick = 0
     @Environment(\.scenePhase) private var scenePhase
 
+    #if DEBUG
+    private var homeReadyForPerformance: Bool {
+        queues.loaded && queues.selected.flatMap { queues.requests[$0.id] } != nil
+    }
+    #endif
+
     var body: some View {
         NavigationStack(path: $path) {
             Group {
@@ -116,6 +122,8 @@ struct QueuesView: View {
                 if phase == .active { refreshTick += 1 }
             }
             .onChange(of: path.isEmpty) { _, onList in if onList { refreshTick += 1 } }
+            // FEN-631: sign new writes and show the person's messages with the account's name.
+            .onChange(of: auth.profile, initial: true) { _, profile in queues.accountName = profile?.name }
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) { banners }
             .safeAreaInset(edge: .bottom, spacing: 0) { if !queues.projects.isEmpty { bottomBar } }
@@ -135,6 +143,11 @@ struct QueuesView: View {
                         .disabled(queues.projects.isEmpty)
                         .accessibilityLabel(L10n.text("ios.search_requests"))
                         .accessibilityIdentifier("search-requests")
+                        #if DEBUG
+                        .task(id: homeReadyForPerformance) {
+                            if homeReadyForPerformance { PerfHomeReadyProbe.shared.start() }
+                        }
+                        #endif
                 }
             }
             .modifier(QueueDestinations(path: $path))

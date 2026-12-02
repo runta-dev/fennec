@@ -127,7 +127,7 @@ func ExecutePlan(plan LaunchPlan, intent LaunchIntent, home string, ready func()
 		args[2] = plan.ControlPath
 	}
 	if args[2] == "none" {
-		args = append(args, SSHTransportOptions(home)...)
+		args = append(args, SSHTransportOptionsForTarget(home, target)...)
 	} else {
 		args = append(args, "-o", "ProxyCommand=false")
 	}

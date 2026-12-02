@@ -20,6 +20,26 @@ pub fn available() -> bool {
     socket().exists()
 }
 
+pub fn computer_endpoint() -> Option<String> {
+    let endpoint = std::fs::read_to_string(socket().with_file_name("computer.endpoint")).ok()?;
+    valid_computer_endpoint(&endpoint).then_some(endpoint)
+}
+
+fn valid_computer_endpoint(endpoint: &str) -> bool {
+    let Some((port, token)) = endpoint.strip_prefix("http://127.0.0.1:").and_then(|value| value.split_once('/')) else { return false; };
+    port.parse::<u16>().is_ok_and(|port| port != 0)
+        && token.len() >= 26
+        && token.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+#[test]
+fn computer_endpoint_requires_loopback_port_and_capability() {
+    assert!(valid_computer_endpoint("http://127.0.0.1:54321/ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
+    for endpoint in ["http://127.0.0.1:0/ABCDEFGHIJKLMNOPQRSTUVWXYZ", "http://127.0.0.1:70000/ABCDEFGHIJKLMNOPQRSTUVWXYZ", "http://example.com:54321/ABCDEFGHIJKLMNOPQRSTUVWXYZ", "http://127.0.0.1:54321/short", "http://127.0.0.1:54321/ABCDEFGHIJKLMNOPQRSTUVWXYZ/extra"] {
+        assert!(!valid_computer_endpoint(endpoint));
+    }
+}
+
 /// Blocking: call from a background task.
 #[cfg(unix)]
 pub fn call(method: &str, params: Value) -> Result<Value> {

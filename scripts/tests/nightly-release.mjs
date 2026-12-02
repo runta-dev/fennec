@@ -21,12 +21,25 @@ printf '%s\\n' "$*" >> "$TEST_CALLS"
 if [[ "$1" == api && "$2" == repos/runta-dev/fennec/commits/main ]]; then
   if [[ "$TEST_API_FAILURE" == 1 ]]; then exit 42; fi
   echo '${source}'
+elif [[ "$1" == api && "$2" == repos/runta-dev/fennec/releases/latest ]]; then
+  echo v0.5.32
+elif [[ "$1" == api && "$2" == 'repos/runta-dev/fennec/releases?per_page=100' ]]; then
+  echo '[]'
+elif [[ "$1" == run && "$2" == list && "$6" == ci.yml ]]; then
+  if [[ -n "$TEST_CHECK_RUN" ]]; then
+    printf '%s\n' "$TEST_CHECK_RUN"
+  fi
+elif [[ "$1" == run && "$2" == watch ]]; then
+  exit 44
 elif [[ "$1" == workflow && "$2" == run && "$3" == nightly-status.yml ]]; then
   if [[ "$TEST_REPORT_FAILURE" == 1 ]]; then exit 43; fi
 else
   echo 'Unexpected GitHub operation' >&2
   exit 99
 fi
+`, { mode: 0o700 });
+  writeFileSync(join(dir, 'bin', 'curl'), `#!/bin/bash
+printf 'https://runfennec.com/download/fennec/v0.5.32/Fennec-0.5.32-macos-arm64.dmg'
 `, { mode: 0o700 });
   return {
     dir,
@@ -74,4 +87,26 @@ linuxTest('an overlapping run exits without building or reporting a false result
   const setup = fixture(context);
   assert.equal(setup.run({ TEST_LOCK_FAILURE: '75' }).status, 0);
   assert.equal(existsSync(join(setup.dir, 'calls')), false);
+});
+
+linuxTest('a queued Check run is found and watched instead of failing the nightly', context => {
+  const setup = fixture(context);
+  // gh applies the -q filter itself; the fake stands in for its filtered output.
+  const result = setup.run({ TEST_CHECK_RUN: '4242', FENNEC_NIGHTLY_CHECK_INTERVAL: '0' });
+  assert.equal(result.status, 44);
+  const calls = readFileSync(join(setup.dir, 'calls'), 'utf8');
+  assert.doesNotMatch(calls, /--commit/);
+  assert.match(calls, /run list -R runta-dev\/fennec -w ci\.yml --limit 200 .*headSha/);
+  assert.match(calls, /run watch 4242 /);
+});
+
+linuxTest('a Check run that never appears fails with a clear report after retrying', context => {
+  const setup = fixture(context);
+  const result = setup.run({ FENNEC_NIGHTLY_CHECK_ATTEMPTS: '3', FENNEC_NIGHTLY_CHECK_INTERVAL: '0' });
+  assert.equal(result.status, 1);
+  const calls = readFileSync(join(setup.dir, 'calls'), 'utf8');
+  assert.equal(calls.match(/-w ci\.yml/g).length, 3);
+  assert.match(calls, /result=failure/);
+  assert.match(calls, new RegExp(`No Check \\(ci\\.yml\\) run found for main commit ${source}`));
+  assert.doesNotMatch(calls, /fennec-release.yml/);
 });

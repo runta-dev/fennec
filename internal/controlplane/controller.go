@@ -36,13 +36,16 @@ type Controller struct {
 	runtime            RuntimeState
 	runtimeAgain       bool
 	runtimeRetry       bool
-	runtimeGeneration  uint64
-	runtimeCancel      context.CancelFunc
-	runtimeDone        chan struct{}
-	runtimeWake        chan struct{}
-	maintenance        bool
-	cloudPaused        bool
-	cloudPausedEpoch   uint64
+	// FEN-620: the preparation in flight was cancelled because the network
+	// went offline (cancelInFlightOffline), not by a person or a teardown.
+	runtimeOfflineCancel bool
+	runtimeGeneration    uint64
+	runtimeCancel        context.CancelFunc
+	runtimeDone          chan struct{}
+	runtimeWake          chan struct{}
+	maintenance          bool
+	cloudPaused          bool
+	cloudPausedEpoch     uint64
 	// replacing holds off preparation while services bound to a cloud computer
 	// deleted outside Fennec are torn down (ReplaceDeletedRuntime).
 	replacing bool

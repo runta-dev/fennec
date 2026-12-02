@@ -32,11 +32,24 @@ pub(crate) struct SummaryHover {
 
 impl SummaryHover {
     /// An invisible layer over a card that records where it was painted.
+    /// FEN-581: when the shown card moves (the list reordered, rows came in,
+    /// it scrolled), the window draws again so the panel follows it or goes
+    /// once the card is no longer under the pointer; a card that moves away
+    /// sends no "pointer left".
     pub(crate) fn tracker(&self, n: u64) -> impl IntoElement {
         let bounds = self.bounds.clone();
-        canvas(move |b, _, _| { bounds.borrow_mut().insert(n, b); }, |_, _, _, _| {})
-            .absolute()
-            .inset_0()
+        let shown = self.shown == Some(n);
+        canvas(
+            move |b, window, _| {
+                let moved = bounds.borrow_mut().insert(n, b).is_some_and(|old| old != b);
+                if shown && moved {
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
     }
 }
 
@@ -64,13 +77,18 @@ impl FennecWindow {
     }
 
     /// The panel for the hovered card of project `p`, if it has a summary.
-    pub(super) fn summary_panel(&self, p: &Project, window: &Window) -> Option<AnyElement> {
+    pub(super) fn summary_panel(&self, p: &Project, visible: &[u64], window: &Window) -> Option<AnyElement> {
+        super::computer::occlude(None, window);
         let n = self.summary.shown?;
         if self.session_modal.is_some() {
             return None;
         }
         let r = self.requests.get(&p.id)?.iter().find(|r| r.number == n)?;
-        let body = r.latest.as_ref().map(|m| m.body.trim().to_owned()).filter(|b| !b.is_empty());
+        let body = r
+            .latest
+            .as_ref()
+            .map(|m| super::card_preview::readable_body(m.body.trim()))
+            .filter(|b| !b.is_empty());
         // Why an open thread isn't moving (stalled agent, a question in its
         // session) says more than its last message, so it leads.
         let reason = match r.failure.as_str() {
@@ -84,6 +102,13 @@ impl FennecWindow {
             return None;
         }
         let card = *self.summary.bounds.borrow().get(&n)?;
+        // FEN-581: only while the pointer is on the card where it now is. A
+        // card that left the list or moved from under a still pointer gets no
+        // "pointer left" (an inactive window gets no moves at all), and its
+        // summary stayed over the channel.
+        if !visible.contains(&n) || !card.contains(&window.mouse_position()) {
+            return None;
+        }
         let size = window.viewport_size();
         let (width_all, height) = (f32::from(size.width), f32::from(size.height));
         // The arrow's tip at the right column's edge: nothing of the
@@ -128,6 +153,7 @@ impl FennecWindow {
         .w(px(ARROW + 1.0))
         .h(px(ARROW * 2.0));
         let panel = v_flex()
+            .relative()
             .id("session-card-summary")
             .debug_selector(|| "session-card-summary".into())
             .w(px(width))
@@ -139,6 +165,7 @@ impl FennecWindow {
             .border_color(border)
             .shadow_lg()
             .occlude()
+            .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude(Some(bounds), window)).absolute().inset_0())
             .child(
                 h_flex()
                     .flex_none()

@@ -139,6 +139,71 @@ fn scrolling_through_the_channel_shows_built_messages_and_never_jumps(cx: &mut T
     }
 }
 
+/// FEN-667: a message's Markdown is parsed once, not on every full build.
+/// A view keyed by its element id lost its parse whenever the message was
+/// a spacer, so each notify of the window (opening the channel, a send,
+/// opening a thread) parsed every loaded message again: 176 parses in one
+/// send frame of the real channel, whose owner replies have a view per
+/// review item. Its parse is kept until its text changes.
+#[gpui::test]
+fn a_message_keeps_its_parse_while_it_is_a_spacer(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let id = 10;
+    let kept = |cx: &mut VisualTestContext| app.read_with(cx, |app, _| app.main.derived.borrow().kept_texts(id));
+    let parsed = kept(cx).expect("a full build parses it");
+    assert!(parsed.iter().all(Option::is_some), "its text has one parse: {parsed:?}");
+    // Far from the view: a spacer on a scroll frame, built again in full
+    // by the next notify of the window.
+    wheel(cx, 120.0);
+    let (full, items) = built(&app, cx);
+    assert!(full < items, "the scroll frame made spacers");
+    notify(&app, cx);
+    let (full, items) = built(&app, cx);
+    assert_eq!(full, items, "the notify built every message");
+    assert_eq!(kept(cx), Some(parsed.clone()), "the full build parsed it again");
+    // A new text is parsed anew.
+    app.update(cx, |app, cx| {
+        let m = app.main.channel.messages.iter_mut().find(|m| m.id == id).expect("message");
+        m.body = "Edited".into();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let edited = kept(cx).expect("parsed again");
+    assert_ne!(edited, parsed, "an edited message kept its old parse");
+}
+
+/// FEN-667: a send at the bottom builds the bubble and what is near the
+/// view, not every message (its notify of the window changes none of
+/// them, `cull::keep_shapes`), and the next frame stays culled. Any other
+/// notify of the window still builds everything.
+#[gpui::test]
+fn a_send_at_the_bottom_builds_only_the_view_and_the_bubble(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let (_, max) = offsets(&app, cx);
+    app.update(cx, |app, cx| {
+        // What `send_main` does at the bottom, without a board to post to.
+        let p = super::PendingMain { token: 3, body: "Sent".into(), images: Vec::new(), floor: N + 1, sent: None, failed: None, confirmed: None, quote: None };
+        app.main.pending.push(p);
+        app.main.follow.set(None);
+        app.main.scroll.scroll_to_bottom();
+        super::cull::keep_shapes();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (full, items) = built(&app, cx);
+    assert!(full > 0 && full < items / 3, "the send's frame built {full} of {items} items");
+    assert!(cx.debug_bounds("main-message-pending-3").is_some(), "the bubble is drawn");
+    assert_eq!(spacers_in_view(&app, cx), 0, "everything in view is built");
+    let (y, m) = offsets(&app, cx);
+    assert!(m > max && y == -m, "at the new bottom: {y:?} of {m:?} (was {max:?})");
+    frame(cx);
+    let (full, items) = built(&app, cx);
+    assert!(full < items / 3, "the frame after built {full} of {items} items");
+    notify(&app, cx);
+    let (full, items) = built(&app, cx);
+    assert_eq!(full, items, "a plain notify of the window builds every message");
+}
+
 /// A message in view keeps its place on screen across a notify of the
 /// window (everything built again) and a scroll back and forth.
 #[gpui::test]
@@ -164,6 +229,56 @@ fn a_message_in_view_stays_put(cx: &mut TestAppContext) {
     assert!(full < items, "scroll frames are culled");
 }
 
+
+/// FEN-606: an earlier page coming in near the top (FEN-358) builds that
+/// page and what is near the view, not every message loaded; what is in
+/// view stays put, and the next scroll frame is culled again. Before, that
+/// frame built every message (56-70 ms with 424 of them), more each page.
+#[gpui::test]
+fn an_earlier_page_builds_only_itself_and_the_view(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    // Loaded so far: messages 31 to 200, the board has more.
+    app.update(cx, |app, cx| {
+        app.main.channel.messages.drain(..30);
+        app.main.channel.older = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Up to the top, where the earlier page is read.
+    while offsets(&app, cx).0 < px(-300.0) {
+        wheel(cx, 1500.0);
+    }
+    let list = cx.debug_bounds("main-list").expect("list drawn");
+    let id = (31..=N)
+        .find(|&id| cx.debug_bounds(selector(id)).is_some_and(|b| b.top() > list.top() + px(100.0)))
+        .expect("a message in view");
+    let before = cx.debug_bounds(selector(id)).expect("drawn").top();
+    let (_, items_before) = built(&app, cx);
+    // What `load_older_main` does with the page it read.
+    app.update(cx, |app, cx| {
+        let messages = (1..=30).map(message).collect();
+        app.main.put_older(MainChannel { messages, older: true, ..Default::default() });
+        app.notify_channel_pane(cx);
+    });
+    cx.run_until_parked();
+    let (full, items) = built(&app, cx);
+    eprintln!("an earlier page: built {full} of {items} items (was {items_before})");
+    assert!(items > items_before + 30, "the page is in the list: {items_before} -> {items}");
+    assert!(full < items / 2, "the page's frame built {full} of {items}");
+    assert_eq!(spacers_in_view(&app, cx), 0, "everything in view is built");
+    assert_eq!(cx.debug_bounds(selector(id)).expect("still drawn").top(), before, "no jump");
+    assert!(cx.debug_bounds(selector(30)).is_some(), "the page's last message is built");
+    // The new page's heights are known now: the next scroll frame is
+    // culled, and moves the list by exactly the wheel's delta.
+    let (y, max) = offsets(&app, cx);
+    wheel(cx, -100.0);
+    let (now, m) = offsets(&app, cx);
+    assert_eq!(m, max);
+    assert!((f32::from(y - now) - 100.0).abs() < 0.01, "moved by the wheel's delta: {y:?} -> {now:?}");
+    let (full, items) = built(&app, cx);
+    assert!(full < items / 3, "the next scroll frame built {full} of {items}");
+    assert_eq!(spacers_in_view(&app, cx), 0);
+}
 
 /// A frame the window didn't ask for (a glide's, a hover's): everything
 /// is drawn again, but only what is near the view is built.

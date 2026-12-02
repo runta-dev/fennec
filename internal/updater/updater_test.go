@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -279,4 +280,171 @@ func TestFreshStatusRetriesFailedCheck(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("the failed check was not retried: %+v (feed hits %d)", s.Snapshot(context.Background(), false), hits.Load())
+}
+
+func TestOfficialGitHubReleasePrefersR2MirrorWithGitHubFallback(t *testing.T) {
+	raw := []byte(`{
+		"tag_name": "v0.5.31",
+		"html_url": "https://github.com/runta-dev/fennec/releases/tag/v0.5.31",
+		"assets": [
+			{
+				"name": "Fennec-0.5.31-macos-arm64.zip",
+				"browser_download_url": "https://github.com/runta-dev/fennec/releases/download/v0.5.31/Fennec-0.5.31-macos-arm64.zip",
+				"size": 64603809,
+				"digest": "sha256:0f86891d3044c24dc6e4e6225803fbc442829e725ce965174b3ae073b9c03a91"
+			},
+			{
+				"name": "Fennec-0.5.31-macos-arm64-core.zip",
+				"browser_download_url": "https://github.com/runta-dev/fennec/releases/download/v0.5.31/Fennec-0.5.31-macos-arm64-core.zip",
+				"size": 64603809,
+				"digest": "sha256:8aee7454eb301ee4dfc391de9cf9fb2e7e8f3edba84f339cf116dc5f53850fe1"
+			}
+		]
+	}`)
+	rel, err := decodeReleaseFeed(context.Background(), http.DefaultClient, raw)
+	if err != nil {
+		t.Fatalf("decodeReleaseFeed: %v", err)
+	}
+	full := rel.Assets["Fennec-0.5.31-macos-arm64.zip"]
+	wantMirror := DefaultR2BaseURL + "/v0.5.31/Fennec-0.5.31-macos-arm64.zip"
+	wantGH := "https://github.com/runta-dev/fennec/releases/download/v0.5.31/Fennec-0.5.31-macos-arm64.zip"
+	if full.URL != wantMirror {
+		t.Fatalf("expected primary R2 mirror %q, got %q", wantMirror, full.URL)
+	}
+	if len(full.FallbackURLs) != 1 || full.FallbackURLs[0] != wantGH {
+		t.Fatalf("expected GitHub fallback [%q], got %v", wantGH, full.FallbackURLs)
+	}
+	core := rel.Assets["Fennec-0.5.31-macos-arm64-core.zip"]
+	if !strings.HasPrefix(core.URL, githubReleaseAssetPrefix) || len(core.FallbackURLs) != 0 {
+		t.Fatalf("expected core archive to keep GitHub URL without R2 mirror, got %+v", core)
+	}
+}
+
+func TestDownloadFallsBackWhenPrimaryReturns404OrErrors(t *testing.T) {
+	payload := []byte(strings.Repeat("fennec-release-zip-bytes-", 512))
+	sum := sha256.Sum256(payload)
+	sumHex := hex.EncodeToString(sum[:])
+
+	t.Run("404 falls back immediately", func(t *testing.T) {
+		var primaryHits, fallbackHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/r2":
+				primaryHits.Add(1)
+				http.NotFound(w, r)
+			case "/gh":
+				fallbackHits.Add(1)
+				_, _ = w.Write(payload)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		dest := filepath.Join(t.TempDir(), "app.zip")
+		asset := Asset{
+			Name:         "Fennec-0.5.31-macos-arm64.zip",
+			URL:          srv.URL + "/r2",
+			FallbackURLs: []string{srv.URL + "/gh"},
+			Size:         int64(len(payload)),
+			SHA256:       sumHex,
+		}
+		if err := downloadVerifiedAsset(context.Background(), srv.Client().Transport, asset, dest, progressOptions{}); err != nil {
+			t.Fatalf("downloadVerifiedAsset: %v", err)
+		}
+		if primaryHits.Load() != 1 || fallbackHits.Load() != 1 {
+			t.Fatalf("expected 1 primary hit and 1 fallback hit, got primary=%d fallback=%d", primaryHits.Load(), fallbackHits.Load())
+		}
+	})
+
+	t.Run("502 falls back after retries", func(t *testing.T) {
+		var primaryHits, fallbackHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/r2":
+				primaryHits.Add(1)
+				http.Error(w, "bad gateway", http.StatusBadGateway)
+			case "/gh":
+				fallbackHits.Add(1)
+				_, _ = w.Write(payload)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		dest := filepath.Join(t.TempDir(), "app.zip")
+		asset := Asset{
+			Name:         "Fennec-0.5.31-macos-arm64.zip",
+			URL:          srv.URL + "/r2",
+			FallbackURLs: []string{srv.URL + "/gh"},
+			Size:         int64(len(payload)),
+			SHA256:       sumHex,
+		}
+		if err := downloadVerifiedAsset(context.Background(), srv.Client().Transport, asset, dest, progressOptions{}); err != nil {
+			t.Fatalf("downloadVerifiedAsset: %v", err)
+		}
+		if primaryHits.Load() != 2 || fallbackHits.Load() != 1 {
+			t.Fatalf("expected 2 primary hits and 1 fallback hit, got primary=%d fallback=%d", primaryHits.Load(), fallbackHits.Load())
+		}
+	})
+}
+
+func TestStageFailureIsLogged(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox, err := os.MkdirTemp(home, ".fennec-updater-log-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sandbox)
+
+	installed := createInstalledFixtureBundle(t, sandbox, "0.2.100")
+	assetName := AppAssetName("0.2.200", "arm64")
+
+	var serverURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"version": "0.2.200",
+				"url":     serverURL + "/release",
+				"assets": map[string]any{
+					assetName: map[string]any{
+						"url":    serverURL + "/missing.zip",
+						"size":   100,
+						"sha256": strings.Repeat("b", 64),
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	serverURL = srv.URL
+
+	var logBuf bytes.Buffer
+	prevOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(prevOut)
+
+	svc := NewService(Config{
+		Bundle:       installed,
+		Current:      "0.2.100",
+		Arch:         "arm64",
+		Feed:         func() string { return srv.URL + "/latest" },
+		HTTPClient:   srv.Client(),
+		Transport:    srv.Client().Transport,
+		VerifySigner: func(context.Context, string, string) error { return nil },
+	})
+	snap := svc.Check(context.Background(), true)
+	if snap.State != "error" {
+		t.Fatalf("expected error state, got %+v", snap)
+	}
+	logged := logBuf.String()
+	if !strings.Contains(logged, "update stage 0.2.200:") || !strings.Contains(logged, "HTTP 404") {
+		t.Fatalf("expected stage failure with HTTP status in log, got %q", logged)
+	}
 }

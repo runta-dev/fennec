@@ -172,6 +172,7 @@ pub struct TerminalView {
     pub right_click_to_program: bool,
     /// Files on their way to this terminal's machine for over a second: what
     /// the pane says meanwhile, by send.
+    /// Catalog keys of the "Sending…" chips, newest last.
     sending: Vec<(u64, &'static str)>,
     grid: Rc<RefCell<Grid>>,
     focus: FocusHandle,
@@ -529,6 +530,8 @@ impl TerminalView {
             }
             Err(e) => {
                 // A failed lookup or reconnect is not evidence the program exited.
+                // The pane shows a plain notice (`ended_label`); the cause goes to the log.
+                tracing::warn!("attach {} failed: {e:#}", self.address);
                 self.ended = Some(format!("{e:#}"));
                 None
             }
@@ -780,9 +783,9 @@ impl TerminalView {
         static SENDS: AtomicU64 = AtomicU64::new(0);
         let send = SENDS.fetch_add(1, Ordering::Relaxed);
         let label = match (copies, paths.len()) {
-            (true, _) => "Sending image…",
-            (false, 1) => "Sending file…",
-            _ => "Sending files…",
+            (true, _) => "terminal_sending_image",
+            (false, 1) => "terminal_sending_file",
+            _ => "terminal_sending_files",
         };
         let done = Rc::new(Cell::new(false));
         let shown = done.clone();
@@ -802,9 +805,9 @@ impl TerminalView {
                 .spawn(async move {
                     let (mut there, mut refused) = (Vec::new(), Vec::new());
                     for p in &paths {
-                        let name = || if copies { "the pasted image".to_owned() } else { p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned() };
+                        let name = || if copies { crate::i18n::t("terminal_pasted_image") } else { p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned() };
                         if let Some(why) = drag_paths::upload_refusal(p) {
-                            refused.push((name(), why.to_owned()));
+                            refused.push((name(), crate::i18n::t(why)));
                             continue;
                         }
                         let compressed = if copies {
@@ -812,7 +815,8 @@ impl TerminalView {
                                 .and_then(|v| v["path"].as_str().map(PathBuf::from).ok_or_else(|| anyhow::anyhow!("could not compress image"))) {
                                 Ok(path) => Some(path),
                                 Err(error) => {
-                                    refused.push((name(), error.to_string()));
+                                    tracing::warn!("compress pasted image failed: {error:#}");
+                                    refused.push((name(), crate::i18n::t("image_unreadable")));
                                     let _ = std::fs::remove_file(p);
                                     continue;
                                 }
@@ -968,7 +972,7 @@ impl TerminalView {
         let input = if let Some(input) = self.search_input.clone() {
             input
         } else {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in terminal"));
+            let input = cx.new(|cx| InputState::new(window, cx));
             cx.subscribe(&input, |this, input, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
                     this.search_query = input.read(cx).value().to_string();
@@ -988,6 +992,8 @@ impl TerminalView {
         // Re-applied on every open, so a theme change while the bar was closed
         // doesn't leave the field with the old colors.
         input.update(cx, |state, _| state.set_editor_style(find_input_style()));
+        // Also on every open: the app's language may have changed since.
+        input.update(cx, |state, cx| state.set_placeholder(crate::i18n::t("terminal_find"), window, cx));
 
         self.search_open = true;
         self.search_keys = true;
@@ -1494,18 +1500,50 @@ fn put_answer(stdout: &[u8], stderr: &[u8]) -> Result<String, String> {
         return Err(why.to_owned());
     }
     let text = String::from_utf8_lossy(stderr).trim().to_owned();
-    Err(if text.is_empty() { "hc put gave no path".to_owned() } else { text })
+    Err(if text.is_empty() { crate::i18n::t("try_again") } else { text })
 }
 
 fn refusal_notice(refused: &[(String, String)]) -> Option<(String, String)> {
+    refusal_notice_in(refused, crate::i18n::language())
+}
+
+fn refusal_notice_in(refused: &[(String, String)], language: &str) -> Option<(String, String)> {
+    let text = |key: &str| crate::i18n::text_in(key, language);
     match refused {
         [] => None,
-        [(name, why)] => Some((format!("Couldn't send {name}"), why.clone())),
+        [(name, why)] => Some((text("terminal_send_failed").replace("{name}", name), why.clone())),
         many => {
             let mut why: Vec<&str> = many.iter().map(|(_, w)| w.as_str()).collect();
             why.dedup();
-            Some((format!("Couldn't send {} files", many.len()), why.join("; ")))
+            Some((text("terminal_send_failed_many").replace("{count}", &many.len().to_string()), why.join("; ")))
         }
+    }
+}
+
+/// The notice at the bottom of a session's pane once its program is gone or
+/// can't be reached. `why` is the core's close reason or an attach error,
+/// neither of which the person should read (FEN-633).
+fn ended_label(why: &str, language: &str) -> String {
+    let key = match why {
+        "exited" | "killed" | "finished" | "ended" => "session_ended",
+        _ => "session_unavailable",
+    };
+    crate::i18n::text_in(key, language)
+}
+
+/// The find bar's count: nothing until a query, then progress, then the result.
+fn search_label(empty: bool, complete: bool, total: usize, selected: Option<usize>, language: &str) -> String {
+    let text = |key: &str| crate::i18n::text_in(key, language);
+    if empty {
+        String::new()
+    } else if !complete {
+        if total == 0 { text("terminal_searching") } else { format!("{total}+") }
+    } else if total == 0 {
+        text("terminal_no_matches")
+    } else if let Some(selected) = selected {
+        format!("{} / {total}", selected + 1)
+    } else {
+        text("terminal_matches").replace("{count}", &total.to_string())
     }
 }
 
@@ -2519,20 +2557,21 @@ impl Render for TerminalView {
         let grid_paint = self.grid.clone();
         let selection_view = cx.entity().downgrade();
         let (input_focus, input_view) = (self.focus.clone(), cx.entity());
-        let ended = self.ended.clone().or_else(|| self.lost.then(|| "reconnecting to core…".to_owned()));
+        let language = crate::i18n::language();
+        let ended = match (&self.ended, self.lost) {
+            (Some(why), _) => Some(ended_label(why, language)),
+            (None, true) => Some(crate::i18n::text_in("session_reconnecting", language)),
+            (None, false) => None,
+        };
         let search_input = self.search_open.then(|| self.search_input.clone()).flatten();
         let search_progress = self.grid.borrow().vt.search_progress();
-        let search_label = if self.search_query.is_empty() {
-            String::new()
-        } else if !search_progress.complete {
-            if search_progress.total == 0 { "Searching…".to_owned() } else { format!("{}+", search_progress.total) }
-        } else if search_progress.total == 0 {
-            "No matches".to_owned()
-        } else if let Some(selected) = search_progress.selected {
-            format!("{} / {}", selected + 1, search_progress.total)
-        } else {
-            format!("{} matches", search_progress.total)
-        };
+        let search_label = search_label(
+            self.search_query.is_empty(),
+            search_progress.complete,
+            search_progress.total,
+            search_progress.selected,
+            language,
+        );
         let address = self.address.clone();
 
         div()
@@ -2825,7 +2864,7 @@ impl Render for TerminalView {
                         .bg(crate::settings::color("raised"))
                         .text_color(hsla(vt::theme().fg))
                         .text_xs()
-                        .child(format!("[{why}]")),
+                        .child(why),
                 )
             })
             .when_some(self.sending.last(), |d, (_, label)| {
@@ -2840,7 +2879,7 @@ impl Render for TerminalView {
                         .bg(crate::settings::color("raised"))
                         .text_color(hsla(vt::theme().fg))
                         .text_xs()
-                        .child(*label),
+                        .child(crate::i18n::text_in(label, language)),
                 )
             })
     }
@@ -4640,17 +4679,49 @@ mod tests {
 
     #[test]
     fn a_file_the_core_refuses_is_named_with_its_reason() {
-        use super::{put_answer, refusal_notice};
+        use super::{put_answer, refusal_notice_in};
         assert_eq!(put_answer(br#"{"path":"/tmp/a b.png"}"#, b""), Ok("/tmp/a b.png".to_owned()));
         let big = br#"{"error":{"hint":"see `hc schema`","kind":"invalid_params","message":"too big to send to studio (16 MB at most)"}}"#;
         let why = put_answer(b"", big).unwrap_err();
         assert_eq!(why, "too big to send to studio (16 MB at most)");
         assert_eq!(put_answer(b"", b"no such machine\n"), Err("no such machine".to_owned()));
-        assert_eq!(refusal_notice(&[]), None);
-        assert_eq!(refusal_notice(&[("clip.mp4".into(), why.clone())]), Some(("Couldn't send clip.mp4".into(), why.clone())));
-        let two = refusal_notice(&[("a.mp4".into(), why.clone()), ("b.mov".into(), why.clone())]).unwrap();
+        // No answer at all says "try again", never the tool's name.
+        assert!(!put_answer(b"", b"").unwrap_err().contains("hc put"));
+        assert_eq!(refusal_notice_in(&[], "en-US"), None);
+        assert_eq!(refusal_notice_in(&[("clip.mp4".into(), why.clone())], "en-US"), Some(("Couldn't send clip.mp4".into(), why.clone())));
+        let two = refusal_notice_in(&[("a.mp4".into(), why.clone()), ("b.mov".into(), why.clone())], "en-US").unwrap();
         assert_eq!(two.0, "Couldn't send 2 files");
         assert_eq!(two.1, why);
+        let two = refusal_notice_in(&[("a.mp4".into(), why.clone()), ("b.mov".into(), why.clone())], "zh-CN").unwrap();
+        assert_eq!(two.0, "2 个文件没有发送成功");
+    }
+
+    /// FEN-633: a session's pane said "[reconnecting to core…]", "[finished]"
+    /// or the raw attach error, in English whatever the app's language.
+    #[test]
+    fn the_pane_notice_is_plain_and_in_the_apps_language() {
+        use super::ended_label;
+        for why in ["exited", "killed", "finished", "ended"] {
+            assert_eq!(ended_label(why, "en-US"), "This session has ended", "{why}");
+            assert_eq!(ended_label(why, "zh-CN"), "这个会话已结束", "{why}");
+        }
+        let raw = "hc attach: dial unix /tmp/hc.sock: connect: no such file or directory";
+        assert_eq!(ended_label(raw, "en-US"), "Can't open this session right now");
+        assert_eq!(ended_label(raw, "zh-CN"), "暂时无法打开这个会话");
+    }
+
+    #[test]
+    fn the_find_count_follows_the_apps_language() {
+        use super::search_label;
+        assert_eq!(search_label(true, true, 3, None, "zh-CN"), "");
+        assert_eq!(search_label(false, false, 0, None, "en-US"), "Searching…");
+        assert_eq!(search_label(false, false, 0, None, "zh-CN"), "正在查找…");
+        assert_eq!(search_label(false, false, 12, None, "zh-CN"), "12+");
+        assert_eq!(search_label(false, true, 0, None, "en-US"), "No matches");
+        assert_eq!(search_label(false, true, 0, None, "zh-CN"), "没有匹配");
+        assert_eq!(search_label(false, true, 5, Some(1), "zh-CN"), "2 / 5");
+        assert_eq!(search_label(false, true, 5, None, "en-US"), "5 matches");
+        assert_eq!(search_label(false, true, 5, None, "zh-CN"), "5 处匹配");
     }
 
     #[test]

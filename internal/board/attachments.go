@@ -142,6 +142,8 @@ var extraMediaTypes = map[string]string{
 	".sql":      "application/sql",
 	".html":     "text/html",
 	".css":      "text/css",
+	".heic":     "image/heic",
+	".heif":     "image/heif",
 }
 
 func detectMediaType(name string, data []byte) string {
@@ -336,6 +338,16 @@ func (s Store) SaveFile(name, mediaType string, data []byte) (Attachment, error)
 // does: compressed to WebP, content-addressed, with a thumbnail. Importing
 // the same image again returns the same attachment.
 func (s Store) ImportImage(data []byte) (Attachment, error) {
+	if len(data) > pasteimage.MaxBytes {
+		return Attachment{}, ErrTooLarge
+	}
+	if isHEIFImage(data) {
+		converted, err := ConvertImageToPNG("", data)
+		if err != nil {
+			return Attachment{}, err
+		}
+		data = converted
+	}
 	data, decoded, err := pasteimage.CompressImage(data)
 	if err != nil {
 		return Attachment{}, err
@@ -706,6 +718,8 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	for _, p := range projects {
 		// Cached per request file; present attachments are remembered
 		// (FEN-275: this ran on every sync exchange over every request).
+		// requestEntries is ordered newest-first, so recent threads' images
+		// are pulled before older history during background catch-up (FEN-587).
 		list, _ := s.requestEntries(p.ID)
 		for _, c := range list {
 			for _, a := range c.attachments {

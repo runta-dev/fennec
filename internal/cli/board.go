@@ -93,6 +93,11 @@ const agentsPath = "/v1/agents"
 // there, on its accounts.
 const usagePath = "/v1/usage"
 
+// modelOrderPath is the order of the models the projects' assistant runs
+// on, and the one in use (FEN-650): kept on the cloud computer, where the
+// owner agents and Magpie run, and not replicated.
+const modelOrderPath = "/v1/model_order"
+
 // mainPath is a project's main channel (FEN-291, per project since
 // FEN-298): it lives on the cloud computer, where its owner agents run, and
 // is not replicated. So does its Ingestions feed (FEN-334).
@@ -106,20 +111,44 @@ var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 // FEN-438), a follow-up, a retry. Its agent starts in that write, on the cloud computer
 // where the board gives out runs (FEN-332), so the Mac sends it there rather
 // than into its replica, which would reach the cloud only by replication.
-var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file))?$`)
+var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file|form))?$`)
 var requestIndexPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/(?:index|changes)(?:/|$)`)
+var formActionPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/[0-9]+/(?:actions|secret-use)$`)
 
 // forCall sends knowledge, agent-list and main channel requests, and writes
-// that start work, to the cloud board even from a local client.
+// that start work, to the cloud board even from a local client. Before a new
+// Mac finishes its first full sync for a cloud-backed board scope, every
+// desktop read and write routes directly to the cloud so projects, threads and
+// Mark done work immediately and never show a half-replayed replica (FEN-587).
 func (b boardClient) forCall(method, path string) boardClient {
 	path, _, _ = strings.Cut(path, "?")
+	if b.local && method != "" && b.needsInitialCloudRoute() {
+		b.local = false
+		return b
+	}
 	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
 		b.local = false
 	}
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || path == modelOrderPath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && (startPath.MatchString(path) || formActionPath.MatchString(path))) {
 		b.local = false
 	}
 	return b
+}
+
+func (b boardClient) needsInitialCloudRoute() bool {
+	if b.s == nil {
+		return false
+	}
+	var store board.Store
+	if b.store != nil {
+		store = *b.store
+	} else {
+		store = b.s.localBoard()
+	}
+	if b.scope != "" && b.scope != store.Namespace {
+		return false
+	}
+	return store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone()
 }
 
 // do sends one request and returns the status and JSON body.
@@ -230,6 +259,13 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		if err != nil {
 			return nil, err
 		}
+		// Before the first full sync completes, Desktop reads directly from the
+		// cloud board. Returning an empty stamp lets Desktop poll the cloud
+		// cleanly until InitialSyncDone flips to true, then switch seamlessly
+		// back to event-driven local WaitView (FEN-587).
+		if store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone() {
+			return map[string]string{"stamp": ""}, nil
+		}
 		// The stamp covers the sync status too, so the window can wait long
 		// and still see the offline badge on time (FEN-468: it re-read the
 		// board every 2 s to catch that).
@@ -285,6 +321,13 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		store, err := s.scopedBoard(params.Scope)
 		if err != nil {
 			return nil, err
+		}
+		// Before the first full sync completes, Desktop reads directly from the
+		// cloud board. Returning an empty stamp lets Desktop poll the cloud
+		// cleanly until InitialSyncDone flips to true, then switch seamlessly
+		// back to event-driven local WaitView (FEN-587).
+		if store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone() {
+			return map[string]string{"stamp": ""}, nil
 		}
 		url, err := store.AttachmentURL(params.ID)
 		if err != nil {
@@ -428,6 +471,10 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 						return nil, err
 					}
 				}
+			}
+			if !remote.local && method == "board.local.call" && params.Method != http.MethodGet {
+				s.boardCloudWrites.Add(1)
+				defer s.boardCloudWrites.Add(1)
 			}
 			return remote.call(ctx, params.Method, params.Path, body)
 		}

@@ -17,19 +17,20 @@ const agentUsage = "usage: queue read <queue> <number> | queue reply <queue> <nu
 // QueueItem is one request in `queue list`: enough to see what is
 // waiting, running or stuck, without its thread (read that with queue read).
 type QueueItem struct {
-	Ref         string    `json:"ref"`
-	Number      int       `json:"number"`
-	Title       string    `json:"title"`
-	Status      string    `json:"status"`
-	Failure     string    `json:"failure,omitempty"`
-	Agent       string    `json:"agent,omitempty"`
-	Session     string    `json:"session,omitempty"`
-	RunLocation string    `json:"run_location,omitempty"`
-	Updated     time.Time `json:"updated"`
+	Ref         string     `json:"ref"`
+	Number      int        `json:"number"`
+	Title       string     `json:"title"`
+	Status      string     `json:"status"`
+	Failure     string     `json:"failure,omitempty"`
+	Agent       string     `json:"agent,omitempty"`
+	Session     string     `json:"session,omitempty"`
+	RunLocation string     `json:"run_location,omitempty"`
+	Updated     time.Time  `json:"updated"`
+	DoneAt      *time.Time `json:"done_at,omitempty"`
 }
 
 func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error {
-	s := Store{Home: home, Role: "cloud"}
+	s := Store{Home: home, Role: "cloud", FormSecrets: ConfiguredFormSecrets()}
 	// queue threads <queue>: refresh the thread mirror and print its folder.
 	if len(args) == 2 && args[0] == "threads" {
 		if err := s.MirrorThreads(args[1]); err != nil {
@@ -63,6 +64,49 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 			return err
 		}
 		return json.NewEncoder(out).Encode(RequestForAgent(r))
+	}
+	if args[0] == "form" && len(args) == 5 {
+		var input struct {
+			Question string
+			Form     MessageForm
+		}
+		if json.NewDecoder(io.LimitReader(in, maxBody+1)).Decode(&input) != nil {
+			return ErrInvalid
+		}
+		origin, err := s.Request(args[1], n)
+		if err != nil {
+			return err
+		}
+		if args[4] == "" || origin.Session != args[4] || origin.Agent != args[3] {
+			return ErrConflict
+		}
+		input.Form.Number, input.Form.Session = n, args[4]
+		message, err := s.PostForm(args[1], input.Question, input.Form)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(message)
+	}
+	if args[0] == "secret-use" && len(args) == 5 {
+		var input struct {
+			Message          int
+			Field, Reference string
+		}
+		if json.NewDecoder(io.LimitReader(in, 4096)).Decode(&input) != nil {
+			return ErrInvalid
+		}
+		origin, err := s.Request(args[1], n)
+		if err != nil {
+			return err
+		}
+		if args[4] == "" || origin.Session != args[4] || origin.Agent != args[3] {
+			return ErrConflict
+		}
+		status, err := s.UseFormSecret(args[1], input.Message, input.Field, input.Reference, n, args[4])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]int{"status": status})
 	}
 	// Tags are gone (FEN-326). Runs started before then were told to set
 	// them; say so instead of failing them.
@@ -193,7 +237,7 @@ func agentList(s Store, project string, out io.Writer) error {
 func QueueItems(p Project, list []Summary) []QueueItem {
 	items := make([]QueueItem, 0, len(list))
 	for _, r := range list {
-		items = append(items, QueueItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated})
+		items = append(items, QueueItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated, DoneAt: r.DoneAt})
 	}
 	return items
 }

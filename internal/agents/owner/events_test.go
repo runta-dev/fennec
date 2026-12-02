@@ -37,6 +37,8 @@ func finish(t *testing.T, s board.Store, p board.Project, title, session, body, 
 // prompt; a person's message posted during it interrupts it and is handed
 // over, never swallowed.
 func TestThreadEventsStartOneOwnerRun(t *testing.T) {
+	prevSettle := eventSettle
+	t.Cleanup(func() { eventSettle = prevSettle })
 	eventSettle = 500 * time.Millisecond
 	s, p := setup(t)
 	r, f := fakeRunner(t, s)
@@ -51,7 +53,7 @@ func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 	s.PostMain(p.ID, "shiqimei", "also bump the version", false)
 	waitFor(t, 20*time.Second, func() bool {
 		c, _ := s.Main(p.ID)
-		return !c.Working && len(c.MainPending()) == 0
+		return !c.Working && c.InFlight == nil && len(c.MainPending()) == 0
 	})
 	var prompts []string
 	for _, q := range f.calls() {
@@ -86,6 +88,8 @@ func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 
 // Events alone never post a fallback: the owner agent may skip a reply.
 func TestEventRunMayEndWithoutReply(t *testing.T) {
+	prevSettle := eventSettle
+	t.Cleanup(func() { eventSettle = prevSettle })
 	eventSettle = 200 * time.Millisecond
 	s, p := setup(t)
 	r, _ := fakeRunner(t, s)
@@ -94,7 +98,7 @@ func TestEventRunMayEndWithoutReply(t *testing.T) {
 	s.NoteMainEvents(p.ID)
 	runOwner(t, ctx, r)
 	finish(t, s, p, "Typo", "calm-fox", "Fixed.", board.Resolved)
-	waitFor(t, 15*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Handled > 0 && !c.Working })
+	waitFor(t, 15*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Handled > 0 && !c.Working && c.InFlight == nil })
 	c, _ := s.Main(p.ID)
 	for _, m := range c.Messages {
 		if m.Agent {
@@ -104,6 +108,8 @@ func TestEventRunMayEndWithoutReply(t *testing.T) {
 }
 
 func TestReady(t *testing.T) {
+	prevSettle := eventSettle
+	t.Cleanup(func() { eventSettle = prevSettle })
 	eventSettle = 3 * time.Second
 	now := time.Now()
 	ev := board.MainMessage{System: true, At: now.Add(-time.Second)}
@@ -251,6 +257,29 @@ func TestAskTool(t *testing.T) {
 	got, _ := s.Request(p.ID, r.Number)
 	if a := got.Answer; a == nil || len(a.Picks) != 1 || a.Picks[0][0] != 1 {
 		t.Fatalf("answer = %+v", got.Answer)
+	}
+}
+
+// FEN-571: thread action=ask supports kind="action" (I did it / Not now) for
+// manual user steps, while defaulting to kind="approve" (Approve / Disagree).
+func TestAskToolActionKind(t *testing.T) {
+	s, p := setup(t)
+	r, _ := s.CreateRequest(p.ID, "shiqimei", "Tailscale setup", "body")
+	s.Complete(p.ID, r.Number, r.Session, r.Agent, "Please disable key expiry in Tailscale admin.", board.NeedsYou)
+	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
+	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+
+	out, err := tools.Call("thread", json.RawMessage(`{"action":"ask","ref":"`+ref+`","kind":"action","question":"Open Tailscale admin and turn off key expiry.","approve":"Done: key expiry is off."}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "I did it / Not now") {
+		t.Fatalf("unexpected tool output: %s", out)
+	}
+	c, _ := s.Main(p.ID)
+	m := c.Messages[len(c.Messages)-1]
+	if m.Proposal == nil || m.Proposal.Decision == nil || m.Proposal.Decision.Kind != board.DecisionAction {
+		t.Fatalf("expected action decision: %+v", m)
 	}
 }
 

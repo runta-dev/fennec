@@ -11,7 +11,6 @@ import (
 	"fennec/internal/tailnet"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 )
 
@@ -105,9 +104,11 @@ func (o Operation) Validate() error {
 	}
 	if o.Kind == "native_models" || o.Kind == "native_model_set" || o.Kind == "native_account" {
 		agents := map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true}
-		// Antigravity CLI shows its migrated sign-in; Fennec lists no models for it.
+		// Antigravity CLI and opencode show their sign-in; Fennec lists no
+		// models for them.
 		if o.Kind == "native_account" {
 			agents["agy"] = true
+			agents["opencode"] = true
 		}
 		if o.NativeModel == nil || !agents[o.NativeModel.Agent] {
 			return fmt.Errorf("unsupported native model agent")
@@ -163,7 +164,7 @@ func (o Operation) Validate() error {
 	if !terminalAddress.MatchString(o.Address) || !runtime.ValidSessionID(o.SessionID) {
 		return fmt.Errorf("invalid session identity")
 	}
-	if o.Kind == "send" && (strings.TrimSpace(o.Text) == "" || len(o.Text) > 16384 || strings.ContainsRune(o.Text, 0)) {
+	if o.Kind == "send" && !runtime.ValidSendInput(o.Text) {
 		return fmt.Errorf("input must contain 1–16384 bytes without NUL")
 	}
 	return nil

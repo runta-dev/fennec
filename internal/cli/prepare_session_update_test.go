@@ -15,11 +15,10 @@ import (
 )
 
 func TestSessionUpdatePrewarmUsesResidentScopeWithoutRestart(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fen-prewarm-")
-	if err != nil {
-		t.Fatal(err)
+	if PublicInvocation([]string{"prepare-session-update"}) {
+		t.Fatal("private preparation command dispatched as public CLI")
 	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fen-prewarm-")
 	t.Setenv("HOME", home)
 	artifacts := t.TempDir()
 	data := []byte("\x7fELFprewarm-fixture")

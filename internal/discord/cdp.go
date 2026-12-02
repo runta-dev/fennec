@@ -60,6 +60,7 @@ func launchChrome(ctx context.Context, profileDir, startURL string) (*cdpSession
 		"--disable-dev-shm-usage",
 		"--no-first-run",
 		"--no-default-browser-check",
+		"--password-store=basic",
 		"--disable-background-networking",
 		"--disable-component-update",
 		"--disable-sync",

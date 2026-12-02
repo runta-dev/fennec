@@ -34,6 +34,9 @@ type cloudComputer interface {
 	// Directory holds the device key and pinned host key used by the
 	// OpenSSH launch paths.
 	Directory() string
+	// TakeoverPreferencesPath is where this computer's takeover selection is
+	// saved. It follows the computer itself, never the pairing on disk.
+	TakeoverPreferencesPath() string
 	// Resolve finds the computer (allocating or starting it when the
 	// provider can), calls resolved as soon as its identity is verified, and
 	// returns a connection authenticated against the pinned host key.
@@ -79,6 +82,9 @@ func newRuntaComputer(home, token string, retainSSH bool) runtaComputer {
 
 func (c runtaComputer) Scope() string     { return c.token }
 func (c runtaComputer) Directory() string { return cloudtarget.RuntaDir(c.home) }
+func (c runtaComputer) TakeoverPreferencesPath() string {
+	return runta.TakeoverPreferencesPath(c.home)
+}
 
 func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, status string), resolved func(resolvedComputer) error) (*ssh.Client, resolvedComputer, error) {
 	lifecycleStore := cloudstate.NewScoped(c.home, runta.ActiveEnvironment(c.home).Key())
@@ -86,8 +92,7 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 	client.SharedAllowed = lifecycleStore.Check
 	client.CreationGeneration = lifecycleStore.Generation
 	client.RetireCreation = lifecycleStore.RecordRetiredCreation
-	// A re-created runtime starts at the size of the last plan seen.
-	client.CreateShape = runta.ShapeForPlan(loadPlanShape(c.home).Plan)
+	client.ResolveCreateShape = client.CurrentPlanShape
 	var hint struct {
 		RuntimeID string `json:"runtime_id"`
 	}
@@ -96,9 +101,30 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 	}
 	var computer resolvedComputer
 	connection, err := client.ConnectResolved(ctx, hint.RuntimeID, c.Directory(), func(resolveCtx context.Context) (string, error) {
-		runtime, err := client.EnsureShared(resolveCtx)
-		if err != nil {
-			return "", err
+		var runtime runta.Runtime
+		var err error
+		user, userErr := client.CurrentUser(resolveCtx)
+		if userErr == nil {
+			if selectedID := runta.LoadSelectedRuntime(c.home, user); selectedID != "" {
+				rt, getErr := client.Get(resolveCtx, selectedID)
+				if getErr == nil && rt.Owner == user && runta.IsFennecRuntime(rt) && rt.Status != "deleted" && rt.Status != "deleting" {
+					runtime = rt
+				} else {
+					var apiErr *runta.APIError
+					if (getErr == nil && (rt.Status == "deleted" || rt.Status == "deleting" || rt.Owner != user || !runta.IsFennecRuntime(rt))) ||
+						(errors.As(getErr, &apiErr) && apiErr.Status == 404) {
+						_ = runta.SaveSelectedRuntime(c.home, user, "")
+					} else if getErr != nil {
+						return "", getErr
+					}
+				}
+			}
+		}
+		if runtime.ID == "" {
+			runtime, err = client.EnsureShared(resolveCtx)
+			if err != nil {
+				return "", err
+			}
 		}
 		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner}
 		if err := resolved(computer); err != nil {
@@ -144,6 +170,9 @@ type selfHostedComputer struct {
 func (c selfHostedComputer) owner() string     { return "byoc:" + c.machine }
 func (c selfHostedComputer) Scope() string     { return c.owner() }
 func (c selfHostedComputer) Directory() string { return byoc.Dir(c.home) }
+func (c selfHostedComputer) TakeoverPreferencesPath() string {
+	return cloudtarget.BYOCTakeoverPreferencesPath(c.home)
+}
 
 // pairing loads the pairing record and checks it still names this epoch's
 // machine, so an unpaired or re-paired computer is never used by a stale

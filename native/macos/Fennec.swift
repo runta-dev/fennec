@@ -121,6 +121,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var lastLoginMessage = ""
     private var lastLoginBusy = false
     private var pendingInteractiveLogin = false
+    /// Opened by the person (Finder, Dock, the installer), not at login.
+    private var launchedByUser = true
+    private var signInOffered = false
+    private var desktopAwaitingSignIn = false
     private var lastSessionsData: Data?
     private var terminalTransport: TerminalPTY?
     private var terminalGeneration: String?
@@ -149,6 +153,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        let launch = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = launch?.eventID == AEEventID(kAEOpenApplication)
+            && launch?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        launchedByUser = !atLogin && !CommandLine.arguments.contains("--background")
         installEditingCommands()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let icon = foxIcon()
@@ -159,6 +167,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         item.button?.action = #selector(statusItemClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         buildPopup()
+        // FEN-609: Desktop asks the menu bar app to open on Agents (or directly
+        // on an agent's model picker when object names an agent id).
+        DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.runta.fennec.open-panel"), object: nil, queue: .main) { [weak self] note in
+            guard let self, !self.installationPending else { return }
+            let agent = (note.object as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            self.refreshAgents()
+            self.showPopupInForeground()
+            self.render("openAgentsTab", [agent])
+        }
 	    prepareApplicationInstallation { [weak self] application in
 	        guard let self,let application else{return}
 	        self.control.useInstalledApplication(application)
@@ -222,7 +239,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	    if installationPending{return false}
         // Opening Fennec again (Dock, Finder, Spotlight) shows its window when
         // Fennec Desktop is on, otherwise the menu bar panel.
-        if fennecDesktopOn { openDesktop() } else { showPopupInForeground() }
+        if fennecDesktopOn && authorized { openDesktop() } else { showPopupInForeground() }
         return false
     }
 
@@ -437,6 +454,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 popup.setFrame(NSRect(origin: origin, size: popup.frame.size), display: false, animate: false)
                 popupPresentationID = nil
                 popup.makeKeyAndOrderFront(nil)
+                if authorized, !selfHosted, isOnline, profileLoaded { loadProfile() }
                 web.evaluateJavaScript("window.requestFoxMotion?.()", completionHandler:nil)
                 NSApp.activate(ignoringOtherApps: true)
                 return
@@ -926,7 +944,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func pollState() {
         guard controlReady,!stateLoading else { return }
         if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
-        if popup.isVisible, authorized, isOnline, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
+        if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
             loadMetrics()
         }
         if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
@@ -964,17 +982,17 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        let desktopWanted = preferences["fennec_desktop"] as? Bool == true
 	        if desktopWanted != fennecDesktopEnabled {
 	            fennecDesktopEnabled = desktopWanted
-	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { openDesktop() }
+	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
 	        }
 	        if fennecDesktopLaunchPending {
 	            fennecDesktopLaunchPending = false
-	            if fennecDesktopOn && !CommandLine.arguments.contains("--background") { openDesktop() }
+	            if fennecDesktopOn && !CommandLine.arguments.contains("--background") { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
 	        }
 	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
 	        let shared=["theme":preferences["theme"] ?? "system","language":preferences["language"] ?? nativeLanguage,"permission_mode":preferences["permission_mode"] ?? "ask"]
 	        if lastDesktopSettings.map({NSDictionary(dictionary:$0) != NSDictionary(dictionary:shared)}) ?? true {lastDesktopSettings=shared;desktop.update(["settings":shared])}
-	        if let language=preferences["language"] as? String, language != nativeLanguage {nativeLanguage=language;shownApprovalID=nil;desktop.update(["language":language])}
+	        if let setting=preferences["language"] as? String, case let language=L10n.shownLanguage(setting), language != nativeLanguage {nativeLanguage=language;shownApprovalID=nil;desktop.update(["language":language])}
 	    }
         if visibleRefreshTab == "notifications" {
             loadAuditLog()
@@ -982,6 +1000,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let account = state["account"] as? [String:Any] ?? [:]
         let epoch = account["epoch"] as? Int ?? 0
         let epochChanged = epoch != accountEpoch
+        if epochChanged { render("renderIOSDownload") }
         if epoch != accountEpoch { accountEpoch = epoch; lastSessionsData = nil; render("resetSessionList"); profileLoaded = false; openedLoginURL = nil; launchRequests.removeAll(); closeTerminal(); render("resetAgentLogin");render("resetNativeAccountViews") }
         let online = state["online"] as? Bool ?? true
         let reconnected = online && !isOnline
@@ -993,13 +1012,25 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         // showing sign-in then would flash it on every launch.
         let authorizationKnown = account["status"] as? String != "restoring"
         if authorizationKnown, isAuthorized != authorized || isSelfHosted != selfHosted || !authorizationRendered {
+            let wasAuthorized = authorized && authorizationRendered
             authorizationRendered = true
             authorized = isAuthorized
+            // FEN-581: signed out, the Fennec Desktop window showed an empty
+            // sidebar stuck on loading under the Mac's user name, and after
+            // Sign out it kept the account's projects, avatar and name. It
+            // runs only while signed in: closed on sign-out, opened with the
+            // sign-in.
+            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = true }
+            if authorized && desktopAwaitingSignIn { desktopAwaitingSignIn = false; if fennecDesktopOn { openDesktop() } }
             selfHosted = isSelfHosted
             if !selfHosted { selfHostedMachine = "" }
             if !authorized { profileLoaded = false; lastSessionsData = nil; desktopAccountName = "" }
             desktop.update(["account": ["signedIn": authorized, "name": desktopAccountName]])
             if authorized { render("renderAuthorized", [selfHosted]) } else { render("renderSignedOut") }
+            // FEN-581: a new user who opens Fennec saw nothing but an icon in
+            // the menu bar. Opened by hand and signed out, the panel with
+            // Sign in shows once; a launch at login stays in the menu bar.
+            if !authorized && launchedByUser && !signInOffered { signInOffered = true; showPopupInForeground() }
             // The pairing is local, so a self-hosted computer's details load offline too.
             if authorized, online || selfHosted { loadProfile() }
             if authorized, online { loadMetrics() }
@@ -1015,7 +1046,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let pending = account["status"] as? String == "authorizing"
             if pending { pendingInteractiveLogin = true }
             let code = account["user_code"] as? String ?? ""
-            let loginErrors = ["authorization_expired":"[[i18n:ui.authorization_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]"]
+            let loginErrors = ["authorization_expired":"[[i18n:ui.code_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]", "network_unavailable":"[[i18n:ui.cant_reach_runta_check_connection]]"]
             let errorCode = account["error"] as? String
             if errorCode != nil { pendingInteractiveLogin = false }
             let message = pending ? (code.isEmpty ? "[[i18n:ui.connecting_to_runta]]" : "[[i18n:ui.confirm_this_code_in_your_browser]]" + code) : (errorCode.map { loginErrors[$0] ?? "[[i18n:ui.could_not_sign_in_try_again]]" } ?? "")
@@ -1091,6 +1122,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             self.desktopAccountName = name ?? ""
             self.desktop.update(["account": ["signedIn": self.authorized, "name": self.desktopAccountName]])
             self.render("renderProfile", [name ?? "", name == nil])
+            self.render("renderIOSDownload", [(profile["has_used_fennec_ios"] as? Bool) ?? false])
         }
     }
     @objc private func refreshAgents() {
@@ -1159,7 +1191,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadMetrics() {
-        guard authorized, isOnline, !loadingMetrics else { return }
+        guard authorized, !loadingMetrics else { return }
+        // Offline the daemon isn't asked; without this the card kept its last
+        // numbers (or "Checking…") with no word that the Mac is offline.
+        guard isOnline else { render("renderRuntimeMetrics", [["ready": false, "status": "offline"]]); return }
         loadingMetrics = true
         lastMetricsPoll = Date()
         let epoch = accountEpoch
@@ -1277,7 +1312,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("archive-") { archiveAction(action); return }
         if action.hasPrefix("native-language:") {nativeLanguage=String(action.dropFirst(16));return}
         if action.hasPrefix("open-license:") { licenseViewer.open(String(action.dropFirst(13)), language: nativeLanguage); return }
-        if action.hasPrefix("language:") { let language = String(action.dropFirst(9)); if ["zh-CN","zh-TW","en-US","en-GB","ja","ko"].contains(language) { nativeLanguage = language; shownApprovalID = nil; renderApprovals();mutate("settings.set",["language":language]) }; return }
+        if action.hasPrefix("language:") { let language = String(action.dropFirst(9)); if ["system","zh-CN","zh-TW","en-US","en-GB","ja","ko"].contains(language) { nativeLanguage = L10n.shownLanguage(language); shownApprovalID = nil; renderApprovals();mutate("settings.set",["language":language]) }; return }
 	    if action.hasPrefix("settings:"),let data=String(action.dropFirst(9)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("settings.set",params);return}
         if action.hasPrefix("tailnet-add:"), let data = String(action.dropFirst(12)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             tailnetCall("tailnet.add", params, render: "renderTailnetAdded")
@@ -1607,6 +1642,15 @@ struct FennecMain {
 	    }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-login-item" {
             exit(runLoginItemAdapter(CommandLine.arguments[2]) ? 0 : 1)
+        }
+        if let benchOut = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH"], !benchOut.isEmpty {
+            let samples = Int(ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SAMPLES"] ?? "") ?? 10
+            let source = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SOURCE"] ?? ""
+            let app = NSApplication.shared
+            let delegate = MenubarBenchDelegate(outputPath: benchOut, sampleCount: samples, sourceCommit: source)
+            app.delegate = delegate
+            withExtendedLifetime(delegate) { app.run() }
+            return
         }
         let app = NSApplication.shared
         let delegate = Companion()

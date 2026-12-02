@@ -4,6 +4,7 @@ package runta
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,11 +14,27 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
 
-// Default Fennec runtime shape: 2-8 vCPU, 4-16 GiB memory, 100 GiB disk. An
+const (
+	// PurposeShared marks the account's default shared Fennec cloud computer.
+	PurposeShared = "shared-v1"
+	// PurposeIsolated marks an independent Fennec cloud computer created by the user.
+	// Existing clients only query PurposeShared in EnsureShared, so independent
+	// computers never collide with or disrupt the user's primary machine.
+	PurposeIsolated = "isolated-v1"
+)
+
+// IsFennecRuntime reports whether r is a Fennec-managed Runta cloud computer.
+func IsFennecRuntime(r Runtime) bool {
+	p := r.Environment["FENNEC_PURPOSE"]
+	return p == PurposeShared || p == PurposeIsolated
+}
+
+// Legacy Fennec runtime shape without a plan: 2-8 vCPU, 4-16 GiB memory, 100 GiB disk. An
 // idle machine holds 2 vCPU and 4 GiB and bursts with its load up to the
 // limits. SharedRuntimeMaxVCPUs is sent as limits.vcpus; an API that predates
 // dynamic vCPU rejects that field, so creation falls back to a fixed
@@ -82,8 +99,9 @@ type Client struct {
 	// carrier that survives daemon replacement. Recovery can still dial fresh.
 	RetainSSHHome string
 	// CreateShape sizes a newly created shared runtime (the plan's machine).
-	// The zero value means StarterShape.
-	CreateShape Shape
+	// The zero value means LegacyShape.
+	CreateShape        Shape
+	ResolveCreateShape func(context.Context) Shape
 }
 
 // APIError is a non-2xx answer. Code is the Runta JSON error code ("" when the
@@ -354,7 +372,11 @@ func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, 
 		Data Runtime `json:"data"`
 	}
 	var err error
-	intents := sharedCreateIntents(c.CreateShape)
+	createShape := c.CreateShape
+	if c.ResolveCreateShape != nil {
+		createShape = c.ResolveCreateShape(ctx)
+	}
+	intents := sharedCreateIntents(createShape)
 	for i, body := range intents {
 		var encodedIntent []byte
 		if encodedIntent, err = json.Marshal(body); err != nil {
@@ -408,8 +430,19 @@ func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, 
 // then without disk_gib for an API that cannot size the overlay. Each shape has
 // its own idempotency key because the key digests the body.
 func sharedCreateIntents(create Shape) []map[string]any {
+	return createIntents(create, "Fennec", PurposeShared)
+}
+
+func createIntents(create Shape, name, purpose string) []map[string]any {
 	if create == (Shape{}) {
-		create = StarterShape
+		create = LegacyShape
+	}
+	displayName := strings.TrimSpace(name)
+	if displayName == "" {
+		displayName = "Fennec"
+	}
+	if len(displayName) > 64 {
+		displayName = displayName[:64]
 	}
 	shape := func(dynamicVCPU, disk bool) map[string]any {
 		vcpus := fixedSharedRuntimeVCPUs
@@ -425,12 +458,103 @@ func sharedCreateIntents(create Shape) []map[string]any {
 			limits["vcpus"] = create.MaxVCPUs
 		}
 		return map[string]any{
-			"name":                  "Fennec",
-			"environment_variables": map[string]string{"FENNEC_PURPOSE": "shared-v1"},
+			"name":                  displayName,
+			"environment_variables": map[string]string{"FENNEC_PURPOSE": purpose},
 			"resources":             map[string]any{"requests": requests, "limits": limits},
 		}
 	}
 	return []map[string]any{shape(true, true), shape(false, true), shape(false, false)}
+}
+
+// ListFennec returns all non-deleted Fennec cloud computers owned by the
+// authenticated user, with the primary shared computer first.
+func (c *Client) ListFennec(ctx context.Context) (string, []Runtime, error) {
+	type listing struct {
+		runtimes []Runtime
+		err      error
+	}
+	listed := make(chan listing, 1)
+	go func() { runtimes, err := c.List(ctx); listed <- listing{runtimes, err} }()
+	user, err := c.CurrentUser(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	result := <-listed
+	if result.err != nil {
+		return "", nil, result.err
+	}
+	var out []Runtime
+	for _, r := range result.runtimes {
+		if r.Owner != user || !IsFennecRuntime(r) {
+			continue
+		}
+		if r.Status == "deleted" || r.Status == "deleting" {
+			continue
+		}
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		pi := out[i].Environment["FENNEC_PURPOSE"] == PurposeShared
+		pj := out[j].Environment["FENNEC_PURPOSE"] == PurposeShared
+		if pi != pj {
+			return pi
+		}
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return user, out, nil
+}
+
+// CreateIsolated provisions a new independent Fennec cloud computer without
+// affecting the account's primary shared-v1 computer.
+func (c *Client) CreateIsolated(ctx context.Context, name string) (Runtime, error) {
+	user, err := c.CurrentUser(ctx)
+	if err != nil {
+		return Runtime{}, err
+	}
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return Runtime{}, err
+	}
+	seed := "fennec/isolated-v1/" + user + "/" + hex.EncodeToString(nonce[:])
+	createShape := c.CreateShape
+	if c.ResolveCreateShape != nil {
+		createShape = c.ResolveCreateShape(ctx)
+	}
+	intents := createIntents(createShape, name, PurposeIsolated)
+	var response struct {
+		Data Runtime `json:"data"`
+	}
+	for i, body := range intents {
+		encodedIntent, marshalErr := json.Marshal(body)
+		if marshalErr != nil {
+			return Runtime{}, marshalErr
+		}
+		digest := sha256.Sum256(append([]byte(seed+"\x00"), encodedIntent...))
+		response.Data = Runtime{}
+		err = c.request(ctx, "POST", "/v2/runtimes", body, "fennec-iso-"+hex.EncodeToString(digest[:]), &response)
+		var apiError *APIError
+		if errors.As(err, &apiError) && (apiError.Status == http.StatusBadRequest || apiError.Status == http.StatusUnprocessableEntity) && i+1 < len(intents) {
+			continue
+		}
+		if err != nil {
+			return Runtime{}, err
+		}
+		break
+	}
+	created := response.Data
+	if created.ID != "" && created.Owner == user && created.Environment == nil {
+		created, err = c.Get(ctx, created.ID)
+		if err != nil {
+			return Runtime{}, err
+		}
+	}
+	if created.ID == "" || created.Owner != user || created.Environment["FENNEC_PURPOSE"] != PurposeIsolated {
+		return Runtime{}, fmt.Errorf("runtime ownership or purpose response mismatch")
+	}
+	return created, nil
 }
 
 // RuntimeGone reports whether runtime id, owned by owner, was permanently
@@ -551,6 +675,9 @@ func (c *Client) Resume(ctx context.Context, id string) error {
 // vCPU and disk are left alone: changing them needs a restart or full
 // shutdown, so existing runtimes get the 2-8 vCPU / 100 GiB shape on recreate.
 func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expectedOwner string) Runtime {
+	if HasShape(r, StarterShape) || HasShape(r, ProShape) {
+		return r
+	}
 	if r.ID == "" || r.Resources == nil || r.Status == "deleting" || r.Status == "deleted" {
 		return r
 	}
@@ -568,6 +695,9 @@ func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expect
 		}
 		r = fresh
 		rev = fresh.Revision
+		if HasShape(r, StarterShape) || HasShape(r, ProShape) {
+			return r
+		}
 		if r.Resources != nil && r.Resources.Requests.Memory == SharedRuntimeBaselineMemoryMiB && r.Resources.Limits.Memory == SharedRuntimeMaxMemoryMiB {
 			return r
 		}

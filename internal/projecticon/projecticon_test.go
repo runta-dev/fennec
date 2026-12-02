@@ -69,12 +69,15 @@ func TestFromSVGRefusesWhatWouldNotDraw(t *testing.T) {
 	}
 }
 
-// FEN-474: a glyph on the 24 grid drawn into the icon keeps its line weight:
-// the 1.6 stroke scales with the transform to about 8.5 px of 256.
-func TestGlyphStrokeScalesWithTheTransform(t *testing.T) {
-	light, _, err := board.ProjectIconSVGs(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 12H22"/><rect x="4" y="4" width="16" height="4" rx="2"/></svg>`, "red")
+// FEN-598: a solid rounded silhouette on the 24 grid scales to 62.5% of the
+// 256 px icon (48..208) with pure white foreground and background cutouts.
+func TestSolidGlyphAndCutoutRenderCrisply(t *testing.T) {
+	light, dark, err := board.ProjectIconSVGs(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="background"/></svg>`, "red")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if dark != "" {
+		t.Fatalf("expected empty dark SVG for single vibrant icon, got %q", dark)
 	}
 	url, err := FromSVG([]byte(light))
 	if err != nil {
@@ -89,15 +92,18 @@ func TestGlyphStrokeScalesWithTheTransform(t *testing.T) {
 		r, g, b, _ := img.At(x, y).RGBA()
 		return fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8)
 	}
-	// The line y=12 is at 128 px; ±3 px is still on it, ±8 px is the tint.
-	if got := hex(128, 125); got != "#a74541" {
-		t.Fatalf("on the line: %s", got)
+	// Outer corner is vibrant red (#ef4444), glyph body is white (#ffffff), centre cutout is red again.
+	if got := hex(12, 12); got != "#ef4444" {
+		t.Fatalf("background: %s", got)
 	}
-	if got := hex(128, 136); got != "#ffe3df" {
-		t.Fatalf("beside the line: %s", got)
+	if got := hex(128, 86); got != "#ffffff" {
+		t.Fatalf("foreground body: %s", got)
 	}
-	// The rounded rect's corner: (83,83) would be on a square corner's stroke.
-	if got := hex(83, 83); got != "#ffe3df" {
-		t.Fatalf("rect corner: %s", got)
+	if got := hex(128, 128); got != "#ef4444" {
+		t.Fatalf("centre cutout: %s", got)
+	}
+	// Rounded rect's corner (68, 68) is outside the rx=4 curve.
+	if got := hex(68, 68); got != "#ef4444" {
+		t.Fatalf("rounded corner: %s", got)
 	}
 }

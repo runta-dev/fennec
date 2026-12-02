@@ -63,6 +63,21 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// Who wrote a note, closed a request or sent a reply, as the person reads it
+/// (FEN-608): the agent that works for them is "Fennec" in every language,
+/// however the board recorded it ("owner agent", "owner", "fennec"); a worker
+/// agent is its product name, without the request it ran for ("claude (DEE-2)").
+enum ActorName {
+    static func display(_ raw: String) -> String {
+        let value = raw.trimmingCharacters(in: .whitespaces)
+        if ["owner agent", "owner", "fennec"].contains(value.lowercased()) { return "Fennec" }
+        if value.hasPrefix("human:") { return String(value.dropFirst("human:".count)) }
+        let agent = value.components(separatedBy: " (").first ?? value
+        let id = agent.components(separatedBy: "/").first ?? agent
+        return AgentKind(launcherID: id)?.displayName ?? value
+    }
+}
+
 /// Same state words as the Mac panel and Herdr.
 enum SessionState: String, Codable, CaseIterable {
     case needsInput, working, idle
@@ -354,6 +369,15 @@ struct Profile: Equatable {
     var deletionRequestedAt: String? = nil
 
     var isDeletionPending: Bool { accountStatus == "account_deletion_pending" }
+
+    /// FEN-631: the account's name as the board signs and shows the person:
+    /// the display name, else the email's local part (like the desktop).
+    var name: String? {
+        let display = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !display.isEmpty { return display }
+        let local = email.split(separator: "@").first.map(String.init) ?? ""
+        return local.isEmpty ? nil : local
+    }
 
     /// `account.profile` as the Go core returns it.
     init(displayName: String, email: String, avatarURL: String? = nil, accountStatus: String? = nil, deletionRequestedAt: String? = nil) {

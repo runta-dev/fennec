@@ -35,7 +35,7 @@ var threadLookupTools = []map[string]any{
 				"until":      map[string]any{"type": "string", "description": "Only threads updated (created) before this: YYYY-MM-DD (that whole day is included) or an RFC 3339 time."},
 				"by_created": map[string]any{"type": "boolean", "description": "since/until apply to the creation time instead of the last update."},
 				"offset":     map[string]any{"type": "integer", "description": "Results to skip, for the next page."},
-				"limit":      map[string]any{"type": "integer", "description": "Results per page (default 20, at most 50)."},
+				"limit":      map[string]any{"type": "integer", "description": "Results per page (default 10, at most 50)."},
 			},
 			"required":             []string{"query"},
 			"additionalProperties": false,
@@ -52,7 +52,7 @@ var threadLookupTools = []map[string]any{
 				"until":      map[string]any{"type": "string", "description": "YYYY-MM-DD (whole day included) or RFC 3339; threads updated (created) before it."},
 				"by_created": map[string]any{"type": "boolean"},
 				"offset":     map[string]any{"type": "integer"},
-				"limit":      map[string]any{"type": "integer", "description": "Default 20, at most 50."},
+				"limit":      map[string]any{"type": "integer", "description": "Default 10, at most 50."},
 			},
 			"additionalProperties": false,
 		},
@@ -109,7 +109,7 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 		loc := p.Location()
 		q := board.ThreadQuery{Text: in.Query, ByCreated: in.ByCreated, Offset: max(in.Offset, 0), Limit: in.Limit}
 		if q.Limit <= 0 {
-			q.Limit = 20
+			q.Limit = 10
 		}
 		q.Limit = min(q.Limit, threadMaxPage)
 		if q.Statuses, err = board.ThreadStatuses(in.Status); err != nil {
@@ -134,8 +134,11 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 		var b strings.Builder
 		for _, h := range hits {
 			fmt.Fprintf(&b, "%s-%d [%s] %s (created %s, updated %s)\n", p.Key, h.Number, statusName(h.Status), oneLine(h.Title, 120), when(h.Created, loc), when(h.Updated, loc))
+			if h.Status == board.Resolved {
+				fmt.Fprintf(&b, "  %s\n", completionText(h.DoneAt, loc))
+			}
 			if h.Snippet != "" {
-				fmt.Fprintf(&b, "  %s: %s\n", h.Field, h.Snippet)
+				fmt.Fprintf(&b, "  %s: %s\n", h.Field, oneLine(h.Snippet, 200))
 			}
 		}
 		shown := q.Offset + len(hits)
@@ -224,7 +227,10 @@ func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 		}
 	}
 	add("%s-%d: %s", p.Key, r.Number, r.Title)
-	add("Status: %s (since %s)", statusName(r.Status), when(r.Updated, loc))
+	add("Status: %s (updated %s)", statusName(r.Status), when(r.Updated, loc))
+	if r.Status == board.Resolved {
+		add("%s", completionText(r.CompletionTime(), loc))
+	}
 	add("Created %s by %s", when(r.Created, loc), r.Author)
 	if r.Trigger != "" {
 		add("Opened by the trigger %s, not by the person (#570): mark it done yourself when it did its job", r.Trigger)
@@ -317,7 +323,11 @@ func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 	if r.Closed != nil {
 		add("%s closed by %s", when(r.Closed.At, loc), r.Closed.By)
 	}
-	add("%s now %s", when(r.Updated, loc), statusName(r.Status))
+	if r.Status == board.Resolved {
+		add("%s", completionText(r.CompletionTime(), loc))
+	} else {
+		add("%s updated, now %s", when(r.Updated, loc), statusName(r.Status))
+	}
 	if len(out) > threadReadLines/4 && newest >= 0 {
 		// A long thread: say in the header where the newest message
 		// starts, so it needn't be paged through from the top. The line

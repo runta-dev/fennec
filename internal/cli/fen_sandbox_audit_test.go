@@ -16,12 +16,9 @@ import (
 )
 
 func TestFenSandboxAndAuditCLICommandsEndToEnd(t *testing.T) {
-	ipcHome, err := os.MkdirTemp("/tmp", "fen-sbx-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(ipcHome)
+	ipcHome := shortTempDir(t, "fen-sbx-")
 	t.Setenv("HOME", ipcHome)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
 
 	workspaceDir := filepath.Join(ipcHome, "project-alpha")
 	if err := os.MkdirAll(workspaceDir, 0755); err != nil {

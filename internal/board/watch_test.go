@@ -146,7 +146,16 @@ func TestWatchSendsOnlyChangesAgainstWhatTheClientHas(t *testing.T) {
 		inR, inW := io.Pipe()
 		outR, outW := io.Pipe()
 		ctx, cancel := context.WithCancel(context.Background())
-		go func() { Watch(ctx, home, inR, outW); outW.Close() }()
+		done := make(chan struct{})
+		go func() { Watch(ctx, home, inR, outW); outW.Close(); close(done) }()
+		// stop waits for Watch to return, so the deferred restore of
+		// WatchTick/WatchRescan can't race its reads (FEN-561).
+		stop := func() {
+			cancel()
+			outR.Close()
+			inW.Close()
+			<-done
+		}
 		line, _ := json.Marshal(watchSub{Project: p.ID, Have: have})
 		go inW.Write(append(line, '\n'))
 		events := bufio.NewScanner(outR)
@@ -165,9 +174,9 @@ func TestWatchSendsOnlyChangesAgainstWhatTheClientHas(t *testing.T) {
 		}()
 		select {
 		case e := <-got:
-			return e, cancel
+			return e, stop
 		case <-time.After(5 * time.Second):
-			cancel()
+			stop()
 			t.Fatal("no requests event")
 			return nil, nil
 		}

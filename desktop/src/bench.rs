@@ -258,9 +258,9 @@ pub fn frame_start() {
 pub fn frame_end() -> impl gpui::IntoElement {
     gpui::canvas(|_, _, _| {}, |_, _, _, _| {
         crate::shot::measure_list_painted();
-        crate::interaction::frame_end();
-        if let Some(t) = FRAME_START.lock().unwrap().take() {
-            let us = t.elapsed().as_micros() as u64;
+        let us = FRAME_START.lock().unwrap().take().map(|t| t.elapsed().as_micros() as u64);
+        crate::interaction::frame_end(us);
+        if let Some(us) = us {
             FRAME_US.fetch_add(us, Relaxed);
             FRAME_MAX_US.fetch_max(us, Relaxed);
             if us > 8_333 {

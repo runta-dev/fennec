@@ -2,10 +2,37 @@ package runtime
 
 import (
 	"context"
+	"fennec/internal/board"
 	"fmt"
 	"strings"
 	"testing"
 )
+
+func TestStopThreadWaitsForScheduler(t *testing.T) {
+	store := board.Store{Home: t.TempDir(), RunID: board.RunIDs("calm-fox")}
+	project, _ := store.CreateProject(board.Project{Name: "Stop"})
+	request, _ := store.CreateRequest(project.ID, "person", "Running", "Work")
+	reads := 0
+	runtime := &LocalRuntime{Home: store.Home, Run: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] != "get" {
+			t.Fatalf("runtime killed thread directly: %v", args)
+		}
+		reads++
+		state := "live"
+		if reads > 1 {
+			got, err := store.Request(project.ID, request.Number)
+			if err != nil || got.Status != board.NeedsYou || got.Failure != board.StoppedNote || got.Stop == nil {
+				t.Fatalf("session ended before stop persisted: %+v %v", got, err)
+			}
+			state = "finished"
+		}
+		return []byte(fmt.Sprintf(`{"state":%q,"labels":{"fennec.session":%q,"fennec.queue":%q,"fennec.request":%q}}`, state, request.Session, project.ID, fmt.Sprint(request.Number))), nil
+	}}
+	result, err := runtime.Stop(context.Background(), "t1", request.Session)
+	if err != nil || result.State != "finished" || reads != 2 {
+		t.Fatal(result, err, reads)
+	}
+}
 
 func TestStopRefusesOtherSessions(t *testing.T) {
 	runtime := &LocalRuntime{Run: func(_ context.Context, args ...string) ([]byte, error) {

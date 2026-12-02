@@ -2,11 +2,15 @@ package computer
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"embed"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -15,17 +19,40 @@ import (
 //go:embed web/index.html web/bundle.js
 var assets embed.FS
 
-const DesktopAddress = "127.0.0.1:47824"
-
-func ServeLocal(ctx context.Context, dial func(context.Context) (net.Conn, error)) error {
-	listener, err := net.Listen("tcp", DesktopAddress)
+func ServeLocal(ctx context.Context, home string, dial func(context.Context) (net.Conn, error)) error {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
+	address, token := listener.Addr().String(), rand.Text()
+	endpoint := "http://" + address + "/" + token
+	directory := filepath.Join(home, ".config", "fennec", "ipc")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(directory, ".computer-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.WriteString(endpoint)
+	closeErr := file.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return err
+	}
+	path := filepath.Join(directory, "computer.endpoint")
+	if err := os.Rename(file.Name(), path); err != nil {
+		return err
+	}
+	defer func() {
+		if current, err := os.ReadFile(path); err == nil && string(current) == endpoint {
+			os.Remove(path)
+		}
+	}()
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}
 	defer transport.CloseIdleConnections()
-	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, Handler: localHandler(transport)}
+	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, Handler: localHandler(transport, address, token)}
 	stop := context.AfterFunc(ctx, func() { server.Close() })
 	defer stop()
 	err = server.Serve(listener)
@@ -35,7 +62,7 @@ func ServeLocal(ctx context.Context, dial func(context.Context) (net.Conn, error
 	return err
 }
 
-func localHandler(transport http.RoundTripper) http.Handler {
+func localHandler(transport http.RoundTripper, address, token string) http.Handler {
 	proxy := &httputil.ReverseProxy{Transport: transport, Director: func(request *http.Request) {
 		request.URL.Scheme, request.URL.Host, request.Host = "http", "computer.fennec", "computer.fennec"
 		request.Header.Del("Origin")
@@ -43,14 +70,21 @@ func localHandler(transport http.RoundTripper) http.Handler {
 	}, ErrorHandler: func(writer http.ResponseWriter, _ *http.Request, _ error) { http.Error(writer, "unavailable", 503) }}
 	validID := regexp.MustCompile(`^[a-f0-9]{32}$`)
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Host != DesktopAddress || (request.Header.Get("Origin") != "" && request.Header.Get("Origin") != "http://"+DesktopAddress) || request.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		if request.Host != address || (request.Header.Get("Origin") != "" && request.Header.Get("Origin") != "http://"+address) || request.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			http.Error(writer, "access denied", 403)
 			return
 		}
+		provided, path, found := strings.Cut(strings.TrimPrefix(request.URL.Path, "/"), "/")
+		if !found || subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
+			http.Error(writer, "access denied", 403)
+			return
+		}
+		request.URL.Path = "/" + path
+		request.URL.RawPath = ""
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("Referrer-Policy", "no-referrer")
 		writer.Header().Set("X-Content-Type-Options", "nosniff")
-		writer.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws://"+DesktopAddress+"; img-src data:; frame-ancestors 'none'")
+		writer.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws://"+address+"; img-src data:; frame-ancestors 'none'")
 		if request.Method != "GET" {
 			http.Error(writer, "method not allowed", 405)
 			return

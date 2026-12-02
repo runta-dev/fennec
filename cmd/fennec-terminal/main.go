@@ -18,6 +18,7 @@ import (
 	"fennec/internal/computer"
 	"fennec/internal/cpusched"
 	"fennec/internal/discord"
+	"fennec/internal/formvault"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
@@ -43,7 +44,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -57,8 +57,7 @@ func main() {
 	os.Exit(code)
 }
 
-var queueServiceOnce sync.Once
-var queueServiceError error
+var queueService queuescheduler.ServiceKeeper
 
 type prefixedInput struct {
 	io.Reader
@@ -66,6 +65,22 @@ type prefixedInput struct {
 }
 
 func run() (int, error) {
+	if len(os.Args) == 2 && os.Args[1] == "form-seal" {
+		var input struct {
+			Project          string
+			Message          int
+			Form, Submission json.RawMessage
+		}
+		if json.NewDecoder(io.LimitReader(os.Stdin, 512<<10)).Decode(&input) != nil {
+			return 1, formvault.ErrInvalid
+		}
+		result, err := formvault.SealSubmission(formvault.ClientPublicKey, input.Project, input.Message, string(input.Form), string(input.Submission))
+		if err != nil {
+			return 1, formvault.ErrUnavailable
+		}
+		fmt.Fprintln(os.Stdout, result)
+		return 0, nil
+	}
 	board.SpendUsageReset = func(ctx context.Context, home, account, credit string) (string, error) {
 		panel := &magpieweb.Cloud{}
 		defer panel.Close()
@@ -252,7 +267,10 @@ func run() (int, error) {
 			return 1, err
 		}
 		defer release()
-		store := board.Store{Home: home, Role: "cloud"}
+		if err := setup.PruneTerminalBinaries(home); err != nil {
+			log.Printf("terminal build cleanup: %v", err)
+		}
+		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).
@@ -567,10 +585,10 @@ func run() (int, error) {
 			if target == terminalstream.SocketBoard {
 				// Without systemd nothing restarts an exited scheduler, so
 				// check its run lock on every board connection.
+				// Under systemd, re-ensure only when the binary link moved.
 				var err error
 				if queuescheduler.Systemd() {
-					queueServiceOnce.Do(func() { queueServiceError = queuescheduler.EnsureService(ctx, home) })
-					err = queueServiceError
+					err = queueService.Ensure(ctx, home)
 				} else {
 					err = queuescheduler.EnsureService(ctx, home)
 				}

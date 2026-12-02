@@ -201,6 +201,17 @@ fn collect_paste_paths(paths: impl IntoIterator<Item = PathBuf>) -> (Vec<PasteSo
     (sources, first_error)
 }
 
+/// FEN-611: why a pasted or dropped image didn't join the draft. A lost
+/// connection or a file it may not read says so, like other files do; the
+/// rest (too many pixels, too large, can't be decoded) is the image itself.
+/// Images aren't held to the 8 MB file limit, so they don't quote it.
+fn classify_image_import_error(msg: &str) -> &'static str {
+    match classify_import_error(msg) {
+        kind @ ("attachment_disconnected" | "attachment_permission" | "attachment_not_found") => kind,
+        _ => "image_unreadable",
+    }
+}
+
 /// Visual format category for non-image file attachment thumbnails (FEN-537).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FileFormatKind {
@@ -570,7 +581,7 @@ fn is_image_path(path: &std::path::Path) -> bool {
     path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
         matches!(
             s.to_ascii_lowercase().as_str(),
-            "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp"
+            "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp" | "heic" | "heif"
         )
     })
 }
@@ -606,8 +617,8 @@ fn import_image(mut bytes: Vec<u8>) -> anyhow::Result<board::Attachment> {
     if bytes.len() > 64 << 20 {
         anyhow::bail!("clipboard image is too large");
     }
-    let format = image::guess_format(&bytes)?;
-    if matches!(format, image::ImageFormat::Tiff | image::ImageFormat::Bmp) {
+    let format = image::guess_format(&bytes).ok();
+    if let Some(format @ (image::ImageFormat::Tiff | image::ImageFormat::Bmp)) = format {
         let (w, h) =
             image::ImageReader::with_format(Cursor::new(&bytes), format).into_dimensions()?;
         if u64::from(w) * u64::from(h) > 32_000_000 {
@@ -876,16 +887,11 @@ impl FennecWindow {
                                         cx.notify();
                                     }
                                 });
-                                import.await.map_err(|e| {
-                                    let msg = format!("{e:#}");
-                                    if msg.contains("too large") || msg.contains("8 MB") {
-                                        "attachment_too_large"
-                                    } else {
-                                        "request_image_error"
-                                    }
-                                })
+                                import
+                                    .await
+                                    .map_err(|e| classify_image_import_error(&format!("{e:#}")))
                             }
-                            Err(_) => Err("request_image_error"),
+                            Err(_) => Err("image_unreadable"),
                         }
                     }
                 };
@@ -1551,7 +1557,7 @@ pub(super) fn file_url_path(url: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_import_error, collect_paste_paths, file_format_kind, file_url_path, hits_image,
+        classify_image_import_error, classify_import_error, collect_paste_paths, file_format_kind, file_url_path, hits_image,
         main_draft, paste_source_from_path, preview, truncate_middle_filename, FileFormatKind,
         PasteSource, FILE_THUMB_H, FILE_THUMB_W, MAX_FILE_BYTES,
     };
@@ -1698,6 +1704,49 @@ mod tests {
     }
 
     #[gpui::test]
+    fn files_dropped_anywhere_in_channel_reach_the_same_draft(cx: &mut TestAppContext) {
+        cx.update(gpui_base::init);
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.board_scope = None;
+            app.projects = vec![Project {
+                id: "fennec".into(), name: "Fennec".into(), key: "FEN".into(),
+                ..Default::default()
+            }];
+            app.route = Some(Route::Project("fennec".into()));
+            app.main.switch_channel(main_draft("fennec"), window, cx);
+            app.main.project = Some("fennec".into());
+            app.main.polling = Some("fennec".into());
+            app.show_main(MainChannel::default(), false, cx);
+            app
+        });
+        cx.simulate_resize(size(px(1200.0), px(800.0)));
+        cx.run_until_parked();
+        let zone = cx.debug_bounds("main-drop-zone").unwrap();
+        let composer = cx.debug_bounds("main-composer-box").unwrap();
+        let positions = [
+            point(zone.left() + px(30.0), zone.top() + px(30.0)),
+            zone.center(),
+            composer.center(),
+        ];
+        for position in positions {
+            app.update(cx, |app, _| app.request_images.errors.clear());
+            cx.simulate_event(gpui::FileDropEvent::Entered {
+                position,
+                paths: gpui::ExternalPaths([PathBuf::from("/fen614-missing-file.pdf")].into_iter().collect()),
+            });
+            cx.run_until_parked();
+            cx.simulate_event(gpui::FileDropEvent::Submit { position });
+            cx.run_until_parked();
+            app.read_with(cx, |app, _| {
+                assert_eq!(app.request_images.errors.get(&main_draft("fennec")), Some(&"attachment_not_found"));
+                assert_eq!(app.request_images.errors.len(), 1);
+            });
+        }
+    }
+
+    #[gpui::test]
     fn file_attachment_cards_layout_in_composer_and_channel(cx: &mut TestAppContext) {
         cx.update(gpui_base::init);
         const DRAFT_ID: &str = "draftdocx1";
@@ -1811,6 +1860,12 @@ mod tests {
         std::fs::write(&big, vec![0u8; (MAX_FILE_BYTES + 1) as usize]).unwrap();
         assert_eq!(paste_source_from_path(big.clone()).err(), Some("attachment_too_large"));
 
+        for extension in ["heic", "HEIC", "heif", "HEIF"] {
+            let photo = dir.join(format!("photo.{extension}"));
+            std::fs::copy(&big, &photo).unwrap();
+            assert!(matches!(paste_source_from_path(photo), Ok(PasteSource::ImageFile(_))));
+        }
+
         let subdir = dir.join("folder");
         std::fs::create_dir_all(&subdir).unwrap();
         assert_eq!(paste_source_from_path(subdir.clone()).err(), Some("attachment_folder"));
@@ -1829,6 +1884,16 @@ mod tests {
         assert_eq!(classify_import_error("Fennec isn't running"), "attachment_disconnected");
         assert_eq!(classify_import_error("queue scope not loaded"), "attachment_disconnected");
         assert_eq!(classify_import_error("something else"), "attachment_error");
+
+        // FEN-611: a pasted screenshot while the app is reconnecting doesn't
+        // ask for "a PNG or JPEG up to 8 MB".
+        assert_eq!(classify_image_import_error("Fennec isn't running"), "attachment_disconnected");
+        assert_eq!(classify_image_import_error("No permission to read this file"), "attachment_permission");
+        assert_eq!(classify_image_import_error("image is too large"), "image_unreadable");
+        assert_eq!(classify_image_import_error("invalid image dimensions"), "image_unreadable");
+        assert_eq!(classify_image_import_error("clipboard image dimensions are too large"), "image_unreadable");
+        assert_eq!(classify_image_import_error("The image format could not be determined"), "image_unreadable");
+        assert_eq!(classify_image_import_error("unexpected EOF"), "image_unreadable");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

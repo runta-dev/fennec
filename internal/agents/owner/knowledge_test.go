@@ -63,7 +63,7 @@ func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 	}
 	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Priorities", Text: "- [ ] Idle CPU: 5% → under 1%", Why: "w"})
 	know := r.knowledgeContext(p.ID)
-	if !strings.Contains(know, "## AGENDA.md (your agenda for this project)\n# Agenda\n## Goals\n## Priorities\n- [ ] Idle CPU: 5% → under 1%\n## Upcoming milestones\n## Deferred\n## Shipped\n") || strings.Contains(know, "description:") {
+	if !strings.Contains(know, "## AGENDA.md (your agenda for this project)\n# Agenda\n## Goals\n## Priorities\n- [ ] Idle CPU: 5% → under 1%\n## Working\n## Upcoming milestones\n## Backlog\n## Shipped\n") || strings.Contains(know, "description:") {
 		t.Fatalf("context:\n%s", know)
 	}
 	// A kept conversation gets them again only when they changed.
@@ -152,7 +152,7 @@ func TestGlobalTasteIsShared(t *testing.T) {
 func TestSystemPromptNamesTheKnowledgeTool(t *testing.T) {
 	sp := systemPrompt
 	if !strings.Contains(sp, "- knowledge: ") || !strings.Contains(sp, "Taste and agenda:") ||
-		!strings.Contains(sp, "Five sections, each a nested task tree") || strings.Contains(sp+demandGuide, "GOAL") {
+		!strings.Contains(sp, "Six sections, each a nested task tree") || strings.Contains(sp+demandGuide, "GOAL") {
 		t.Fatal("system prompt doesn't describe the knowledge tool")
 	}
 	found := false

@@ -2,6 +2,14 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    @MainActor func testChannelCopyUsesPlainMessageContent() {
+        XCTAssertEqual(channelPlainText("## Heading\n\n**Bold** and `code`\n\n- [Read](https://example.com)\n- Second"), "Heading\nBold and code\nRead\nSecond")
+        XCTAssertEqual(channelLinks("[Read](https://example.com)"), [URL(string: "https://example.com")!])
+        for key in ["main_quote_reply", "context_copy_text", "context_copy_link", "context_copy_image"] {
+            XCTAssertNotEqual(L10n.text("desktop.\(key)", language: "en-US"), L10n.text("desktop.\(key)", language: "zh-CN"))
+        }
+    }
+
     func testBuiltinsHaveDistinctIconsAndConditionalSchedules() throws {
         let names = ["agenda", "agenda-align", "board-patrol", "watcher-review"]
         let rows = try names.map { name in
@@ -14,6 +22,47 @@ final class RoutineTests: XCTestCase {
         XCTAssertNotEqual(rows[0].schedule(nil), L10n.text("desktop.routine_every", values: ["every": RoutineTime.span(600)]))
     }
 
+    func testBuiltinRoutineProposalAndStatusTitlesLocalizeInBothLanguages() throws {
+        let builtins: [(name: String, key: String, legacyTitle: String)] = [
+            ("board-patrol", "board_patrol", "Board patrol"),
+            ("watcher-review", "watcher_review", "Routine review"),
+            ("demand-review", "demand_review", "Demand review"),
+            ("agenda", "agenda", "Agenda"),
+            ("agenda-align", "agenda_align", "Agenda alignment"),
+        ]
+        for item in builtins {
+            let expectedEN = L10n.text("desktop.ingestion_title_\(item.key)", language: "en-US")
+            let expectedZH = L10n.text("desktop.ingestion_title_\(item.key)", language: "zh-CN")
+            XCTAssertNotEqual(expectedEN, expectedZH)
+            XCTAssertNotEqual(expectedEN, item.name)
+            XCTAssertNotEqual(expectedZH, item.name)
+            XCTAssertNotEqual(expectedZH, "Board patrol")
+
+            let ref = RoutineReference(name: item.name, title: item.legacyTitle)
+            XCTAssertEqual(ref.displayTitle(language: "en-US"), expectedEN)
+            XCTAssertEqual(ref.displayTitle(language: "zh-CN"), expectedZH)
+
+            let emptyRef = RoutineReference(name: item.name, title: "")
+            XCTAssertEqual(emptyRef.displayTitle(language: "en-US"), expectedEN)
+            XCTAssertEqual(emptyRef.displayTitle(language: "zh-CN"), expectedZH)
+
+            let status = RoutineStatus(name: item.name, builtin: true, title: item.legacyTitle, cadence: 300_000_000_000)
+            XCTAssertEqual(status.displayTitle(language: "en-US"), expectedEN)
+            XCTAssertEqual(status.displayTitle(language: "zh-CN"), expectedZH)
+            XCTAssertEqual(status.summary(nil, language: "en-US"), L10n.text("desktop.ingestion_line_\(item.key)", language: "en-US"))
+            XCTAssertEqual(status.summary(nil, language: "zh-CN"), L10n.text("desktop.ingestion_line_\(item.key)", language: "zh-CN"))
+            XCTAssertNotEqual(status.purpose(nil, language: "en-US"), status.purpose(nil, language: "zh-CN"))
+        }
+
+        let customRef = RoutineReference(name: "ci-main-standing-fix", title: "Keep CI green")
+        XCTAssertEqual(customRef.displayTitle(language: "en-US"), "Keep CI green")
+        XCTAssertEqual(customRef.displayTitle(language: "zh-CN"), "Keep CI green")
+
+        let customStatus = RoutineStatus(name: "ci-main-standing-fix", builtin: false, title: "Keep CI green")
+        XCTAssertEqual(customStatus.displayTitle(language: "en-US"), "Keep CI green")
+        XCTAssertEqual(customStatus.displayTitle(language: "zh-CN"), "Keep CI green")
+    }
+
     func testChannelDropsAgendaEventsAndKeepsOtherMessages() throws {
         let data = Data(#"{"messages":[{"id":1,"author":"agenda","system":true,"body":"Agenda updated"},{"id":2,"author":"system","system":true,"body":"Agenda updated","event":{"number":0,"state":"agenda_updated"}},{"id":3,"author":"person","body":"Agenda updated"},{"id":4,"author":"system","system":true,"body":"Thread ended","event":{"number":494,"status":"done"}},{"id":5,"author":"system","system":true,"body":"Other event","event":{"number":0}}],"older":true,"working":true}"#.utf8)
         let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)
@@ -22,11 +71,21 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(channel.working, true)
     }
 
+    func testChannelCollapsesInterleavedThreadEventsAndHidesRoutineEvents() throws {
+        let data = Data(#"{"messages":[{"id":201,"author":"system","system":true,"body":"FEN-627 failed","event":{"number":627,"status":"failed"}},{"id":202,"author":"system","system":true,"body":"FEN-647 failed","event":{"number":647,"status":"failed"}},{"id":203,"author":"system","system":true,"body":"FEN-559 review","event":{"number":559,"status":"review"}},{"id":204,"author":"system","system":true,"body":"FEN-543 routine","event":{"number":543,"status":"resolved","trigger":"ci-main-standing-fix"}},{"id":205,"author":"system","system":true,"body":"FEN-647 working","event":{"number":647,"status":"working"}},{"id":206,"author":"system","system":true,"body":"FEN-627 working","event":{"number":627,"status":"working"}},{"id":206,"author":"system","system":true,"body":"FEN-627 dup","event":{"number":627,"status":"working"}},{"id":207,"author":"owner","agent":true,"body":"Checking in"},{"id":208,"author":"system","system":true,"body":"FEN-627 review","event":{"number":627,"status":"review"}}]}"#.utf8)
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)
+        XCTAssertEqual(channel.messages?.map(\.id), [203, 205, 206, 207, 208])
+    }
+
     func testRoutineGroupsUseFlagsAndLegacyDeclarations() throws {
-        let data = Data(#"{"ingestions":[{"name":"renamed-system","builtin":true},{"name":"custom","builtin":false},{"name":"legacy-system"},{"name":"retired"}],"faces":{"renamed-system":{"what":"System"},"retired":{"state":"retired"}}}"#.utf8)
+        let data = Data(#"{"ingestions":[{"name":"renamed-system","builtin":true},{"name":"custom","builtin":false},{"name":"reauth","builtin":false},{"name":"legacy-system"},{"name":"retired"},{"name":"retired-health","builtin":false,"health":"retired"}],"faces":{"renamed-system":{"what":"System"},"reauth":{"state":"active","connection":"reauth"},"retired":{"state":"retired"}}}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
         XCTAssertEqual(feed.routines(builtins: true).map(\.name), ["renamed-system", "legacy-system"])
-        XCTAssertEqual(feed.routines(builtins: false).map(\.name), ["custom", "retired"])
+        XCTAssertEqual(feed.routines(builtins: false).map(\.name), ["custom", "reauth", "retired", "retired-health"])
+        XCTAssertEqual(feed.activeRoutines(builtins: false).map(\.name), ["custom", "reauth"])
+        XCTAssertEqual(feed.archivedRoutines().map(\.name), ["retired", "retired-health"])
+        XCTAssertEqual(L10n.text("desktop.routine_archived", language: "en-US"), "Archived")
+        XCTAssertEqual(L10n.text("desktop.routine_archived", language: "zh-CN"), "\u{5df2}\u{5f52}\u{6863}")
     }
 
     func testChannelKeepsImageReferencesWithoutInlineThumbnails() throws {
@@ -93,7 +152,112 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(face.connection, "reauth")
         XCTAssertEqual(face.connection_note, "Awaiting QR login")
         XCTAssertEqual(face.connectionKey, "desktop.connection_reauth")
+        for connection in ["connected", "disconnected", "error", ""] {
+            var hiddenFace = face
+            hiddenFace.connection = connection
+            XCTAssertNil(hiddenFace.connectionKey)
+            XCTAssertNil(hiddenFace.connectionText)
+        }
         XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "en-US"), "Needs re-login")
         XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
+    }
+
+    func testRoutineMessageDecodesNotifyFlag() throws {
+        let json = """
+        {
+          "messages": [
+            {"id": 1, "agent": true, "notify": true, "body": "Need your decision"},
+            {"id": 2, "agent": true, "notify": false, "body": "Routine update"},
+            {"id": 3, "agent": false, "body": "Hi"}
+          ],
+          "working": false
+        }
+        """
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: Data(json.utf8))
+        let messages = try XCTUnwrap(channel.messages)
+        XCTAssertEqual(messages.count, 3)
+        XCTAssertEqual(messages[0].notify, true)
+        XCTAssertEqual(messages[1].notify, false)
+        XCTAssertNil(messages[2].notify)
+    }
+
+    @MainActor
+    func testNotificationSoundPlaysSameFrameAndUnder50ms() throws {
+        let sound = NotificationSound.shared
+        sound.reset()
+        sound.onPlayForTesting = nil
+        sound.prewarm()
+        XCTAssertTrue(sound.isPrewarmed)
+
+        let baseline = [
+            RoutineMessage(id: 10, body: "History", author: "owner", agent: true, notify: true)
+        ]
+        // Initial load records baseline without chiming.
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: baseline, isInitialLoad: true, enabled: true))
+
+        // Silent owner-agent message must not chime.
+        let silent = baseline + [
+            RoutineMessage(id: 11, body: "Silent", author: "owner", agent: true, notify: false)
+        ]
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: silent, isInitialLoad: false, enabled: true))
+
+        // Notifying owner-agent message chimes immediately on the same update under 50 ms.
+        let loud = silent + [
+            RoutineMessage(id: 12, body: "Decision needed", author: "owner", agent: true, notify: true)
+        ]
+        let delay = sound.playIfNeeded(project: "fennec", messages: loud, isInitialLoad: false, enabled: true)
+        let measured = try XCTUnwrap(delay, "expected prewarmed sound playback to start")
+        XCTAssertLessThan(measured, 50.0, "iOS trigger-to-play latency \(measured) ms exceeded 50 ms budget")
+
+        // Same message id must not double-chime.
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: loud, isInitialLoad: false, enabled: true))
+
+        // Disabled notification setting suppresses playback.
+        let muted = loud + [
+            RoutineMessage(id: 13, body: "Muted", author: "owner", agent: true, notify: true)
+        ]
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: muted, isInitialLoad: false, enabled: false))
+        sound.reset()
+    }
+
+    func testDecisionProposalKindDecoding() throws {
+        let json = """
+        {
+          "messages": [
+            {
+              "id": 1,
+              "agent": true,
+              "body": "Rename the TV in Tailscale.",
+              "proposal": {
+                "action": "decision",
+                "state": "pending",
+                "decision": {"number": 9, "ref": "PRI-9", "kind": "action"}
+              }
+            },
+            {
+              "id": 2,
+              "agent": true,
+              "body": "Switch DNS back to AdGuard?",
+              "proposal": {
+                "action": "decision",
+                "state": "pending",
+                "decision": {"number": 10, "ref": "PRI-10"}
+              }
+            }
+          ],
+          "working": false
+        }
+        """
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: Data(json.utf8))
+        let messages = try XCTUnwrap(channel.messages)
+        XCTAssertEqual(messages.count, 2)
+        let actionProposal = try XCTUnwrap(messages[0].proposal)
+        XCTAssertTrue(actionProposal.isDecision)
+        XCTAssertTrue(actionProposal.isActionDecision)
+        XCTAssertEqual(actionProposal.decision?.ref, "PRI-9")
+        let approveProposal = try XCTUnwrap(messages[1].proposal)
+        XCTAssertTrue(approveProposal.isDecision)
+        XCTAssertFalse(approveProposal.isActionDecision)
+        XCTAssertEqual(approveProposal.decision?.ref, "PRI-10")
     }
 }

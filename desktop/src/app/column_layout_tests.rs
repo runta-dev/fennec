@@ -89,6 +89,46 @@ fn usage_reset_controls_preserve_renewal_row_geometry(cx: &mut TestAppContext) {
     }
 }
 
+/// FEN-653: Z.ai's resets show in Codex's place and style (beside the
+/// week's renewal, nothing moved) with no Reset button: they are spent on
+/// Z.ai's own page.
+#[gpui::test]
+fn zai_reset_count_sits_beside_its_week_without_a_button(cx: &mut TestAppContext) {
+    use super::usage_panel::Usage;
+    use serde_json::json;
+    let (app, cx) = window(cx);
+    let fixture = json!({"providers":[
+        {"provider":"zai","name":"Z.ai","plan":"max",
+         "windows":[{"name":"5 hours","left":100,"span_secs":18000},
+                    {"name":"7 days","left":0,"resets_at":"2099-12-09T00:00:00Z","span_secs":604800}]}
+    ]});
+    app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Usage;
+        app.usage = Some(serde_json::from_value::<Usage>(fixture.clone()).unwrap());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let selectors = ["usage-reset-0-1-share", "usage-reset-0-1-bar", "usage-reset-0-1-renewal"];
+    let before = selectors.map(|selector| cx.debug_bounds(selector).unwrap());
+    let mut with_resets = fixture;
+    with_resets["providers"][0]["resets"] = json!({"count":4});
+    app.update(cx, |app, cx| {
+        app.usage = Some(serde_json::from_value::<Usage>(with_resets).unwrap());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    for (selector, original) in selectors.iter().zip(before) {
+        let current = cx.debug_bounds(selector).unwrap();
+        assert_eq!((current.top(), current.bottom()), (original.top(), original.bottom()), "{selector}");
+    }
+    let count = cx.debug_bounds("usage-reset-count-0").expect("Z.ai's count is shown");
+    let renewal = cx.debug_bounds("usage-reset-0-1-renewal").unwrap();
+    assert_eq!(count.top(), renewal.top());
+    assert!(renewal.right() <= count.left());
+    assert!(cx.debug_bounds("usage-use-reset-0").is_none(), "no Reset for Z.ai");
+    assert!(cx.debug_bounds("usage-reset-count-0-5h").is_none());
+}
+
 #[gpui::test]
 fn usage_reset_requires_confirmation_and_applies_mock_result(cx: &mut TestAppContext) {
     use super::usage_panel::Usage;
@@ -315,6 +355,45 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
     assert!(cx.debug_bounds("session-card-summary").is_none());
 }
 
+/// FEN-581: a card that leaves the list (or moves) under a still pointer
+/// sends no "pointer left". The first launch showed old rows, the real list
+/// replaced them, and the old card's summary stayed over the channel.
+#[gpui::test]
+fn the_summary_goes_when_its_card_leaves_the_list(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let card = cx.debug_bounds("session-card-1").expect("card");
+    cx.simulate_mouse_move(card.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_some());
+    app.update(cx, |app, cx| {
+        for requests in app.requests.values_mut() {
+            requests.retain(|r| r.number != 1);
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_none(), "its summary went with it");
+}
+
+/// FEN-581: "Offline" comes and goes with the board's sync. Above the
+/// tabs it pushed them down each time, so clicks aimed at a tab missed.
+#[gpui::test]
+fn the_offline_badge_does_not_move_the_tabs(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let head = cx.debug_bounds("side-head").expect("tabs");
+    assert!(cx.debug_bounds("offline-badge").is_none());
+    app.update(cx, |app, cx| {
+        for p in &mut app.projects {
+            p.sync_status = "offline".into();
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let badge = cx.debug_bounds("offline-badge").expect("offline badge");
+    assert_eq!(cx.debug_bounds("side-head").unwrap(), head, "the tabs didn't move");
+    assert!(badge.bottom() <= head.top(), "in the row above the tabs");
+}
+
 /// FEN-472 (#699): what is left of the subscriptions is a tab of its own,
 /// Usages, after Triggers: bars until its first read, then a row per
 /// readable account; the other tabs don't show it.
@@ -338,13 +417,13 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
             ProviderUsage {
                 provider: "claude".into(),
                 name: "Claude Code".into(),
-                windows: vec![UsageWindow { name: "7 days".into(), used: 83.0, left: 17.0, resets_at: "2026-12-03T10:00:00Z".into(), span_secs: 604_800 }],
+                windows: vec![UsageWindow { name: "7 days".into(), used: 83.0, left: 17.0, resets_at: "2026-12-03T10:00:00Z".into(), span_secs: 604_800, aside: false }],
                 ..Default::default()
             },
             ProviderUsage {
                 provider: "codex".into(),
                 name: "Codex".into(),
-                windows: vec![UsageWindow { name: "7 days".into(), used: 0.0, left: 100.0, resets_at: "2026-12-08T03:05:53Z".into(), span_secs: 604_800 }],
+                windows: vec![UsageWindow { name: "7 days".into(), used: 0.0, left: 100.0, resets_at: "2026-12-08T03:05:53Z".into(), span_secs: 604_800, aside: false }],
                 ..Default::default()
             },
             ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
@@ -363,6 +442,8 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     // #719: a signed-out account is a row of its own, after the others.
     let grok = cx.debug_bounds("usage-row-2").expect("Grok's row");
     assert!(second.bottom() <= grok.top());
+    assert!(cx.debug_bounds("usage-unavailable-2").is_some(), "unavailable label shown for unreadable provider");
+    assert!(cx.debug_bounds("usage-unavailable-0").is_none());
     assert!(cx.debug_bounds("usage-row-3").is_none());
     assert!(cx.debug_bounds("usage-skeleton").is_none());
     assert!(cx.debug_bounds("usage-footer").is_none(), "no block pinned under the tabs");
@@ -372,7 +453,10 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("no-usage").is_some(), "one line when nothing reads");
+    let empty = cx.debug_bounds("no-usage").expect("one line when nothing reads");
+    // FEN-653: the line ends where subscriptions come from, on the same line.
+    let sign_in = cx.debug_bounds("usage-sign-in").expect("points to signing in an agent");
+    assert!(sign_in.top() >= empty.top() && sign_in.bottom() <= empty.bottom());
 
     // Back on Triggers it is gone.
     cx.simulate_click(triggers.center(), Modifiers::default());
@@ -478,4 +562,14 @@ fn external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppC
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "connection status in detail modal");
+    for connection in ["connected", "disconnected", "error", ""] {
+        app.update(cx, |app, cx| {
+            let face = app.ingestion_feeds.get_mut("fennec").unwrap().faces.get_mut("discord-server-monitor").unwrap();
+            face.connection = connection.into();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "hide {connection} in list row");
+        assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "hide {connection} in detail modal");
+    }
 }

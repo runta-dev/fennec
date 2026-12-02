@@ -133,6 +133,22 @@ final class QueuesUITests: XCTestCase {
         try? screenshot.pngRepresentation.write(to: directory.appendingPathComponent("36-thread-keyboard.png"))
     }
 
+    func testRunningRequestDoesNotOfferMarkDone() {
+        let app = launch()
+        let running = app.descendants(matching: .any)["request-119"].firstMatch
+        XCTAssertTrue(running.waitForExistence(timeout: 10))
+        running.press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Mark done"].exists)
+        app.terminate()
+        app.launch()
+        let title = app.staticTexts["Show times in the local time zone"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["thread-composer"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Mark done"].exists)
+        shot(app, "fen621-running-thread")
+    }
+
     func testReviewedRequestOffersMarkDone() {
         let app = launch()
         let reviewed = app.descendants(matching: .any)["request-117"].firstMatch

@@ -236,8 +236,13 @@ func waitServiceRemoval(ctx context.Context, present func() bool) error {
 	}
 	return ctx.Err()
 }
+func isTestBinary(binary string) bool {
+	base := filepath.Base(binary)
+	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
+}
+
 func ensureStandaloneControl(ctx context.Context, binary, socket string, retiringPID int, ping func() (string, error)) error {
-	if os.Getenv("FENNEC_NO_AUTOSTART") == "1" {
+	if os.Getenv("FENNEC_NO_AUTOSTART") == "1" || isTestBinary(binary) {
 		return fmt.Errorf("start fen daemon run first")
 	}
 	lock, err := acquireControlStartLock(ctx, filepath.Dir(socket))
@@ -276,6 +281,15 @@ func ensureStandaloneControl(ctx context.Context, binary, socket string, retirin
 			}
 			return fmt.Errorf("background daemon exited before becoming ready")
 		case <-ctx.Done():
+			if cmd.Process != nil {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+				select {
+				case <-exited:
+				case <-time.After(time.Second):
+					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+					<-exited
+				}
+			}
 			return fmt.Errorf("daemon did not become ready: %w", ctx.Err())
 		case <-ticker.C:
 		}

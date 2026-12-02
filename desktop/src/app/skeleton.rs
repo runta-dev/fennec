@@ -103,6 +103,8 @@ pub(crate) fn reveal(
     skeleton: impl FnOnce() -> AnyElement,
     bars: impl Fn() -> AnyElement + 'static,
 ) -> super::swap::Swap {
+    let id = id.into();
+    crate::interaction::reveal(&id, content.is_some());
     let (value, steady) = match content {
         Some(content) => ("content", content),
         None if load_failed => ("failed", failed()),

@@ -257,8 +257,8 @@ func agendaFromGoal(goal string, now time.Time, lang string) string {
 			}
 			continue
 		}
-		// Now and Next are tasks.
-		if role == AgendaNow || role == AgendaNext {
+		// Priorities, Working and Next are tasks.
+		if role == AgendaNow || role == AgendaWorking || role == AgendaNext {
 			if _, task, _, item := AgendaItem(l); item && !task {
 				t := strings.TrimLeft(l, " \t")
 				l = l[:len(l)-len(t)] + "- [ ] " + strings.TrimSpace(t[1:])

@@ -33,6 +33,7 @@ mod thread_refs;
 mod rail;
 mod project_panel;
 mod usage_panel;
+mod model_order;
 mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
@@ -56,6 +57,8 @@ mod channel_cache_tests;
 mod typing_bubble_tests;
 #[cfg(test)]
 mod triggers_live_tests;
+#[cfg(test)]
+mod project_archive_tests;
 #[cfg(test)]
 mod agenda_live_tests;
 #[cfg(test)]
@@ -100,6 +103,9 @@ pub(crate) enum Route {
 /// set in the queue's settings, and the agent is picked per request.
 struct NewProject {
     name: Entity<InputState>,
+    /// FEN-603: Create was pressed and the board hasn't answered yet; a
+    /// second Enter or click is ignored (it made a second project).
+    creating: bool,
     _enter: Subscription,
 }
 
@@ -172,6 +178,9 @@ pub struct FennecWindow {
     /// FEN-334: each project's Ingestions feed, as last polled.
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
     routine_builtins_project: Option<String>,
+    routine_archived_open: HashSet<String>,
+    /// FEN-619: whether the sidebar's Archived projects list is expanded.
+    archived_projects_open: bool,
     /// FEN-470: each project's agenda as last read.
     agenda: HashMap<String, agenda::Agenda>,
     /// FEN-482 (#786): per project, the agenda's top-level items opened to
@@ -206,6 +215,8 @@ pub struct FennecWindow {
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
     rail_hover: rail::RailHover,
     rail_drag: rail::RailDrag,
+    /// Settings → the models Fennec replies on, in order (FEN-650).
+    model_order: model_order::ModelOrder,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
     /// Queue cards easing to a new place after their status moved them.
@@ -224,7 +235,8 @@ pub struct FennecWindow {
     confirmed_session: Option<String>,
     prefix: bool,
     close_others: Option<Vec<String>>,
-    /// The signed-in person, as requests and replies are signed.
+    /// This Mac's login name (`$USER`). Writes are signed with `author()`,
+    /// which prefers the account's name (FEN-631).
     pub(crate) me: String,
     context_menu: Option<context_menu::ContextMenu>,
     /// Dialogs and menus fading out after they closed (FEN-372).
@@ -252,6 +264,13 @@ pub struct FennecWindow {
 }
 
 impl FennecWindow {
+    /// FEN-631: who the board records as the author of what the person
+    /// writes here: the signed-in account's name, so every device signs the
+    /// same way; this Mac's login name only until the profile is read.
+    pub(crate) fn author(&self) -> String {
+        self.app_preferences.profile_name.clone().unwrap_or_else(|| self.me.clone())
+    }
+
     pub fn new(
         requests: async_channel::Receiver<crate::mods::Request>,
         window: &mut Window,
@@ -297,6 +316,10 @@ impl FennecWindow {
         }));
         // FEN-468: cloud views of an inactive window are hidden at once.
         subs.push(cx.observe_window_activation(window, |this, window, _| this.sync_view_states(window)));
+        // FEN-634: pause motion animations when occluded/minimized/hidden and resume immediately on reveal.
+        subs.push(cx.observe_window_visibility(window, |_, visibility, window, cx| {
+            motion_layer::on_visibility_change(window, visibility, cx);
+        }));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
             if crate::preview::active() && std::env::var("FENNEC_PREVIEW_THEME").is_ok() {
                 return;
@@ -361,6 +384,8 @@ impl FennecWindow {
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
             routine_builtins_project: None,
+            routine_archived_open: HashSet::new(),
+            archived_projects_open: false,
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
@@ -378,6 +403,7 @@ impl FennecWindow {
             notice: None,
             rail_hover: Default::default(),
             rail_drag: Default::default(),
+            model_order: Default::default(),
             history: Default::default(),
             queue_glide: Default::default(),
             queue_ghosts: Default::default(),
@@ -412,6 +438,7 @@ impl FennecWindow {
         };
         if connect && !crate::preview::active() {
             this.apply_desktop_preferences(window, cx);
+            this.follow_desktop_preferences(window, cx);
             this.restore_local_state(window, cx);
             this.start_local_state(window, cx);
             this.start_activity(window, cx);
@@ -480,6 +507,8 @@ impl FennecWindow {
                 }
             }));
         }
+        #[cfg(target_os = "macos")]
+        this.follow_computer_endpoint(window, cx);
         if connect {this.follow_board(window, cx);}
         // What the menu bar app asks (commands.rs): Add my own agent (JAR-13).
         if let Some(commands) = connect.then(crate::commands::take).flatten() {
@@ -514,14 +543,82 @@ impl FennecWindow {
         use crate::project_settings::Tab;
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
-            (Some("measure-interaction"), Some(operation @ ("open" | "switch")), Some(id))
+            (Some("measure-interaction"), Some(operation @ ("open" | "switch" | "open_first")), Some(id))
                 if crate::shot::background() => {
                 let cached = self.main.project.as_deref() == Some(id) && self.main.loaded
-                    || self.main.kept.contains_key(id);
+                    || self.main.kept.contains_key(id)
+                    || self.board_scope.as_ref().is_some_and(|s| main_channel::disk_cache::has_project(&s.0, id));
+                if operation == "open_first" && cached {
+                    tracing::error!("first-visit benchmark encountered cached channel {id}");
+                    return;
+                }
                 crate::interaction::begin(operation, id, cached);
                 self.go(Route::Project(id.into()), window, cx);
                 self.show_channel(window, cx);
                 cx.notify();
+            }
+            // FEN-648: cold-cache channel open: evicts the in-memory channel
+            // cache so the channel reloads from the board/fixture and lays out
+            // from scratch.
+            (Some("measure-interaction"), Some("open-cold"), Some(id))
+                if crate::shot::background() => {
+                self.main.kept.remove(id);
+                self.main.polling = None;
+                self.main.poll_gen += 1;
+                if self.main.project.as_deref() == Some(id) {
+                    self.main.project = None;
+                    self.main.loaded = false;
+                    self.main.channel = board::MainChannel::default();
+                }
+                crate::interaction::begin("open_cold", id, false);
+                self.go(Route::Project(id.into()), window, cx);
+                self.show_channel(window, cx);
+                cx.notify();
+            }
+            // FEN-600: a thread's session modal, a side tab (sessions,
+            // agenda, ingestions, usage) or a scroll through the shown channel.
+            (Some("measure-interaction"), Some("thread"), Some(n)) if crate::shot::background() => {
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
+                    crate::interaction::begin_view("thread", &project, &format!("session-overview-reveal-{n}"), false);
+                    self.open_thread(project, n, window, cx);
+                    cx.notify();
+                }
+            }
+            (Some("measure-interaction"), Some("tab"), Some(which)) if crate::shot::background() => {
+                let (operation, marker, tab) = match which {
+                    "agenda" => ("roadmap", "agenda-reveal-", SideTab::Agenda),
+                    "ingestions" => ("routines", "senses-reveal-", SideTab::Ingestions),
+                    "usage" => ("usages", "usage-reveal", SideTab::Usage),
+                    _ => ("sessions", "sessions-reveal-", SideTab::Sessions),
+                };
+                if let Some(project) = self.project_id() {
+                    crate::interaction::begin_view(operation, &project, marker, false);
+                    self.side_tab = tab;
+                    match tab {
+                        SideTab::Ingestions => self.ingestions_tab_opened(cx),
+                        SideTab::Agenda => self.agenda_tab_opened(cx),
+                        SideTab::Usage => self.usage_tab_opened(cx),
+                        _ => self.sessions_tab_opened(cx),
+                    }
+                    cx.notify();
+                }
+            }
+            (Some("measure-interaction"), Some("settings"), _) if crate::shot::background() => {
+                let project = self.project_id().unwrap_or_default();
+                crate::interaction::begin_view("settings", &project, "app-settings-ready", true);
+                self.open_app_settings(window, cx);
+                cx.notify();
+            }
+            (Some("measure-interaction"), Some("form-submit"), Some(n)) if crate::shot::background() => {
+                if let Ok(msg_id) = n.parse::<u64>() {
+                    self.bench_submit_form(msg_id, window, cx);
+                }
+            }
+            (Some("measure-interaction"), Some("scroll"), Some(frames)) if crate::shot::background() => {
+                if let Some(project) = self.main.project.clone() {
+                    crate::interaction::begin_scroll(&project, 120.0, frames.parse().unwrap_or(120));
+                    cx.notify();
+                }
             }
             (Some("measure-interaction"), Some("send"), Some(text))
                 if crate::shot::background() => {
@@ -574,7 +671,7 @@ impl FennecWindow {
             }
             // FEN-404: the channel scrolled `px` up from the bottom, so a shot
             // shows the scroll-to-bottom button. Preview only.
-            (Some("scroll-up"), Some(up), _) if crate::preview::active() => {
+            (Some("scroll-up"), Some(up), _) if crate::preview::active() || crate::shot::background() => {
                 if let Ok(up) = up.parse::<f32>() {
                     let max = self.main.scroll.max_offset().y;
                     self.main.scroll.set_offset(point(px(0.0), (-max + px(up)).min(px(0.0))));
@@ -596,6 +693,14 @@ impl FennecWindow {
                 let text = text.unwrap_or("").replace("\\n", "\n");
                 self.main.input.update(cx, |s, cx| s.set_value(text, window, cx));
             }
+            (Some("input-benchmark"), _, _) if crate::preview::active()
+                && std::env::var("FENNEC_DESKTOP_INPUT_BENCH").as_deref() == Ok("1") => {
+                self.main.input.update(cx, |input, cx| input.set_value("i", window, cx));
+                cx.activate(true);
+                window.activate_window();
+                self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                cx.notify();
+            }
             // FEN-428: the composer's last height ease held at `t` (0..1) of
             // its way, `off` lets go. Preview only.
             (Some("grow-at"), Some(at), _) if crate::preview::active() => {
@@ -604,6 +709,22 @@ impl FennecWindow {
             }
             // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
             // shot shows hover states. Preview only.
+            (Some("file-drag"), Some(xy), _) if crate::preview::active() => {
+                use gpui::InputEvent as _;
+                if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                    self._tasks.push(cx.spawn_in(window, async move |_, cx| {
+                        let _ = cx.update(|window, cx| {
+                            window.dispatch_event(
+                                gpui::FileDropEvent::Entered {
+                                    position: point(px(x), px(y)),
+                                    paths: ExternalPaths([std::path::PathBuf::from("photo.heic")].into_iter().collect()),
+                                }.to_platform_input(), cx,
+                            );
+                            window.refresh();
+                        });
+                    }));
+                }
+            }
             (Some("hover"), Some(xy), _) if crate::preview::active() || crate::shot::background() => {
                 if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
                     self._tasks.push(cx.spawn_in(window, async move |_, cx| {
@@ -692,7 +813,7 @@ impl FennecWindow {
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = match which {
-                    "ingestions" | "builtins" => SideTab::Ingestions,
+                    "ingestions" | "builtins" | "archived" => SideTab::Ingestions,
                     "agenda" => SideTab::Agenda,
                     "usage" => SideTab::Usage,
                     _ => SideTab::Sessions,
@@ -705,6 +826,10 @@ impl FennecWindow {
                 }
                 if which == "builtins" {
                     self.routine_builtins_project = self.channel_project().map(str::to_owned);
+                } else if which == "archived" {
+                    if let Some(project) = self.channel_project().map(str::to_owned) {
+                        self.routine_archived_open.insert(project);
+                    }
                 }
             }
             // FEN-418 (preview only): the segment's pill held at a position
@@ -739,12 +864,47 @@ impl FennecWindow {
             }
             // FEN-436 (preview only): transitions started from now on hold at
             // progress <t> (0..=1); `motion-pin:off` lets them go.
+            (Some("computer-shot"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
+                computer::snapshot(id);
+            }
+            (Some("computer-probe"), Some(id), _) if crate::shot::background() => {
+                computer::probe(id);
+                cx.notify();
+            }
+            (Some("computer-input"), action, _) if crate::shot::background()
+                && self.project_id().is_some_and(|id| id.starts_with("browser-acceptance-")) => {
+                if action == Some("focus") {
+                    self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                }
+                if let Some(path) = crate::shot::path() {
+                    let value = serde_json::json!({"text": self.main.input.read(cx).value().to_string(), "focused": self.main.input.read(cx).focus_handle(cx).is_focused(window)});
+                    let _ = std::fs::write(format!("{}.channel-input.json", path.display()), value.to_string());
+                }
+            }
             (Some("motion-pin"), Some(t), _) if crate::preview::active() => {
                 screen_motion::pin(t.parse().ok());
             }
             // FEN-436 (preview only): the dark/light switch, as Settings makes it.
+            (Some("archived-projects"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
+                self.archived_projects_open = which == "open";
+            }
+            (Some("archive-project"), Some(id), _) if crate::preview::active() => {
+                self.set_project_archived(id.to_owned(), true, window, cx);
+            }
+            (Some("project-menu"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
+                self.open_context_menu(
+                    context_menu::Target::Project(id.to_owned()),
+                    point(px(140.0), px(120.0)),
+                    window,
+                    cx,
+                );
+            }
             (Some("theme"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
                 crate::settings::set_dark(which == "dark");
+            }
+            (Some("language"), Some(which @ ("en-US" | "zh-CN")), _) if crate::preview::active() || crate::shot::background() => {
+                self.app_preferences.value.language = which.into();
+                self.apply_desktop_preferences(window, cx);
             }
             // FEN-33: the Settings theme buttons, for live shots of a theme
             // switch (the same change as clicking System / Light / Dark).
@@ -1050,16 +1210,21 @@ impl FennecWindow {
                         _ => {}
                     }
                 }
-                let Ok(ready) = this.update_in(cx, |this, window, cx| {
+                let Ok((ready, scope_changed)) = this.update_in(cx, |this, window, cx| {
+                    let mut scope_changed = false;
                     if let Ok((scope, (stamp, fetched))) = fetched {
                         wait_from = stamp.map(|stamp| (scope.clone(), stamp));
+                        scope_changed = this.board_scope.as_ref() != Some(&scope);
                         this.switch_board_scope(scope, window, cx);
                         this.board_loaded(fetched, cx);
                     }
-                    this.board_ready()
+                    (this.board_ready(), scope_changed)
                 }) else {
                     break;
                 };
+                if scope_changed {
+                    quick_refetches = 2;
+                }
                 // The first fetches can miss the shown queue's requests (made
                 // before the computer was known, or before a queue was chosen);
                 // fetch again now rather than in 2 s, so the window opens with
@@ -1119,13 +1284,15 @@ impl FennecWindow {
                     self.projects = p;
                 }
                 self.check_restored_queue();
+                self.warm_uncached_main_channels(cx);
             }
             Err(e) if self.projects.is_empty() => tracing::debug!("board unavailable: {e:#}"),
             Err(_) => {}
         }
         match requests {
             Some((id, Ok(mut list))) => {
-                if let Some(state) = self.request_lists.get_mut(&id) {
+                if !crate::preview::active() {
+                    let state = self.request_lists.entry(id.clone()).or_default();
                     state.fallback = list.clone();
                     if !state.legacy {
                         if let Some(project) = refresh_requests { self.refresh_request_list(project, cx); }
@@ -1167,13 +1334,21 @@ impl FennecWindow {
     }
 
     pub(crate) fn visible_projects(&self) -> Vec<&Project> {
-        let mut list: Vec<&Project> = self.projects.iter().collect();
+        let mut list: Vec<&Project> = self.projects.iter().filter(|p| !p.archived).collect();
         // FEN-281: an order just dragged in the rail shows until the board
         // has it, so a refresh already on its way can't undo the drop.
         if let Some(order) = &self.rail_drag.pending {
             list.sort_by_key(|p| order.iter().position(|id| id == &p.id).unwrap_or(usize::MAX));
         }
         list
+    }
+
+    pub(crate) fn archived_projects(&self) -> Vec<&Project> {
+        self.projects.iter().filter(|p| p.archived).collect()
+    }
+
+    pub(crate) fn is_project_archived(&self, id: &str) -> bool {
+        self.projects.iter().any(|p| p.id == id && p.archived)
     }
 
     /// Whether the board has loaded far enough to draw the window as it will
@@ -1216,7 +1391,8 @@ impl FennecWindow {
         if let Route::Project(project) = &route {
             let operation = if matches!(&self.route, Some(Route::Project(previous)) if previous != project) { "switch" } else { "open" };
             let cached = self.main.project.as_deref() == Some(project.as_str()) && self.main.loaded
-                || self.main.kept.contains_key(project);
+                || self.main.kept.contains_key(project)
+                || self.board_scope.as_ref().is_some_and(|s| main_channel::disk_cache::has_project(&s.0, project));
             crate::interaction::action(operation, project, cached);
         }
         self.close_session_modal(window, cx);
@@ -1727,6 +1903,7 @@ impl FennecWindow {
         }
         self.go(Route::AppSettings, window, cx);
         self.load_billing(window, cx);
+        self.load_model_order(window, cx);
         self.focus.focus(window, cx);
     }
 
@@ -1820,6 +1997,7 @@ impl FennecWindow {
         };
         let address = key.clone();
         let root = self.layout.members.get(&key).or_else(|| self.sessions.iter().find(|s| s.address == key));
+        let thread = root.filter(|s| !s.queue.is_empty()).and_then(|s| s.request.map(|number| (board::Scope(s.board_scope.clone()), s.queue.clone(), number, s.name.clone())));
         let remote_name = if remote {
             root.map(|s| s.name.clone())
         } else {
@@ -1837,6 +2015,10 @@ impl FennecWindow {
         };
         self._tasks.push(cx.spawn_in(window,async move|this,cx|{
             let result=cx.background_spawn(async move{
+                if let Some((scope,project,number,session))=thread {
+                    let stopped=scope.run(|| board::call("POST", &format!("/v1/projects/{project}/requests/{number}/stop"), Some(serde_json::json!({"session":session}))))?;
+                    if stopped["scheduled"].as_bool()==Some(true) { return anyhow::Ok(None); }
+                }
                 let promoted=if let Some((name,child))=promotion{Some(core.call("terminal.label",serde_json::json!({"terminal":child,"labels":{"fennec.session":name,"fennec.agent":"shell","fennec.shell-of":""}}))?)}else{None};
                 if let Some(name)=remote_name{crate::control::call("sessions.stop",serde_json::json!({"session_id":name}))?;}else{core.call("terminal.kill",serde_json::json!({"terminal":address}))?;}
                 anyhow::Ok(promoted)
@@ -2060,36 +2242,49 @@ impl FennecWindow {
         });
         self.new_project = Some(NewProject {
             name,
+            creating: false,
             _enter: enter,
         });
         cx.notify();
     }
 
     fn create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(np) = self.new_project.as_ref() else {
+        let Some(np) = self.new_project.as_mut() else {
             return;
         };
         let name = np.name.read(cx).value().trim().to_owned();
-        if name.is_empty() {
+        if name.is_empty() || np.creating {
             return;
         }
-        let color = board::COLORS[self.projects.len() % board::COLORS.len()];
         let Some(scope) = self.board_scope.clone() else { return; };
+        np.creating = true;
+        cx.notify();
+        let color = board::COLORS[self.projects.len() % board::COLORS.len()];
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let created = cx
                 .background_spawn(async move { worker_scope.run(|| {
-                    board::create_project(&name, "", "", "", color, "claude")
+                    // FEN-603: every agent ready on the cloud computer; if
+                    // the list can't be read, Claude Code as before.
+                    let agents = board::ready_agents().unwrap_or_default();
+                    board::create_project(&name, "", "", "", color, &agents)
                 }) })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; } match created {
-                Ok(p) => {
-                    this.close_new_project(cx);
-                    this.projects.push(p.clone());
-                    this.go(Route::Project(p.id), window, cx);
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Some(np) = this.new_project.as_mut() {
+                    np.creating = false;
                 }
-                Err(_) => this.say(t("create_queue_failed"), cx),
-            } });
+                if this.board_scope.as_ref() != Some(&scope) { return; }
+                match created {
+                    Ok(p) => {
+                        this.close_new_project(cx);
+                        this.projects.push(p.clone());
+                        this.go(Route::Project(p.id), window, cx);
+                    }
+                    Err(_) => this.say(t("create_queue_failed"), cx),
+                }
+                cx.notify();
+            });
         }));
     }
 
@@ -2104,6 +2299,7 @@ impl FennecWindow {
         const WIDTH: f32 = 380.0;
         let np = self.new_project.as_ref()?;
         let empty = np.name.read(cx).value().trim().is_empty();
+        let creating = np.creating;
         let card = v_flex()
             .id("new-project")
             .w(px(WIDTH))
@@ -2144,8 +2340,8 @@ impl FennecWindow {
                         cx.listener(|this, _, _, cx| this.close_new_project(cx)),
                     ))
                     .child(
-                        primary_button("np-create", t("create"))
-                            .when(empty, |b| b.opacity(0.4))
+                        primary_button("np-create", if creating { t("creating_project") } else { t("create") })
+                            .when(empty || creating, |b| b.opacity(0.4))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.create_project(window, cx)
                             })),
@@ -2217,6 +2413,7 @@ impl FennecWindow {
             _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));
+        let visible: Vec<u64> = shown.iter().map(|r| r.number).collect();
         let now = sessions::now_ms();
         let glide_scope = format!("{}|{q}", p.id);
         let frame_at = glide::now();
@@ -2343,7 +2540,7 @@ impl FennecWindow {
             .child(self.side_top(p, cx))
             // FEN-482 (#791): the tabs stay put; only what is under them
             // scrolls (FEN-318 had them scroll with the list).
-            .child(div().w_full().flex_none().px(px(14.0)).child(self.side_head(p, now, slide, cx)))
+            .child(div().w_full().flex_none().px(px(14.0)).child(self.side_head(slide, cx)))
             .child(
                 v_flex()
                     .id("requests")
@@ -2423,7 +2620,7 @@ impl FennecWindow {
             )
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
-            .when(sessions, |d| d.children(self.summary_panel(p, window)))
+            .when(sessions, |d| d.children(self.summary_panel(p, &visible, window)))
     }
 
     /// One Sessions card. `live: false` is the copy fading out after the
@@ -2547,7 +2744,7 @@ impl FennecWindow {
                     .child(
                         h_flex()
                             .h(px(CARD_TITLE_LINE))
-                            .gap(px(8.0))
+                            .gap(px(if Self::can_mark_done(&r.status) { 8.0 } else { 0.0 }))
                             .child(
                                 div()
                                     .debug_selector(move || format!("session-card-title-{n}"))
@@ -2840,14 +3037,19 @@ impl FennecWindow {
     /// gpui-kit inputs fall back to its own theme, not the app palette, so the
     /// caret and text would stay dark on a dark card. Re-applied each frame to
     /// follow theme switches.
-    fn sync_input_styles(&mut self, cx: &mut Context<Self>) {
-        let style = InputEditorStyle {
+    fn input_editor_style() -> InputEditorStyle {
+        InputEditorStyle {
             foreground: c("f_text"),
             muted_foreground: c("f_muted"),
             selection: c("selection"),
             caret: c("f_text"),
             ..InputEditorStyle::default()
-        };
+        }
+    }
+
+    fn sync_input_styles(&mut self, cx: &mut Context<Self>) {
+        let style = Self::input_editor_style();
+        self.sync_form_input_styles(&style, cx);
         self.search
             .update(cx, |s, _| s.set_editor_style(style.clone()));
         // FEN-294: the main channel's box too, or its caret stays black.
@@ -2908,7 +3110,7 @@ impl Render for FennecWindow {
             }
         }
         if !matches!(route, Some(Route::Project(_))) {
-            computer::retain(&[]);
+            computer::retain(&[], &[]);
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         }
@@ -3038,6 +3240,8 @@ impl Render for FennecWindow {
             .on_drop(cx.listener(|this,_:&rail_resize::RailResizeDrag,window,cx|this.finish_rail_resize(window,cx)))
             // FEN-281: a queue dragged off the rail goes back to its place.
             .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
+            // FEN-650: so does a model dragged off its list in Settings.
+            .on_drop(cx.listener(|this, _: &model_order::ModelDrag, _, cx| this.cancel_model_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
                 if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}
             }))
@@ -3086,6 +3290,15 @@ impl Render for FennecWindow {
                 }
                 if this.new_project.is_some() && k.key == "escape" {
                     this.close_new_project(cx);
+                    return;
+                }
+                // FEN-608: Esc closes a request's detail on its Overview; on
+                // the Session tab Esc belongs to the terminal.
+                if k.key == "escape"
+                    && this.session_modal.as_ref().is_some_and(|m| m.tab == session_modal::ModalTab::Overview)
+                {
+                    this.close_session_modal(window, cx);
+                    cx.stop_propagation();
                     return;
                 }
                 if k.key == "k"
@@ -3230,6 +3443,7 @@ fn offline_badge(synced_at: &str, now: u64) -> impl IntoElement {
         tf("offline_since", &[("age", &sessions::age(since, now))])
     };
     h_flex()
+        .debug_selector(|| "offline-badge".into())
         .flex_none()
         .gap(px(6.0))
         .text_size(px(11.5))

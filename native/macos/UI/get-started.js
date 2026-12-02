@@ -118,6 +118,11 @@
         chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_sign_in]]"));
         chip.title = "[[i18n:ui.gs_no_sign_in_to_copy]]";
         chip.onclick = () => window.startAgentLogin(agent.id);
+      } else if (selected && route && ['model_selection_required', 'model_unavailable'].includes(route.status) && typeof window.openAgentDetail === 'function') {
+        // Without a model the agent never connects: point at its model picker
+        // instead of saying Connecting… forever (FEN-596).
+        chip.append(el('span', 'gs-chip-note', "[[i18n:ui.choose_a_model]]"));
+        chip.onclick = () => window.openAgentDetail(agent.id);
       } else if (selected) {
         chip.disabled = true; chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_connecting]]"));
       } else {
@@ -234,14 +239,6 @@
       step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, stepAgents(ready)),
       step(3, "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active)),
     );
-    const phone = el('button', 'gs-phone'); phone.type = 'button';
-    phone.onclick = () => document.querySelector('#get-ios-app')?.click();
-    const phoneIcon = el('span', 'gs-phone-icon'); phoneIcon.setAttribute('aria-hidden', 'true');
-    phoneIcon.innerHTML = '<svg viewBox="0 0 16 16"><rect x="4.5" y="1.75" width="7" height="12.5" rx="1.75"/><path d="M7 11.75h2"/></svg>';
-    const chevron = el('span', 'gs-chevron'); chevron.setAttribute('aria-hidden', 'true');
-    chevron.innerHTML = '<svg viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg>';
-    phone.append(phoneIcon, el('span', 'gs-phone-title', "[[i18n:ui.gs_iphone]]"), el('span', 'gs-tag', "[[i18n:ui.gs_optional]]"), chevron);
-    const iPhoneAvailable = typeof selfHosted === 'undefined' || !selfHosted;
     card.append(head, progress, steps);
     // A fresh cloud computer (no agent has run on it yet) can start from a
     // backup of the old one instead (THI-188).
@@ -250,7 +247,6 @@
       restore.onclick = () => window.openArchiveImport();
       card.append(restore);
     }
-    if (iPhoneAvailable) card.append(phone);
     if (doneCount === 3) card.append(el('p', 'gs-finished', "[[i18n:ui.gs_detach_hint]]"));
     card.hidden = false;
   }

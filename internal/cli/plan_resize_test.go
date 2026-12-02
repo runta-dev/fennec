@@ -29,16 +29,16 @@ func TestSessionsIdle(t *testing.T) {
 
 func TestPlanShapeName(t *testing.T) {
 	pro := runta.Runtime{Resources: &runta.RuntimeResources{}}
-	pro.Resources.Requests.VCPUs, pro.Resources.Limits.VCPUs = 8, 16
-	pro.Resources.Requests.Memory, pro.Resources.Limits.Memory = 16384, 32768
-	pro.Resources.Requests.DiskGiB = 200
+	pro.Resources.Requests.VCPUs, pro.Resources.Limits.VCPUs = 4, 8
+	pro.Resources.Requests.Memory, pro.Resources.Limits.Memory = 8192, 16384
+	pro.Resources.Requests.DiskGiB = 100
 	legacy := runta.Runtime{Resources: &runta.RuntimeResources{}}
 	legacy.Resources.Requests.VCPUs = 4
-	if planShapeName("pro", legacy) != "pro" || planShapeName("starter", pro) != "starter" || planShapeName("", pro) != "starter" {
+	if planShapeName("pro", legacy) != "pro" || planShapeName("starter", pro) != "starter" || planShapeName("", pro) != "legacy" {
 		t.Fatal("managed shapes")
 	}
 	// Older machine shapes without Pro are left alone.
-	if planShapeName("starter", legacy) != "" || planShapeName("", legacy) != "" {
+	if planShapeName("starter", legacy) != "starter" || planShapeName("", legacy) != "" {
 		t.Fatal("legacy shapes must not be touched")
 	}
 }

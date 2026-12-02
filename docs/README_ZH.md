@@ -1,6 +1,12 @@
-<h1 align="center">
-  <a href="https://fennec.runta.com"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
-</h1>
+<div align="center">
+
+<p align="center">
+  <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
+</p>
+
+**任意编程代理，长程云端运行。**
+
+在持久运行的云电脑上托管 Codex、Claude Code、Antigravity 等终端代理，并与你的 Mac 保持连接。合上笔记本，代理照常干活；用 iPhone 随时跟进。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -11,20 +17,27 @@
 </p>
 
 <p align="center">
-  <sub><a href="../README.md" lang="en">English</a></sub>
+  <a href="https://runfennec.com/download/fennec/latest"><b>下载 macOS 正式版</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/self-hosted/"><b>自托管部署 →</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>官方网站 →</b></a>
 </p>
-
-<h2 align="center">任意编程代理，长程云端运行。</h2>
 
 <p align="center">
-  在持久运行的云电脑上托管 Codex、Claude Code、Antigravity 等终端代理，并与你的 Mac 保持连接。合上笔记本，代理照常干活；用 iPhone 随时跟进。
+  <sub>
+    <a href="../README.md" lang="en">English</a> &nbsp;·&nbsp;
+    <b>简体中文</b> &nbsp;·&nbsp;
+    <a href="README_ZH_TW.md" lang="zh-TW">繁體中文</a> &nbsp;·&nbsp;
+    <a href="README_JA.md" lang="ja">日本語</a> &nbsp;·&nbsp;
+    <a href="README_KO.md" lang="ko">한국어</a> &nbsp;·&nbsp;
+    <a href="README_ES.md" lang="es">Español</a> &nbsp;·&nbsp;
+    <a href="README_FR.md" lang="fr">Français</a> &nbsp;·&nbsp;
+    <a href="README_DE.md" lang="de">Deutsch</a> &nbsp;·&nbsp;
+    <a href="README_PT.md" lang="pt">Português</a> &nbsp;·&nbsp;
+    <a href="README_RU.md" lang="ru">Русский</a>
+  </sub>
 </p>
 
-<h3 align="center">
-  <a href="https://runfennec.com/download/fennec/latest"><ins>下载 macOS 正式版</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/self-hosted/"><ins>自托管部署 →</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/"><ins>官方网站 →</ins></a>
-</h3>
+</div>
 
 <p align="center">
   <img src="images/hero-loop.gif" alt="在 Mac 上启动 Codex、Claude Code 与 Antigravity 会话后交由云端 24/7 持续运行，Mac 休眠时代理继续工作，iPhone 实时跟进" width="960" />
@@ -40,7 +53,7 @@
 
 继续在自己的终端里使用 **tmux**、**cmux**、**Herdr** 或 **Rex** 启动代理，在 macOS 菜单栏一眼查看所有活跃会话。
 
-[快速上手 →](get-started.md)
+[快速上手 →](#install)
 
 </td>
 <td width="54%">
@@ -112,7 +125,7 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 
 默认直接使用各代理的原生账号；需要跨 API Key、订阅账号或本地模型路由时，开启 **Magpie**（`fen settings magpie on`）即可。
 
-[Magpie 文档 →](magpie-runtime.md)
+[Magpie 文档 →](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -134,7 +147,7 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
   <a href="https://pi.dev"><kbd><img src="../native/macos/UI/icons/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://cursor.com/cli"><kbd><img src="../native/macos/UI/icons/cursor.svg" alt="Cursor CLI" width="16" valign="middle" /> Cursor CLI</kbd></a> &nbsp;
   <a href="https://x.ai/cli"><kbd><img src="../native/macos/UI/icons/xai.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
-  <a href="https://fennec.runta.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
+  <a href="https://runfennec.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
   <a href="https://opencode.ai"><kbd><img src="../native/macos/UI/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
   <a href="https://www.kimi.com/code"><kbd><img src="../native/macos/UI/icons/kimi-color.svg" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
@@ -143,6 +156,8 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 <sub>同时支持将 <a href="codex-desktop-cloud.md">Codex Desktop</a> 桥接到云端运行。各代理细节见 <a href="agent-shims.md">agent shims</a> 与 <a href="native-agent-credentials.md">凭据同步说明</a>。</sub>
 
 ---
+
+<a id="install"></a>
 
 ## 安装与使用
 
@@ -163,9 +178,9 @@ curl -fsSL https://runfennec.com/install.sh | sh
 
 自动识别系统和架构，下载最新正式版 `fen`，校验 SHA256 后装到 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下载地址：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`），校验文件见 [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS 版本经过 Developer ID 签名和 Apple 公证。
 
-### For Agent（Grok Bot 及 CLI 代理）
+### For Agent（Grok Bot、Muse、Dots 等个人代理）
 
-将以下提示词发给 Grok Bot 或任意具备 shell 能力的代理，安装 `fen` 并完成设备登录：
+将以下提示词发给你的个人代理（Grok Bot、Muse、Dots）或任意具备 shell 能力的代理，安装 `fen` 并完成设备登录：
 
 ```text
 Install and sign in to Fennec (`fen` CLI):

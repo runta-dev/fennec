@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -30,6 +31,7 @@ func main() {
 	version := flag.String("source", "", "Desktop source commit")
 	count := flag.Int("count", 10, "Samples per operation")
 	budget := flag.Float64("budget-ms", 200, "Per-sample paint budget")
+	coldProjects := flag.String("cold-projects", "", "Optional comma-separated projects to measure on first switch before warm runs")
 	flag.Parse()
 	if *shot == "" || *project == "" || *other == "" || *send == "" || *version == "" || *count < 1 || *other == *project {
 		fmt.Fprintln(os.Stderr, "shot, two distinct projects, send-project, source and positive count are required")
@@ -98,6 +100,17 @@ func main() {
 			failure = run(command, measured)
 		}
 	}
+	var coldList []string
+	if strings.TrimSpace(*coldProjects) != "" {
+		for _, item := range strings.Split(*coldProjects, ",") {
+			if id := strings.TrimSpace(item); id != "" {
+				coldList = append(coldList, id)
+			}
+		}
+	}
+	for _, id := range coldList {
+		step("measure-interaction:switch:"+id, true)
+	}
 	step("main:"+*project, false)
 	step("main:"+*other, false)
 	for index := 0; index < *count; index++ {
@@ -116,10 +129,29 @@ func main() {
 		step(fmt.Sprintf("measure-interaction:send:FEN-518 latency sample %d/%d (%s)", index+1, *count, time.Now().Format(time.RFC3339Nano)), true)
 	}
 	summary := map[string]any{}
-	passed := failure == nil && len(samples) == *count*3
+	expectedSamples := *count*3 + len(coldList)
+	passed := failure == nil && len(samples) == expectedSamples
+	if len(coldList) > 0 && len(samples) >= len(coldList) {
+		var coldValues []float64
+		allCached := true
+		for _, result := range samples[:len(coldList)] {
+			coldValues = append(coldValues, result.Milliseconds)
+			allCached = allCached && result.Cached
+		}
+		sort.Float64s(coldValues)
+		median := (coldValues[(len(coldValues)-1)/2] + coldValues[len(coldValues)/2]) / 2
+		worst := coldValues[len(coldValues)-1]
+		summary["cold_switch"] = map[string]any{"count": len(coldValues), "median_ms": median, "worst_ms": worst, "all_cached": allCached}
+		fmt.Printf("cold_switch n=%d median=%.2f ms worst=%.2f ms all_cached=%v\n", len(coldValues), median, worst, allCached)
+		passed = passed && worst <= *budget && allCached
+	}
+	warmSamples := samples
+	if len(coldList) > 0 && len(samples) >= len(coldList) {
+		warmSamples = samples[len(coldList):]
+	}
 	for _, operation := range []string{"open", "switch", "send"} {
 		var values []float64
-		for _, result := range samples {
+		for _, result := range warmSamples {
 			if result.Operation == operation {
 				values = append(values, result.Milliseconds)
 			}

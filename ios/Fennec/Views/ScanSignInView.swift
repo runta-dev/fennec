@@ -7,6 +7,8 @@ import SwiftUI
 struct ScanSignInView: View {
     @Environment(RuntaAuth.self) private var auth
     @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var apple = AppleSignIn()
     @State private var web = WebSignIn()
     @State private var photo: PhotosPickerItem?
     @State private var notice: String?
@@ -39,12 +41,14 @@ struct ScanSignInView: View {
                             if showDetail {
                                 Text(detail).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.fg3)
                                     .multilineTextAlignment(.center).textSelection(.enabled).padding(.horizontal, 32)
+                                    .accessibilityIdentifier("sign-in-error-detail")
                             } else {
                                 Text(L10n.text("ios.error_details")).font(.system(size: 12)).foregroundStyle(Theme.fg3)
                             }
                         }
                     }
                     .onTapGesture { withAnimation { showDetail.toggle() } }
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("sign-in-error")
                     .padding(.top, 10)
                     .transition(.opacity)
@@ -58,6 +62,13 @@ struct ScanSignInView: View {
                         .font(.system(size: 28, weight: .medium)).padding(.top, 20)
                     Spacer()
                     if mode == "email" { emailPanel } else { choicesPanel }
+                    #if DEBUG
+                    if PerfLaunchConfig.startSignedOut {
+                        Button("Continue benchmark sign-in") { app.enterPerfFixture() }
+                            .accessibilityIdentifier("perf-complete-login")
+                            .padding(.top, 8)
+                    }
+                    #endif
                     Link(L10n.text("ios.privacy_policy"), destination: PrivacyPolicy.url)
                         .font(.system(size: 13)).foregroundStyle(Theme.fg3)
                         .frame(minHeight: 44).padding(.top, 12)
@@ -77,7 +88,10 @@ struct ScanSignInView: View {
                           onCancel: { auth.cancelSignIn() })
             } else { web.finish() }
         }
-        .onDisappear { web.finish() }
+        .onChange(of: auth.isAuthorizing) { _, authorizing in
+            if !authorizing { apple.finish() }
+        }
+        .onDisappear { web.finish(); apple.finish() }
     }
 
     private var failure: String? {
@@ -137,6 +151,18 @@ struct ScanSignInView: View {
 
     private var choicesPanel: some View {
         VStack(spacing: 12) {
+            Button { apple.start(auth: auth) } label: {
+                HStack(spacing: 8) {
+                    Image("auth-apple").renderingMode(.template).resizable().scaledToFit()
+                        .frame(width: 20, height: 24).accessibilityHidden(true)
+                    Text(L10n.text("ios.apple_signin")).font(.system(size: 19, weight: .medium))
+                }
+                .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                .frame(maxWidth: .infinity).frame(height: 52)
+                .background(colorScheme == .dark ? Color.white : Color.black, in: RoundedRectangle(cornerRadius: 16))
+            }
+            .disabled(auth.isAuthorizing)
+            .accessibilityIdentifier("sign-in-with-apple")
             loginButton(L10n.text("ios.google_signin"), asset: "auth-google", method: "google")
             loginButton(L10n.text("ios.github_signin"), asset: "auth-github", method: "github")
             Button { mode = "scan" } label: { loginLabel(L10n.text("ios.scan"), symbol: "qrcode.viewfinder") }

@@ -14,6 +14,8 @@ import (
 var gitDescribePre = regexp.MustCompile(`^\d+-g[0-9a-f]+`)
 var plistShortVersion = regexp.MustCompile(`<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>`)
 
+var BuildVersion = "dev"
+
 type semver struct {
 	n   [3]int
 	pre string
@@ -128,7 +130,7 @@ func BundleVersion(bundle string) string {
 		return override
 	}
 	if bundle == "" {
-		return "dev"
+		return BuildVersion
 	}
 	raw, err := os.ReadFile(filepath.Join(bundle, "Contents/Info.plist"))
 	if err != nil {

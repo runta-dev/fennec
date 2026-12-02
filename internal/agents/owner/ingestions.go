@@ -86,6 +86,29 @@ func watchersOf(names []string, messages []board.MainMessage) ([]string, bool) {
 	return names, len(names) > 0
 }
 
+// inAgendaWake reports whether this run was woken by Work progress (agenda).
+func (t Tools) inAgendaWake() bool {
+	if t.Wakes != nil {
+		for _, w := range *t.Wakes {
+			if w.Kind == "agenda" || w.Ingestion == board.AgendaName {
+				return true
+			}
+		}
+	}
+	return t.Watchers != nil && slices.Contains(*t.Watchers, board.AgendaName)
+}
+
+// recordAgendaAction records an action taken during a Work progress wake in
+// its routine activity feed (FEN-642).
+func (t Tools) recordAgendaAction(ref string, number int, verb, code, detail, text string) {
+	if _, err := t.Store.AddIngestionEvent(t.Project, board.IngestionEvent{
+		Ingestion: board.AgendaName, Kind: board.IngestionAction,
+		Ref: ref, Number: number, Text: text, Code: code, Verb: verb, Detail: detail,
+	}); err != nil {
+		log.Printf("main channel %s: agenda action event: %v", t.Project, err)
+	}
+}
+
 // noteAction records in the Ingestions feed what the agent did about a
 // thread it was woken for, e.g. "FEN-318 stuck 12 min → nudged".
 func (t Tools) noteAction(n int, ref, verb, code, detail string) {
@@ -291,7 +314,7 @@ func writeFindings(b *strings.Builder, messages []board.MainMessage, loc *time.L
 // what they were asked (for the review message's background); and when
 // the project has ReviewCap or more threads in review, the whole list for
 // the person, oldest in review first.
-func (r Runner) writeReview(b *strings.Builder, project string, messages []board.MainMessage) {
+func (r Runner) writeReview(b *strings.Builder, project string, messages []board.MainMessage, record bool) {
 	var entered []int
 	for _, m := range messages {
 		if m.Event != nil && m.Event.Status == board.Review {
@@ -316,7 +339,7 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 			// #570: not the person's to accept.
 			fmt.Fprintf(b, "Opened by the trigger %s, not by the person: if it did what it was for, mark it done yourself and post nothing about it; if not, follow up on it yourself as the system prompt says.\n", req.Trigger)
 		}
-		writeBackground(b, req, 3000)
+		writeBackground(b, req, 1200)
 	}
 	list, err := r.Store.Requests(project)
 	if err != nil {
@@ -346,9 +369,11 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 		}
 		b.WriteString("\n")
 	}
-	if _, err := r.Store.AddIngestionEvent(project, board.IngestionEvent{Ingestion: "board-patrol", Kind: board.IngestionReview,
-		Text: fmt.Sprintf("%d threads waiting for review → one list sent to the person to check them", len(review)), Code: "review_list", Count: len(review)}); err != nil {
-		log.Printf("main channel %s: ingestion event: %v", project, err)
+	if record {
+		if _, err := r.Store.AddIngestionEvent(project, board.IngestionEvent{Ingestion: "board-patrol", Kind: board.IngestionReview,
+			Text: fmt.Sprintf("%d threads waiting for review → one list sent to the person to check them", len(review)), Code: "review_list", Count: len(review)}); err != nil {
+			log.Printf("main channel %s: ingestion event: %v", project, err)
+		}
 	}
 }
 

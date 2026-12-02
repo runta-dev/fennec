@@ -7,16 +7,18 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 static OVERRIDE: AtomicU8 = AtomicU8::new(0);
 pub fn set_language(language: &str) {
-    OVERRIDE.store(
-        if language == "system" {
-            0
-        } else if language == "zh-CN" {
-            2
-        } else {
-            1
-        },
-        Ordering::Relaxed,
-    );
+    OVERRIDE.store(override_for(language), Ordering::Relaxed);
+}
+/// FEN-588: the shared setting may hold any panel language ("zh-TW", "ja",
+/// ...); this window's copy is English or Simplified Chinese.
+fn override_for(language: &str) -> u8 {
+    if language == "system" {
+        0
+    } else if language.starts_with("zh") {
+        2
+    } else {
+        1
+    }
 }
 pub fn language() -> &'static str {
     match OVERRIDE.load(Ordering::Relaxed) {
@@ -90,20 +92,36 @@ pub fn tf(key: &str, args: &[(&str, &str)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::CATALOG;
+    use super::{CATALOG, override_for};
+
+    /// FEN-588: any language the shared setting holds picks this window's
+    /// English or Simplified Chinese copy; "system" follows the Mac.
+    #[test]
+    fn shared_languages_map_to_the_window_copy() {
+        for (language, want) in [("system", 0), ("zh-CN", 2), ("zh-TW", 2), ("en-US", 1), ("en-GB", 1), ("ja", 1), ("ko", 1)] {
+            assert_eq!(override_for(language), want, "{language}");
+        }
+    }
 
     /// Every literal `t("…")` / `tf("…")` key in the window's source names a
     /// catalog row. `t` adds the `desktop.` prefix itself, so a key written
     /// with it (FEN-265: `t("desktop.owner_badge")`) showed the raw key.
     #[test]
     fn literal_keys_exist() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let mut missing = Vec::new();
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
+        fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    collect_rs(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
             }
+        }
+        let mut files = Vec::new();
+        collect_rs(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &mut files);
+        let mut missing = Vec::new();
+        for path in files {
             let source = std::fs::read_to_string(&path).unwrap();
             for call in ["t(\"", "tf(\""] {
                 for (at, _) in source.match_indices(call) {

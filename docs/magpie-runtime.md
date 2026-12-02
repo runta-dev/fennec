@@ -65,6 +65,17 @@ until it gave up, so the session returned 502 on every request again (THI-215,
 THI-217). The pinned source is Magpie commit
 `331bebff03e722f4ea22c702b7ae1174f4eb64e4`.
 
+Version `runta.8` fixes resumed sessions whose earlier reply quoted both a
+dialog phrase and its choice inline (e.g. `"Bypass Permissions mode"` and
+`` `❯ No, exit` `` in FEN-540 / FEN-612). `claudetui` now checks the ready
+input prompt (`❯\u00a0`) first, anchors dialog choice regexes to line start on
+the current terminal grid, requires the corresponding accept/trust choice text,
+and waits `trustSettle` before failing or sending keys. It also preserves the
+start of the `claude-tui:` error reason in `endedBefore()` instead of clipping
+to the trailing status bar, and returns HTTP 400 (`tuiRefusal`) instead of
+retriable HTTP 502 when interactive startup fails deterministically. The pinned
+source is Magpie commit `3f2a4c670`.
+
 To upgrade:
 
 1. Validate and tag the private downstream on `main`. Run its `Runta runtime`

@@ -36,6 +36,10 @@ impl<T: Styled> Hairline for T {}
 
 /// Keep rich-text surfaces in sync with Fennec's palette on every render.
 pub fn markdown_style() -> gpui_base::text::TextViewStyle {
+    let mut code_block = StyleRefinement::default()
+        .rounded(px(12.0))
+        .border_0();
+    code_block.overflow.x = Some(Overflow::Scroll);
     gpui_base::text::TextViewStyle::default()
         .with_dark(crate::settings::get().dark)
         .with_foreground(c("f_text"))
@@ -44,6 +48,7 @@ pub fn markdown_style() -> gpui_base::text::TextViewStyle {
         .with_border(c("f_line"))
         .with_selection(c("f_text").opacity(0.2))
         .with_code_background(c("f_line"))
+        .with_code_block(code_block)
         // A table body otherwise fills with gpui-kit's theme `surface`, which
         // Fennec never sets, so it stayed white in dark mode (THI-129). Let it
         // sit on whatever the text is drawn on, like paragraphs do.
@@ -432,11 +437,12 @@ pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
 /// and style as drawn project icons (FEN-380: flat, round like Grok Bot's
 /// avatars; no gradient, edge or shadow).
 /// A project without an icon yet: its initial on a pale tint of its colour,
-/// like the drawn icons (FEN-474: a deep line of the hue on its tint in
-/// light, a light line on a dark tint in dark).
+/// A project's initial in a vibrant solid circle, matching the high-contrast
+/// drawn icons (FEN-598 scheme A: saturated solid circle + bold white letter,
+/// readable on both dark and light sidebars).
 pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
     let hue = crate::settings::parse_hex(color).unwrap_or(c("orange"));
-    let (tint, ink) = mark_colors(hue, crate::settings::get().dark);
+    let (bg, ink) = mark_colors(hue);
     let initial: String = name
         .chars()
         .find(|ch| ch.is_alphanumeric())
@@ -446,25 +452,24 @@ pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
         .size(px(size))
         .flex_none()
         .rounded_full()
-        .bg(tint)
+        .bg(bg)
         .text_color(ink)
-        .text_size(px((size * 0.44).round()))
-        .font_weight(FontWeight::MEDIUM)
+        .text_size(px((size * 0.46).round()))
+        .font_weight(FontWeight::BOLD)
         .flex()
         .items_center()
         .justify_center()
         .child(initial)
 }
 
-/// The tint and the letter colour of `project_mark`, near the palette of
-/// drawn icons (`projectIconColors` in internal/board/project_icon.go).
-fn mark_colors(hue: Hsla, dark: bool) -> (Hsla, Hsla) {
-    let s = hue.s.min(0.9);
-    if dark {
-        (hsla(hue.h, s * 0.45, 0.19, 1.0), hsla(hue.h, s * 0.85, 0.80, 1.0))
-    } else {
-        (hsla(hue.h, s, 0.93, 1.0), hsla(hue.h, s * 0.75, 0.38, 1.0))
-    }
+/// The vibrant solid circle and pure white letter colour of `project_mark`,
+/// harmonised with `projectIconColors` in internal/board/project_icon.go (FEN-598).
+fn mark_colors(hue: Hsla) -> (Hsla, Hsla) {
+    let s = if hue.s < 0.08 { 0.16 } else { hue.s.clamp(0.68, 0.88) };
+    // Keep lightness in a vivid mid-range so white text and both dark (#0e0e0e)
+    // and light (#f2f2f5) sidebars stay clearly separated.
+    let l = if hue.h > 0.10 && hue.h < 0.22 { 0.44 } else { 0.48 };
+    (hsla(hue.h, s, l, 1.0), hsla(0.0, 0.0, 1.0, 1.0))
 }
 
 /// The starter project's fox for the current appearance (FEN-474).
@@ -831,13 +836,21 @@ fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> S
 }
 
 /// FEN-318: macOS's Accessibility › Display › Reduce motion (or
-/// FENNEC_REDUCE_MOTION=1, for screenshots and tests); looping animations
-/// hold still when it is on.
+/// FENNEC_REDUCE_MOTION=1/0, for screenshots and tests); looping animations
+/// hold still when it is on. Under `#[cfg(test)]`, ignore the host macOS
+/// Accessibility setting so motion tests do not depend on the runner or
+/// developer machine's system preferences (GitHub Actions `macos-15` enables
+/// Reduce Motion by default).
 pub fn reduce_motion() -> bool {
-    if std::env::var_os("FENNEC_REDUCE_MOTION").is_some_and(|v| v == "1") {
-        return true;
+    if let Some(v) = std::env::var_os("FENNEC_REDUCE_MOTION") {
+        if v == "1" {
+            return true;
+        }
+        if v == "0" {
+            return false;
+        }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(test)))]
     unsafe {
         use objc2::msg_send;
         use objc2::runtime::AnyObject;
@@ -848,7 +861,7 @@ pub fn reduce_motion() -> bool {
         let reduce: bool = msg_send![workspace, accessibilityDisplayShouldReduceMotion];
         reduce
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(not(target_os = "macos"), test))]
     false
 }
 
@@ -895,6 +908,21 @@ mod card_state_tests {
         assert_eq!(CardState::of("failed", "boom"), CardState::Failed);
         assert_eq!(CardState::of("resolved", stalled), CardState::Done);
         assert_eq!(CardState::of("input_unknown", ""), CardState::Unknown);
+    }
+
+    #[test]
+    fn markdown_code_blocks_are_rounded_borderless_and_horizontally_scrollable() {
+        let style = super::markdown_style();
+        let code_block = style.code_block();
+        assert_eq!(code_block.corner_radii.top_left, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.corner_radii.top_right, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.corner_radii.bottom_left, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.corner_radii.bottom_right, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.border_widths.top, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.border_widths.right, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.border_widths.bottom, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.border_widths.left, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.overflow.x, Some(gpui::Overflow::Scroll));
     }
 
     #[test]

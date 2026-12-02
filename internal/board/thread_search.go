@@ -42,6 +42,7 @@ type ThreadHit struct {
 	Status           string
 	Agent            string
 	Created, Updated time.Time
+	DoneAt           time.Time
 	// Field names where Snippet comes from: "title", "request", or a
 	// message ("message #4 by claude").
 	Field   string
@@ -132,6 +133,7 @@ func (s Store) threadDoc(project string, n int) (threadDoc, error) {
 	d := threadDoc{key: key, deleted: r.Deleted}
 	if !r.Deleted {
 		d.hit = ThreadHit{Number: r.Number, Title: r.Title, Status: r.Status, Agent: r.Agent, Created: r.Created, Updated: r.Updated}
+		d.hit.DoneAt = r.CompletionTime()
 		d.fields = append(d.fields, newField("title", r.Title))
 		if r.Origin != nil && strings.TrimSpace(r.Origin.Body) != "" {
 			d.fields = append(d.fields, newField("request", r.Origin.Body))

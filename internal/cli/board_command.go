@@ -15,25 +15,39 @@ import (
 	"fennec/internal/control"
 )
 
-const cloudBoardWaitTimeout = 45 * time.Second
+const cloudBoardWaitTimeout = 20 * time.Second
 
 func callBoardWithWait(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
-	deadline := time.Now().Add(cloudBoardWaitTimeout)
+	if method == "board.call" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, cloudBoardWaitTimeout)
+		defer cancel()
+	}
 	for {
 		err := client.Call(ctx, method, params, into)
 		if err == nil {
 			return nil
 		}
 		var fault *control.Fault
-		if method != "board.call" || !errors.As(err, &fault) || fault.Code != "not_ready" || !fault.Retryable || time.Now().After(deadline) {
+		if method == "board.call" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return cloudBoardTimeout()
+		}
+		if method != "board.call" || !errors.As(err, &fault) || fault.Code != "not_ready" || !fault.Retryable {
 			return err
 		}
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return cloudBoardTimeout()
+			}
 			return ctx.Err()
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+func cloudBoardTimeout() error {
+	return &control.Fault{Code: "unavailable", Message: "Could not connect to the cloud computer within 20 seconds. Run 'fen status' to check preparation and sign-in. If SSH is blocked, run 'fen daemon stop', then 'FEN_SSH_TRANSPORT=https fen projects' to use HTTPS. First-time setup may still be running; retry after it is ready.", Retryable: true}
 }
 
 func fenProjectsCommand(args []string, output io.Writer) error {
@@ -137,7 +151,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
 		return fenQueueProject(method, scope, args, output)
 	}
-	if len(args) != 3 && len(args) != 6 && len(args) != 7 {
+	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use")) {
 		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
@@ -147,7 +161,14 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	path := fmt.Sprintf("/v1/projects/%s/requests/%d", args[1], n)
 	verb := "GET"
 	var body any
-	if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done || len(args) == 7 && args[5] == board.Done) {
+	if (args[0] == "form" || args[0] == "secret-use") && len(args) == 5 {
+		var input map[string]any
+		if json.NewDecoder(io.LimitReader(os.Stdin, 64<<10)).Decode(&input) != nil {
+			return board.ErrInvalid
+		}
+		input["agent"], input["session"] = args[3], args[4]
+		body, verb, path = input, "POST", path+"/"+args[0]
+	} else if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done || len(args) == 7 && args[5] == board.Done) {
 		if !board.Agents[args[3]] {
 			return fmt.Errorf("invalid agent")
 		}
@@ -207,6 +228,9 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	err = client.Call(context.Background(), method, map[string]any{"method": verb, "path": path, "body": body, "scope": scope}, &raw)
 	if err != nil {
 		return err
+	}
+	if args[0] == "form" || args[0] == "secret-use" {
+		return json.NewEncoder(output).Encode(raw)
 	}
 	var request board.Request
 	if json.Unmarshal(raw, &request) != nil || request.Number < 1 {

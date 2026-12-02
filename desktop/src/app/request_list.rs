@@ -124,7 +124,7 @@ impl FennecWindow {
                                 state.busy = false;
                                 state.at = None;
                                 state.legacy = error.to_lowercase().contains("not found") || error.contains("No preview fixture");
-                                if first && !state.fallback.is_empty() {
+                                if first && state.legacy && !state.fallback.is_empty() {
                                     this.requests.insert(project.clone(), state.fallback.clone());
                                 }
                             }
@@ -194,6 +194,37 @@ mod tests {
         merge(&mut list, &mut page, false, true);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].number, 4);
+    }
+
+    #[gpui::test]
+    fn replica_never_flashes_before_index_or_after_a_transient_failure(cx: &mut TestAppContext) {
+        let project = "fen590-startup";
+        let first = format!("/v1/projects/{project}/requests/index");
+        test_board::set(&first, json!({"test_error":"Offline"}));
+        cx.update(gpui_base::init);
+        let replica = || vec![Request { number: 1, title: "Five days old".into(), status: "working".into(), ..Default::default() }];
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.projects = vec![Project { id:project.into(), name:"Fennec".into(), ..Default::default() }];
+            app.route = Some(Route::Project(project.into()));
+            app.board_loaded((Ok(app.projects.clone()), Some((project.into(), Ok(replica())))), cx);
+            assert!(!app.requests.contains_key(project), "first paint must wait for the authoritative index");
+            app
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(!app.read(cx).requests.contains_key(project), "offline must not expose the stale replica"));
+        test_board::set(&first, json!({"at":100,"revision":"fresh","items":[{"number":2,"title":"Current","status":"review"}]}));
+        cx.update(|_, cx| app.update(cx, |app, cx| app.refresh_request_list_now(project.into(), cx)));
+        cx.run_until_parked();
+        cx.update(|_, cx| app.update(cx, |app, cx| {
+            assert_eq!(app.requests[project][0].title, "Current");
+            app.board_loaded((Ok(app.projects.clone()), Some((project.into(), Ok(replica())))), cx);
+            assert_eq!(app.requests[project][0].title, "Current", "late replicas must not replace a confirmed list");
+        }));
+        test_board::set(&format!("/v1/projects/{project}/requests/changes/100"), json!({"test_error":"Offline"}));
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(app.read(cx).requests[project][0].title, "Current"));
     }
 
     #[gpui::test]

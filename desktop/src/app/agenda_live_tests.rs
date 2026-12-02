@@ -13,19 +13,21 @@ const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
 fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut TestAppContext) {
-    let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 接下来\n\n- [ ] Upcoming milestone\n\n## 以后\n\n- Deferred idea\n";
+    let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 接下来\n\n- [ ] Upcoming milestone\n\n## 以后\n\n- Deferred idea\n";
     let (_, cx) = window_with(cx, "fen557-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
-    // Blocks: 0 Goal, 1 item, 2 Done, 3 item, 4 Now, 5 item, 6 Next, 7 item, 8 Later, 9 item.
+    // Blocks: 0 Goal, 1 item, 2 Done, 3 item, 4 Now, 5 item, 6 Working, 7 item, 8 Next, 9 item, 10 Later, 11 item.
     let goal = cx.debug_bounds("agenda-heading-0").expect("goal heading");
     let now = cx.debug_bounds("agenda-heading-4").expect("now heading");
-    let next = cx.debug_bounds("agenda-heading-6").expect("next heading");
-    let later = cx.debug_bounds("agenda-heading-8").expect("later heading");
+    let working = cx.debug_bounds("agenda-heading-6").expect("working heading");
+    let next = cx.debug_bounds("agenda-heading-8").expect("next heading");
+    let later = cx.debug_bounds("agenda-heading-10").expect("later heading");
     let done = cx.debug_bounds("agenda-heading-2").expect("done heading");
     let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
     assert!(goal.origin.y < now.origin.y, "Goals before Priorities");
-    assert!(now.origin.y < next.origin.y, "Priorities before Upcoming milestones");
-    assert!(next.origin.y < later.origin.y, "Upcoming milestones before Deferred");
-    assert!(later.origin.y < done.origin.y, "Deferred before Shipped");
+    assert!(now.origin.y < working.origin.y, "Priorities before Working");
+    assert!(working.origin.y < next.origin.y, "Working before Upcoming milestones");
+    assert!(next.origin.y < later.origin.y, "Upcoming milestones before Backlog");
+    assert!(later.origin.y < done.origin.y, "Backlog before Shipped");
     assert!(archive.center().y >= done.top() && archive.center().y <= done.bottom(), "archive button sits on Shipped heading");
 }
 
@@ -79,8 +81,21 @@ pub(super) fn window_with<'a>(cx: &'a mut TestAppContext, project: &'static str,
         let mut app = FennecWindow::build(receive, window, cx, false);
         app.side_tab = SideTab::Agenda;
         app.projects = vec![Project { id: project.into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
-        let done = |n: u64, updated: &str| Request { number: n, title: format!("Done {n}"), status: "resolved".into(), updated: updated.into(), ..Default::default() };
-        app.requests.insert(project.into(), vec![done(5, "2026-12-01T10:00:00Z"), done(6, "2026-12-01T12:00:00Z")]);
+        let now = chrono::Utc::now();
+        let done = |n: u64, updated: chrono::DateTime<chrono::Utc>| Request {
+            number: n,
+            title: format!("Done {n}"),
+            status: "resolved".into(),
+            updated: updated.to_rfc3339(),
+            ..Default::default()
+        };
+        app.requests.insert(
+            project.into(),
+            vec![
+                done(5, now - chrono::Duration::days(2) - chrono::Duration::hours(2)),
+                done(6, now - chrono::Duration::days(2)),
+            ],
+        );
         app.route = Some(Route::Project(project.into()));
         app.main.switch_channel(main_draft(project), window, cx);
         app.main.project = Some(project.into());
@@ -299,7 +314,12 @@ fn narrow_rows_keep_text_and_metadata_readable(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## Now\n\n- [ ] Keep the agenda readable\n  - [x] Event lines follow the request and remain readable in a narrow sidebar (FEN-6)\n  - [x] 议程文字在窄侧栏里保持可读，编号与相对时间完整显示 (FEN-5)\n";
     let (_, cx) = window_with(cx, "fen496-layout", json!({"id": "AGENDA", "body": body}));
     open_fold(cx, "agenda-fold-1");
-    for width in [1200.0, 1600.0, 1200.0] {
+    // At 1200px the nested sub-item content box is ~168.5px (below the 180px
+    // preferred body basis), so metadata wraps cleanly below the text. At
+    // 1800px it is ~369px, leaving clear room for the 180px body basis plus
+    // "FEN-6" and "2 days ago" inline (1600px sits at ~302.5px, just 3.5px
+    // shy of keeping "2 days ago" inline).
+    for width in [1200.0, 1800.0, 1200.0] {
         cx.simulate_resize(size(px(width), px(1000.0)));
         cx.run_until_parked();
         for (row, text, number, time) in [
@@ -340,4 +360,173 @@ fn only_the_content_scrolls(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.debug_bounds("side-head").unwrap(), head, "the tabs didn't move");
     assert_eq!(cx.debug_bounds("agenda").unwrap().top(), doc.top() - px(300.0), "the agenda did");
+}
+
+/// FEN-630: unchecked items linked to a running thread show the activity
+/// spinner aligned with sibling checkboxes, non-running states keep their
+/// checkbox, checked items stay ticked, and live thread status changes update
+/// without a manual refresh.
+#[gpui::test]
+fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
+    let project = "fen630-spinner";
+    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Ship login\n  - [ ] Fix iOS email scope (FEN-10)\n  - [ ] Verify release notes (FEN-11)\n  - [ ] Confirm billing test (FEN-12)\n  - [x] Already checked item (FEN-13)\n  - [ ] Resolved thread item (FEN-6)\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    let req = |number: u64, status: &str| Request {
+        number,
+        title: format!("Req {number}"),
+        status: status.into(),
+        updated: "2026-12-02T16:00:00Z".into(),
+        ..Default::default()
+    };
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(10, "working"),
+                req(11, "review"),
+                req(12, "needs_you"),
+                req(13, "working"),
+                req(6, "resolved"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks: 0 Priorities, 1 Ship login, 2 FEN-10, 3 FEN-11, 4 FEN-12, 5 FEN-13, 6 FEN-6.
+    open_fold(cx, "agenda-fold-1");
+
+    let spinner = cx.debug_bounds("agenda-running-2").expect("working thread shows spinner");
+    assert_eq!(spinner.size, size(px(crate::ui::SPINNER_SIZE), px(crate::ui::SPINNER_SIZE)));
+    let mark_running = cx.debug_bounds("agenda-mark-2").expect("running mark gutter");
+    let mark_review = cx.debug_bounds("agenda-mark-3").expect("review mark gutter");
+    assert_eq!(mark_running.origin.x, mark_review.origin.x, "spinner aligns with sibling checkboxes");
+    assert_eq!(spinner.center(), mark_running.center(), "spinner sits centered in the mark gutter");
+
+    assert!(cx.debug_bounds("agenda-running-3").is_none() && cx.debug_bounds("agenda-ticked-3").is_none(), "review stays unchecked");
+    assert!(cx.debug_bounds("agenda-running-4").is_none() && cx.debug_bounds("agenda-ticked-4").is_none(), "needs_you stays unchecked");
+    assert!(cx.debug_bounds("agenda-running-5").is_none() && cx.debug_bounds("agenda-ticked-5").is_some(), "checked item stays ticked even if working");
+    assert!(cx.debug_bounds("agenda-running-6").is_none() && cx.debug_bounds("agenda-ticked-6").is_some(), "resolved thread is ticked");
+
+    // Live status updates: FEN-10 stops running, FEN-11 starts running, FEN-12 resolves.
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(10, "review"),
+                req(11, "working"),
+                req(12, "resolved"),
+                req(13, "working"),
+                req(6, "resolved"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("agenda-running-2").is_none(), "FEN-10 left running -> back to checkbox");
+    assert!(cx.debug_bounds("agenda-running-3").is_some(), "FEN-11 started running -> spinner");
+    assert!(cx.debug_bounds("agenda-ticked-4").is_some() && cx.debug_bounds("agenda-running-4").is_none(), "FEN-12 resolved -> ticked");
+}
+
+/// FEN-646: Roadmap items, goals, headings and plain text are read-only and
+/// non-selectable (so hovering never switches to an I-beam cursor), while fold
+/// chevrons, thread rows and inline links remain clickable.
+#[gpui::test]
+fn roadmap_text_is_not_selectable_while_interactive_controls_keep_working(cx: &mut TestAppContext) {
+    let project = "fen646-cursor";
+    let body = "\n# Agenda\n\n## Goals\n\n- Keep desktop fast and quiet\n\nRead-only summary paragraph.\n\n## Priorities\n\n- [ ] Ship pricing validation\n  - [x] Merge starter and pro plan changes (FEN-6)\n  - [ ] Verify sandbox renewal and bonus checks (FEN-10)\n  - [ ] Follow up with [inline thread](thread:FEN-5)\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    app.update(cx, |app, cx| {
+        app.requests.entry(project.into()).or_default().push(Request {
+            number: 10,
+            title: "Sandbox billing".into(),
+            status: "working".into(),
+            updated: chrono::Utc::now().to_rfc3339(),
+            ..Default::default()
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks: 0 Goals, 1 goal bullet, 2 paragraph, 3 Priorities, 4 parent, 5 FEN-6, 6 FEN-10 (spinner), 7 inline FEN-5.
+    open_fold(cx, "agenda-fold-4");
+    assert!(cx.debug_bounds("agenda-running-6").is_some(), "spinner row is rendered");
+
+    for selector in [
+        "agenda-text-1",
+        "agenda-block-text-2",
+        "agenda-text-4",
+        "agenda-text-5",
+        "agenda-text-6",
+    ] {
+        let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn"));
+        let start = point(bounds.left() + px(2.0), bounds.top() + px(10.0));
+        let end = point(bounds.right() - px(2.0), bounds.top() + px(10.0));
+        cx.simulate_mouse_down(start, gpui::MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(end, Some(gpui::MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+    }
+
+    app.read_with(cx, |app, cx| {
+        let states = app.agenda.get(project).expect("agenda state").text_states();
+        assert!(!states.is_empty(), "roadmap text views were created");
+        for (i, state) in states {
+            assert!(state.read(cx).selected_text().is_empty(), "block {i} must not select text");
+        }
+    });
+
+    // Close any thread modal opened by releasing on a thread-linked row, then verify clicking the thread key opens FEN-10.
+    app.update(cx, |app, cx| {
+        app.session_modal = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let ref_bounds = cx.debug_bounds("agenda-ref-6").expect("FEN-10 ref");
+    cx.simulate_click(ref_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some((project.to_owned(), 10)));
+    });
+}
+
+/// FEN-646: three-line mixed Latin/CJK items keep their full height inside
+/// their row without clipping the final line or colliding with the next section.
+#[gpui::test]
+fn multiline_roadmap_items_keep_full_height_without_clipping(cx: &mut TestAppContext) {
+    let project = "fen646-multiline";
+    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Starter / Pro 套餐在 Integration 端到端验证通过\n  - [ ] sandbox $30/$50 已生效；首购及升级付款、额度与扩容通过，续费、赠金漏洞和生产只读核查待完成 (FEN-10)\n\n## Working\n\n- [ ] Next section item\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    app.update(cx, |app, cx| {
+        app.requests.entry(project.into()).or_default().push(Request {
+            number: 10,
+            title: "Sandbox billing".into(),
+            status: "working".into(),
+            updated: chrono::Utc::now().to_rfc3339(),
+            ..Default::default()
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks: 0 Priorities, 1 parent, 2 long 3+ line item, 3 Working, 4 next item.
+    open_fold(cx, "agenda-fold-1");
+
+    for width in [1200.0, 1600.0] {
+        cx.simulate_resize(size(px(width), px(900.0)));
+        cx.run_until_parked();
+        let row = cx.debug_bounds("agenda-item-2").expect("multiline item row");
+        let text = cx.debug_bounds("agenda-text-2").expect("multiline item text");
+        let next_heading = cx.debug_bounds("agenda-heading-3").expect("next section heading");
+        assert!(f32::from(text.size.height) >= 60.0, "expected >= 3 lines at width {width}, got {text:?}");
+        assert!(row.top() <= text.top() && row.bottom() >= text.bottom(), "row must enclose full text at width {width}: row={row:?} text={text:?}");
+        assert!(next_heading.top() >= row.bottom(), "next section must not overlap multiline row at width {width}: row={row:?} next={next_heading:?}");
+        app.read_with(cx, |app, cx| {
+            let states = app.agenda.get(project).expect("agenda state").text_states();
+            let (_, state) = states.into_iter().find(|(i, _)| *i == 2).expect("text state for block 2");
+            let tv_bounds = state.read(cx).bounds();
+            assert!(
+                tv_bounds.bottom() <= text.bottom() + px(1.0),
+                "TextView content must not overflow container at width {width}: tv={tv_bounds:?} text={text:?}"
+            );
+        });
+    }
 }

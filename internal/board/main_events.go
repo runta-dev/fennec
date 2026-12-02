@@ -38,7 +38,8 @@ type MainEvent struct {
 	// Question is what an asking agent asks, with its options.
 	Question *Question `json:"question,omitempty"`
 	// Trigger names the routine that opened the thread, when any (#570, FEN-548).
-	Trigger string `json:"trigger,omitempty"`
+	Trigger string     `json:"trigger,omitempty"`
+	DoneAt  *time.Time `json:"done_at,omitempty"`
 }
 
 // MainEventAuthor is the author of thread events in a channel.
@@ -122,6 +123,9 @@ func eventStatus(status string) bool {
 // for a project only records where its threads are, so a new install does
 // not flood the channel with old news.
 func (s Store) NoteMainEvents(project string) (int, error) {
+	if err := s.retryFormResponses(project); err != nil {
+		return 0, err
+	}
 	return s.noteMainThreadEvents(project)
 }
 
@@ -193,6 +197,9 @@ func sameEnds(a, b map[string]string) bool {
 
 func eventOf(key string, r Request) MainEvent {
 	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure, Trigger: r.Trigger}
+	if at := r.CompletionTime(); !at.IsZero() {
+		e.DoneAt = &at
+	}
 	if r.Closed != nil {
 		e.Reason = r.Closed.Reason
 	}
@@ -232,20 +239,33 @@ func oneLineText(s string, n int) string {
 	return s
 }
 
-// collapseConsecutiveThreadEvents keeps only the latest event when the same
-// thread posts the same status consecutively (FEN-548).
+// collapseConsecutiveThreadEvents keeps only each thread's newest event within
+// any contiguous run of thread-event rows (FEN-548).
 func collapseConsecutiveThreadEvents(messages []MainMessage) []MainMessage {
-	out := make([]MainMessage, 0, len(messages))
-	for _, m := range messages {
-		if m.System && m.Event != nil && len(out) > 0 {
-			prev := out[len(out)-1]
-			if prev.System && prev.Event != nil &&
-				prev.Event.Number == m.Event.Number && prev.Event.Status == m.Event.Status {
-				out[len(out)-1] = m
+	if len(messages) == 0 {
+		return messages
+	}
+	keep := make([]bool, len(messages))
+	seenInRun := map[int]bool{}
+	kept := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if m.System && m.Event != nil && m.Event.Number > 0 {
+			if seenInRun[m.Event.Number] {
 				continue
 			}
+			seenInRun[m.Event.Number] = true
+		} else {
+			clear(seenInRun)
 		}
-		out = append(out, m)
+		keep[i] = true
+		kept++
+	}
+	out := make([]MainMessage, 0, kept)
+	for i, m := range messages {
+		if keep[i] {
+			out = append(out, m)
+		}
 	}
 	return out
 }

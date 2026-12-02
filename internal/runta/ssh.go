@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"fennec/internal/launchprofile"
 	"fennec/internal/sshcarrier"
+	"fennec/internal/sshtransport"
 	"fmt"
 	"net"
 	"net/url"
@@ -123,7 +124,7 @@ func (c *Client) prepareSSH(ctx context.Context, id, directory string, owned boo
 		}
 	}
 	if owned {
-		if identity.Data.User == "" || computer.Data.ID != id || computer.Data.Owner != identity.Data.User || computer.Data.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+		if identity.Data.User == "" || computer.Data.ID != id || computer.Data.Owner != identity.Data.User || !IsFennecRuntime(computer.Data) {
 			return nil, fmt.Errorf("cloud computer ownership mismatch")
 		}
 		if computer.Data.Status != "running" || computer.Data.Degraded {
@@ -260,6 +261,8 @@ func (c *Client) retainedSSHDialer(directory string) func(context.Context, *SSHC
 				Address: prepared.Address, User: prepared.Config.User,
 				HostKey: prepared.HostKey.Marshal(), ClientKey: prepared.ClientKey.Marshal(),
 				KeyPath: filepath.Join(directory, "runtime_key"), Scope: fmt.Sprintf("%x", scope), NoDelay: prepared.NoDelay,
+				Transport:  sshtransport.Mode(),
+				ProxyScope: sshtransport.ProxyScope(prepared.Address),
 			})
 		}
 	}
@@ -267,32 +270,6 @@ func (c *Client) retainedSSHDialer(directory string) func(context.Context, *SSHC
 }
 
 func dialPreparedSSH(ctx context.Context, prepared *SSHConnectionConfig) (*ssh.Client, error) {
-	address, config := prepared.Address, prepared.Config
-	dialDone := launchprofile.Begin("ssh.tcp")
-	raw, err := (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 15 * time.Second}).DialContext(ctx, "tcp", address)
-	dialDone()
-	if err != nil {
-		return nil, err
-	}
-	if tcp, ok := raw.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(prepared.NoDelay)
-		_ = tcp.SetKeepAlive(true)
-		_ = tcp.SetKeepAlivePeriod(15 * time.Second)
-	}
-	stop := context.AfterFunc(ctx, func() { raw.Close() })
-	defer stop()
-	raw.SetDeadline(time.Now().Add(20 * time.Second))
-	handshakeDone := launchprofile.Begin("ssh.handshake")
-	conn, channels, requests, err := ssh.NewClientConn(raw, address, config)
-	handshakeDone()
-	if err != nil {
-		raw.Close()
-		return nil, err
-	}
-	raw.SetDeadline(time.Time{})
-	if err := ctx.Err(); err != nil {
-		raw.Close()
-		return nil, err
-	}
-	return ssh.NewClient(conn, channels, requests), nil
+	defer launchprofile.Begin("ssh.handshake")()
+	return sshtransport.Dial(ctx, prepared.Address, sshtransport.Mode(), prepared.Config, prepared.NoDelay)
 }

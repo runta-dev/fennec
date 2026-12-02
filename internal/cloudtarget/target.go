@@ -6,10 +6,12 @@
 package cloudtarget
 
 import (
+	"encoding/json"
 	"errors"
 	"fennec/internal/byoc"
 	"fennec/internal/runta"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
 )
@@ -144,7 +146,32 @@ func AllowsDial(home, host, port string) bool {
 // never overwrites the other's selection.
 func TakeoverPreferencesPath(home string) string {
 	if _, err := byoc.Load(home); err == nil {
-		return filepath.Join(byoc.Dir(home), "takeover-preferences.json")
+		return BYOCTakeoverPreferencesPath(home)
 	}
 	return runta.TakeoverPreferencesPath(home)
+}
+
+// BYOCTakeoverPreferencesPath is the paired self-hosted computer's file,
+// whether or not a pairing is currently recorded.
+func BYOCTakeoverPreferencesPath(home string) string {
+	return filepath.Join(byoc.Dir(home), "takeover-preferences.json")
+}
+
+// TakeoverPreferences is the saved selection for one cloud computer.
+type TakeoverPreferences struct {
+	RuntimeID string   `json:"runtime_id"`
+	Agents    []string `json:"agents"`
+	Roots     []string `json:"roots"`
+}
+
+// ReadTakeoverPreferences returns the selection saved at path for runtimeID.
+// A missing, oversized or malformed file, and one saved for another computer,
+// report false so callers fall back to their defaults.
+func ReadTakeoverPreferences(path, runtimeID string) (TakeoverPreferences, bool) {
+	var saved TakeoverPreferences
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > 64<<10 || json.Unmarshal(data, &saved) != nil || runtimeID == "" || saved.RuntimeID != runtimeID {
+		return TakeoverPreferences{}, false
+	}
+	return saved, true
 }

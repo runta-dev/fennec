@@ -32,7 +32,7 @@ func TestUnits(t *testing.T) {
 }
 
 func TestAxisBoundaries(t *testing.T) {
-	base := PersonaInput{Messages: 10, TimedMessages: 100, ActiveMinutes: 100, Sessions: 100, TopAgentSessions: 100}
+	base := PersonaInput{Messages: 10, TimedMessages: 100, AgentMessages: map[string]int{"claude": 100}}
 	cases := []struct {
 		name   string
 		in     PersonaInput
@@ -42,12 +42,23 @@ func TestAxisBoundaries(t *testing.T) {
 		{"night at cutoff", with(base, func(p *PersonaInput) { p.NightMessages = NightShareCutoff }), PersonaInput.isNightAxis, true},
 		{"night below cutoff", with(base, func(p *PersonaInput) { p.NightMessages = NightShareCutoff - 1 }), PersonaInput.isNightAxis, false},
 		{"no timed messages", with(base, func(p *PersonaInput) { p.TimedMessages, p.NightMessages = 0, 0 }), PersonaInput.isNightAxis, false},
-		{"overlap at cutoff", with(base, func(p *PersonaInput) { p.OverlapMinutes = TeamOverlapCutoff }), PersonaInput.isTeam, true},
-		{"overlap below cutoff", with(base, func(p *PersonaInput) { p.OverlapMinutes = TeamOverlapCutoff - 1 }), PersonaInput.isTeam, false},
-		{"mix at cutoff", with(base, func(p *PersonaInput) { p.TopAgentSessions = 100 - TeamMixCutoff }), PersonaInput.isTeam, true},
-		{"mix below cutoff", with(base, func(p *PersonaInput) { p.TopAgentSessions = 100 - TeamMixCutoff + 1 }), PersonaInput.isTeam, false},
-		{"chatty at cutoff", with(base, func(p *PersonaInput) { p.MedianUnits = ChattyMedianUnits }), PersonaInput.isChatty, true},
-		{"brief below cutoff", with(base, func(p *PersonaInput) { p.MedianUnits = ChattyMedianUnits - 1 }), PersonaInput.isChatty, false},
+		{"squad total zero", with(base, func(p *PersonaInput) { p.AgentMessages = nil }), PersonaInput.isSquad, false},
+		{"squad all zero messages", with(base, func(p *PersonaInput) { p.AgentMessages = map[string]int{"cursor": 0, "codex": 0, "claude": 0} }), PersonaInput.isSquad, false},
+		{"squad 1 agent", with(base, func(p *PersonaInput) { p.AgentMessages = map[string]int{"cursor": 100} }), PersonaInput.isSquad, false},
+		{"squad 2 qualifying agents", with(base, func(p *PersonaInput) { p.AgentMessages = map[string]int{"cursor": 50, "codex": 50} }), PersonaInput.isSquad, false},
+		{"squad 3rd agent at 19 percent", with(base, func(p *PersonaInput) { p.AgentMessages = map[string]int{"cursor": 45, "grokbot": 36, "codex": 19} }), PersonaInput.isSquad, false},
+		{"squad 3rd agent at 20 percent", with(base, func(p *PersonaInput) { p.AgentMessages = map[string]int{"cursor": 40, "grokbot": 40, "codex": 20} }), PersonaInput.isSquad, true},
+		{"squad exact integer below 20 percent (20 of 101)", with(base, func(p *PersonaInput) { p.AgentMessages = map[string]int{"cursor": 41, "grokbot": 40, "codex": 20} }), PersonaInput.isSquad, false},
+		{"squad exact integer at 20 percent (21 of 105)", with(base, func(p *PersonaInput) { p.AgentMessages = map[string]int{"cursor": 42, "grokbot": 42, "codex": 21} }), PersonaInput.isSquad, true},
+		{"squad 4 agents 3 qualifying fixture", with(base, func(p *PersonaInput) {
+			p.AgentMessages = map[string]int{"cursor": 1746, "grokbot": 1311, "codex": 796, "claude": 1}
+		}), PersonaInput.isSquad, true},
+		{"squad 4 qualifying agents", with(base, func(p *PersonaInput) {
+			p.AgentMessages = map[string]int{"cursor": 25, "grokbot": 25, "codex": 25, "claude": 25}
+		}), PersonaInput.isSquad, true},
+		{"chatty at 19", with(base, func(p *PersonaInput) { p.MedianUnits = 19 }), PersonaInput.isChatty, false},
+		{"chatty at 20", with(base, func(p *PersonaInput) { p.MedianUnits = 20 }), PersonaInput.isChatty, true},
+		{"chatty at 21", with(base, func(p *PersonaInput) { p.MedianUnits = 21 }), PersonaInput.isChatty, true},
 		{"no messages", with(base, func(p *PersonaInput) { p.Messages, p.MedianUnits = 0, 50 }), PersonaInput.isChatty, false},
 	}
 	for _, c := range cases {
@@ -55,10 +66,27 @@ func TestAxisBoundaries(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
-	// The night window is 21:00 up to 06:00 local.
+	// The night window is 19:00 up to 06:00 local: 18:xx is day, 19:xx is night.
 	loc := time.FixedZone("fixture", -8*3600)
+	for _, tc := range []struct {
+		hm    string
+		night int
+	}{
+		{"18:00", 0},
+		{"18:59", 0},
+		{"19:00", 1},
+		{"19:30", 1},
+		{"05:59", 1},
+		{"06:00", 0},
+	} {
+		at, _ := time.ParseInLocation("2006-01-02 15:04", "2026-06-01 "+tc.hm, loc)
+		got := messageAxes([]session{{userTimes: []int64{at.UnixMilli()}, userUnits: []int{1}}}, loc)
+		if got.TimedMessages != 1 || got.NightMessages != tc.night {
+			t.Errorf("hour %s: got NightMessages=%d, want %d", tc.hm, got.NightMessages, tc.night)
+		}
+	}
 	var times []int64
-	for _, hm := range []string{"20:59", "21:00", "05:59", "06:00"} {
+	for _, hm := range []string{"18:59", "19:00", "05:59", "06:00"} {
 		at, _ := time.ParseInLocation("2006-01-02 15:04", "2026-06-01 "+hm, loc)
 		times = append(times, at.UnixMilli())
 	}
@@ -66,8 +94,15 @@ func TestAxisBoundaries(t *testing.T) {
 	if in.TimedMessages != 4 || in.NightMessages != 2 || in.Messages != 4 || in.MedianUnits != 2 {
 		t.Fatalf("message axes %+v", in)
 	}
-	a := axesOf(with(base, func(p *PersonaInput) { p.NightMessages = 45; p.OverlapMinutes = 37; p.MedianUnits = 12 }))
-	if a.Time.Value != "night" || a.Time.NightPercent != 45 || a.Crew.Value != "team" || a.Crew.OverlapPercent != 37 || a.Talk.Value != "brief" || a.Talk.Cutoff != ChattyMedianUnits {
+	a := axesOf(with(base, func(p *PersonaInput) {
+		p.NightMessages = 45
+		p.AgentMessages = map[string]int{"cursor": 40, "grokbot": 35, "codex": 25}
+		p.MedianUnits = 12
+	}))
+	if a.Time.Value != "night" || a.Time.NightPercent != 45 ||
+		a.Crew.Value != "squad" || a.Crew.QualifyingAgents != 3 || a.Crew.MinAgents != SquadMinAgents || a.Crew.CutoffPercent != SquadAgentSharePercent ||
+		a.Crew.AgentMessagePercent["cursor"] != 40 || a.Crew.AgentMessagePercent["grokbot"] != 35 || a.Crew.AgentMessagePercent["codex"] != 25 ||
+		a.Talk.Value != "brief" || a.Talk.Cutoff != ChattyMedianUnits {
 		t.Fatalf("axes %+v", a)
 	}
 }
@@ -76,23 +111,23 @@ func with(in PersonaInput, f func(*PersonaInput)) PersonaInput { f(&in); return 
 
 func TestEveryPersonaMapping(t *testing.T) {
 	want := map[[3]bool]string{
-		{false, false, false}: "speedrunner", {false, false, true}: "storyteller",
+		{false, false, false}: "sprinter", {false, false, true}: "storyteller",
 		{false, true, false}: "conductor", {false, true, true}: "dungeon_master",
 		{true, false, false}: "midnight_tinker", {true, false, true}: "night_philosopher",
 		{true, true, false}: "dj", {true, true, true}: "vampire_ceo",
 	}
-	names := map[string]string{"speedrunner": "Speedrunner", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Dungeon Master",
+	names := map[string]string{"sprinter": "Sprinter", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Dungeon Master",
 		"midnight_tinker": "Midnight Tinker", "night_philosopher": "Night Philosopher", "dj": DJTitle, "vampire_ceo": "Vampire CEO"}
 	if len(Personas) != 8 {
 		t.Fatal("persona count")
 	}
 	for axes, id := range want {
-		in := PersonaInput{Messages: 1, TimedMessages: 10, Sessions: 10, TopAgentSessions: 10}
+		in := PersonaInput{Messages: 1, TimedMessages: 10, AgentMessages: map[string]int{"cursor": 100}}
 		if axes[0] {
 			in.NightMessages = 10
 		}
 		if axes[1] {
-			in.TopAgentSessions = 5
+			in.AgentMessages = map[string]int{"cursor": 40, "grokbot": 40, "codex": 20}
 		}
 		if axes[2] {
 			in.MedianUnits = ChattyMedianUnits
@@ -124,24 +159,58 @@ func cardByIDIn(cards []Card, id string) Card {
 func TestStatBars(t *testing.T) {
 	a := &Axes{}
 	a.Time.NightPercent, a.Time.Cutoff = 4.3, NightShareCutoff
-	a.Crew.OverlapPercent, a.Crew.OverlapCutoff, a.Crew.OtherPercent, a.Crew.MixCutoff = 36.9, TeamOverlapCutoff, 44.7, TeamMixCutoff
-	a.Talk.MedianUnits, a.Talk.Cutoff = 21, ChattyMedianUnits
+	a.Crew.QualifyingAgents, a.Crew.MinAgents, a.Crew.CutoffPercent = 4, SquadMinAgents, SquadAgentSharePercent
+	a.Crew.AgentMessagePercent = map[string]float64{"cursor": 25, "grokbot": 25, "codex": 25, "claude": 25}
+	a.Talk.MedianUnits, a.Talk.Cutoff = 31, ChattyMedianUnits
 	got := StatBars(a, false, true, true)
-	want := []StatBar{{"time", "Day", 93, "Legendary", 93}, {"crew", "Team", 63, "Strong", 63}, {"talk", "Chatty", 51, "Rising", 51}}
+	want := []StatBar{{"time", "Day", 93, "Legendary", 93}, {"crew", "Squad", 75, "Epic", 75}, {"talk", "Chatty", 64, "Strong", 64}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("bars %+v", got)
 	}
-	// Night at the cutoff is half full; full Night, Solo and Brief cap at a hundred.
-	a.Time.NightPercent, a.Crew.OverlapPercent, a.Crew.OtherPercent, a.Talk.MedianUnits = 100, 0, 0, 0
-	// Left-end traits put the marker left of center, clamped to the end.
-	if got := StatBars(a, true, false, false); got[0].Fill != 100 || got[1].Fill != 100 || got[2].Fill != 100 || got[2].Trait != "Brief" || got[0].Level != "Legendary" ||
+	// Chatty cutoff (20) sits at 50 and ChattyFullUnits (60) fills to 100.
+	a.Talk.MedianUnits = ChattyMedianUnits
+	if got := StatBars(a, false, true, true); got[2].Fill != 50 || got[2].Marker != 50 || got[2].Trait != "Chatty" {
+		t.Fatalf("chatty cutoff %+v", got[2])
+	}
+	a.Talk.MedianUnits = ChattyFullUnits
+	if got := StatBars(a, false, true, true); got[2].Fill != 100 || got[2].Marker != 100 || got[2].Trait != "Chatty" {
+		t.Fatalf("chatty full %+v", got[2])
+	}
+	// Full Night, pure single-agent Solo, and 0-unit Brief cap at 100 (marker at 0).
+	a.Time.NightPercent, a.Talk.MedianUnits = 100, 0
+	a.Crew.QualifyingAgents = 1
+	a.Crew.AgentMessagePercent = map[string]float64{"cursor": 100}
+	if got := StatBars(a, true, false, false); got[0].Fill != 100 || got[1].Fill != 100 || got[2].Fill != 100 || got[1].Trait != "Solo" || got[2].Trait != "Brief" || got[0].Level != "Legendary" ||
 		got[0].Marker != 0 || got[1].Marker != 0 || got[2].Marker != 0 {
 		t.Fatalf("full %+v", got)
 	}
-	// The cutoff sits exactly at the center.
+	// Cutoff sits at 50: 3 qualifying agents with 3rd at exactly 20%.
 	a.Time.NightPercent = NightShareCutoff
-	if got := StatBars(a, true, false, false); got[0].Fill != 50 || got[0].Marker != 50 {
-		t.Fatalf("cutoff %+v", got[0])
+	a.Crew.QualifyingAgents = 3
+	a.Crew.AgentMessagePercent = map[string]float64{"cursor": 40, "grokbot": 40, "codex": 20}
+	if got := StatBars(a, true, true, false); got[0].Fill != 50 || got[0].Marker != 50 || got[1].Fill != 50 || got[1].Marker != 50 {
+		t.Fatalf("cutoff %+v", got)
+	}
+	// 5 qualifying agents (20% each) and even 3-way split (34/33/33) fill Squad toward 100.
+	a.Crew.QualifyingAgents = 5
+	a.Crew.AgentMessagePercent = map[string]float64{"a": 20, "b": 20, "c": 20, "d": 20, "e": 20}
+	if got := StatBars(a, false, true, false); got[1].Fill != 100 || got[1].Marker != 100 {
+		t.Fatalf("5-agent squad %+v", got[1])
+	}
+	a.Crew.QualifyingAgents = 3
+	a.Crew.AgentMessagePercent = map[string]float64{"cursor": 34, "grokbot": 33, "codex": 33}
+	if got := StatBars(a, false, true, false); got[1].Fill < 95 || got[1].Marker < 95 {
+		t.Fatalf("even 3-way squad %+v", got[1])
+	}
+	// Solo with 2 agents (75/25) sits at Fill 75 / Marker 25; 3rd agent at 19% sits just left of center.
+	a.Crew.QualifyingAgents = 2
+	a.Crew.AgentMessagePercent = map[string]float64{"claude": 75, "cursor": 25}
+	if got := StatBars(a, false, false, false); got[1].Fill != 75 || got[1].Marker != 25 {
+		t.Fatalf("2-agent solo %+v", got[1])
+	}
+	a.Crew.AgentMessagePercent = map[string]float64{"cursor": 45, "grokbot": 36, "codex": 19}
+	if got := StatBars(a, false, false, false); got[1].Fill != 51 || got[1].Marker != 49 {
+		t.Fatalf("solo just below squad cutoff %+v", got[1])
 	}
 	// Night just past the cutoff sits just left of center; a huge median clamps Chatty to the right end.
 	a.Time.NightPercent, a.Talk.MedianUnits = 37, 500
@@ -200,7 +269,7 @@ func TestBeatsHaveNoDigits(t *testing.T) {
 	for _, c := range []struct {
 		r  Report
 		id string
-	}{{crew(TeamOverlapCutoff, 50), "parallel_sessions"}, {crew(10, DominantAgentPercent), "one_agent_crew"}, {crew(10, 60), "crew_neutral"}} {
+	}{{crew(ParallelOverlapPercent, 50), "parallel_sessions"}, {crew(10, DominantAgentPercent), "one_agent_crew"}, {crew(10, 60), "crew_neutral"}} {
 		if b := crewBeat(c.r); b.ID != c.id {
 			t.Errorf("crew: %s, want %s", b.ID, c.id)
 		} else {
@@ -335,7 +404,7 @@ func TestTips(t *testing.T) {
 			break
 		}
 	}
-	if richBecause != "Because your typical message runs past twenty words." {
+	if richBecause != "Because your typical message runs past 20 words or characters." {
 		t.Fatalf("rich because %q", richBecause)
 	}
 	// One below every threshold: nothing fires, and the fallback shows.
@@ -348,7 +417,7 @@ func TestTips(t *testing.T) {
 		t.Fatalf("below %v", got)
 	}
 	below.personaIn.MedianUnits = BriefMedianUnits - 1
-	if got := tipsFor(below); !slices.Equal(got, []string{"short_asks"}) || adviceCard(below).Vars["tips"].([]map[string]any)[0]["because"] != "Because your typical message is under eight words." {
+	if got := tipsFor(below); !slices.Equal(got, []string{"short_asks"}) || adviceCard(below).Vars["tips"].([]map[string]any)[0]["because"] != "Because your typical message is under 8 words or characters." {
 		t.Fatalf("short %v", got)
 	}
 }
@@ -372,7 +441,7 @@ func TestMovedTips(t *testing.T) {
 		id        string
 		at, below Report
 	}{
-		{"parallel_sessions", Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: TeamOverlapCutoff}}, Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: TeamOverlapCutoff - 1}}},
+		{"parallel_sessions", Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: ParallelOverlapPercent}}, Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: ParallelOverlapPercent - 1}}},
 		{"late_nights", night, Report{Total: Stats{Events: 101, HourHistogram: night.Total.HourHistogram}}},
 		{"weekend_builds", weekend, Report{Total: Stats{Events: 101, weekday: weekend.Total.weekday}}},
 		{"long_focus", Report{Total: Stats{LongestFocusMinutes: LongFocusMinutes}}, Report{Total: Stats{LongestFocusMinutes: LongFocusMinutes - 1}}},
@@ -418,27 +487,152 @@ func TestNightDJAlias(t *testing.T) {
 // inputs, each bar's trait is the persona's side and its marker sits on
 // that side of the cutoff, so a night persona never shows a day bar.
 func TestBarsMatchPersona(t *testing.T) {
+	crews := []map[string]int{
+		nil,
+		{"cursor": 100},
+		{"cursor": 75, "codex": 25},
+		{"cursor": 45, "grokbot": 36, "codex": 19},
+		{"cursor": 40, "grokbot": 40, "codex": 20},
+		{"cursor": 1746, "grokbot": 1311, "codex": 796, "claude": 1},
+		{"cursor": 25, "grokbot": 25, "codex": 25, "claude": 25},
+		{"a": 20, "b": 20, "c": 20, "d": 20, "e": 20},
+	}
 	for timed := 0; timed <= 40; timed += 8 {
 		for night := 0; night <= timed; night++ {
-			for _, ov := range []int{0, 24, 25, 26, 100} {
-				for _, top := range []int{4, 3, 2} {
-					for _, units := range []int{0, 19, 20, 21, 90} {
-						in := PersonaInput{Messages: 5, TimedMessages: timed, NightMessages: night, ActiveMinutes: 100, OverlapMinutes: ov,
-							Sessions: 4, TopAgentSessions: top, MedianUnits: units}
-						res := Choose(in)
-						p := persona(res.Persona)
-						bars := StatBars(res.Axes, p.Night, p.Team, p.Chatty)
-						for i, side := range []bool{p.Night, p.Team, p.Chatty} {
-							ends := SpectrumEnds[bars[i].Axis]
-							left := bars[i].Trait == ends[0]
-							if want := map[bool]string{true: ends[0], false: ends[1]}[i == 0 == side]; bars[i].Trait != want ||
-								left && bars[i].Marker > 50 || !left && bars[i].Marker < 50 {
-								t.Fatalf("%+v: persona %s bar %+v", in, p.ID, bars[i])
-							}
+			for _, crew := range crews {
+				for _, units := range []int{0, 19, 20, 21, 90} {
+					in := PersonaInput{Messages: 5, TimedMessages: timed, NightMessages: night, AgentMessages: crew, MedianUnits: units}
+					res := Choose(in)
+					p := persona(res.Persona)
+					bars := StatBars(res.Axes, p.Night, p.Squad, p.Chatty)
+					for i, side := range []bool{p.Night, p.Squad, p.Chatty} {
+						ends := SpectrumEnds[bars[i].Axis]
+						left := bars[i].Trait == ends[0]
+						if want := map[bool]string{true: ends[0], false: ends[1]}[i == 0 == side]; bars[i].Trait != want ||
+							left && bars[i].Marker > 50 || !left && bars[i].Marker < 50 {
+							t.Fatalf("%+v: persona %s bar %+v", in, p.ID, bars[i])
 						}
 					}
 				}
 			}
 		}
+	}
+}
+
+// TestPersonalLaptopProfile verifies a synthetic 2-agent personal-laptop
+// profile (75% main agent, 25% second agent by user messages, evening work
+// from 19:00-21:00, and 24-unit median prompts) classifies as Night Philosopher
+// (Night + Solo + Chatty) under the current cutoffs (Squad >= 3 agents each at
+// >= 20% of user messages, Chatty >= 20 units).
+func TestPersonalLaptopProfile(t *testing.T) {
+	loc := time.FixedZone("fixture", -8*3600)
+	at := func(hm string) int64 {
+		tm, _ := time.ParseInLocation("2006-01-02 15:04", "2026-06-01 "+hm, loc)
+		return tm.UnixMilli()
+	}
+	m := func(minute int) int64 { return int64(minute) * time.Minute.Milliseconds() }
+
+	// Overlap metrics remain computed on the report for other cards, but do not
+	// turn a 2-agent profile into Squad.
+	overlap := computeOverlap([]taggedSession{
+		{"claude", session{times: []int64{m(0), m(25), m(50), m(75), m(100)}}},
+		{"cursor", session{times: []int64{m(60), m(80), m(100)}}},
+		{"claude", session{times: []int64{m(95), m(100)}}},
+	})
+	if overlap.ActiveMinutes != 100 || overlap.OverlapMinutes != 40 || overlap.ParallelMinutes != 5 {
+		t.Fatalf("unexpected overlap %+v", overlap)
+	}
+
+	// 100 messages: 65 daytime (14:00), 20 evening (19:30), 15 late night (22:00);
+	// all 24 units long.
+	var msgTimes []int64
+	var msgUnits []int
+	for i := 0; i < 65; i++ {
+		msgTimes = append(msgTimes, at("14:00"))
+		msgUnits = append(msgUnits, 24)
+	}
+	for i := 0; i < 20; i++ {
+		msgTimes = append(msgTimes, at("19:30"))
+		msgUnits = append(msgUnits, 24)
+	}
+	for i := 0; i < 15; i++ {
+		msgTimes = append(msgTimes, at("22:00"))
+		msgUnits = append(msgUnits, 24)
+	}
+	r := Report{
+		Agents: map[string]Stats{
+			"claude": {Sessions: 75, MessagesFromMe: 75},
+			"cursor": {Sessions: 25, MessagesFromMe: 25},
+		},
+		Overlap:   overlap,
+		personaIn: messageAxes([]session{{userTimes: msgTimes, userUnits: msgUnits}}, loc),
+	}
+	got := Choose(PersonaInputFrom(r))
+	if got.Persona != "night_philosopher" {
+		t.Fatalf("persona = %s, want night_philosopher (axes: %+v)", got.Persona, got.Axes)
+	}
+	if got.Axes.Time.Value != "night" || got.Axes.Time.NightPercent != 35 ||
+		got.Axes.Crew.Value != "solo" || got.Axes.Crew.QualifyingAgents != 2 ||
+		got.Axes.Crew.AgentMessagePercent["claude"] != 75 || got.Axes.Crew.AgentMessagePercent["cursor"] != 25 ||
+		got.Axes.Talk.Value != "chatty" || got.Axes.Talk.MedianUnits != 24 {
+		t.Fatalf("axes = %+v", got.Axes)
+	}
+}
+
+func TestSquadMessageShareRule(t *testing.T) {
+	// Fixture: cursor 1746 / grokbot 1311 / codex 796 / claude 1 (total 3854) ->
+	// shares 45.3 / 34.0 / 20.7 / 0.0 -> 3 qualifying agents -> Squad, even with 0 overlap.
+	r := Report{
+		Agents: map[string]Stats{
+			"cursor":  {MessagesFromMe: 1746},
+			"grokbot": {MessagesFromMe: 1311},
+			"codex":   {MessagesFromMe: 796},
+			"claude":  {MessagesFromMe: 1},
+		},
+		Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: 0},
+	}
+	res := Choose(PersonaInputFrom(r))
+	if res.Axes.Crew.Value != "squad" || res.Axes.Crew.QualifyingAgents != 3 ||
+		res.Axes.Crew.MinAgents != SquadMinAgents || res.Axes.Crew.CutoffPercent != SquadAgentSharePercent {
+		t.Fatalf("squad fixture axes = %+v", res.Axes.Crew)
+	}
+	if res.Axes.Crew.AgentMessagePercent["cursor"] != 45.3 ||
+		res.Axes.Crew.AgentMessagePercent["grokbot"] != 34.0 ||
+		res.Axes.Crew.AgentMessagePercent["codex"] != 20.7 ||
+		res.Axes.Crew.AgentMessagePercent["claude"] != 0.0 {
+		t.Fatalf("squad fixture shares = %+v", res.Axes.Crew.AgentMessagePercent)
+	}
+	p := PersonaByID(res.Persona)
+	bars := StatBars(res.Axes, p.Night, p.Squad, p.Chatty)
+	if !p.Squad || bars[1].Trait != "Squad" || bars[1].Marker < 50 {
+		t.Fatalf("squad fixture persona=%+v bar=%+v", p, bars[1])
+	}
+	raw, err := json.Marshal(res.Axes.Crew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(raw)
+	for _, want := range []string{`"value":"squad"`, `"qualifying_agents":3`, `"min_agents":3`, `"cutoff_percent":20`, `"agent_message_percent"`} {
+		if !strings.Contains(js, want) {
+			t.Errorf("crew json %s missing %s", js, want)
+		}
+	}
+
+	// High overlap minutes with only 2 agents (50/50 messages) stays Solo.
+	twoAgent := Report{
+		Agents: map[string]Stats{
+			"cursor": {Sessions: 50, MessagesFromMe: 500},
+			"codex":  {Sessions: 50, MessagesFromMe: 500},
+		},
+		Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: 100, ParallelMinutes: 100},
+	}
+	if got := Choose(PersonaInputFrom(twoAgent)); got.Axes.Crew.Value != "solo" || got.Axes.Crew.QualifyingAgents != 2 {
+		t.Fatalf("2 agents with 100%% overlap = %+v, want solo", got.Axes.Crew)
+	}
+
+	// Zero total messages stays Solo.
+	empty := Report{Agents: map[string]Stats{"cursor": {Sessions: 10}, "codex": {Sessions: 10}, "claude": {Sessions: 10}}}
+	if got := Choose(PersonaInputFrom(empty)); got.Axes.Crew.Value != "solo" || got.Axes.Crew.QualifyingAgents != 0 {
+		t.Fatalf("0 messages = %+v, want solo", got.Axes.Crew)
 	}
 }

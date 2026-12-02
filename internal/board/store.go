@@ -123,6 +123,7 @@ type Worker struct {
 
 type Project struct {
 	Deleted     bool   `json:"deleted,omitempty"`
+	Archived    bool   `json:"archived,omitempty"`
 	ID          string `json:"id"`
 	Org         string `json:"org,omitempty"`
 	Key         string `json:"key"`
@@ -208,11 +209,12 @@ type Request struct {
 	Title   string `json:"title"`
 	// Tags (tag, tags, tag_auto) are gone since FEN-326; DropTags removes
 	// the old keys.
-	Status  string    `json:"status"`
-	Author  string    `json:"author"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
-	Failure string    `json:"failure,omitempty"`
+	Status  string     `json:"status"`
+	Author  string     `json:"author"`
+	Created time.Time  `json:"created"`
+	Updated time.Time  `json:"updated"`
+	DoneAt  *time.Time `json:"done_at,omitempty"`
+	Failure string     `json:"failure,omitempty"`
 	// The agent and session working on it, once a worker has taken it.
 	Agent string `json:"agent,omitempty"`
 	// Model and Effort are what the person picked in the composer with the
@@ -227,7 +229,7 @@ type Request struct {
 	// queue (see links.go); backlinks and mentions are derived.
 	Links []Link `json:"links,omitempty"`
 	// Reclaim is set when a person marks the request done: its agent sessions
-	// are ended once their agents stop. Requests resolved earlier keep theirs.
+	// are ended once their agents stop. The scheduler also repairs late sessions.
 	Reclaim bool `json:"reclaim,omitempty"`
 	// Closed is set when the agent closed the request with a reason
 	// instead of handing it over for review (FEN-220).
@@ -251,6 +253,9 @@ type Request struct {
 	// wake. Empty: the person asked for it. The owner agent marks such a
 	// thread done itself when it is finished, without asking the person.
 	Trigger string `json:"trigger,omitempty"`
+	// Stop is a stop someone asked for that the scheduler has not carried
+	// out yet (FEN-615, stop.go): it ends the session even mid-turn.
+	Stop *Stopping `json:"stop,omitempty"`
 }
 
 // Summary is a request without its thread, for lists.
@@ -267,8 +272,9 @@ type Summary struct {
 }
 
 type Store struct {
-	Home string
-	Now  func() time.Time
+	FormSecrets FormSecretStore
+	Home        string
+	Now         func() time.Time
 	// RunID names each new run; nil means a random id. Tests set it (see
 	// RunIDs) to know the runs a request will get.
 	RunID func() string
@@ -530,13 +536,14 @@ func (s Store) projectFile(path string) (Project, error) {
 	return p, nil
 }
 
-// ErrLastProject refuses to delete the board's only project (FEN-231): Fennec
-// always keeps at least one, so there is no "create your first project" page.
-var ErrLastProject = fmt.Errorf("%w: the last project can't be deleted", ErrConflict)
+// ErrLastProject refuses to delete or archive the board's only active project
+// (FEN-231, FEN-619): Fennec always keeps at least one, so there is no
+// "create your first project" page.
+var ErrLastProject = fmt.Errorf("%w: the last project can't be deleted or archived", ErrConflict)
 
 // DeleteProject persists a replicated tombstone. Existing sessions and files
 // remain intact, while the queue and its requests are no longer accessible.
-// The last project stays (ErrLastProject).
+// The last active project stays (ErrLastProject).
 func (s Store) DeleteProject(id string) error {
 	unlock, err := s.lock()
 	if err != nil {
@@ -552,8 +559,44 @@ func (s Store) DeleteProject(id string) error {
 	} else if len(live) <= 1 {
 		return ErrLastProject
 	}
+	if !p.Archived {
+		if active, err := s.activeProjectIDs(); err != nil {
+			return err
+		} else if len(active) <= 1 {
+			return ErrLastProject
+		}
+	}
 	p.Deleted = true
 	return s.commit(filepath.Join(s.projectDir(id), "project.json"), p)
+}
+
+// ArchiveProject sets a project's archived flag (FEN-619). Archived projects
+// keep all their data, threads, knowledge and channel history, while pausing
+// their owner agent and routines. The last active project can't be archived.
+func (s Store) ArchiveProject(id string, archived bool) (Project, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return Project{}, err
+	}
+	defer unlock()
+	p, err := s.Project(id)
+	if err != nil {
+		return p, err
+	}
+	if p.Archived == archived {
+		return p, nil
+	}
+	if archived {
+		active, err := s.activeProjectIDs()
+		if err != nil {
+			return p, err
+		}
+		if len(active) <= 1 {
+			return p, ErrLastProject
+		}
+	}
+	p.Archived = archived
+	return p, s.commit(filepath.Join(s.projectDir(id), "project.json"), p)
 }
 
 // DeleteRequest persists a replicated tombstone for request n (FEN-5). Its
@@ -723,7 +766,11 @@ const StarterProjectID = "starter"
 // deleted the last two at once. A deleted starter's tombstone stays; the
 // replacement takes the first free id of starter, starter-2, …, which replicas
 // holding the same board agree on.
-func (s Store) AddStarterProject(name, description string) (bool, error) {
+//
+// FEN-603: ready lists the agents ready on the cloud computer; the starter
+// project picks among all of them (see WithReadyAgents). Empty keeps the old
+// default, Claude Code alone.
+func (s Store) AddStarterProject(name, description string, ready ...string) (bool, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return false, err
@@ -739,8 +786,32 @@ func (s Store) AddStarterProject(name, description string) (bool, error) {
 		}
 		id = fmt.Sprintf("%s-%d", StarterProjectID, i)
 	}
-	_, err = s.addProject(Project{ID: id, Key: "TASK", Name: name, Description: description})
+	_, err = s.addProject(WithReadyAgents(Project{ID: id, Key: "TASK", Name: name, Description: description}, ready))
 	return err == nil, err
+}
+
+// WithReadyAgents makes a new project use every agent in ready (the agents
+// ready on the cloud computer, in their usual order) under the default
+// "Multiple agents" dispatch: they become its Agents set and its workers
+// (FEN-603: new projects carried Claude Code alone, so a person with only
+// Codex signed in had their first request handed to Claude Code). Unknown or
+// repeated names are dropped; with none left, p is returned unchanged.
+func WithReadyAgents(p Project, ready []string) Project {
+	var agents []string
+	for _, a := range ready {
+		if Agents[a] && !slices.Contains(agents, a) {
+			agents = append(agents, a)
+		}
+	}
+	if len(agents) == 0 {
+		return p
+	}
+	p.Agents = agents
+	p.Workers = make([]Worker, 0, len(agents))
+	for _, a := range agents {
+		p.Workers = append(p.Workers, Worker{Agent: a, On: true})
+	}
+	return p
 }
 
 // HasProjects reports whether the board has a live project. A read error
@@ -750,7 +821,9 @@ func (s Store) HasProjects() bool {
 	return err != nil || len(live) > 0
 }
 
-// liveProjectIDs lists the projects that aren't deleted.
+// liveProjectIDs lists the projects that aren't deleted (including archived
+// ones: FEN-619 requires starter-project replenishment not to treat archived
+// projects as an empty board).
 func (s Store) liveProjectIDs() ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(s.root(), "projects"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -766,6 +839,24 @@ func (s Store) liveProjectIDs() ([]string, error) {
 		}
 	}
 	return live, nil
+}
+
+// activeProjectIDs lists the projects that are neither deleted nor archived.
+func (s Store) activeProjectIDs() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root(), "projects"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var active []string
+	for _, entry := range entries {
+		if !entry.IsDir() || !projectID.MatchString(entry.Name()) {
+			continue
+		}
+		if p, err := s.Project(entry.Name()); err == nil && !p.Archived {
+			active = append(active, entry.Name())
+		}
+	}
+	return active, nil
 }
 
 // addProject fills a new project's defaults and saves it. It runs under the
@@ -832,6 +923,13 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	next.ID, next.Next, next.Created = p.ID, p.Next, p.Created
 	next.Position = p.Position // ReorderProjects owns it (FEN-281)
 	next.Deleted = p.Deleted
+	if !p.Archived && next.Archived {
+		if active, err := s.activeProjectIDs(); err != nil {
+			return p, err
+		} else if len(active) <= 1 {
+			return p, ErrLastProject
+		}
+	}
 	if err = validProject(next); err != nil {
 		return p, err
 	}
@@ -1105,6 +1203,7 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 	if err != nil {
 		return r, err
 	}
+	now := s.now()
 	switch status {
 	case "":
 		// Nothing to change: older clients still send tags here (FEN-326).
@@ -1115,7 +1214,11 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 		if r.Status != NeedsYou && r.Status != Review && r.Status != Failed && r.Status != Unknown && r.Status != Resolved {
 			return r, ErrConflict
 		}
-		r.Reclaim = r.Reclaim || r.Status != Resolved
+		if r.Status == Resolved {
+			return r, nil
+		}
+		r.DoneAt = &now
+		r.Reclaim = true
 		r.Status = Resolved
 		clearQuestion(&r)
 	case NeedsYou:
@@ -1123,10 +1226,11 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 			return r, ErrConflict
 		}
 		r.Status, r.Reclaim, r.Closed = NeedsYou, false, nil
+		r.DoneAt = nil
 	default:
 		return r, ErrInvalid
 	}
-	r.Updated = s.now()
+	r.Updated = now
 	return r, s.commit(s.requestPath(project, n), r)
 }
 

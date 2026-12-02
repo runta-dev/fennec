@@ -43,7 +43,16 @@ var HighlightLines = map[string]string{
 	"active_days":            "Days you showed up and built together.",
 	"peak_concurrent_agents": "Agents running side by side for you.",
 	"agents_used":            "Different agents drafted onto your squad.",
+	"models_used":            "Different models put through their paces.",
 }
+
+const (
+	minAgentSessionsForHighlight = 3
+	minAgentDaysForHighlight     = 2
+	minAgentsForHighlight        = 4
+	minModelUsesForHighlight     = 3
+	minModelsForHighlight        = 5
+)
 
 // highlightInput holds session-derived metrics that are not stored on Stats,
 // kept off the JSON output.
@@ -222,95 +231,136 @@ func timeCandidates(r Report) []Highlight {
 	return out
 }
 
-// consistencyCandidates returns qualifying consistency candidates in preference
-// order: longest_streak (days), active_days (days), peak_concurrent_agents
-// (agents), agents_used (agents).
-func consistencyCandidates(r Report) []Highlight {
-	var out []Highlight
+func countedAgentsUsed(r Report) int {
+	n := 0
+	for _, s := range r.Agents {
+		if s.Sessions >= minAgentSessionsForHighlight || s.ActiveDays >= minAgentDaysForHighlight {
+			n++
+		}
+	}
+	return n
+}
+
+func countedModelsUsed(r Report) int {
+	if r.Total.Models == nil {
+		return 0
+	}
+	counts := map[string]int{}
+	for raw, n := range r.Total.Models.ByModel {
+		if n <= 0 {
+			continue
+		}
+		m := strings.ToLower(strings.TrimSpace(raw))
+		if m == "" || m == "unknown" || isAuto(m) || isNonUserModel(m) {
+			continue
+		}
+		counts[m] += n
+	}
+	distinct := 0
+	for _, n := range counts {
+		if n >= minModelUsesForHighlight {
+			distinct++
+		}
+	}
+	return distinct
+}
+
+func daysHighlight(r Report) (Highlight, bool) {
+	var cands []Highlight
 	if v := int64(r.highlightIn.longestStreak); v >= 2 {
-		out = append(out, Highlight{
+		cands = append(cands, Highlight{
 			ID: "longest_streak", Category: CategoryConsistency, Unit: "days",
 			Value: v, Display: fmtCount(v, "day", "days"), Line: HighlightLines["longest_streak"],
 		})
 	}
 	if v := int64(r.Total.ActiveDays); v >= 2 {
-		out = append(out, Highlight{
+		cands = append(cands, Highlight{
 			ID: "active_days", Category: CategoryConsistency, Unit: "days",
 			Value: v, Display: fmtCount(v, "day", "days"), Line: HighlightLines["active_days"],
 		})
 	}
-	if r.Overlap != nil && r.Overlap.MaxAgents >= 2 {
-		v := int64(r.Overlap.MaxAgents)
-		out = append(out, Highlight{
-			ID: "peak_concurrent_agents", Category: CategoryConsistency, Unit: "agents",
-			Value: v, Display: fmtCount(v, "agent", "agents"), Line: HighlightLines["peak_concurrent_agents"],
-		})
-	}
-	if v := int64(len(r.Agents)); v >= 2 {
-		out = append(out, Highlight{
-			ID: "agents_used", Category: CategoryConsistency, Unit: "agents",
-			Value: v, Display: fmtCount(v, "agent", "agents"), Line: HighlightLines["agents_used"],
-		})
-	}
-	return out
-}
-
-// pickCategory picks the winning highlight from a category's qualifying
-// candidates (already in preference order). The first candidate's unit wins by
-// preference order; among all qualifying candidates sharing that unit, the
-// largest raw value wins, with ties broken by preference order.
-func pickCategory(candidates []Highlight) (Highlight, bool) {
-	if len(candidates) == 0 {
+	if len(cands) == 0 {
 		return Highlight{}, false
 	}
-	unit := candidates[0].Unit
-	best := candidates[0]
-	for _, c := range candidates[1:] {
-		if c.Unit == unit && c.Value > best.Value {
+	best := cands[0]
+	for _, c := range cands[1:] {
+		if c.Value > best.Value {
 			best = c
 		}
 	}
 	return best, true
 }
 
-// computeHighlights selects 2 or 3 highlights across volume, time, and
-// consistency (in that fixed order).
+// computeHighlights selects up to 3 qualifying highlights in strict priority:
+//  1. volume (total_tokens > messages > sessions > longest_back_and_forth)
+//  2. agents_used (agents with Sessions >= 3 or ActiveDays >= 2; qualifies at >= 4)
+//  3. models_used (distinct user models in Total.Models.ByModel with >= 3 uses; qualifies at >= 5)
+//  4. days (active_days / longest_streak >= 2) only when neither agents_used nor models_used qualifies
+//  5. peak_concurrent_agents (>= 2)
+//  6. time (longest_focus, then busiest_day)
 //
-//   - All 3 categories have data: show 3 (one each).
-//   - 2 categories have data: show 2 (one each, no fallback third).
-//   - Only 1 category has data: show 2 (top pick plus the next stat in that
-//     same category, never the same stat twice).
-//   - Fewer than 2 qualifying stats in total: return nil so the section stays
-//     hidden instead of showing a single-item row.
+// Fewer than 2 qualifying highlights hides the section (returns nil).
 func computeHighlights(r Report) []Highlight {
-	byCat := map[string][]Highlight{
-		CategoryVolume:      volumeCandidates(r),
-		CategoryTime:        timeCandidates(r),
-		CategoryConsistency: consistencyCandidates(r),
-	}
 	var picks []Highlight
-	var activeCats []string
-	for _, cat := range HighlightCategories {
-		if h, ok := pickCategory(byCat[cat]); ok {
-			picks = append(picks, h)
-			activeCats = append(activeCats, cat)
+	seen := map[string]bool{}
+	add := func(h Highlight) {
+		if len(picks) >= 3 || seen[h.ID] {
+			return
+		}
+		seen[h.ID] = true
+		picks = append(picks, h)
+	}
+
+	vol := volumeCandidates(r)
+	if len(vol) > 0 {
+		add(vol[0])
+	}
+
+	agentsOK := false
+	if v := int64(countedAgentsUsed(r)); v >= minAgentsForHighlight {
+		agentsOK = true
+		add(Highlight{
+			ID: "agents_used", Category: CategoryConsistency, Unit: "agents",
+			Value: v, Display: fmtCount(v, "agent", "agents"), Line: HighlightLines["agents_used"],
+		})
+	}
+
+	modelsOK := false
+	if v := int64(countedModelsUsed(r)); v >= minModelsForHighlight {
+		modelsOK = true
+		add(Highlight{
+			ID: "models_used", Category: CategoryConsistency, Unit: "models",
+			Value: v, Display: fmtCount(v, "model", "models"), Line: HighlightLines["models_used"],
+		})
+	}
+
+	if !agentsOK && !modelsOK {
+		if h, ok := daysHighlight(r); ok {
+			add(h)
 		}
 	}
+
+	if r.Overlap != nil && r.Overlap.MaxAgents >= 2 {
+		v := int64(r.Overlap.MaxAgents)
+		add(Highlight{
+			ID: "peak_concurrent_agents", Category: CategoryConsistency, Unit: "agents",
+			Value: v, Display: fmtCount(v, "agent", "agents"), Line: HighlightLines["peak_concurrent_agents"],
+		})
+	}
+
+	for _, h := range timeCandidates(r) {
+		add(h)
+	}
+
 	if len(picks) >= 2 {
 		return picks
 	}
-	if len(picks) == 0 {
-		return nil
-	}
-	cat := activeCats[0]
-	var rest []Highlight
-	for _, c := range byCat[cat] {
-		if c.ID != picks[0].ID {
-			rest = append(rest, c)
+	if len(picks) == 1 && len(vol) > 1 {
+		for _, c := range vol[1:] {
+			if !seen[c.ID] {
+				return []Highlight{picks[0], c}
+			}
 		}
-	}
-	if second, ok := pickCategory(rest); ok {
-		return []Highlight{picks[0], second}
 	}
 	return nil
 }

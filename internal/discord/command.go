@@ -8,15 +8,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-// Command handles `fennec-terminal discord <listen|reply|status|web-login|web-poll>`.
+// Command handles `fennec-terminal discord <listen|reply|status|web-login|web-poll|web-import-profile>`.
 func Command(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: fennec-terminal discord <listen|reply|status|web-login|web-poll> [flags]")
+		return errors.New("usage: fennec-terminal discord <listen|reply|status|web-login|web-poll|web-import-profile> [flags]")
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -31,8 +32,10 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		return webLoginCommand(ctx, home, rest, stdout)
 	case "web-poll":
 		return webPollCommand(ctx, home, rest, stdout)
+	case "web-import-profile":
+		return webImportProfileCommand(home, rest, stdout)
 	default:
-		return fmt.Errorf("discord: unknown subcommand %q (expected listen, reply, status, web-login, or web-poll)", sub)
+		return fmt.Errorf("discord: unknown subcommand %q (expected listen, reply, status, web-login, web-poll, or web-import-profile)", sub)
 	}
 }
 
@@ -145,13 +148,34 @@ func webPollCommand(ctx context.Context, home string, args []string, stdout io.W
 	fs := flag.NewFlagSet("discord web-poll", flag.ContinueOnError)
 	profile := fs.String("profile", DefaultWebProfileDir(home), "persistent Chromium profile directory")
 	state := fs.String("state", DefaultWebStatePath(home), "path to dm-seen state json")
+	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for routine connection updates")
+	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "routine name for connection updates")
 	maxDMs := fs.Int("max-dms", maxDMsPerPoll, "maximum DM conversations to inspect per poll")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	return WebPoll(ctx, WebPollOptions{
+		Home:       home,
 		ProfileDir: *profile,
 		StatePath:  *state,
+		Project:    *project,
+		Watcher:    *watcher,
 		MaxDMs:     *maxDMs,
 	}, stdout)
+}
+
+func webImportProfileCommand(home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord web-import-profile", flag.ContinueOnError)
+	from := fs.String("from", "", "source Chromium profile directory to import")
+	profile := fs.String("profile", DefaultWebProfileDir(home), "destination persistent Chromium profile directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := ImportWebProfile(*from, *profile); err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(map[string]string{
+		"status":  "imported",
+		"profile": *profile,
+	})
 }

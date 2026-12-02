@@ -6,36 +6,36 @@ struct RoutinesView: View {
     @Environment(QueueStore.self) private var queues
     @State private var feed: RoutineFeed?
     @State private var failed = false
+    @State private var archivedExpanded = false
 
     var body: some View {
         Group {
             if let feed {
+                let active = feed.activeRoutines(builtins: builtins)
+                let archived = builtins ? [] : feed.archivedRoutines()
                 List {
-                    if feed.routines(builtins: builtins).isEmpty {
+                    if active.isEmpty && archived.isEmpty {
                         Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
                     }
-                    ForEach(feed.routines(builtins: builtins)) { routine in
-                        NavigationLink {
-                            RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
+                    ForEach(active) { routine in
+                        routineRow(routine, feed: feed, archived: false)
+                    }
+                    if !builtins && !archived.isEmpty {
+                        DisclosureGroup(isExpanded: $archivedExpanded) {
+                            ForEach(archived) { routine in
+                                routineRow(routine, feed: feed, archived: true)
+                            }
                         } label: {
-                            HStack(spacing: 10) {
-                                RoutineIcon(source: routine.icon(feed.faces?[routine.name])).frame(width: 20)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                            .foregroundStyle(feed.faces?[routine.name]?.state == "retired" ? .secondary : .primary)
-                                        if let status = feed.faces?[routine.name]?.connectionText {
-                                            Spacer(minLength: 4)
-                                            Text(status).font(.system(size: 12, weight: .medium))
-                                                .foregroundStyle(connectionColor(feed.faces?[routine.name]?.connection))
-                                                .accessibilityIdentifier("routine-connection-\(routine.name)")
-                                        }
-                                    }
-                                    Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
-                                        .foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }.padding(.vertical, 4)
+                            HStack {
+                                Text(L10n.text("desktop.routine_archived"))
+                                Spacer()
+                                Text("\(archived.count)")
+                                    .accessibilityIdentifier("routine-archived-count")
+                            }
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
                         }
+                        .accessibilityIdentifier("routine-archived")
                     }
                     if !builtins {
                         NavigationLink {
@@ -58,6 +58,32 @@ struct RoutinesView: View {
         .navigationTitle(L10n.text(builtins ? "desktop.routine_builtins" : "desktop.ingestions"))
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    @ViewBuilder
+    private func routineRow(_ routine: RoutineStatus, feed: RoutineFeed, archived: Bool) -> some View {
+        NavigationLink {
+            RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
+        } label: {
+            HStack(spacing: 10) {
+                RoutineIcon(source: routine.icon(feed.faces?[routine.name])).frame(width: 20)
+                    .opacity(archived ? 0.6 : 1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                            .foregroundStyle(archived ? .secondary : .primary)
+                        if !archived, let status = feed.faces?[routine.name]?.connectionText {
+                            Spacer(minLength: 4)
+                            Text(status).font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(connectionColor(feed.faces?[routine.name]?.connection))
+                                .accessibilityIdentifier("routine-connection-\(routine.name)")
+                        }
+                    }
+                    Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
+                        .foregroundStyle(.secondary).lineLimit(1)
+                }
+            }.padding(.vertical, 4)
+        }
     }
 
     private func load() async {
@@ -192,16 +218,19 @@ struct RoutineDetailView: View {
 }
 
 struct RoutineChannelView: View {
+    @FocusState private var composerFocused: Bool
     var projectID: String
     @State var draft: String
     @Environment(QueueStore.self) private var queues
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var channel: RoutineChannel?
+    @State private var replying: RoutineMessage?
     @State private var failed = false
     @State private var busy = false
     @State private var hasOlder = false
     @State private var loadingOlder = false
+    @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
 
     var body: some View {
         NavigationStack {
@@ -210,19 +239,56 @@ struct RoutineChannelView: View {
                     if hasOlder {
                         Button(L10n.text("desktop.routine_older")) { Task { await older() } }.disabled(loadingOlder)
                     }
-                    ForEach((channel?.messages ?? []).filter { $0.system != true }) { message in
+                    ForEach(RoutineChannel.visibleMessages(channel?.messages ?? [])) { message in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(message.agent == true ? "Fennec" : (message.author ?? ""))
+                            if let quote = message.quote {
+                                Text(channelPlainText(quote.body ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            Text(message.agent == true ? "Fennec" : queues.shownAuthor(message.author))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let proposal = message.proposal, proposal.isRoutine, let routine = proposal.watcher {
                                 Text(routine.displayTitle).fontWeight(.medium)
                             }
-                            MarkdownText(text: message.body ?? "")
+                            if message.form?.state == "submitted" || message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                                MarkdownText(text: message.body ?? "").textSelection(.enabled)
+                            }
                             ChannelMessageImages(projectID: projectID, message: message)
+                            if let form = message.form {
+                                MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true })
+                            }
                             if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
                                 proposalActions(message.id, proposal)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(message.form?.kind == "form" ? 16 : 0)
+                            .background(message.form?.kind == "form" ? Theme.formSurface : .clear, in: RoundedRectangle(cornerRadius: 24))
+                            .contentShape(Rectangle())
+                            .contextMenu {
+                                Button { replying = message; composerFocused = true } label: {
+                                    Label(L10n.text("desktop.main_quote_reply"), systemImage: "arrowshape.turn.up.left")
+                                }
+                                Button { UIPasteboard.general.string = channelPlainText(message.body ?? "") } label: {
+                                    Label(L10n.text("desktop.context_copy_text"), systemImage: "doc.on.doc")
+                                }
+                                ForEach(channelLinks(message.body ?? ""), id: \.self) { link in
+                                    Button { UIPasteboard.general.url = link } label: {
+                                        Label(L10n.text("desktop.context_copy_link"), systemImage: "link")
+                                    }
+                                }
+                                ForEach((message.attachments ?? []).filter { $0.media_type?.hasPrefix("image/") == true }) { image in
+                                    Button {
+                                        Task {
+                                            do {
+                                                let data = try await queues.imageData(image)
+                                                guard let decoded = UIImage(data: data) else { failed = true; return }
+                                                UIPasteboard.general.image = decoded
+                                            } catch { failed = true }
+                                        }
+                                    } label: {
+                                        Label(L10n.text("desktop.context_copy_image"), systemImage: "photo")
+                                    }
+                                }
+                            }
                     }
                     if channel?.working == true { ProgressView() }
                     if failed {
@@ -233,12 +299,23 @@ struct RoutineChannelView: View {
             }
             .defaultScrollAnchor(.bottom)
             .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 6) {
+                if let replying {
+                    HStack {
+                        Text(channelPlainText(replying.body ?? "")).font(.caption).lineLimit(2)
+                        Spacer()
+                        Button { self.replying = nil } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel(L10n.text("desktop.cancel"))
+                    }.padding(.horizontal)
+                }
                 HStack(alignment: .bottom) {
                     TextField(L10n.text("desktop.routine_message"), text: $draft, axis: .vertical).lineLimit(1...6)
+                        .focused($composerFocused).tint(.primary)
                     Button { Task { await send() } } label: { Image(systemName: "arrow.up") }
                         .buttonStyle(.bordered).disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel(L10n.text("desktop.send"))
                 }.padding().background(.bar)
+                }
             }
             .navigationTitle(L10n.text("desktop.routine_channel"))
             .navigationBarTitleDisplayMode(.inline)
@@ -257,29 +334,30 @@ struct RoutineChannelView: View {
         HStack {
             Spacer()
             if proposal.state == "pending" {
-                Button(L10n.text(proposal.isDecision ? "desktop.decision_decline" : proposal.action == "retire" ? "desktop.watcher_keep" : "desktop.watcher_reject")) {
+                Button(L10n.text(proposal.isActionDecision ? "desktop.decision_action_later" : proposal.isDecision ? "desktop.decision_decline" : proposal.action == "retire" ? "desktop.watcher_keep" : "desktop.watcher_reject")) {
                     Task { await decide(id, "reject") }
                 }.buttonStyle(.plain).disabled(busy)
                 Button {
                     Task { await decide(id, "approve") }
                 } label: {
-                    Label(L10n.text(proposal.isDecision ? "desktop.decision_approve" : proposal.action == "retire" ? "desktop.watcher_retire" : "desktop.watcher_approve"), systemImage: "checkmark")
+                    Label(L10n.text(proposal.isActionDecision ? "desktop.decision_action_done" : proposal.isDecision ? "desktop.decision_approve" : proposal.action == "retire" ? "desktop.watcher_retire" : "desktop.watcher_approve"), systemImage: "checkmark")
                         .font(.system(size: 14, weight: .medium)).padding(.horizontal, 16).frame(height: 36)
                 }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule()).disabled(busy)
             } else if proposal.isDecision && proposal.state == "approved" {
-                // FEN-545: "✓ Approved FEN-n", like Done.
-                Text("✓ " + L10n.text("desktop.proposal_approved") + ((proposal.decision?.ref).map { " " + $0 } ?? ""))
+                // FEN-545 / FEN-571: "✓ Approved FEN-n" or "✓ Done FEN-n".
+                let doneKey = proposal.isActionDecision ? "desktop.resolved" : "desktop.proposal_approved"
+                Text("✓ " + L10n.text(doneKey) + ((proposal.decision?.ref).map { " " + $0 } ?? ""))
                     .font(.caption).foregroundStyle(.secondary)
             } else if proposal.state != "started" {
-                Text(L10n.text(proposal.isDecision ? decisionKey(proposal.state) : stateKey(proposal.state))).font(.caption).foregroundStyle(.secondary)
+                Text(L10n.text(proposal.isDecision ? decisionKey(proposal) : stateKey(proposal.state))).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
 
-    private func decisionKey(_ state: String?) -> String {
-        switch state {
-        case "rejected": "desktop.decision_declined"
-        case "closed": "desktop.decision_closed"
+    private func decisionKey(_ proposal: RoutineProposal) -> String {
+        switch proposal.state {
+        case "rejected": proposal.isActionDecision ? "desktop.decision_action_deferred" : "desktop.decision_declined"
+        case "closed": proposal.isActionDecision ? "desktop.decision_action_closed" : "desktop.decision_closed"
         default: "desktop.watcher_superseded"
         }
     }
@@ -303,10 +381,22 @@ struct RoutineChannelView: View {
         catch { failed = true }
     }
 
-    private func merge(_ page: RoutineChannel) {
+    private func merge(_ page: RoutineChannel, isOlder: Bool = false) {
+        let triggeredAt = DispatchTime.now()
+        let isInitial = (channel == nil)
         var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, newer in newer })
         for message in page.messages ?? [] { messages[message.id] = message }
-        channel = RoutineChannel(messages: messages.values.sorted { $0.id < $1.id }, working: page.working, older: hasOlder)
+        let sorted = messages.values.sorted { $0.id < $1.id }
+        channel = RoutineChannel(messages: sorted, working: page.working, older: hasOlder)
+        if !isOlder {
+            NotificationSound.shared.playIfNeeded(
+                project: projectID,
+                messages: sorted,
+                isInitialLoad: isInitial,
+                enabled: notifyRequest,
+                triggeredAt: triggeredAt
+            )
+        }
     }
 
     private func older() async {
@@ -316,7 +406,7 @@ struct RoutineChannelView: View {
         do {
             let page = try await queues.routineChannel(projectID, before: before)
             hasOlder = page.older == true
-            merge(page)
+            merge(page, isOlder: true)
         } catch { failed = true }
     }
 
@@ -325,7 +415,7 @@ struct RoutineChannelView: View {
         guard !text.isEmpty, !busy else { return }
         busy = true
         defer { busy = false }
-        do { try await queues.sendRoutineMessage(projectID, text: text); draft = ""; await load() }
+        do { try await queues.sendRoutineMessage(projectID, text: text, quote: replying?.id); draft = ""; replying = nil; await load() }
         catch { failed = true }
     }
 
@@ -335,6 +425,27 @@ struct RoutineChannelView: View {
         do { try await queues.decideRoutine(projectID, message: id, decision: decision); await load() }
         catch { failed = true }
     }
+}
+
+@MainActor func channelPlainText(_ source: String) -> String {
+    MarkdownBlock.blocks(source).map { block in
+        switch block {
+        case .paragraph(let text), .heading(_, let text), .quote(let text):
+            return String(MarkdownBlock.inline(text).characters)
+        case .code(let text), .mermaid(let text): return text
+        case .list(let items): return items.map { String(MarkdownBlock.inline($0.text).characters) }.joined(separator: "\n")
+        case .table(let header, _, let rows):
+            return ([header] + rows).map { row in row.map { String(MarkdownBlock.inline($0).characters) }.joined(separator: "\t") }.joined(separator: "\n")
+        case .rule: return ""
+        }
+    }.filter { !$0.isEmpty }.joined(separator: "\n")
+}
+
+func channelLinks(_ source: String) -> [URL] {
+    let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    let links = detector?.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap(\.url) ?? []
+    var seen = Set<URL>()
+    return links.filter { seen.insert($0).inserted }
 }
 
 private struct ChannelMessageImages: View {

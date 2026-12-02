@@ -38,7 +38,8 @@ func requestListSummary(summary Summary) RequestListSummary {
 	summary.Request = Request{
 		Number: request.Number, Title: request.Title, Status: request.Status,
 		Author: request.Author, Created: request.Created, Updated: request.Updated,
-		Agent: request.Agent, Session: request.Session, RunLocation: request.RunLocation,
+		DoneAt: request.DoneAt,
+		Agent:  request.Agent, Session: request.Session, RunLocation: request.RunLocation,
 		Failure: request.Failure, Votes: request.Votes,
 	}
 	if summary.Latest != nil {

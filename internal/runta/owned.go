@@ -40,7 +40,7 @@ func (client *Client) OwnedRunningRuntime(ctx context.Context, id string) (Runti
 			return Runtime{}, ctx.Err()
 		}
 	}
-	if computer.Owner != user || computer.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+	if computer.Owner != user || !IsFennecRuntime(computer) {
 		return Runtime{}, fmt.Errorf("cloud computer ownership mismatch")
 	}
 	if computer.Status != "running" || computer.Degraded {

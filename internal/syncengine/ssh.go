@@ -3,7 +3,9 @@ package syncengine
 import (
 	"fennec/internal/cloudtarget"
 	"fennec/internal/runta"
+	"fennec/internal/sshtransport"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,16 +26,18 @@ func quoteConfig(value string) (string, error) {
 // Give each user/runtime a separate Manager/DataDirectory, since the Mutagen
 // daemon inherits this environment at startup.
 func ConfigureSSH(directory, runtimeID, identity, knownHosts string) (string, error) {
-	return configureSSH(directory, runtimeID, identity, knownHosts, runta.ActiveSSHHost(), 22, runtimeID)
+	exe, _ := os.Executable()
+	return configureSSH(directory, runtimeID, identity, knownHosts, runta.ActiveSSHHost(), 22, runtimeID, true, exe)
 }
 
 // ConfigureTargetSSH is ConfigureSSH for an explicit cloud target, such as a
 // paired self-hosted computer with its own host, port and login.
 func ConfigureTargetSSH(directory, runtimeID string, target cloudtarget.Target) (string, error) {
-	return configureSSH(directory, runtimeID, target.Key(), target.KnownHosts(), target.Host, target.SSHPort(), target.Login(runtimeID))
+	exe, _ := os.Executable()
+	return configureSSH(directory, runtimeID, target.Key(), target.KnownHosts(), target.Host, target.SSHPort(), target.Login(runtimeID), target.User == "", exe)
 }
 
-func configureSSH(directory, runtimeID, identity, knownHosts, host string, port int, login string) (string, error) {
+func configureSSH(directory, runtimeID, identity, knownHosts, host string, port int, login string, isRunta bool, exe string) (string, error) {
 	if host == "" || strings.ContainsAny(host, " \t\r\n\"%\\") || port < 1 || port > 65535 || !regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`).MatchString(login) {
 		return "", fmt.Errorf("invalid SSH target")
 	}
@@ -58,7 +62,14 @@ func configureSSH(directory, runtimeID, identity, knownHosts, host string, port 
 		return "", err
 	}
 	config := filepath.Join(directory, "config")
-	text := "Host fennec-cloud\n  HostName " + host + "\n  Port " + strconv.Itoa(port) + "\n  IPQoS ef\n  User " + login + "\n  IdentityFile " + key + "\n  UserKnownHostsFile " + hosts + "\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  BatchMode yes\n  ForwardAgent no\n  ControlMaster no\n  ControlPath none\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n"
+	proxyLine := ""
+	if isRunta && sshtransport.HasProxy(net.JoinHostPort(host, strconv.Itoa(port))) {
+		base := filepath.Base(exe)
+		if exe != "" && filepath.IsAbs(exe) && !strings.ContainsAny(exe, "\x00\r\n%") && (base == "fen" || base == "fennec-daemon" || base == "fennec") {
+			proxyLine = "  ProxyCommand " + quoteShell(exe) + " ssh-proxy %h %p\n"
+		}
+	}
+	text := "Host fennec-cloud\n  HostName " + host + "\n  Port " + strconv.Itoa(port) + "\n  IPQoS ef\n" + proxyLine + "  User " + login + "\n  IdentityFile " + key + "\n  UserKnownHostsFile " + hosts + "\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  BatchMode yes\n  ForwardAgent no\n  ControlMaster no\n  ControlPath none\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n"
 	if err = os.WriteFile(config, []byte(text), 0600); err != nil {
 		return "", err
 	}

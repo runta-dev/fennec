@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -396,6 +397,61 @@ func TestMainChannelBareAndThumbnails(t *testing.T) {
 	}
 }
 
+func TestVisibleMainPageAndAfterMatchFullFilter(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "VisiblePage", Key: "VP", Color: "#6b7cff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routineReq, err := s.CreateRequest(p.ID, "owner", "Routine check", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRequestTrigger(p.ID, routineReq.Number, "patrol"); err != nil {
+		t.Fatal(err)
+	}
+	normalReq, err := s.CreateRequest(p.ID, "shiqimei", "Normal task", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherReq, err := s.CreateRequest(p.ID, "shiqimei", "Interleaved task", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := MainChannel{
+		Next: 15,
+		Messages: []MainMessage{
+			{ID: 1, Author: "shiqimei", Body: "first"},
+			{ID: 2, Author: MainEventAuthor, System: true, Quiet: true, Body: "quiet wake"},
+			{ID: 3, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: routineReq.Number, Status: "working"}},
+			{ID: 4, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "failed"}},
+			{ID: 5, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: otherReq.Number, Status: "review"}},
+			{ID: 6, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "working"}},
+			{ID: 7, Author: "owner", Agent: true, Body: "reply 1"},
+			{ID: 8, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: routineReq.Number, Status: "resolved"}},
+			{ID: 9, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "failed"}},
+			{ID: 10, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: otherReq.Number, Status: "review"}},
+			{ID: 11, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "resolved"}},
+			{ID: 12, Author: "shiqimei", Body: "latest"},
+			{ID: 13, Author: "owner", Agent: true, Body: "latest reply"},
+		},
+	}
+	for _, limit := range []int{1, 2, 3, 4, 5, 6, 10, 30} {
+		want := s.VisibleMain(p.ID, raw).Page(0, limit)
+		got := s.VisibleMainPage(p.ID, raw, 0, limit)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("limit=%d mismatch:\ngot:  %+v\nwant: %+v", limit, got, want)
+		}
+	}
+	for _, after := range []int{0, 4, 5, 6, 9, 10, 11, 13} {
+		want := s.VisibleMain(p.ID, raw).After(after)
+		got := s.VisibleMainAfter(p.ID, raw, after)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("after=%d mismatch:\ngot:  %+v\nwant: %+v", after, got, want)
+		}
+	}
+}
+
 func TestMainHeadNotify(t *testing.T) {
 	s := testStore(t)
 	p, err := s.CreateProject(Project{Name: "Fennec", Key: "FN", Color: "#6b7cff"})
@@ -432,5 +488,25 @@ func TestMainHeadNotify(t *testing.T) {
 	c, _ = s.Main(p.ID)
 	if h := c.Head(); h.Agent != silent2.ID || h.Notify != loud.ID {
 		t.Fatalf("after second silent reply: head = %+v", h)
+	}
+}
+
+// FEN-665: a bare read's thread events carry only what a channel row draws;
+// the agent's final reply, failure, reason and question stay in the stored
+// channel (Headlines must not write through the shared event).
+func TestMainChannelHeadlinesDropEventDetail(t *testing.T) {
+	full := &MainEvent{Ref: "FEN-1", Number: 1, Status: Review, Title: "Fix it", Agent: "claude", State: "asking", Trigger: "nightly",
+		Summary: strings.Repeat("done ", 1000), Failure: "exit 1", Reason: "duplicate", Question: &Question{Text: "Which?"}}
+	c := MainChannel{Messages: []MainMessage{{ID: 1, Author: "shiqimei", Body: "hi"}, {ID: 2, Author: MainEventAuthor, System: true, Event: full}}}
+	got := c.Headlines()
+	e := got.Messages[1].Event
+	if e.Summary != "" || e.Failure != "" || e.Reason != "" || e.Question != nil {
+		t.Fatalf("headline kept detail: %+v", e)
+	}
+	if e.Ref != "FEN-1" || e.Number != 1 || e.Status != Review || e.Title != "Fix it" || e.State != "asking" || e.Trigger != "nightly" {
+		t.Fatalf("headline lost a row field: %+v", e)
+	}
+	if full.Summary == "" || full.Question == nil || c.Messages[1].Event != full || got.Messages[0].Body != "hi" {
+		t.Fatal("Headlines changed the channel it was given")
 	}
 }

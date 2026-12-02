@@ -49,9 +49,9 @@ command -v fd >/dev/null
 
 // The private downstream's runtime artifacts are published with Fennec so cloud
 // installation never needs credentials for the source repository.
-const MagpieRuntimeVersion = "0.1.4177-runta.7"
-const MagpieAMD64SHA256 = "a086e64e8faffb7107550bf6022a293950f92fcb179a4738f8aa037c09e7a1ff"
-const MagpieARM64SHA256 = "3ca62431478c7d8624335bd04c04d4b5299c27d062b7c68087d9cc9c93292bcc"
+const MagpieRuntimeVersion = "0.1.4177-runta.8"
+const MagpieAMD64SHA256 = "014dbd5733052b5c66a7090af25b24af0df0f21d5c327a8eec3f6485b116c732"
+const MagpieARM64SHA256 = "a72aabb249628ab4d7db4f8105c46c4837a7eaef7f0a853df1c873f0994720bd"
 
 const MagpieSetupScript = `set -eu
 base="$HOME/.local/fennec"

@@ -170,11 +170,13 @@ func TestStandaloneFenAutoStartsAndStopsDaemon(t *testing.T) {
 		}
 		return string(out)
 	}
-	defer func() {
-		cmd := exec.Command(bin, "daemon", "stop")
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, "daemon", "stop")
 		cmd.Env = append(os.Environ(), "HOME="+home)
 		_ = cmd.Run()
-	}()
+	})
 
 	// Running fen status in a fresh HOME must auto-start the background daemon
 	// without hanging on inherited stdio pipes.

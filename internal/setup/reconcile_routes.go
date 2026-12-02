@@ -333,9 +333,8 @@ func reconcileRoutesWith(ctx context.Context, routes []AgentRoute, write func(co
 }
 
 func probeFailureStatus(err error) string {
-	var exit *ssh.ExitError
-	if errors.As(err, &exit) {
-		switch exit.ExitStatus() {
+	if code, exited := commandstream.RemoteExitStatus(err); exited {
+		switch code {
 		case 75:
 			return "model_rate_limited"
 		case 76:

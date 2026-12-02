@@ -11,7 +11,7 @@ import (
 func TestDesktopNoticeSoundRespectsPreference(t *testing.T) {
 	home := t.TempDir()
 	c := &controlplane.Controller{Additional: map[string]control.Handler{}}
-	installDesktopWindowSettings(home, c)
+	installDesktopWindowSettings(home, c, newDesktopSettings(home))
 
 	raw, err := c.Additional["desktop.settings.get"](context.Background(), nil)
 	if err != nil {

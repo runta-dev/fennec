@@ -3,6 +3,7 @@ package board
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func runningRequest(t *testing.T) (Store, Project, Request) {
@@ -86,5 +87,35 @@ func TestReplyToStalledRequestStartsAFreshRun(t *testing.T) {
 	// The old run can no longer complete the request.
 	if _, err = store.Complete(p.ID, r.Number, "calm-fox", "claude", "late", Resolved); !errors.Is(err, ErrConflict) {
 		t.Fatal("old run completed a restarted request", err)
+	}
+}
+
+// TASK-14: a Cursor agent at work in its live session kept its thread's
+// updated time where its last message left it.
+func TestTouchKeepsARunningRequestFreshAtMostEveryActivityEvery(t *testing.T) {
+	store, p, r := runningRequest(t)
+	at := r.Updated.Add(ActivityEvery / 2)
+	store.Now = func() time.Time { return at }
+	got, err := store.Touch(p.ID, r.Number, "calm-fox")
+	if err != nil || !got.Updated.Equal(r.Updated) {
+		t.Fatalf("touched within ActivityEvery: %v %v", got.Updated, err)
+	}
+	at = r.Updated.Add(ActivityEvery)
+	if got, err = store.Touch(p.ID, r.Number, "calm-fox"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = store.Request(p.ID, r.Number); !got.Updated.Equal(at) || got.Status != Working || got.Failure != "" ||
+		len(got.Runs) != len(r.Runs) || got.Runs[len(got.Runs)-1].State != "running" || got.Runs[len(got.Runs)-1].Finished != nil {
+		t.Fatalf("not touched, or more than Updated changed: %+v", got)
+	}
+	if _, err = store.Touch(p.ID, r.Number, "other-run"); !errors.Is(err, ErrConflict) {
+		t.Fatal("touched for a different run", err)
+	}
+	if _, err = store.Stall(p.ID, r.Number, "calm-fox"); err != nil {
+		t.Fatal(err)
+	}
+	at = at.Add(time.Hour)
+	if _, err = store.Touch(p.ID, r.Number, "calm-fox"); !errors.Is(err, ErrConflict) {
+		t.Fatal("touched a run that is not running", err)
 	}
 }

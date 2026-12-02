@@ -668,11 +668,12 @@ func (s *demandScan) goals() {
 	}
 }
 
-// goalSection: the agenda's sections whose entries are goals: Goal and
-// Now (FEN-484), and the older Direction, Focus and Current priorities.
+// goalSection: the agenda's sections whose entries are goals: Goal,
+// Priorities and Working (FEN-484, FEN-628), and the older Direction, Focus
+// and Current priorities.
 func goalSection(heading string) bool {
 	role, _ := board.AgendaRole(heading)
-	return (role == board.AgendaGoal || role == board.AgendaNow) && !board.AgendaUpkeepHeading(heading)
+	return (role == board.AgendaGoal || role == board.AgendaNow || role == board.AgendaWorking) && !board.AgendaUpkeepHeading(heading)
 }
 
 // goalWorkedOn: a thread of the last week or an active trigger shares

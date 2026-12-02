@@ -1,6 +1,8 @@
+import AuthenticationServices
 import FennecCore
 import Foundation
 import Observation
+import OSLog
 import Security
 
 /// Runta sign-in through the Fennec client's own account package
@@ -30,8 +32,10 @@ final class RuntaAuth {
     private(set) var emailError = false
     /// What the sign-in provider said about the last failure, shown on tap.
     private(set) var failureDetail: String?
+    private var appleDiagnostic: String?
 
     let environment: RuntaEnvironment
+    private static let logger = Logger(subsystem: "com.runta.fennec.ios", category: "AppleSignIn")
 
     init(environment: RuntaEnvironment) {
         self.environment = environment
@@ -40,6 +44,14 @@ final class RuntaAuth {
         core = FennecmobileNewAuth(environment.rawValue, KeychainTokenStore(account: environment.keychainAccount), &error)!
         // Sign-in replaces this device's own API key ("Fennec iPhone (ssxd)").
         core.setDeviceKeyName(DeviceIdentity.keyName)
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "PreviewLoginFailure") {
+            let snapshot = try! JSONDecoder().decode(AccountSnapshot.self, from: Data(#"{"status":"signed_out","error":"authorization_failed","detail":"stage=id_token http=400 code=audience_mismatch time=2026-12-02T22:24:00+08:00"}"#.utf8))
+            status = Self.status(for: snapshot)
+            failureDetail = Self.loginFailureDetail(snapshot, environment: environment.rawValue)
+            return
+        }
+        #endif
         let core = self.core
         Task.detached {
             try? core.restore()
@@ -88,6 +100,7 @@ final class RuntaAuth {
 
     func signIn(method: String) {
         guard !isAuthorizing else { return }
+        appleDiagnostic = nil
         pairing = false
         status = .authorizing(nil)
         // These Go entry points create the attempt synchronously and run all
@@ -100,6 +113,66 @@ final class RuntaAuth {
         } catch {
             status = .failed("Couldn't start sign-in. Try again.")
         }
+    }
+
+    func prepareApple(_ request: ASAuthorizationAppleIDRequest) -> Int64 {
+        guard !isAuthorizing else { return 0 }
+        signIn(method: "apple")
+        let nonce = core.appleNonce(epoch)
+        guard isAuthorizing, !nonce.isEmpty else { return 0 }
+        Self.configureAppleRequest(request, nonce: nonce, epoch: epoch)
+        return epoch
+    }
+
+    static func configureAppleRequest(_ request: ASAuthorizationAppleIDRequest, nonce: String, epoch: Int64) {
+        request.requestedScopes = [.email, .fullName]
+        request.nonce = nonce
+        request.state = String(epoch)
+    }
+
+    func completeApple(_ result: Result<ASAuthorization, Error>, epoch: Int64) {
+        guard epoch > 0, epoch == self.epoch, isAuthorizing else { return }
+        switch result {
+        case .success(let authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  credential.state == String(epoch),
+                  let data = credential.identityToken,
+                  let token = String(data: data, encoding: .utf8) else {
+                failSignIn("Apple authorization could not be verified")
+                return
+            }
+            let facts = FennecmobileAppleTokenDiagnostics(token, core.appleNonce(epoch))
+            let hasEmail = credential.email?.isEmpty == false
+            let emailScope = credential.authorizedScopes.contains(.email)
+            let detail = "stage=native_response credential_email_present=\(hasEmail) email_scope_authorized=\(emailScope) \(facts)"
+            appleDiagnostic = detail
+            Self.logger.notice("environment=\(self.environment.rawValue, privacy: .public) \(detail, privacy: .public)")
+            if !core.completeAppleLogin(token, epoch: epoch) {
+                failSignIn("Apple authorization could not be verified")
+            }
+        case .failure(let error):
+            let detail = Self.appleAuthorizationFailure(error)
+            Self.logger.error("stage=native_authorization environment=\(self.environment.rawValue, privacy: .public) \(detail, privacy: .public)")
+            if (error as? ASAuthorizationError)?.code == .canceled {
+                cancelSignIn()
+            } else {
+                failSignIn(detail)
+            }
+        }
+    }
+
+    nonisolated static func appleAuthorizationFailure(_ error: Error) -> String {
+        func code(_ error: NSError) -> String {
+            let allowed = [ASAuthorizationErrorDomain, "AKAuthenticationError", NSOSStatusErrorDomain, NSCocoaErrorDomain]
+            let domain = allowed.contains(error.domain) ? error.domain : "other"
+            return "\(domain) code=\(error.code)"
+        }
+        let native = error as NSError
+        var detail = "Apple authorization could not be completed: \(code(native))"
+        if let underlying = native.userInfo[NSUnderlyingErrorKey] as? NSError {
+            detail += "; underlying \(code(underlying))"
+        }
+        return detail
     }
 
     /// The browser came back with something that isn't a sign-in callback:
@@ -228,16 +301,37 @@ final class RuntaAuth {
             appliedRevision = revision
         }
         let previous = status
+        if epoch != (snapshot.epoch ?? 0) { appleDiagnostic = nil }
         epoch = snapshot.epoch ?? 0
         emailCode = snapshot.email_code ?? false
         emailVerifying = snapshot.email_verifying ?? false
         emailError = snapshot.error == "invalid_email_code"
-        failureDetail = snapshot.detail?.isEmpty == false ? snapshot.detail : nil
+        failureDetail = Self.loginFailureDetail(snapshot, environment: environment.rawValue)
+        if let detail = failureDetail, let appleDiagnostic {
+            failureDetail = "\(detail)\n\(appleDiagnostic)"
+        }
         status = Self.status(for: snapshot)
+        if case .failed = status, status != previous, let failureDetail {
+            Self.logger.error("\(failureDetail, privacy: .public)")
+        }
         if !isAuthorizing { pairing = false }
         if status == .signedIn, previous != .signedIn { Task { await loadProfile() } }
         // Signed out (or the key was rejected): the cached list was this account's.
         if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); QueueStore.clearCache(environment) }
+    }
+
+    nonisolated static func loginFailureDetail(_ snapshot: AccountSnapshot, environment: String, date: Date = .now) -> String? {
+        guard snapshot.error != nil else { return nil }
+        let exchangePattern = #"^stage=(oauth_start|id_token|session|organizations|device_key|keychain) http=[0-9]{1,3} code=(request_failed|incomplete_response|request_rejected|validation_failed|bad_jwt|provider_disabled|invalid_credentials|over_request_rate_limit|user_banned|unexpected_failure|identity_already_exists|signup_disabled|audience_mismatch|nonce_mismatch|nonce_missing|invalid_id_token|email_required) time=[0-9TZ:+.-]+$"#
+        let domainPattern = #"(com\.apple\.AuthenticationServices\.AuthorizationError|AKAuthenticationError|NSOSStatusErrorDomain|NSCocoaErrorDomain|other) code=-?[0-9]+"#
+        let nativePattern = "^Apple authorization could not be completed: \(domainPattern)(; underlying \(domainPattern))?$"
+        let candidate = snapshot.detail ?? ""
+        let safe = [exchangePattern, nativePattern].contains { candidate.range(of: $0, options: .regularExpression) != nil }
+        let detail = safe ? candidate : "code=sign_in_failed"
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssXXX"
+        return "\(detail)\nenvironment=\(environment) time=\(formatter.string(from: date))"
     }
 
     nonisolated static func status(for snapshot: AccountSnapshot) -> Status {
@@ -257,8 +351,11 @@ final class RuntaAuth {
         case "access_denied": "Sign-in was declined."
         case "authorization_expired": "The sign-in link expired. Try again."
         case "session_expired": "Your session expired. Sign in again."
+        case "network_unavailable": "Can't reach Runta. Check your internet connection."
         case "credential_save_failed", "credentials_unavailable": "Couldn't save your sign-in on this iPhone. Try again."
         case "account_deletion_pending": L10n.text("ios.account_deletion_pending")
+        case "apple_email_required": L10n.text("ios.apple_email_required")
+        case "apple_session_email_required": L10n.text("ios.apple_session_email_required")
         default: "Couldn't finish sign-in. Try again."
         }
     }

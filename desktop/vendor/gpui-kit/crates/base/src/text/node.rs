@@ -2197,13 +2197,15 @@ impl CodeBlock {
     ) -> AnyElement {
         let style = &node_cx.style;
         let leaf_key = self.span.map(|span| TextLeafKey::block(span.start));
+        let has_actions = node_cx.code_block_actions.is_some();
+        let has_lang = self.lang().is_some_and(|lang| !lang.is_empty());
         // The language sits quietly in the top-right corner, where custom
         // actions go instead when the caller provides them; the top padding
         // keeps the first line clear of it. Like the actions, it stays out of
         // the scrolled content so it holds its corner.
         let lang_label = self
             .lang()
-            .filter(|lang| !lang.is_empty() && node_cx.code_block_actions.is_none())
+            .filter(|lang| !lang.is_empty() && !has_actions)
             .map(|lang| {
                 div()
                     .absolute()
@@ -2216,46 +2218,25 @@ impl CodeBlock {
                     .child(lang)
             });
 
-        let block = div()
-            .w_full()
-            .min_w_0()
-            .px_4()
-            .pt(if node_cx.code_block_actions.is_some() {
-                px(44.)
-            } else if lang_label.is_some() {
-                px(28.)
-            } else {
-                px(14.)
-            })
-            .pb(px(14.))
-            .bg(style.code_background())
-            .border_1()
-            .border_color(style.border())
-            .font_family(cx.theme().tokens.typography.mono.clone())
-            .text_size(cx.theme().tokens.typography.mono_md.size)
-            .line_height(relative(1.6))
-            .relative()
-            .refine_style(&style.code_block())
-            .child(
-                Inline::new(
-                    self.state.clone(),
-                    vec![],
-                    fade_highlights(
-                        node_cx
-                            .code_block_highlighter
-                            .as_ref()
-                            .map(|highlighter| self.highlighted_styles(highlighter))
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|(range, style)| (range, InlineHighlight::from(style)))
-                            .collect(),
-                        node_cx.stream_fades(leaf_key),
-                    ),
-                    node_cx.link_click_handler.clone(),
-                )
-                .range_backgrounds(node_cx.range_backgrounds(leaf_key).to_vec())
-                .reveal(node_cx.reveal_at(leaf_key, 0, self.code().len())),
-            );
+        let inline = Inline::new(
+            self.state.clone(),
+            vec![],
+            fade_highlights(
+                node_cx
+                    .code_block_highlighter
+                    .as_ref()
+                    .map(|highlighter| self.highlighted_styles(highlighter))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(range, style)| (range, InlineHighlight::from(style)))
+                    .collect(),
+                node_cx.stream_fades(leaf_key),
+            ),
+            node_cx.link_click_handler.clone(),
+        )
+        .range_backgrounds(node_cx.range_backgrounds(leaf_key).to_vec())
+        .reveal(node_cx.reveal_at(leaf_key, 0, self.code().len()));
+
         let actions = node_cx.code_block_actions.clone().map(|actions| {
             div()
                 .id("actions")
@@ -2264,10 +2245,42 @@ impl CodeBlock {
                 .right_2()
                 .child(actions(&self, window, cx))
         });
+
+        let top_pad = if lang_label.is_some() {
+            px(28.)
+        } else {
+            px(12.)
+        };
+        let right_pad = if has_actions {
+            if has_lang { px(76.) } else { px(44.) }
+        } else {
+            px(14.)
+        };
+
         // The id scopes the caller's action ids per code block, so plain ids
         // like `"copy"` don't collide across blocks.
         let id = block_element_id("codeblock", self.span, options.ix);
-        let block = if matches!(style.code_block().overflow.y, Some(Overflow::Scroll)) {
+        let vertical_scroll = matches!(style.code_block().overflow.y, Some(Overflow::Scroll));
+        let horizontal_scroll =
+            !vertical_scroll && matches!(style.code_block().overflow.x, Some(Overflow::Scroll));
+
+        let block = if vertical_scroll {
+            let block = div()
+                .w_full()
+                .min_w_0()
+                .pl(px(14.))
+                .pr(right_pad)
+                .pt(top_pad)
+                .pb(px(12.))
+                .bg(style.code_background())
+                .border_1()
+                .border_color(style.border())
+                .font_family(cx.theme().tokens.typography.mono.clone())
+                .text_size(cx.theme().tokens.typography.mono_md.size)
+                .line_height(relative(1.6))
+                .relative()
+                .refine_style(&style.code_block())
+                .child(inline);
             let scroll_handle = window
                 .use_keyed_state(
                     block_element_id("codeblock-scroll", self.span, options.ix),
@@ -2298,7 +2311,68 @@ impl CodeBlock {
                 .children(actions)
                 .children(lang_label)
                 .into_any_element()
+        } else if horizontal_scroll {
+            let scroll_handle = window
+                .use_keyed_state(
+                    block_element_id("codeblock-x-scroll", self.span, options.ix),
+                    cx,
+                    |_, _| ScrollHandle::default(),
+                )
+                .read(cx)
+                .clone();
+            let mut frame = StyleRefinement::default();
+            frame.refine(style.code_block());
+            frame.overflow.x = None;
+            let content = div()
+                .min_w_full()
+                .whitespace_nowrap()
+                .pl(px(14.))
+                .pr(right_pad)
+                .pt(top_pad)
+                .pb(px(12.))
+                .font_family(cx.theme().tokens.typography.mono.clone())
+                .text_size(cx.theme().tokens.typography.mono_md.size)
+                .line_height(relative(1.6))
+                .child(inline);
+            div()
+                .id(id.clone())
+                .w_full()
+                .min_w_0()
+                .relative()
+                .child(
+                    div()
+                        .id("scroll")
+                        .w_full()
+                        .min_w_0()
+                        .bg(style.code_background())
+                        .border_1()
+                        .border_color(style.border())
+                        .refine_style(&frame)
+                        .overflow_hidden()
+                        .track_scroll(&scroll_handle)
+                        .child(content),
+                )
+                .child(ScrollableMask::new(Axis::Horizontal, &scroll_handle).id(id))
+                .children(actions)
+                .children(lang_label)
+                .into_any_element()
         } else {
+            let block = div()
+                .w_full()
+                .min_w_0()
+                .pl(px(14.))
+                .pr(right_pad)
+                .pt(top_pad)
+                .pb(px(12.))
+                .bg(style.code_background())
+                .border_1()
+                .border_color(style.border())
+                .font_family(cx.theme().tokens.typography.mono.clone())
+                .text_size(cx.theme().tokens.typography.mono_md.size)
+                .line_height(relative(1.6))
+                .relative()
+                .refine_style(&style.code_block())
+                .child(inline);
             // Without actions nothing under the block needs element state.
             match actions {
                 Some(actions) => block.id(id).child(actions).into_any_element(),

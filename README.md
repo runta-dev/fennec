@@ -1,6 +1,12 @@
-<h1 align="center">
-  <a href="https://fennec.runta.com"><img src="native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
-</h1>
+<div align="center">
+
+<p align="center">
+  <a href="https://runfennec.com/"><img src="docs/images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/fennec-wordmark-dark.svg" /><img src="docs/images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
+</p>
+
+**Any agent, long-horizon.**
+
+Run Codex, Claude Code, Antigravity, and other CLI agents in a persistent cloud computer connected to your Mac. Close your laptop—your agents keep working, and your iPhone stays in the loop.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -11,20 +17,27 @@
 </p>
 
 <p align="center">
-  <sub><a href="docs/README_ZH.md" lang="zh-CN">简体中文</a></sub>
+  <a href="https://runfennec.com/download/fennec/latest"><b>Download for macOS</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/self-hosted/"><b>Self-hosted →</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>Website →</b></a>
 </p>
-
-<h2 align="center">Any agent, long-horizon.</h2>
 
 <p align="center">
-  Run Codex, Claude Code, Antigravity, and other CLI agents in a persistent cloud computer connected to your Mac. Close your laptop—your agents keep working, and your iPhone stays in the loop.
+  <sub>
+    <b>English</b> &nbsp;·&nbsp;
+    <a href="docs/README_ZH.md" lang="zh-CN">简体中文</a> &nbsp;·&nbsp;
+    <a href="docs/README_ZH_TW.md" lang="zh-TW">繁體中文</a> &nbsp;·&nbsp;
+    <a href="docs/README_JA.md" lang="ja">日本語</a> &nbsp;·&nbsp;
+    <a href="docs/README_KO.md" lang="ko">한국어</a> &nbsp;·&nbsp;
+    <a href="docs/README_ES.md" lang="es">Español</a> &nbsp;·&nbsp;
+    <a href="docs/README_FR.md" lang="fr">Français</a> &nbsp;·&nbsp;
+    <a href="docs/README_DE.md" lang="de">Deutsch</a> &nbsp;·&nbsp;
+    <a href="docs/README_PT.md" lang="pt">Português</a> &nbsp;·&nbsp;
+    <a href="docs/README_RU.md" lang="ru">Русский</a>
+  </sub>
 </p>
 
-<h3 align="center">
-  <a href="https://runfennec.com/download/fennec/latest"><ins>Download for macOS</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/self-hosted/"><ins>Self-hosted →</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/"><ins>Website →</ins></a>
-</h3>
+</div>
 
 <p align="center">
   <img src="docs/images/hero-loop.gif" alt="Codex, Claude Code, and Antigravity sessions launched on your laptop hand off to a 24/7 cloud computer and keep running while your Mac sleeps, with your iPhone following along" width="960" />
@@ -40,7 +53,7 @@
 
 Launch agents the way you already do—in your own terminal with **tmux**, **cmux**, **Herdr**, or **Rex**—and monitor live sessions from the macOS menu bar.
 
-[Get started →](docs/get-started.md)
+[Get started →](#install)
 
 </td>
 <td width="54%">
@@ -112,7 +125,7 @@ Check every running session, follow replies and tool runs, and reply or stop age
 
 Use your agents' native accounts by default, or enable **Magpie** (`fen settings magpie on`) to route across API keys, subscriptions, and local models.
 
-[Magpie docs →](docs/magpie-runtime.md)
+[Magpie docs →](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -134,7 +147,7 @@ Cloud execution is built in for the following agents, with native credential syn
   <a href="https://pi.dev"><kbd><img src="native/macos/UI/icons/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://cursor.com/cli"><kbd><img src="native/macos/UI/icons/cursor.svg" alt="Cursor CLI" width="16" valign="middle" /> Cursor CLI</kbd></a> &nbsp;
   <a href="https://x.ai/cli"><kbd><img src="native/macos/UI/icons/xai.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
-  <a href="https://fennec.runta.com/#for-agent"><kbd><img src="native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
+  <a href="https://runfennec.com/#for-agent"><kbd><img src="native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
   <a href="https://opencode.ai"><kbd><img src="native/macos/UI/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
   <a href="https://www.kimi.com/code"><kbd><img src="native/macos/UI/icons/kimi-color.svg" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
@@ -143,6 +156,8 @@ Cloud execution is built in for the following agents, with native credential syn
 <sub>Also bridges <a href="docs/codex-desktop-cloud.md">Codex Desktop</a> to the cloud. See <a href="docs/agent-shims.md">agent shims</a> and <a href="docs/native-agent-credentials.md">credential sync</a> for per-agent details.</sub>
 
 ---
+
+<a id="install"></a>
 
 ## Install
 
@@ -163,9 +178,9 @@ curl -fsSL https://runfennec.com/install.sh | sh
 
 Installs the latest stable `fen` for your OS and CPU into `~/.local/bin` after checking its SHA256. No sudo, no Go. Direct downloads: `https://runfennec.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) and [`checksums`](https://runfennec.com/download/fen/latest/checksums). macOS builds are Developer ID signed and notarized.
 
-### For Agent (Grok Bot &amp; CLI agents)
+### For Agent (Grok Bot, Muse, Dots &amp; other personal agents)
 
-Send this prompt to Grok Bot or any shell-capable agent to install `fen` and complete device sign-in:
+Send this prompt to your personal agent (Grok Bot, Muse, Dots) or any shell-capable agent to install `fen` and complete device sign-in:
 
 ```text
 Install and sign in to Fennec (`fen` CLI):

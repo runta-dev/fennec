@@ -225,7 +225,9 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	if err != nil {
 		return r, err
 	}
-	if r.Session != session || r.Agent != agent {
+	// A run someone stopped no longer reports (FEN-615): its session is
+	// being ended, and the thread already shows what the stop decided.
+	if r.Session != session || r.Agent != agent || r.Stop != nil && r.Stop.Session == r.ExecutionSession() {
 		return r, ErrConflict
 	}
 	// An agent cannot mark a request done; its finished work awaits review.
@@ -310,6 +312,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	if outcome == Done {
 		// Like a person's Mark done: the run's session ends once its agent stops.
 		r.Closed = &Closure{By: agent, Run: session, Reason: reason, At: now}
+		r.DoneAt = &now
 		r.Reclaim = true
 	}
 	return r, s.commit(s.requestPath(project, n), r)
@@ -318,14 +321,24 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 // Fail retains the session identity after an uncertain mutation. Only an
 // explicit retry may inspect and reuse it; a lost receipt never auto-launches.
 func (s Store) Fail(project string, n int, session string) (Request, error) {
-	return s.fail(project, n, session, false)
+	return s.fail(project, n, session, false, "")
+}
+
+// FailWith is Fail with the reason the run could not start, shown on the
+// request instead of the generic failure. The status and the retained session
+// are the same as Fail's, so retrying works the same way.
+func (s Store) FailWith(project string, n int, session, failure string) (Request, error) {
+	return s.fail(project, n, session, false, failure)
 }
 
 func (s Store) FailInput(project string, n int, session string) (Request, error) {
-	return s.fail(project, n, session, true)
+	return s.fail(project, n, session, true, "")
 }
 
-func (s Store) fail(project string, n int, session string, input bool) (Request, error) {
+// UnconfirmedFailure is shown on a run whose outcome is not known.
+const UnconfirmedFailure = "Execution could not be confirmed"
+
+func (s Store) fail(project string, n int, session string, input bool, failure string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -338,7 +351,10 @@ func (s Store) fail(project string, n int, session string, input bool) (Request,
 	if r.Session != session || r.Status != Working {
 		return r, ErrConflict
 	}
-	r.Status, r.Failure, r.Updated = Unknown, "Execution could not be confirmed", s.now()
+	if failure == "" {
+		failure = UnconfirmedFailure
+	}
+	r.Status, r.Failure, r.Updated = Unknown, failure, s.now()
 	recordRun(&r, Unknown, r.Updated)
 	// Only an attempted input delivery is uncertain. A launch that failed
 	// before any input was sent is not, even when the thread has images
@@ -436,6 +452,37 @@ func (s Store) ConfirmStarted(project string, n int, session string) (Request, e
 	clearQuestion(&r)
 	run := &r.Runs[len(r.Runs)-1]
 	run.State, run.Finished = "running", nil
+	return r, s.commit(s.requestPath(project, n), r)
+}
+
+// ActivityEvery is how often a running request's agent at work in its live
+// session moves the request's Updated time on: often enough that lists show
+// it active between messages, rarely enough not to rewrite the request and
+// wake every board watcher on each scheduler step.
+var ActivityEvery = 30 * time.Second
+
+// Touch records that a running request's agent is still at work in its live
+// session: Updated moves to now, at most once every ActivityEvery. Its status
+// and runs stay as they are.
+func (s Store) Touch(project string, n int, session string) (Request, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return Request{}, err
+	}
+	defer unlock()
+	r, err := s.Request(project, n)
+	if err != nil {
+		return r, err
+	}
+	running := r.Status == Working && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running"
+	if r.Session != session || !running {
+		return r, ErrConflict
+	}
+	now := s.now()
+	if now.Sub(r.Updated) < ActivityEvery {
+		return r, nil
+	}
+	r.Updated = now
 	return r, s.commit(s.requestPath(project, n), r)
 }
 

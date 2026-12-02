@@ -177,7 +177,27 @@ impl Glide {
     /// Whether a fade-in, fade-out or roll is still running (moves ask for
     /// their own frames while they are drawn).
     pub fn fading(&self) -> bool {
-        !self.appeared.is_empty() || !self.leaving.is_empty() || !self.rolls.is_empty()
+        self.fading_at(Instant::now())
+    }
+
+    /// FEN-600: judged by time, not by what is left in the maps. An item that
+    /// started fading in and was not drawn again (it left the list or was
+    /// culled) kept its entry, and the list asked for frames at the display
+    /// rate forever (36% of a core on the main thread).
+    fn fading_at(&self, now: Instant) -> bool {
+        let running = |start: &Instant, seconds: f32| now.duration_since(*start).as_secs_f32() < seconds;
+        self.appeared.values().any(|start| running(start, FADE_SECONDS))
+            || self.leaving.values().any(|(_, start)| running(start, LEAVE_SECONDS))
+            || self.rolls.values().any(|(_, start)| running(start, ROLL_SECONDS))
+    }
+
+    /// FEN-600: drops fades and rolls that ended without their item being
+    /// drawn again, so the maps don't grow.
+    fn forget_finished(&mut self, now: Instant) {
+        let running = |start: &Instant, seconds: f32| now.duration_since(*start).as_secs_f32() < seconds;
+        self.appeared.retain(|_, start| running(start, FADE_SECONDS));
+        self.leaving.retain(|_, (_, start)| running(start, LEAVE_SECONDS));
+        self.rolls.retain(|_, (_, start)| running(start, ROLL_SECONDS));
     }
 
     /// While rendering, once the list's items are known (`live` holds their
@@ -264,6 +284,7 @@ impl Glide {
         } else {
             self.placed = std::mem::take(&mut self.current);
             self.groups = std::mem::take(&mut self.current_groups);
+            self.forget_finished(now);
         }
         self.origin = origin;
         self.now = Some(now);
@@ -316,7 +337,7 @@ impl Glide {
 }
 
 /// Grok's strong ease-out: most of the way at once, a long soft landing.
-fn ease(t: f32) -> f32 {
+pub(super) fn ease(t: f32) -> f32 {
     CURVE.at(t.clamp(0.0, 1.0))
 }
 
@@ -661,6 +682,24 @@ mod tests {
         frame(&mut g, at(t0, LEAVE_SECONDS / 2.0), 0.0, &[("a", 0.0), ("c", 60.0)]);
         assert!(g.leaving("p", &live(&["a", "c"]), at(t0, LEAVE_SECONDS)).is_empty());
         assert!(!g.fading(), "no frames once it is gone");
+    }
+
+    /// FEN-600: a card that started fading in and is never drawn again (it
+    /// left, or scrolled out of the culled list) must not keep the list
+    /// asking for frames.
+    #[test]
+    fn a_fade_in_that_is_never_drawn_again_stops_asking_for_frames() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        frame(&mut g, t0, 0.0, &[("a", 0.0)]);
+        assert!(g.appear("p", "b", t0) < 1.0);
+        assert!(g.fading_at(t0));
+        // b is not drawn again; its fade has ended all the same.
+        assert!(!g.fading_at(at(t0, FADE_SECONDS + 0.01)));
+        g.rolls.insert("label".into(), (3, t0));
+        assert!(!g.fading_at(at(t0, ROLL_SECONDS + 0.01)));
+        frame(&mut g, at(t0, FADE_SECONDS + 0.01), 0.0, &[("a", 0.0)]);
+        assert!(g.appeared.is_empty() && g.rolls.is_empty(), "finished entries are dropped");
     }
 
     #[test]

@@ -3,10 +3,12 @@ package queuescheduler
 import (
 	"context"
 	"errors"
+	"fennec/internal/audit"
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -68,8 +70,31 @@ func startFailed(store board.Store, project string, number int, session string, 
 		_, err = store.Reconcile(project, number, session, "not_started")
 		return err
 	}
-	_, err = store.Fail(project, number, session)
+	// The run stays Unknown (a lost receipt is never replayed), but the
+	// request says why it did not start: the log of this process may be gone.
+	_, err = store.FailWith(project, number, session, StartFailure(err))
 	return err
+}
+
+// StartFailureLimit bounds the start error shown on a request.
+const StartFailureLimit = 300
+
+// StartFailure is the failure shown on a request whose session could not
+// start: the error on one line, credential-like text redacted, and at most
+// StartFailureLimit characters.
+func StartFailure(err error) string {
+	const prefix = "The session could not start"
+	if err == nil {
+		return board.UnconfirmedFailure
+	}
+	reason := strings.Join(strings.Fields(audit.Redact(err.Error(), 4*StartFailureLimit)), " ")
+	if reason == "" {
+		return prefix
+	}
+	if runes := []rune(reason); len(runes) > StartFailureLimit {
+		reason = string(runes[:StartFailureLimit]) + "…"
+	}
+	return prefix + ": " + reason
 }
 
 // CloudLauncher is board.Launcher on the cloud computer: the process that

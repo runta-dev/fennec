@@ -36,6 +36,13 @@ func stamp(t time.Time, loc *time.Location, layout string) string {
 	return board.LocalTime(t, loc, layout)
 }
 
+func completionText(at time.Time, loc *time.Location) string {
+	if at.IsZero() {
+		return "Done at: unavailable (no recorded completion time)"
+	}
+	return "Done at: " + stamp(at, loc, "2006-01-02 15:04:05")
+}
+
 // day is a date in the person's time zone.
 func day(t time.Time, loc *time.Location, layout string) string { return t.In(loc).Format(layout) }
 

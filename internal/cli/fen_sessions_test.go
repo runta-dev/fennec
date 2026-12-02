@@ -31,6 +31,25 @@ func TestFenSessionListFiltersAndKeepsIdentity(t *testing.T) {
 	}
 }
 
+// TASK-14: Cursor never reports a status; its live session at work showed as
+// Idle in the app.
+func TestFenSessionWithoutStatusIsWorking(t *testing.T) {
+	data, _ := json.Marshal(map[string]any{"terminals": []map[string]any{
+		{"address": "t1", "state": "live", "status": nil, "labels": map[string]string{"fennec.session": strings.Repeat("a", 32), "fennec.agent": "cursor"}},
+		{"address": "t2", "state": "live", "status": map[string]string{"state": "idle"}, "labels": map[string]string{"fennec.session": strings.Repeat("b", 32), "fennec.agent": "codex"}},
+		{"address": "t3", "state": "live", "status": "done", "labels": map[string]string{"fennec.session": strings.Repeat("c", 32), "fennec.agent": "claude"}},
+	}})
+	sessions, err := fenParseSessions(data, "01a1b144-56c1-7fc2-a4ab-cf8d84f8543e")
+	if err != nil || len(sessions) != 3 {
+		t.Fatal(sessions, err)
+	}
+	for i, want := range []string{"Working", "Idle", "Idle"} {
+		if sessions[i].Status != want {
+			t.Fatalf("%s: %q, want %q", sessions[i].Receipt.Address, sessions[i].Status, want)
+		}
+	}
+}
+
 func TestFenCommandRejectsInvalidArgumentsBeforeIO(t *testing.T) {
 	for _, arguments := range [][]string{{"kill"}, {"resume", "../bad"}, {"resume", strings.Repeat("a", 32), "extra"}} {
 		if err := fenCommand(arguments, io.Discard); err == nil {

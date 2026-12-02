@@ -399,7 +399,7 @@ impl FennecWindow {
     fn save_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         let project = self.settings.project.clone();
-        let by = format!("human:{}", self.me);
+        let by = format!("human:{}", self.author());
         let Some(e) = self.settings.editing.as_mut() else { return };
         if e.saving {
             return;
@@ -1311,14 +1311,39 @@ fn knowledge_changes(changes: &[board::KnowledgeChange]) -> impl IntoElement {
         }))
 }
 
+/// Who wrote a note or made a change, as the person reads it (FEN-608): the
+/// agent that works for them is "Fennec" in every language, however the
+/// board recorded it ("owner agent", "owner", "fennec"); a worker agent is
+/// its product name, without the request it ran for ("claude (DEE-2)").
 fn sessions_actor(value: &str) -> String {
-    if value == "owner agent" {
+    let value = value.trim();
+    if ["owner agent", "owner", "fennec"].iter().any(|v| value.eq_ignore_ascii_case(v)) {
         return t("main_owner_agent").to_string();
     }
     if let Some(person) = value.strip_prefix("human:") {
         return person.to_owned();
     }
-    crate::sessions::agent_name(value.split('/').next().unwrap_or(value)).to_owned()
+    let agent = value.split(" (").next().unwrap_or(value);
+    crate::sessions::agent_name(agent.split('/').next().unwrap_or(agent)).to_owned()
+}
+
+#[cfg(test)]
+mod actor_tests {
+    use super::sessions_actor;
+
+    #[test]
+    fn the_owner_agent_reads_as_fennec() {
+        for recorded in ["owner agent", "Owner agent", "owner", "fennec", " fennec "] {
+            assert_eq!(sessions_actor(recorded), "Fennec", "{recorded:?}");
+        }
+    }
+
+    #[test]
+    fn workers_read_as_their_product_name() {
+        assert_eq!(sessions_actor("claude (DEE-2)"), "Claude Code");
+        assert_eq!(sessions_actor("codex/gpt-6"), "Codex");
+        assert_eq!(sessions_actor("human:shiqimei"), "shiqimei");
+    }
 }
 
 

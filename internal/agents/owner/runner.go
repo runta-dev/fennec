@@ -58,6 +58,11 @@ type Runner struct {
 	DiscordReply DiscordReplyFunc
 	// review is the watcher review's state in memory.
 	review *watchReview
+	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and
+	// reuse guard for parked finish tool calls (FEN-579); zero uses defaults,
+	// negative FinishFlushAfter disables the background timer in tests.
+	FinishFlushAfter time.Duration
+	FinishReuseLimit time.Duration
 }
 
 // Strategy turns FEN-420's token savings off one by one, to measure them.
@@ -107,7 +112,8 @@ var (
 // runDone is how a run ended.
 type runDone struct {
 	project     string
-	unavailable error // Magpie could not be reached; nothing was done
+	through     int
+	unavailable error
 }
 
 // Run answers every project's channel until ctx ends: each project has its
@@ -116,6 +122,10 @@ type runDone struct {
 func (r Runner) Run(ctx context.Context) error {
 	if r.Magpie == nil {
 		r.Magpie = NewMagpie()
+	}
+	// FEN-650: the order set in Settings, read on every choice.
+	if r.Magpie.order == nil && r.Store != nil {
+		r.Magpie.order = r.Store.ModelOrder
 	}
 	if err := r.Magpie.Check(); err != nil {
 		return fmt.Errorf("owner agent: %w", err)
@@ -126,6 +136,7 @@ func (r Runner) Run(ctx context.Context) error {
 	if r.sessions == nil {
 		r.sessions = newSessionStore()
 	}
+	defer r.sessions.stopAll()
 	if r.review == nil {
 		r.review = newWatchReview()
 	}
@@ -179,6 +190,7 @@ func (r Runner) Run(ctx context.Context) error {
 	running := map[string]bool{}
 	retryAt := map[string]time.Time{}
 	retries := map[string]int{}
+	exhausted := map[string]int{}
 	done := make(chan runDone)
 	stamp, scanned := "", time.Time{}
 	woke, first := time.Now(), ""
@@ -190,8 +202,16 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		// The project the watcher named goes first.
 		sort.SliceStable(projects, func(i, j int) bool { return projects[i] == first && projects[j] != first })
-		now := time.Now()
+		// FEN-619: archived projects pause owner wakes, reviews, and agenda work.
+		active := make([]string, 0, len(projects))
 		for _, p := range projects {
+			if proj, err := r.Store.Project(p); err != nil || proj.Archived {
+				continue
+			}
+			active = append(active, p)
+		}
+		now := time.Now()
+		for _, p := range active {
 			if running[p] || now.Before(retryAt[p]) {
 				continue
 			}
@@ -199,10 +219,17 @@ func (r Runner) Run(ctx context.Context) error {
 			if err != nil || !ready(c.MainPending(), now) {
 				continue
 			}
+			if through, ok := exhausted[p]; ok {
+				if !hasNewPersonMessage(c.MainPending(), through) {
+					continue
+				}
+				delete(exhausted, p)
+				delete(retries, p)
+			}
 			running[p] = true
-			go func(p string, c board.MainChannel, woke time.Time, known bool) {
-				done <- r.start(ctx, p, c, woke, known)
-			}(p, c, woke, retries[p] > 0)
+			go func(p string, c board.MainChannel, woke time.Time) {
+				done <- r.start(ctx, p, c, woke)
+			}(p, c, woke)
 		}
 		// Also every eventRescan: an asking run's event may be waiting for
 		// its question without any board change to wake us.
@@ -212,9 +239,9 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		// FEN-442: start the watcher reviews that are due (compares a
 		// deadline in memory until one passes or a trigger comes in).
-		r.tickReviews(time.Now(), projects)
+		r.tickReviews(time.Now(), active)
 		// FEN-471: the work sessions, on their own deadlines.
-		r.tickAgenda(time.Now(), projects)
+		r.tickAgenda(time.Now(), active)
 		first = ""
 		select {
 		case <-ctx.Done():
@@ -222,6 +249,11 @@ func (r Runner) Run(ctx context.Context) error {
 			delete(running, d.project)
 			if d.unavailable != nil {
 				retries[d.project]++
+				if retries[d.project] > 3 && !errors.Is(d.unavailable, errUnavailable) {
+					exhausted[d.project] = d.through
+					log.Printf("main channel %s: automatic retries exhausted: %v", d.project, d.unavailable)
+					continue
+				}
 				wait := retryFirst
 				for attempt := 1; attempt < retries[d.project] && wait < retryMax; attempt++ {
 					wait = min(wait*2, retryMax)
@@ -248,38 +280,41 @@ func (r Runner) Run(ctx context.Context) error {
 	return nil
 }
 
-// start runs an owner agent on a project's pending messages. When Magpie
-// can't be reached it gives the messages back, so they are answered once
-// it is, and says so in the channel the first time (known: it already did
-// for this outage).
-func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time, known bool) runDone {
+func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time) runDone {
 	defer func() {
 		if err := r.Store.SetMainWorking(project, false); err != nil {
 			log.Printf("main channel %s: %v", project, err)
 		}
 	}()
 	err := r.answer(ctx, project, c, woke)
-	if !errors.Is(err, errUnavailable) {
+	if err == nil || ctx.Err() != nil {
 		if err != nil {
 			log.Printf("main channel %s: owner agent: %v", project, err)
 		}
 		return runDone{project: project}
 	}
-	pending := c.MainPending()
+	through := c.Handled
+	if pending := c.MainPending(); len(pending) > 0 {
+		through = pending[len(pending)-1].ID
+	}
 	if current, readErr := r.Store.Main(project); readErr != nil {
 		log.Printf("main channel %s: release pending messages: %v", project, readErr)
 	} else if current.InFlight != nil {
+		through = current.Handled
 		if releaseErr := r.Store.ReleaseMain(project, *current.InFlight, current.Handled); releaseErr != nil {
 			log.Printf("main channel %s: release pending messages: %v", project, releaseErr)
 		}
 	}
-	if !known && !errors.Is(err, context.Canceled) && ctx.Err() == nil && board.HasPersonMessage(pending) {
-		_, postErr := r.Store.PostMainReply(project, board.MainReply{Text: board.MainRetryText, Notice: "reply_retrying"})
-		if postErr != nil {
-			log.Printf("main channel %s: retry notice: %v", project, postErr)
+	return runDone{project: project, through: through, unavailable: err}
+}
+
+func hasNewPersonMessage(messages []board.MainMessage, through int) bool {
+	for _, message := range messages {
+		if message.ID > through && board.HasPersonMessage([]board.MainMessage{message}) {
+			return true
 		}
 	}
-	return runDone{project: project, unavailable: err}
+	return false
 }
 
 // noteEvents posts every project's finished threads to its channel.
@@ -289,6 +324,9 @@ func (r Runner) noteEvents() {
 		return
 	}
 	for _, p := range projects {
+		if p.Archived {
+			continue
+		}
 		r.noteThreadChanges(p.ID, p.Key)
 		if n, err := r.Store.NoteMainEvents(p.ID); err != nil {
 			log.Printf("main channel %s: thread events: %v", p.ID, err)
@@ -310,10 +348,8 @@ func ready(pending []board.MainMessage, now time.Time) bool {
 	return now.Sub(pending[len(pending)-1].At) >= eventSettle
 }
 
-// fail posts what the person should know when an agent ended without
-// posting: its last words, or that it failed.
 func (r Runner) fail(project string, start int, last string, err error) {
-	if errors.Is(err, context.Canceled) {
+	if err != nil || strings.TrimSpace(last) == "" {
 		return
 	}
 	c, e := r.Store.Main(project)
@@ -326,15 +362,10 @@ func (r Runner) fail(project string, start int, last string, err error) {
 		}
 	}
 	text := strings.TrimSpace(last)
-	notice := ""
-	if text == "" {
-		text = board.MainFailedText
-		notice = "reply_failed"
-	}
 	if len(text) > board.MainMaxBody {
 		text = text[:board.MainMaxBody]
 	}
-	if _, err := r.Store.PostMainReply(project, board.MainReply{Text: text, Notice: notice}); err != nil {
+	if _, err := r.Store.PostMainReply(project, board.MainReply{Text: text}); err != nil {
 		log.Printf("main channel %s: reply notice: %v", project, err)
 	}
 }
@@ -432,13 +463,20 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 // writeTurn is the new messages and what to do with them, the end of a
 // fresh conversation's first message and of a reused one's next.
 func (r Runner) writeTurn(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage) {
+	r.writeTurnWith(b, project, c, taken, "", true)
+}
+
+func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage, prevNeedsYou string, recordReview bool) {
 	loc := r.zone(project)
-	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil {
-		b.WriteString(needs)
+	b.WriteString(r.routineConnectionContext(project, taken))
+	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil && needs != "" {
+		if prevNeedsYou == "" || hasNeedsYouWake(taken) || normalizeNeedsYou(needs) != prevNeedsYou {
+			b.WriteString(needs)
+		}
 	}
 	writeNew(b, taken, loc)
 	writeFindings(b, taken, loc)
-	r.writeReview(b, project, taken)
+	r.writeReview(b, project, taken, recordReview)
 	// FEN-471 (#654): a wake that may lead to dispatching work says how
 	// much allowance is left, so the agent sets its pace by it. A work
 	// session's own wake has it already.
@@ -485,8 +523,35 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
 	}
 	b.WriteString("\n# Board changes since your last turn\n\n")
 	b.WriteString(boardDelta(o.board, boardNow))
-	r.writeTurn(&b, project, c, taken)
+	r.writeTurnWith(&b, project, c, taken, o.needsYou, false)
 	return b.String()
+}
+
+func hasNeedsYouWake(messages []board.MainMessage) bool {
+	for _, m := range messages {
+		if m.Wake != nil && m.Wake.Kind == "needs-you" {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeNeedsYou strips the ticking "Waiting: Xm; " duration from
+// NeedsYouContextIn so unchanged needs-you items are not resent on every
+// reused wake (FEN-604).
+func normalizeNeedsYou(s string) string {
+	if s == "" {
+		return ""
+	}
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "Waiting: ") {
+			if _, rest, ok := strings.Cut(line, "; "); ok {
+				lines[i] = rest
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // boardDelta is what changed between two board descriptions: thread lines
@@ -582,7 +647,14 @@ func writeEvent(b *strings.Builder, m board.MainMessage, loc *time.Location) {
 	// would copy to the top of its post.
 	fmt.Fprintf(b, "## Thread %s\n", e.Ref)
 	fmt.Fprintf(b, "Title: %s\n", e.Title)
-	fmt.Fprintf(b, "Now: %s (since %s)\n", board.EventStatusWord(e.Status), stamp(m.At, loc, "2006-01-02 15:04"))
+	fmt.Fprintf(b, "Now: %s (noticed %s)\n", board.EventStatusWord(e.Status), stamp(m.At, loc, "2006-01-02 15:04"))
+	if e.Status == board.Resolved {
+		at := time.Time{}
+		if e.DoneAt != nil {
+			at = *e.DoneAt
+		}
+		fmt.Fprintln(b, completionText(at, loc))
+	}
 	if e.Agent != "" {
 		fmt.Fprintf(b, "Agent: %s\n", e.Agent)
 	}
@@ -657,13 +729,29 @@ func hasEvent(messages []board.MainMessage) bool {
 func (r Runner) followPrompt(project string, more []board.MainMessage, interrupted bool) string {
 	loc := r.zone(project)
 	text := followPrompt(more, interrupted, loc)
-	if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
-		text += needs
+	text += r.routineConnectionContext(project, more)
+	if board.HasPersonMessage(more) || hasNeedsYouWake(more) {
+		if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
+			text += needs
+		}
 	}
 	var b strings.Builder
 	writeFindings(&b, more, loc)
-	r.writeReview(&b, project, more)
+	r.writeReview(&b, project, more, true)
 	return text + b.String()
+}
+
+func (r Runner) routineConnectionContext(project string, messages []board.MainMessage) string {
+	for _, message := range messages {
+		if message.Wake != nil && message.Wake.Kind == "routine-connection" {
+			text, err := r.Store.RoutineConnectionContext(project)
+			if err != nil {
+				return "\nCurrent service connections could not be read. Inspect routines before acting; do not send a reminder based on stale state.\n"
+			}
+			return text
+		}
+	}
+	return ""
 }
 
 func followPrompt(more []board.MainMessage, interrupted bool, loc *time.Location) string {
@@ -760,7 +848,9 @@ func (r Runner) describeBoardWith(project string, full bool) string {
 	var others []string
 	for _, p := range projects {
 		if p.ID != project {
-			others = append(others, fmt.Sprintf("%s (%s)", p.Name, p.Key))
+			if !p.Archived {
+				others = append(others, fmt.Sprintf("%s (%s)", p.Name, p.Key))
+			}
 			continue
 		}
 		fmt.Fprintf(&b, "## Project %s (id %s, key %s)", p.Name, p.ID, p.Key)
@@ -791,6 +881,9 @@ func (r Runner) describeBoardWith(project string, full bool) string {
 			}
 			if full {
 				fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, 100))
+				if s.Status == board.Resolved {
+					fmt.Fprintf(&b, " · %s", completionText(s.CompletionTime(), p.Location()))
+				}
 				if s.Trigger != "" {
 					fmt.Fprintf(&b, " (opened by the trigger %s)", s.Trigger)
 				}
@@ -801,6 +894,9 @@ func (r Runner) describeBoardWith(project string, full bool) string {
 				continue
 			}
 			fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, boardTitle))
+			if s.Status == board.Resolved {
+				fmt.Fprintf(&b, " · %s", completionText(s.CompletionTime(), p.Location()))
+			}
 			if s.Status != board.Resolved && s.Latest != nil {
 				if latest := oneLine(plainText(s.Latest.Body), boardLatest); latest != "" && latest != oneLine(s.Title, boardTitle) {
 					fmt.Fprintf(&b, " · %s", latest)

@@ -110,6 +110,7 @@ func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
 		"/v1/agents/x":                                   true,
 		"/v1/usage":                                      false,
 		"/v1/usage/wait/0123abcd":                        false,
+		"/v1/model_order":                                false, // FEN-650
 	} {
 		if got := local.forCall("GET", path).local; got != wantLocal {
 			t.Errorf("%s: local = %v, want %v", path, got, wantLocal)
@@ -138,6 +139,63 @@ func TestLocalBoardSendsStartingWritesToTheCloud(t *testing.T) {
 	} {
 		if got := local.forCall(c.method, c.path).local; got != c.wantLocal {
 			t.Errorf("%s %s: local = %v, want %v", c.method, c.path, got, c.wantLocal)
+		}
+	}
+}
+
+// FEN-587: before a new Mac completes its first full sync for a cloud-backed
+// board scope, desktop reads and writes route directly to the cloud; once
+// initial sync finishes, they seamlessly switch back to the local replica.
+func TestLocalBoardRoutesToCloudUntilInitialSyncDone(t *testing.T) {
+	home := t.TempDir()
+	s := &daemonServices{
+		home:   home,
+		user:   "u1",
+		config: brokerConfiguration{RuntimeID: "rt1"},
+	}
+	scope := s.localBoard().Namespace
+	if scope == "local" {
+		t.Fatalf("expected cloud board scope, got %q", scope)
+	}
+	store := board.Store{Home: home, Role: "local", Namespace: scope}
+	client := boardClient{s: s, local: true, scope: scope}
+
+	for _, c := range []struct {
+		method, path string
+	}{
+		{"GET", "/v1/projects"},
+		{"POST", "/v1/projects"},
+		{"GET", "/v1/projects/p/requests"},
+		{"GET", "/v1/projects/p/requests/1"},
+		{"PATCH", "/v1/projects/p/requests/1"},
+		{"POST", "/v1/projects/p/requests/1/actions"},
+	} {
+		if got := client.forCall(c.method, c.path).local; got {
+			t.Errorf("before initial sync %s %s: expected cloud route, got local", c.method, c.path)
+		}
+	}
+	// Local agent calls (empty callMethod) stay local even before initial sync.
+	if !client.forCall("", "/v1/projects/p/requests").local {
+		t.Error("agent call must stay local")
+	}
+
+	if err := store.MarkInitialSyncDone(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		method, path string
+		wantLocal    bool
+	}{
+		{"GET", "/v1/projects", true},
+		{"POST", "/v1/projects", true},
+		{"GET", "/v1/projects/p/requests", true},
+		{"GET", "/v1/projects/p/requests/1", true},
+		{"PATCH", "/v1/projects/p/requests/1", true},
+		{"POST", "/v1/projects/p/requests/1/actions", false},
+		{"GET", "/v1/projects/p/requests/index", false},
+	} {
+		if got := client.forCall(c.method, c.path).local; got != c.wantLocal {
+			t.Errorf("after initial sync %s %s: local = %v, want %v", c.method, c.path, got, c.wantLocal)
 		}
 	}
 }

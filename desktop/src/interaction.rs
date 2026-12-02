@@ -21,6 +21,12 @@ struct Sample {
     ready: bool,
     painted: bool,
     reveal_after: Option<Instant>,
+    /// FEN-600: for views drawn with `skeleton::reveal` (thread, side
+    /// tabs): the reveal id prefix whose content ends the sample, and
+    /// whether its skeleton was drawn first (then its reveal must have run
+    /// 50 ms, like the channel's).
+    marker: Option<String>,
+    waited: bool,
 }
 
 impl Sample {
@@ -39,12 +45,98 @@ impl Sample {
 
 thread_local! {
     static SAMPLE: RefCell<Option<Sample>> = const { RefCell::new(None) };
+    static SCROLL: RefCell<Option<Scroll>> = const { RefCell::new(None) };
 }
 
 pub fn begin(operation: &str, project: &str, cached: bool) {
+    begin_at(operation, project, cached, Instant::now());
+}
+
+/// FEN-600: a sample that started earlier (cold start: at process start).
+pub fn begin_at(operation: &str, project: &str, cached: bool, started: Instant) {
     SAMPLE.with(|sample| *sample.borrow_mut() = Some(Sample {
-        operation: operation.into(), project: project.into(), started: Instant::now(),
+        operation: operation.into(), project: project.into(), started,
         cached, row: None, ready: false, painted: false, reveal_after: None,
+        marker: None, waited: false,
+    }));
+}
+
+/// FEN-600: a sample that ends when the view revealed under `marker` (a
+/// `skeleton::reveal` id prefix) shows its content.
+pub fn begin_view(operation: &str, project: &str, marker: &str, cached: bool) {
+    begin(operation, project, cached);
+    SAMPLE.with(|sample| {
+        if let Some(sample) = sample.borrow_mut().as_mut() {
+            sample.marker = Some(marker.into());
+        }
+    });
+}
+
+/// FEN-600: called by `skeleton::reveal` for every view it draws.
+pub fn reveal(id: &str, content: bool) {
+    SAMPLE.with(|sample| {
+        let mut sample = sample.borrow_mut();
+        let Some(sample) = sample.as_mut() else { return };
+        if !sample.marker.as_deref().is_some_and(|marker| id.starts_with(marker)) || sample.ready {
+            return;
+        }
+        if !content {
+            sample.waited = true;
+            return;
+        }
+        sample.ready = true;
+        sample.painted = true;
+        if sample.waited {
+            sample.reveal_after = Some(Instant::now() + std::time::Duration::from_millis(50));
+        }
+    });
+}
+
+/// FEN-600: scrolling a long channel: each frame moves it `step` px towards
+/// older messages, for `frames` frames; the main thread's time per frame is
+/// recorded.
+struct Scroll {
+    project: String,
+    step: f32,
+    left: u32,
+    frames: Vec<u64>,
+    started: Instant,
+}
+
+pub fn begin_scroll(project: &str, step: f32, frames: u32) {
+    SCROLL.with(|scroll| *scroll.borrow_mut() = Some(Scroll {
+        project: project.into(), step, left: frames, frames: Vec::new(), started: Instant::now(),
+    }));
+}
+
+/// The px to scroll the channel by in this frame, while scrolling is measured.
+pub fn scroll_step() -> Option<f32> {
+    SCROLL.with(|scroll| scroll.borrow().as_ref().filter(|s| s.left > 0).map(|s| s.step))
+}
+
+fn scroll_frame(us: u64) {
+    let done = SCROLL.with(|scroll| {
+        let mut scroll = scroll.borrow_mut();
+        let s = scroll.as_mut()?;
+        // The first frame is the one the request arrived in.
+        s.frames.push(us);
+        s.left = s.left.saturating_sub(1);
+        if s.left == 0 { scroll.take() } else { None }
+    });
+    let Some(s) = done else { return };
+    let mut frames = s.frames.clone();
+    frames.sort_unstable();
+    let ms = |us: u64| us as f64 / 1000.0;
+    let p95 = frames[((frames.len() * 95).div_ceil(100)).saturating_sub(1).min(frames.len() - 1)];
+    write(serde_json::json!({
+        "operation": "scroll", "project": s.project, "cached": true,
+        "milliseconds": ms(*frames.last().unwrap_or(&0)),
+        "frame_p95_ms": ms(p95), "frames": frames.len(),
+        "over_16ms": frames.iter().filter(|&&us| us > 16_667).count(),
+        "duration_ms": s.started.elapsed().as_secs_f64() * 1000.0,
+        "at": chrono::Utc::now().to_rfc3339(),
+        "boundary": "main_thread_cpu_per_frame_while_scrolling",
+        "gpu_presentation_measured": false,
     }));
 }
 
@@ -67,6 +159,13 @@ pub fn rekey(from: &str, to: &str) {
 pub fn view(project: &str, loaded: bool, reveal_after: Option<Instant>) {
     SAMPLE.with(|sample| {
         if let Some(sample) = sample.borrow_mut().as_mut() {
+            if sample.marker.is_some() {
+                return;
+            }
+            // FEN-600: a cold start opens whichever project comes first.
+            if sample.operation == "cold_start" && sample.project.is_empty() && loaded {
+                sample.project = project.into();
+            }
             sample.ready = sample.project == project && loaded;
             sample.reveal_after = reveal_after;
         }
@@ -133,7 +232,11 @@ mod tests {
     }
 }
 
-pub fn frame_end() {
+/// The end of a frame whose main-thread work took `us` (None: unknown).
+pub fn frame_end(us: Option<u64>) {
+    if let Some(us) = us {
+        scroll_frame(us);
+    }
     let complete = SAMPLE.with(|sample| {
         let mut sample = sample.borrow_mut();
         let now = Instant::now();
@@ -144,12 +247,21 @@ pub fn frame_end() {
     });
     let Some(sample) = complete else { return };
     let elapsed = sample.started.elapsed().as_secs_f64() * 1000.0;
-    let result = serde_json::json!({
+    write(serde_json::json!({
         "operation": sample.operation, "project": sample.project, "cached": sample.cached,
         "milliseconds": elapsed, "at": chrono::Utc::now().to_rfc3339(),
-        "boundary": "action_dispatch_to_visible_row_cpu_paint_end",
+        "boundary": if sample.marker.is_some() {
+            "action_dispatch_to_view_content_cpu_paint_end"
+        } else if sample.operation == "cold_start" {
+            "process_start_to_visible_channel_row_cpu_paint_end"
+        } else {
+            "action_dispatch_to_visible_row_cpu_paint_end"
+        },
         "gpu_presentation_measured": false,
-    });
+    }));
+}
+
+fn write(result: serde_json::Value) {
     if let Some(path) = crate::shot::path() {
         if let Err(error) = std::fs::write(format!("{}.interaction.json", path.display()), result.to_string()) {
             tracing::warn!("interaction measurement: {error}");

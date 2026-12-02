@@ -4,8 +4,20 @@ struct RoutineFeed: Decodable {
     var ingestions: [RoutineStatus]?
     var faces: [String: RoutineFace]?
 
+    func isRetired(_ routine: RoutineStatus) -> Bool {
+        faces?[routine.name]?.state == "retired" || routine.health == "retired"
+    }
+
     func routines(builtins: Bool) -> [RoutineStatus] {
         (ingestions ?? []).filter { ($0.builtin ?? (faces?[$0.name] == nil)) == builtins }
+    }
+
+    func activeRoutines(builtins: Bool) -> [RoutineStatus] {
+        routines(builtins: builtins).filter { builtins || !isRetired($0) }
+    }
+
+    func archivedRoutines() -> [RoutineStatus] {
+        routines(builtins: false).filter { isRetired($0) }
     }
 }
 
@@ -19,10 +31,7 @@ struct RoutineFace: Decodable {
 
     var connectionKey: String? {
         switch connection {
-        case "connected": return "desktop.connection_connected"
         case "reauth": return "desktop.connection_reauth"
-        case "disconnected": return "desktop.connection_disconnected"
-        case "error": return "desktop.connection_error"
         default: return nil
         }
     }
@@ -46,23 +55,40 @@ struct RoutineStatus: Decodable, Identifiable {
     var runs: [RoutineRun]?
     var id: String { name }
 
-    var displayTitle: String {
-        let keys = ["board-patrol": "board_patrol", "watcher-review": "watcher_review", "demand-review": "demand_review", "agenda": "agenda", "agenda-align": "agenda_align"]
-        if let key = keys[name] { return L10n.text("desktop.ingestion_title_\(key)") }
+    private static let builtinKeys = [
+        "board-patrol": "board_patrol",
+        "watcher-review": "watcher_review",
+        "demand-review": "demand_review",
+        "agenda": "agenda",
+        "agenda-align": "agenda_align",
+    ]
+
+    static func builtinTitle(for name: String?, language: String? = nil) -> String? {
+        guard let name, let key = builtinKeys[name] else { return nil }
+        return L10n.text("desktop.ingestion_title_\(key)", language: language)
+    }
+
+    var displayTitle: String { displayTitle(language: nil) }
+
+    func displayTitle(language: String?) -> String {
+        if let localized = Self.builtinTitle(for: name, language: language) { return localized }
         return title?.isEmpty == false ? title! : name
     }
 
-    func purpose(_ face: RoutineFace?) -> String {
+    func purpose(_ face: RoutineFace?, language: String? = nil) -> String {
+        if let key = Self.builtinKeys[name] {
+            return L10n.text("desktop.ingestion_about_\(key)", language: language, values: ["every": RoutineTime.span((cadence ?? 0) / 1_000_000_000)])
+        }
         if let what = face?.what, !what.isEmpty { return what }
-        let keys = ["board-patrol": "board_patrol", "watcher-review": "watcher_review", "demand-review": "demand_review", "agenda": "agenda", "agenda-align": "agenda_align"]
-        if let key = keys[name] { return L10n.text("desktop.ingestion_about_\(key)", values: ["every": RoutineTime.span((cadence ?? 0) / 1_000_000_000)]) }
-        return displayTitle
+        return displayTitle(language: language)
     }
 
-    func summary(_ face: RoutineFace?) -> String {
+    func summary(_ face: RoutineFace?, language: String? = nil) -> String {
+        if let key = Self.builtinKeys[name] {
+            return L10n.text("desktop.ingestion_line_\(key)", language: language)
+        }
         if let what = face?.what, !what.isEmpty { return what }
-        let keys = ["board-patrol": "board_patrol", "watcher-review": "watcher_review", "demand-review": "demand_review", "agenda": "agenda", "agenda-align": "agenda_align"]
-        return keys[name].map { L10n.text("desktop.ingestion_line_\($0)") } ?? displayTitle
+        return displayTitle(language: language)
     }
 
     func icon(_ face: RoutineFace?) -> String? {
@@ -93,13 +119,30 @@ struct RoutineDetail: Decodable {
     var more: Bool?
 
     var results: [RoutineResult] {
-        let events = (events ?? []).map { event in
+        let sorted = (events ?? []).sorted { (RoutineTime.date($0.at) ?? .distantPast, $0.id) < (RoutineTime.date($1.at) ?? .distantPast, $1.id) }
+        var deduped: [RoutineEvent] = []
+        var lastReview: (Date, Int?)?
+        for event in sorted {
+            if event.kind == "review", let date = RoutineTime.date(event.at) {
+                if let prev = lastReview, prev.1 == event.count, date.timeIntervalSince(prev.0) <= 60 {
+                    continue
+                }
+                lastReview = (date, event.count)
+            }
+            deduped.append(event)
+        }
+        let findingDates = deduped.filter { $0.kind == "finding" }.compactMap { RoutineTime.date($0.at) }
+        let eventRows = deduped.map { event in
             RoutineResult(id: "event-\(event.id)", at: event.at, text: event.displayText, detail: event.detail == event.displayText ? nil : event.detail)
         }
-        let runs = (status.runs ?? []).enumerated().map { index, run in
-            RoutineResult(id: "run-\(run.at ?? String(index))", at: run.at, text: L10n.text(run.ok == true ? "desktop.routine_checked" : "desktop.routine_check_failed"), detail: nil)
+        let runs = (status.runs ?? []).enumerated().compactMap { index, run -> RoutineResult? in
+            if status.name != "board-patrol", run.ok == true, let date = RoutineTime.date(run.at),
+               findingDates.contains(where: { abs($0.timeIntervalSince(date)) <= 10 }) {
+                return nil
+            }
+            return RoutineResult(id: "run-\(run.at ?? String(index))", at: run.at, text: L10n.text(run.ok == true ? "desktop.routine_checked" : "desktop.routine_check_failed"), detail: nil)
         }
-        return (events + runs).sorted { (RoutineTime.date($0.at) ?? .distantPast) > (RoutineTime.date($1.at) ?? .distantPast) }
+        return (eventRows + runs).sorted { (RoutineTime.date($0.at) ?? .distantPast) > (RoutineTime.date($1.at) ?? .distantPast) }
     }
 }
 
@@ -141,7 +184,7 @@ struct RoutineEvent: Decodable, Identifiable {
             }
             return L10n.text("desktop.ingestion_health_to", values: ["to": label(health)])
         }
-        if kind == "action", let verb, ["follow_up", "retry", "done", "reopen", "answer", "note", "restart", "probe"].contains(verb) {
+        if kind == "action", let verb, ["create", "stop", "follow_up", "retry", "done", "reopen", "answer", "note", "restart", "probe"].contains(verb) {
             let action = L10n.text("desktop.ingestion_v_\(verb)", values: ["text": detail ?? "", "result": detail ?? ""])
             if let finding, !["restart", "probe"].contains(verb) {
                 return L10n.text("desktop.ingestion_finding_did", values: ["finding": finding, "did": action])
@@ -166,16 +209,42 @@ struct RoutineChannel: Decodable {
     private enum CodingKeys: String, CodingKey { case messages, working, older }
 
     init(messages: [RoutineMessage]?, working: Bool?, older: Bool? = nil) {
-        self.messages = messages?.filter { !$0.isAgendaUpdate }
+        self.messages = messages.map(RoutineChannel.visibleMessages)
         self.working = working
         self.older = older
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        messages = try values.decodeIfPresent([RoutineMessage].self, forKey: .messages)?.filter { !$0.isAgendaUpdate }
+        messages = try values.decodeIfPresent([RoutineMessage].self, forKey: .messages).map(RoutineChannel.visibleMessages)
         working = try values.decodeIfPresent(Bool.self, forKey: .working)
         older = try values.decodeIfPresent(Bool.self, forKey: .older)
+    }
+
+    /// FEN-548: filter hidden system events (agenda updates, routine-opened
+    /// thread events), deduplicate by id, and within each contiguous run of
+    /// thread-event rows keep only each thread's newest occurrence.
+    static func visibleMessages(_ messages: [RoutineMessage]) -> [RoutineMessage] {
+        var seenIDs = Set<Int>()
+        var filtered: [RoutineMessage] = []
+        filtered.reserveCapacity(messages.count)
+        for message in messages {
+            if message.isAgendaUpdate || message.isRoutineThreadEvent { continue }
+            if message.id != 0, !seenIDs.insert(message.id).inserted { continue }
+            filtered.append(message)
+        }
+        var keep = Array(repeating: false, count: filtered.count)
+        var seenInRun = Set<Int>()
+        for i in stride(from: filtered.count - 1, through: 0, by: -1) {
+            let message = filtered[i]
+            if message.system == true, let number = message.event?.number, number > 0 {
+                if !seenInRun.insert(number).inserted { continue }
+            } else {
+                seenInRun.removeAll(keepingCapacity: true)
+            }
+            keep[i] = true
+        }
+        return zip(filtered, keep).compactMap { $1 ? $0 : nil }
     }
 }
 
@@ -184,11 +253,14 @@ struct RoutineMessage: Decodable, Identifiable {
     var body: String?
     var author: String?
     var agent: Bool?
+    var notify: Bool?
     var system: Bool?
     var at: String?
     var proposal: RoutineProposal?
+    var form: MessageForm?
     var attachments: [BoardAttachment]?
     var event: RoutineThreadEvent?
+    var quote: ChannelQuote?
 
     var isAgendaUpdate: Bool {
         guard system == true else { return false }
@@ -198,6 +270,15 @@ struct RoutineMessage: Decodable, Identifiable {
             (event.status ?? "").isEmpty && (event.title ?? "").isEmpty &&
             ["", "agenda_updated"].contains(event.state ?? "")
     }
+
+    var isRoutineThreadEvent: Bool {
+        system == true && !(event?.trigger ?? "").isEmpty
+    }
+}
+
+struct ChannelQuote: Decodable {
+    var id: Int
+    var body: String?
 }
 
 struct RoutineThreadEvent: Decodable {
@@ -206,6 +287,7 @@ struct RoutineThreadEvent: Decodable {
     var status: String?
     var title: String?
     var state: String?
+    var trigger: String?
 }
 
 struct RoutineProposal: Decodable {
@@ -216,17 +298,25 @@ struct RoutineProposal: Decodable {
     var isRoutine: Bool { ["create", "update", "retire", "logic"].contains(action ?? "") }
     /// FEN-545: a decision about a thread: Approve sends the prepared answer.
     var isDecision: Bool { action == "decision" }
+    /// FEN-571: a decision asking the person to perform a manual action ("I did it" / "Not now").
+    var isActionDecision: Bool { isDecision && decision?.isAction == true }
 }
 
 struct RoutineDecision: Decodable {
     var number: Int?
     var ref: String?
+    var kind: String?
+    var isAction: Bool { kind == "action" }
 }
 
 struct RoutineReference: Decodable {
     var name: String?
     var title: String?
-    var displayTitle: String { title?.isEmpty == false ? title! : (name ?? "") }
+    var displayTitle: String { displayTitle(language: nil) }
+    func displayTitle(language: String?) -> String {
+        if let localized = RoutineStatus.builtinTitle(for: name, language: language) { return localized }
+        return title?.isEmpty == false ? title! : (name ?? "")
+    }
 }
 
 enum RoutineTime {

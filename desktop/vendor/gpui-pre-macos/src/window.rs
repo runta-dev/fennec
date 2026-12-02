@@ -2549,6 +2549,9 @@ extern "C" fn reset_cursor_rects(this: &Object, _: Sel) {
     // below is a valid NSCursor.
     unsafe {
         let _: () = msg_send![super(this, class!(NSView)), resetCursorRects];
+        if computer_owns_keyboard(this) {
+            return;
+        }
 
         let window_state = get_window_state(this);
         let cursor_style = window_state.lock().cursor_style;
@@ -2595,15 +2598,65 @@ extern "C" fn reset_cursor_rects(this: &Object, _: Sel) {
 }
 
 extern "C" fn handle_key_equivalent(this: &Object, _: Sel, native_event: id) -> BOOL {
+    unsafe {
+        let window: id = msg_send![this, window];
+        let responder: id = msg_send![window, firstResponder];
+        if !responder.is_null() && responder != this as *const Object as id {
+            let is_view: BOOL = msg_send![responder, isKindOfClass: class!(NSView)];
+            if is_view == YES {
+                let descendant: BOOL = msg_send![responder, isDescendantOf: this];
+                if descendant == YES {
+                    let mut view = responder;
+                    while !view.is_null() && view != this as *const Object as id {
+                        let handles: BOOL = msg_send![view, respondsToSelector: sel!(fennecPerformKeyEquivalent:)];
+                        if handles == YES {
+                            return msg_send![view, fennecPerformKeyEquivalent: native_event];
+                        }
+                        view = msg_send![view, superview];
+                    }
+                    return NO;
+                }
+            }
+        }
+    }
     handle_key_event(this, native_event, true)
 }
 
 extern "C" fn handle_key_down(this: &Object, _: Sel, native_event: id) {
+    if computer_owns_keyboard(this) {
+        return;
+    }
     handle_key_event(this, native_event, false);
 }
 
 extern "C" fn handle_key_up(this: &Object, _: Sel, native_event: id) {
+    if computer_owns_keyboard(this) {
+        return;
+    }
     handle_key_event(this, native_event, false);
+}
+
+fn computer_owns_keyboard(this: &Object) -> bool {
+    unsafe {
+        let window: id = msg_send![this, window];
+        let responder: id = msg_send![window, firstResponder];
+        if responder.is_null() || responder == this as *const Object as id {
+            return false;
+        }
+        let is_view: BOOL = msg_send![responder, isKindOfClass: class!(NSView)];
+        if is_view != YES {
+            return false;
+        }
+        let mut view = responder;
+        while !view.is_null() && view != this as *const Object as id {
+            let owns: BOOL = msg_send![view, respondsToSelector: sel!(fennecPerformKeyEquivalent:)];
+            if owns == YES {
+                return true;
+            }
+            view = msg_send![view, superview];
+        }
+        false
+    }
 }
 
 // Things to test if you're modifying this method:

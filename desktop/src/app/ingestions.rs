@@ -301,134 +301,215 @@ impl FennecWindow {
         cx.notify();
     }
 
+    fn routine_card(
+        &self,
+        project: &str,
+        st: &IngestionStatus,
+        face: Option<&board::WatcherFace>,
+        archived: bool,
+        has_next: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let project_owned = project.to_owned();
+        let name = st.name.clone();
+        // FEN-445 (second pass, like Grok Bot's Routines): only its
+        // icon, title and what it watches. How it is doing, its last
+        // catch and its ledger are in its modal, not here.
+        let flash = self
+            .watcher_flash
+            .get(&format!("{project}/{}", st.name))
+            .and_then(|at| super::motion_layer::flash(c("f_text").opacity(0.12), 9.0, *at));
+        let icon_color = if archived { c("f_muted") } else { c("f_text").opacity(ICON_ALPHA) };
+        let row = h_flex()
+            .id(SharedString::from(format!("ingestion-{}", st.name)))
+            .debug_selector({
+                let n = st.name.clone();
+                move || format!("ingestion-card-{n}")
+            })
+            .relative()
+            .w_full()
+            .px(px(11.0))
+            .py(px(7.0))
+            .gap(px(SLOT_GAP))
+            .rounded(px(9.0))
+            // FEN-394: no fill at rest, like the Sessions rows; only
+            // hover and press tint it.
+            .cursor_pointer()
+            .hover(|s| s.bg(c("f_line")))
+            .active(|s| s.bg(ui::press_bg()))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_ingestion(project_owned.clone(), name.clone(), window, cx)
+            }))
+            // The icon, centred on the two lines like Grok's.
+            .child(
+                h_flex()
+                    .debug_selector({
+                        let n = st.name.clone();
+                        move || format!("ingestion-icon-{n}")
+                    })
+                    .w(px(SLOT))
+                    .flex_none()
+                    .justify_center()
+                    // FEN-445: Grok Bot's secondary text colour (its
+                    // text at 68 %), not the muted grey: on light that
+                    // grey read as weaker than the title beside it.
+                    .child(watcher_icon(st, face, icon_color)),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(1.0))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap(px(6.0))
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(super::CARD_TITLE_LINE))
+                                    .line_height(px(super::CARD_TITLE_LINE))
+                                    .truncate()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c(if archived { "f_muted" } else { "f_text" }))
+                                    .child(title_of(st)),
+                            )
+                            .when_some((!archived).then(|| face.and_then(connection_badge)).flatten(), |d, (label, color)| {
+                                d.child(
+                                    div()
+                                        .debug_selector({
+                                            let n = st.name.clone();
+                                            move || format!("ingestion-connection-{n}")
+                                        })
+                                        .flex_none()
+                                        .text_size(px(11.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(c(color))
+                                        .child(label),
+                                )
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .debug_selector({
+                                        let n = st.name.clone();
+                                        move || format!("ingestion-what-{n}")
+                                    })
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.0))
+                                    .line_height(px(17.0))
+                                    .text_color(c("f_muted"))
+                                    .child(what_of(st, face)),
+                            ),
+                    ),
+            )
+            // FEN-410: the watcher just acted: a soft pulse, ~1 s.
+            .children(flash);
+        // FEN-445: rows parted by Sessions' hairline, not spaced cards.
+        v_flex().w_full().child(row).when(has_next, |d| d.child(Self::card_hairline())).into_any_element()
+    }
+
     fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, _now: u64, cx: &mut Context<Self>) -> AnyElement {
         // FEN-410: with no watcher, says so (FEN-453: one line, no
         // subtitle); with some, the list is just their cards (the user had an intro line, an ear on each card and a
         // "new sense" placeholder removed as noise).
         let builtins = self.routine_builtins_project.as_deref() == Some(project);
-        let routines: Vec<_> = feed.ingestions.iter()
-            .filter(|st| st.builtin.unwrap_or_else(|| !feed.faces.contains_key(&st.name)) == builtins)
-            .collect();
-        let count = routines.len();
-        let cards: Vec<_> = routines.into_iter().enumerate().map(|(index, st)| {
-            let project = project.to_owned();
-            let name = st.name.clone();
-            // FEN-445 (second pass, like Grok Bot's Routines): only its
-            // icon, title and what it watches. How it is doing, its last
-            // catch and its ledger are in its modal, not here.
-            let flash = self
-                .watcher_flash
-                .get(&format!("{project}/{}", st.name))
-                .and_then(|at| super::motion_layer::flash(c("f_text").opacity(0.12), 9.0, *at));
+        let mut active = Vec::new();
+        let mut archived = Vec::new();
+        for st in &feed.ingestions {
+            let is_builtin = st.builtin.unwrap_or_else(|| !feed.faces.contains_key(&st.name));
+            if is_builtin != builtins {
+                continue;
+            }
             let face = feed.faces.get(&st.name);
-            let row = h_flex()
-                .id(SharedString::from(format!("ingestion-{}", st.name)))
-                .debug_selector({
-                    let n = st.name.clone();
-                    move || format!("ingestion-card-{n}")
-                })
-                .relative()
-                .w_full()
-                .px(px(11.0))
-                .py(px(7.0))
-                .gap(px(SLOT_GAP))
-                .rounded(px(9.0))
-                // FEN-394: no fill at rest, like the Sessions rows; only
-                // hover and press tint it.
-                .cursor_pointer()
-                .hover(|s| s.bg(c("f_line")))
-                .active(|s| s.bg(ui::press_bg()))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_ingestion(project.clone(), name.clone(), window, cx)
-                }))
-                // The icon, centred on the two lines like Grok's.
-                .child(
-                    h_flex()
-                        .debug_selector({
-                            let n = st.name.clone();
-                            move || format!("ingestion-icon-{n}")
-                        })
-                        .w(px(SLOT))
-                        .flex_none()
-                        .justify_center()
-                        // FEN-445: Grok Bot's secondary text colour (its
-                        // text at 68 %), not the muted grey: on light that
-                        // grey read as weaker than the title beside it.
-                        .child(watcher_icon(st, face, c("f_text").opacity(ICON_ALPHA))),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(1.0))
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .gap(px(6.0))
-                                .items_center()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .h(px(super::CARD_TITLE_LINE))
-                                        .line_height(px(super::CARD_TITLE_LINE))
-                                        .truncate()
-                                        .text_size(px(13.5))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(c(if face.is_some_and(|face| face.state == "retired") { "f_muted" } else { "f_text" }))
-                                        .child(title_of(st)),
-                                )
-                                .when_some(face.and_then(connection_badge), |d, (label, color)| {
-                                    d.child(
-                                        div()
-                                            .debug_selector({
-                                                let n = st.name.clone();
-                                                move || format!("ingestion-connection-{n}")
-                                            })
-                                            .flex_none()
-                                            .text_size(px(11.5))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(c(color))
-                                            .child(label),
-                                    )
-                                }),
-                        )
-                        .child(
-                            h_flex()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .debug_selector({
-                                            let n = st.name.clone();
-                                            move || format!("ingestion-what-{n}")
-                                        })
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(12.0))
-                                        .line_height(px(17.0))
-                                        .text_color(c("f_muted"))
-                                        .child(what_of(st, face)),
-                                ),
-                        ),
-                )
-                // FEN-410: the watcher just acted: a soft pulse, ~1 s.
-                .children(flash);
-            // FEN-445: rows parted by Sessions' hairline, not spaced cards.
-            v_flex().w_full().child(row).when(index + 1 < count, |d| d.child(Self::card_hairline()))
-        }).collect();
+            if !builtins && is_retired(st, face) {
+                archived.push((st, face));
+            } else {
+                active.push((st, face));
+            }
+        }
+        let active_count = active.len();
+        let archived_count = archived.len();
+        let archived_open = !builtins && self.routine_archived_open.contains(project);
+        let cards: Vec<_> = active
+            .into_iter()
+            .enumerate()
+            .map(|(index, (st, face))| self.routine_card(project, st, face, false, index + 1 < active_count, cx))
+            .collect();
+        let archived_cards: Vec<_> = if archived_open {
+            archived
+                .into_iter()
+                .enumerate()
+                .map(|(index, (st, face))| self.routine_card(project, st, face, true, index + 1 < archived_count, cx))
+                .collect()
+        } else {
+            Vec::new()
+        };
         // FEN-386: same top gap under the tabs as Sessions' first group label.
         v_flex()
             .pt(px(super::SIDE_LIST_TOP))
             .when(builtins, |view| view.child(
                 self.routine_navigation(project, true, cx)
             ))
-            .when(count == 0, |view| view.child(
+            .when(active_count == 0 && archived_count == 0, |view| view.child(
                 div().px(px(11.0)).py(px(14.0)).text_size(px(13.0))
                     .text_color(c("f_muted")).child(t("ingestions_none"))
             ))
             .children(cards)
+            .when(!builtins && archived_count > 0, |view| {
+                view.child(self.routine_archived_header(project, archived_count, archived_open, cx))
+                    .children(archived_cards)
+            })
             .when(!builtins, |view| view.child(self.routine_navigation(project, false, cx)))
+            .into_any_element()
+    }
+
+    fn routine_archived_header(&self, project: &str, count: usize, open: bool, cx: &mut Context<Self>) -> AnyElement {
+        let project = project.to_owned();
+        let chevron = ui::icon("chevron", 13.0, c("f_muted"));
+        let chevron = if open {
+            chevron
+        } else {
+            chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))
+        };
+        h_flex()
+            .id("routine-archived")
+            .debug_selector(|| "routine-archived".into())
+            .w_full()
+            .items_center()
+            .gap(px(6.0))
+            .px(px(11.0))
+            .py(px(9.0))
+            .rounded(px(9.0))
+            .text_size(px(13.0))
+            .text_color(c("f_muted"))
+            .cursor_pointer()
+            .hover(|style| style.bg(c("f_line")))
+            .active(|style| style.bg(ui::press_bg()))
+            .child(div().flex_1().min_w_0().child(t("routine_archived")))
+            .child(
+                div()
+                    .debug_selector(|| "routine-archived-count".into())
+                    .flex_none()
+                    .text_size(px(12.0))
+                    .text_color(c("f_muted"))
+                    .child(count.to_string()),
+            )
+            .child(chevron)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.routine_archived_open.remove(&project) {
+                    this.routine_archived_open.insert(project.clone());
+                }
+                cx.notify();
+            }))
             .into_any_element()
     }
 
@@ -595,7 +676,7 @@ impl FennecWindow {
         };
         m.stop = StopStep::Stopping;
         m.action_error = false;
-        let (project, name, me) = (m.project.clone(), m.name.clone(), self.me.clone());
+        let (project, name, me) = (m.project.clone(), m.name.clone(), self.author());
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             let (p, n) = (project.clone(), name.clone());
@@ -677,7 +758,10 @@ impl FennecWindow {
         );
         // FEN-388: the header names it; how it is doing is the Overview's
         // first line, in words.
-        let title = st.as_ref().map(title_of).unwrap_or_else(|| m.name.clone());
+        let title = st
+            .as_ref()
+            .map(title_of)
+            .unwrap_or_else(|| builtin_title(&m.name).unwrap_or_else(|| m.name.clone()));
         let header = h_flex()
             .h(px(44.0))
             .flex_none()
@@ -1149,16 +1233,27 @@ fn health_word(health: &str) -> String {
     }
 }
 
+pub(in crate::app) fn builtin_title_in(name: &str, language: &str) -> Option<String> {
+    let key = match name {
+        "board-patrol" => "ingestion_title_board_patrol",
+        watcher_ledger::REVIEW => "ingestion_title_watcher_review",
+        watcher_ledger::DEMAND => "ingestion_title_demand_review",
+        "agenda" => "ingestion_title_agenda",
+        "agenda-align" => "ingestion_title_agenda_align",
+        _ => return None,
+    };
+    Some(crate::i18n::text_in(key, language))
+}
+
+pub(in crate::app) fn builtin_title(name: &str) -> Option<String> {
+    builtin_title_in(name, crate::i18n::language())
+}
+
 fn title_of(st: &IngestionStatus) -> String {
-    match st.name.as_str() {
-        "board-patrol" => t("ingestion_title_board_patrol"),
-        watcher_ledger::REVIEW => t("ingestion_title_watcher_review"),
-        watcher_ledger::DEMAND => t("ingestion_title_demand_review"),
-        "agenda" => t("ingestion_title_agenda"),
-        "agenda-align" => t("ingestion_title_agenda_align"),
-        _ if !st.title.is_empty() => st.title.clone(),
-        _ => st.name.clone(),
+    if let Some(title) = builtin_title(&st.name) {
+        return title;
     }
+    if !st.title.is_empty() { st.title.clone() } else { st.name.clone() }
 }
 
 fn about_of(st: &IngestionStatus) -> String {
@@ -1178,7 +1273,9 @@ fn about_of(st: &IngestionStatus) -> String {
 /// A duration in minutes or hours, e.g. "5 min".
 fn span(ms: u64) -> String {
     let m = ms / 60_000;
-    if m >= 120 {
+    // FEN-639: a whole number of hours reads as hours ("every 1 h", not
+    // "every 60 min"); other spans under two hours stay in minutes.
+    if m >= 120 || (m >= 60 && m % 60 == 0) {
         tf("ingestion_hours", &[("n", &(m / 60).to_string())])
     } else if m >= 1 {
         tf("ingestion_minutes", &[("n", &m.to_string())])
@@ -1269,6 +1366,8 @@ fn event_words(e: &IngestionEvent) -> String {
         "action" => {
             let detail = e.detail.as_str();
             let did = match e.verb.as_str() {
+                "create" => tf("ingestion_v_create", &[("text", detail)]),
+                "stop" => t("ingestion_v_stop"),
                 "follow_up" => tf("ingestion_v_follow_up", &[("text", detail)]),
                 "retry" => t("ingestion_v_retry"),
                 "done" => t("ingestion_v_done"),
@@ -1378,12 +1477,13 @@ const WATCHER_ICON: f32 = 16.0;
 /// `--sand-text-secondary`: #1c1c1c at 68 % light, #f5f5f5 at 66 % dark).
 const ICON_ALPHA: f32 = 0.68;
 
+fn is_retired(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> bool {
+    face.is_some_and(|face| face.state == "retired") || st.health == "retired"
+}
+
 fn connection_badge(face: &board::WatcherFace) -> Option<(String, &'static str)> {
     let (key, color) = match face.connection.as_str() {
-        "connected" => ("connection_connected", "ok"),
         "reauth" => ("connection_reauth", "working"),
-        "error" => ("connection_error", "danger"),
-        "disconnected" => ("connection_disconnected", "f_muted"),
         _ => return None,
     };
     Some((t(key), color))
@@ -1508,14 +1608,47 @@ struct EventRow {
 /// Runs and events as table rows, newest first. An owner agent action
 /// about a thread goes on the row of the finding it answers (same thread
 /// and finding, within `MERGE_MS`) instead of a second row saying the same.
+/// FEN-642: a script run that found items is merged into the concrete finding
+/// row(s) emitted by that same run, and duplicate review-list events within
+/// the same minute are collapsed to one row.
 fn event_rows(st: &IngestionStatus, events: &[IngestionEvent]) -> Vec<EventRow> {
-    let mut rows: Vec<(u64, EventRow)> = st.runs.iter().map(|b| (sessions::rfc3339_ms(&b.at), run_row(st, b))).collect();
+    const RUN_FINDING_WINDOW_MS: u64 = 10_000;
+    const REVIEW_DEDUP_MS: u64 = 60_000;
+    let finding_times: Vec<u64> = events
+        .iter()
+        .filter(|e| e.kind == "finding")
+        .map(|e| sessions::rfc3339_ms(&e.at))
+        .filter(|&at| at > 0)
+        .collect();
+    let mut rows: Vec<(u64, EventRow)> = st
+        .runs
+        .iter()
+        .filter_map(|b| {
+            let at = sessions::rfc3339_ms(&b.at);
+            let redundant_script_run = st.name != "board-patrol"
+                && b.ok
+                && b.items > 0
+                && at > 0
+                && finding_times.iter().any(|&f_at| at.abs_diff(f_at) <= RUN_FINDING_WINDOW_MS);
+            (!redundant_script_run).then(|| (at, run_row(st, b)))
+        })
+        .collect();
     let mut sorted: Vec<&IngestionEvent> = events.iter().collect();
     sorted.sort_by_key(|e| (sessions::rfc3339_ms(&e.at), e.id));
     // Findings an action may still land on: (row index, ref, code, at).
     let mut findings: Vec<(usize, &str, &str, u64)> = Vec::new();
+    let mut last_review: Option<(u64, Option<u64>)> = None;
     for e in sorted {
         let at = sessions::rfc3339_ms(&e.at);
+        if e.kind == "review" {
+            let count = review_count(e);
+            if let Some((prev_at, prev_count)) = last_review {
+                if count == prev_count && at.saturating_sub(prev_at) <= REVIEW_DEDUP_MS {
+                    continue;
+                }
+            }
+            last_review = Some((at, count));
+        }
         if e.kind == "action" && !e.reference.is_empty() {
             let found = findings
                 .iter()
@@ -1617,6 +1750,8 @@ fn event_row(e: &IngestionEvent) -> EventRow {
                 row.action = did;
                 if let Some(w) = finding_what(e) {
                     row.what = w;
+                } else if !e.detail.trim().is_empty() {
+                    row.what = e.detail.trim().to_owned();
                 }
                 row.more.extend(action_more(e));
             }
@@ -1693,6 +1828,8 @@ fn review_count(e: &IngestionEvent) -> Option<u64> {
 /// The owner agent's action in a few words, for the Action column.
 fn action_word(e: &IngestionEvent) -> Option<String> {
     let key = match e.verb.as_str() {
+        "create" => "ingestion_a_create",
+        "stop" => "ingestion_a_stop",
         "follow_up" => "ingestion_a_follow_up",
         "retry" => "ingestion_a_retry",
         "done" => "ingestion_a_done",
@@ -1728,17 +1865,45 @@ fn health_tone(health: &str) -> &'static str {
 /// The supervisor's checks: (passes, name, what it found).
 #[cfg(test)]
 mod tests {
+    /// FEN-639: an hourly routine said "Checks every 60 min".
+    #[test]
+    fn whole_hours_read_as_hours() {
+        use crate::i18n::tf;
+        let min = 60_000;
+        assert_eq!(super::span(60 * min), tf("ingestion_hours", &[("n", "1")]));
+        assert_eq!(super::span(90 * min), tf("ingestion_minutes", &[("n", "90")]));
+        assert_eq!(super::span(59 * min), tf("ingestion_minutes", &[("n", "59")]));
+        assert_eq!(super::span(6 * 60 * min), tf("ingestion_hours", &[("n", "6")]));
+    }
+
+    /// FEN-639: a fire Fennec was woken for showed "Handling it" (and the
+    /// Chinese "in progress" wording) hours after the work was done. The
+    /// label must not claim it is ongoing.
+    #[test]
+    fn a_woken_fire_does_not_read_as_still_in_progress() {
+        for (lang, ongoing) in [("en-US", "Handling"), ("zh-CN", "\u{4e2d}")] {
+            let text = crate::i18n::text_in("ingestion_a_woken", lang);
+            assert!(!text.is_empty() && !text.contains(ongoing), "{lang}: {text}");
+        }
+    }
+
     #[test]
     fn builtin_copy_and_schedules_follow_the_catalog() {
-        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review"];
-        let keys = ["agenda", "agenda_align", "board_patrol", "watcher_review"];
+        let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
+        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review", "demand-review"];
+        let keys = ["agenda", "agenda_align", "board_patrol", "watcher_review", "demand_review"];
         for (name, key) in names.into_iter().zip(keys) {
             let status = crate::board::IngestionStatus { name: name.into(), cadence: 600_000_000_000, ..Default::default() };
             assert_eq!(super::title_of(&status), crate::i18n::t(&format!("ingestion_title_{key}")));
-            if name != "board-patrol" {
+            let en = super::builtin_title_in(name, "en-US").unwrap();
+            let zh = super::builtin_title_in(name, "zh-CN").unwrap();
+            assert!(!han(&en) && en != name && en != "Board patrol", "{name}: {en}");
+            assert!(han(&zh) && zh != name && zh != "Board patrol", "{name}: {zh}");
+            if !matches!(name, "board-patrol" | "demand-review") {
                 assert_eq!(super::routine_schedule(&status, None, 0), crate::i18n::t(&format!("routine_schedule_{key}")));
             }
         }
+        assert_eq!(super::builtin_title_in("ci-main-standing-fix", "zh-CN"), None);
     }
 
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
@@ -2018,6 +2183,78 @@ mod tests {
         assert_eq!(last_seen(&d.status, Some(&ledger), now), Some(crate::sessions::age(crate::sessions::rfc3339_ms("2026-12-01T12:45:01Z"), now)));
         let fresh: crate::board::IngestionDetail = serde_json::from_str(r#"{"status": {"name": "new", "health": "starting"}}"#).unwrap();
         assert_eq!(last_seen(&fresh.status, None, now), None);
+    }
+
+    /// FEN-642: script routine runs with findings merge into the concrete
+    /// finding row; duplicate review-list events in the same minute collapse;
+    /// Work progress actions display their detail and localized verb; schedule
+    /// copy accurately reflects actual behavior without internal terms.
+    #[test]
+    fn fen642_routine_results_are_accurate_and_deduplicated() {
+        // 1. Script routine: redundant "Checked; found 1" run is omitted when
+        //    the concrete finding from that same run is present.
+        let script_raw = r#"{
+          "status": {"name": "daily-e2e-ux", "title": "Daily UX", "health": "ok", "cadence": 3600000000000,
+            "runs": [
+              {"at": "2026-12-02T17:16:06.440Z", "ok": true, "items": 1},
+              {"at": "2026-12-02T16:16:06.440Z", "ok": true, "items": 0},
+              {"at": "2026-12-02T15:16:06.440Z", "ok": false, "error": "exit 1"}
+            ]},
+          "events": [
+            {"id": 1, "at": "2026-12-02T17:16:06.436Z", "ingestion": "daily-e2e-ux", "kind": "finding",
+             "code": "fix", "verb": "filed", "ref": "FEN-639", "number": 639,
+             "text": "2026-12-03-01 UX patrol: filed FEN-639",
+             "detail": "2026-12-03-01 UX patrol"}
+          ]
+        }"#;
+        let script: crate::board::IngestionDetail = serde_json::from_str(script_raw).unwrap();
+        let rows = event_rows(&script.status, &script.events);
+        assert_eq!(rows.len(), 3, "{rows:#?}");
+        assert_eq!(rows[0].key, "event-1");
+        assert_eq!(rows[0].what, "2026-12-03-01 UX patrol");
+        assert!(rows.iter().all(|r| r.key != "run-2026-12-02T17:16:06.440Z"));
+        assert!(rows.iter().any(|r| r.key == "run-2026-12-02T16:16:06.440Z"));
+        assert!(rows.iter().any(|r| r.key == "run-2026-12-02T15:16:06.440Z"));
+
+        // 2. Task recovery: duplicate review_list events in the same minute collapse.
+        let patrol_raw = r#"{
+          "status": {"name": "board-patrol", "health": "ok", "runs": []},
+          "events": [
+            {"id": 399, "at": "2026-12-02T17:00:25.405Z", "ingestion": "board-patrol", "kind": "review", "code": "review_list", "count": 10},
+            {"id": 400, "at": "2026-12-02T17:00:25.415Z", "ingestion": "board-patrol", "kind": "review", "code": "review_list", "count": 10},
+            {"id": 401, "at": "2026-12-02T17:05:25.000Z", "ingestion": "board-patrol", "kind": "review", "code": "review_list", "count": 10}
+          ]
+        }"#;
+        let patrol: crate::board::IngestionDetail = serde_json::from_str(patrol_raw).unwrap();
+        let patrol_rows = event_rows(&patrol.status, &patrol.events);
+        assert_eq!(patrol_rows.len(), 2, "{patrol_rows:#?}");
+
+        // 3. Work progress actions: create, follow_up, done show their detail and localized verb.
+        let agenda_raw = r#"{
+          "status": {"name": "agenda", "health": "ok", "runs": []},
+          "events": [
+            {"id": 1, "at": "2026-12-02T17:10:00Z", "ingestion": "agenda", "kind": "action", "ref": "FEN-642", "number": 642, "verb": "create", "detail": "Fix routine results"},
+            {"id": 2, "at": "2026-12-02T17:12:00Z", "ingestion": "agenda", "kind": "action", "ref": "FEN-642", "number": 642, "verb": "follow_up", "detail": "Add tests"},
+            {"id": 3, "at": "2026-12-02T17:20:00Z", "ingestion": "agenda", "kind": "action", "ref": "FEN-642", "number": 642, "verb": "done", "detail": "Fix routine results"}
+          ]
+        }"#;
+        let agenda: crate::board::IngestionDetail = serde_json::from_str(agenda_raw).unwrap();
+        let agenda_rows = event_rows(&agenda.status, &agenda.events);
+        assert_eq!(agenda_rows.len(), 3);
+        assert_eq!(agenda_rows[0].what, "Fix routine results");
+        assert_eq!(agenda_rows[0].action, crate::i18n::t("ingestion_a_done"));
+        assert_eq!(agenda_rows[1].what, "Add tests");
+        assert_eq!(agenda_rows[1].action, crate::i18n::t("ingestion_a_follow_up"));
+        assert_eq!(agenda_rows[2].what, "Fix routine results");
+        assert_eq!(agenda_rows[2].action, crate::i18n::t("ingestion_a_create"));
+
+        // 4. Schedule copy: no "conditions are met" wording in en-US or zh-CN.
+        for key in ["routine_every", "routine_continuous", "routine_condition", "routine_next"] {
+            for (lang, banned) in [("en-US", "conditions are met"), ("zh-CN", "\u{6ee1}\u{8db3}\u{6761}\u{4ef6}")] {
+                let text = crate::i18n::text_in(key, lang);
+                assert!(!text.is_empty() && !text.to_lowercase().contains(banned), "{key} ({lang}): {text}");
+            }
+        }
     }
 }
 

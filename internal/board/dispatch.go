@@ -53,6 +53,32 @@ func (s Store) SyncedAt() time.Time {
 	return report.At
 }
 
+// InitialSyncDone reports whether this local board replica has completed its
+// first full event catch-up from the cloud. Before it is true, a new Mac's
+// local replica is incomplete (missing projects, missing threads, or half-
+// replayed with deleted projects still visible), so UI calls route directly to
+// the cloud board until initial catch-up finishes (FEN-587).
+func (s Store) InitialSyncDone() bool {
+	if s.Role == "cloud" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(s.root(), "initial-sync-done.json"))
+	return err == nil
+}
+
+// MarkInitialSyncDone records that the local replica has caught up with the
+// cloud's event journal at least once, enabling local reads and writes.
+func (s Store) MarkInitialSyncDone() error {
+	if s.Role == "cloud" || s.InitialSyncDone() {
+		return nil
+	}
+	err := writeJSON(filepath.Join(s.root(), "initial-sync-done.json"), map[string]any{"at": s.now()})
+	if err == nil {
+		notifyChanged()
+	}
+	return err
+}
+
 // SyncBlockedOtherComputer: this Mac's replica belongs to another cloud
 // computer (or account), so replication refuses the current one.
 const SyncBlockedOtherComputer = "other_computer"
@@ -182,6 +208,10 @@ func closeHint(r Request) string {
 // names only the root of the queue's OKF knowledge bundle; the agent decides
 // what goes in it and how it is arranged.
 func RunPrompt(p Project, r Request, command string) string {
+	return runPrompt(p, r, command) + fmt.Sprintf("\nTo ask in the channel with an inline form, send JSON {\"question\":\"...\",\"form\":{\"kind\":\"form\",\"fields\":[...]}} on stdin to: %s form %s %d %s %s\nUse kind decision for approval and task for an action the person must complete (done/cannot). Field kinds: single, multi, text; options are {id,label}, other permits a custom answer, stepwise asks one field at a time. For a native waiting question preserve its exact question_id and question/option order; its reply uses the existing thread answer path automatically. Password entry is unavailable; never request credentials or payment data in forms or messages.\n", command, p.ID, r.Number, r.Agent, r.Session)
+}
+
+func runPrompt(p Project, r Request, command string) string {
 	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
 }
 
@@ -197,7 +227,7 @@ func zoneNote(p Project, now time.Time) string {
 }
 
 func knowledgeNote(p Project) string {
-	return fmt.Sprintf("Queue knowledge: ~/.fen/board/projects/%s/knowledge/ is this queue's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md); people read it in Fennec. Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this queue should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates. Two of its notes are fixed: TASTE.md (how the person likes things: design, wording, how work is done) and AGENDA.md (what the project is for and what is being worked on: Goal, Recently done, Now, Next, Later, titled in the person's language, e.g. %s; each a nested \"- [ ]\" task tree whose top-level items read on their own, one short item per line; thread keys only at the end of Recently done's and Now's second-level items, never #N). Above them, ~/.fen/board/knowledge/TASTE.md is the person's taste in all their projects (how they like work done, what agents may do without asking, wording); the project's TASTE.md wins where they differ. Read all three before UI, copy or product decisions and follow them; when the person states a lasting preference in this thread, add it as one short line with its source (the thread), unless an entry already says it: to the shared TASTE.md when it holds for all their projects, else to the project's; a goal or change of direction goes to AGENDA.md › Goal, and a loose end you leave to AGENDA.md › Now, under its upkeep item (the one that keeps builds green and small bugs fixed), as \"  - [ ] … (KEY-n)\". Never delete or rename them.", p.ID, strings.Join(AgendaTitles("zh"), " / "))
+	return fmt.Sprintf("Queue knowledge: ~/.fen/board/projects/%s/knowledge/ is this queue's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md); people read it in Fennec. Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this queue should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates. Two of its notes are fixed: TASTE.md (how the person likes things: design, wording, how work is done) and AGENDA.md (what the project is for and what is being worked on: Goals, Priorities, Working, Upcoming milestones, Backlog, Shipped, titled in the person's language, e.g. %s; each a nested \"- [ ]\" task tree whose top-level items read on their own, one short item per line; thread keys only at the end of Priorities', Working's and Shipped's second-level items, never #N). Above them, ~/.fen/board/knowledge/TASTE.md is the person's taste in all their projects (how they like work done, what agents may do without asking, wording); the project's TASTE.md wins where they differ. Read all three before UI, copy or product decisions and follow them; when the person states a lasting preference in this thread, add it as one short line with its source (the thread), unless an entry already says it: to the shared TASTE.md when it holds for all their projects, else to the project's; a goal or change of direction goes to AGENDA.md › Goals, and a loose end you leave to AGENDA.md › Working, under its upkeep item (the one that keeps builds green and small bugs fixed), as \"  - [ ] … (KEY-n)\". Never delete or rename them.", p.ID, strings.Join(AgendaTitles("zh"), " / "))
 }
 
 // threadsNote points the agent at the queue's mirrored threads (THI-103) and

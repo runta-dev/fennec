@@ -117,6 +117,9 @@ func summarizeModels(uses []modelUse, loc *time.Location) *ModelStats {
 	days := map[string]bool{}
 	for _, u := range uses {
 		model := modelName(u.model)
+		if isNonUserModel(model) {
+			continue
+		}
 		m.Uses++
 		m.ByModel[model]++
 		when := time.UnixMilli(u.ms).In(loc)
@@ -126,6 +129,9 @@ func summarizeModels(uses []modelUse, loc *time.Location) *ModelStats {
 			months[month] = map[string]int{}
 		}
 		months[month][model]++
+	}
+	if m.Uses == 0 {
+		return nil
 	}
 	m.Top = top(m.ByModel)
 	m.ByMonth = months
@@ -189,8 +195,10 @@ type Overlap struct {
 	SerialMinutes int `json:"serial_minutes"`
 	// SerialPercent is the share of active time with exactly one session
 	// active, rounded to a whole percent.
-	SerialPercent     int `json:"serial_percent"`
-	OverlapMinutes    int `json:"overlap_minutes"`
+	SerialPercent  int `json:"serial_percent"`
+	OverlapMinutes int `json:"overlap_minutes"`
+	// ParallelMinutes is active minutes with 3+ sessions running concurrently.
+	ParallelMinutes   int `json:"parallel_minutes"`
 	CrossAgentMinutes int `json:"cross_agent_minutes"`
 	MaxSessions       int `json:"max_concurrent_sessions"`
 	MaxAgents         int `json:"max_concurrent_agents"`
@@ -268,7 +276,7 @@ func computeOverlap(all []taggedSession) *Overlap {
 	})
 	active := map[int]int{}
 	overlapping, cross := map[int]bool{}, map[int]bool{}
-	var activeMS, overlapMS, crossMS int64
+	var activeMS, overlapMS, parallelMS, crossMS int64
 	for i, e := range edges {
 		if e.delta > 0 {
 			active[e.id]++
@@ -296,12 +304,15 @@ func computeOverlap(all []taggedSession) *Overlap {
 				}
 			}
 		}
+		if len(active) >= 3 {
+			parallelMS += span
+		}
 		if len(agents) > 1 {
 			crossMS += span
 		}
 	}
 	minute := time.Minute.Milliseconds()
-	o.ActiveMinutes, o.OverlapMinutes, o.CrossAgentMinutes = int(activeMS/minute), int(overlapMS/minute), int(crossMS/minute)
+	o.ActiveMinutes, o.OverlapMinutes, o.ParallelMinutes, o.CrossAgentMinutes = int(activeMS/minute), int(overlapMS/minute), int(parallelMS/minute), int(crossMS/minute)
 	o.SerialMinutes = int((activeMS - overlapMS) / minute)
 	if activeMS > 0 {
 		o.SerialPercent = int(((activeMS-overlapMS)*100 + activeMS/2) / activeMS)

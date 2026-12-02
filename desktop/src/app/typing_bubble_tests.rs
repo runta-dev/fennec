@@ -132,3 +132,60 @@ fn a_list_scrolled_up_stays_put(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("main-typing").is_some());
     app.read_with(cx, |app, _| assert_eq!(app.main.scroll.offset().y, y));
 }
+
+/// FEN-609: when no cloud agent is signed in, a sent message shows no typing
+/// bubble and instead renders a restrained menu-bar sign-in notice whole above
+/// the composer; once an agent is ready, the notice gives way to the typing
+/// bubble.
+#[gpui::test]
+fn no_typing_bubble_when_no_agent_signed_in(cx: &mut TestAppContext) {
+    use super::main_channel::readiness::AgentReadiness;
+
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.main.agent_readiness = AgentReadiness::SignInRequired;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    read(&app, cx, MainChannel { messages: vec![message(41, false)], handled: Some(39), next: 42, ..Default::default() });
+    assert!(cx.debug_bounds("main-typing").is_none(), "typing bubble must not spin when no agent is signed in");
+    let notice = cx.debug_bounds("main-agent-notice").expect("sign-in notice bubble");
+    assert!(cx.debug_bounds("main-agent-open-menubar").is_some(), "open menu bar action");
+    let last = cx.debug_bounds("main-message-41").expect("last message");
+    let input = cx.debug_bounds("main-input").expect("box");
+    assert!(notice.top() >= last.bottom(), "notice sits below the last message");
+    assert!(notice.bottom() <= input.top(), "notice sits whole above the box");
+
+    // Once an agent becomes ready, the notice clears and typing resumes.
+    app.update(cx, |app, cx| {
+        app.main.agent_readiness = AgentReadiness::ReadyOrUnknown;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-agent-notice").is_none());
+    assert_typing_in_view(cx, "main-message-41");
+}
+
+/// FEN-609 / FEN-596: when an agent still needs a model, show the "Choose a
+/// model" action instead of the typing bubble; if the owner agent actually
+/// starts working, the typing bubble takes precedence.
+#[gpui::test]
+fn model_selection_required_shows_choose_model_action(cx: &mut TestAppContext) {
+    use super::main_channel::readiness::AgentReadiness;
+
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.main.agent_readiness = AgentReadiness::ModelSelectionRequired { agent: "codex".into() };
+        cx.notify();
+    });
+    cx.run_until_parked();
+    read(&app, cx, MainChannel { messages: vec![message(41, false)], handled: Some(39), next: 42, ..Default::default() });
+    assert!(cx.debug_bounds("main-typing").is_none());
+    assert!(cx.debug_bounds("main-agent-notice").is_some());
+    assert!(cx.debug_bounds("main-agent-choose-model").is_some());
+
+    // If the cloud computer's owner agent is actually working, show typing.
+    read(&app, cx, MainChannel { working: true, handled: Some(41), next: 42, ..Default::default() });
+    assert!(cx.debug_bounds("main-agent-notice").is_none());
+    assert_typing_in_view(cx, "main-message-41");
+}

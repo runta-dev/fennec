@@ -1,0 +1,317 @@
+import SwiftUI
+
+struct FormOption: Codable, Identifiable {
+    var id: String
+    var label: String
+}
+
+struct FormField: Codable, Identifiable {
+    var id: String
+    var label: String
+    var kind: String
+    var required: Bool?
+    var options: [FormOption]?
+    var other: Bool?
+    var format: String?
+    var use: FormSecretUse?
+}
+
+struct FormSecretUse: Codable {
+    var url: String
+    var method: String
+    var header: String?
+    var prefix: String?
+    var json_field: String?
+    var body: [String: String]?
+}
+
+struct FormValue: Codable {
+    var text: String?
+    var picks: [String]?
+    var other: String?
+    var secret_ref: String?
+}
+
+struct FormResponse: Codable {
+    var values: [String: FormValue]?
+    var action: String?
+}
+
+struct MessageForm: Codable {
+    var kind: String
+    var state: String
+    var fields: [FormField]?
+    var stepwise: Bool?
+    var response: FormResponse?
+    var session: String?
+}
+
+struct MessageFormView: View {
+    var projectID: String
+    var messageID: Int
+    var form: MessageForm
+    var refresh: () async -> Void
+    var returnFocus: () -> Void = {}
+    var sendAnswer: (([String: FormValue], [String: String], String) async throws -> MessageForm)? = nil
+    @Environment(QueueStore.self) private var queues
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var values: [String: FormValue] = [:]
+    @State private var secrets: [String: String] = [:]
+    @State private var step = 0
+    @State private var busy = false
+    @State private var error = ""
+    @State private var submitted = false
+    @State private var closedResponse = false
+    @State private var hovered: String?
+    @State private var activeField: String?
+    @FocusState private var focused: String?
+
+    private var closed: Bool { form.state == "closed" || closedResponse }
+
+    private var fields: [FormField] { form.fields ?? [] }
+    private var shownFields: [FormField] {
+        if form.stepwise == true && !closed { return fields.indices.contains(step) ? [fields[step]] : [] }
+        return fields
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if (form.state != "pending" && !closed) || submitted {
+                HStack {
+                    Spacer()
+                    Text("✓ " + settledLabel).font(.caption).foregroundStyle(.secondary)
+                }
+            } else if !fields.contains(where: { $0.kind == "password" }) {
+                ForEach(shownFields) { field in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(field.label).font(.system(size: 16, weight: .semibold))
+                            if field.required == true && field.kind != "single" && field.kind != "multi" {
+                                Text(L10n.text("desktop.form_required")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(.top, 4).padding(.bottom, 12)
+                        if field.kind == "single" || field.kind == "multi" {
+                            ForEach(Array((field.options ?? []).enumerated()), id: \.element.id) { index, option in
+                                Button {
+                                    var value = values[field.id] ?? FormValue()
+                                    if field.kind == "single" {
+                                        value.picks = [option.id]
+                                        value.other = nil
+                                    } else if value.picks?.contains(option.id) == true {
+                                        value.picks?.removeAll { $0 == option.id }
+                                    } else {
+                                        value.picks = (value.picks ?? []) + [option.id]
+                                    }
+                                    values[field.id] = value
+                                    error = ""
+                                    if field.kind == "single" && (fields.count == 1 || form.stepwise == true) { advance() }
+                                } label: {
+                                    HStack(alignment: .top, spacing: 10) {
+                                        letter(index, selected: values[field.id]?.picks?.contains(option.id) == true || hovered == field.id + option.id)
+                                        Text(option.label).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
+                                    }.padding(.vertical, 8).frame(minHeight: 40).contentShape(Rectangle())
+                                }.buttonStyle(FormRowStyle())
+                                .onHover { hovered = $0 ? field.id + option.id : nil }
+                            }
+                            if field.other == true {
+                                HStack(spacing: 10) {
+                                    letter(field.options?.count ?? 0, selected: focused == field.id || !(values[field.id]?.other ?? "").isEmpty)
+                                    TextField(L10n.text("desktop.form_something_else"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
+                                    var current = values[field.id] ?? FormValue()
+                                    current.other = value
+                                    if field.kind == "single" && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { current.picks = [] }
+                                    values[field.id] = current
+                                    error = ""
+                                    })).textFieldStyle(.plain).focused($focused, equals: field.id).accessibilityIdentifier("form-other-input-" + field.id)
+                                }.padding(.vertical, 8).frame(minHeight: 40)
+                                    .background(focused == field.id ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 14))
+                                    .contentShape(Rectangle()).onTapGesture { if !closed && !busy { focused = field.id } }
+                            }
+                        } else if field.kind == "password" {
+                            if let target = field.use {
+                                Text(L10n.text("desktop.form_secret_use").replacingOccurrences(of: "{destination}", with: target.url)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            SecureField(field.label, text: Binding(get: { secrets[field.id] ?? "" }, set: { secrets[field.id] = $0 }))
+                                .textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
+                                .textFieldStyle(.roundedBorder)
+                                .focused($focused, equals: field.id)
+                        } else {
+                            TextField(field.label, text: Binding(get: { values[field.id]?.text ?? "" }, set: { values[field.id] = FormValue(text: $0) }))
+                                .keyboardType(field.format == "email" ? .emailAddress : field.format == "number" ? .numbersAndPunctuation : .default)
+                                .textFieldStyle(.roundedBorder)
+                                .focused($focused, equals: field.id)
+                        }
+                    }
+                }
+                if closed { Text(L10n.text("desktop.form_closed")).font(.caption).foregroundStyle(.secondary) }
+                if !closed && !error.isEmpty { Text(error).font(.caption).foregroundStyle(.secondary) }
+                if !closed {
+                HStack(spacing: 12) {
+                    if form.stepwise == true {
+                        if step > 0 { Button(L10n.text("desktop.form_back")) { releaseFocus(); step -= 1; error = "" }.buttonStyle(.plain).accessibilityIdentifier("form-back") }
+                        Text("\(step + 1) / \(fields.count)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if busy { ProgressView().controlSize(.small) }
+                    if form.kind == "task" || form.kind == "decision" {
+                        Button(L10n.text(form.kind == "task" ? "desktop.form_ignore" : "desktop.decision_decline")) {
+                            submit(action: form.kind == "task" ? "cannot" : "decline")
+                        }.buttonStyle(.plain)
+                        Button(L10n.text(form.kind == "task" ? "desktop.form_done" : "desktop.decision_approve")) {
+                            submit(action: form.kind == "task" ? "done" : "approve")
+                        }.buttonStyle(.bordered)
+                    } else if shownFields.count != 1 || shownFields.first?.kind != "single" {
+                        let next = form.stepwise == true && step + 1 < fields.count
+                        Button { advance() } label: {
+                            Image(systemName: next ? "arrow.right" : "arrow.up").frame(width: 32, height: 32)
+                        }.buttonStyle(FormRowStyle()).disabled(!valid(shownFields))
+                            .accessibilityLabel(L10n.text(next ? "desktop.form_next" : "desktop.form_send"))
+                            .accessibilityIdentifier(next ? "form-next" : "form-send")
+                    }
+                }.font(.subheadline.weight(.medium))
+                }
+            }
+        }.font(.system(size: 15)).disabled(busy || closed).opacity(closed ? 0.5 : 1)
+        .tint(.primary)
+        .submitLabel(form.stepwise == true && step + 1 < fields.count ? .next : .send)
+        .onSubmit { advance() }
+        .onChange(of: focused) { _, field in
+            if let field { activeField = field }
+            else if !busy && form.state == "pending" { activeField = nil }
+        }
+        .onChange(of: form.state) { _, state in if state != "pending" { releaseFocus(restore: activeField != nil); error = "" } }
+        .onDisappear { secrets.removeAll() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { secrets.removeAll() } }
+    }
+
+    private func letter(_ index: Int, selected: Bool) -> some View {
+        Text(String(UnicodeScalar(65 + index)!)).font(.system(size: 13, weight: .medium))
+            .foregroundStyle(selected ? Color.white : Color.secondary)
+            .frame(width: 24, height: 24)
+            .background(selected ? Theme.formAccent : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Theme.formAccent : Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private func releaseFocus(restore: Bool = false) {
+        if focused != nil || restore {
+            focused = nil
+            activeField = nil
+            DispatchQueue.main.async { returnFocus() }
+        }
+    }
+
+    private var settledLabel: String {
+        if form.state == "closed" { return L10n.text("desktop.decision_closed") }
+        let action = form.response?.action
+        if action == "done" { return L10n.text("desktop.form_done") }
+        if action == "cannot" { return L10n.text("desktop.form_ignored") }
+        if action == "approve" { return L10n.text("desktop.proposal_approved") }
+        if action == "decline" { return L10n.text("desktop.decision_declined") }
+        if fields.count == 1, fields[0].kind == "single", let pick = form.response?.values?[fields[0].id]?.picks?.first,
+           let index = fields[0].options?.firstIndex(where: { $0.id == pick }) {
+            return L10n.text("desktop.form_selected").replacingOccurrences(of: "{choice}", with: String(UnicodeScalar(65 + index)!))
+        }
+        return L10n.text("desktop.form_submitted")
+    }
+
+    private func valid(_ fields: [FormField]) -> Bool {
+        for field in fields {
+            let value = values[field.id] ?? FormValue()
+            let text = (value.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if field.required == true {
+                if field.kind == "password" && (secrets[field.id] ?? "").isEmpty { return false }
+                if field.kind == "text" && text.isEmpty { return false }
+                if ["single", "multi"].contains(field.kind) && (value.picks ?? []).isEmpty && (value.other ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+            }
+            if !text.isEmpty {
+                if field.format == "email" && !text.contains("@") { return false }
+                if field.format == "number" && Double(text) == nil { return false }
+                if field.format == "url", URL(string: text)?.host == nil { return false }
+            }
+        }
+        return true
+    }
+
+    private func advance() {
+        guard !busy && !closed && !submitted && form.state == "pending" else { return }
+        if form.stepwise == true && step + 1 < fields.count {
+            if valid(shownFields) { releaseFocus(); step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
+        } else {
+            submit(action: form.kind == "task" ? "done" : form.kind == "decision" ? "approve" : "")
+        }
+    }
+
+    private func submit(action: String = "") {
+        guard !busy && !closed && !submitted && form.state == "pending" else { return }
+        guard valid(fields) else { error = L10n.text("desktop.form_invalid"); return }
+        let answeringField = focused
+        busy = true
+        error = ""
+        Task {
+            defer { busy = false }
+            do {
+                let response: MessageForm
+                if let sendAnswer { response = try await sendAnswer(values, secrets, action) }
+                else { response = try await queues.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action) }
+                secrets.removeAll()
+                releaseFocus(restore: answeringField != nil)
+                closedResponse = response.state == "closed"
+                submitted = response.state == "submitted"
+                await refresh()
+            } catch {
+                self.error = L10n.text("desktop.form_failed")
+                if let answeringField { focused = answeringField }
+            }
+        }
+    }
+}
+
+private struct FormRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(configuration.isPressed ? Color.primary.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+    }
+}
+
+#if DEBUG
+struct MessageFormPreview: View {
+    @State var form: MessageForm
+    @State private var draft = ""
+    @FocusState private var composerFocused: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Please fill in the details below.")
+                MessageFormView(projectID: "preview", messageID: 1, form: form, refresh: {}, returnFocus: { composerFocused = true }, sendAnswer: { values, _, action in
+                    if UserDefaults.standard.bool(forKey: "PreviewFormFailure") { throw URLError(.notConnectedToInternet) }
+                    form.state = "submitted"
+                    form.response = FormResponse(values: values, action: action)
+                    return form
+                })
+            }.padding(16).background(Theme.formSurface, in: RoundedRectangle(cornerRadius: 24)).padding(16)
+            Button("Close question") { form.state = "closed" }.accessibilityIdentifier("preview-form-close")
+            TextField("Message Fennec", text: $draft).focused($composerFocused).tint(.primary).accessibilityIdentifier("preview-composer").padding()
+        }
+    }
+}
+
+extension MessageForm {
+    static func preview(_ kind: String?) -> MessageForm? {
+        guard let kind else { return nil }
+        let options = [FormOption(id: "sg", label: "Singapore"), FormOption(id: "jp", label: kind == "long" ? "Restore the latest backup to a new directory, verify every repository and route the service to the recovered copy without losing existing data. 从备份恢复到新目录，核对仓库后再切换服务，保留现有数据。" : "Tokyo"), FormOption(id: "uk", label: "London")]
+        let choice = FormField(id: "region", label: "Choose a region", kind: kind == "multi" || kind == "multi-other" ? "multi" : "single", required: true, options: options, other: ["other", "multi-other", "long", "steps"].contains(kind))
+        var fields: [FormField] = []
+        switch kind {
+        case "single", "multi", "other", "multi-other", "long": fields = [choice]
+        case "steps": fields = [choice, FormField(id: "name", label: "Your name", kind: "text", required: true)]
+        case "text": fields = [FormField(id: "name", label: "Your name", kind: "text", required: true)]
+        case "password": fields = [FormField(id: "token", label: "API key", kind: "password", required: true, use: FormSecretUse(url: "https://api.example.com/connect", method: "POST", header: "Authorization", prefix: "Bearer "))]
+        case "fields": fields = [FormField(id: "street", label: "Street address", kind: "text", required: true), FormField(id: "city", label: "City", kind: "text", required: true), FormField(id: "postcode", label: "Postal code", kind: "text", required: true)]
+        case "task", "decision": break
+        default: return nil
+        }
+        return MessageForm(kind: ["task", "decision"].contains(kind) ? kind : "form", state: "pending", fields: fields, stepwise: kind == "steps")
+    }
+}
+#endif

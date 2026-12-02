@@ -5,7 +5,7 @@
 use super::{FennecWindow, Route};
 use crate::board::{MainChannel, MainEvent, MainMessage, Project, Request, Run};
 use crate::sessions::{Session, State};
-use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{px, size, Context, Entity, Modifiers, TestAppContext, VisualTestContext};
 
 /// A debug selector built at run time (`debug_bounds` takes `&'static str`).
 fn sel(s: String) -> &'static str {
@@ -277,15 +277,25 @@ fn an_event_line_opens_the_thread_and_has_no_button(cx: &mut TestAppContext) {
     });
 }
 
+/// FEN-629: the project's requests as the request index read leaves them
+/// (`request_list.rs`). Since FEN-590 the list `board_loaded` carries is
+/// only a fallback for boards without the index, and the test window has
+/// no board to read the index from.
+fn requests_read(app: &mut FennecWindow, requests: Vec<Request>, cx: &mut Context<FennecWindow>) {
+    app.requests.insert("fennec".into(), requests);
+    cx.notify();
+}
+
 /// A quiet owner-agent/API close changes requests, not channel history.
 #[gpui::test]
 fn event_lines_follow_board_status_without_a_channel_message(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
     for status in ["review", "resolved", "you", "working"] {
         app.update(cx, |app, cx| {
             let mut requests = app.requests["fennec"].clone();
             requests.iter_mut().find(|r| r.number == 2).unwrap().status = status.into();
-            app.board_loaded((Ok(app.projects.clone()), Some(("fennec".into(), Ok(requests)))), cx);
+            requests_read(app, requests, cx);
         });
         cx.run_until_parked();
         for id in [1, 4] {
@@ -300,7 +310,7 @@ fn event_lines_follow_board_status_without_a_channel_message(cx: &mut TestAppCon
     // An unavailable request retains the historical state instead of hiding
     // the event or starting a separate fetch.
     app.update(cx, |app, cx| {
-        app.board_loaded((Ok(app.projects.clone()), Some(("fennec".into(), Ok(Vec::new())))), cx);
+        requests_read(app, Vec::new(), cx);
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("main-event-status-1-review").is_some());
@@ -526,6 +536,20 @@ fn set_status(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, n: u64, st
 }
 
 #[gpui::test]
+fn mark_done_visibility_follows_live_status_on_every_surface(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    for (status, visible) in [("working", false), ("review", true), ("unknown", false), ("you", true), ("working", false), ("failed", true)] {
+        set_status(&app, cx, 2, status);
+        assert_eq!(cx.debug_bounds("mark-done-2").is_some(), visible, "list: {status}");
+        assert_eq!(cx.debug_bounds("reply-mark-done-5-2").is_some(), visible, "channel: {status}");
+        open(&app, cx, 2);
+        assert_eq!(cx.debug_bounds("session-modal-done").is_some(), visible, "detail: {status}");
+        close(&app, cx);
+    }
+}
+
+#[gpui::test]
 fn the_open_picks_session_for_a_running_thread_and_overview_otherwise(cx: &mut TestAppContext) {
     use super::session_modal::ModalTab::{Overview, Session};
     let (app, cx) = window(cx);
@@ -612,6 +636,40 @@ fn visible_channel_messages_dedups_collapses_and_hides_routine_events() {
         .map(|m| m.id)
         .collect();
     assert_eq!(got, vec![13, 14, 15]);
+
+    // FEN-548 follow-up: within a contiguous run of thread-event rows, each
+    // thread appears only once at its newest position even when another thread's
+    // event sits between its failed and retried/working events.
+    let interleaved = vec![
+        event(201, 627, "failed"),
+        event(202, 647, "failed"),
+        event(203, 559, "review"),
+        event(204, 647, "working"),
+        event(205, 627, "working"),
+    ];
+    let interleaved_reqs = vec![
+        Request { number: 627, status: "working".into(), ..Default::default() },
+        Request { number: 647, status: "working".into(), ..Default::default() },
+        Request { number: 559, status: "review".into(), ..Default::default() },
+    ];
+    let got: Vec<u64> = visible_channel_messages(&interleaved, Some(&interleaved_reqs))
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(got, vec![203, 204, 205]);
+}
+
+#[test]
+fn visible_channel_messages_hide_cached_reply_failures() {
+    let messages = vec![
+        MainMessage { id: 1, agent: true, author: "owner".into(), notice: "reply_failed".into(), ..Default::default() },
+        MainMessage { id: 2, agent: true, author: "owner".into(), notice: "reply_retrying".into(), ..Default::default() },
+        MainMessage { id: 3, agent: false, author: "owner".into(), notice: "reply_failed".into(), ..Default::default() },
+        reply(4, "Recovered reply"),
+    ];
+    let visible: Vec<u64> = super::main_channel::visible_channel_messages(&messages, None)
+        .into_iter().map(|message| message.id).collect();
+    assert_eq!(visible, vec![3, 4]);
 }
 
 #[test]
@@ -633,6 +691,7 @@ fn main_channel_prepend_deduplicates_ids() {
 #[gpui::test]
 fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
     app.update(cx, |app, cx| {
         let mut reqs = app.requests["fennec"].clone();
         reqs.push(Request {
@@ -643,7 +702,7 @@ fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppConte
             ..Default::default()
         });
         reqs.iter_mut().find(|r| r.number == 2).unwrap().status = "resolved".into();
-        app.board_loaded((Ok(app.projects.clone()), Some(("fennec".into(), Ok(reqs)))), cx);
+        requests_read(app, reqs, cx);
         app.main.channel.messages = vec![
             event(100, 2, "unknown"),
             event(101, 2, "unknown"),
@@ -657,4 +716,308 @@ fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppConte
     assert!(cx.debug_bounds("main-event-101").is_some(), "latest human thread event shown once");
     assert!(cx.debug_bounds("main-event-102").is_none(), "routine thread event hidden");
     assert!(cx.debug_bounds("main-event-103").is_none(), "routine thread event hidden");
+}
+
+/// FEN-548 follow-up: a thread with failed -> retry/working events separated by
+/// another thread's event in the same consecutive event run renders only once,
+/// at its newest position, showing its current board status.
+#[gpui::test]
+fn interleaved_thread_events_collapse_to_newest_row(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    app.update(cx, |app, cx| {
+        let mut reqs = app.requests["fennec"].clone();
+        reqs.push(Request {
+            number: 627,
+            title: "Plan verification".into(),
+            status: "working".into(),
+            ..Default::default()
+        });
+        reqs.push(Request {
+            number: 647,
+            title: "Cloud browser profile".into(),
+            status: "working".into(),
+            ..Default::default()
+        });
+        reqs.push(Request {
+            number: 559,
+            title: "Embedded VNC".into(),
+            status: "review".into(),
+            ..Default::default()
+        });
+        requests_read(app, reqs, cx);
+        app.main.channel.messages = vec![
+            event(201, 627, "failed"),
+            event(202, 647, "failed"),
+            event(203, 559, "review"),
+            event(204, 647, "working"),
+            event(205, 627, "working"),
+        ];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-event-201").is_none(), "earlier FEN-627 row collapsed");
+    assert!(cx.debug_bounds("main-event-202").is_none(), "earlier FEN-647 row collapsed");
+    let b559 = cx.debug_bounds("main-event-203").expect("FEN-559 stays visible");
+    let b647 = cx.debug_bounds("main-event-204").expect("newest FEN-647 stays visible");
+    let b627 = cx.debug_bounds("main-event-205").expect("newest FEN-627 stays visible");
+    assert!(b559.origin.y < b647.origin.y && b647.origin.y < b627.origin.y, "rows stay in newest-event order");
+    assert!(cx.debug_bounds("main-event-status-203-review").is_some());
+    assert!(cx.debug_bounds("main-event-status-204-working").is_some());
+    assert!(cx.debug_bounds("main-event-status-205-working").is_some());
+}
+
+/// FEN-584: helper to build a detailed thread with `origin`, a folded brief,
+/// earlier messages, and a final report.
+fn detailed_request(number: u64, status: &str, messages: Vec<crate::board::Message>) -> Request {
+    Request {
+        number,
+        title: format!("Request {number}"),
+        status: status.into(),
+        agent: "claude".into(),
+        origin: Some(crate::board::Origin {
+            author: "shiqimei".into(),
+            body: "Please fix this issue and report back.".into(),
+            at: "2026-12-02T08:00:00Z".into(),
+            ..Default::default()
+        }),
+        messages,
+        ..Default::default()
+    }
+}
+
+fn thread_msg(id: u64, agent: &str, body: String) -> crate::board::Message {
+    crate::board::Message {
+        id,
+        author: if agent.is_empty() { "shiqimei".into() } else { agent.into() },
+        agent: agent.into(),
+        at: "2026-12-02T08:10:00Z".into(),
+        body,
+        ..Default::default()
+    }
+}
+
+fn long_markdown(heading: &str, lines: usize) -> String {
+    let mut s = format!("{heading}\n\n");
+    for i in 1..=lines {
+        s.push_str(&format!("- Line {i}: details about the change and verification step.\n"));
+    }
+    s
+}
+
+#[gpui::test]
+fn overview_opens_at_start_of_long_final_report(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| {
+        app.board_scope = None;
+        app.requests.get_mut("fennec").unwrap().push(request(4, "resolved", ""));
+    });
+    for (n, status) in [(2, "review"), (4, "resolved")] {
+        open(&app, cx, n);
+        let detail = detailed_request(
+            n,
+            status,
+            vec![
+                thread_msg(1, "", "Owner agent brief for the worker.".into()),
+                thread_msg(2, "claude", long_markdown("Earlier progress update", 30)),
+                thread_msg(3, "claude", long_markdown("Final report first line", 60)),
+            ],
+        );
+        app.update(cx, |app, cx| {
+            app.session_modal.as_mut().unwrap().detail = Some(detail);
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        let view = cx.debug_bounds("overview-conversation").expect("overview list");
+        let last = cx.debug_bounds("main-message-m3").expect("final report bubble");
+        let (offset, max) = app.read_with(cx, |app, _| {
+            let s = &app.session_modal.as_ref().unwrap().scroll;
+            (s.offset().y, s.max_offset().y)
+        });
+        assert!(max > px(200.0), "conversation should scroll ({status})");
+        assert!(offset < px(-10.0), "should not stop at top of conversation ({status}): offset={offset:?}");
+        assert!(offset > -max + px(50.0), "should not jump to bottom of long report ({status}): offset={offset:?}, max={max:?}");
+        assert!(
+            last.top() >= view.top() && last.top() - view.top() < px(80.0),
+            "final report should start near top of overview ({status}): last.top={:?}, view.top={:?}",
+            last.top(),
+            view.top()
+        );
+        assert!(
+            last.bottom() > view.bottom(),
+            "long final report should extend past the viewport ({status})"
+        );
+        // FEN-584: after `skeleton::reveal`'s 150 ms crossfade finishes, the
+        // scroll position must stay anchored at the start of the final report
+        // (not reset to 0 when the swap's leaving overlay disappears).
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let after_reveal = app.read_with(cx, |app, _| {
+            app.session_modal.as_ref().unwrap().scroll.offset().y
+        });
+        assert!(
+            (after_reveal - offset).abs() <= px(1.0),
+            "scroll offset must survive skeleton::reveal completion ({status}): before={offset:?}, after={after_reveal:?}"
+        );
+        close(&app, cx);
+    }
+}
+
+#[gpui::test]
+fn overview_clamps_to_bottom_for_short_final_report(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 2);
+    let detail = detailed_request(
+        2,
+        "review",
+        vec![
+            thread_msg(1, "", "Owner agent brief.".into()),
+            thread_msg(2, "claude", long_markdown("Earlier long investigation", 50)),
+            thread_msg(3, "claude", "Done, fixed in main.".into()),
+        ],
+    );
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(max > px(100.0), "conversation should scroll");
+    assert!(
+        (offset - (-max)).abs() <= px(1.0),
+        "short final report should clamp cleanly to bottom: offset={offset:?}, -max={:?}",
+        -max
+    );
+}
+
+#[gpui::test]
+fn overview_keeps_following_bottom_for_working_thread(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 1);
+    let tab = cx.debug_bounds("modal-tab-overview").expect("Overview tab");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
+
+    let mut detail = detailed_request(
+        1,
+        "working",
+        vec![
+            thread_msg(1, "", "Owner agent brief.".into()),
+            thread_msg(2, "claude", long_markdown("Streaming progress", 60)),
+        ],
+    );
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail.clone());
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(max > px(200.0), "working conversation should scroll");
+    assert!(
+        (offset - (-max)).abs() <= px(1.0),
+        "working thread stays at bottom: offset={offset:?}, -max={:?}",
+        -max
+    );
+
+    // A new report arrives and the thread transitions to review while at bottom:
+    // it lands at the start of the new final report.
+    detail.status = "review".into();
+    detail.messages.push(thread_msg(3, "claude", long_markdown("Final report", 60)));
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let view = cx.debug_bounds("overview-conversation").expect("overview list");
+    let last = cx.debug_bounds("main-message-m3").expect("final report bubble");
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(offset > -max + px(50.0), "final report should land at its start, not bottom");
+    assert!(
+        last.top() >= view.top() && last.top() - view.top() < px(80.0),
+        "final report should start near top: last.top={:?}, view.top={:?}",
+        last.top(),
+        view.top()
+    );
+}
+
+#[gpui::test]
+fn overview_lands_at_start_of_async_parsed_large_markdown_report(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| {
+        app.board_scope = None;
+        app.requests.get_mut("fennec").unwrap().push(request(5, "resolved", ""));
+    });
+    open(&app, cx, 5);
+    // > 4 KB forces TextViewState::markdown onto its background parser so the
+    // first frame lays out with 0 height before expanding on a later frame.
+    let huge_report = long_markdown("Large async final report", 160);
+    assert!(huge_report.len() > 8 * 1024);
+    let detail = detailed_request(
+        5,
+        "resolved",
+        vec![
+            thread_msg(1, "", "Owner agent brief.".into()),
+            thread_msg(2, "claude", huge_report),
+        ],
+    );
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    // Wait for background Markdown parsing and skeleton reveal to settle.
+    cx.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let view = cx.debug_bounds("overview-conversation").expect("overview list");
+    let last = cx.debug_bounds("main-message-m2").expect("large final report bubble");
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(max > px(400.0), "large report should scroll: max={max:?}");
+    assert!(offset < px(-10.0), "large async report must scroll past origin+brief: offset={offset:?}");
+    assert!(offset > -max + px(50.0), "large async report must not jump to bottom: offset={offset:?}, max={max:?}");
+    assert!(
+        last.top() >= view.top() && last.top() - view.top() < px(80.0),
+        "large async report should start near top of overview: last.top={:?}, view.top={:?}",
+        last.top(),
+        view.top()
+    );
+}
+
+/// FEN-608: Esc closes the detail from its Overview, as the modal's focus
+/// comment promised; on the Session tab it stays with the terminal.
+#[gpui::test]
+fn escape_closes_the_overview_but_not_the_session_tab(cx: &mut TestAppContext) {
+    use super::session_modal::ModalTab::{Overview, Session};
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 2);
+    assert_eq!(tab_of(&app, cx), Some(Overview));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(tab_of(&app, cx), None, "Esc closed the Overview");
+    open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Session));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(tab_of(&app, cx), Some(Session), "the terminal keeps Esc");
 }

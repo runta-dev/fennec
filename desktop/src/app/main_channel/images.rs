@@ -292,7 +292,7 @@ impl FennecWindow {
                     self.request_images.resolving.insert(id);
                 }
             }
-            cx.notify();
+            self.notify_channel_pane(cx);
             return;
         }
         let Some(scope) = self.board_scope.clone() else { return };
@@ -319,7 +319,9 @@ impl FennecWindow {
                     this.request_images.resolving.remove(&id);
                     if let Some(path) = path {
                         this.request_images.files.insert(id, path);
-                        cx.notify();
+                        // FEN-606: the tile already has the image's size,
+                        // so no message changes shape (cull.rs).
+                        this.notify_channel_pane(cx);
                     }
                 });
             }));

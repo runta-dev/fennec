@@ -3,9 +3,9 @@ package cli
 import (
 	"context"
 	"errors"
+	"fennec/internal/commandstream"
 	"fennec/internal/setup"
 	"fmt"
-	"golang.org/x/crypto/ssh"
 )
 
 // Partial completion must not revoke a peer already verified in this preparation.
@@ -62,8 +62,7 @@ func prepareAgentsIndependently(ctx context.Context, agents []setup.Agent, route
 					completed <- completion{err: ctx.Err()}
 					return
 				}
-				var exit *ssh.ExitError
-				if !errors.As(err, &exit) {
+				if _, exited := commandstream.RemoteExitStatus(err); !exited {
 					completed <- completion{err: err}
 					return
 				}

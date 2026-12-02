@@ -78,11 +78,11 @@ func savePlanShape(home string, state planShapeState) error {
 // planShapeName names the managed shape a runtime should get for plan, or ""
 // when the runtime is left alone.
 func planShapeName(plan string, r runta.Runtime) string {
-	if plan == "pro" {
-		return "pro"
+	if plan == "pro" || plan == "starter" {
+		return plan
 	}
 	if runta.HasShape(r, runta.ProShape) {
-		return "starter"
+		return "legacy"
 	}
 	return ""
 }
@@ -223,7 +223,7 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 	if err != nil {
 		return 0, err
 	}
-	if r.Environment["FENNEC_PURPOSE"] != "shared-v1" || r.Status != "running" {
+	if !runta.IsFennecRuntime(r) || r.Status != "running" {
 		return 0, nil
 	}
 	state := loadPlanShape(s.home)

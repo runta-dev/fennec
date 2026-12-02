@@ -1,5 +1,19 @@
 /* Homepage storytelling; shared styles and the Computer Use page stay separate. */
 .fennec-landing .hero { padding-top:65px; padding-bottom:36px; }
+.fennec-landing .hero-actions { flex-wrap:wrap; }
+.agent-icon-stack { display:inline-flex; align-items:center; flex-shrink:0; margin-block:-1px; }
+.agent-icon-badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; overflow:hidden; border:1.5px solid #f0f0f0; box-sizing:border-box; position:relative; flex-shrink:0; }
+.agent-icon-badge:not(:first-child) { margin-left:-6px; }
+.agent-icon-badge img { display:block; }
+.agent-icon-muse { background:#ffffff; }
+.agent-icon-muse img { width:100%; height:100%; }
+.agent-icon-grok { background:#000000; }
+.agent-icon-grok img { width:100%; height:100%; transform:scale(1.06); }
+.agent-icon-dots { background:#bbc1d3; }
+.agent-icon-dots img { width:100%; height:100%; }
+.agent-icon-stack-sm { margin-block:0; }
+.agent-icon-stack-sm .agent-icon-badge { width:18px; height:18px; border-color:#fafafa; }
+.agent-icon-stack-sm .agent-icon-badge:not(:first-child) { margin-left:-5px; }
 .fennec-landing .demo-wrap { max-width:1184px; }
 .fennec-landing .demo-wrap:has(.workflow-demo) { max-width:1400px; }
 .fennec-landing .supported-agents { margin-top:48px; margin-bottom:0; padding-bottom:62px; }
@@ -50,12 +64,13 @@
 .setup-costs dd { margin:0; color:var(--muted); line-height:1.5; }
 .setup-costs .costs-note { font-size:11px; margin:3px 0 20px; }
 .setup-actions { display:flex; align-items:center; gap:26px; margin-top:32px; }
-.landing-for-agent { padding:56px 0; border-top:1px solid var(--border); }
+.landing-for-agent { padding:56px 0; border-top:1px solid var(--border); scroll-margin-top:84px; }
 .for-agent-grid { display:grid; grid-template-columns:1fr 1.15fr; gap:72px; align-items:start; }
 .for-agent-label { display:inline-block; font:500 11px var(--font-mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:12px; }
 .for-agent-copy h2 { font-size:34px; font-weight:500; line-height:1.18; letter-spacing:-1.1px; margin:0 0 14px; }
 .for-agent-copy h2 > span { color:#858585; }
 .for-agent-copy p { font-size:14px; color:var(--muted); margin:0; line-height:1.55; max-width:440px; }
+.for-agent-copy p + p { margin-top:12px; }
 .for-agent-copy code { font-size:.92em; color:var(--text); }
 .agent-prompt-card { background:#fafafa; border:1px solid var(--border); border-radius:10px; overflow:hidden; min-width:0; }
 .agent-prompt-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 16px; border-bottom:1px solid var(--border); font-size:12px; font-weight:500; color:var(--muted); }
@@ -85,6 +100,7 @@
 }
 @media(max-width:760px) {
   .fennec-landing .hero { padding-top:36px; padding-bottom:26px; }
+  .agent-icon-badge { width:19px; height:19px; }
   .fennec-landing .supported-agents { margin-top:32px; padding-bottom:40px; }
   .fennec-landing .supported-agents ul { gap:14px 20px; }
   .landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:24px; }

@@ -5,6 +5,20 @@ files and steers threads, and acts on thread events and ingestion findings.
 Its model calls go through Magpie only (FEN-314). It is a module of its own
 (FEN-443); the queue service hosts it but doesn't reach into it.
 
+Completion timestamps come from `board.Request.DoneAt`, recorded when Mark done,
+Stop and mark done, or an authorized agent closure transitions the request to
+done. Worker reports only enter review. Reopening clears this timestamp; later
+comments and repeated completion actions preserve it. The field replicates with
+the request and reaches board context, thread lookup/read tools, thread mirrors,
+events, agenda alignment and weekly reports in the project's time zone, including
+seconds and the UTC offset. Event notice times are labeled separately.
+
+Older records may use an explicit `Closure.At`; otherwise completion time is
+unavailable. Never substitute `Updated`, a worker's run end, the wake time, or a
+card's creation time. This data and guidance are assembled by Fennec before the
+Magpie call. Agenda card renderers display the model's stored text and do not
+calculate acceptance times. Existing card text is not rewritten retroactively.
+
 ## The interface with the queue service
 
 ```go
@@ -44,7 +58,7 @@ package. A new board call means a new method on `Board`.
 | `direct.go` | one run: the model/tool loop, interrupts, usage accounting |
 | `session.go`, `cost.go` | conversation reuse by cost (FEN-420) |
 | `magpie.go` | the Magpie-only model client |
-| `model.go` | which model a run takes: `OwnerModels` in `OwnerModelOrder` (Claude > Codex > others, #944; its own order, not the Usages tab's `board.ProviderOrder`), skipping a tight allowance, an unlisted or failing model (FEN-485) |
+| `model.go` | which model a run takes: one per provider of Magpie's list (`board.ModelOptions`), in the order set in Settings (`board.Store.ModelOrder`, FEN-650; default `board.DefaultModelOrder`, Claude > Codex > others, #944), skipping a tight allowance, an unlisted or failing model (FEN-485); records the model in use for Settings (`noteModel`) |
 | `tools.go` | `post`, `thread`, explicit `finish` |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |

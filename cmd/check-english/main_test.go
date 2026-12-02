@@ -34,22 +34,96 @@ func TestUnknownMessageReferenceFails(t *testing.T) {
 	if err := references("native/macos/UI/index.html", []byte(`<button data-i18n="ui.retry">Retry</button>`), c); err != nil {
 		t.Fatal(err)
 	}
+	desktopCatalog := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usages": {"en-US": "Usages", "zh-CN": "用量"},
+	}}
+	if references("desktop/src/app/usage_panel.rs", []byte(`.child(t("usage_missing"))`), desktopCatalog) == nil {
+		t.Fatal("missing desktop key accepted")
+	}
+	if err := references("desktop/src/app/usage_panel.rs", []byte(`.child(t("usages"))`), desktopCatalog); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUsageTranslationsCompleteness(t *testing.T) {
+	good := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usages":           {"en-US": "Usages", "zh-CN": "用量"},
+		"desktop.usage_unreadable": {"en-US": "Unavailable", "zh-CN": "不可用"},
+	}}
+	if err := usageTranslations(good); err != nil {
+		t.Fatal(err)
+	}
+	unlocalized := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usages": {"en-US": "Usages", "zh-CN": "Usages"},
+	}}
+	if usageTranslations(unlocalized) == nil {
+		t.Fatal("unlocalized zh-CN usage copy accepted")
+	}
+	missing := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usage_unreadable": {"en-US": "Unavailable"},
+	}}
+	if usageTranslations(missing) == nil {
+		t.Fatal("missing zh-CN usage copy accepted")
+	}
+}
+
+func TestMenubarTranslationsCompleteness(t *testing.T) {
+	good := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"ui.settings": {
+			"en-US": "Settings",
+			"zh-CN": "设置",
+			"zh-TW": "設定",
+			"ja":    "設定",
+			"ko":    "설정",
+		},
+		"installation.install_here": {
+			"en-US": "Install Here",
+			"zh-CN": "安装到此处",
+			"zh-TW": "安裝到此處",
+			"ja":    "ここにインストール",
+			"ko":    "여기에 설치",
+		},
+		"desktop.only_en": {
+			"en-US": "Desktop only",
+		},
+	}}
+	if err := menubarTranslations(good); err != nil {
+		t.Fatal(err)
+	}
+	for _, missingLocale := range []string{"zh-CN", "zh-TW", "ja", "ko"} {
+		row := map[string]string{
+			"en-US": "Install Here",
+			"zh-CN": "安装到此处",
+			"zh-TW": "安裝到此處",
+			"ja":    "ここにインストール",
+			"ko":    "여기에 설치",
+		}
+		delete(row, missingLocale)
+		bad := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+			"installation.install_here": row,
+		}}
+		if menubarTranslations(bad) == nil {
+			t.Fatalf("missing %s menubar translation accepted", missingLocale)
+		}
+	}
 }
 
 func TestLocalizedReadmeDoesNotExemptOtherDocumentation(t *testing.T) {
-	link := []byte(`<a href="docs/README_ZH.md" lang="zh-CN">简体中文</a>`)
-	if err := sourceLanguage("README.md", link); err != nil {
+	links := []byte(`<a href="docs/README_ZH.md" lang="zh-CN">简体中文</a> · <a href="docs/README_ZH_TW.md" lang="zh-TW">繁體中文</a> · <a href="docs/README_JA.md" lang="ja">日本語</a> · <a href="docs/README_KO.md" lang="ko">한국어</a>`)
+	if err := sourceLanguage("README.md", links); err != nil {
 		t.Fatal("native language selector rejected", err)
 	}
-	if err := sourceLanguage("docs/README_ZH.md", []byte("# 认识 Fennec\n简体中文使用指南")); err != nil {
-		t.Fatal("translated user guide rejected", err)
+	for _, path := range []string{"docs/README_ZH.md", "docs/README_ZH_TW.md", "docs/README_JA.md", "docs/README_KO.md"} {
+		if err := sourceLanguage(path, []byte("# 认识 Fennec\n日本語ガイド\n한국어 가이드")); err != nil {
+			t.Fatal("translated user guide rejected", path, err)
+		}
 	}
 	for _, path := range []string{"AGENTS.md", "docs/developer.md", "docs/README_ZH.go"} {
-		if sourceLanguage(path, link) == nil {
+		if sourceLanguage(path, links) == nil {
 			t.Fatal("selector exemption escaped the README", path)
 		}
 	}
-	if sourceLanguage("README.md", append(link, []byte("\n其他中文正文")...)) == nil {
+	if sourceLanguage("README.md", append(links, []byte("\n其他中文正文")...)) == nil {
 		t.Fatal("selector exemption allowed translated English README prose")
 	}
 }

@@ -3,10 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
-
-	"errors"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -74,5 +76,56 @@ func TestDaemonRegistrationDoesNotBypassLoginPreference(t *testing.T) {
 	plist := daemonPlist("/Applications/Fennec.app/Contents/MacOS/fen", "/fixture/log")
 	if !bytes.Contains(plist, []byte("<key>RunAtLoad</key><false/>")) || !bytes.Contains(plist, []byte("<key>AfterInitialDemand</key><true/>")) {
 		t.Fatal("daemon implicitly starts at login")
+	}
+}
+
+func TestEnsureStandaloneControlNeverAutostartsTestBinary(t *testing.T) {
+	home := shortTempDir(t, "fen-no-test-exec-")
+	socket := filepath.Join(home, ".config/fennec/ipc/control.sock")
+	marker := filepath.Join(home, "spawned")
+	fakeTestBin := filepath.Join(home, "cli.test")
+	script := "#!/bin/sh\necho spawned > " + strconv.Quote(marker) + "\n"
+	if err := os.WriteFile(fakeTestBin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := ensureStandaloneControl(context.Background(), fakeTestBin, socket, 0, func() (string, error) {
+		return "", errors.New("unavailable")
+	})
+	if err == nil {
+		t.Fatal("expected error when binary is a Go test binary")
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Fatalf("ensureStandaloneControl executed test binary: stat err=%v", statErr)
+	}
+}
+
+func TestEnsureStandaloneControlStopsUnreadyChildOnTimeout(t *testing.T) {
+	home := shortTempDir(t, "fen-timeout-kill-")
+	socket := filepath.Join(home, ".config/fennec/ipc/control.sock")
+	pidFile := filepath.Join(home, "child.pid")
+	fakeBin := filepath.Join(home, "fen")
+	script := "#!/bin/sh\necho $$ > " + strconv.Quote(pidFile) + "\nexec sleep 30\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	err := ensureStandaloneControl(ctx, fakeBin, socket, 0, func() (string, error) {
+		return "", errors.New("unavailable")
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline exceeded, got %v", err)
+	}
+	raw, readErr := os.ReadFile(pidFile)
+	if readErr != nil {
+		t.Fatalf("child did not start before timeout: %v", readErr)
+	}
+	pid, convErr := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if convErr != nil || pid <= 0 {
+		t.Fatalf("invalid child pid %q: %v", string(raw), convErr)
+	}
+	if killErr := syscall.Kill(pid, 0); !errors.Is(killErr, syscall.ESRCH) {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		t.Fatalf("child process %d survived timeout (kill 0 err=%v)", pid, killErr)
 	}
 }

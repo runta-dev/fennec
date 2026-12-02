@@ -258,8 +258,11 @@ impl Element for Swap {
                 let entering = if self.enter_ghost { (self.ghost)(&value) } else { steady };
                 let leaving = div().absolute().top_0().opacity(old_opacity).child((self.ghost)(&old));
                 let leaving = if self.end { leaving.right_0() } else { leaving.left_0().right_0() };
-                root.child(leaving)
-                    .child(inner().relative().top(px(below)).opacity(new_opacity).child(entering))
+                // Keep `entering` at child index 0 (matching the `None` branch)
+                // so GPUI preserves stateful children like `ScrollHandle` across
+                // the end of the reveal crossfade (FEN-584).
+                root.child(inner().relative().top(px(below)).opacity(new_opacity).child(entering))
+                    .child(leaving)
                     .into_any_element()
             }
         };

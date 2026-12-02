@@ -14,11 +14,11 @@ esac
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-  ca-certificates curl tigervnc-standalone-server xauth dbus-x11 \
+  ca-certificates curl libnss3-tools tigervnc-standalone-server xauth dbus-x11 \
   fonts-liberation fonts-noto-cjk openbox
 
 if [[ "$ID" == debian ]]; then
-  apt-get install -y --no-install-recommends chromium
+  apt-get install -y --no-install-recommends chromium chromium-sandbox
 elif ! command -v google-chrome-stable >/dev/null; then
   if [[ $(dpkg --print-architecture) != amd64 ]]; then
     echo 'Ubuntu requires an installed Chromium-compatible browser on this architecture.' >&2

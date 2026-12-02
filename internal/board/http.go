@@ -18,6 +18,7 @@ import (
 // it via ingress.
 func (s Store) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.registerFormRoutes(mux)
 	mux.HandleFunc("POST /v1/sync", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 		var in Exchange
@@ -115,6 +116,14 @@ func (s Store) Handler() http.Handler {
 		err := s.DeleteProject(r.PathValue("id"))
 		reply(w, map[string]bool{"deleted": err == nil}, err)
 	})
+	mux.HandleFunc("POST /v1/projects/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.ArchiveProject(r.PathValue("id"), true)
+		reply(w, p, err)
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/unarchive", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.ArchiveProject(r.PathValue("id"), false)
+		reply(w, p, err)
+	})
 	mux.HandleFunc("PATCH /v1/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var change json.RawMessage
 		if decode(w, r, &change) {
@@ -151,6 +160,24 @@ func (s Store) Handler() http.Handler {
 	// Magpie, or after 20 s (the desktop asks again while Usages shows).
 	mux.HandleFunc("GET /v1/usage/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.WaitSubscriptionUsage(r.Context(), r.PathValue("stamp"), 20*time.Second), nil)
+	})
+	// FEN-650: the models the projects' assistant (owner agent) may run on,
+	// in the order the person set in Settings, and the one in use.
+	mux.HandleFunc("GET /v1/model_order", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.ModelOrderView(r.Context()), nil)
+	})
+	mux.HandleFunc("POST /v1/model_order", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Providers []string `json:"providers"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if err := s.SetModelOrder(body.Providers); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, s.ModelOrderView(r.Context()), nil)
 	})
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		if AgentModels == nil {
@@ -203,6 +230,11 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.Requests(r.PathValue("id"))
+		if r.URL.Query().Get("view") == "mobile" {
+			for index := range list {
+				list[index].Request = requestForMobile(list[index].Request)
+			}
+		}
 		reply(w, list, err)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests/index", func(w http.ResponseWriter, r *http.Request) {
@@ -267,6 +299,9 @@ func (s Store) Handler() http.Handler {
 			req, err := s.Request(r.PathValue("id"), n)
 			if err == nil {
 				req = s.RequestForUI(req)
+				if r.URL.Query().Get("view") == "mobile" {
+					req = requestForMobile(req)
+				}
 			}
 			// THI-103: the thread carries its links and backlinks.
 			related, _ := s.Related(r.PathValue("id"), n)
@@ -287,8 +322,25 @@ func (s Store) Handler() http.Handler {
 		// (FEN-326).
 		var body struct{ Status string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			req, err := s.Change(r.PathValue("id"), n, body.Status)
+			var req Request
+			var err error
+			if body.Status == Resolved {
+				req, err = s.Stop(r.PathValue("id"), n, "", StopDone)
+			} else {
+				req, err = s.Change(r.PathValue("id"), n, body.Status)
+			}
+			if r.URL.Query().Get("receipt") == "1" {
+				reply(w, statusReceipt(req), err)
+				return
+			}
 			reply(w, req, err)
+		}
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Session, Author string }
+		if n, ok := number(w, r); ok && decode(w, r, &body) {
+			scheduled, err := s.StopSession(r.PathValue("id"), n, body.Session, body.Author)
+			reply(w, map[string]bool{"scheduled": scheduled}, err)
 		}
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/messages", func(w http.ResponseWriter, r *http.Request) {
@@ -466,13 +518,14 @@ func (s Store) Handler() http.Handler {
 	// FEN-376: each read also comes bare, under /main/bare/..., without
 	// the images' thumbnails (MainChannel.Bare); a client reads those
 	// separately from /main/thumbnails/{ids}. The plain routes still carry
-	// them, for clients that predate it.
+	// them, for clients that predate it. FEN-665: bare thread events carry
+	// only their headline (MainChannel.Headlines).
 	for _, prefix := range []string{"/v1/projects/{id}/main", "/v1/projects/{id}/main/bare"} {
 		bare := strings.HasSuffix(prefix, "/bare")
 		send := func(w http.ResponseWriter, c MainChannel, err error) {
 			c.Messages = withoutAgendaEvents(c.Messages)
 			if bare && err == nil {
-				c = c.Bare()
+				c = c.Bare().Headlines()
 			} else if err == nil {
 				c = s.MainForUI(c)
 			}
@@ -493,7 +546,7 @@ func (s Store) Handler() http.Handler {
 			}
 			project := r.PathValue("id")
 			c, err := s.Main(project)
-			send(w, s.VisibleMain(project, c).After(after), err)
+			send(w, s.VisibleMainAfter(project, c, after), err)
 		})
 		// FEN-358: one page of the channel, the newest {limit} messages
 		// (before message {before}, for the page above the one shown);
@@ -507,7 +560,7 @@ func (s Store) Handler() http.Handler {
 			}
 			project := r.PathValue("id")
 			c, err := s.Main(project)
-			send(w, s.VisibleMain(project, c).Page(b, limit), err)
+			send(w, s.VisibleMainPage(project, c, b, limit), err)
 		}
 		mux.HandleFunc("GET "+prefix+"/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
 			mainPage(w, r, "0")
@@ -523,7 +576,7 @@ func (s Store) Handler() http.Handler {
 			}
 			project := r.PathValue("id")
 			c, err := s.WaitMain(r.Context(), project, r.PathValue("stamp"), 20*time.Second)
-			send(w, s.VisibleMain(project, c).After(after), err)
+			send(w, s.VisibleMainAfter(project, c, after), err)
 		})
 		mux.HandleFunc("GET "+prefix+"/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
 			project := r.PathValue("id")

@@ -17,20 +17,16 @@ struct RequestThreadView: View {
     @State private var bannerBounce = 0
     @State private var composerFocused = false
     @State private var composerResetRevision = 0
+    @State private var scrollPosition = ScrollPosition(edge: .bottom)
 
     var body: some View {
         let project = queues.project(projectID)
         let request = queues.thread(projectID, number)
         Group {
             if let project, let request {
-                ScrollViewReader { proxy in
+                Group {
                     ScrollView {
-                        // Not lazy (FEN-70): a lazy stack anchored at the bottom
-                        // guessed the height of rows it hadn't built, so opening a
-                        // thread (and the full messages replacing the latest one)
-                        // scrolled past the real content: blank until you scrolled.
-                        // Threads are short enough to build all at once.
-                        VStack(alignment: .leading, spacing: 14) {
+                        LazyVStack(alignment: .leading, spacing: 14) {
                             if let related = request.related, !related.isEmpty {
                                 LinkedRequestsCard(related: related, project: project) { n in path.append(.thread(projectID, n)) }
                             }
@@ -40,6 +36,8 @@ struct RequestThreadView: View {
                                 ThreadMessage(message: message, project: project, showOwner: hasFeedback,
                                               openRequest: { n in path.append(.thread(projectID, n)) })
                                     .id(message.id)
+                                    .accessibilityElement(children: .contain)
+                                    .accessibilityIdentifier("thread-message-\(message.id)")
                             }
                             if request.status_ == .resolved, let closed = request.closed { ClosureCard(closure: closed) }
                             if request.status_ == .failed { FailureCard(request: request) }
@@ -52,22 +50,26 @@ struct RequestThreadView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
+                        .scrollTargetLayout()
                         .animation(.smooth(duration: 0.3), value: request.status)
                     }
-                    .defaultScrollAnchor(.bottom)
+                    .defaultScrollAnchor(.bottom, for: .initialOffset)
+                    .defaultScrollAnchor(.bottom, for: .alignment)
+                    .scrollPosition($scrollPosition)
+                    .accessibilityIdentifier("request-thread-scroll")
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: request.messages?.count) { old, _ in
                         // The first full load jumps without animation; only new
                         // messages in an open thread slide in.
-                        if old == nil { scrollToLatest(proxy) }
-                        else { withAnimation { scrollToLatest(proxy) } }
+                        if old == nil { scrollToLatest() }
+                        else { withAnimation { scrollToLatest() } }
                     }
                     .task(id: number) {
                         // Markdown, images and the composer inset settle after the
                         // first layout; land on the latest message once they have,
                         // like ChatView does.
                         try? await Task.sleep(for: .milliseconds(250))
-                        scrollToLatest(proxy)
+                        scrollToLatest()
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) { bottom(request, project) }
@@ -210,12 +212,12 @@ struct RequestThreadView: View {
     /// every time to read it. The scroll view clamps, so when the rest of the
     /// thread fits on screen this still shows the bottom with Mark done
     /// (FEN-114). Without messages it falls back to the bottom sentinel.
-    private func scrollToLatest(_ proxy: ScrollViewProxy) {
+    private func scrollToLatest() {
         let request = queues.thread(projectID, number)
         if let request, let last = (request.messages ?? [request.latest].compactMap { $0 }).last {
-            proxy.scrollTo(last.id, anchor: .top)
+            scrollPosition.scrollTo(id: last.id, anchor: .top)
         } else {
-            proxy.scrollTo("bottom", anchor: .bottom)
+            scrollPosition.scrollTo(edge: .bottom)
         }
     }
 
@@ -400,7 +402,7 @@ struct ClosureCard: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.working)
                     .frame(width: 16, height: 16)
-                Text(AgentKind(launcherID: closure.by)?.displayName ?? closure.by)
+                Text(ActorName.display(closure.by))
                 Text(L10n.text("desktop.closed_this_request"))
                 if let date = closure.date { Text("· \(shortTime(date))") }
             }
@@ -448,7 +450,7 @@ struct ThreadMessage: View {
                     if let agent = message.agent.flatMap(AgentKind.init(launcherID:)) {
                         AgentIcon(agent: agent, size: 16)
                         Text(agent.displayName)
-                    } else { Text(message.agent ?? "") }
+                    } else { Text(ActorName.display(message.agent ?? "")) }
                     if let date = message.date { Text("· \(shortTime(date))") }
                 }
                 .font(.system(size: 12.5)).foregroundStyle(Theme.fg2)
@@ -626,7 +628,7 @@ struct RequestMenuSheet: View {
                     RequestIcon(request: request, project: project, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(request.title).font(.system(size: 16, weight: .medium)).lineLimit(2)
-                        Text([request.reference(project.key), project.name, request.status_.label, request.author ?? ""]
+                        Text([request.reference(project.key), project.name, request.status_.label, request.author.map { queues.shownAuthor($0) } ?? ""]
                             .filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.system(size: 13)).foregroundStyle(Theme.fg2)
                     }
@@ -757,9 +759,9 @@ struct ImagePickerButton<Content: View>: View {
             guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
                 draft.error = L10n.text("desktop.request_image_error"); continue
             }
-            // PNG and JPEG go as they are; anything else (HEIC) as JPEG.
-            let bytes = ImagePicking.isPNGOrJPEG(data) ? data : (image.jpegData(compressionQuality: 0.9) ?? data)
-            guard bytes.count <= 8 << 20 else { draft.error = L10n.text("desktop.request_image_error"); continue }
+            guard let bytes = ImagePicking.uploadBytes(data) else {
+                draft.error = L10n.text("desktop.request_image_error"); continue
+            }
             do {
                 let attachment = try await queues.upload(bytes)
                 if !draft.done.contains(attachment) { draft.done.append(attachment) }
@@ -785,6 +787,14 @@ extension ImagePickerButton where Content == AnyView {
 }
 
 enum ImagePicking {
+    static func uploadBytes(_ data: Data) -> Data? {
+        guard data.count <= AttachmentImport.maximumBytes else { return nil }
+        if isPNGOrJPEG(data) { return data }
+        guard let bytes = UIImage(data: data)?.jpegData(compressionQuality: 0.9),
+              bytes.count <= AttachmentImport.maximumBytes else { return nil }
+        return bytes
+    }
+
     static func isPNGOrJPEG(_ data: Data) -> Bool {
         let head = [UInt8](data.prefix(4))
         return head.starts(with: [0x89, 0x50, 0x4E, 0x47]) || head.starts(with: [0xFF, 0xD8, 0xFF])
@@ -813,6 +823,7 @@ struct ImageDraftStrip: View {
                             }
                             .offset(x: 6, y: -6)
                             .accessibilityLabel(L10n.text("ios.remove_attachment"))
+                            .accessibilityIdentifier("remove-draft-image")
                         }
                     }
                     if draft.uploading {

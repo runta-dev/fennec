@@ -23,6 +23,7 @@ type Board interface {
 	WatcherBoard
 	KnowledgeBoard
 	UsageBoard
+	ModelBoard
 }
 
 // ChannelBoard is the project's main channel: the messages the person and
@@ -37,6 +38,7 @@ type ChannelBoard interface {
 	MainWorkDir(project string) string
 	Main(project string) (board.MainChannel, error)
 	NeedsYouContext(project string, now time.Time) (string, error)
+	RoutineConnectionContext(project string) (string, error)
 	NeedsYouContextIn(project string, channel board.MainChannel, now time.Time) (string, error)
 	// ChangeStamp changes on every board write, from any process.
 	ChangeStamp() string
@@ -78,11 +80,16 @@ type ThreadBoard interface {
 	SetRequestTrigger(project string, n int, trigger string) error
 	Change(project string, n int, status string) (board.Request, error)
 	Retry(project string, n int) (board.Request, error)
+	// Stop stops a running thread's session, then leaves it needs-you,
+	// done or retried (FEN-615).
+	Stop(project string, n int, by, then string) (board.Request, error)
 	FollowUp(project string, n int, author, body string, attachments []board.Attachment) (board.Request, error)
 	Answer(project string, n int, a board.Answer) (board.Request, error)
 	// PostDecision puts a needs-you thread's decision to the person, with
 	// Approve / Disagree (FEN-545).
 	PostDecision(project string, n int, body string, d board.Decision, seen int) (board.MainMessage, error)
+	PostForm(project, question string, form board.MessageForm) (board.MainMessage, error)
+	UseFormSecret(project string, message int, field, reference string, number int, session string) (int, error)
 	AttachMain(project string, id int, images []board.Attachment) error
 
 	HasAttachment(a board.Attachment) bool
@@ -151,6 +158,13 @@ type KnowledgeBoard interface {
 // (FEN-472), as the local Magpie reads them; cached, so cheap to ask.
 type UsageBoard interface {
 	SubscriptionUsage(ctx context.Context) board.Usage
+}
+
+// ModelBoard is the model order the person sets in Settings and the model
+// in use it shows (FEN-650).
+type ModelBoard interface {
+	ModelOrder() []string
+	SetModelInUse(model, why string) error
 }
 
 var _ Board = board.Store{}

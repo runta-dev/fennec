@@ -15,7 +15,7 @@ func TestStarterQueueCopyComesFromCatalog(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "desktop-settings.json"), []byte(`{"language":"`+language+`"}`), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"theme":"dark","language":"`+language+`"}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return starterQueueCopy(home)

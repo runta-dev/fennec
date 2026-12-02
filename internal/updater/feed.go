@@ -15,7 +15,13 @@ import (
 	"time"
 )
 
-const DefaultFeedURL = "https://api.github.com/repos/runta-dev/fennec/releases/latest"
+const (
+	DefaultFeedURL           = "https://api.github.com/repos/runta-dev/fennec/releases/latest"
+	DefaultR2BaseURL         = "https://runfennec.com/download/fennec"
+	githubReleaseAssetPrefix = "https://github.com/runta-dev/fennec/releases/download/"
+)
+
+var r2MirrorBaseURL = DefaultR2BaseURL
 
 // FeedURL returns the release metadata endpoint, allowing FENNEC_UPDATE_FEED
 // for local testing or custom release mirrors.
@@ -28,10 +34,11 @@ func FeedURL() string {
 
 // Asset describes one downloadable archive for a release.
 type Asset struct {
-	Name   string `json:"name"`
-	URL    string `json:"url"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
+	Name         string   `json:"name"`
+	URL          string   `json:"url"`
+	FallbackURLs []string `json:"fallback_urls,omitempty"`
+	Size         int64    `json:"size"`
+	SHA256       string   `json:"sha256"`
 }
 
 // Release describes one published Fennec version.
@@ -169,11 +176,13 @@ func decodeReleaseFeed(ctx context.Context, httpClient *http.Client, raw []byte)
 			if sum == "" {
 				sum = normalizeSHA256(strings.TrimPrefix(item.Digest, "sha256:"))
 			}
+			primaryURL, fallbacks := resolveReleaseAssetURLs(downloadURL, version, item.Name)
 			rel.Assets[item.Name] = Asset{
-				Name:   item.Name,
-				URL:    downloadURL,
-				Size:   item.Size,
-				SHA256: sum,
+				Name:         item.Name,
+				URL:          primaryURL,
+				FallbackURLs: fallbacks,
+				Size:         item.Size,
+				SHA256:       sum,
 			}
 			if item.Name == "SHA256SUMS" {
 				sumsURL = downloadURL
@@ -242,4 +251,26 @@ func fetchSHA256Sums(ctx context.Context, httpClient *http.Client, sumsURL strin
 		}
 	}
 	return out, scanner.Err()
+}
+
+// resolveReleaseAssetURLs prefers the Cloudflare R2 mirror for official GitHub
+// release archives that sync-release-r2.sh publishes, keeping the GitHub URL
+// as an automatic fallback (for example during the brief sync window after
+// publishing or if R2 is unreachable).
+func resolveReleaseAssetURLs(downloadURL, version, name string) (string, []string) {
+	if r2MirrorBaseURL == "" || version == "" || name == "" {
+		return downloadURL, nil
+	}
+	expectedPrefix := githubReleaseAssetPrefix + "v" + version + "/"
+	if !strings.HasPrefix(downloadURL, expectedPrefix) {
+		return downloadURL, nil
+	}
+	if name != AppAssetName(version, "arm64") {
+		return downloadURL, nil
+	}
+	mirror := strings.TrimRight(r2MirrorBaseURL, "/") + "/v" + version + "/" + name
+	if mirror == downloadURL {
+		return downloadURL, nil
+	}
+	return mirror, []string{downloadURL}
 }

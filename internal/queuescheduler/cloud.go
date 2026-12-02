@@ -6,6 +6,7 @@ import (
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
 	"fmt"
+	"strconv"
 )
 
 type CloudExecutor struct {
@@ -33,6 +34,8 @@ func (c CloudExecutor) List(ctx context.Context) ([]Session, error) {
 	for _, t := range list.Terminals {
 		s := NewSession(t.Labels["fennec.session"], t.Address, t.State, t.Title, t.Status, t.Records, t.StatusMS)
 		s.Cwd = t.Cwd
+		s.Project = t.Labels["fennec.queue"]
+		s.Request, _ = strconv.Atoi(t.Labels["fennec.request"])
 		out = append(out, s)
 	}
 	return out, nil

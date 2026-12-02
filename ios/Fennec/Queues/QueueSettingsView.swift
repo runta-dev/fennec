@@ -10,7 +10,6 @@ struct QueueSettingsView: View {
     @State private var name = ""
     @State private var summary = ""
     @State private var repository = ""
-    @State private var confirmDelete = false
 
     var body: some View {
         if let project = queues.project(projectID) {
@@ -39,13 +38,6 @@ struct QueueSettingsView: View {
                             ListRow(icon: "book", title: L10n.text("desktop.knowledge"), showDivider: false) { trailing("") }
                         }.buttonStyle(.plain)
                     }
-                    // FEN-231: the last project can't be deleted.
-                    if queues.projects.count > 1 { ListCard {
-                        Button { confirmDelete = true } label: {
-                            ListRow(icon: "trash", iconColor: Theme.danger, title: L10n.text("desktop.delete_queue"), titleColor: Theme.danger, showDivider: false)
-                        }.buttonStyle(.plain)
-                        .accessibilityIdentifier("delete-queue")
-                    } }
                 }
                 .padding(16)
             }
@@ -55,12 +47,6 @@ struct QueueSettingsView: View {
             .toolbar(.hidden, for: .tabBar)
             .onAppear { name = project.name; summary = project.description ?? ""; repository = project.repository ?? "" }
             .task { await sessions.loadCloudAgentsIfStale() }
-            .alert(L10n.text("desktop.delete_queue_title", values: ["name": project.name]), isPresented: $confirmDelete) {
-                Button(L10n.text("desktop.delete_queue"), role: .destructive) {
-                    Task { if await queues.delete(project.id) { path.removeAll() } }
-                }
-                Button(L10n.text("desktop.cancel"), role: .cancel) {}
-            } message: { Text(L10n.text("desktop.delete_queue_detail")) }
             .queueActionAlert()
         }
     }
@@ -211,7 +197,6 @@ struct NewQueueSheet: View {
     @State private var keyEdited = false
     @State private var repository = ""
     @State private var org = ""
-    @State private var agent = AgentKind.claudeCode
     @State private var creating = false
 
     var body: some View {
@@ -230,22 +215,17 @@ struct NewQueueSheet: View {
                                 .multilineTextAlignment(.trailing).font(.system(size: 15, design: .monospaced))
                                 .textInputAutocapitalization(.characters)
                         }
-                        ListRow(title: L10n.text("desktop.repository"), showDivider: !orgs.isEmpty || true) {
+                        ListRow(title: L10n.text("desktop.repository"), showDivider: !orgs.isEmpty) {
                             TextField(L10n.text("ios.repository_optional"), text: $repository).multilineTextAlignment(.trailing)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
                         if orgs.count > 0 {
-                            ListRow(title: L10n.text("desktop.organization")) {
+                            ListRow(title: L10n.text("desktop.organization"), showDivider: false) {
                                 Picker("", selection: $org) {
                                     Text("—").tag("")
                                     ForEach(orgs, id: \.self) { Text($0).tag($0) }
                                 }.labelsHidden().tint(Theme.fg2)
                             }
-                        }
-                        ListRow(title: L10n.text("desktop.default_agent"), showDivider: false) {
-                            Picker("", selection: $agent) {
-                                ForEach(AgentKind.allCases) { Text($0.displayName).tag($0) }
-                            }.labelsHidden().tint(Theme.fg2)
                         }
                     }
                     if !key.isEmpty {
@@ -260,12 +240,13 @@ struct NewQueueSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.text("desktop.cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.text("desktop.create")) {
+                    Button(L10n.text(creating ? "desktop.creating_project" : "desktop.create")) {
+                        guard !creating else { return }
                         creating = true
                         Task {
                             defer { creating = false }
                             if await queues.create(name: name.trimmingCharacters(in: .whitespaces), key: key,
-                                                   repository: repository.trimmingCharacters(in: .whitespaces), org: org, agent: agent.launcherID) != nil {
+                                                   repository: repository.trimmingCharacters(in: .whitespaces), org: org) != nil {
                                 dismiss()
                             }
                         }
@@ -404,7 +385,7 @@ struct ConceptView: View {
                         if let status = concept.status, !status.isEmpty { pill(status.capitalized) }
                     }
                     if let by = concept.generated_by, !by.isEmpty {
-                        Text("\(L10n.text("desktop.written_by")) \(by)" + ((concept.sources ?? []).isEmpty ? "" : " · " + (concept.sources ?? []).joined(separator: ", ")))
+                        Text("\(L10n.text("desktop.written_by")) \(ActorName.display(by))" + ((concept.sources ?? []).isEmpty ? "" : " · " + (concept.sources ?? []).joined(separator: ", ")))
                             .font(.system(size: 12.5)).foregroundStyle(Theme.fg3)
                     }
                     MarkdownText(text: Self.linked(concept.body ?? ""))

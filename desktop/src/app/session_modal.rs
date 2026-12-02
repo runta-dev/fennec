@@ -20,6 +20,15 @@ pub(crate) enum ModalTab {
     Session,
 }
 
+/// FEN-584: desired overview scroll anchor kept until the person scrolls
+/// manually, so async layout growth (>4 KB Markdown parsed off-thread by
+/// `TextViewState`, images) still lands on the target line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OverviewAnchor {
+    Bottom,
+    ItemTop(usize),
+}
+
 pub(crate) struct SessionModal {
     /// The terminal's key (its address, `cloud:tXXX` for cloud agents), once
     /// known: None for a thread that never started, or whose ended session
@@ -29,7 +38,7 @@ pub(crate) struct SessionModal {
     pub thread: Option<(String, u64)>,
     pub tab: ModalTab,
     /// The thread with its messages, for the overview.
-    detail: Option<board::Request>,
+    pub(super) detail: Option<board::Request>,
     /// FEN-398: the first read of `detail` failed (it is read again in 3 s);
     /// the overview says so instead of showing its skeleton.
     load_failed: bool,
@@ -38,10 +47,14 @@ pub(crate) struct SessionModal {
     /// The Session tab is resuming the thread's ended session.
     resuming: bool,
     /// FEN-440: the conversation's scroll, its scrollbar's grab (FEN-416),
-    /// and how many messages it drew last (a new one scrolls to it).
-    scroll: ScrollHandle,
+    /// and the last drawn (item count, working) pair so initial load and
+    /// new messages position the viewport without jumping.
+    pub(super) scroll: ScrollHandle,
     scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
-    drawn: std::cell::Cell<usize>,
+    drawn: std::cell::Cell<(usize, bool)>,
+    /// FEN-584: active scroll anchor cleared as soon as the user scrolls or
+    /// toggles the folded brief.
+    anchor: std::rc::Rc<std::cell::Cell<Option<OverviewAnchor>>>,
     /// FEN-440: the request the owner agent wrote for the working agent,
     /// shown under the person's own words: always folded until clicked
     /// (the user, on FEN-440: "collapse this by default").
@@ -144,6 +157,7 @@ impl FennecWindow {
             scroll: ScrollHandle::new(),
             scrollbar_grab: Default::default(),
             drawn: Default::default(),
+            anchor: Default::default(),
             brief_open: false,
             backdrop: None,
             focused: false,
@@ -412,6 +426,8 @@ impl FennecWindow {
                 .when(!at.is_empty(), |d| d.child("·").child(crate::local_time::chat_divider(at)))
                 .into_any_element()
         };
+        // FEN-631: the person's own messages show the account's name.
+        let account = self.app_preferences.profile_name.as_deref();
         let mut rows: Vec<Row> = Vec::new();
         let mut brief_el = None;
         let mut messages = r.messages.iter().peekable();
@@ -424,7 +440,7 @@ impl FennecWindow {
                 key: "origin".into(),
                 body: o.body.clone().into(),
                 images: (!o.attachments.is_empty()).then(|| self.chat_images(&o.attachments, n << 20, false, window, cx)),
-                caption: Some(caption(&o.author, false, &o.at)),
+                caption: Some(caption(&board::person_name(&o.author, account), false, &o.at)),
                 ..Default::default()
             });
             // Its first message is what the owner agent wrote for the agent.
@@ -444,11 +460,7 @@ impl FennecWindow {
             if body.trim().is_empty() && msg.attachments.is_empty() {
                 continue;
             }
-            let who = if is_agent {
-                msg.agent.clone()
-            } else {
-                msg.external.as_ref().map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| msg.author.clone())
-            };
+            let who = msg.shown_author(account);
             rows.push(Row {
                 key: format!("m{}", msg.id),
                 agent: is_agent,
@@ -464,23 +476,51 @@ impl FennecWindow {
         // (`bubbles` draws one only for a row with `at`).
         let (mut items, _) = bubbles::bubbles(rows, None);
         // Right under the person's words (item 0: no dividers before it).
+        let has_brief = brief_el.is_some();
         if let Some(brief) = brief_el {
             items.insert(1.min(items.len()), brief);
         }
-        // Open at the newest message; a new one is followed while the
-        // conversation is at (or near) its bottom.
-        let count = items.len() + usize::from(working);
-        let before = m.drawn.replace(count);
+        // FEN-584: for a finished/review thread, open at the top of the
+        // latest message so the user reads the final report from its first
+        // line (short reports clamp to the bottom in gpui prepaint).
+        // Working threads keep following the bottom for live output.
+        let last_message_ix = if items.is_empty() {
+            None
+        } else if has_brief && items.len() == 2 {
+            Some(0)
+        } else {
+            Some(items.len() - 1)
+        };
+        let item_count = items.len();
+        let (prev_items, prev_working) = m.drawn.replace((item_count, working));
         let at_bottom = m.scroll.offset().y <= -m.scroll.max_offset().y + px(48.0);
-        if count != before && (before == 0 || at_bottom) {
-            m.scroll.scroll_to_bottom();
+        let should_scroll = (prev_items == 0 && (item_count > 0 || working))
+            || (item_count > prev_items && (at_bottom || m.anchor.get().is_some()))
+            || (working && !prev_working && (at_bottom || m.anchor.get().is_some()));
+        if should_scroll {
+            let target = if working {
+                OverviewAnchor::Bottom
+            } else if let Some(ix) = last_message_ix {
+                OverviewAnchor::ItemTop(ix)
+            } else {
+                OverviewAnchor::Bottom
+            };
+            m.anchor.set(Some(target));
         }
+        match m.anchor.get() {
+            Some(OverviewAnchor::Bottom) => m.scroll.scroll_to_bottom(),
+            // Match `overview-conversation`'s `pt(12.0)` top inset.
+            Some(OverviewAnchor::ItemTop(ix)) => m.scroll.scroll_to_item_at(ix, px(12.0)),
+            None => {}
+        }
+        let clear_wheel = m.anchor.clone();
         let list = v_flex()
             .id("overview-conversation")
             .debug_selector(|| "overview-conversation".into())
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&m.scroll)
+            .on_scroll_wheel(move |_, _, _| clear_wheel.set(None))
             .px(px(22.0))
             .pt(px(12.0))
             .pb(px(24.0))
@@ -503,7 +543,16 @@ impl FennecWindow {
         Some(
             root()
                 .child(list)
-                .child(super::main_channel::scrollbar::list_scrollbar(m.scroll.clone(), m.scrollbar_grab.clone(), |_| {}, cx))
+                .child(super::main_channel::scrollbar::list_scrollbar(
+                    m.scroll.clone(),
+                    m.scrollbar_grab.clone(),
+                    |this| {
+                        if let Some(m) = this.session_modal.as_ref() {
+                            m.anchor.set(None);
+                        }
+                    },
+                    cx,
+                ))
                 .into_any_element(),
         )
     }
@@ -529,6 +578,7 @@ impl FennecWindow {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(m) = this.session_modal.as_mut() {
+                    m.anchor.set(None);
                     m.brief_open = !open;
                     cx.notify();
                 }

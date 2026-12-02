@@ -118,6 +118,10 @@ func prepareClaudeProfile(home, cwd string) error {
 	if err := setup.HideClaudeAttribution(configDir); err != nil {
 		return err
 	}
+	// Every cloud launch passes --permission-mode bypassPermissions (launch.go).
+	if err := setup.AcceptClaudeBypassMode(configDir); err != nil {
+		return err
+	}
 	profile := setup.ClaudeProfile(home, configDir)
 	if native {
 		return setup.TrustClaudeFolders(profile, cwd)

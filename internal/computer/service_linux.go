@@ -22,18 +22,20 @@ import (
 )
 
 type Record struct {
-	URLs    []string `json:"urls,omitempty"`
-	Profile string   `json:"profile,omitempty"`
-	ID      string   `json:"id"`
-	Project string   `json:"project"`
-	State   string   `json:"state"`
-	Message int      `json:"message"`
-	Session *Session `json:"-"`
+	URLs     []string `json:"urls,omitempty"`
+	Profile  string   `json:"profile,omitempty"`
+	TargetID string   `json:"target_id,omitempty"`
+	ID       string   `json:"id"`
+	Project  string   `json:"project"`
+	State    string   `json:"state"`
+	Message  int      `json:"message"`
+	Session  *Session `json:"-"`
 }
 
 type Service struct {
 	Home    string
 	mu      sync.Mutex
+	shared  *Session
 	records map[string]*Record
 }
 
@@ -124,11 +126,47 @@ func Serve(ctx context.Context, home string) error {
 	stop := context.AfterFunc(ctx, func() { server.Close() })
 	defer stop()
 	defer func() {
-		for _, record := range service.records {
-			record.Session.Close()
+		service.mu.Lock()
+		shared := service.shared
+		service.shared = nil
+		service.mu.Unlock()
+		if shared != nil {
+			shared.Close()
 		}
 	}()
 	return server.Serve(listener)
+}
+
+func (service *Service) ensureSharedLocked(ctx context.Context, initialURL string) (*Session, bool, error) {
+	if service.shared != nil && service.shared.Running() {
+		return service.shared, false, nil
+	}
+	if service.shared != nil {
+		service.shared.Close()
+		service.shared = nil
+	}
+	session, err := Start(ctx, initialURL)
+	if err != nil {
+		return nil, false, err
+	}
+	service.shared = session
+	store := board.Store{Home: service.Home, Role: "cloud"}
+	go func(watched *Session) {
+		<-watched.done[len(watched.done)-1]
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		if service.shared == watched {
+			service.shared = nil
+		}
+		for _, record := range service.records {
+			if record.Session == watched && record.State == "active" {
+				record.State = "failed"
+				store.FinishComputer(record.Project, record.ID, "failed")
+			}
+		}
+		watched.Close()
+	}(session)
+	return session, true, nil
 }
 
 func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -139,6 +177,10 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	writer.Header().Set("Cache-Control", "no-store")
 	if request.Method == "POST" && request.URL.Path == "/sessions" {
 		service.start(writer, request)
+		return
+	}
+	if request.Method == "GET" && request.URL.Path == "/cdp" {
+		service.cdp(writer, request)
 		return
 	}
 	id := request.URL.Query().Get("id")
@@ -157,10 +199,11 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	defer service.mu.Unlock()
 	if request.Method == "POST" && request.URL.Path == "/done" {
 		if err := (board.Store{Home: service.Home, Role: "cloud"}).FinishComputer(record.Project, record.ID, "done"); err != nil {
+			record.State = "failed"
 			http.Error(writer, "could not complete message", 500)
 			return
 		}
-		record.Session.Close()
+		_ = record.Session.CloseTab(request.Context(), record.TargetID)
 		record.State = "done"
 	} else if request.Method != "GET" || request.URL.Path != "/status" {
 		http.NotFound(writer, request)
@@ -172,9 +215,26 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	}
 	writer.Header().Set("Content-Type", "application/json")
 	if record.State == "active" {
-		record.URLs = record.Session.URLs(request.Context())
+		record.URLs = record.Session.URLsForTarget(request.Context(), record.TargetID)
 	}
 	json.NewEncoder(writer).Encode(record)
+}
+
+func (service *Service) cdp(writer http.ResponseWriter, request *http.Request) {
+	service.mu.Lock()
+	session, _, err := service.ensureSharedLocked(request.Context(), "about:blank")
+	service.mu.Unlock()
+	if err != nil {
+		http.Error(writer, "browser could not start; check cloud computer setup", 503)
+		return
+	}
+	endpoint, err := session.WaitCDP(request.Context())
+	if err != nil {
+		http.Error(writer, "browser DevTools unavailable", 503)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(writer).Encode(endpoint)
 }
 
 func (service *Service) start(writer http.ResponseWriter, request *http.Request) {
@@ -202,37 +262,57 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 	}
 	service.mu.Lock()
 	defer service.mu.Unlock()
-	session, err := Start(request.Context(), input.URL)
+	session, startedFresh, err := service.ensureSharedLocked(request.Context(), input.URL)
 	if err != nil {
 		http.Error(writer, "browser could not start; check cloud computer setup", 503)
 		return
 	}
+	if _, err := session.WaitCDP(request.Context()); err != nil {
+		http.Error(writer, "browser DevTools unavailable", 503)
+		return
+	}
+	var targetID string
+	if startedFresh {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			pages := session.pages(request.Context())
+			if len(pages) > 0 {
+				targetID = pages[0].ID
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	} else {
+		targetID, err = session.OpenTab(request.Context(), input.URL, true)
+		if err != nil {
+			http.Error(writer, "could not open browser tab", 503)
+			return
+		}
+	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
-		session.Close()
 		http.Error(writer, "browser unavailable", 500)
 		return
 	}
 	id := hex.EncodeToString(nonce)
 	message, err := store.PostComputer(input.Project, input.Title, id)
 	if err != nil {
-		session.Close()
+		if !startedFresh && targetID != "" {
+			_ = session.CloseTab(request.Context(), targetID)
+		}
 		http.Error(writer, "could not post browser message", 500)
 		return
 	}
-	record := &Record{ID: id, Project: input.Project, State: "active", Message: message.ID, Session: session}
-	record.Profile = filepath.Join(session.Root, "profile")
+	record := &Record{
+		ID:       id,
+		Project:  input.Project,
+		State:    "active",
+		Message:  message.ID,
+		Profile:  session.profileDir(),
+		TargetID: targetID,
+		Session:  session,
+	}
 	service.records[id] = record
-	go func() {
-		<-session.done[len(session.done)-1]
-		service.mu.Lock()
-		defer service.mu.Unlock()
-		if record.State == "active" {
-			record.State = "failed"
-			store.FinishComputer(record.Project, record.ID, "failed")
-			session.Close()
-		}
-	}()
 	writer.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(writer).Encode(record)
 }

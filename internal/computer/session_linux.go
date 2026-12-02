@@ -20,15 +20,27 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 type Session struct {
 	Display  string
 	Root     string
+	Profile  string
 	mu       sync.Mutex
 	commands []*exec.Cmd
 	done     []chan struct{}
 	closed   bool
+}
+
+// CDPEndpoint describes the loopback DevTools endpoint of the shared browser.
+type CDPEndpoint struct {
+	Profile      string `json:"profile"`
+	HTTPURL      string `json:"http_url"`
+	WebSocketURL string `json:"ws_url"`
+	Port         int    `json:"port"`
+	Running      bool   `json:"running"`
 }
 
 func ValidateURL(value string) error {
@@ -39,13 +51,10 @@ func ValidateURL(value string) error {
 	return nil
 }
 
-func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
-	if err := ValidateURL(address); err != nil {
-		return nil, err
-	}
+func browserAccount() (*user.User, int, int, error) {
 	account, err := user.Current()
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
 	if os.Geteuid() == 0 {
 		account, err = user.Lookup("fennec-browser")
@@ -53,14 +62,71 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 			account, err = user.Lookup("runta")
 		}
 		if err != nil {
-			return nil, errors.New("run deploy/computer/setup.sh first")
+			return nil, 0, 0, errors.New("run deploy/computer/setup.sh first")
 		}
 	}
 	uid, err := strconv.Atoi(account.Uid)
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
 	gid, err := strconv.Atoi(account.Gid)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return account, uid, gid, nil
+}
+
+// DefaultProfileDir returns the fixed persistent Chromium user-data-dir.
+// FENNEC_COMPUTER_PROFILE overrides it for isolated tests.
+func DefaultProfileDir() (string, error) {
+	if override := strings.TrimSpace(os.Getenv("FENNEC_COMPUTER_PROFILE")); override != "" {
+		return filepath.Clean(override), nil
+	}
+	account, _, _, err := browserAccount()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(account.HomeDir, ".fennec-computer", "profile"), nil
+}
+
+// cleanStaleProfileLocks removes Chromium Singleton* files left behind after a
+// crash or reboot when the recorded process is no longer alive on this host.
+func cleanStaleProfileLocks(profileDir string) {
+	lockPath := filepath.Join(profileDir, "SingletonLock")
+	target, err := os.Readlink(lockPath)
+	if err == nil {
+		stale := true
+		if idx := strings.LastIndex(target, "-"); idx > 0 {
+			host := target[:idx]
+			pid, parseErr := strconv.Atoi(target[idx+1:])
+			localHost, _ := os.Hostname()
+			if parseErr == nil && pid > 0 && host == localHost {
+				if err := syscall.Kill(pid, 0); err == nil || errors.Is(err, syscall.EPERM) {
+					stale = false
+				}
+			}
+		}
+		if !stale {
+			return
+		}
+		os.Remove(lockPath)
+		os.Remove(filepath.Join(profileDir, "SingletonSocket"))
+		os.Remove(filepath.Join(profileDir, "SingletonCookie"))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		os.Remove(lockPath)
+		os.Remove(filepath.Join(profileDir, "SingletonSocket"))
+		os.Remove(filepath.Join(profileDir, "SingletonCookie"))
+	}
+	os.Remove(filepath.Join(profileDir, "DevToolsActivePort"))
+}
+
+func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
+	if address != "about:blank" {
+		if err := ValidateURL(address); err != nil {
+			return nil, err
+		}
+	}
+	account, uid, gid, err := browserAccount()
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +139,24 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 			return nil, err
 		}
 	}
-	root, err := os.MkdirTemp(base, "screen-")
+	profileDir, err := DefaultProfileDir()
 	if err != nil {
 		return nil, err
 	}
-	session := &Session{Root: root}
+	if err := os.MkdirAll(profileDir, 0700); err != nil {
+		return nil, err
+	}
+	if os.Geteuid() == 0 {
+		if err := os.Chown(profileDir, uid, gid); err != nil {
+			return nil, err
+		}
+	}
+	cleanStaleProfileLocks(profileDir)
+	root, err := os.MkdirTemp(base, "runtime-")
+	if err != nil {
+		return nil, err
+	}
+	session := &Session{Root: root, Profile: profileDir}
 	defer func() {
 		if resultErr != nil {
 			session.Close()
@@ -121,6 +200,9 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 		}
 		return command
 	}
+	if err := syncBrowserCA(account.HomeDir, newCommand); err != nil {
+		return nil, err
+	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -128,7 +210,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	defer reader.Close()
 	defer writer.Close()
 	server := newCommand("Xtigervnc", "-displayfd", "3", "-geometry", "1280x720", "-depth", "24", "-nolisten", "tcp", "-auth", authPath,
-		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-AlwaysShared", "-desktop", "Browser")
+		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-AlwaysShared", "-FrameRate", "20", "-desktop", "Browser")
 	server.ExtraFiles = []*os.File{writer}
 	if err = session.start(server); err != nil {
 		return nil, err
@@ -163,19 +245,205 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	if browser == "" {
 		return nil, errors.New("run deploy/computer/setup.sh first")
 	}
-	if err = session.start(newCommand(browser, "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--remote-debugging-port=0", "--password-store=basic", "--user-data-dir="+filepath.Join(root, "profile"), "--window-size=1280,720", "--window-position=0,0", "--start-maximized", "--app="+address)); err != nil {
+	if err = session.start(newCommand(browser, "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--remote-debugging-port=0", "--password-store=basic", "--user-data-dir="+profileDir, "--window-size=1280,720", "--window-position=0,0", "--start-maximized", address)); err != nil {
 		return nil, err
 	}
 	return session, nil
 }
 
-func (session *Session) URLs(ctx context.Context) []string {
-	data, err := os.ReadFile(filepath.Join(session.Root, "profile", "DevToolsActivePort"))
+func (session *Session) profileDir() string {
+	if session.Profile != "" {
+		return session.Profile
+	}
+	return filepath.Join(session.Root, "profile")
+}
+
+func (session *Session) cdpPort() (int, bool) {
+	data, err := os.ReadFile(filepath.Join(session.profileDir(), "DevToolsActivePort"))
 	if err != nil {
+		return 0, false
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0]))
+	if err != nil || port < 1 || port > 65535 {
+		return 0, false
+	}
+	return port, true
+}
+
+// WaitCDP waits until Chromium's loopback DevTools endpoint is reachable.
+func (session *Session) WaitCDP(ctx context.Context) (CDPEndpoint, error) {
+	deadline := time.Now().Add(15 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	for {
+		if !session.Running() {
+			return CDPEndpoint{}, errors.New("browser exited before DevTools became ready")
+		}
+		if port, ok := session.cdpPort(); ok {
+			httpURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+			req, err := http.NewRequestWithContext(ctx, "GET", httpURL+"/json/version", nil)
+			if err == nil {
+				resp, err := client.Do(req)
+				if err == nil {
+					var info struct {
+						WebSocket string `json:"webSocketDebuggerUrl"`
+					}
+					decErr := json.NewDecoder(resp.Body).Decode(&info)
+					resp.Body.Close()
+					if decErr == nil && info.WebSocket != "" {
+						return CDPEndpoint{
+							Profile:      session.profileDir(),
+							HTTPURL:      httpURL,
+							WebSocketURL: info.WebSocket,
+							Port:         port,
+							Running:      true,
+						}, nil
+					}
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return CDPEndpoint{}, errors.New("timed out waiting for browser DevTools")
+		}
+		select {
+		case <-ctx.Done():
+			return CDPEndpoint{}, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (session *Session) cdpCall(ctx context.Context, wsURL, method string, params map[string]any) (json.RawMessage, error) {
+	dialer := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
+	conn, _, err := dialer.DialContext(ctx, wsURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	conn.SetReadDeadline(deadline)
+	conn.SetWriteDeadline(deadline)
+	req := map[string]any{"id": 1, "method": method}
+	if params != nil {
+		req["params"] = params
+	}
+	if err := conn.WriteJSON(req); err != nil {
+		return nil, err
+	}
+	for {
+		var reply struct {
+			ID     int             `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := conn.ReadJSON(&reply); err != nil {
+			return nil, err
+		}
+		if reply.ID != 1 {
+			continue
+		}
+		if reply.Error != nil {
+			return nil, errors.New(reply.Error.Message)
+		}
+		return reply.Result, nil
+	}
+}
+
+// OpenTab opens a new tab in the running shared browser via CDP.
+func (session *Session) OpenTab(ctx context.Context, address string, activate bool) (string, error) {
+	if address != "about:blank" {
+		if err := ValidateURL(address); err != nil {
+			return "", err
+		}
+	}
+	ep, err := session.WaitCDP(ctx)
+	if err != nil {
+		return "", err
+	}
+	result, err := session.cdpCall(ctx, ep.WebSocketURL, "Target.createTarget", map[string]any{
+		"url":        address,
+		"background": !activate,
+	})
+	if err != nil {
+		return "", err
+	}
+	var created struct {
+		TargetID string `json:"targetId"`
+	}
+	if err := json.Unmarshal(result, &created); err != nil || created.TargetID == "" {
+		return "", errors.New("browser did not return a tab ID")
+	}
+	if activate {
+		_, _ = session.cdpCall(ctx, ep.WebSocketURL, "Target.activateTarget", map[string]any{"targetId": created.TargetID})
+	}
+	return created.TargetID, nil
+}
+
+// CloseTab closes a tab without terminating the shared browser process.
+func (session *Session) CloseTab(ctx context.Context, targetID string) error {
+	if targetID == "" || !session.Running() {
 		return nil
 	}
-	port, err := strconv.Atoi(strings.SplitN(string(data), "\n", 2)[0])
-	if err != nil || port < 1 || port > 65535 {
+	ep, err := session.WaitCDP(ctx)
+	if err != nil {
+		return err
+	}
+	pages := session.pages(ctx)
+	if len(pages) <= 1 {
+		_, _ = session.cdpCall(ctx, ep.WebSocketURL, "Target.createTarget", map[string]any{
+			"url":        "about:blank",
+			"background": true,
+		})
+	}
+	_, err = session.cdpCall(ctx, ep.WebSocketURL, "Target.closeTarget", map[string]any{"targetId": targetID})
+	return err
+}
+
+func (session *Session) URLs(ctx context.Context) []string {
+	return session.URLsForTarget(ctx, "")
+}
+
+func (session *Session) URLsForTarget(ctx context.Context, targetID string) []string {
+	pages := session.pages(ctx)
+	var urls []string
+	if targetID != "" {
+		for _, page := range pages {
+			if page.ID == targetID {
+				urls = append(urls, page.URL)
+				break
+			}
+		}
+	}
+	for _, page := range pages {
+		if targetID != "" && page.ID == targetID {
+			continue
+		}
+		if len(urls) > 0 && page.URL == "about:blank" {
+			continue
+		}
+		urls = append(urls, page.URL)
+	}
+	return urls
+}
+
+// devtoolsPage is a browser tab as Chromium's DevTools endpoint lists it.
+type devtoolsPage struct {
+	ID        string `json:"id"`
+	Type      string `json:"type"`
+	URL       string `json:"url"`
+	WebSocket string `json:"webSocketDebuggerUrl"`
+}
+
+func (session *Session) pages(ctx context.Context) []devtoolsPage {
+	port, ok := session.cdpPort()
+	if !ok {
 		return nil
 	}
 	request, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)
@@ -188,20 +456,17 @@ func (session *Session) URLs(ctx context.Context) []string {
 		return nil
 	}
 	defer response.Body.Close()
-	var pages []struct {
-		Type string `json:"type"`
-		URL  string `json:"url"`
-	}
+	var pages []devtoolsPage
 	if json.NewDecoder(response.Body).Decode(&pages) != nil {
 		return nil
 	}
-	var urls []string
+	var result []devtoolsPage
 	for _, page := range pages {
 		if page.Type == "page" {
-			urls = append(urls, page.URL)
+			result = append(result, page)
 		}
 	}
-	return urls
+	return result
 }
 
 func (session *Session) start(command *exec.Cmd) error {
@@ -247,6 +512,27 @@ func (session *Session) Close() error {
 		return nil
 	}
 	session.closed = true
+	// Ask Chromium to shut down cleanly via CDP first so NetworkService flushes
+	// newly written cookies and storage to the persistent profile on disk.
+	cdpClosed := false
+	if port, ok := session.cdpPort(); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		client := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+		if req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://127.0.0.1:%d/json/version", port), nil); err == nil {
+			if resp, err := client.Do(req); err == nil {
+				var info struct {
+					WebSocket string `json:"webSocketDebuggerUrl"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&info) == nil && info.WebSocket != "" {
+					if _, err := session.cdpCall(ctx, info.WebSocket, "Browser.close", nil); err == nil {
+						cdpClosed = true
+					}
+				}
+				resp.Body.Close()
+			}
+		}
+		cancel()
+	}
 	for index := len(session.commands) - 1; index >= 0; index-- {
 		command := session.commands[index]
 		select {
@@ -254,13 +540,35 @@ func (session *Session) Close() error {
 			continue
 		default:
 		}
-		syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
+		// After Browser.close, give the browser process time to flush cookies
+		// and exit on its own before sending SIGTERM.
+		if cdpClosed && index == len(session.commands)-1 {
+			select {
+			case <-session.done[index]:
+				syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+				continue
+			case <-time.After(5 * time.Second):
+			}
+		}
+		// Signal the leader process first so Chromium can flush cookies cleanly
+		// before we terminate the rest of its process group.
+		syscall.Kill(command.Process.Pid, syscall.SIGTERM)
 		select {
 		case <-session.done[index]:
-		case <-time.After(3 * time.Second):
-			syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-			<-session.done[index]
+		case <-time.After(4 * time.Second):
+			syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
+			select {
+			case <-session.done[index]:
+			case <-time.After(2 * time.Second):
+				syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+				<-session.done[index]
+			}
 		}
+		// Reap any remaining children in the process group.
+		syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	}
+	if session.Profile != "" && session.Root != "" && session.Root != session.Profile {
+		os.RemoveAll(session.Root)
 	}
 	return nil
 }

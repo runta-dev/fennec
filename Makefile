@@ -9,6 +9,10 @@ build:
 	go build -trimpath -o bin/fennec .
 test:
 	go test -race ./...
+.PHONY: test-board-performance
+# FEN-600: board operations behind send/open/scroll at a real account's size.
+test-board-performance:
+	FENNEC_BOARD_PERF=1 go test ./internal/board -run '^TestBoardOperationBudgets$$' -count=1 -v
 .PHONY: test-owner-performance
 test-owner-performance:
 	FENNEC_OWNER_PERF=1 go test ./internal/agents/owner -run '^TestOverheadUnderTenMilliseconds$$' -count=3 -v
@@ -27,10 +31,12 @@ macos-run: macos
 
 .PHONY: check-ui test-connector
 check-ui:
+	node --test website/deploy/ssh-tunnel.test.js
 	node --test scripts/tests/download-channels.mjs
 	node --test scripts/tests/nightly-release.mjs
 	node --test scripts/tests/release-r2-channels.mjs
 	node --test scripts/tests/fen-install.mjs
+	node --test scripts/tests/browser-keepalive.mjs
 	node --check internal/gui/assets/app.js
 	node --check native/macos/UI/panel.js
 	node --check native/macos/UI/agent-login.js
@@ -61,6 +67,7 @@ check-ui:
 	node scripts/tests/sandbox-audit-state.cjs
 	node scripts/tests/onboarding-state.cjs
 	node scripts/tests/runtime-metrics.cjs
+	node desktop/src/app/computer_chrome.test.cjs
 
 test-connector: build
 	go test ./internal/localssh -run "TestRelay|TestGoRelay"

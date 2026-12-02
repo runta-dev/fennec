@@ -190,10 +190,20 @@ func (s Store) needsYouContext(project string, read *MainChannel, now time.Time)
 			fmt.Fprintf(&text, "Your last ask (decision message #%d): %s\n", request.Ask.Message, request.Ask.Text)
 		}
 		if message, ok := LastAgentMessage(request); ok {
-			fmt.Fprintf(&text, "Agent's question / recommendation:\n%s\n", message.Body)
+			body := truncateNeedsBody(message.Body, 800)
+			fmt.Fprintf(&text, "Agent's question / recommendation:\n%s\n", body)
 		}
 	}
 	return text.String(), nil
+}
+
+func truncateNeedsBody(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return strings.TrimRight(string(r[:maxRunes]), " \t\n") + "\n… (truncated; thread_read has the full message)"
 }
 
 func (s Store) FollowUpNeedsYou(project, ingestion string, now time.Time) (bool, error) {

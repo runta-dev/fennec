@@ -20,10 +20,8 @@ pub(super) struct JustDone {
 }
 
 impl FennecWindow {
-    /// Whether request `n` shows a Mark done button: only In review
-    /// threads do.
     pub(super) fn can_mark_done(status: &str) -> bool {
-        status == "review"
+        matches!(status, "review" | "you" | "failed")
     }
 
     pub(super) fn mark_done(
@@ -33,10 +31,11 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let previous = self.requests.get(&project).and_then(|requests| requests.iter().find(|request| request.number == number)).map(|request| request.status.clone());
         self.status_override
             .insert((project.clone(), number), "resolved".to_owned());
         self.show_status(&project, number, "resolved");
-        self.write_status(project.clone(), number, "resolved", Some("review".to_owned()), window, cx);
+        self.write_status(project.clone(), number, "resolved", previous, window, cx);
         self.done_generation += 1;
         let generation = self.done_generation;
         self.just_done = Some(JustDone { project, number, generation });
@@ -292,10 +291,19 @@ mod tests {
     use super::FennecWindow;
 
     #[test]
-    fn only_in_review_threads_get_the_button() {
-        assert!(FennecWindow::can_mark_done("review"));
-        for status in ["working", "you", "failed", "unknown", "resolved"] {
+    fn only_non_running_open_threads_get_the_button() {
+        for status in ["review", "you", "failed"] {
+            assert!(FennecWindow::can_mark_done(status), "{status}");
+        }
+        for status in ["working", "unknown", "running", "resolved"] {
             assert!(!FennecWindow::can_mark_done(status), "{status}");
+        }
+    }
+
+    #[test]
+    fn mark_done_tracks_status_transitions() {
+        for (status, visible) in [("working", false), ("review", true), ("working", false), ("you", true), ("unknown", false), ("failed", true), ("resolved", false)] {
+            assert_eq!(FennecWindow::can_mark_done(status), visible, "{status}");
         }
     }
 }

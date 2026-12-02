@@ -73,6 +73,31 @@ t('a chip without a local sign-in to copy offers sign-in', () => {
   assert.equal(login, 'claude'); assert.deepEqual(s.sent, []);
 });
 
+t('a selected agent that still needs a model points at its model picker, not Connecting…', () => {
+  for (const status of ['model_selection_required', 'model_unavailable']) {
+    const s = load(); let opened = '';
+    s.ctx.openAgentDetail = id => { opened = id; };
+    s.ctx.detectedAgents = [codex, pi]; s.ctx.fennecPreparationStage = 'agents_installed';
+    s.ctx.takeoverAgents = new Set(['codex']);
+    s.ctx.routeResults.set('codex', { status }); s.ctx.routeResults.set('pi', { status }); s.prefs({});
+    const [chip, other] = s.card.byClass('gs-chip');
+    assert.match(chip.textContent, /choose_a_model/); assert.doesNotMatch(chip.textContent, /gs_connecting/);
+    assert.equal(chip.disabled, false); chip.click();
+    assert.equal(opened, 'codex'); assert.deepEqual(s.sent, []);
+    // An agent not picked yet is still picked with a click.
+    assert.doesNotMatch(other.textContent, /choose_a_model/); other.click();
+    assert.deepEqual(s.sent, ['toggle-takeover:pi']);
+  }
+});
+
+t('a selected agent with a configured route still shows Connecting… until it is active', () => {
+  const s = load(); s.ctx.openAgentDetail = () => {};
+  s.ctx.detectedAgents = [codex]; s.ctx.fennecPreparationStage = 'agents_installed';
+  s.ctx.takeoverAgents = new Set(['codex']); s.ctx.routeResults.set('codex', { status: 'configured' }); s.prefs({});
+  const chip = s.card.byClass('gs-chip')[0];
+  assert.match(chip.textContent, /gs_connecting/); assert.equal(chip.disabled, true);
+});
+
 t('no supported agent installed: install links instead of chips', () => {
   const s = load(); s.ctx.detectedAgents = [{ ...codex, installed: false }]; s.ctx.fennecPreparationStage = 'agents_installed'; s.prefs({});
   assert.equal(s.card.byClass('gs-chip').length, 0);
@@ -195,11 +220,10 @@ t('preferences read before a save do not bring a hidden or finished card back', 
   s.prefs({ get_started_hidden: true }); s.prefs({}); assert.equal(s.card.hidden, true, 'a late snapshot cannot undo a confirmed hide');
 });
 
-t('the iPhone row opens the iPhone dialog', () => {
-  const s = load(); let opened = false; s.ctx.detectedAgents = [codex];
-  const button = { click: () => { opened = true; } };
-  s.ctx.document.querySelector = sel => (sel === '#get-ios-app' ? button : null);
-  s.prefs({}); s.card.byClass('gs-phone')[0].click(); assert.equal(opened, true);
+t('the setup checklist contains no iPhone action', () => {
+  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+  assert.equal(s.card.hidden, false);
+  assert.equal(s.card.byClass('gs-phone').length, 0);
 });
 
 t('a cloud computer prepared before shows the agents at once while it is checked again', () => {

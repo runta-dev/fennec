@@ -97,14 +97,20 @@ func (s Store) archiveMessages(project string, messages []MainMessage) error {
 		return err
 	}
 	newest := 0
+	// FEN-600: the newest record is read once; a post used to parse it
+	// twice (here and to append to it), and today's record grows to a few
+	// MB, so a send took longer as the day went on.
+	read := map[string]mainDay{}
 	if len(days) > 0 {
-		d, err := s.readDay(project, days[len(days)-1])
+		last := days[len(days)-1]
+		d, err := s.readDay(project, last)
 		if err != nil {
 			return err
 		}
 		for _, m := range d.Messages {
 			newest = max(newest, m.ID)
 		}
+		read[last] = d
 	}
 	var add []MainMessage
 	for _, m := range messages {
@@ -112,20 +118,28 @@ func (s Store) archiveMessages(project string, messages []MainMessage) error {
 			add = append(add, m)
 		}
 	}
-	return s.upsertArchive(project, add)
+	return s.upsertArchiveRead(project, add, read)
 }
 
 // upsertArchive writes messages into their days' records, replacing the
 // ones with the same id.
 func (s Store) upsertArchive(project string, messages []MainMessage) error {
+	return s.upsertArchiveRead(project, messages, nil)
+}
+
+// upsertArchiveRead is upsertArchive with some days' records already read.
+func (s Store) upsertArchiveRead(project string, messages []MainMessage, read map[string]mainDay) error {
 	byDay := map[string][]MainMessage{}
 	for _, m := range messages {
 		byDay[dayOf(m)] = append(byDay[dayOf(m)], m)
 	}
 	for day, add := range byDay {
-		d, err := s.readDay(project, day)
-		if err != nil {
-			return err
+		d, ok := read[day]
+		if !ok {
+			var err error
+			if d, err = s.readDay(project, day); err != nil {
+				return err
+			}
 		}
 		have := map[int]int{}
 		for i, m := range d.Messages {
@@ -227,7 +241,11 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string, loc *time.
 		if p.State == ProposalClosed {
 			outcome = "no longer waiting; nothing sent"
 		}
-		fmt.Fprintf(b, "[decision for %s, Approve sends: %q — %s]\n", p.Decision.Ref, oneLine(decisionReply(*p.Decision), 200), outcome)
+		if p.Decision.IsAction() {
+			fmt.Fprintf(b, "[action request for %s, I did it sends: %q — %s]\n", p.Decision.Ref, oneLine(decisionReply(*p.Decision), 200), outcome)
+		} else {
+			fmt.Fprintf(b, "[decision for %s, Approve sends: %q — %s]\n", p.Decision.Ref, oneLine(decisionReply(*p.Decision), 200), outcome)
+		}
 	} else if p != nil {
 		fmt.Fprintf(b, "[watcher proposal: %s %q (%s), every %s, retires %s — %s]\n", p.Action, p.Watcher.Name, p.Watcher.WatchLine(), p.Watcher.Every, p.Watcher.RetireLine(loc), proposalOutcome(p))
 	}
@@ -457,6 +475,8 @@ func proposalOutcome(p *WatcherProposal) string {
 		return "created directly (low risk)"
 	case ProposalSuperseded:
 		return "replaced by a newer proposal"
+	case ProposalClosed:
+		return "no longer needed"
 	}
 	return "waiting for the person"
 }

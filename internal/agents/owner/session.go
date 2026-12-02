@@ -28,11 +28,18 @@ type ownerSession struct {
 	last     time.Time // end of its last model call
 	context  int       // its last call's prompt tokens plus its answer
 	board    string    // the board it was last given
+	needsYou string    // normalized needs-you context it was last given (FEN-604)
 	// knowledge is the global TASTE, TASTE.md and AGENDA.md as of its last turn
 	// (FEN-449, FEN-454).
 	knowledge []knowledgeDocument
 	seen      int // newest channel message it was given
 	turns     int
+	// pendingFinish is true when messages end on an unsent finish tool result
+	// (FEN-525). Claude Code times out an open MCP tool call at 120s and moves
+	// it to a background task whose <task-notification> strips inline images
+	// (FEN-579), so flushTimer closes it cleanly before that timeout.
+	pendingFinish bool
+	flushTimer    *time.Timer
 }
 
 // estimates are a project's running estimates for the reuse decision.
@@ -70,6 +77,10 @@ func (s *sessionStore) take(project string) *ownerSession {
 	defer s.mu.Unlock()
 	o := s.byProject[project]
 	delete(s.byProject, project)
+	if o != nil && o.flushTimer != nil {
+		o.flushTimer.Stop()
+		o.flushTimer = nil
+	}
 	return o
 }
 
@@ -78,8 +89,57 @@ func (s *sessionStore) keep(project string, o *ownerSession) {
 		return
 	}
 	s.mu.Lock()
+	if prev := s.byProject[project]; prev != nil && prev != o && prev.flushTimer != nil {
+		prev.flushTimer.Stop()
+		prev.flushTimer = nil
+	}
 	s.byProject[project] = o
 	s.mu.Unlock()
+}
+
+// claimForFlush atomically removes expected if it is still the project's kept
+// session with an unsent finish tool result.
+func (s *sessionStore) claimForFlush(project string, expected *ownerSession) bool {
+	if s == nil || expected == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.byProject[project] != expected || !expected.pendingFinish {
+		return false
+	}
+	delete(s.byProject, project)
+	expected.flushTimer = nil
+	return true
+}
+
+// restoreAfterFlush puts a flushed session back if no newer run replaced it.
+func (s *sessionStore) restoreAfterFlush(project string, o *ownerSession) bool {
+	if s == nil || o == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.byProject[project] != nil {
+		return false
+	}
+	s.byProject[project] = o
+	return true
+}
+
+// stopAll cancels any pending finish flush timers.
+func (s *sessionStore) stopAll() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.byProject {
+		if o != nil && o.flushTimer != nil {
+			o.flushTimer.Stop()
+			o.flushTimer = nil
+		}
+	}
 }
 
 func (s *sessionStore) estimates(project string) estimates {

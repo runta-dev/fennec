@@ -79,9 +79,11 @@ type MainMessage struct {
 	// posted this owner agent reply (FEN-410), e.g. ["board-patrol"]:
 	// retained for trigger history and feedback attribution.
 	Watchers []string `json:"watchers,omitempty"`
+	Setup    []string `json:"setup,omitempty"`
 	// Proposal makes an owner agent's message a watcher proposal card
 	// (FEN-441): Body says why; the person approves or rejects it.
 	Proposal *WatcherProposal `json:"proposal,omitempty"`
+	Form     *MessageForm     `json:"form,omitempty"`
 }
 
 // MainQuote is the message a reply quotes (FEN-366).
@@ -121,8 +123,9 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
-	Messages       []MainMessage            `json:"messages"`
-	NeedsFollowups map[string]NeedsFollowup `json:"needs_followups,omitempty"`
+	Messages            []MainMessage                 `json:"messages"`
+	NeedsFollowups      map[string]NeedsFollowup      `json:"needs_followups,omitempty"`
+	ConnectionFollowups map[string]ConnectionFollowup `json:"connection_followups,omitempty"`
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
@@ -198,6 +201,16 @@ func (s Store) Main(project string) (channel MainChannel, readErr error) {
 	if err != nil {
 		return c, err
 	}
+	changed, err := s.closeStaleForms(project, c)
+	if err != nil {
+		return c, err
+	}
+	if changed {
+		c, err = s.readMain(project)
+		if err != nil {
+			return c, err
+		}
+	}
 	for _, message := range c.Messages {
 		for _, attachment := range message.Attachments {
 			if attachment.Thumbnail != "" {
@@ -222,11 +235,27 @@ func (s Store) readMain(project string) (MainChannel, error) {
 			return c, stateErr
 		}
 	}
+	if err == nil {
+		var state map[string]ConnectionFollowup
+		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), &state); stateErr == nil {
+			c.ConnectionFollowups = state
+		} else if !errors.Is(stateErr, ErrNotFound) {
+			return c, stateErr
+		}
+	}
+	if err == nil && c.ConnectionFollowups == nil {
+		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), &c.ConnectionFollowups); stateErr != nil && !errors.Is(stateErr, ErrNotFound) {
+			return c, stateErr
+		}
+	}
 	if c.Messages == nil {
 		c.Messages = []MainMessage{}
 	}
 	if c.Next < 1 {
 		c.Next = 1
+	}
+	if err == nil {
+		err = s.readComputers(project, &c)
 	}
 	return c, err
 }
@@ -278,10 +307,19 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		}
 	}
 	bare := channel.Bare()
+	if err := s.writeComputers(project, bare); err != nil {
+		return err
+	}
 	if err := writeJSON(s.mainPath(project), bare); err != nil {
 		return err
 	}
 	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), bare.ConnectionFollowups); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), bare.ConnectionFollowups); err != nil {
 		return err
 	}
 	*channel = bare
@@ -313,8 +351,7 @@ func (s Store) PostMainWith(project, author, body string, agent bool, images []A
 
 // PostMainQuoting is PostMainWith for a reply that quotes message quote
 // (FEN-366; 0 quotes nothing). The quoted message must be in the channel
-// and be the person's or the owner agent's, not a thread event or a quiet
-// wake-up.
+// and must not be a quiet wake-up.
 func (s Store) PostMainQuoting(project, author, body string, agent bool, images []Attachment, quote int) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
@@ -343,7 +380,7 @@ func (s Store) PostMainQuoting(project, author, body string, agent bool, images 
 		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
 		if quote > 0 {
 			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
-			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].System || c.Messages[i].Quiet {
+			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].Quiet {
 				return ErrInvalid
 			}
 			m.Quote = quoteOf(c.Messages[i])
@@ -563,7 +600,13 @@ func (c MainChannel) After(id int) MainChannel {
 		return c
 	}
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
-	c.Messages = append([]MainMessage{}, c.Messages[i:]...)
+	messages := make([]MainMessage, 0, len(c.Messages)-i)
+	for _, message := range c.Messages[:i] {
+		if message.Computer != nil || message.Proposal != nil || message.Form != nil {
+			messages = append(messages, message)
+		}
+	}
+	c.Messages = append(messages, c.Messages[i:]...)
 	c.Ends = nil
 	return c
 }
@@ -586,6 +629,29 @@ func (c MainChannel) Bare() MainChannel {
 			list[j].Thumbnail = ""
 		}
 		messages[i].Attachments = list
+	}
+	c.Messages = messages
+	return c
+}
+
+// Headlines is c with each thread event cut to what a channel row draws
+// (FEN-665): number, ref, status, title, state, trigger. The bare routes
+// send it. An event's Summary is the agent's whole final reply (up to ~5 KB),
+// and with Failure, Reason and Question it was about half a page's bytes.
+// Neither the Desktop nor iOS reads them from the channel (a row links to the
+// thread, which has them), and from the Mac a 30-message page took over 1 s
+// on the paced cloud link. The stored channel keeps them for agents.
+func (c MainChannel) Headlines() MainChannel {
+	messages := make([]MainMessage, len(c.Messages))
+	copy(messages, c.Messages)
+	for i := range messages {
+		event := messages[i].Event
+		if event == nil || event.Summary == "" && event.Failure == "" && event.Reason == "" && event.Question == nil {
+			continue
+		}
+		headline := *event
+		headline.Summary, headline.Failure, headline.Reason, headline.Question = "", "", "", nil
+		messages[i].Event = &headline
 	}
 	c.Messages = messages
 	return c
@@ -739,6 +805,7 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
 	files := ""
 	var heads MainHeads
 	for {
+		signal := changedSignal()
 		projects, err := s.Projects()
 		if err != nil {
 			return MainHeads{}, err
@@ -766,7 +833,7 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
 		select {
 		case <-ctx.Done():
 			return heads, nil
-		case <-changedSignal():
+		case <-signal:
 		case <-time.After(min(headsPoll, time.Until(deadline))):
 		}
 	}

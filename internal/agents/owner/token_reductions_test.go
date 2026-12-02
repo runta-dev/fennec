@@ -1,0 +1,135 @@
+package owner
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"fennec/internal/board"
+)
+
+func TestKnowledgeDeltaUsesCompactDiffAndSkipsIdenticalExcerpt(t *testing.T) {
+	store, project := setup(t)
+	runner := Runner{Store: store}
+	// Seed a large AGENDA.md with many lines so a 1-line edit is much smaller than the full doc.
+	var seed strings.Builder
+	for i := 0; i < 60; i++ {
+		seed.WriteString("- [ ] Existing roadmap item number ")
+		seed.WriteString(strings.Repeat("x", 40))
+		seed.WriteString("\n")
+	}
+	if _, _, err := store.EditKnowledge(project.ID, board.KnowledgeEdit{
+		ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Priorities", Text: seed.String(), Why: "seed",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := runner.knowledgeDocuments(project.ID)
+
+	// One-line edit inside the excerpt should produce a compact diff, not resend the whole doc.
+	if _, _, err := store.EditKnowledge(project.ID, board.KnowledgeEdit{
+		ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Priorities", Text: "- [ ] Track owner token avg under 100k", Why: "add",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	delta := runner.knowledgeDelta(project.ID, before)
+	if !strings.Contains(delta, "Track owner token avg under 100k") {
+		t.Fatalf("diff missing new line:\n%s", delta)
+	}
+	if len(delta) >= len(before[2].prompt)/2 {
+		t.Fatalf("expected compact diff (< %d bytes), got %d bytes:\n%s", len(before[2].prompt)/2, len(delta), delta)
+	}
+
+	// Edit beyond the 6 KB excerpt should NOT resend the unchanged 6 KB excerpt.
+	if _, _, err := store.EditKnowledge(project.ID, board.KnowledgeEdit{
+		ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Backlog", Text: strings.Repeat("- [ ] Backlog entry for overflow\n", 250), Why: "fill",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	beforeTail := runner.knowledgeDocuments(project.ID)
+	if _, _, err := store.EditKnowledge(project.ID, board.KnowledgeEdit{
+		ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Backlog", Text: "- [ ] Tail item outside excerpt", Why: "tail",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tailDelta := runner.knowledgeDelta(project.ID, beforeTail)
+	if !strings.Contains(tailDelta, "Changed outside the excerpt") {
+		t.Fatalf("missing outside-excerpt note:\n%s", tailDelta)
+	}
+	if len(tailDelta) > 400 {
+		t.Fatalf("outside-excerpt delta resent full document (%d bytes):\n%s", len(tailDelta), tailDelta)
+	}
+}
+
+func TestNextPromptSkipsUnchangedNeedsYou(t *testing.T) {
+	store, project := setup(t)
+	ref := finish(t, store, project, "Approve release", "calm-fox", "Ready to publish? "+strings.Repeat("detail ", 200), board.NeedsYou)
+	runner := Runner{Store: store}
+	m1, err := store.PostMain(project.ID, "person", "hi", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := store.Main(project.ID)
+	needsNow, err := store.NeedsYouContextIn(project.ID, ch, time.Now())
+	if err != nil || !strings.Contains(needsNow, ref) {
+		t.Fatalf("expected needs-you context with %s, got err=%v text=%q", ref, err, needsNow)
+	}
+	if !strings.Contains(needsNow, "truncated; thread_read has the full message") {
+		t.Fatalf("expected long agent body to be truncated in needs-you context:\n%s", needsNow)
+	}
+	sess := &ownerSession{
+		board:    runner.boardContext(project.ID),
+		needsYou: normalizeNeedsYou(needsNow),
+		seen:     m1.ID,
+	}
+	m2, _ := store.PostMain(project.ID, "person", "unrelated question", false)
+	ch2, _ := store.Main(project.ID)
+	next := runner.nextPrompt(project.ID, sess, ch2, []board.MainMessage{m2}, sess.board)
+	if strings.Contains(next, "# Needs you:") {
+		t.Fatalf("unchanged needs-you context was resent in reused turn:\n%s", next)
+	}
+	// A needs-you wake must still include it even when unchanged.
+	wakeMsg := board.MainMessage{ID: m2.ID + 1, System: true, Quiet: true, Wake: &board.OwnerWake{Ingestion: "board-patrol", Kind: "needs-you"}, Body: "Needs-you follow-up due"}
+	nextWake := runner.nextPrompt(project.ID, sess, ch2, []board.MainMessage{wakeMsg}, sess.board)
+	if !strings.Contains(nextWake, "# Needs you:") {
+		t.Fatalf("needs-you wake did not include needs-you context:\n%s", nextWake)
+	}
+}
+
+func TestShowWatcherCapsLongOutputLog(t *testing.T) {
+	store, project := setup(t)
+	dir := store.TriggerDir(project.ID, "noisy-watch")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	bigLine := strings.Repeat("A", 500)
+	var logData strings.Builder
+	for i := 0; i < 30; i++ {
+		logData.WriteString(bigLine)
+		logData.WriteString("\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "output.log"), []byte(logData.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+	tools := Tools{Store: store, Project: project.ID}
+	out := tools.showWatcher(board.Watcher{
+		Name:  "noisy-watch",
+		Title: "Noisy watch",
+		State: board.WatcherActive,
+		Watch: board.WatchSource{Kind: board.WatchScript, Run: "sh check.sh"},
+	})
+	if !strings.Contains(out, "earlier log truncated") {
+		t.Fatalf("expected truncated log marker, got len=%d", len(out))
+	}
+	if len(out) > 5500 {
+		t.Fatalf("showWatcher output too large: %d bytes", len(out))
+	}
+}
+
+func TestDefaultMaxContextCurbsRunawayReuse(t *testing.T) {
+	var cfg ReuseConfig
+	if got := cfg.maxContext(); got != 75_000 {
+		t.Fatalf("default maxContext = %d, want 75000", got)
+	}
+}

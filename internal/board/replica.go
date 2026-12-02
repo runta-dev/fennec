@@ -345,7 +345,7 @@ func (s Store) materializeObjects(state ReplicaState, only map[string]bool) erro
 
 // Sync is private to the paired resident channel. Contiguous per-origin batches
 // avoid acknowledging gaps. Callers send all events after the peer's cursor.
-const syncBatchBytes = 128 << 10
+const syncBatchBytes = 256 << 10
 
 func (s Store) Sync(in Exchange) (Exchange, error) {
 	unlock, err := s.lock()
@@ -369,6 +369,10 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 		}
 		return in.Events[i].Origin < in.Events[j].Origin
 	})
+	prevEvents := len(state.Events)
+	var prevApplied int
+	hadApplied := readJSON(filepath.Join(s.root(), "replica-applied.json"), &prevApplied) == nil && prevApplied == prevEvents
+	touched := map[string]bool{}
 	changed := false
 	for _, event := range in.Events {
 		if len(event.Origin) != 32 || event.Clock == 0 || !validObject(event.Object) || len(event.Fields) == 0 {
@@ -378,6 +382,7 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 			continue
 		}
 		state.Events = append(state.Events, event)
+		touched[event.Object] = true
 		changed = true
 		state.Seen[event.Origin] = event.Clock
 		if event.Clock > state.Clock {
@@ -391,7 +396,14 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 		if err = s.saveReplica(state); err != nil {
 			return Exchange{}, err
 		}
-		if err = s.materialize(state); err != nil {
+		// Only re-materialize objects touched by incoming events when earlier
+		// events are already applied (FEN-587: avoids O(N^2) replay on initial sync).
+		if hadApplied && len(touched) > 0 {
+			err = s.materializeObjects(state, touched)
+		} else {
+			err = s.materialize(state)
+		}
+		if err != nil {
 			return Exchange{}, err
 		}
 	}

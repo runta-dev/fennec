@@ -34,7 +34,7 @@ func agendaCandidates(body string) int {
 			role, _ = board.AgendaRole(strings.TrimPrefix(trimmed, "## "))
 			continue
 		}
-		if role != board.AgendaNow && role != board.AgendaNext {
+		if role != board.AgendaNow && role != board.AgendaWorking && role != board.AgendaNext {
 			continue
 		}
 		text, _, done, ok := board.AgendaItem(line)
@@ -99,5 +99,5 @@ func (r Runner) dispatchPending(project string) bool {
 }
 
 func dispatchSection(state *board.AgendaDispatch) string {
-	return fmt.Sprintf("\n## Dispatch capacity\n\n%d unthreaded agenda candidates, %d working threads, target %d concurrent threads; spare capacity has persisted for %d seconds. Review and requests awaiting a decision or credentials block only their own dependent work. Search existing threads, then dispatch independent work from Now and Next until capacity is filled. Break Next milestones into threads; when Now has no actionable work, promote the next approved milestone and replenish Next within the existing Goal. If a candidate is blocked, record its concrete dependency and continue with others.\n", state.Candidates, state.Running, state.Capacity, state.IdleSeconds)
+	return fmt.Sprintf("\n## Dispatch capacity\n\n%d unthreaded agenda candidates, %d working threads, target %d concurrent threads; spare capacity has persisted for %d seconds. Review and requests awaiting a decision or credentials block only their own dependent work. Search existing threads, then dispatch independent work from Priorities first, then Working, then Upcoming milestones until capacity is filled. Break Upcoming milestones into threads; when Priorities and Working have no actionable work, promote the next approved milestone into Working and replenish Upcoming milestones within the existing Goals. If a candidate is blocked, record its concrete dependency and continue with others.\n", state.Candidates, state.Running, state.Capacity, state.IdleSeconds)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -42,8 +43,23 @@ func IsNetworkError(err error) bool {
 	return errors.As(err, &netErr)
 }
 
+func assetURLs(asset Asset) []string {
+	var urls []string
+	seen := map[string]bool{}
+	for _, raw := range append([]string{asset.URL}, asset.FallbackURLs...) {
+		u := strings.TrimSpace(raw)
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		urls = append(urls, u)
+	}
+	return urls
+}
+
 func downloadVerifiedAsset(ctx context.Context, transport http.RoundTripper, asset Asset, dest string, opts progressOptions) error {
-	if asset.URL == "" {
+	urls := assetURLs(asset)
+	if len(urls) == 0 {
 		return fmt.Errorf("update asset %s has no download URL", asset.Name)
 	}
 	expectedSum := normalizeSHA256(asset.SHA256)
@@ -58,27 +74,48 @@ func downloadVerifiedAsset(ctx context.Context, transport http.RoundTripper, ass
 	client := &http.Client{Transport: transport}
 
 	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			if opts.onStep != nil {
-				opts.onStep(StepRetry)
+	var sawNetErr bool
+	for urlIdx, targetURL := range urls {
+		candidate := asset
+		candidate.URL = targetURL
+		attempts := 3
+		if urlIdx < len(urls)-1 {
+			attempts = 2
+		}
+		for attempt := 0; attempt < attempts; attempt++ {
+			if attempt > 0 {
+				if opts.onStep != nil {
+					opts.onStep(StepRetry)
+				}
+				timer := time.NewTimer(time.Duration(attempt) * time.Second)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return ctx.Err()
+				case <-timer.C:
+				}
 			}
-			timer := time.NewTimer(time.Duration(attempt) * time.Second)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
+			err := fetchAssetOnce(ctx, client, candidate, expectedSum, dest, opts)
+			if err == nil {
+				return nil
+			}
+			lastErr = err
+			if IsNetworkError(err) {
+				sawNetErr = true
+			}
+			if ctx.Err() != nil {
+				return err
+			}
+			if !IsNetworkError(err) {
+				break
 			}
 		}
-		err := fetchAssetOnce(ctx, client, asset, expectedSum, dest, opts)
-		if err == nil {
-			return nil
+		if urlIdx < len(urls)-1 {
+			log.Printf("update download %s: %v; trying fallback", asset.Name, lastErr)
 		}
-		lastErr = err
-		if ctx.Err() != nil || !IsNetworkError(err) {
-			return err
-		}
+	}
+	if sawNetErr && !IsNetworkError(lastErr) {
+		return &NetError{Err: lastErr}
 	}
 	return lastErr
 }
@@ -106,11 +143,13 @@ func fetchAssetOnce(ctx context.Context, client *http.Client, asset Asset, expec
 	}
 
 	var resp *http.Response
+	var reqHost string
 	for restarted := false; ; restarted = true {
 		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, asset.URL, nil)
 		if err != nil {
 			return err
 		}
+		reqHost = req.URL.Host
 		req.Header.Set("User-Agent", "Fennec-Updater")
 		if have > 0 {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
@@ -143,9 +182,9 @@ func fetchAssetOnce(ctx context.Context, client *http.Client, asset Asset, expec
 	case resp.StatusCode == http.StatusOK:
 		have = 0
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
-		return &NetError{Err: fmt.Errorf("download %s: HTTP %d", asset.Name, resp.StatusCode)}
+		return &NetError{Err: fmt.Errorf("download %s (%s): HTTP %d", asset.Name, reqHost, resp.StatusCode)}
 	default:
-		return fmt.Errorf("download %s: HTTP %d", asset.Name, resp.StatusCode)
+		return fmt.Errorf("download %s (%s): HTTP %d", asset.Name, reqHost, resp.StatusCode)
 	}
 
 	file, err := os.OpenFile(dest, openFlags, 0644)

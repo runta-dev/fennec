@@ -1,5 +1,7 @@
 package wrapped
 
+import "strconv"
+
 // A Tip is one advice-card entry: it shows only when Fires holds for the
 // person's own numbers, with Because naming the stat that fired it. The
 // tips are the takeaways moved off the data cards (tokens, words, crew,
@@ -70,13 +72,13 @@ var Tips = []Tip{
 		"Keep a short notes file in the project and point your agent at it."},
 	{"rich_context", "words", "median message >= 20 units",
 		func(r Report) bool { in := r.personaIn; return in.Messages > 0 && in.MedianUnits >= ChattyMedianUnits },
-		fixed("Because your typical message runs past " + numberWord(ChattyMedianUnits) + " words."),
+		fixed("Because your typical message runs past " + strconv.Itoa(ChattyMedianUnits) + " words or characters."),
 		"Big context fan? Drop it in a notes file once and let your agent reread it anytime."},
 	{"short_asks", "words", "median message < 8 units",
 		func(r Report) bool { in := r.personaIn; return in.Messages > 0 && in.MedianUnits < BriefMedianUnits },
-		fixed("Because your typical message is under " + numberWord(BriefMedianUnits) + " words."),
+		fixed("Because your typical message is under " + strconv.Itoa(BriefMedianUnits) + " words or characters."),
 		"Short and punchy. If your agent starts guessing, one line of why goes a long way."},
-	{"parallel_sessions", "crew", "overlapping sessions >= 25 percent of active time",
+	{"parallel_sessions", "crew", "2+ concurrent sessions >= 50 percent of active time",
 		parallelSessions,
 		fixed("Because you often kept several sessions running at once."),
 		"You're already running a crew. Try a commander agent to hand out the jobs and juggle all those sessions for you."},

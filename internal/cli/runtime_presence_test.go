@@ -55,9 +55,27 @@ func presenceFixture(t *testing.T, gone func(id string) (bool, error)) (*daemonS
 	return s, ctx, epoch, calls, checks
 }
 
+// startPresence runs the presence loop for the rest of the test. Its cleanup
+// cancels the loop and waits for it to return; registered after presenceFixture's,
+// it runs first, so the loop never reads the package timing variables while
+// the fixture restores them.
+func startPresence(t *testing.T, s *daemonServices, ctx context.Context, epoch uint64) {
+	t.Helper()
+	run, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.runRuntimePresence(run, epoch)
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+}
+
 func TestRuntimePresenceReplacesComputerDeletedOutsideFennec(t *testing.T) {
 	s, ctx, epoch, calls, _ := presenceFixture(t, func(id string) (bool, error) { return id == "old", nil })
-	go s.runRuntimePresence(ctx, epoch)
+	startPresence(t, s, ctx, epoch)
 	select {
 	case call := <-calls:
 		if call != (presenceCall{epoch, "owner", "old"}) {
@@ -78,9 +96,7 @@ func TestRuntimePresenceIgnoresOutagesAndExistingComputers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, ctx, epoch, calls, checks := presenceFixture(t, gone)
-			run, stop := context.WithCancel(ctx)
-			defer stop()
-			go s.runRuntimePresence(run, epoch)
+			startPresence(t, s, ctx, epoch)
 			for checks.Load() < 3 && ctx.Err() == nil {
 				time.Sleep(time.Millisecond)
 			}
@@ -101,9 +117,7 @@ func TestRuntimePresenceLeavesFennecDeletionPaused(t *testing.T) {
 	if err := store.Begin(cloudstate.Record{Owner: "owner", Runtime: "old", Request: "request", Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
-	run, stop := context.WithCancel(ctx)
-	defer stop()
-	go s.runRuntimePresence(run, epoch)
+	startPresence(t, s, ctx, epoch)
 	for checks.Load() < 3 && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
 	}
@@ -129,9 +143,7 @@ func TestRuntimePresenceRequiresConsecutiveDeletionAnswers(t *testing.T) {
 			return false, nil // paused or otherwise still present
 		}
 	})
-	run, stop := context.WithCancel(ctx)
-	defer stop()
-	go s.runRuntimePresence(run, epoch)
+	startPresence(t, s, ctx, epoch)
 	for checks.Load() < 30 && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
 	}
@@ -147,9 +159,7 @@ func TestRuntimePresenceRequiresConsecutiveDeletionAnswers(t *testing.T) {
 func TestRuntimePresenceWaitsForConfirmationSpan(t *testing.T) {
 	s, ctx, epoch, calls, checks := presenceFixture(t, func(string) (bool, error) { return true, nil })
 	runtimeDeletionConfirmSpan = time.Hour
-	run, stop := context.WithCancel(ctx)
-	defer stop()
-	go s.runRuntimePresence(run, epoch)
+	startPresence(t, s, ctx, epoch)
 	for checks.Load() < 10 && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
 	}

@@ -100,7 +100,7 @@ func TestThreadLookupTools(t *testing.T) {
 			t.Fatalf("thread_read lacks %q:\n%s", want, out)
 		}
 	}
-	if out := call("thread_read", `{"ref":"`+refA+`","offset":2,"limit":1}`); !strings.HasPrefix(out, "2: Status: needs you (since ") || !strings.Contains(out, "read on with offset 3") {
+	if out := call("thread_read", `{"ref":"`+refA+`","offset":2,"limit":1}`); !strings.HasPrefix(out, "2: Status: needs you (updated ") || !strings.Contains(out, "read on with offset 3") {
 		t.Fatalf("paged read:\n%s", out)
 	}
 	// Another project's thread belongs to its own owner agent.

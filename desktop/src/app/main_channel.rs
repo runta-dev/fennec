@@ -13,6 +13,16 @@ use super::thread_refs;
 use super::*;
 
 pub(crate) struct MainState {
+    forms: std::cell::RefCell<std::collections::HashMap<(String, u64), forms::FormDraft>>,
+    /// FEN-585: optimistic proposal state while its POST is in flight, so a
+    /// concurrent channel poll cannot flash Approve/Reject buttons back.
+    pub(super) proposal_in_flight: std::collections::HashMap<(String, u64), String>,
+    /// FEN-585: confirmed non-pending proposal states returned by the board,
+    /// fenced against a stale poll that started before the POST finished.
+    pub(super) proposal_decided: std::collections::HashMap<(String, u64), board::WatcherProposal>,
+    /// FEN-585: short localized failure hint shown inline when deciding a
+    /// proposal fails instead of silently rolling back.
+    pub(super) proposal_errors: std::collections::HashMap<(String, u64), String>,
     /// The project whose channel this is (FEN-298).
     pub(super) project: Option<String>,
     pub(super) channel: board::MainChannel,
@@ -24,7 +34,7 @@ pub(crate) struct MainState {
     /// left), and that loop's generation: a loop whose generation is no
     /// longer current stops.
     pub(super) polling: Option<String>,
-    poll_gen: u64,
+    pub(super) poll_gen: u64,
     pub(super) scroll: ScrollHandle,
     /// The newest message id the list was scrolled to.
     seen: u64,
@@ -51,13 +61,26 @@ pub(crate) struct MainState {
     /// project, with where each was scrolled. Coming back shows one at
     /// once; only what is newer is read then.
     pub(super) kept: std::collections::HashMap<String, KeptChannel>,
+    /// FEN-582: the channel shown was hydrated from the local disk cache and
+    /// has not yet completed its first server refresh this session.
+    pub(super) from_disk: bool,
+    /// FEN-582: last channel stamp written to the disk cache per project for
+    /// the current board scope, to avoid redundant disk writes.
+    disk_saved_stamp: std::collections::HashMap<String, String>,
+    /// FEN-582: board scope for which the one-shot uncached-project prewarm
+    /// has already been scheduled.
+    prewarmed_scope: Option<board::Scope>,
     /// A channel came back scrolled up (FEN-322): the read that catches it
     /// up doesn't move the list.
     hold_scroll: bool,
-    /// FEN-336: whether the last frame drew the typing bubble. When it
-    /// appears with the list at the bottom, the list scrolls to show it
-    /// whole (it comes without a new message, which is what scrolls).
+    /// FEN-336: whether the last frame drew the typing bubble (or FEN-609's
+    /// agent readiness notice). When it appears with the list at the bottom,
+    /// the list scrolls to show it whole (it comes without a new message, which
+    /// is what scrolls).
     typing_shown: std::cell::Cell<bool>,
+    /// FEN-609: whether any cloud agent/model is configured, from `state.get`.
+    pub(super) agent_readiness: readiness::AgentReadiness,
+    agent_readiness_polling: bool,
     /// FEN-344: the messages rising into place now (`enter`).
     entering: std::cell::RefCell<enter::Entering>,
     /// FEN-382: the list gliding down to a new message (`follow`).
@@ -106,7 +129,7 @@ pub(crate) struct MainState {
     seeking: Option<u64>,
     /// FEN-384: this wait for a first read; a new one replays the waiting
     /// state's fade in (`waiting.rs`).
-    wait_episode: u64,
+    pub(super) wait_episode: u64,
     /// FEN-384: the waiting state was drawn during this wait.
     wait_shown: std::cell::Cell<bool>,
     /// FEN-384: the first read came in after a wait: when, how visible the
@@ -135,6 +158,8 @@ pub(crate) struct KeptChannel {
     offset: Option<Pixels>,
     /// FEN-366: the reply being written there, if any.
     replying: Option<board::MainQuote>,
+    /// FEN-582: hydrated from disk cache, awaiting first server refresh.
+    pub(super) from_disk: bool,
 }
 
 /// A message on its way, with the images pasted into it (FEN-294).
@@ -157,6 +182,9 @@ pub(super) struct PendingMain {
     floor: u64,
     sent: Option<board::MainMessage>,
     failed: Option<String>,
+    /// When the board's answer came: the faded bubble eases to solid from
+    /// then (glide's fade curve and length).
+    confirmed: Option<std::time::Instant>,
     /// FEN-366: the message it replies to.
     quote: Option<board::MainQuote>,
 }
@@ -183,6 +211,9 @@ impl PendingMain {
     }
 }
 
+/// How opaque a message on its way is drawn until the board has it (FEN-324).
+const PENDING_OPACITY: f32 = 0.55;
+
 static PENDING_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl MainState {
@@ -194,6 +225,10 @@ impl MainState {
                 .placeholder(t("main_placeholder"))
         });
         Self {
+            forms: Default::default(),
+            proposal_in_flight: Default::default(),
+            proposal_decided: Default::default(),
+            proposal_errors: Default::default(),
             channel: board::MainChannel::default(),
             loaded: false,
             input,
@@ -210,8 +245,13 @@ impl MainState {
             previews: Default::default(),
             read: Default::default(),
             kept: Default::default(),
+            from_disk: false,
+            disk_saved_stamp: Default::default(),
+            prewarmed_scope: None,
             hold_scroll: false,
             typing_shown: std::cell::Cell::new(false),
+            agent_readiness: readiness::AgentReadiness::ReadyOrUnknown,
+            agent_readiness_polling: false,
             entering: Default::default(),
             follow: std::cell::Cell::new(None),
             jump: Default::default(),
@@ -238,9 +278,16 @@ impl MainState {
     }
 
     /// FEN-322: shows another project's channel. The one shown is kept with
-    /// its scroll position; the other comes back as it was left, else
-    /// starts empty until its first read. Its draft too (`switch_channel`).
-    pub(super) fn switch_project(&mut self, project: &str, window: &mut Window, cx: &mut App) {
+    /// its scroll position; the other comes back as it was left, else from the
+    /// per-scope disk cache (FEN-582), else starts empty until its first read.
+    /// Its draft too (`switch_channel`).
+    pub(super) fn switch_project(
+        &mut self,
+        project: &str,
+        scope: Option<&board::Scope>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         // FEN-436: from one project to another, the new one fades in.
         if self.project.is_some() {
             super::screen_motion::project_switched();
@@ -257,6 +304,7 @@ impl MainState {
                     seen: self.seen,
                     offset: (!bottom).then_some(offset),
                     replying: self.replying.take(),
+                    from_disk: self.from_disk,
                 },
             );
         }
@@ -284,6 +332,7 @@ impl MainState {
                 self.pending = kept.pending;
                 self.seen = kept.seen;
                 self.loaded = true;
+                self.from_disk = kept.from_disk;
                 self.hold_scroll = kept.offset.is_some();
                 match kept.offset {
                     Some(y) => self.scroll.set_offset(point(px(0.0), y)),
@@ -291,13 +340,25 @@ impl MainState {
                 }
             }
             None => {
-                self.channel = board::MainChannel::default();
-                self.pending.clear();
-                self.seen = 0;
-                self.loaded = false;
-                self.hold_scroll = false;
-                self.scroll.scroll_to_bottom();
-                self.begin_wait();
+                if let Some(cached) = scope.and_then(|s| disk_cache::load_project(&s.0, project)) {
+                    let seen = cached.last_id();
+                    self.channel = cached;
+                    self.pending.clear();
+                    self.seen = seen;
+                    self.loaded = true;
+                    self.from_disk = true;
+                    self.hold_scroll = false;
+                    self.scroll.scroll_to_bottom();
+                } else {
+                    self.channel = board::MainChannel::default();
+                    self.pending.clear();
+                    self.seen = 0;
+                    self.loaded = false;
+                    self.from_disk = false;
+                    self.hold_scroll = false;
+                    self.scroll.scroll_to_bottom();
+                    self.begin_wait();
+                }
             }
         }
         self.project = Some(project.to_owned());
@@ -314,7 +375,14 @@ impl MainState {
     /// the top of the view kept there (the next frame scrolls by what was
     /// added). Child 0 is the spinner row, so the anchor is a message's.
     pub(super) fn put_older(&mut self, page: board::MainChannel) {
-        let ix = self.scroll.top_item().max(1);
+        // FEN-620: child 1 is usually the first message's time divider (the
+        // first row has one). A page close in time takes it away, and an
+        // anchor on it lands one item too far up: the view dropped by about
+        // a message. Child 2 (the first message, or what follows it) stays.
+        let mut ix = self.scroll.top_item().max(1);
+        if ix == 1 && self.scroll.bounds_for_item(2).is_some() {
+            ix = 2;
+        }
         if let Some(b) = self.scroll.bounds_for_item(ix) {
             let from_top = b.top() + self.scroll.offset().y - self.scroll.bounds().top();
             self.older_anchor.set(Some((ix, from_top)));
@@ -324,8 +392,12 @@ impl MainState {
 
     /// A board switch: the other board's heads and what was read there.
     pub(super) fn reset_unread(&mut self, read: std::collections::BTreeMap<String, u64>) {
+        self.forms.borrow_mut().clear();
         // FEN-322: the channels kept are that board's too.
         self.kept.clear();
+        self.from_disk = false;
+        self.disk_saved_stamp.clear();
+        self.prewarmed_scope = None;
         self.heads.clear();
         self.notified.clear();
         self.previews.clear();
@@ -374,6 +446,7 @@ impl MainState {
         if key == self.key {
             return;
         }
+        self.forms.borrow_mut().retain(|_, draft| !draft.sensitive);
         let text = self.input.read(cx).value().to_string();
         let old = std::mem::replace(&mut self.key, key);
         let legacy = self.drafts.remove(MAIN_DRAFT);
@@ -423,13 +496,9 @@ impl FennecWindow {
     }
 
     pub(super) fn main_preview(&self, project: &str) -> Option<String> {
-        self.main.previews.get(project).filter(|(_, body, _)| !body.is_empty()).map(|(_, body, notice)| {
-            if matches!(notice.as_str(), "reply_failed" | "reply_retrying") {
-                crate::i18n::t(notice)
-            } else {
-                body.clone()
-            }
-        })
+        self.main.previews.get(project)
+            .filter(|(_, body, notice)| !body.is_empty() && !matches!(notice.as_str(), "reply_failed" | "reply_retrying"))
+            .map(|(_, body, _)| body.clone())
     }
 
     #[cfg(test)]
@@ -489,7 +558,7 @@ impl FennecWindow {
                         return;
                     }
                     let mut changed = false;
-                    let mut play_sound = false;
+                    let mut play_notify: Option<(String, u64)> = None;
                     let shown = this.channel_project().map(str::to_owned);
                     for (p, head) in heads {
                         changed |= this.update_main_preview_notice(&p, head.next, &head.preview, &head.notice);
@@ -500,17 +569,14 @@ impl FennecWindow {
                             *read = agent;
                         }
                         if this.main.note_notify(&p, head.notify) {
-                            play_sound = true;
+                            play_notify = Some((p.clone(), head.notify));
                         }
                         if this.main.heads.insert(p, agent) != Some(agent) {
                             changed = true;
                         }
                     }
-                    if play_sound && !crate::preview::active() && this.app_preferences.value.notification_sounds {
-                        cx.background_spawn(async {
-                            let _ = crate::control::call("desktop.notice.sound", serde_json::json!({}));
-                        })
-                        .detach();
+                    if let Some((project, message_id)) = play_notify {
+                        this.play_notify_sound(&project, message_id, std::time::Instant::now());
                     }
                     if changed {
                         cx.notify();
@@ -555,11 +621,177 @@ impl FennecWindow {
     pub(super) fn open_main(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
         let again = self.main.project.as_deref() == Some(project.as_str());
         self.sync_main(project, window, cx);
+        self.refresh_agent_readiness(cx);
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         if again {
             self.main.follow.set(None);
             self.main.scroll.scroll_to_bottom();
         }
+    }
+
+    /// FEN-582: preloads persisted per-scope channel snapshots into memory so
+    /// switching projects after a restart shows cached history immediately
+    /// without waiting for the cloud board or displaying "Loading messages...".
+    pub(super) fn preload_main_disk_cache(
+        &mut self,
+        scope: board::Scope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if crate::preview::active() {
+            return;
+        }
+        let scope_id = scope.0.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx
+                .background_spawn(async move { disk_cache::load_scope(&scope_id) })
+                .await;
+            if loaded.is_empty() {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                let mut changed = false;
+                for (project, mut channel) in loaded {
+                    channel.messages.retain(|message| !agenda_event(message));
+                    if let Some(message) = channel
+                        .messages
+                        .iter()
+                        .filter(|m| !m.system && !m.body.trim().is_empty())
+                        .max_by_key(|m| m.id)
+                    {
+                        let notice = if message.agent && message.author == "owner" { &message.notice } else { "" };
+                        changed |= this.update_main_preview_notice(&project, channel.next, &message.body, notice);
+                    }
+                    let stamp = channel.stamp();
+                    this.main.disk_saved_stamp.entry(project.clone()).or_insert(stamp);
+                    if this.main.project.as_deref() == Some(project.as_str()) {
+                        if !this.main.loaded {
+                            let seen = channel.last_id();
+                            this.main.channel = channel;
+                            this.main.seen = seen;
+                            this.main.loaded = true;
+                            this.main.from_disk = true;
+                            this.main.load_failed = false;
+                            this.main.hold_scroll = false;
+                            this.main.scroll.scroll_to_bottom();
+                            changed = true;
+                        }
+                    } else if !this.main.kept.contains_key(&project) {
+                        let seen = channel.last_id();
+                        this.main.kept.insert(
+                            project,
+                            KeptChannel {
+                                channel,
+                                pending: Vec::new(),
+                                seen,
+                                offset: None,
+                                replying: None,
+                                from_disk: true,
+                            },
+                        );
+                    }
+                }
+                if changed {
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// FEN-582: one-shot background prewarm for projects in this scope that do
+    /// not yet have a cached page in memory or on disk. Runs at most once per
+    /// scope (zero periodic polling or idle CPU) so even a newly added project
+    /// or first launch after upgrade switches without "Loading messages...".
+    pub(super) fn warm_uncached_main_channels(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) || crate::shot::background() || crate::preview::active() {
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else {
+            return;
+        };
+        if self.projects.is_empty() || self.main.prewarmed_scope.as_ref() == Some(&scope) {
+            return;
+        }
+        self.main.prewarmed_scope = Some(scope.clone());
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            // Let the active project's initial fetch and disk preload go first.
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+            let Ok(missing) = this.update(cx, |this, _| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return Vec::new();
+                }
+                this.projects
+                    .iter()
+                    .map(|p| p.id.clone())
+                    .filter(|id| {
+                        this.main.project.as_deref() != Some(id.as_str())
+                            && !this.main.kept.contains_key(id)
+                    })
+                    .collect::<Vec<_>>()
+            }) else {
+                return;
+            };
+            for project in missing {
+                let worker_scope = scope.clone();
+                let reading = project.clone();
+                let read = cx
+                    .background_spawn(async move {
+                        let result = worker_scope.run(|| board::main_page(&reading, 0, board::MAIN_PAGE));
+                        if let Ok(ref channel) = result {
+                            disk_cache::save_project(&worker_scope.0, &reading, channel);
+                        }
+                        result
+                    })
+                    .await;
+                let Ok(channel) = read else {
+                    continue;
+                };
+                let alive = this.update(cx, |this, cx| {
+                    if this.board_scope.as_ref() != Some(&scope) {
+                        return false;
+                    }
+                    let mut channel = channel;
+                    channel.messages.retain(|message| !agenda_event(message));
+                    let mut changed = false;
+                    if let Some(message) = channel
+                        .messages
+                        .iter()
+                        .filter(|m| !m.system && !m.body.trim().is_empty())
+                        .max_by_key(|m| m.id)
+                    {
+                        let notice = if message.agent && message.author == "owner" { &message.notice } else { "" };
+                        changed |= this.update_main_preview_notice(&project, channel.next, &message.body, notice);
+                    }
+                    this.main.disk_saved_stamp.insert(project.clone(), channel.stamp());
+                    if this.main.project.as_deref() != Some(project.as_str())
+                        && !this.main.kept.contains_key(&project)
+                    {
+                        let seen = channel.last_id();
+                        this.main.kept.insert(
+                            project,
+                            KeptChannel {
+                                channel,
+                                pending: Vec::new(),
+                                seen,
+                                offset: None,
+                                replying: None,
+                                from_disk: false,
+                            },
+                        );
+                    }
+                    if changed {
+                        cx.notify();
+                    }
+                    true
+                });
+                if !matches!(alive, Ok(true)) {
+                    return;
+                }
+            }
+        }));
     }
 
     /// Starts reading a project's channel while the project is shown: once
@@ -570,7 +802,8 @@ impl FennecWindow {
             // Another project's channel: its own history, pending messages
             // and draft. FEN-322: kept from the last time it was shown, so
             // it shows at once; the poll below reads only what is newer.
-            self.main.switch_project(&project, window, cx);
+            let scope = self.board_scope.clone();
+            self.main.switch_project(&project, scope.as_ref(), window, cx);
             cx.notify();
         }
         if self.main.polling.as_deref() == Some(project.as_str()) {
@@ -588,10 +821,12 @@ impl FennecWindow {
                 let wait = since.clone();
                 let reading = project.clone();
                 // FEN-322: what the channel kept here already has.
-                let Ok(after) = this.update(cx, |this, _| {
-                    (this.main.loaded && this.main.project.as_deref() == Some(project.as_str()))
-                        .then(|| this.main.channel.last_id())
-                        .unwrap_or(0)
+                let Ok((after, from_disk)) = this.update(cx, |this, _| {
+                    if this.main.loaded && this.main.project.as_deref() == Some(project.as_str()) {
+                        (this.main.channel.last_id(), this.main.from_disk)
+                    } else {
+                        (0, false)
+                    }
                 }) else {
                     return;
                 };
@@ -599,8 +834,11 @@ impl FennecWindow {
                     .background_spawn(async move {
                         // FEN-358: a channel not read yet opens on its last
                         // page; earlier pages come as the person scrolls up.
-                        worker_scope.run(|| match (after, wait.as_deref()) {
-                            (0, None) => board::main_page(&reading, 0, board::MAIN_PAGE),
+                        // FEN-582: a channel hydrated from disk refreshes its
+                        // newest page once in the background to pick up any
+                        // message/card updates from while desktop was closed.
+                        worker_scope.run(|| match (after, from_disk, wait.as_deref()) {
+                            (0, _, None) | (_, true, None) => board::main_page(&reading, 0, board::MAIN_PAGE),
                             _ => board::main_channel(&reading, wait.as_deref(), after),
                         })
                     })
@@ -623,7 +861,9 @@ impl FennecWindow {
                                 if this.main.preview_hold {
                                     this.main.preview_held = Some(channel.clone());
                                 } else {
-                                    this.show_main(channel.clone(), after > 0, cx);
+                                    let delta = after > 0
+                                        && (!from_disk || this.main.channel.messages.len() > board::MAIN_PAGE as usize);
+                                    this.show_main(channel.clone(), delta, cx);
                                 }
                             }
                             Err(e) => {
@@ -666,7 +906,10 @@ impl FennecWindow {
         } else {
             read
         };
-        channel.messages.retain(|message| !agenda_event(message));
+        channel.messages.retain(|message| !agenda_event(message) && !reply_failure_notice(message));
+        if let Some(project) = self.main.project.clone() {
+            self.reconcile_proposals(&project, &mut channel);
+        }
         if let (Some(project), Some(message)) = (
             self.main.project.clone(),
             channel.messages.iter().filter(|message| !message.system && !message.body.trim().is_empty()).max_by_key(|message| message.id),
@@ -760,13 +1003,110 @@ impl FennecWindow {
         if moved && self.side_tab == SideTab::Usage {
             self.usage_tab_opened(cx);
         }
+        // FEN-550: chime in the same update that inserts a newly arrived
+        // notifying owner-agent message, rather than waiting for follow_main_heads.
+        let play_notify = self.main.project.clone().and_then(|project| {
+            let newest_notify = channel
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.agent && m.notify)
+                .map_or(0, |m| m.id);
+            if !self.main.loaded || self.main.from_disk {
+                // First load (or first server refresh after disk hydration)
+                // establishes the baseline without chiming (and floors at
+                // last_id so an older notifying message outside the initial
+                // page cannot trigger a late chime from main_heads).
+                self.main.note_notify(&project, newest_notify.max(channel.last_id()));
+                None
+            } else if newest_notify > 0 && self.main.note_notify(&project, newest_notify) {
+                Some((project, newest_notify))
+            } else {
+                None
+            }
+        });
         self.main.channel = channel;
         self.main.loaded = true;
+        self.main.from_disk = false;
         self.main.load_failed = false;
         self.main.live = true;
+        if let (Some(scope), Some(project)) = (self.board_scope.clone(), self.main.project.clone()) {
+            if !crate::shot::background() && !crate::preview::active() {
+                let stamp = self.main.channel.stamp();
+                if self.main.disk_saved_stamp.get(&project).map(String::as_str) != Some(stamp.as_str()) {
+                    self.main.disk_saved_stamp.insert(project.clone(), stamp);
+                    let snapshot = self.main.channel.clone();
+                    cx.background_spawn(async move {
+                        disk_cache::save_project(&scope.0, &project, &snapshot);
+                    })
+                    .detach();
+                }
+            }
+        }
         if !same || self.main.pending.len() != pending || crate::bench::old_idle() {
             crate::bench::cause("channel_read");
             cx.notify();
+        }
+        if let Some((project, message_id)) = play_notify {
+            self.play_notify_sound(&project, message_id, now);
+        }
+        if !self.main.channel.working && self.main.channel.awaiting_agent() {
+            self.refresh_agent_readiness(cx);
+        }
+    }
+
+    /// FEN-609: reads `state.get` from the local daemon to check whether any
+    /// cloud agent/model is configured. While the channel is waiting on an
+    /// unconfigured agent, rechecks every 2 s until an agent is ready so the
+    /// notice disappears as soon as the person signs in or picks a model.
+    pub(super) fn refresh_agent_readiness(&mut self, cx: &mut Context<Self>) {
+        if self.board_scope.is_none() || crate::preview::active() {
+            return;
+        }
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let state = cx
+                .background_spawn(async { crate::control::call("state.get", serde_json::json!({})).ok() })
+                .await;
+            let Some(state) = state else {
+                return;
+            };
+            let next = readiness::parse_agent_readiness(&state);
+            let schedule_recheck = this
+                .update(cx, |this, cx| {
+                    if this.main.agent_readiness != next {
+                        this.main.agent_readiness = next.clone();
+                        cx.notify();
+                    }
+                    let waiting = !this.main.channel.working
+                        && (this.main.channel.awaiting_agent()
+                            || this.main.pending.iter().any(|p| p.failed.is_none()));
+                    if next.is_blocked() && waiting && !this.main.agent_readiness_polling {
+                        this.main.agent_readiness_polling = true;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if schedule_recheck {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.main.agent_readiness_polling = false;
+                    let waiting = !this.main.channel.working
+                        && (this.main.channel.awaiting_agent()
+                            || this.main.pending.iter().any(|p| p.failed.is_none()));
+                    if this.main.agent_readiness.is_blocked() && waiting {
+                        this.refresh_agent_readiness(cx);
+                    }
+                });
+            }
+        }));
+    }
+
+    /// FEN-550: plays the prewarmed in-process notification chime when enabled.
+    fn play_notify_sound(&self, project: &str, message_id: u64, triggered_at: std::time::Instant) {
+        if !crate::preview::active() && self.app_preferences.value.notification_sounds {
+            crate::sound::play(project, message_id, triggered_at);
         }
     }
 
@@ -814,7 +1154,8 @@ impl FennecWindow {
         let (Some(project), Some(scope)) = (self.main.project.clone(), self.board_scope.clone()) else { return };
         let before = self.main.channel.messages[0].id;
         self.main.loading_older = true;
-        cx.notify();
+        // FEN-606: only the list shows it (the spinner row).
+        self.notify_channel_pane(cx);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let reading = project.clone();
             let page = cx
@@ -836,12 +1177,19 @@ impl FennecWindow {
                         tracing::warn!("main channel page: {e:#}");
                     }
                 }
-                cx.notify();
+                // FEN-606: earlier messages change only the list, and none
+                // of its messages but the one they go above (cull.rs). A
+                // notify of the window would have the list measure every
+                // message again in this frame.
+                this.notify_channel_pane(cx);
             });
         }));
     }
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.main.project.as_deref().is_some_and(|id| self.is_project_archived(id)) {
+            return;
+        }
         let Some(project) = self.main.project.clone() else { return };
         let text = self.main.input.read(cx).value().trim().to_owned();
         let key = self.main.key.clone();
@@ -863,7 +1211,7 @@ impl FennecWindow {
         let floor = self.main.channel.next.max(1);
         // FEN-366: a quote reply carries the message it answers.
         let quote = self.main.replying.take();
-        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, quote };
+        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, confirmed: None, quote };
         crate::interaction::sent(p.row_key());
         // FEN-344: the bubble rises into place while the list jumps to it.
         if !ui::reduce_motion() {
@@ -873,10 +1221,19 @@ impl FennecWindow {
         self.request_images.by_queue.remove(&key);
         self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
+        // FEN-667: at the bottom, the bubble only goes after the last
+        // message: none already shown changes shape, so the frame builds
+        // what's near the view and the bubble, not every message. Scrolled
+        // up, the list jumps, and that frame builds them all (cull.rs).
+        let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(1.0);
         // Grok jumps to the bottom on send (`origin: "submit"`).
         self.main.follow.set(None);
         self.main.scroll.scroll_to_bottom();
+        if at_bottom {
+            cull::keep_shapes();
+        }
         cx.notify();
+        self.refresh_agent_readiness(cx);
         self.post_pending(project, token, window, cx);
     }
 
@@ -903,7 +1260,7 @@ impl FennecWindow {
         // The board needs only the IDs; the thumbnails stay here.
         let ids: Vec<board::Attachment> =
             p.images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
-        let me = self.me.clone();
+        let me = self.author();
         cx.notify();
         let started = std::time::Instant::now();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -926,6 +1283,7 @@ impl FennecWindow {
                         if let Some(p) = this.pending_mut(&project, token) {
                             let from = p.row_key();
                             p.sent = Some(m);
+                            p.confirmed = Some(std::time::Instant::now());
                             let to = p.row_key();
                             crate::interaction::rekey(&from, &to);
                             if shown {
@@ -1009,11 +1367,30 @@ impl FennecWindow {
             StyleRefinement::default().flex_1().min_h_0().w_full(),
             cx,
         );
+        let archived_project = self
+            .main
+            .project
+            .as_deref()
+            .filter(|id| self.is_project_archived(id))
+            .map(str::to_owned);
+        let is_archived = archived_project.is_some();
         v_flex()
+            .id("main-drop-zone")
+            .debug_selector(|| "main-drop-zone".into())
             .flex_1()
             .min_w_0()
             .h_full()
             .bg(c("background"))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .when(!is_archived, |d| {
+                d.drag_over::<ExternalPaths>(|style, _, _, _| {
+                    style.border_color(c("f_text").opacity(0.4)).bg(c("f_card"))
+                })
+                .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                    this.drop_draft_images(this.main.key.clone(), paths, window, cx)
+                }))
+            })
             // FEN-298: no header bar. FEN-318: no title bar over it either,
             // and nothing floating over the messages. FEN-436: another
             // project's messages fade in (frames from the window's render).
@@ -1025,23 +1402,83 @@ impl FennecWindow {
                     .opacity(super::screen_motion::project_opacity(std::time::Instant::now()))
                     .child(list),
             )
-            .child(self.main_composer(has_text, focused, &key, window, cx))
+            .child(if let Some(project_id) = archived_project {
+                self.archived_project_bar(project_id, cx)
+            } else {
+                self.main_composer(has_text, focused, &key, window, cx).into_any_element()
+            })
+            .into_any_element()
+    }
+
+    /// FEN-619: read-only footer shown in place of the composer when viewing an
+    /// archived project, with a single button to restore it.
+    fn archived_project_bar(&self, project_id: String, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .id("archived-project-bar")
+            .debug_selector(|| "archived-project-bar".into())
+            .w_full()
+            .flex_none()
+            .sep_t()
+            .px(px(20.0))
+            .py(px(14.0))
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(c("f_muted"))
+                    .child(t("archived_project_notice")),
+            )
+            .child(
+                div()
+                    .id("archived-unarchive-btn")
+                    .debug_selector(|| "archived-unarchive-btn".into())
+                    .flex_none()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(c("f_line"))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c("f_line")))
+                    .active(|s| s.bg(ui::press_bg()))
+                    .child(t("unarchive_project"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_project_archived(project_id.clone(), false, window, cx);
+                    })),
+            )
             .into_any_element()
     }
 
     /// The channel's messages, drawn by its cached pane (FEN-368).
     pub(super) fn main_list(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let _timed = crate::bench::timed(&crate::bench::CHANNEL_US);
+        // FEN-600: the benchmark's scroll through a long channel, a step a
+        // frame towards older messages (pages load as they do for a person).
+        // FEN-606: stepped here, in the list's pane, so each frame notifies
+        // only the pane, as a wheel event does. Stepped in the window's
+        // render, every frame notified the window and built every message,
+        // which no person's scroll does.
+        if let Some(step) = crate::interaction::scroll_step() {
+            let offset = self.main.scroll.offset();
+            self.main.scroll.set_offset(point(offset.x, (offset.y + px(step)).min(px(0.0))));
+            window.request_animation_frame();
+        }
         // FEN-452: messages far from the view are spacers this frame, but
         // not those on the way of a glide (it moves the list after this).
-        // An earlier page put back in place builds everything.
+        // FEN-606: an earlier page put back in place builds only itself and
+        // what is near the view; the anchor keeps the view where it was.
         let toward = match (self.main.seek.get(), self.main.follow.get()) {
             (Some(s), _) => cull::Toward::Item(s.id.to_string()),
             (None, Some(_)) => cull::Toward::Bottom,
             (None, None) => cull::Toward::Here,
         };
-        let allowed = self.main.older_anchor.get().is_none() && !crate::bench::no_cull();
-        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, allowed, toward);
+        let change = if self.main.older_anchor.get().is_some() { cull::Change::Front } else { cull::Change::None };
+        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change);
         // FEN-300: chat bubbles, with a time between messages far apart.
         let mut rows: Vec<bubbles::Row> = Vec::new();
         let project = self.main.project.clone().unwrap_or_default();
@@ -1073,8 +1510,11 @@ impl FennecWindow {
             &self.main.channel.messages,
             self.requests.get(&project).map(Vec::as_slice),
         );
-        super::computer::retain(&visible.iter().filter(|message| !self.overlay_open() && plan.spacer(&message.id.to_string()).is_none()).filter_map(|message| message.computer.as_ref())
-            .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>());
+        let active_computers = visible.iter().filter_map(|message| message.computer.as_ref())
+            .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>();
+        let inline_computers = visible.iter().filter(|message| !self.covers_panes() && plan.spacer(&message.id.to_string()).is_none())
+            .filter_map(|message| message.computer.as_ref()).map(|computer| computer.id.clone()).collect::<Vec<_>>();
+        super::computer::retain(&active_computers, &inline_computers);
         for m in visible {
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {
@@ -1100,21 +1540,38 @@ impl FennecWindow {
                     at: m.at.clone(),
                     body: SharedString::default(),
                     images: None,
-                    pending: false,
                     note: Some(self.event_line(&project, &key, m, cx)),
+                    on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()
                 });
                 continue;
             }
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
+            if let Some(form) = m.form.as_ref() {
+                let duplicate_title = matches!(form.state.as_str(), "pending" | "closed") && form.fields.len() == 1 && form.fields[0].label.trim() == m.body.trim();
+                rows.push(bubbles::Row {
+                    form_card: form.kind == "form" && matches!(form.state.as_str(), "pending" | "closed"),
+                    key: row_key,
+                    agent: m.agent,
+                    at: m.at.clone(),
+                    body: SharedString::from(if duplicate_title { String::new() } else { m.body.clone() }),
+                    images,
+                    actions: self.form_actions(&project, m.id, form, window, cx),
+                    on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
+                    divider_spacer,
+                    ..Default::default()
+                });
+                continue;
+            }
             if let Some(computer) = m.computer.as_ref().filter(|_| m.agent) {
                 rows.push(bubbles::Row {
                     key: row_key,
                     agent: true,
                     at: m.at.clone(),
                     body: if computer.state == "done" { SharedString::default() } else { SharedString::from(m.body.clone()) },
-                    images: Some(self.computer_message(computer, window)),
+                    content: Some(self.computer_message(computer, window)),
+                    on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()
                 });
@@ -1148,6 +1605,8 @@ impl FennecWindow {
                 .map(|(text, n)| (text.clone(), self.reply_mark_done(&project, &key, m.id, *n, window, cx).into_iter().collect()))
                 .collect();
             let body = d.body.clone();
+            // FEN-667: parsed once per message, not on every full build.
+            let texts = cache.texts(m.id, cx);
             // FEN-366: the quote it replies to, and its hover tray and menu.
             let quote = m.quote.as_ref().map(|q| self.message_quote(&row_key, q, cx));
             let tray = Some(self.message_tray(m.id, m.agent, &m.body, cx));
@@ -1157,8 +1616,10 @@ impl FennecWindow {
                 agent: m.agent,
                 at: m.at.clone(),
                 body,
+                form_card: false,
                 images,
-                pending: false,
+                content: None,
+                pending: None,
                 note: None,
                 on_link: m.agent.then(|| on_link.clone()),
                 actions: mine
@@ -1167,6 +1628,7 @@ impl FennecWindow {
                     .filter_map(|&n| self.reply_mark_done(&project, &key, m.id, n, window, cx))
                     .collect(),
                 sections,
+                texts,
                 rise: 0.0,
                 quote,
                 tray,
@@ -1178,7 +1640,22 @@ impl FennecWindow {
         }
         drop(cache);
         let now = chrono::Utc::now().to_rfc3339();
+        let mut fading = false;
         for (i, p) in self.main.pending.iter().enumerate() {
+            // FEN-324: faded until the board has it, then solid; FEN-600
+            // (#2035): the change eases with the list's fade (glide).
+            let pending = match (&p.failed, &p.sent, p.confirmed) {
+                (Some(_), ..) => None,
+                (None, None, _) => Some(PENDING_OPACITY),
+                (None, Some(_), Some(at)) => {
+                    let t = at.elapsed().as_secs_f32() / super::glide::FADE_SECONDS;
+                    (t < 1.0).then(|| {
+                        fading = true;
+                        PENDING_OPACITY + (1.0 - PENDING_OPACITY) * super::glide::ease(t)
+                    })
+                }
+                (None, Some(_), None) => None,
+            };
             let images = (!p.images.is_empty()).then(|| self.chat_images(&p.images, u64::MAX - i as u64, false, window, cx));
             // FEN-324: confirmed by the board → drawn like any sent message
             // (same key, so nothing jumps when the channel brings it).
@@ -1191,7 +1668,7 @@ impl FennecWindow {
                 at,
                 body: p.body.clone().into(),
                 images,
-                pending: p.sent.is_none() && p.failed.is_none(),
+                pending,
                 note: None,
                 on_link: None,
                 actions: match &p.failed {
@@ -1201,6 +1678,9 @@ impl FennecWindow {
                 quote,
                 ..Default::default()
             });
+        }
+        if fading {
+            window.request_animation_frame();
         }
         // FEN-344: rising messages are drawn below their place, until done.
         let frame = std::time::Instant::now();
@@ -1284,10 +1764,17 @@ impl FennecWindow {
         // A failed send wakes nobody, so it shows no typing bubble. A sent
         // one shows it until the owner agent answers (FEN-336): while it is
         // on its way, while no owner agent has taken it, and while one works.
-        let working = self.main.channel.working
-            || self.main.channel.awaiting_agent()
+        // FEN-609: when no cloud agent or model is available, suppress the
+        // typing indicator and show a restrained prompt guiding the person to
+        // sign in or choose a model in the menu bar.
+        let owner_working = self.main.channel.working;
+        let waiting_for_reply = self.main.channel.awaiting_agent()
             || self.main.pending.iter().any(|p| p.failed.is_none());
-        if working && !self.main.typing_shown.get() {
+        let agent_notice = (!owner_working && waiting_for_reply && self.main.agent_readiness.is_blocked())
+            .then(|| self.main.agent_readiness.clone());
+        let working = owner_working || (waiting_for_reply && agent_notice.is_none());
+        let trailing = working || agent_notice.is_some();
+        if trailing && !self.main.typing_shown.get() {
             // The last frame's offset: at the bottom, it stays there with the
             // bubble below the last message in view, not under the box.
             let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0);
@@ -1297,11 +1784,11 @@ impl FennecWindow {
                 self.main.scroll.scroll_to_bottom();
             }
         }
-        self.main.typing_shown.set(working);
+        self.main.typing_shown.set(trailing);
         // FEN-452: what this frame built, measured at the next one; off
         // plan (the items changed with no notify of the window), the next
         // frame builds everything.
-        if self.main.cull.borrow_mut().built(&plan, built.keys, built.full, working) {
+        if self.main.cull.borrow_mut().built(&plan, built.keys, built.full, trailing) {
             window.request_animation_frame();
         }
         let empty = self.main.loaded && items.is_empty();
@@ -1360,7 +1847,38 @@ impl FennecWindow {
             )
             .children(items)
             // FEN-318: a typing bubble, not a line of text.
-            .when(working, |d| d.child(bubbles::typing(last_rise)));
+            .when(working, |d| d.child(bubbles::typing(last_rise)))
+            // FEN-609: when no agent or model is configured, guide the person
+            // to the menu bar instead of spinning the typing dots forever.
+            .when_some(agent_notice, |d, readiness| {
+                let (hint, button_label, button_id, target_agent) = match readiness {
+                    readiness::AgentReadiness::ModelSelectionRequired { agent } => (
+                        t("channel_choose_model_hint"),
+                        t("channel_choose_model"),
+                        "main-agent-choose-model",
+                        Some(agent),
+                    ),
+                    _ => (
+                        t("channel_sign_in_agent_hint"),
+                        t("channel_open_menubar"),
+                        "main-agent-open-menubar",
+                        None,
+                    ),
+                };
+                let action = super::mark_done::message_button(
+                    SharedString::from(button_id),
+                    None,
+                    button_label,
+                    window,
+                )
+                .debug_selector(move || button_id.to_owned())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    readiness::open_menubar_panel(target_agent.as_deref());
+                    this.refresh_agent_readiness(cx);
+                }))
+                .into_any_element();
+                d.child(bubbles::agent_notice(hint, action, last_rise))
+            });
         let list = if revealing { waiting::reveal(episode, list) } else { list.into_any_element() };
         // FEN-406: the list ends above the composer (Grok Bot's input dock is
         // a block under its transcript too), and its last `LIST_FADE` px fade
@@ -1520,9 +2038,11 @@ pub(super) mod grow;
 mod grow_tests;
 mod jump;
 mod proposal;
+mod forms;
 #[cfg(test)]
 mod jump_tests;
 mod quote;
+pub(super) mod readiness;
 mod waiting;
 #[cfg(test)]
 mod waiting_tests;
@@ -1542,12 +2062,17 @@ mod cull_tests;
 #[cfg(test)]
 mod enter_tests;
 mod images;
+pub(super) mod disk_cache;
 pub(super) mod thumbs;
 
 pub(super) fn agenda_event(message: &board::MainMessage) -> bool {
     message.system && (message.author == "agenda" || (message.author == "system" && message.body == "Agenda updated"
         && message.event.as_ref().is_some_and(|event| event.number == 0 && event.title.is_empty() && event.status.is_empty()
             && event.r#ref.is_empty() && (event.state.is_empty() || event.state == "agenda_updated"))))
+}
+
+fn reply_failure_notice(message: &board::MainMessage) -> bool {
+    message.agent && message.author == "owner" && matches!(message.notice.as_str(), "reply_failed" | "reply_retrying")
 }
 
 fn resolved_event_status<'a>(requests: Option<&'a [board::Request]>, event: &'a board::MainEvent) -> &'a str {
@@ -1572,36 +2097,46 @@ fn routine_thread_event(message: &board::MainMessage, requests: Option<&[board::
 }
 
 /// FEN-548: filter hidden system events (agenda, routine-opened threads),
-/// deduplicate by message id, and collapse consecutive thread events for the
-/// same thread and displayed status to the latest one.
+/// deduplicate by message id, and within each contiguous run of thread-event
+/// rows keep only each thread's newest occurrence at its newest position.
 pub(super) fn visible_channel_messages<'a>(
     messages: &'a [board::MainMessage],
     requests: Option<&[board::Request]>,
 ) -> Vec<&'a board::MainMessage> {
     let mut seen_ids = std::collections::HashSet::with_capacity(messages.len());
-    let mut out: Vec<&'a board::MainMessage> = Vec::with_capacity(messages.len());
+    let mut filtered: Vec<&'a board::MainMessage> = Vec::with_capacity(messages.len());
     for m in messages {
-        if agenda_event(m) || routine_thread_event(m, requests) {
+        if agenda_event(m) || reply_failure_notice(m) || routine_thread_event(m, requests) {
             continue;
         }
         if m.id != 0 && !seen_ids.insert(m.id) {
             continue;
         }
+        filtered.push(m);
+    }
+    let mut keep = vec![false; filtered.len()];
+    let mut seen_in_run = std::collections::HashSet::new();
+    let mut kept = 0usize;
+    for (i, m) in filtered.iter().enumerate().rev() {
         if m.system {
-            if let (Some(event), Some(prev)) = (m.event.as_ref(), out.last()) {
-                if prev.system {
-                    if let Some(prev_event) = prev.event.as_ref() {
-                        if prev_event.number == event.number
-                            && resolved_event_status(requests, prev_event) == resolved_event_status(requests, event)
-                        {
-                            *out.last_mut().unwrap() = m;
-                            continue;
-                        }
-                    }
+            if let Some(event) = m.event.as_ref().filter(|e| e.number > 0) {
+                if !seen_in_run.insert(event.number) {
+                    continue;
                 }
+            } else {
+                seen_in_run.clear();
             }
+        } else {
+            seen_in_run.clear();
         }
-        out.push(m);
+        keep[i] = true;
+        kept += 1;
+    }
+    let mut out = Vec::with_capacity(kept);
+    for (m, keep) in filtered.into_iter().zip(keep) {
+        if keep {
+            out.push(m);
+        }
     }
     out
 }

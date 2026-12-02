@@ -22,6 +22,12 @@ func withAgenda(t *testing.T, s board.Store, p board.Project, body string) {
 	if err := os.WriteFile(filepath.Join(dir, agendaDoc()+".md"), []byte(doc), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.ChangeAgenda(p.ID, func(agenda *board.AgendaBook) error {
+		agenda.Reviewed = board.AgendaReviewRevision(body)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 const testAgenda = `# Agenda

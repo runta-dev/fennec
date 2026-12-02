@@ -12,11 +12,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
 
 var fixtures = map[string]string{
+	"desktop/src/app/main_channel/forms_tests.rs":     "multilingual message form wrapping fixtures (FEN-556)",
+	"ios/Fennec/Queues/MessageFormView.swift":         "debug-only multilingual message form wrapping fixture (FEN-556)",
+	"ios/FennecUITests/MessageFormUITests.swift":      "localized form placeholder assertions (FEN-556)",
+	"ios/FennecUITests/NewProjectUITests.swift":       "localized new project menu assertions (FEN-622)",
 	"desktop/src/app/agenda.rs":                       "legacy Chinese AGENDA.md section heading parser (FEN-557)",
 	"desktop/src/app/agenda_live_tests.rs":            "multilingual agenda wrapping fixtures",
 	"ios/Fennec/Queues/QueueModels.swift":             "legacy Chinese AGENDA.md section heading parser (FEN-557)",
@@ -78,16 +83,28 @@ var fixtures = map[string]string{
 	"internal/board/trigger_test.go":                  "multi-byte script text for the trigger detail truncation test",
 }
 
-// Only the explicit documentation selector may use a native language label in
+// Only the explicit documentation selector may use native language labels in
 // the English README. Other prose and developer documentation stay English.
-var readmeLanguageLink = regexp.MustCompile(`<a href="docs/README_ZH\.md" lang="zh-CN">[^<\r\n]*</a>`)
+var readmeLanguageLink = regexp.MustCompile(`<a href="docs/README_[A-Z_]+\.md" lang="[a-zA-Z-]+">[^<\r\n]*</a>`)
+
+var localizedReadmes = map[string]bool{
+	"docs/README_ZH.md":    true,
+	"docs/README_ZH_TW.md": true,
+	"docs/README_JA.md":    true,
+	"docs/README_KO.md":    true,
+	"docs/README_ES.md":    true,
+	"docs/README_FR.md":    true,
+	"docs/README_DE.md":    true,
+	"docs/README_PT.md":    true,
+	"docs/README_RU.md":    true,
+}
 
 func sourceLanguage(path string, data []byte) error {
 	// Vendored upstream source retains its original copy and Unicode tests.
 	if strings.HasPrefix(path, "desktop/vendor/") {
 		return nil
 	}
-	if path == "native/macos/UI/translations.json" || path == "docs/README_ZH.md" || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+	if path == "native/macos/UI/translations.json" || localizedReadmes[path] || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return nil
 	}
 	// Recorded terminal sessions (agents' screens, including Chinese typed
@@ -176,7 +193,24 @@ var referencePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`text\("(installation\.[a-zA-Z0-9_.]+)"\)`),
 }
 
+var desktopReferencePattern = regexp.MustCompile(`(?:^|[^a-zA-Z0-9_.:])(?:t|tf)\("([a-zA-Z][a-zA-Z0-9_.]*)"`)
+
 func references(path string, data []byte, c localization.Catalog) error {
+	if strings.HasPrefix(path, "desktop/src/") && strings.HasSuffix(path, ".rs") {
+		for _, line := range strings.Split(string(data), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "//") {
+				continue
+			}
+			for _, m := range desktopReferencePattern.FindAllStringSubmatch(line, -1) {
+				key := "desktop." + m[1]
+				if _, ok := c.Messages[key]; !ok {
+					return fmt.Errorf("%s: unknown localization key %s", path, key)
+				}
+			}
+		}
+		return nil
+	}
 	if !strings.HasPrefix(path, "native/macos/") && !strings.HasPrefix(path, "ios/Fennec/") {
 		return nil
 	}
@@ -198,6 +232,54 @@ func references(path string, data []byte, c localization.Catalog) error {
 	}
 	return nil
 }
+func usageTranslations(c localization.Catalog) error {
+	for key, row := range c.Messages {
+		if key != "desktop.usages" && key != "desktop.no_usage" && !strings.HasPrefix(key, "desktop.usage_") {
+			continue
+		}
+		en := strings.TrimSpace(row["en-US"])
+		zh := strings.TrimSpace(row["zh-CN"])
+		if en == "" {
+			return fmt.Errorf("native/macos/UI/translations.json: %s missing en-US translation", key)
+		}
+		if zh == "" {
+			return fmt.Errorf("native/macos/UI/translations.json: %s missing zh-CN translation", key)
+		}
+		if strings.IndexFunc(zh, localization.IsCJK) < 0 {
+			return fmt.Errorf("native/macos/UI/translations.json: %s zh-CN translation %q is not localized", key, zh)
+		}
+	}
+	return nil
+}
+
+var menubarRequiredLocales = []string{"en-US", "zh-CN", "zh-TW", "ja", "ko"}
+
+func menubarTranslations(c localization.Catalog) error {
+	keys := make([]string, 0, len(c.Messages))
+	for key := range c.Messages {
+		if strings.HasPrefix(key, "ui.") || strings.HasPrefix(key, "installation.") || strings.HasPrefix(key, "permission.") {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	var missing []string
+	for _, key := range keys {
+		row := c.Messages[key]
+		for _, locale := range menubarRequiredLocales {
+			if strings.TrimSpace(row[locale]) == "" {
+				missing = append(missing, fmt.Sprintf("%s[%s]", key, locale))
+			}
+		}
+	}
+	if len(missing) > 0 {
+		limit := len(missing)
+		if limit > 10 {
+			limit = 10
+		}
+		return fmt.Errorf("native/macos/UI/translations.json: missing menubar translations (%d): %s", len(missing), strings.Join(missing[:limit], ", "))
+	}
+	return nil
+}
 func run() error {
 	raw, err := os.ReadFile("native/macos/UI/translations.json")
 	if err != nil {
@@ -205,6 +287,12 @@ func run() error {
 	}
 	catalog, err := localization.Decode(raw)
 	if err != nil {
+		return err
+	}
+	if err := usageTranslations(catalog); err != nil {
+		return err
+	}
+	if err := menubarTranslations(catalog); err != nil {
 		return err
 	}
 	files, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()

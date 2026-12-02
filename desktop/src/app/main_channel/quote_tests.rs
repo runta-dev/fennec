@@ -101,6 +101,47 @@ fn the_menu_offers_reply_and_copy(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn every_channel_card_uses_the_message_menu(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let cases = [
+        serde_json::json!({"agent": false}),
+        serde_json::json!({"agent": true}),
+        serde_json::json!({"agent": true, "form": {"kind": "task", "state": "pending"}}),
+        serde_json::json!({"agent": true, "form": {"kind": "task", "state": "submitted"}}),
+        serde_json::json!({"agent": true, "form": {"kind": "decision", "state": "pending"}}),
+        serde_json::json!({"agent": true, "form": {"kind": "form", "state": "pending", "fields": [{"id": "choice", "kind": "single", "label": "Choose", "options": [{"id": "one", "label": "One"}]}]}}),
+        serde_json::json!({"agent": true, "computer": {"id": "test", "state": "active"}}),
+        serde_json::json!({"agent": true, "computer": {"id": "test", "state": "done"}}),
+        serde_json::json!({"system": true, "event": {"number": 1, "title": "Event", "status": "review"}}),
+        serde_json::json!({"agent": true, "proposal": {"kind": "watcher", "state": "pending"}}),
+        serde_json::json!({"agent": true, "proposal": {"kind": "agenda", "state": "pending"}}),
+        serde_json::json!({"agent": true, "reviews": [1]}),
+    ];
+    for mut value in cases {
+        value["id"] = 41.into();
+        value["body"] = "**Message** [link](https://example.com)".into();
+        let message: MainMessage = serde_json::from_value(value.clone()).unwrap();
+        app.update(cx, |app, cx| {
+            app.context_menu = None;
+            app.main.channel.messages = vec![message];
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let at = cx.debug_bounds("main-message-41").expect("card drawn").center();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(app.read_with(cx, |app, _| app.message_menu_open()), Some(41), "{value}");
+        assert_eq!(app.read_with(cx, |app, _| app.context_menu_labels()), ["main_quote_reply", "context_copy_text", "context_copy_link"]);
+        let copy = cx.debug_bounds("message-menu-item-1").unwrap().center();
+        cx.simulate_mouse_down(copy, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "Message link"));
+    }
+}
+
+#[gpui::test]
 fn a_quote_jumps_back_to_the_original_and_lights_it(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("main-quote-40").is_some(), "the reply draws its quote");
@@ -118,4 +159,27 @@ fn a_quote_jumps_back_to_the_original_and_lights_it(cx: &mut TestAppContext) {
     let list = app.read_with(cx, |app, _| app.main.scroll.bounds());
     let original = cx.debug_bounds("main-message-3").expect("message 3 drawn");
     assert!(original.top() >= list.top() && original.bottom() <= list.bottom(), "message 3 in view");
+}
+
+#[gpui::test]
+fn image_only_message_offers_copy_image_without_opening_viewer(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.main.channel.messages = vec![serde_json::from_value(serde_json::json!({
+            "id": 41, "agent": true,
+            "attachments": [{"id": "menu-image", "name": "photo.png", "media_type": "image/png", "width": 200, "height": 100}]
+        })).unwrap()];
+        app.main.scroll.scroll_to_bottom();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let at = cx.debug_bounds("chat-image-menu-image").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.message_menu_open(), Some(41));
+        assert_eq!(app.context_menu_labels(), ["main_quote_reply", "context_copy_text", "context_copy_image"]);
+        assert!(app.image_viewer.is_none());
+    });
 }

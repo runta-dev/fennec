@@ -301,6 +301,37 @@ fn an_earlier_page_keeps_the_view_still(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("main-message-40").is_some(), "the earlier page is in the list");
 }
 
+/// FEN-620: scrolled to the very top, the anchor was the first message's
+/// time divider. An earlier page close in time takes that divider away, so
+/// the anchor pointed one item too far up and the view dropped by about a
+/// message (seen on Jarvis: ~95 px).
+#[gpui::test]
+fn an_earlier_page_keeps_the_view_still_from_the_very_top(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.channel = page(41, 80, true);
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| app.main.scroll.set_offset(point(px(0.0), px(0.0))));
+    cx.update(|_, cx| app.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let before = cx.debug_bounds("main-message-41").expect("message 41 shows").top();
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.put_older(page(11, 40, true));
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let after = cx.debug_bounds("main-message-41").expect("message 41 still shows").top();
+    assert!((after - before).abs() < px(1.0), "no jump: {before:?} → {after:?}");
+}
+
 #[gpui::test]
 fn main_notify_chimes_only_when_notify_advances(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
@@ -319,4 +350,116 @@ fn main_notify_chimes_only_when_notify_advances(cx: &mut TestAppContext) {
             assert!(app.main.note_notify("alpha", 15));
         });
     });
+}
+
+#[gpui::test]
+fn show_main_plays_notifying_sound_in_same_update_under_budget(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    crate::sound::start_capture();
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            // Simulate first load of a paged channel whose newest message is 40.
+            app.main.loaded = false;
+            app.main.reset_unread(Default::default());
+            app.app_preferences.value.notification_sounds = true;
+            app.show_main(channel(40), false, cx);
+
+            // Older notify id reported later by main_heads must not falsely chime.
+            assert!(!app.main.note_notify("alpha", 12));
+
+            // A silent owner-agent message in show_main must not chime.
+            let mut silent = message(41, true);
+            silent.notify = false;
+            app.show_main(
+                MainChannel { messages: vec![silent], working: false, next: 42, ..Default::default() },
+                true,
+                cx,
+            );
+
+            // A notifying owner-agent message in show_main must chime in the same update.
+            let mut loud = message(42, true);
+            loud.notify = true;
+            app.show_main(
+                MainChannel { messages: vec![loud], working: false, next: 43, ..Default::default() },
+                true,
+                cx,
+            );
+
+            // Subsequent main_heads for the same id must not double-chime.
+            assert!(!app.main.note_notify("alpha", 42));
+
+            // Disabled notification_sounds suppresses playback.
+            app.app_preferences.value.notification_sounds = false;
+            let mut muted = message(43, true);
+            muted.notify = true;
+            app.show_main(
+                MainChannel { messages: vec![muted], working: false, next: 44, ..Default::default() },
+                true,
+                cx,
+            );
+        });
+    });
+    let events = crate::sound::take_captured();
+    assert_eq!(events.len(), 1, "expected exactly one chime, got {events:?}");
+    assert_eq!(events[0].project, "alpha");
+    assert_eq!(events[0].message_id, 42);
+    assert!(
+        events[0].delay_ms < 50.0,
+        "trigger-to-play delay {:.2} ms exceeded 50 ms budget",
+        events[0].delay_ms
+    );
+}
+
+#[gpui::test]
+fn disk_cache_shows_project_immediately_after_restart_without_loading_wait(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("fen582-disk-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    unsafe { std::env::set_var("FENNEC_DESKTOP_CHANNEL_CACHE_DIR", &dir); }
+
+    let scope_a = crate::board::Scope("a".repeat(64));
+    let scope_b = crate::board::Scope("b".repeat(64));
+    let mut beta_channel = channel(80);
+    beta_channel.messages[79].attachments.push(crate::board::Attachment {
+        id: "1".repeat(64),
+        thumbnail: "data:image/jpeg;base64,AAAA".to_owned(),
+        ..Default::default()
+    });
+    super::main_channel::disk_cache::save_project(&scope_a.0, "beta", &beta_channel);
+
+    // Loaded copy is bare (inline thumbnail stripped) and capped at 60 messages with older=true.
+    let persisted = super::main_channel::disk_cache::load_project(&scope_a.0, "beta").expect("saved on disk");
+    assert_eq!(persisted.messages.len(), 60);
+    assert!(persisted.older);
+    assert!(persisted.messages.last().unwrap().attachments[0].thumbnail.is_empty());
+    assert!(super::main_channel::disk_cache::load_project(&scope_b.0, "beta").is_none(), "scope isolated");
+
+    // Simulate a fresh window after restart (kept is empty).
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.board_scope = Some(scope_a.clone());
+            assert!(app.main.kept.is_empty());
+            let wait_before = app.main.wait_episode;
+            app.main.switch_project("beta", Some(&scope_a), window, cx);
+            assert!(app.main.loaded, "disk-cached channel must show immediately without loading wait");
+            assert!(app.main.from_disk);
+            assert_eq!(app.main.wait_episode, wait_before, "must not start Loading messages wait");
+            assert_eq!(app.main.channel.messages.len(), 60);
+            assert_eq!(app.main.channel.last_id(), 80);
+
+            // First server refresh after disk hydration clears from_disk without spurious chime.
+            crate::sound::start_capture();
+            app.app_preferences.value.notification_sounds = true;
+            let mut refreshed = page(51, 81, true);
+            refreshed.messages.last_mut().unwrap().agent = true;
+            refreshed.messages.last_mut().unwrap().notify = true;
+            app.show_main(refreshed, false, cx);
+            assert!(!app.main.from_disk);
+            assert_eq!(app.main.channel.last_id(), 81);
+            assert!(crate::sound::take_captured().is_empty(), "disk refresh must not chime");
+        });
+    });
+
+    unsafe { std::env::remove_var("FENNEC_DESKTOP_CHANNEL_CACHE_DIR"); }
+    let _ = std::fs::remove_dir_all(&dir);
 }

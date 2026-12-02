@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -62,7 +63,7 @@ func waitNative(t *testing.T, m *Manager, predicate func(Snapshot) bool) Snapsho
 }
 
 func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
-	for _, provider := range []string{"google", "github", "email"} {
+	for _, provider := range []string{"google", "github", "email", "apple"} {
 		t.Run(provider, func(t *testing.T) {
 			var challenge string
 			var registered atomic.Bool
@@ -93,6 +94,15 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 					t.Error("email login reached Supabase's own mailer")
 				case "/auth/v1/token":
 					exchanges.Add(1)
+					if provider == "apple" {
+						nonce, _ := body["nonce"].(string)
+						digest := sha256.Sum256([]byte(nonce))
+						if body["id_token"] != appleEmailToken || body["provider"] != "apple" || hex.EncodeToString(digest[:]) != challenge || r.URL.Query().Get("grant_type") != "id_token" || r.Header.Get("apikey") != "sb_publishable_test" {
+							t.Error("invalid native Apple exchange")
+						}
+						ioJSON(w, `{"access_token":"supabase-secret","user":{"email":"person@example.com"}}`)
+						return
+					}
 					verifier, _ := body["code_verifier"].(string)
 					hash := sha256.Sum256([]byte(verifier))
 					if body["auth_code"] != "test-code" || base64.RawURLEncoding.EncodeToString(hash[:]) != challenge || r.URL.Query().Get("grant_type") != "pkce" {
@@ -185,6 +195,21 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 				if !m.VerifyEmail("123456", state.Epoch) {
 					t.Fatal("retry rejected")
 				}
+			} else if provider == "apple" {
+				state, err = m.LoginNative(provider, cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				challenge = m.AppleNonce(state.Epoch)
+				if len(challenge) != 64 || m.AppleNonce(state.Epoch+1) != "" || state.URL != "" {
+					t.Fatal("invalid native Apple challenge")
+				}
+				if m.CompleteNative(NativeCallbackURL+"?code=test", state.Epoch) || m.CompleteApple("apple-identity-token", state.Epoch+1) || m.CompleteApple("", state.Epoch) {
+					t.Fatal("accepted wrong callback or stale identity token")
+				}
+				if !m.CompleteApple(appleEmailToken, state.Epoch) || m.CompleteApple(appleEmailToken, state.Epoch) || m.AppleNonce(state.Epoch) != "" {
+					t.Fatal("Apple completion must be single use")
+				}
 			} else {
 				state, err = m.LoginNative(provider, cfg)
 				if err != nil {
@@ -213,7 +238,10 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 				t.Fatal("wrong persisted key")
 			}
 			raw, _ := json.Marshal(state)
-			for _, secret := range []string{"supabase-secret", "runta-key", "unused-refresh", "person@example.com"} {
+			for _, secret := range []string{"supabase-secret", "runta-key", "unused-refresh", "person@example.com", "apple-identity-token", challenge} {
+				if secret == "" {
+					continue
+				}
 				if strings.Contains(string(raw), secret) {
 					t.Fatal("secret in snapshot")
 				}

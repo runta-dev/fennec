@@ -64,3 +64,34 @@ func TestWorkingEndsWithTheReply(t *testing.T) {
 	close(release)
 	waitFor(t, 5*time.Second, func() bool { return !working() })
 }
+
+// FEN-609: when Magpie has no owner models configured (e.g. a fresh cloud
+// computer with no signed-in agent), Runner.answer returns before calling
+// TakeMainThrough, so Working is never flickered on and Handled stays untouched.
+func TestUnverifiedMagpieNeverSetsWorking(t *testing.T) {
+	s, p := setup(t)
+	f := newFakeMagpie(t)
+	f.listed = []string{} // no owner models listed
+	msg, err := s.PostMain(p.ID, "shiqimei", "Hello", false)
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	ch, err := s.Main(p.ID)
+	if err != nil {
+		t.Fatalf("main: %v", err)
+	}
+	r := Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}}
+	if err := r.answer(context.Background(), p.ID, ch, time.Now()); err == nil {
+		t.Fatal("expected verify error when Magpie lists no owner models")
+	}
+	after, err := s.Main(p.ID)
+	if err != nil {
+		t.Fatalf("main after: %v", err)
+	}
+	if after.Working {
+		t.Fatalf("Working turned on despite unverified Magpie: %+v", after)
+	}
+	if after.Handled >= msg.ID {
+		t.Fatalf("Handled advanced to %d (msg %d) despite unverified Magpie", after.Handled, msg.ID)
+	}
+}

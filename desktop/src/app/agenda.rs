@@ -59,6 +59,13 @@ struct AgendaText {
     states: HashMap<(usize, String), Entity<gpui_base::text::TextViewState>>,
 }
 
+#[cfg(test)]
+impl Agenda {
+    pub(super) fn text_states(&self) -> Vec<(usize, Entity<gpui_base::text::TextViewState>)> {
+        self.text.borrow().states.iter().map(|((i, _), state)| (*i, state.clone())).collect()
+    }
+}
+
 impl FennecWindow {
     fn archive_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
@@ -198,6 +205,7 @@ impl FennecWindow {
             .id("agenda")
             .debug_selector(|| "agenda".into())
             .w_full()
+            .cursor_default()
             .pt(px(super::SIDE_LIST_TOP))
             .px(px(6.0))
             .gap(px(14.0));
@@ -223,6 +231,7 @@ impl FennecWindow {
                     cache.states.entry((i, markdown.clone())).or_insert_with(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(&markdown, cx))).clone()
                 }).unwrap_or_else(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(&markdown, cx)));
                 gpui_base::text::TextView::new(&state)
+                .selectable(false)
                 .style(ui::markdown_style().with_foreground(color).with_paragraph_gap(gpui::rems(0.)))
                 .text_size(px(TEXT_SIZE))
                 .line_height(px(LINE))
@@ -242,7 +251,7 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            // #868 & FEN-557: display order is Goals → Priorities → Upcoming milestones → Deferred → Shipped,
+            // #868, FEN-557 & FEN-628: display order is Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped,
             // with Shipped items sorted newest first by the times shown.
             let order = shown_order_with_sections(&blocks, &times, &doc.sections);
             let mut done = false;
@@ -292,7 +301,7 @@ impl FennecWindow {
                                     .opacity(if archiving { 0.4 } else { 1.0 })
                                     .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
                                     .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
-                                    .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("desktop.agenda_archive_failed"))))
+                                    .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("agenda_archive_failed"))))
                             }))
                         .into_any_element()
                     }
@@ -301,12 +310,8 @@ impl FennecWindow {
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
                         let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
                         let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
-                        // #776: a thread's item is ticked once the thread is done.
-                        let check = match (check, request) {
-                            (Some(_), Some(r)) if r.resolved() => Some(true),
-                            _ => check,
-                        };
-                        let color = if check == Some(true) { c("f_muted") } else { c("f_text") };
+                        let mark = item_mark_kind(check, request);
+                        let color = if mark == ItemMark::Checkbox(true) { c("f_muted") } else { c("f_text") };
                         // #796: sub-items step in under their parent's text, whether or not
                         // the row is clickable (its hover inset below keeps this indent).
                         let indent = depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 };
@@ -342,7 +347,7 @@ impl FennecWindow {
                                     None => div().flex_none().size(px(FOLD - 8.0)).into_any_element(),
                                 })
                             })
-                            .child(item_mark(i, check))
+                            .child(item_mark(i, mark))
                             .child(
                                 h_flex()
                                     .flex_1()
@@ -413,7 +418,12 @@ impl FennecWindow {
                             })
                             .into_any_element()
                     }
-                    Block::Text(md) => text(i, &strip_refs(&thread_link(&md).0), c("f_text"), cx).into_any_element(),
+                    Block::Text(md) => div()
+                        .id(SharedString::from(format!("agenda-block-text-{i}")))
+                        .debug_selector(move || format!("agenda-block-text-{i}"))
+                        .w_full()
+                        .child(text(i, &strip_refs(&thread_link(&md).0), c("f_text"), cx))
+                        .into_any_element(),
                 };
                 let key = format!("agenda-row-{i}");
                 let opacity = glide.borrow_mut().appear(&p.id, &key, super::glide::now());
@@ -446,7 +456,7 @@ struct ArchiveTip;
 
 impl Render for ArchiveTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px(px(8.0)).py(px(4.0)).bg(c("f_card")).text_size(px(12.0)).child(t("desktop.agenda_archive"))
+        div().px(px(8.0)).py(px(4.0)).bg(c("f_card")).text_size(px(12.0)).child(t("agenda_archive"))
     }
 }
 
@@ -585,13 +595,48 @@ pub(crate) fn blocks(shown: &str) -> Vec<Block> {
     out
 }
 
+/// FEN-630: what an agenda item's leading mark shows.
+///
+/// An unchecked item whose linked thread is running (`CardState::Running`)
+/// shows the shared activity spinner in place of the checkbox; a checked item
+/// stays ticked, a resolved thread ticks its checkbox, non-running states keep
+/// the unchecked box, and plain bullets keep their dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ItemMark {
+    Bullet,
+    Checkbox(bool),
+    Running,
+}
+
+pub(crate) fn item_mark_kind(check: Option<bool>, request: Option<&Request>) -> ItemMark {
+    match check {
+        None => ItemMark::Bullet,
+        Some(true) => ItemMark::Checkbox(true),
+        Some(false) => match request {
+            Some(r) if r.resolved() => ItemMark::Checkbox(true),
+            Some(r) if ui::CardState::of(&r.status, &r.failure) == ui::CardState::Running => ItemMark::Running,
+            _ => ItemMark::Checkbox(false),
+        },
+    }
+}
+
 /// An item's mark, in a gutter one line tall so it sits level with the
 /// first line however far the text wraps: a thin read-only checkbox (#669:
-/// the agenda isn't edited here), ticked and muted when done, or a small
+/// the agenda isn't edited here), ticked and muted when done, the shared
+/// activity spinner when its linked thread is running (FEN-630), or a small
 /// dot for a plain bullet.
-fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
-    let mark = match check {
-        Some(done) => div()
+fn item_mark(i: usize, mark: ItemMark) -> impl IntoElement {
+    let glyph = match mark {
+        ItemMark::Running => div()
+            .id(SharedString::from(format!("agenda-running-{i}")))
+            .debug_selector(move || format!("agenda-running-{i}"))
+            .size(px(ui::SPINNER_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(super::motion_layer::spinner(SharedString::from(format!("agenda-spinner-{i}"))))
+            .into_any_element(),
+        ItemMark::Checkbox(done) => div()
             .size(px(12.0))
             .rounded(px(3.0))
             .border_1()
@@ -609,7 +654,7 @@ fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
                 )
             })
             .into_any_element(),
-        None => div().size(px(4.0)).rounded_full().bg(c("f_muted").opacity(0.8)).into_any_element(),
+        ItemMark::Bullet => div().size(px(4.0)).rounded_full().bg(c("f_muted").opacity(0.8)).into_any_element(),
     };
     div()
         .id(SharedString::from(format!("agenda-mark-{i}")))
@@ -620,7 +665,7 @@ fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(mark)
+        .child(glyph)
 }
 
 /// #786: how each block folds. `key` names a top-level item that has
@@ -729,6 +774,7 @@ pub(crate) fn row_times(
 pub(crate) enum SectionRole {
     Goal,
     Now,
+    Working,
     Next,
     Later,
     Done,
@@ -740,6 +786,7 @@ impl SectionRole {
         match role.trim().to_ascii_lowercase().as_str() {
             "goal" => Self::Goal,
             "now" => Self::Now,
+            "working" => Self::Working,
             "next" => Self::Next,
             "later" => Self::Later,
             "done" => Self::Done,
@@ -752,8 +799,9 @@ impl SectionRole {
         match h.as_str() {
             "goals" | "goal" | "目标" => return Self::Goal,
             "priorities" | "当前优先级" | "now" | "现在" => return Self::Now,
+            "working" | "进行中" => return Self::Working,
             "upcoming milestones" | "后续里程碑" | "next" | "接下来" => return Self::Next,
-            "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
+            "backlog" | "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
             "shipped" | "已交付" | "recently done" | "最近完成" | "done" => return Self::Done,
             _ => {}
         }
@@ -765,8 +813,8 @@ impl SectionRole {
             ("重点", SectionRole::Now),
             ("焦点", SectionRole::Now),
             ("current priorities", SectionRole::Now),
-            ("routines", SectionRole::Now),
-            ("dirty work", SectionRole::Now),
+            ("routines", SectionRole::Working),
+            ("dirty work", SectionRole::Working),
             ("not now", SectionRole::Later),
             ("parking lot", SectionRole::Later),
         ];
@@ -783,10 +831,11 @@ impl SectionRole {
         match self {
             Self::Goal => 0,
             Self::Now => 1,
-            Self::Next => 2,
-            Self::Later => 3,
-            Self::Done => 4,
-            Self::Other => 5,
+            Self::Working => 2,
+            Self::Next => 3,
+            Self::Later => 4,
+            Self::Done => 5,
+            Self::Other => 6,
         }
     }
 
@@ -794,6 +843,7 @@ impl SectionRole {
         match self {
             Self::Goal => t("agenda_section_goal"),
             Self::Now => t("agenda_section_now"),
+            Self::Working => t("agenda_section_working"),
             Self::Next => t("agenda_section_next"),
             Self::Later => t("agenda_section_later"),
             Self::Done => t("agenda_section_done"),
@@ -813,8 +863,8 @@ pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> 
     SectionRole::from_heading(trimmed)
 }
 
-/// #868 & FEN-557: the order blocks are drawn in. Sections are ordered as
-/// Goals → Priorities → Upcoming milestones → Deferred → Shipped (unknown
+/// #868, FEN-557 & FEN-628: the order blocks are drawn in. Sections are ordered as
+/// Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped (unknown
 /// headings after). Inside Shipped (done), top-level items go newest first by
 /// the time each shows (`row_times`), and the sub-items under each too, each
 /// carrying its own sub-items along; items without a time go last, keeping
@@ -1101,8 +1151,8 @@ mod tests {
         assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
     }
 
-    /// FEN-557: old and new headings in both languages map to the canonical
-    /// roles, render in Goals → Priorities → Upcoming milestones → Deferred → Shipped
+    /// FEN-557 & FEN-628: old and new headings in both languages map to the canonical
+    /// roles, render in Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped
     /// order, and carry localized titles in both app languages.
     #[test]
     fn old_and_new_headings_map_to_roadmap_roles_and_order() {
@@ -1110,23 +1160,26 @@ mod tests {
         for (heading, want) in [
             ("目标", SectionRole::Goal), ("Goal", SectionRole::Goal), ("Goals", SectionRole::Goal), ("Direction", SectionRole::Goal),
             ("现在", SectionRole::Now), ("Now", SectionRole::Now), ("当前优先级", SectionRole::Now), ("Priorities", SectionRole::Now), ("Focus", SectionRole::Now),
+            ("进行中", SectionRole::Working), ("Working", SectionRole::Working), ("Routines", SectionRole::Working), ("Dirty work", SectionRole::Working),
             ("接下来", SectionRole::Next), ("Next", SectionRole::Next), ("后续里程碑", SectionRole::Next), ("Upcoming milestones", SectionRole::Next),
-            ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
+            ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Backlog", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
             ("最近完成", SectionRole::Done), ("Recently done", SectionRole::Done), ("已交付", SectionRole::Done), ("Shipped", SectionRole::Done),
             ("Custom", SectionRole::Other),
         ] {
             assert_eq!(SectionRole::from_heading(heading), want, "{heading}");
         }
-        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
-        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Now, 6 n, 7 Next, 8 nx, 9 Later, 10 l
-        let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None];
-        assert_eq!(shown_order(&b, &t), vec![0, 1, 5, 6, 7, 8, 9, 10, 2, 4, 3]);
+        assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
+        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
+        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Now, 8 n, 9 Next, 10 nx, 11 Later, 12 l
+        let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None, None, None];
+        assert_eq!(shown_order(&b, &t), vec![0, 1, 7, 8, 5, 6, 9, 10, 11, 12, 2, 4, 3]);
         for (key, en, zh) in [
             ("agenda", "Roadmap", "路线图"),
             ("agenda_section_goal", "Goals", "目标"),
             ("agenda_section_now", "Priorities", "当前优先级"),
+            ("agenda_section_working", "Working", "进行中"),
             ("agenda_section_next", "Upcoming milestones", "后续里程碑"),
-            ("agenda_section_later", "Deferred", "暂缓"),
+            ("agenda_section_later", "Backlog", "暂缓"),
             ("agenda_section_done", "Shipped", "已交付"),
             ("agenda_metrics", "Roadmap alignment", "Roadmap 对齐"),
             ("agenda_week", "This week", "本周 Roadmap"),
@@ -1180,5 +1233,42 @@ mod tests {
     fn headings_in_code_are_text() {
         let body = "## Focus\n\n```\n## not a heading\n```\n\n## Not now\n";
         assert_eq!(shown_body(body), "## Focus\n\n```\n## not a heading\n```");
+    }
+
+    /// FEN-630: unchecked items linked to a running thread show the spinner;
+    /// checked items stay ticked, resolved threads tick, non-running states
+    /// keep the unchecked box, and plain bullets keep their dot.
+    #[test]
+    fn item_mark_kind_follows_thread_status() {
+        use super::{item_mark_kind, ItemMark};
+        use crate::board::{Request, STALLED_FAILURE};
+        let req = |status: &str, failure: &str| Request {
+            number: 1,
+            status: status.into(),
+            failure: failure.into(),
+            ..Default::default()
+        };
+        let working = req("working", "");
+        let running = req("running", "");
+        let queued = req("queued", "");
+        let review = req("review", "");
+        let needs_you = req("needs_you", "");
+        let you = req("you", "");
+        let stalled = req("needs_you", STALLED_FAILURE);
+        let failed = req("failed", "");
+        let resolved = req("resolved", "");
+
+        assert_eq!(item_mark_kind(None, Some(&working)), ItemMark::Bullet);
+        assert_eq!(item_mark_kind(Some(true), Some(&working)), ItemMark::Checkbox(true));
+        assert_eq!(item_mark_kind(Some(false), Some(&working)), ItemMark::Running);
+        assert_eq!(item_mark_kind(Some(false), Some(&running)), ItemMark::Running);
+        assert_eq!(item_mark_kind(Some(false), Some(&queued)), ItemMark::Running);
+        assert_eq!(item_mark_kind(Some(false), Some(&review)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&needs_you)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&you)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&stalled)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&failed)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&resolved)), ItemMark::Checkbox(true));
+        assert_eq!(item_mark_kind(Some(false), None), ItemMark::Checkbox(false));
     }
 }

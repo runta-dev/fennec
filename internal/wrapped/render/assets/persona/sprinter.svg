@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 520" role="img" aria-label="placeholder">
+<!-- placeholder: persona art slot "sprinter" -->
+<path d="M96 70 L130 196 L196 150 Z M424 70 L390 196 L324 150 Z" fill="#F2A541"/>
+<ellipse cx="260" cy="250" rx="150" ry="132" fill="#F2A541"/>
+<ellipse cx="260" cy="300" rx="82" ry="62" fill="#FFF4E6" opacity="0.85"/>
+<rect x="150" y="146" width="220" height="44" rx="20" fill="#2A2E35"/>
+<rect x="164" y="156" width="192" height="24" rx="10" fill="#5D7794"/>
+<ellipse cx="260" cy="318" rx="16" ry="11" fill="#3A2A20"/>
+<line x1="398" y1="348" x2="470" y2="348" stroke="#C97A34" stroke-width="8" stroke-linecap="round"/>
+<line x1="404" y1="368" x2="480" y2="368" stroke="#C97A34" stroke-width="8" stroke-linecap="round"/>
+<line x1="398" y1="388" x2="476" y2="388" stroke="#C97A34" stroke-width="8" stroke-linecap="round"/>
+<line x1="404" y1="408" x2="466" y2="408" stroke="#C97A34" stroke-width="8" stroke-linecap="round"/>
+</svg>

@@ -152,6 +152,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 	}
 	c.runtimeGeneration++
 	c.runtimeRetry = false
+	c.runtimeOfflineCancel = false
 	c.runtime = RuntimeState{Epoch: epoch, Generation: c.runtimeGeneration, Running: true, Stage: "preparing", RuntimeID: previousID, Events: map[string]map[string]string{}}
 	ctx, cancel := context.WithTimeout(lifecycle, 12*time.Minute)
 	done := make(chan struct{})
@@ -194,6 +195,12 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 		nowOnline := c.Connectivity == nil || c.Connectivity.Refresh()
 		offline := !nowOnline || connectivity.IsOfflineError(err, nowOnline)
 		c.mu.Lock()
+		// FEN-620: cancelled for a network drop that is already over by
+		// now: still an offline pause, which the reconnect loop retries,
+		// not a failure no retry covers (context.Canceled).
+		if c.runtimeOfflineCancel && c.runtimeGeneration == generation && errors.Is(err, context.Canceled) {
+			offline = true
+		}
 		defer func() {
 			again := c.runtimeAgain && !offline && !c.maintenance && !(c.cloudPaused && c.cloudPausedEpoch == epoch) && c.runtime.Epoch == epoch && lifecycle.Err() == nil
 			if again {
@@ -458,24 +465,12 @@ func (c *Controller) cancelInFlightOffline(epoch uint64) {
 	var cancel context.CancelFunc
 	if c.runtime.Epoch == epoch && c.runtime.Running {
 		cancel = c.runtimeCancel
+		c.runtimeOfflineCancel = true
 	}
 	c.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-}
-
-// Selecting cloud records intent even while setup is in progress. It starts
-// recovery after a failure, without scheduling duplicate work during setup.
-func (c *Controller) PrepareIfIdle(ctx context.Context) (any, error) {
-	c.mu.Lock()
-	if c.runtime.Running {
-		c.mu.Unlock()
-		return c.runtimeSnapshot(), nil
-	}
-	c.runtime.Stage = "retrying"
-	c.mu.Unlock()
-	return c.ensureRuntime(ctx, nil)
 }
 
 // QuiescePreparation cancels and drains the current preparation before any
@@ -617,6 +612,57 @@ func (c *Controller) ReplaceDeletedRuntime(ctx context.Context, epoch uint64, ru
 	}
 	if err := finish(teardown(ctx)); err != nil {
 		return err
+	}
+	_, err := c.ensureRuntime(ctx, nil)
+	return err
+}
+
+// SwitchRuntime stops any active preparation, tears down local services bound
+// to the previous cloud computer, and triggers preparation of the newly
+// selected cloud computer.
+func (c *Controller) SwitchRuntime(ctx context.Context, epoch uint64, teardown func(context.Context) error) error {
+	_, _, current, ok := c.Account.Session()
+	if !ok || current != epoch {
+		return fmt.Errorf("cloud account changed")
+	}
+	c.mu.Lock()
+	if c.maintenance || c.replacing {
+		c.mu.Unlock()
+		return fmt.Errorf("cloud lifecycle is busy")
+	}
+	c.replacing = true
+	c.runtimeAgain = false
+	if c.cloudPaused && c.cloudPausedEpoch == epoch {
+		c.cloudPaused = false
+	}
+	cancel, done := c.runtimeCancel, c.runtimeDone
+	c.mu.Unlock()
+	finish := func(err error) error {
+		c.mu.Lock()
+		c.replacing = false
+		if err == nil && c.runtime.Epoch == epoch && !c.runtime.Running {
+			c.runtime = RuntimeState{Epoch: epoch, Generation: c.runtimeGeneration, Stage: "retrying", Events: map[string]map[string]string{}}
+		}
+		c.notifyRuntimeWakeLocked()
+		c.mu.Unlock()
+		return err
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return finish(ctx.Err())
+		}
+	}
+	if teardown != nil {
+		if err := finish(teardown(ctx)); err != nil {
+			return err
+		}
+	} else {
+		_ = finish(nil)
 	}
 	_, err := c.ensureRuntime(ctx, nil)
 	return err

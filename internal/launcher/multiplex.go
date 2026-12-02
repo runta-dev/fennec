@@ -33,7 +33,7 @@ func LaunchSSHArgs(directory, runtimeID, sessionID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args = append(args, SSHTransportOptions(target.Home())...)
+	args = append(args, SSHTransportOptionsForTarget(target.Home(), target)...)
 	args = append(args, target.OpenSSHArgs(runtimeID)...)
 	args = append(args, "sh -s")
 	return args, nil

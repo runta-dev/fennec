@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"sync/atomic"
 	"time"
 )
@@ -65,6 +66,8 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 		}
 		stopScheduler := startScheduler(store)
 		defer func() { stopScheduler() }()
+		puller := newAttachmentPuller(ctx)
+		defer puller.stop()
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		var peerSeen map[string]uint64
@@ -96,6 +99,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 			next := s.verifiedBoard()
 			if next.Namespace != store.Namespace || current != epoch {
 				stopScheduler()
+				puller.reset()
 				_ = store.SetPrimary(false)
 				store = next
 				_ = store.SetPrimary(false)
@@ -118,7 +122,13 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				}
 				continue
 			}
-			step, cancel := context.WithTimeout(lifecycle, 8*time.Second)
+			stepTimeout := 8 * time.Second
+			if peerSeen == nil || !store.InitialSyncDone() {
+				// Initial catch-up transfers full event batches over the
+				// resident link and needs more headroom than an idle poll (FEN-587).
+				stepTimeout = 30 * time.Second
+			}
+			step, cancel := context.WithTimeout(lifecycle, stepTimeout)
 			// Old peers would drop image fields and start an incomplete request.
 			// Wait for the matching cloud service before publishing any new records.
 			transport, transportErr := channel.get(step)
@@ -182,6 +192,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 					}
 				}()
 			}
+			writesBefore := s.boardCloudWrites.Load()
 			if err == nil {
 				raw, e := remote.call(call, "POST", "/v1/sync", outbound)
 				stopWatch()
@@ -205,25 +216,41 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 							// such requests queued until every original is present.
 							last = time.Now()
 							_ = store.RecordImageSync(peerSeen, len(incoming.Missing) > 0 || len(local.Missing) > 0)
-							// Metadata's short deadline must not repeatedly cancel a
-							// larger image at offset zero on a slow resident link.
-							images, stopImages := context.WithTimeout(lifecycle, 30*time.Second)
-							if transport.Supports(terminalstream.CapabilityBoardWebP) || !hasWebP(incoming.Missing) {
-								err = syncQueueAttachments(images, remote, store, incoming.Missing, local.Missing)
-							} else {
-								err = fmt.Errorf("cloud service needs WebP image support")
+							// Push attachments the cloud lacks inline (small, urgent),
+							// but never block metadata/event catch-up on pulling a
+							// new Mac's historical image backlog: those trickle in on
+							// the background attachmentPuller once caughtUp (FEN-587).
+							if len(incoming.Missing) > 0 {
+								images, stopImages := context.WithTimeout(lifecycle, 30*time.Second)
+								if transport.Supports(terminalstream.CapabilityBoardWebP) || !hasWebP(incoming.Missing) {
+									err = syncQueueAttachments(images, remote, store, incoming.Missing, nil)
+								} else {
+									err = fmt.Errorf("cloud service needs WebP image support")
+								}
+								stopImages()
 							}
-							stopImages()
+							if err == nil && caughtUp && s.boardCloudWrites.Load() != writesBefore {
+								// A UI write went straight to the cloud while this
+								// exchange was in flight; pull it into local before
+								// handing off reads to local (FEN-587).
+								caughtUp = false
+							}
+							if err == nil && caughtUp && len(local.Missing) > 0 {
+								puller.wake(lifecycle, remote, store)
+							}
 						}
 					}
 				}
 			}
 			if err == nil {
 				health.ok()
-				again = canWait
+				again = canWait || !caughtUp
 				_ = store.SetSyncBlocked("")
 				last = time.Now()
 				if caughtUp {
+					if markErr := store.MarkInitialSyncDone(); markErr != nil {
+						log.Printf("initial sync marker: %v", markErr)
+					}
 					err = store.SetPrimary(true)
 				}
 				// Only once the Mac holds the whole board can it tell a board
@@ -233,7 +260,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				// of the last two.
 				if caughtUp && !store.HasProjects() {
 					name, description := starterQueueCopy(s.home)
-					if added, e := store.AddStarterProject(name, description); e != nil {
+					if added, e := store.AddStarterProject(name, description, cloudReadyAgents(step, remote)...); e != nil {
 						log.Printf("starter queue: %v", e)
 					} else if added {
 						log.Printf("starter queue added to a board without projects")
@@ -298,6 +325,77 @@ type attachmentCaller interface {
 	call(context.Context, string, string, any) (json.RawMessage, error)
 }
 
+// attachmentPuller drains missing attachments from the cloud in the background
+// after metadata/event catch-up, so historical images never stall initial sync
+// or live event delivery (FEN-587).
+type attachmentPuller struct {
+	parent context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+	scope  string
+}
+
+func newAttachmentPuller(parent context.Context) *attachmentPuller {
+	return &attachmentPuller{parent: parent}
+}
+
+func (p *attachmentPuller) reset() {
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	if p.done != nil {
+		<-p.done
+		p.done = nil
+	}
+	p.scope = ""
+}
+
+func (p *attachmentPuller) stop() {
+	p.reset()
+}
+
+func (p *attachmentPuller) wake(lifecycle context.Context, remote attachmentCaller, store board.Store) {
+	if p.done != nil {
+		select {
+		case <-p.done:
+			p.done = nil
+			p.cancel = nil
+		default:
+			if p.scope == store.Namespace {
+				return
+			}
+			p.reset()
+		}
+	}
+	ctx, cancel := context.WithCancel(lifecycle)
+	stopParent := context.AfterFunc(p.parent, cancel)
+	done := make(chan struct{})
+	p.cancel = func() {
+		stopParent()
+		cancel()
+	}
+	p.done = done
+	p.scope = store.Namespace
+	go func() {
+		defer close(done)
+		defer stopParent()
+		defer cancel()
+		for ctx.Err() == nil {
+			missing := store.MissingAttachments()
+			if len(missing) == 0 {
+				return
+			}
+			pass, stopPass := context.WithTimeout(ctx, 30*time.Second)
+			err := syncQueueAttachments(pass, remote, store, nil, missing)
+			stopPass()
+			if err != nil {
+				return
+			}
+		}
+	}()
+}
+
 func syncQueueAttachments(ctx context.Context, remote attachmentCaller, local board.Store, push, pull []board.MissingAttachment) error {
 	var failures []error
 	for _, missing := range push {
@@ -315,9 +413,19 @@ func syncQueueAttachments(ctx context.Context, remote attachmentCaller, local bo
 			failures = append(failures, err)
 		}
 	}
+	pulled := 0
 	for _, missing := range pull {
 		raw, err := remote.call(ctx, "GET", fmt.Sprintf("/v1/attachments/%s/%d", missing.Attachment.ID, missing.Offset), nil)
 		if err != nil {
+			// FEN-581: a new Mac signing in to an account with many images
+			// pulls them for minutes. Running out of this exchange's image
+			// time after chunks landed is progress, not a broken link: the
+			// rest comes with the next exchange. Counting it as a failure
+			// kept the board "Offline" and new threads out of the Sessions
+			// list until every image had arrived.
+			if pulled > 0 && ctx.Err() != nil {
+				break
+			}
 			return err
 		}
 		var chunk board.AttachmentChunk
@@ -330,6 +438,7 @@ func syncQueueAttachments(ctx context.Context, remote attachmentCaller, local bo
 		if err = local.WriteAttachmentChunk(chunk); err != nil {
 			return err
 		}
+		pulled++
 	}
 	return errors.Join(failures...)
 }
@@ -417,6 +526,8 @@ func (e queueMacExecutor) List(ctx context.Context) ([]queuescheduler.Session, e
 	for _, t := range list.Terminals {
 		s := queuescheduler.NewSession(t.Labels["fennec.session"], t.Address, t.State, t.Title, t.Status, t.Records, t.StatusMS)
 		s.Cwd = t.Cwd
+		s.Project = t.Labels["fennec.queue"]
+		s.Request, _ = strconv.Atoi(t.Labels["fennec.request"])
 		out = append(out, s)
 	}
 	return out, nil
@@ -436,4 +547,34 @@ func (e queueMacExecutor) Start(ctx context.Context, p board.Project, request bo
 		return err
 	}
 	return queuescheduler.SendRequest(ctx, e.board(), e.core.call, terminal.Address, request, prompt.For(continued))
+}
+
+// cloudReadyAgents is the agents ready on the cloud computer (its
+// /v1/agents), for the starter project's agents (FEN-603). Nil when the cloud
+// can't say in time; the starter then keeps the old default.
+func cloudReadyAgents(ctx context.Context, remote boardClient) []string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	raw, err := remote.call(ctx, "GET", agentsPath, nil)
+	if err != nil {
+		log.Printf("starter queue: cloud agents: %v", err)
+		return nil
+	}
+	return parseReadyAgents(raw)
+}
+
+func parseReadyAgents(raw json.RawMessage) []string {
+	var list struct {
+		Agents []struct {
+			Agent string `json:"agent"`
+		} `json:"agents"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range list.Agents {
+		out = append(out, a.Agent)
+	}
+	return out
 }

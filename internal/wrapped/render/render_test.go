@@ -1,10 +1,12 @@
 package render
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"html"
 	"html/template"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -548,6 +550,8 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 		{"longest_back_and_forth", "18 turns", "18"},
 		{"longest_streak", "14 days", "14"},
 		{"active_days", "29 days", "29"},
+		{"models_used", "7 models", "7"},
+		{"agents_used", "5 agents", "5"},
 	} {
 		if got := highlightHeadline(tc.id, tc.in); got != tc.want {
 			t.Errorf("highlightHeadline(%q, %q) = %q, want %q", tc.id, tc.in, got, tc.want)
@@ -605,7 +609,7 @@ func TestSpectrums(t *testing.T) {
 	p, _ := Card(r, pos(r, "persona"))
 	page := string(p)
 	for _, want := range []string{`<div class="sp sp-time"><span class="tick"></span><span class="mk" style="left:`, `<div class="sp sp-crew">`, `<div class="sp sp-talk">`,
-		"&#x1F319; Night", "&#x2600;&#xFE0F; Day", "&#x1F5E1;&#xFE0F; Solo", "&#x1F6E1;&#xFE0F; Team", "&#x26A1; Brief", "&#x1F4DC; Chatty"} {
+		"&#x1F319; Night", "&#x2600;&#xFE0F; Day", "&#x1F5E1;&#xFE0F; Solo", "&#x1F6E1;&#xFE0F; Squad", "&#x26A1; Brief", "&#x1F4DC; Chatty"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("persona card lacks %q", want)
 		}
@@ -628,7 +632,7 @@ func TestBarLean(t *testing.T) {
 	if got := leanWord(wrapped.StatBar{Trait: "Day", Fill: 93}); got != "Day" {
 		t.Fatalf("strong: %q", got)
 	}
-	if got := leanWord(wrapped.StatBar{Trait: "Team", Fill: 63}); got != "Mostly Team" {
+	if got := leanWord(wrapped.StatBar{Trait: "Squad", Fill: 63}); got != "Mostly Squad" {
 		t.Fatalf("lean: %q", got)
 	}
 	if got := leanWord(wrapped.StatBar{Trait: "Chatty", Fill: 51}); got != "Balanced" {
@@ -645,6 +649,11 @@ func TestBarLean(t *testing.T) {
 	if !strings.Contains(s, `.c5 .sb .ends{`) || !strings.Contains(s, `color:#9aa0aa`) ||
 		!strings.Contains(s, `.c5 .sb .ends .lean{font-weight:700;color:#202020}`) {
 		t.Fatal("leaning pole should be bold full-ink; the other pole stays grey")
+	}
+	if !strings.Contains(s, `.c5 .sb .mw{position:absolute;left:50%;top:auto;right:auto;bottom:calc(100% + 8px);transform:translateX(-50%);background:transparent;z-index:auto;`) ||
+		!strings.Contains(s, `.c5 .sb .mw.start{left:0;right:auto;transform:none}`) ||
+		!strings.Contains(s, `.c5 .sb .mw.end{left:auto;right:0;transform:none}`) {
+		t.Fatal("marker word CSS must override .start inset/background and stay inside bar ends")
 	}
 }
 
@@ -1033,5 +1042,145 @@ func TestPersonaCardAgentQuotes(t *testing.T) {
 		if strings.Contains(aqCSS, bad) {
 			t.Errorf("agent quotes CSS must stay flat without %q", bad)
 		}
+	}
+}
+
+// brandsWithoutOfficialMark lists any supported agent explicitly allowed to
+// use the single-letter fallback because the vendor publishes no official mark.
+var brandsWithoutOfficialMark = map[string]bool{}
+
+// Every supported agent in wrapped.Agents plus Fennec must map to a locally
+// bundled logo asset and render an <img> (never a letter placeholder) in crew
+// rows and quote speaker headers.
+func TestAllSupportedBrandsHaveLogos(t *testing.T) {
+	allBrands := append(append([]string{}, wrapped.Agents...), "fennec")
+	for _, id := range allBrands {
+		if brandsWithoutOfficialMark[id] {
+			continue
+		}
+		file := icons[id]
+		if file == "" {
+			t.Fatalf("supported brand %q lacks an entry in icons", id)
+		}
+		raw, err := assets.ReadFile("assets/" + file)
+		if err != nil || len(raw) == 0 {
+			t.Fatalf("supported brand %q asset %q unreadable or empty: %v", id, file, err)
+		}
+		w := agent(id)
+		switch {
+		case strings.HasSuffix(file, ".svg"):
+			if !strings.Contains(string(raw), "<svg") {
+				t.Fatalf("brand %q asset %q is not an SVG", id, file)
+			}
+			if network.Match(raw) {
+				t.Fatalf("brand %q asset %q contains a remote URL", id, file)
+			}
+			if !strings.HasPrefix(string(w.Icon), "data:image/svg+xml;base64,") {
+				t.Fatalf("brand %q did not resolve to an SVG data URL", id)
+			}
+		case strings.HasSuffix(file, ".png"):
+			cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+			if err != nil || cfg.Width == 0 || cfg.Height == 0 {
+				t.Fatalf("brand %q PNG %q decode failed: %v (%dx%d)", id, file, err, cfg.Width, cfg.Height)
+			}
+			if !w.Full || !strings.HasPrefix(string(w.Icon), "data:image/png;base64,") {
+				t.Fatalf("brand %q PNG did not resolve as a full PNG data URL (full=%v)", id, w.Full)
+			}
+		default:
+			t.Fatalf("brand %q uses unsupported asset format %q", id, file)
+		}
+	}
+
+	// Verify rendered HTML for quote speaker and crew rows embeds an <img> for
+	// every supported agent and never falls back to a bare letter initial.
+	letterFallback := regexp.MustCompile(`<div class="ic[^"]*">[A-Z]</div>`)
+	for _, id := range allBrands {
+		if brandsWithoutOfficialMark[id] {
+			continue
+		}
+		r := wrapped.Report{
+			Year: 2026,
+			Cards: []wrapped.Card{
+				{
+					ID: "words", Speaker: id,
+					Lines: []string{names[id] + ` says... "You never stop typing."`, "120 words to me.", "That's the start of a great short story."},
+				},
+				{
+					ID: "crew", Speaker: id,
+					Lines: []string{names[id] + ` says... "You run a whole crew."`},
+					Vars: map[string]any{
+						"rows": []map[string]any{{"agent": id, "role": "The scout", "tagline": "Tries every idea first", "line": "5 sessions"}},
+					},
+				},
+			},
+		}
+		for n := 1; n <= Cards(r); n++ {
+			pageBytes, err := Card(r, n)
+			if err != nil {
+				t.Fatalf("render card %d for %q: %v", n, id, err)
+			}
+			page := string(pageBytes)
+			if letterFallback.MatchString(page) {
+				t.Fatalf("card %d for brand %q fell back to letter placeholder: %q", n, id, letterFallback.FindString(page))
+			}
+			if !strings.Contains(page, `<img alt="" src="data:image/`) {
+				t.Fatalf("card %d for brand %q missing embedded logo image", n, id)
+			}
+		}
+	}
+	// Removed duplicate grok-bot.svg must stay absent from embedded assets.
+	if _, err := assets.ReadFile("assets/grok-bot.svg"); err == nil {
+		t.Fatal("unused assets/grok-bot.svg should not exist")
+	}
+}
+
+func TestTokensCardGridAndCap(t *testing.T) {
+	// 10 rows passed into render.build must be capped defensively at MaxTokenRows (8),
+	// use the 4-column grid class, and show no "more" chip.
+	var rows []map[string]any
+	ids := []string{"claude", "codex", "cursor", "pi", "grok", "agy", "nova", "forge", "grokbot", "kimi"}
+	for i, id := range ids {
+		row := map[string]any{"agent": id, "line": "100 tokens", "part_pct": 10}
+		if i >= 8 {
+			row["untracked"] = true
+			row["line"] = wrapped.NotTracked
+		}
+		rows = append(rows, row)
+	}
+	r := wrapped.Report{
+		Year: 2026,
+		Cards: []wrapped.Card{{
+			ID:       "tokens",
+			Lines:    []string{"Your crew went through", "at least 1.1 billion tokens.", "", "One small prompt."},
+			Footnote: wrapped.TokensFootnoteAtLeast,
+			Vars:     map[string]any{"rows": rows, "at_least": true},
+		}},
+	}
+	pageBytes, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(pageBytes)
+	if !strings.Contains(page, `<div class="panel cols-4">`) {
+		t.Fatalf("expected 4-column grid panel on tokens card")
+	}
+	if count := strings.Count(page, `<div class="m" data-agent="`); count != wrapped.MaxTokenRows {
+		t.Fatalf("rendered %d agent cells, want %d", count, wrapped.MaxTokenRows)
+	}
+	if strings.Contains(page, `data-agent="grokbot"`) || strings.Contains(page, `data-agent="kimi"`) {
+		t.Fatalf("overflow agents beyond 8 must be hidden")
+	}
+	if strings.Contains(strings.ToLower(page), "+2 more") || strings.Contains(strings.ToLower(page), "2 more") {
+		t.Fatalf("tokens card must not show a more chip")
+	}
+
+	// 3 agents use a 3-column grid so there is no empty trailing track.
+	r.Cards[0].Vars["rows"] = rows[:3]
+	p3, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(p3), `<div class="panel cols-3">`) {
+		t.Fatalf("expected 3-column grid panel for 3 agents")
 	}
 }

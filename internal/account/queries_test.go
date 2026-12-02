@@ -381,3 +381,68 @@ func TestRefreshProfileReflectsAccountDeletionPending(t *testing.T) {
 		t.Fatalf("calls = %d, want 2", calls.Load())
 	}
 }
+
+func TestProfileProjectsFennecIOSUsage(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		value any
+		known bool
+	}{
+		{"used", true, true},
+		{"unused", false, true},
+		{"legacy", nil, false},
+		{"invalid", "true", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				data := map[string]any{"user_id": "owner"}
+				if test.value != nil {
+					data["has_used_fennec_ios"] = test.value
+				}
+				json.NewEncoder(w).Encode(map[string]any{"data": data})
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			manager := New(ctx, &memoryCredentials{token: "private"}, server.URL)
+			if err := manager.Restore(ctx); err != nil {
+				t.Fatal(err)
+			}
+			profile, err := manager.Profile(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if value, known := profile["has_used_fennec_ios"]; known != test.known || known && value != test.value {
+				t.Fatalf("unexpected iOS usage: %v (present: %v)", value, known)
+			}
+		})
+	}
+}
+
+func TestIOSProfileReportsClient(t *testing.T) {
+	agents := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		agents <- req.UserAgent()
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"user_id": "owner"}})
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for _, test := range []struct {
+		manager *Manager
+		iOS     bool
+	}{
+		{New(ctx, &memoryCredentials{token: "private"}, server.URL), false},
+		{NewIOS(ctx, &memoryCredentials{token: "private"}, server.URL), true},
+	} {
+		if err := test.manager.Restore(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := test.manager.Profile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if agent := <-agents; (agent == "Fennec-iOS") != test.iOS {
+			t.Fatalf("unexpected profile User-Agent: %q", agent)
+		}
+	}
+}

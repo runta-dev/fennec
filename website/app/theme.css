@@ -81,6 +81,14 @@ body {
   border: 1px solid var(--border);
 }
 
+:root[data-theme="dark"] .agent-icon-badge {
+  border-color: #1c1f27;
+}
+
+:root[data-theme="dark"] .agent-icon-stack-sm .agent-icon-badge {
+  border-color: var(--surface);
+}
+
 :root[data-theme="dark"] .fennec-landing .button:hover {
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
 }
