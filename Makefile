@@ -29,6 +29,7 @@ macos-run: macos
 check-ui:
 	node --test scripts/tests/download-channels.mjs
 	node --test scripts/tests/nightly-release.mjs
+	node --test scripts/tests/release-r2-channels.mjs
 	node --check internal/gui/assets/app.js
 	node --check native/macos/UI/panel.js
 	node --check native/macos/UI/agent-login.js
