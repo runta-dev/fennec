@@ -1,8 +1,10 @@
 package wrapped
 
 // Every stat card has three beats: the number (the only line that may
-// hold digits), an insight from the person's own data, and a takeaway
-// they can act on. Each card checks its insights in a fixed priority
+// hold digits), an insight from the person's own data, and a takeaway.
+// Data cards show only the number and the insight; a takeaway with a
+// trigger is a tip on the playbook card (see advice.go), and the neutral
+// takeaways never show. Each card checks its insights in a fixed priority
 // order against the thresholds below and falls back to a neutral pair.
 // Insight and takeaway lines never hold digits (see TestBeatsHaveNoDigits).
 
@@ -73,9 +75,35 @@ func wordsBeat(r Report) Beat {
 
 // crewBeat, in priority order: overlapping sessions, one dominant agent,
 // else neutral.
+// parallelSessions: overlapping sessions hold TeamOverlapCutoff percent or
+// more of active time.
+func parallelSessions(r Report) bool {
+	in := PersonaInputFrom(r)
+	return in.ActiveMinutes > 0 && in.OverlapMinutes*100 >= TeamOverlapCutoff*in.ActiveMinutes
+}
+
+// lateNights, weekendBuilds and longFocus read every agent's activity
+// combined, in the rhythm card's priority order.
+func lateNights(r Report) bool {
+	t, night := r.Total, 0
+	for hour, n := range t.HourHistogram {
+		if Daypart(hour) == "night" {
+			night += n
+		}
+	}
+	return t.Events > 0 && night*100 >= NightActivityPercent*t.Events
+}
+
+func weekendBuilds(r Report) bool {
+	t := r.Total
+	return t.Events > 0 && (t.weekday[0]+t.weekday[6])*100 >= WeekendActivityPercent*t.Events
+}
+
+func longFocus(r Report) bool { return r.Total.LongestFocusMinutes >= LongFocusMinutes }
+
 func crewBeat(r Report) Beat {
 	in := PersonaInputFrom(r)
-	if in.ActiveMinutes > 0 && in.OverlapMinutes*100 >= TeamOverlapCutoff*in.ActiveMinutes {
+	if parallelSessions(r) {
 		return Beat{"parallel_sessions", "You keep several sessions running at once.",
 			"Give each session its own task so they never step on each other."}
 	}
@@ -88,20 +116,12 @@ func crewBeat(r Report) Beat {
 // rhythmBeat, in priority order: late nights, weekends, long focus, else
 // neutral. It reads every agent's activity combined.
 func rhythmBeat(r Report) Beat {
-	t := r.Total
-	night := 0
-	for hour, n := range t.HourHistogram {
-		if Daypart(hour) == "night" {
-			night += n
-		}
-	}
-	weekend := t.weekday[0] + t.weekday[6]
 	switch {
-	case t.Events > 0 && night*100 >= NightActivityPercent*t.Events:
+	case lateNights(r):
 		return Beat{"late_nights", "Your best runs happen late at night.", "Queue long jobs before you sleep and review them fresh."}
-	case t.Events > 0 && weekend*100 >= WeekendActivityPercent*t.Events:
+	case weekendBuilds(r):
 		return Beat{"weekend_builds", "Weekends are when you build the most.", "Line up the week's tasks on Sunday so your agents start strong."}
-	case t.LongestFocusMinutes >= LongFocusMinutes:
+	case longFocus(r):
 		return Beat{"long_focus", "You settle into long, focused stretches.", "Take a break between stretches. Your next prompt will be sharper."}
 	}
 	return Beat{"rhythm_neutral", "You work with your agents at a steady rhythm.", "Block a regular time for agent work and keep it."}
