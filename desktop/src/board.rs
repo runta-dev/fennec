@@ -986,7 +986,15 @@ pub struct Decision {
     pub number: u64,
     #[serde(rename = "ref")]
     pub reference: String,
+    /// FEN-571: "approve" (default/empty) or "action" (I did it / Not now).
+    pub kind: String,
     pub sent: bool,
+}
+
+impl Decision {
+    pub fn is_action(&self) -> bool {
+        self.kind == "action"
+    }
 }
 
 /// FEN-471: an agenda card: the week's (kind "week") or one aligning the

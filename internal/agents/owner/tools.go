@@ -278,13 +278,14 @@ var toolList = []map[string]any{
 			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = start a failed or needs-you thread again at once). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
 			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying). " +
-			"action=ask puts a decision only the person can make about a needs-you thread to them, as its own short channel message with Approve / Disagree buttons (needs ref and question; approve = the follow-up Approve sends the thread, or, when its agent waits on a question in its session, answers / allow as for answer). Approve sends that answer to the thread for them, so they type nothing; Disagree sends nothing and tells you. One ask per thread; it replaces your earlier unanswered ask about it. Never put such a question inside a summary or another post.",
+			"action=ask puts a decision or manual action request only the person can handle about a needs-you thread to them, as its own short channel message with semantic buttons (needs ref and question; kind = \"approve\" for Approve / Disagree [default], or \"action\" for I did it / Not now when asking the person to perform a step themselves; approve = the follow-up the primary button sends the thread, or, when its agent waits on a question in its session, answers / allow as for answer). The primary button sends that answer to the thread for them, so they type nothing; the secondary button sends nothing and tells you. One ask per thread; it replaces your earlier unanswered ask about it. Never put such a question inside a summary or another post.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action":   map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer", "ask"}},
-				"question": map[string]any{"type": "string", "description": "ask: the message the person sees, in their language: one or two sentences with the exact decision and your recommendation, at most 300 characters, no headings or lists (the details stay in the thread). Don't name the buttons."},
-				"approve":  map[string]any{"type": "string", "description": "ask: the follow-up Approve sends to the thread's agent as the person's answer, complete enough to act on (e.g. \"Approved: go ahead with the four-routine plan you proposed.\"). For a question waiting in the agent's session give answers / allow instead (approve then only adds words)."},
+				"kind":     map[string]any{"type": "string", "enum": []string{"approve", "action"}, "description": "ask: button semantics (default \"approve\"). Use \"approve\" (Approve / Disagree) when asking the person to approve a plan, choice, recommendation, or permission. Use \"action\" (I did it / Not now) when asking the person to perform a manual step themselves (sign in, open a link, change a setting, switch Wi-Fi, configure a dashboard) and confirm once done."},
+				"question": map[string]any{"type": "string", "description": "ask: the message the person sees, in their language: one or two sentences with the exact decision/recommendation or manual step, at most 300 characters, no headings or lists (the details stay in the thread). Don't name the buttons."},
+				"approve":  map[string]any{"type": "string", "description": "ask: the follow-up the primary button (Approve or I did it) sends to the thread's agent as the person's reply, complete enough to act on (e.g. \"Approved: go ahead with the four-routine plan you proposed.\" or \"Done: renamed the device and disabled key expiry.\"). For a question waiting in the agent's session give answers / allow instead (approve then only adds words)."},
 				"answers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer, ask: per question of the agent's question, in order: the chosen option's label (several labels joined with \" + \" for a multi-select), or the person's own words."},
 				"allow":    map[string]any{"type": "boolean", "description": "answer, ask, permission prompt: true allows it, false denies it."},
 				"title":    map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
@@ -402,7 +403,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string
-			Question, Approve                             string
+			Kind, Question, Approve                       string
 			// Project is not in the schema; an agent that still names
 			// another project is told it can't file there.
 			Project                      string
@@ -417,7 +418,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return t.answer(in.Ref, in.Answers, in.Allow, in.Text)
 		}
 		if in.Action == "ask" {
-			return t.ask(in.Ref, in.Question, in.Approve, in.Answers, in.Allow)
+			return t.ask(in.Ref, in.Kind, in.Question, in.Approve, in.Answers, in.Allow)
 		}
 		if name := strings.TrimSpace(in.Project); name != "" {
 			if p, err := t.Store.Project(t.Project); err != nil || (name != p.ID && !strings.EqualFold(name, p.Key) && !strings.EqualFold(name, p.Name)) {
@@ -607,9 +608,9 @@ func (t Tools) sessionAnswer(q *board.Question, answers []string, allow *bool, t
 	return a, nil
 }
 
-// ask posts a decision message about a needs-you thread (FEN-545): the
-// person approves it with one click, which sends the prepared answer.
-func (t Tools) ask(ref, question, approve string, answers []string, allow *bool) (string, error) {
+// ask posts a decision message about a needs-you thread (FEN-545, FEN-571):
+// the person confirms with one click, which sends the prepared answer.
+func (t Tools) ask(ref, kind, question, approve string, answers []string, allow *bool) (string, error) {
 	p, n, err := t.find(ref)
 	if err != nil {
 		return "", err
@@ -621,7 +622,7 @@ func (t Tools) ask(ref, question, approve string, answers []string, allow *bool)
 	if r.Status != board.NeedsYou {
 		return "", fmt.Errorf("%s-%d is %s, not waiting on the person; ask only about a needs-you thread (post a plain message otherwise)", p.Key, n, r.Status)
 	}
-	d := board.Decision{Reply: strings.TrimSpace(approve)}
+	d := board.Decision{Kind: strings.TrimSpace(kind), Reply: strings.TrimSpace(approve)}
 	if q := r.Question; r.Asking() && q.Answerable() && r.Answer == nil {
 		if len(answers) > 0 || allow != nil {
 			a, err := t.sessionAnswer(q, answers, allow, approve)
@@ -642,6 +643,9 @@ func (t Tools) ask(ref, question, approve string, answers []string, allow *bool)
 		return "", err
 	}
 	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "asked the person: "+oneLine(question, 120), "ask", oneLine(question, 300))
+	if m.Proposal != nil && m.Proposal.Decision != nil && m.Proposal.Decision.IsAction() {
+		return fmt.Sprintf("Posted action request #%d for %s-%d with I did it / Not now. Clicking \"I did it\" sends your follow-up to the thread; you hear back if they click \"Not now\". Don't repeat the request in a post.", m.ID, p.Key, n), nil
+	}
 	return fmt.Sprintf("Posted decision message #%d for %s-%d with Approve / Disagree. Approve sends your answer to the thread; you hear back only if they disagree. Don't repeat the question in a post.", m.ID, p.Key, n), nil
 }
 

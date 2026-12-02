@@ -93,10 +93,14 @@ impl FennecWindow {
     fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, window: &mut Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let retire = p.action == "retire";
         let decision = p.action == "decision";
+        let action_decision = decision && p.decision.as_ref().is_some_and(|d| d.is_action());
         if p.state == "pending" {
-            // FEN-545: a decision about a thread reads "Approve / Disagree".
+            // FEN-545 / FEN-571: a decision about a thread reads "Approve / Disagree"
+            // by default, or "I did it / Not now" when asking the person to do an action.
             let (yes, no) = if retire {
                 ("watcher_retire", "watcher_keep")
+            } else if action_decision {
+                ("decision_action_done", "decision_action_later")
             } else if decision {
                 ("decision_approve", "decision_decline")
             } else {
@@ -146,8 +150,12 @@ impl FennecWindow {
         // FEN-456 (#598): decided, the card ends in the Done label of review
         // replies and nothing else: "✓ Approved" (with the thread a thread
         // proposal filed), a quiet "Rejected" without the check.
-        // FEN-545: an approved decision names the thread its answer went to.
+        // FEN-545 / FEN-571: an approved decision names the thread its answer went to
+        // ("✓ Approved KEY-n" for approve, "✓ Done KEY-n" for action).
         let (mark, label, filed) = match p.state.as_str() {
+            "approved" if action_decision => (true, "resolved", decision_ref(p, key)),
+            "rejected" if action_decision => (false, "decision_action_deferred", None),
+            "closed" if action_decision => (false, "decision_action_closed", None),
             "approved" if decision => (true, "proposal_approved", decision_ref(p, key)),
             "rejected" if decision => (false, "decision_declined", None),
             "closed" => (false, "decision_closed", None),
@@ -267,6 +275,7 @@ mod tests {
             "watcher_retire", "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved", "agenda_answered",
             "proposal_rejected", "watcher_superseded", "ingestion_stopped", "resolve", "resolved", "agenda_ignore", "agenda_ignored",
             "decision_approve", "decision_decline", "decision_declined", "decision_closed",
+            "decision_action_done", "decision_action_later", "decision_action_deferred", "decision_action_closed",
         ];
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
         for key in keys {

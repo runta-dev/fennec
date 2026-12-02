@@ -227,7 +227,11 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string, loc *time.
 		if p.State == ProposalClosed {
 			outcome = "no longer waiting; nothing sent"
 		}
-		fmt.Fprintf(b, "[decision for %s, Approve sends: %q — %s]\n", p.Decision.Ref, oneLine(decisionReply(*p.Decision), 200), outcome)
+		if p.Decision.IsAction() {
+			fmt.Fprintf(b, "[action request for %s, I did it sends: %q — %s]\n", p.Decision.Ref, oneLine(decisionReply(*p.Decision), 200), outcome)
+		} else {
+			fmt.Fprintf(b, "[decision for %s, Approve sends: %q — %s]\n", p.Decision.Ref, oneLine(decisionReply(*p.Decision), 200), outcome)
+		}
 	} else if p != nil {
 		fmt.Fprintf(b, "[watcher proposal: %s %q (%s), every %s, retires %s — %s]\n", p.Action, p.Watcher.Name, p.Watcher.WatchLine(), p.Watcher.Every, p.Watcher.RetireLine(loc), proposalOutcome(p))
 	}

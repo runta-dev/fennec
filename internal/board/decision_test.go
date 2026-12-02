@@ -176,6 +176,47 @@ func TestDecisionIsShort(t *testing.T) {
 	if _, err := store.PostDecision(project.ID, request.Number, "Pick A?", Decision{}, 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("no answer: %v", err)
 	}
+	if _, err := store.PostDecision(project.ID, request.Number, "Pick A?", Decision{Kind: "bogus", Reply: "A"}, 0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid kind: %v", err)
+	}
+}
+
+// FEN-571: kind="action" asks the person to perform a manual step ("I did it" /
+// "Not now"); default kind is "approve". Clicking "Not now" wakes the owner
+// with an "action deferred" note instead of "disagreed".
+func TestDecisionActionKindAndDeferral(t *testing.T) {
+	store := testStore(t)
+	project, request := needsYouRequest(t, store, "Please rename the device in Tailscale and disable key expiry.")
+	m, err := store.PostDecision(project.ID, request.Number, "Rename the TV to prismplus-tv in Tailscale and turn off key expiry.", Decision{
+		Kind:  DecisionAction,
+		Reply: "Done: renamed the TV and disabled key expiry.",
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Proposal.Decision.Kind != DecisionAction || !m.Proposal.Decision.IsAction() {
+		t.Fatalf("kind = %q, want %q", m.Proposal.Decision.Kind, DecisionAction)
+	}
+	out, err := store.DecideWatcher(project.ID, m.ID, DecideReject, "shiqi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Proposal.State != ProposalRejected || out.Proposal.Decision.Sent {
+		t.Fatalf("decided: %+v", out.Proposal)
+	}
+	c, _ := store.Main(project.ID)
+	pending := c.MainPending()
+	if len(pending) == 0 || pending[len(pending)-1].Wake == nil || !strings.Contains(pending[len(pending)-1].Body, "Not now") || pending[len(pending)-1].Wake.Finding != "action deferred" {
+		t.Fatalf("expected action deferred wake: %+v", pending)
+	}
+	// Default kind when omitted is "approve".
+	m2, err := store.PostDecision(project.ID, request.Number, "Switch DNS back to AdGuard? I recommend it.", Decision{Reply: "Yes, switch back."}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.Proposal.Decision.Kind != DecisionApprove || m2.Proposal.Decision.IsAction() {
+		t.Fatalf("default kind = %q, want %q", m2.Proposal.Decision.Kind, DecisionApprove)
+	}
 }
 
 // Approving a question the agent waits on in its session answers it there.

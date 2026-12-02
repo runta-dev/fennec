@@ -254,6 +254,29 @@ func TestAskTool(t *testing.T) {
 	}
 }
 
+// FEN-571: thread action=ask supports kind="action" (I did it / Not now) for
+// manual user steps, while defaulting to kind="approve" (Approve / Disagree).
+func TestAskToolActionKind(t *testing.T) {
+	s, p := setup(t)
+	r, _ := s.CreateRequest(p.ID, "shiqimei", "Tailscale setup", "body")
+	s.Complete(p.ID, r.Number, r.Session, r.Agent, "Please disable key expiry in Tailscale admin.", board.NeedsYou)
+	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
+	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+
+	out, err := tools.Call("thread", json.RawMessage(`{"action":"ask","ref":"`+ref+`","kind":"action","question":"Open Tailscale admin and turn off key expiry.","approve":"Done: key expiry is off."}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "I did it / Not now") {
+		t.Fatalf("unexpected tool output: %s", out)
+	}
+	c, _ := s.Main(p.ID)
+	m := c.Messages[len(c.Messages)-1]
+	if m.Proposal == nil || m.Proposal.Decision == nil || m.Proposal.Decision.Kind != board.DecisionAction {
+		t.Fatalf("expected action decision: %+v", m)
+	}
+}
+
 // FEN-548: a routine-opened thread posts a quiet event (hidden from people),
 // but the owner agent still receives it as a thread event (not an ingestion
 // finding) and gets the onlyTriggerThreads guidance.
