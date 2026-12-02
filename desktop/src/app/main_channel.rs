@@ -1105,8 +1105,11 @@ impl FennecWindow {
             &self.main.channel.messages,
             self.requests.get(&project).map(Vec::as_slice),
         );
-        super::computer::retain(&visible.iter().filter(|message| !self.overlay_open() && plan.spacer(&message.id.to_string()).is_none()).filter_map(|message| message.computer.as_ref())
-            .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>());
+        let active_computers = visible.iter().filter_map(|message| message.computer.as_ref())
+            .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>();
+        let inline_computers = visible.iter().filter(|message| !self.overlay_open() && plan.spacer(&message.id.to_string()).is_none())
+            .filter_map(|message| message.computer.as_ref()).map(|computer| computer.id.clone()).collect::<Vec<_>>();
+        super::computer::retain(&active_computers, &inline_computers);
         for m in visible {
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {

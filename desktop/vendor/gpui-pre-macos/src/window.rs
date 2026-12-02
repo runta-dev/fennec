@@ -2595,6 +2595,19 @@ extern "C" fn reset_cursor_rects(this: &Object, _: Sel) {
 }
 
 extern "C" fn handle_key_equivalent(this: &Object, _: Sel, native_event: id) -> BOOL {
+    unsafe {
+        let window: id = msg_send![this, window];
+        let responder: id = msg_send![window, firstResponder];
+        if !responder.is_null() && responder != this as *const Object as id {
+            let is_view: BOOL = msg_send![responder, isKindOfClass: class!(NSView)];
+            if is_view == YES {
+                let descendant: BOOL = msg_send![responder, isDescendantOf: this];
+                if descendant == YES {
+                    return msg_send![responder, performKeyEquivalent: native_event];
+                }
+            }
+        }
+    }
     handle_key_event(this, native_event, true)
 }
 

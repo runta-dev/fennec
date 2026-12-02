@@ -31,4 +31,5 @@ document.addEventListener('paste', event => {
   rfb.sendKey(0xffe3, 'ControlLeft', false);
 });
 window.addEventListener('pagehide', () => { clearTimeout(retry); rfb?.disconnect(); });
+window.addEventListener('resize', () => { if (rfb) rfb.scaleViewport = true; });
 connect();

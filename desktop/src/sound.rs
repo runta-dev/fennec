@@ -148,6 +148,7 @@ pub(crate) use test_hook::{start_capture, take_captured};
 /// Preloads and prewarms the notification chime player on a background thread.
 /// Safe to call multiple times; only initializes once.
 pub fn prewarm() {
+    if crate::shot::background() { return; }
     #[cfg(target_os = "macos")]
     macos::prewarm();
 }
@@ -156,6 +157,7 @@ pub fn prewarm() {
 /// `triggered_at` should be captured at the moment the message is inserted into
 /// the UI state so we can measure and log the exact trigger-to-play interval.
 pub fn play(project: &str, message_id: u64, triggered_at: Instant) {
+    if crate::shot::background() { return; }
     #[cfg(test)]
     if test_hook::record_if_capturing(project, message_id, triggered_at) {
         return;

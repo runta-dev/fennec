@@ -574,7 +574,7 @@ impl FennecWindow {
             }
             // FEN-404: the channel scrolled `px` up from the bottom, so a shot
             // shows the scroll-to-bottom button. Preview only.
-            (Some("scroll-up"), Some(up), _) if crate::preview::active() => {
+            (Some("scroll-up"), Some(up), _) if crate::preview::active() || crate::shot::background() => {
                 if let Ok(up) = up.parse::<f32>() {
                     let max = self.main.scroll.max_offset().y;
                     self.main.scroll.set_offset(point(px(0.0), (-max + px(up)).min(px(0.0))));
@@ -739,8 +739,12 @@ impl FennecWindow {
             }
             // FEN-436 (preview only): transitions started from now on hold at
             // progress <t> (0..=1); `motion-pin:off` lets them go.
-            (Some("computer-shot"), Some(id), _) if crate::preview::active() => {
+            (Some("computer-shot"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
                 computer::snapshot(id);
+            }
+            (Some("computer-probe"), Some(id), _) if crate::shot::background() => {
+                computer::probe(id);
+                cx.notify();
             }
             (Some("motion-pin"), Some(t), _) if crate::preview::active() => {
                 screen_motion::pin(t.parse().ok());
@@ -2915,7 +2919,7 @@ impl Render for FennecWindow {
             }
         }
         if !matches!(route, Some(Route::Project(_))) {
-            computer::retain(&[]);
+            computer::retain(&[], &[]);
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         }
