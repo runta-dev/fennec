@@ -36,6 +36,10 @@ impl<T: Styled> Hairline for T {}
 
 /// Keep rich-text surfaces in sync with Fennec's palette on every render.
 pub fn markdown_style() -> gpui_base::text::TextViewStyle {
+    let mut code_block = StyleRefinement::default()
+        .rounded(px(12.0))
+        .border_0();
+    code_block.overflow.x = Some(Overflow::Scroll);
     gpui_base::text::TextViewStyle::default()
         .with_dark(crate::settings::get().dark)
         .with_foreground(c("f_text"))
@@ -44,6 +48,7 @@ pub fn markdown_style() -> gpui_base::text::TextViewStyle {
         .with_border(c("f_line"))
         .with_selection(c("f_text").opacity(0.2))
         .with_code_background(c("f_line"))
+        .with_code_block(code_block)
         // A table body otherwise fills with gpui-kit's theme `surface`, which
         // Fennec never sets, so it stayed white in dark mode (THI-129). Let it
         // sit on whatever the text is drawn on, like paragraphs do.
@@ -895,6 +900,21 @@ mod card_state_tests {
         assert_eq!(CardState::of("failed", "boom"), CardState::Failed);
         assert_eq!(CardState::of("resolved", stalled), CardState::Done);
         assert_eq!(CardState::of("input_unknown", ""), CardState::Unknown);
+    }
+
+    #[test]
+    fn markdown_code_blocks_are_rounded_borderless_and_horizontally_scrollable() {
+        let style = super::markdown_style();
+        let code_block = style.code_block();
+        assert_eq!(code_block.corner_radii.top_left, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.corner_radii.top_right, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.corner_radii.bottom_left, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.corner_radii.bottom_right, Some(gpui::px(12.0).into()));
+        assert_eq!(code_block.border_widths.top, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.border_widths.right, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.border_widths.bottom, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.border_widths.left, Some(gpui::px(0.0).into()));
+        assert_eq!(code_block.overflow.x, Some(gpui::Overflow::Scroll));
     }
 
     #[test]

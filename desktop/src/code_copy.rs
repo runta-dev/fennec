@@ -38,7 +38,7 @@ impl RenderOnce for CodeActions {
                 cx.notify();
             }
         });
-        div()
+        let mut row = div()
             .debug_selector({
                 let language = self.language.clone();
                 move || format!("code-actions-{language}")
@@ -48,9 +48,11 @@ impl RenderOnce for CodeActions {
             .gap(px(6.))
             .font_family(".AppleSystemUIFont")
             .text_size(px(11.))
-            .text_color(ui::c("f_muted"))
-            .child(self.language)
-            .child(state)
+            .text_color(ui::c("f_muted"));
+        if !self.language.is_empty() {
+            row = row.child(self.language);
+        }
+        row.child(state)
     }
 }
 
@@ -132,6 +134,58 @@ mod tests {
         assert_eq!(
             cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap()),
             "first\n  second"
+        );
+    }
+
+    #[gpui::test]
+    fn styled_single_line_and_long_horizontal_code_blocks_align_and_copy(cx: &mut TestAppContext) {
+        struct StyledMarkdown(String);
+
+        impl Render for StyledMarkdown {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .debug_selector(|| "code-host".into())
+                    .w(px(360.))
+                    .child(
+                        TextView::markdown("styled-copy-fixture", self.0.clone())
+                            .style(ui::markdown_style()),
+                    )
+            }
+        }
+
+        cx.update(|cx| {
+            gpui_base::init(cx);
+            install(cx);
+            crate::code_highlight::install(cx);
+        });
+        let single = "xyz.runta.auth,com.runta.fennec.ios";
+        let long = format!("curl -fsSL https://runfennec.com/{}", "segment/".repeat(40));
+        let source = format!("```\n{single}\n```\n\n```bash\n{long}\n```");
+        let (_, cx) = cx.add_window_view(|_, _| StyledMarkdown(source));
+        cx.run_until_parked();
+
+        let host = cx.debug_bounds("code-host").expect("code host");
+        let unlabeled = cx.debug_bounds("code-actions-").expect("unlabeled actions");
+        let bash = cx.debug_bounds("code-actions-bash").expect("bash actions");
+
+        // Floating copy actions stay inside the 360 px host even when a long line
+        // overflows horizontally, and unlabeled blocks stay compact (no tall header row).
+        assert!(unlabeled.right() <= host.right());
+        assert!(bash.right() <= host.right());
+        assert!(
+            bash.top() - unlabeled.top() < px(80.),
+            "single-line block should not reserve an extra header row"
+        );
+
+        click("code-actions-", cx);
+        assert_eq!(
+            cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap()),
+            single
+        );
+        click("code-actions-bash", cx);
+        assert_eq!(
+            cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap()),
+            long
         );
     }
 }
