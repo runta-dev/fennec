@@ -25,6 +25,17 @@ func TestKnowledgeReadRoutes(t *testing.T) {
 	}
 }
 
+func TestMobileProjectionKeepsDedicatedListChannel(t *testing.T) {
+	for _, path := range []string{"/v1/projects/fennec/requests", "/v1/projects/fennec/requests?view=mobile"} {
+		if !requestList.MatchString(path) {
+			t.Fatalf("bulk list lost its dedicated channel: %s", path)
+		}
+	}
+	if requestList.MatchString("/v1/projects/fennec/requests/1?view=mobile") {
+		t.Fatal("detail should reuse the resident channel")
+	}
+}
+
 func TestBoardReadScriptCompressesAndPreservesFailures(t *testing.T) {
 	home := t.TempDir()
 	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
@@ -93,5 +104,17 @@ func TestBoardErrorKeepsTheBoardsMessage(t *testing.T) {
 	}
 	if got := boardError(errors.New("ssh: handshake failed")).Error(); got != "ssh: handshake failed" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestBoardWireSizeModelsCompressedReadsOnly(t *testing.T) {
+	data := []byte(strings.Repeat(`{"body":"A repeated thread message"}`, 1000))
+	if got := BoardResponseWireSize("GET", data); got >= len(data)/10 || got < 20 {
+		t.Fatalf("invalid compressed size: %d", got)
+	}
+	for _, method := range []string{"POST", "PATCH"} {
+		if got := BoardResponseWireSize(method, data); got != len(data) {
+			t.Fatalf("%s: %d != %d", method, got, len(data))
+		}
 	}
 }

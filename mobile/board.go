@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"fennec/internal/board"
+	"fennec/internal/boardwire"
 	"fennec/internal/pasteimage"
 	"fennec/internal/terminalstream"
 
@@ -30,7 +31,7 @@ var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.?=&%-]*$`)
 // requestList is a queue's whole request list, a few hundred KB. It is read
 // on its own SSH channel: the resident server paces bulk output for terminals
 // that share the link, which took the list 2.3 s instead of 1.1 s (FEN-248).
-var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests$`)
+var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests(?:\?view=mobile)?$`)
 
 var knowledgeRead = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/knowledge/(index(?:/[0-9]+)?|doc/[A-Za-z0-9/_.%-]+)$`)
 
@@ -54,7 +55,7 @@ func boardReadScript(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	command = strings.TrimSpace(command) + " | gzip -c"
+	command = "FENNEC_BOARD_WIRE=br1 " + strings.TrimSpace(command) + " | gzip -c"
 	return "bash -o pipefail -c '" + strings.ReplaceAll(command, "'", "'\\''") + "'", nil
 }
 
@@ -66,15 +67,16 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	defer func() { err = boardError(classify(err)) }()
 	script := func(string) (string, error) { return boardScript(method, path) }
 	if method == "GET" {
+		var raw []byte
+		var err error
+		compressedScript := func(string) (string, error) { return boardReadScript(path) }
 		if path != "/v1/projects" && !requestList.MatchString(path) && !knowledgeRead.MatchString(path) {
-			raw, _, err := s.runRead(script)
-			return string(raw), err
+			raw, _, err = s.runRead(compressedScript)
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			raw, _, err = s.runOnContext(ctx, compressedScript, nil, true)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		raw, _, err := s.runOnContext(ctx, func(string) (string, error) {
-			return boardReadScript(path)
-		}, nil, true)
 		if err != nil {
 			return "", err
 		}
@@ -84,6 +86,10 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 		}
 		defer reader.Close()
 		decoded, err := io.ReadAll(reader)
+		if err != nil {
+			return "", err
+		}
+		decoded, err = boardwire.Decode(decoded)
 		return string(decoded), err
 	}
 	var input []byte
@@ -92,6 +98,17 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	}
 	raw, _, err := s.runInput(script, input)
 	return string(raw), err
+}
+
+func BoardResponseWireSize(method string, data []byte) int {
+	if method != "GET" {
+		return len(data)
+	}
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	_, _ = writer.Write(boardwire.Encode(data))
+	_ = writer.Close()
+	return compressed.Len()
 }
 
 // boardError drops the command's "board-call: 409" prefix, leaving the

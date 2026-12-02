@@ -634,6 +634,29 @@ func (c MainChannel) Bare() MainChannel {
 	return c
 }
 
+// Headlines is c with each thread event cut to what a channel row draws
+// (FEN-665): number, ref, status, title, state, trigger. The bare routes
+// send it. An event's Summary is the agent's whole final reply (up to ~5 KB),
+// and with Failure, Reason and Question it was about half a page's bytes.
+// Neither the Desktop nor iOS reads them from the channel (a row links to the
+// thread, which has them), and from the Mac a 30-message page took over 1 s
+// on the paced cloud link. The stored channel keeps them for agents.
+func (c MainChannel) Headlines() MainChannel {
+	messages := make([]MainMessage, len(c.Messages))
+	copy(messages, c.Messages)
+	for i := range messages {
+		event := messages[i].Event
+		if event == nil || event.Summary == "" && event.Failure == "" && event.Reason == "" && event.Question == nil {
+			continue
+		}
+		headline := *event
+		headline.Summary, headline.Failure, headline.Reason, headline.Question = "", "", "", nil
+		messages[i].Event = &headline
+	}
+	c.Messages = messages
+	return c
+}
+
 // MainThumbnailsMax caps how many messages one thumbnail read names.
 const MainThumbnailsMax = 50
 

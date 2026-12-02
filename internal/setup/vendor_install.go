@@ -3,7 +3,10 @@ package setup
 import "strings"
 
 // Vendor distributions are installed in a fresh prefix. No vendor installer is
-// run against the user's home. Cursor's `agent` alias is published only where
+// run against the user's home. Archive downloads give up after 30 s below
+// 50 KB/s, so a stalled CDN fails only that agent within about a minute and a
+// half instead of holding preparation for nine (FEN-657: Cursor's 178 MB
+// package stalled at a few KB/s). Cursor's `agent` alias is published only where
 // no other `agent` exists, so another vendor's command is never replaced.
 func ensureVendorAgentScript(id string) string {
 	name := "grok"
@@ -16,7 +19,7 @@ version=$(curl -fsSL --retry 2 --max-time 30 "$base/stable") || {
  version=$(curl -fsSL --retry 2 --max-time 30 "$base/stable")
 }
 printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._]+)?$'
-curl -fsSL --retry 2 --max-time 180 "$base/grok-$version-linux-$arch.gz" -o "$stage/grok.gz"
+curl -fsSL --retry 2 --speed-limit 51200 --speed-time 30 --max-time 180 "$base/grok-$version-linux-$arch.gz" -o "$stage/grok.gz"
 gzip -d "$stage/grok.gz"
 chmod 700 "$stage/grok"
 source="$stage/grok"
@@ -29,7 +32,7 @@ source="$stage/grok"
 curl -fsSL --retry 2 --max-time 30 https://cursor.com/install -o "$stage/install.sh"
 version=$(sed -n 's|.*https://downloads.cursor.com/lab/\([^/]*\)/.*|\1|p' "$stage/install.sh" | head -n 1)
 printf '%s' "$version" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[a-zA-Z0-9]+$'
-curl -fsSL --retry 2 --max-time 180 "https://downloads.cursor.com/lab/$version/linux/$arch/agent-cli-package.tar.gz" -o "$stage/package.tar.gz"
+curl -fsSL --retry 2 --speed-limit 51200 --speed-time 30 --max-time 180 "https://downloads.cursor.com/lab/$version/linux/$arch/agent-cli-package.tar.gz" -o "$stage/package.tar.gz"
 mkdir "$stage/package"
 tar -xzf "$stage/package.tar.gz" --strip-components=1 -C "$stage/package"
 source="$stage/package/cursor-agent"
@@ -49,7 +52,7 @@ url=$(field url)
 sha512=$(field sha512)
 case "$url" in https://storage.googleapis.com/antigravity-public/*.tar.gz) ;; *) exit 65 ;; esac
 printf '%s' "$sha512" | grep -Eq '^[0-9a-f]{128}$'
-curl -fsSL --retry 2 --max-time 300 "$url" -o "$stage/agy.tar.gz"
+curl -fsSL --retry 2 --speed-limit 51200 --speed-time 30 --max-time 300 "$url" -o "$stage/agy.tar.gz"
 printf '%s  %s\n' "$sha512" "$stage/agy.tar.gz" | sha512sum -c - >/dev/null
 tar -xzf "$stage/agy.tar.gz" -C "$stage" antigravity
 chmod 700 "$stage/antigravity"
@@ -65,7 +68,7 @@ base=https://github.com/shiqimei/inkwell/releases/latest/download
 curl -fsSL --retry 2 --max-time 30 "$base/SHA256SUMS" -o "$stage/SHA256SUMS"
 sum=$(sed -n "s/^\([0-9a-f]\{64\}\)  inkwell_linux_$arch\.tar\.gz$/\1/p" "$stage/SHA256SUMS")
 printf '%s' "$sum" | grep -Eq '^[0-9a-f]{64}$'
-curl -fsSL --retry 2 --max-time 180 "$base/inkwell_linux_$arch.tar.gz" -o "$stage/inkwell.tar.gz"
+curl -fsSL --retry 2 --speed-limit 51200 --speed-time 30 --max-time 180 "$base/inkwell_linux_$arch.tar.gz" -o "$stage/inkwell.tar.gz"
 printf '%s  %s\n' "$sum" "$stage/inkwell.tar.gz" | sha256sum -c - >/dev/null
 tar -xzf "$stage/inkwell.tar.gz" -C "$stage" inkwell
 chmod 700 "$stage/inkwell"

@@ -58,7 +58,7 @@ package. A new board call means a new method on `Board`.
 | `direct.go` | one run: the model/tool loop, interrupts, usage accounting |
 | `session.go`, `cost.go` | conversation reuse by cost (FEN-420) |
 | `magpie.go` | the Magpie-only model client |
-| `model.go` | which model a run takes: `OwnerModels` in `OwnerModelOrder` (Claude > Codex > others, #944; its own order, not the Usages tab's `board.ProviderOrder`), skipping a tight allowance, an unlisted or failing model (FEN-485) |
+| `model.go` | which model a run takes: one per provider of Magpie's list (`board.ModelOptions`), in the order set in Settings (`board.Store.ModelOrder`, FEN-650; default `board.DefaultModelOrder`, Claude > Codex > others, #944), skipping a tight allowance, an unlisted or failing model (FEN-485); records the model in use for Settings (`noteModel`) |
 | `tools.go` | `post`, `thread`, explicit `finish` |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |

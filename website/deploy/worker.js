@@ -10,6 +10,8 @@
 //   fen           linux-amd64, linux-arm64, darwin-amd64, darwin-arm64,
 //                 checksums (no default; stable only, /install.sh reads it)
 
+import { sshTunnel } from './ssh-tunnel.js';
+
 const PRODUCTS = {
   fennec: { '': 'dmg', dmg: 'dmg', zip: 'zip', checksums: 'checksums' },
   'computer-use': { '': 'dmg', dmg: 'dmg', full: 'full', core: 'core', checksums: 'checksums' },
@@ -77,6 +79,10 @@ async function file(env, request, key, name) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/connect/ssh')) {
+      const { connect } = await import('cloudflare:sockets');
+      return sshTunnel(request, connect);
+    }
     if (!url.pathname.startsWith('/download/')) return env.ASSETS.fetch(request);
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed\n', { status: 405, headers: { allow: 'GET, HEAD' } });

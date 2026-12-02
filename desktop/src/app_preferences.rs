@@ -410,7 +410,7 @@ impl FennecWindow {
         if let Some(cents) = billing["balance"].as_i64() {
             rows.push(row(
                 t("available_balance"),
-                muted(format!("${}.{:02}", cents / 100, (cents % 100).abs())),
+                muted(money(cents, billing["currency"].as_str().unwrap_or("USD"))),
             ));
         }
         if plan.is_some_and(|p| !p.is_empty()) {
@@ -574,6 +574,9 @@ impl FennecWindow {
         }));
     }
     pub(crate) fn desktop_preferences_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::interaction::reveal("app-settings-ready", true);
+        // FEN-650: built first; the closures below hold `cx`.
+        let model_order = self.model_order_section(cx);
         let p = &self.app_preferences.value;
         let busy = self.app_preferences.saving;
         let choice = |id: &'static str, label: String, on: bool, change: Value| {
@@ -796,6 +799,8 @@ impl FennecWindow {
                                     ),
                                 ]),
                             )
+                            // FEN-650: the models Fennec replies on, in order.
+                            .children(model_order)
                             .child(
                                 div()
                                     .mt(px(8.0))
@@ -952,6 +957,20 @@ fn archive_row(
 }
 
 /// 12345.6 → "12,346": whole hours with thousands separators.
+/// A balance in minor units as the menu bar's Account tab shows it: the
+/// sign kept (an overdrawn 50 cents is "-$0.50", not "$0.50"), thousands
+/// grouped, and the account's currency (dollars as "$", others by code).
+fn money(minor: i64, currency: &str) -> String {
+    let sign = if minor < 0 { "-" } else { "" };
+    let abs = minor.unsigned_abs();
+    let amount = format!("{}.{:02}", group((abs / 100) as f64), abs % 100);
+    if currency.is_empty() || currency.eq_ignore_ascii_case("USD") {
+        format!("{sign}${amount}")
+    } else {
+        format!("{sign}{} {amount}", currency.to_uppercase())
+    }
+}
+
 fn group(value: f64) -> String {
     let digits = format!("{:.0}", value.round().max(0.0));
     let mut out = String::new();
@@ -1143,6 +1162,15 @@ mod billing_tests {
         assert_eq!(super::group(150000.0), "150,000");
         assert_eq!(super::group(12.0), "12");
         assert_eq!(super::group(-3.0), "0");
+    }
+
+    #[test]
+    fn balances_keep_their_sign_and_group_thousands() {
+        assert_eq!(super::money(-50, "USD"), "-$0.50");
+        assert_eq!(super::money(-150, "usd"), "-$1.50");
+        assert_eq!(super::money(1_234_567, "USD"), "$12,345.67");
+        assert_eq!(super::money(5, ""), "$0.05");
+        assert_eq!(super::money(1999, "eur"), "EUR 19.99");
     }
 }
 

@@ -789,3 +789,9 @@ nav button{padding:3px 7px}
 .account-sign-out{display:flex;align-items:center;gap:7px;height:28px;margin:8px 0 0 2px;padding:0 9px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12px}.account-sign-out:hover:not(:disabled){filter:none;background:var(--expanded);color:var(--text)}.account-sign-out:active:not(:disabled){background:var(--line)}.account-sign-out svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 /* FEN-602: a quiet stage label after a setting name (Fennec Desktop · Alpha): small, muted, no fill. */
 .preference-tag{flex:none;font-size:10.5px;line-height:14px;padding:0 5px;border:1px solid var(--line);border-radius:4px;color:var(--muted);white-space:nowrap}
+/* FEN-652: keep >=4.5:1 text contrast in light mode for the connecting CTA and auth-code hint; dark mode stays unchanged. */
+.onboarding-cta:disabled{background:#f3c08d;border-color:#f3c08d;color:#6a3506;opacity:1}
+.onboarding-login-hint{color:#595962}
+:root[data-theme=dark] .onboarding-cta:disabled{background:var(--orange);border-color:var(--orange);color:#fff;opacity:.5}
+:root[data-theme=dark] .onboarding-login-hint{color:var(--muted)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .onboarding-cta:disabled{background:var(--orange);border-color:var(--orange);color:#fff;opacity:.5}:root:not([data-theme=light]) .onboarding-login-hint{color:var(--muted)}}

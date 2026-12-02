@@ -1,0 +1,189 @@
+import XCTest
+
+/// Out-of-process iOS Simulator launch and sign-in transition benchmarks (FEN-649).
+/// Measures real cold start, warm start (background -> foreground), and post-login
+/// first screen latency against a real-account-scale fixture.
+///
+/// Outputs JSON to FENNEC_IOS_LAUNCH_PERF_OUT
+/// (default: /tmp/fennec-ios-perf/launch-bench.json).
+final class IOSLaunchPerformanceUITests: XCTestCase {
+    private var coldStartWallSamples: [Double] = []
+    private static let defaultFixturePath = "/tmp/fennec-ios-perf/fixture.json"
+    private static let defaultOutputPath = "/tmp/fennec-ios-perf/launch-bench.json"
+
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    func testLaunchAndLoginBenchmarks() throws {
+        let iterations = 5
+        var metrics: [String: [Double]] = [:]
+
+        metrics["ios.cold_start_ms"] = try measureColdStart(iterations: iterations)
+        metrics["ios.cold_start_xctest_wall_ms"] = coldStartWallSamples
+        metrics["ios.warm_start_ms"] = try measureWarmStart(iterations: iterations)
+        metrics["ios.post_login_first_screen_ms"] = try measurePostLoginFirstScreen(iterations: iterations)
+
+        try writeReport(metrics: metrics)
+    }
+
+    private func baseLaunchArguments(signedOut: Bool) -> [String] {
+        var args = ["-PerfRealisticScale", "YES", "-appLanguage", "en-US"]
+        let env = ProcessInfo.processInfo.environment
+        let fixturePath = env["FENNEC_IOS_PERF_FIXTURE"] ?? Self.defaultFixturePath
+        if FileManager.default.fileExists(atPath: fixturePath) {
+            args += ["-PerfFixturePath", fixturePath]
+        }
+        if signedOut {
+            args += ["-PerfStartSignedOut", "YES"]
+        }
+        return args
+    }
+
+    func testLongThreadOpensOnContentAndCanScrollHistory() throws {
+        let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: Self.defaultFixturePath))) as? [String: Any])
+        let metadata = try XCTUnwrap(fixture["perf_guard"] as? [String: Any])
+        let project = try XCTUnwrap(metadata["project"] as? String)
+        let numbers = try XCTUnwrap(metadata["threads"] as? [Int])
+        let responses = try XCTUnwrap(fixture["responses"] as? [String: Any])
+        let requests = numbers.compactMap { responses["/v1/projects/\(project)/requests/\($0)"] as? [String: Any] }
+        let request = try XCTUnwrap(requests.max {
+            (($0["messages"] as? [Any])?.count ?? 0) < (($1["messages"] as? [Any])?.count ?? 0)
+        })
+        let number = try XCTUnwrap(request["number"] as? Int)
+        let messages = try XCTUnwrap(request["messages"] as? [[String: Any]])
+        let lastID = try XCTUnwrap(messages.last?["id"] as? Int)
+        XCTAssertGreaterThan(messages.count, 20)
+        let app = XCUIApplication()
+        app.launchArguments = baseLaunchArguments(signedOut: false)
+        app.launch()
+        XCTAssertTrue(app.buttons["search-requests"].waitForExistence(timeout: 20))
+        app.buttons["search-requests"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText(String(number))
+        let hit = app.descendants(matching: .any)["request-\(number)"].firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        hit.tap()
+        XCTAssertTrue(app.buttons["request-menu"].waitForExistence(timeout: 5))
+        let scroll = app.scrollViews["request-thread-scroll"]
+        let latest = app.descendants(matching: .any)["thread-message-\(lastID)"].firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertTrue(latest.frame.intersects(scroll.frame), "long thread opened on blank space")
+        try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/thread-latest.png"))
+        for _ in 0..<3 { scroll.swipeDown() }
+        let rows = scroll.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "thread-message-"))
+        XCTAssertTrue(rows.allElementsBoundByIndex.contains { $0.identifier != "thread-message-\(lastID)" && $0.frame.intersects(scroll.frame) }, "older history is not reachable")
+        try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/thread-history.png"))
+        app.terminate()
+    }
+
+    private func measureColdStart(iterations: Int) throws -> [Double] {
+        var samples: [Double] = []
+        // 1 warmup launch to warm Simulator dyld cache
+        for i in 0..<(iterations + 1) {
+            let app = XCUIApplication()
+            app.terminate()
+            app.launchArguments = baseLaunchArguments(signedOut: false)
+            let markerURL = URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json")
+            try? FileManager.default.removeItem(at: markerURL)
+            let start = CFAbsoluteTimeGetCurrent()
+            app.launch()
+            let ready = app.buttons["search-requests"].waitForExistence(timeout: 20)
+            let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+            XCTAssertTrue(ready, "cold start did not reach interactive home screen")
+            let marker = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: markerURL)) as? [String: Any])
+            let processStart = try XCTUnwrap(marker["process_start"] as? Double)
+            XCTAssertGreaterThan(processStart, start + kCFAbsoluteTimeIntervalSince1970)
+            let homeReady = try XCTUnwrap(marker["home_ready"] as? Double)
+            let duration = (homeReady - (start + kCFAbsoluteTimeIntervalSince1970)) * 1000
+            XCTAssertGreaterThan(duration, 0)
+            XCTAssertLessThanOrEqual(duration, elapsedMs)
+            print("FEN-655 cold start: launch-to-ready=\(duration)ms XCTest-wall=\(elapsedMs)ms")
+            if i > 0 {
+                samples.append(duration)
+                coldStartWallSamples.append(elapsedMs)
+            }
+            app.terminate()
+        }
+        return samples
+    }
+
+    private func measureWarmStart(iterations: Int) throws -> [Double] {
+        let app = XCUIApplication()
+        app.launchArguments = baseLaunchArguments(signedOut: false)
+        app.launch()
+        XCTAssertTrue(app.buttons["search-requests"].waitForExistence(timeout: 20))
+
+        var samples: [Double] = []
+        for i in 0..<(iterations + 1) {
+            XCUIDevice.shared.press(.home)
+            // Wait briefly until app is backgrounded
+            _ = app.wait(for: .runningBackground, timeout: 5)
+            let start = CFAbsoluteTimeGetCurrent()
+            app.activate()
+            let active = app.wait(for: .runningForeground, timeout: 10)
+            let ready = app.buttons["search-requests"].waitForExistence(timeout: 10)
+            let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+            XCTAssertTrue(active && ready, "warm start did not return to interactive home screen")
+            if i > 0 { samples.append(elapsedMs) }
+        }
+        app.terminate()
+        return samples
+    }
+
+    private func measurePostLoginFirstScreen(iterations: Int) throws -> [Double] {
+        var samples: [Double] = []
+        for i in 0..<(iterations + 1) {
+            let app = XCUIApplication()
+            app.terminate()
+            app.launchArguments = baseLaunchArguments(signedOut: true)
+            app.launch()
+            let signInButton = app.buttons["perf-complete-login"]
+            XCTAssertTrue(signInButton.waitForExistence(timeout: 15), "perf-complete-login button missing")
+            let start = CFAbsoluteTimeGetCurrent()
+            signInButton.tap()
+            let ready = app.buttons["search-requests"].waitForExistence(timeout: 20)
+            let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+            XCTAssertTrue(ready, "post-login transition did not reach home screen")
+            if i > 0 { samples.append(elapsedMs) }
+            app.terminate()
+        }
+        return samples
+    }
+
+    private func writeReport(metrics: [String: [Double]]) throws {
+        let env = ProcessInfo.processInfo.environment
+        let outPath = env["FENNEC_IOS_LAUNCH_PERF_OUT"] ?? Self.defaultOutputPath
+        let outURL = URL(fileURLWithPath: outPath)
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        var encodedMetrics: [String: Any] = [:]
+        for (name, values) in metrics {
+            let sorted = values.sorted()
+            let med = sorted[sorted.count / 2]
+            let p95Idx = min(sorted.count - 1, max(0, Int(ceil(Double(sorted.count) * 0.95)) - 1))
+            encodedMetrics[name] = [
+                "values": values,
+                "median": med,
+                "p95": sorted[p95Idx],
+                "worst": sorted.last ?? 0,
+                "count": values.count,
+            ]
+        }
+
+        let report: [String: Any] = [
+            "kind": "ios_launch",
+            "at": ISO8601DateFormatter().string(from: .now),
+            "provenance": [
+                "platform": "ios-simulator",
+                "measurement_boundary": "Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); legacy XCTest wall samples retained. Warm/login: XCUIApplication activate/login tap to search button visible.",
+            ],
+            "metrics": encodedMetrics,
+        ]
+
+        let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: outURL, options: .atomic)
+    }
+}

@@ -107,7 +107,7 @@ pub(super) fn probe(id: &str) {
 mod native {
     use gpui::{px, AppContext as _, Bounds, Pixels, Window};
     use objc2::{class, msg_send, sel};
-    use objc2::encode::{Encode, Encoding};
+    use objc2::encode::{Encode, Encoding, RefEncode};
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel, MessageReceiver};
     use objc2_foundation::NSString;
@@ -130,6 +130,14 @@ mod native {
     unsafe impl Encode for Point { const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]); }
     unsafe impl Encode for Size { const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]); }
     unsafe impl Encode for Rect { const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]); }
+    /// Opaque Core Graphics objects, typed so objc2's debug-build checks
+    /// match `^{CGColor=}` / `^{CGPath=}` instead of panicking on `^v`.
+    #[repr(C)]
+    struct CGColor { _private: [u8; 0] }
+    #[repr(C)]
+    struct CGPath { _private: [u8; 0] }
+    unsafe impl RefEncode for CGColor { const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[])); }
+    unsafe impl RefEncode for CGPath { const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGPath", &[])); }
 
     struct Surface { container: Retained<AnyObject>, web: Retained<AnyObject>, expanded: Option<Retained<AnyObject>>, closing: bool, inline_frame: Rect, clip_frame: Rect, chrome: String }
     impl Drop for Surface {
@@ -171,7 +179,7 @@ mod native {
         let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRect: bounds];
         let _: () = msg_send![&*path, appendBezierPathWithRoundedRect: hole, xRadius: 12.0f64, yRadius: 12.0f64];
         let shape: Retained<AnyObject> = msg_send![class!(CAShapeLayer), layer];
-        let cg_path: *const std::ffi::c_void = msg_send![&*path, CGPath];
+        let cg_path: *const CGPath = msg_send![&*path, CGPath];
         let _: () = msg_send![&*shape, setPath: cg_path];
         let rule = NSString::from_str("even-odd");
         let _: () = msg_send![&*shape, setFillRule: &*rule];
@@ -422,7 +430,7 @@ mod native {
                 let _: () = msg_send![&*layer, setCornerRadius: 12.0f64];
                 let _: () = msg_send![&*layer, setBorderWidth: 1.0f64];
                 let color: Retained<AnyObject> = msg_send![class!(NSColor), separatorColor];
-                let color: *const std::ffi::c_void = msg_send![&*color, CGColor];
+                let color: *const CGColor = msg_send![&*color, CGColor];
                 let _: () = msg_send![&*layer, setBorderColor: color];
                 let _: () = msg_send![&*container, addSubview: &*web];
                 ENDPOINT.with(|endpoint| load(&web, id, endpoint.borrow().as_deref()));
@@ -474,7 +482,7 @@ mod native {
             let layer: Retained<AnyObject> = msg_send![&*overlay, layer];
             let background: gpui::Rgba = crate::ui::c("f_bg").into();
             let color: Retained<AnyObject> = msg_send![class!(NSColor), colorWithSRGBRed: background.r as f64, green: background.g as f64, blue: background.b as f64, alpha: 1.0f64];
-            let color: *const std::ffi::c_void = msg_send![&*color, CGColor];
+            let color: *const CGColor = msg_send![&*color, CGColor];
             let _: () = msg_send![&*layer, setBackgroundColor: color];
             let _: () = msg_send![&*layer, setCornerRadius: 0.0f64];
             let _: () = msg_send![&*layer, setBorderWidth: 0.0f64];
@@ -617,7 +625,7 @@ mod native {
             let _: () = msg_send![&*surface.web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
             let layer: Retained<AnyObject> = msg_send![&*surface.container, layer];
             let color: Retained<AnyObject> = msg_send![class!(NSColor), clearColor];
-            let color: *const std::ffi::c_void = msg_send![&*color, CGColor];
+            let color: *const CGColor = msg_send![&*color, CGColor];
             let _: () = msg_send![&*layer, setBackgroundColor: color];
             let _: () = msg_send![&*layer, setCornerRadius: 12.0f64];
             let _: () = msg_send![&*layer, setBorderWidth: 1.0f64];

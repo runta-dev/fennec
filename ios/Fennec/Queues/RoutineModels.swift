@@ -209,16 +209,42 @@ struct RoutineChannel: Decodable {
     private enum CodingKeys: String, CodingKey { case messages, working, older }
 
     init(messages: [RoutineMessage]?, working: Bool?, older: Bool? = nil) {
-        self.messages = messages?.filter { !$0.isAgendaUpdate }
+        self.messages = messages.map(RoutineChannel.visibleMessages)
         self.working = working
         self.older = older
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        messages = try values.decodeIfPresent([RoutineMessage].self, forKey: .messages)?.filter { !$0.isAgendaUpdate }
+        messages = try values.decodeIfPresent([RoutineMessage].self, forKey: .messages).map(RoutineChannel.visibleMessages)
         working = try values.decodeIfPresent(Bool.self, forKey: .working)
         older = try values.decodeIfPresent(Bool.self, forKey: .older)
+    }
+
+    /// FEN-548: filter hidden system events (agenda updates, routine-opened
+    /// thread events), deduplicate by id, and within each contiguous run of
+    /// thread-event rows keep only each thread's newest occurrence.
+    static func visibleMessages(_ messages: [RoutineMessage]) -> [RoutineMessage] {
+        var seenIDs = Set<Int>()
+        var filtered: [RoutineMessage] = []
+        filtered.reserveCapacity(messages.count)
+        for message in messages {
+            if message.isAgendaUpdate || message.isRoutineThreadEvent { continue }
+            if message.id != 0, !seenIDs.insert(message.id).inserted { continue }
+            filtered.append(message)
+        }
+        var keep = Array(repeating: false, count: filtered.count)
+        var seenInRun = Set<Int>()
+        for i in stride(from: filtered.count - 1, through: 0, by: -1) {
+            let message = filtered[i]
+            if message.system == true, let number = message.event?.number, number > 0 {
+                if !seenInRun.insert(number).inserted { continue }
+            } else {
+                seenInRun.removeAll(keepingCapacity: true)
+            }
+            keep[i] = true
+        }
+        return zip(filtered, keep).compactMap { $1 ? $0 : nil }
     }
 }
 
@@ -244,6 +270,10 @@ struct RoutineMessage: Decodable, Identifiable {
             (event.status ?? "").isEmpty && (event.title ?? "").isEmpty &&
             ["", "agenda_updated"].contains(event.state ?? "")
     }
+
+    var isRoutineThreadEvent: Bool {
+        system == true && !(event?.trigger ?? "").isEmpty
+    }
 }
 
 struct ChannelQuote: Decodable {
@@ -257,6 +287,7 @@ struct RoutineThreadEvent: Decodable {
     var status: String?
     var title: String?
     var state: String?
+    var trigger: String?
 }
 
 struct RoutineProposal: Decodable {

@@ -443,6 +443,12 @@ func (m *Manager) authorizeMethod(ctx context.Context, epoch uint64, method stri
 		wantHost = wantDash.Host
 	}
 	status, err := m.post(ctx, "authorization", map[string]string{"client_id": "runta_crew", "device_name": "Fennec", "app_url": appURL}, &authorization)
+	if err != nil && status == 0 && ctx.Err() == nil {
+		// The request never reached Runta (no internet, DNS, timeout):
+		// say so instead of a generic failed sign-in (FEN-662).
+		m.fail(epoch, "network_unavailable")
+		return
+	}
 	data := authorization.Data
 	link, parseErr := url.Parse(data.URL)
 	if err != nil || status < 200 || status >= 300 || data.DeviceCode == "" || data.UserCode == "" || parseErr != nil || link.Scheme != "https" || link.Host != wantHost || link.User != nil {
@@ -495,9 +501,13 @@ func (m *Manager) Redeem(deviceCode string) Snapshot {
 	return m.state
 }
 
+// minPollInterval is the server's minimum between token polls (a variable
+// so tests can poll faster).
+var minPollInterval = 5 * time.Second
+
 func (m *Manager) pollToken(ctx context.Context, epoch uint64, deviceCode string, interval time.Duration) {
-	if interval < 5*time.Second {
-		interval = 5 * time.Second
+	if interval < minPollInterval {
+		interval = minPollInterval
 	}
 	m.pollTokenFrom(ctx, epoch, deviceCode, interval, interval)
 }
@@ -505,8 +515,8 @@ func (m *Manager) pollToken(ctx context.Context, epoch uint64, deviceCode string
 // pollTokenFrom waits first before the first request, then interval (at
 // least the server's 5 seconds) between requests.
 func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode string, first, interval time.Duration) {
-	if interval < 5*time.Second {
-		interval = 5 * time.Second
+	if interval < minPollInterval {
+		interval = minPollInterval
 	}
 	wait := first
 	for {
@@ -526,8 +536,20 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 		}
 		status, err := m.post(ctx, "token", map[string]string{"device_code": deviceCode}, &response)
 		if err != nil {
-			m.fail(epoch, "authorization_failed")
-			return
+			// The code's deadline can pass while this request is in flight;
+			// that is the same expiry as one between polls (FEN-633), not
+			// a failed sign-in.
+			if ctx.Err() != nil {
+				m.fail(epoch, "authorization_expired")
+				return
+			}
+			// A dropped connection (Wi-Fi blip, waking from sleep) while the
+			// person approves in the browser: keep the code and poll again
+			// until it expires, instead of ending the sign-in (FEN-662).
+			continue
+		}
+		if status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout {
+			continue
 		}
 		if status >= 200 && status < 300 && response.Token != "" {
 			m.credentialsMu.Lock()

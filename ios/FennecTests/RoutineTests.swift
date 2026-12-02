@@ -71,6 +71,12 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(channel.working, true)
     }
 
+    func testChannelCollapsesInterleavedThreadEventsAndHidesRoutineEvents() throws {
+        let data = Data(#"{"messages":[{"id":201,"author":"system","system":true,"body":"FEN-627 failed","event":{"number":627,"status":"failed"}},{"id":202,"author":"system","system":true,"body":"FEN-647 failed","event":{"number":647,"status":"failed"}},{"id":203,"author":"system","system":true,"body":"FEN-559 review","event":{"number":559,"status":"review"}},{"id":204,"author":"system","system":true,"body":"FEN-543 routine","event":{"number":543,"status":"resolved","trigger":"ci-main-standing-fix"}},{"id":205,"author":"system","system":true,"body":"FEN-647 working","event":{"number":647,"status":"working"}},{"id":206,"author":"system","system":true,"body":"FEN-627 working","event":{"number":627,"status":"working"}},{"id":206,"author":"system","system":true,"body":"FEN-627 dup","event":{"number":627,"status":"working"}},{"id":207,"author":"owner","agent":true,"body":"Checking in"},{"id":208,"author":"system","system":true,"body":"FEN-627 review","event":{"number":627,"status":"review"}}]}"#.utf8)
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)
+        XCTAssertEqual(channel.messages?.map(\.id), [203, 205, 206, 207, 208])
+    }
+
     func testRoutineGroupsUseFlagsAndLegacyDeclarations() throws {
         let data = Data(#"{"ingestions":[{"name":"renamed-system","builtin":true},{"name":"custom","builtin":false},{"name":"reauth","builtin":false},{"name":"legacy-system"},{"name":"retired"},{"name":"retired-health","builtin":false,"health":"retired"}],"faces":{"renamed-system":{"what":"System"},"reauth":{"state":"active","connection":"reauth"},"retired":{"state":"retired"}}}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)

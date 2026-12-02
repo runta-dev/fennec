@@ -123,6 +123,10 @@ func (r Runner) Run(ctx context.Context) error {
 	if r.Magpie == nil {
 		r.Magpie = NewMagpie()
 	}
+	// FEN-650: the order set in Settings, read on every choice.
+	if r.Magpie.order == nil && r.Store != nil {
+		r.Magpie.order = r.Store.ModelOrder
+	}
 	if err := r.Magpie.Check(); err != nil {
 		return fmt.Errorf("owner agent: %w", err)
 	}

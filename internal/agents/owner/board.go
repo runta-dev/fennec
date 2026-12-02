@@ -23,6 +23,7 @@ type Board interface {
 	WatcherBoard
 	KnowledgeBoard
 	UsageBoard
+	ModelBoard
 }
 
 // ChannelBoard is the project's main channel: the messages the person and
@@ -157,6 +158,13 @@ type KnowledgeBoard interface {
 // (FEN-472), as the local Magpie reads them; cached, so cheap to ask.
 type UsageBoard interface {
 	SubscriptionUsage(ctx context.Context) board.Usage
+}
+
+// ModelBoard is the model order the person sets in Settings and the model
+// in use it shows (FEN-650).
+type ModelBoard interface {
+	ModelOrder() []string
+	SetModelInUse(model, why string) error
 }
 
 var _ Board = board.Store{}

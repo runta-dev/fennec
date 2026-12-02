@@ -44,7 +44,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -58,8 +57,7 @@ func main() {
 	os.Exit(code)
 }
 
-var queueServiceOnce sync.Once
-var queueServiceError error
+var queueService queuescheduler.ServiceKeeper
 
 type prefixedInput struct {
 	io.Reader
@@ -587,10 +585,10 @@ func run() (int, error) {
 			if target == terminalstream.SocketBoard {
 				// Without systemd nothing restarts an exited scheduler, so
 				// check its run lock on every board connection.
+				// Under systemd, re-ensure only when the binary link moved.
 				var err error
 				if queuescheduler.Systemd() {
-					queueServiceOnce.Do(func() { queueServiceError = queuescheduler.EnsureService(ctx, home) })
-					err = queueServiceError
+					err = queueService.Ensure(ctx, home)
 				} else {
 					err = queuescheduler.EnsureService(ctx, home)
 				}

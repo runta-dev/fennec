@@ -84,7 +84,7 @@ func NewSharedConnection(ctx context.Context, directory, runtimeID string, autho
 	}
 	connect := func(ctx context.Context) error {
 		args := []string{"-N", "-f", "-M", "-S", control, "-o", "ControlPersist=yes", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=8"}
-		args = append(args, SSHTransportOptions(home)...)
+		args = append(args, SSHTransportOptionsForTarget(home, target)...)
 		args = append(args, target.OpenSSHArgs(runtimeID)...)
 		err := exec.CommandContext(ctx, "/usr/bin/ssh", args...).Run()
 		if ctx.Err() != nil {

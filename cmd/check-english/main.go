@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -250,6 +251,35 @@ func usageTranslations(c localization.Catalog) error {
 	}
 	return nil
 }
+
+var menubarRequiredLocales = []string{"en-US", "zh-CN", "zh-TW", "ja", "ko"}
+
+func menubarTranslations(c localization.Catalog) error {
+	keys := make([]string, 0, len(c.Messages))
+	for key := range c.Messages {
+		if strings.HasPrefix(key, "ui.") || strings.HasPrefix(key, "installation.") || strings.HasPrefix(key, "permission.") {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	var missing []string
+	for _, key := range keys {
+		row := c.Messages[key]
+		for _, locale := range menubarRequiredLocales {
+			if strings.TrimSpace(row[locale]) == "" {
+				missing = append(missing, fmt.Sprintf("%s[%s]", key, locale))
+			}
+		}
+	}
+	if len(missing) > 0 {
+		limit := len(missing)
+		if limit > 10 {
+			limit = 10
+		}
+		return fmt.Errorf("native/macos/UI/translations.json: missing menubar translations (%d): %s", len(missing), strings.Join(missing[:limit], ", "))
+	}
+	return nil
+}
 func run() error {
 	raw, err := os.ReadFile("native/macos/UI/translations.json")
 	if err != nil {
@@ -260,6 +290,9 @@ func run() error {
 		return err
 	}
 	if err := usageTranslations(catalog); err != nil {
+		return err
+	}
+	if err := menubarTranslations(catalog); err != nil {
 		return err
 	}
 	files, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()

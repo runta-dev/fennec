@@ -70,9 +70,10 @@ func TestNativeBundleCatalogAndCompiledFallback(t *testing.T) {
 	check("en-US", english)
 	check("en-GB", english)
 	check("zh-CN", []string{"允许一次", "设置", "安装到此处"})
-	check("zh-Hant", []string{"允許一次", "設定", "安装到此处"})
-	check("ja", []string{"今回のみ許可", "設定", "Install Here"})
-	check("ko", []string{"한 번 허용", "설정", "Install Here"})
+	check("zh-Hant", []string{"允許一次", "設定", "安裝到此處"})
+	check("ja", []string{"今回のみ許可", "設定", "ここにインストール"})
+	check("ko", []string{"한 번 허용", "설정", "여기에 설치"})
+	check("fr", english)
 	if err = os.Rename(resource, resource+".saved"); err != nil {
 		t.Fatal(err)
 	}

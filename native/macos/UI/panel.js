@@ -1291,7 +1291,7 @@ function drawRuntimeMetrics() {
    : st === 'offline'
     ? t('[[i18n:ui.offline]]')
     : st === 'not_created' ? t('[[i18n:ui.not_created]]')
-    : (st === 'checking' || st === 'unknown') ? t('[[i18n:ui.cloud_status_checking]]')
+    : (st === 'checking' || st === 'unknown') ? t('[[i18n:ui.checking]]')
     : st === 'connecting' ? t('[[i18n:ui.connecting]]')
     : t('[[i18n:ui.cloud_temporarily_unavailable]]');
   head.append(titleWrap, spec);

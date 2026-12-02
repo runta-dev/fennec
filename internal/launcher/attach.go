@@ -41,7 +41,7 @@ func AttachArgs(runtimeID, address, sessionID, directory string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	args = append(args, SSHTransportOptions(target.Home())...)
+	args = append(args, SSHTransportOptionsForTarget(target.Home(), target)...)
 	args = append(args, target.OpenSSHArgs(runtimeID)...)
 	args = append(args, remote)
 	return args, nil

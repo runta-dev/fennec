@@ -65,7 +65,7 @@ func StartColdConnection(ctx context.Context, home string, intent LaunchIntent) 
 	}
 	connectionCtx, cancel := context.WithCancel(ctx)
 	args := []string{"-N", "-f", "-M", "-S", control, "-o", "ControlPersist=5", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=8"}
-	args = append(args, SSHTransportOptions(home)...)
+	args = append(args, SSHTransportOptionsForTarget(home, target)...)
 	args = append(args, target.OpenSSHArgs(preference.RuntimeID)...)
 	command := exec.CommandContext(connectionCtx, "/usr/bin/ssh", args...)
 	started := time.Now()

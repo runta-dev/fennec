@@ -58,6 +58,12 @@ struct QueuesView: View {
     @State private var refreshTick = 0
     @Environment(\.scenePhase) private var scenePhase
 
+    #if DEBUG
+    private var homeReadyForPerformance: Bool {
+        queues.loaded && queues.selected.flatMap { queues.requests[$0.id] } != nil
+    }
+    #endif
+
     var body: some View {
         NavigationStack(path: $path) {
             Group {
@@ -137,6 +143,11 @@ struct QueuesView: View {
                         .disabled(queues.projects.isEmpty)
                         .accessibilityLabel(L10n.text("ios.search_requests"))
                         .accessibilityIdentifier("search-requests")
+                        #if DEBUG
+                        .task(id: homeReadyForPerformance) {
+                            if homeReadyForPerformance { PerfHomeReadyProbe.shared.start() }
+                        }
+                        #endif
                 }
             }
             .modifier(QueueDestinations(path: $path))

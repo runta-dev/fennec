@@ -104,7 +104,7 @@ fi
 # Resources do, in share/fennec beside bin/fen (FEN-540).
 mkdir -p "$work/share/fennec"
 for arch in amd64 arm64; do
-  (cd "$source_dir" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$work/share/fennec/fennec-terminal-linux-$arch" ./cmd/fennec-terminal)
+  (cd "$source_dir" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w -X fennec/internal/updater.BuildVersion=$version" -o "$work/share/fennec/fennec-terminal-linux-$arch" ./cmd/fennec-terminal)
 done
 for target in "${targets[@]}"; do
   os="${target%-*}" arch="${target#*-}"
@@ -112,7 +112,7 @@ for target in "${targets[@]}"; do
   # No cgo, and nodynamic keeps the WebP encoder from loading libwebp through
   # purego (which links Linux builds against glibc's loader): the Linux
   # binaries are static and run on glibc and musl (Alpine) alike.
-  (cd "$source_dir" && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -tags nodynamic -ldflags='-s -w' -o "$work/$target/fen" ./cmd/fen)
+  (cd "$source_dir" && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -tags nodynamic -ldflags="-s -w -X fennec/internal/updater.BuildVersion=$version" -o "$work/$target/fen" ./cmd/fen)
 done
 
 if [[ $signed == 1 ]]; then

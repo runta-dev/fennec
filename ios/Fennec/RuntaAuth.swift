@@ -351,9 +351,11 @@ final class RuntaAuth {
         case "access_denied": "Sign-in was declined."
         case "authorization_expired": "The sign-in link expired. Try again."
         case "session_expired": "Your session expired. Sign in again."
+        case "network_unavailable": "Can't reach Runta. Check your internet connection."
         case "credential_save_failed", "credentials_unavailable": "Couldn't save your sign-in on this iPhone. Try again."
         case "account_deletion_pending": L10n.text("ios.account_deletion_pending")
         case "apple_email_required": L10n.text("ios.apple_email_required")
+        case "apple_session_email_required": L10n.text("ios.apple_session_email_required")
         default: "Couldn't finish sign-in. Try again."
         }
     }

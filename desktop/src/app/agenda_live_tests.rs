@@ -427,3 +427,106 @@ fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("agenda-running-3").is_some(), "FEN-11 started running -> spinner");
     assert!(cx.debug_bounds("agenda-ticked-4").is_some() && cx.debug_bounds("agenda-running-4").is_none(), "FEN-12 resolved -> ticked");
 }
+
+/// FEN-646: Roadmap items, goals, headings and plain text are read-only and
+/// non-selectable (so hovering never switches to an I-beam cursor), while fold
+/// chevrons, thread rows and inline links remain clickable.
+#[gpui::test]
+fn roadmap_text_is_not_selectable_while_interactive_controls_keep_working(cx: &mut TestAppContext) {
+    let project = "fen646-cursor";
+    let body = "\n# Agenda\n\n## Goals\n\n- Keep desktop fast and quiet\n\nRead-only summary paragraph.\n\n## Priorities\n\n- [ ] Ship pricing validation\n  - [x] Merge starter and pro plan changes (FEN-6)\n  - [ ] Verify sandbox renewal and bonus checks (FEN-10)\n  - [ ] Follow up with [inline thread](thread:FEN-5)\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    app.update(cx, |app, cx| {
+        app.requests.entry(project.into()).or_default().push(Request {
+            number: 10,
+            title: "Sandbox billing".into(),
+            status: "working".into(),
+            updated: chrono::Utc::now().to_rfc3339(),
+            ..Default::default()
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks: 0 Goals, 1 goal bullet, 2 paragraph, 3 Priorities, 4 parent, 5 FEN-6, 6 FEN-10 (spinner), 7 inline FEN-5.
+    open_fold(cx, "agenda-fold-4");
+    assert!(cx.debug_bounds("agenda-running-6").is_some(), "spinner row is rendered");
+
+    for selector in [
+        "agenda-text-1",
+        "agenda-block-text-2",
+        "agenda-text-4",
+        "agenda-text-5",
+        "agenda-text-6",
+    ] {
+        let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn"));
+        let start = point(bounds.left() + px(2.0), bounds.top() + px(10.0));
+        let end = point(bounds.right() - px(2.0), bounds.top() + px(10.0));
+        cx.simulate_mouse_down(start, gpui::MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(end, Some(gpui::MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+    }
+
+    app.read_with(cx, |app, cx| {
+        let states = app.agenda.get(project).expect("agenda state").text_states();
+        assert!(!states.is_empty(), "roadmap text views were created");
+        for (i, state) in states {
+            assert!(state.read(cx).selected_text().is_empty(), "block {i} must not select text");
+        }
+    });
+
+    // Close any thread modal opened by releasing on a thread-linked row, then verify clicking the thread key opens FEN-10.
+    app.update(cx, |app, cx| {
+        app.session_modal = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let ref_bounds = cx.debug_bounds("agenda-ref-6").expect("FEN-10 ref");
+    cx.simulate_click(ref_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some((project.to_owned(), 10)));
+    });
+}
+
+/// FEN-646: three-line mixed Latin/CJK items keep their full height inside
+/// their row without clipping the final line or colliding with the next section.
+#[gpui::test]
+fn multiline_roadmap_items_keep_full_height_without_clipping(cx: &mut TestAppContext) {
+    let project = "fen646-multiline";
+    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Starter / Pro 套餐在 Integration 端到端验证通过\n  - [ ] sandbox $30/$50 已生效；首购及升级付款、额度与扩容通过，续费、赠金漏洞和生产只读核查待完成 (FEN-10)\n\n## Working\n\n- [ ] Next section item\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    app.update(cx, |app, cx| {
+        app.requests.entry(project.into()).or_default().push(Request {
+            number: 10,
+            title: "Sandbox billing".into(),
+            status: "working".into(),
+            updated: chrono::Utc::now().to_rfc3339(),
+            ..Default::default()
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks: 0 Priorities, 1 parent, 2 long 3+ line item, 3 Working, 4 next item.
+    open_fold(cx, "agenda-fold-1");
+
+    for width in [1200.0, 1600.0] {
+        cx.simulate_resize(size(px(width), px(900.0)));
+        cx.run_until_parked();
+        let row = cx.debug_bounds("agenda-item-2").expect("multiline item row");
+        let text = cx.debug_bounds("agenda-text-2").expect("multiline item text");
+        let next_heading = cx.debug_bounds("agenda-heading-3").expect("next section heading");
+        assert!(f32::from(text.size.height) >= 60.0, "expected >= 3 lines at width {width}, got {text:?}");
+        assert!(row.top() <= text.top() && row.bottom() >= text.bottom(), "row must enclose full text at width {width}: row={row:?} text={text:?}");
+        assert!(next_heading.top() >= row.bottom(), "next section must not overlap multiline row at width {width}: row={row:?} next={next_heading:?}");
+        app.read_with(cx, |app, cx| {
+            let states = app.agenda.get(project).expect("agenda state").text_states();
+            let (_, state) = states.into_iter().find(|(i, _)| *i == 2).expect("text state for block 2");
+            let tv_bounds = state.read(cx).bounds();
+            assert!(
+                tv_bounds.bottom() <= text.bottom() + px(1.0),
+                "TextView content must not overflow container at width {width}: tv={tv_bounds:?} text={text:?}"
+            );
+        });
+    }
+}

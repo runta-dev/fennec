@@ -26,11 +26,18 @@ func desktop(args []string) error {
 	out := fs.String("out", "", "results JSON to write")
 	source := fs.String("source", "", "Desktop source commit")
 	count := fs.Int("count", 10, "samples per operation")
-	only := fs.String("only", "", "comma-separated operations to run (cold_start,open,switch,send,tabs,thread,scroll,idle); default all. Older builds know only open, switch and send")
+	inputReady := fs.String("input-ready", "", "VM-only: prepare system-input measurement and wait for this path plus .done")
+	only := fs.String("only", "", "comma-separated operations; default original suite, open_first uses its own fixture process")
 	asUser := fs.Bool("as-console-user", false, "start Desktop through launchctl asuser (needs root); by default it starts directly, which works over ssh as the console user")
 	fs.Parse(args)
 	if *binary == "" || *fixturePath == "" || *dir == "" || *out == "" {
 		return fmt.Errorf("-binary, -fixture, -dir and -out are required")
+	}
+	if *inputReady != "" {
+		model, err := exec.Command("/usr/sbin/sysctl", "-n", "hw.model").Output()
+		if err != nil || !strings.HasPrefix(strings.TrimSpace(string(model)), "VirtualMac") {
+			return fmt.Errorf("input preparation may activate a window and requires a VirtualMac guest")
+		}
 	}
 	var meta struct {
 		PerfGuard struct {
@@ -39,6 +46,7 @@ func desktop(args []string) error {
 			Threads         []int  `json:"threads"`
 			Projects        int    `json:"projects"`
 			ChannelMessages int    `json:"channel_messages"`
+			FormMessageID   int    `json:"form_message_id"`
 		} `json:"perf_guard"`
 	}
 	data, err := os.ReadFile(*fixturePath)
@@ -50,7 +58,7 @@ func desktop(args []string) error {
 	}
 	g := meta.PerfGuard
 	want := func(op string) bool {
-		return *only == "" || strings.Contains(","+*only+",", ","+op+",")
+		return (*only == "" && op != "open_first") || strings.Contains(","+*only+",", ","+op+",")
 	}
 	if g.Project == "" || g.Other == "" {
 		return fmt.Errorf("fixture names no two projects")
@@ -58,6 +66,17 @@ func desktop(args []string) error {
 	os.RemoveAll(*dir)
 	if err := os.MkdirAll(*dir, 0700); err != nil {
 		return err
+	}
+	if want("open_first") {
+		data, err = firstVisitFixture(data, *count)
+		if err != nil {
+			return err
+		}
+		*fixturePath = filepath.Join(*dir, "fixture.json")
+		if err := os.WriteFile(*fixturePath, data, 0600); err != nil {
+			return err
+		}
+		defer os.Remove(*fixturePath)
 	}
 	shot := filepath.Join(*dir, "shot.png")
 	frames := filepath.Join(*dir, "frames.json")
@@ -72,11 +91,15 @@ func desktop(args []string) error {
 		"FENNEC_DESKTOP_SHOT=" + shot,
 		"FENNEC_DESKTOP_SHOT_BACKGROUND=1",
 		"FENNEC_DESKTOP_BACKGROUND_FRAMES=" + frames,
+		"FENNEC_DESKTOP_CHANNEL_CACHE_DIR=" + filepath.Join(*dir, "channel-cache"),
 		"HERDR_APP_BENCH=" + benchLog,
 		"FENNEC_DESKTOP_LOG=warn,fennec_desktop=info",
 	}
 	if want("cold_start") {
 		env = append(env, "FENNEC_DESKTOP_MEASURE_COLD_START=1")
+	}
+	if *inputReady != "" {
+		env = append(env, "FENNEC_DESKTOP_INPUT_BENCH=1")
 	}
 	var cmd *exec.Cmd
 	if *asUser {
@@ -189,9 +212,37 @@ func desktop(args []string) error {
 	}
 	step("main:"+g.Project, false)
 	step("main:"+g.Other, false)
+	for index := 0; want("open_first") && index < *count; index++ {
+		step("settings:"+g.Project+":general", false)
+		step(fmt.Sprintf("measure-interaction:open_first:perf-first-%d", index), true)
+	}
+	if *inputReady != "" {
+		step("main:"+g.Project, false)
+		step("input-benchmark", false)
+		if failure == nil {
+			os.Remove(frameRequest)
+			time.Sleep(11 * time.Second)
+			failure = os.WriteFile(*inputReady, []byte(shot), 0600)
+		}
+		deadline := time.Now().Add(5 * time.Minute)
+		for failure == nil {
+			if _, err := os.Stat(*inputReady + ".done"); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				failure = errors.New("system input runner timed out")
+				break
+			}
+			time.Sleep(time.Second)
+		}
+	}
 	for i := 0; want("open") && i < *count; i++ {
 		step("settings:"+g.Project+":general", false)
 		step("measure-interaction:open:"+g.Project, true)
+	}
+	for i := 0; want("open_cold") && i < *count; i++ {
+		step("settings:"+g.Project+":general", false)
+		step("measure-interaction:open-cold:"+g.Project, true)
 	}
 	for i := 0; want("switch") && i < *count; i++ {
 		target := g.Other
@@ -204,9 +255,18 @@ func desktop(args []string) error {
 	for i := 0; want("send") && i < *count; i++ {
 		step(fmt.Sprintf("measure-interaction:send:perf-guard sample %d/%d", i+1, *count), true)
 	}
-	tabs := []string{"agenda", "ingestions", "sessions"}
-	for i := 0; want("tabs") && i < *count; i++ {
+	tabs := []string{"agenda", "ingestions", "sessions", "usage"}
+	tabSamples := max(6, *count/2)
+	for i := 0; want("tabs") && i < tabSamples*len(tabs); i++ {
 		step("measure-interaction:tab:"+tabs[i%len(tabs)], true)
+	}
+	for i := 0; want("settings") && i < *count; i++ {
+		step("main:"+g.Project, false)
+		step("measure-interaction:settings:app", true)
+	}
+	step("main:"+g.Project, false)
+	for i := 0; want("form") && g.FormMessageID > 0 && i < *count; i++ {
+		step(fmt.Sprintf("measure-interaction:form-submit:%d", g.FormMessageID), true)
 	}
 	for i := 0; want("thread") && i < *count && len(g.Threads) > 0; i++ {
 		step("measure-interaction:thread:"+strconv.Itoa(g.Threads[i%len(g.Threads)]), true)
@@ -233,6 +293,17 @@ func desktop(args []string) error {
 		"kind": "desktop", "source": *source, "host": host, "at": time.Now().UTC().Format(time.RFC3339),
 		"fixture": g, "samples": samples, "idle": idle,
 		"boundary": "programmatic UI action to CPU paint end of the frame showing the result, in a background window on a preview fixture of the account (no network); scroll is main-thread time per frame; idle counts the window's own animation-frame requests and main-thread CPU",
+	}
+	if want("open_first") {
+		firstCount := 0
+		for _, sample := range samples {
+			if sample["operation"] == "open_first" {
+				firstCount++
+			}
+		}
+		report["first_visit_complete"] = failure == nil && firstCount == *count
+		report["synthetic_first_visit_projects"] = *count
+		report["local_channel_cache"] = "fresh isolated directory; preview disables disk writes; each synthetic ID visited once"
 	}
 	if failure != nil {
 		report["failure"] = failure.Error()

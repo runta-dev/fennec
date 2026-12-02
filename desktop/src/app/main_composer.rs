@@ -132,6 +132,31 @@ impl FennecWindow {
                                                 .text_size(px(13.5))
                                                 .line_height(relative(1.6))
                                                 .debug_selector(|| "main-input".into())
+                                                .when({
+                                                    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                                                    *ENABLED.get_or_init(|| std::env::var("FENNEC_DESKTOP_INPUT_BENCH").as_deref() == Ok("1"))
+                                                }, |element| {
+                                                    element.relative().child(canvas(|_, _, _| {}, |bounds, _, window, _| {
+                                                        if let Some(path) = crate::shot::path() {
+                                                            let origin = window.bounds().origin;
+                                                            let region = serde_json::json!({
+                                                                "x": f32::from(origin.x + bounds.origin.x),
+                                                                "y": f32::from(origin.y + bounds.origin.y),
+                                                                "width": f32::from(bounds.size.width),
+                                                                "height": f32::from(bounds.size.height),
+                                                                "scale": window.scale_factor(),
+                                                            });
+                                                            static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+                                                            let region = region.to_string();
+                                                            let mut last = LAST.lock().unwrap();
+                                                            if *last != region {
+                                                                if std::fs::write(format!("{}.input-region.json", path.display()), &region).is_ok() {
+                                                                    *last = region;
+                                                                }
+                                                            }
+                                                        }
+                                                    }).absolute().size_full())
+                                                })
                                                 .child(Textarea::new(&self.main.input)),
                                         )
                                         .child(send),

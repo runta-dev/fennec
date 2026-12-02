@@ -944,7 +944,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func pollState() {
         guard controlReady,!stateLoading else { return }
         if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
-        if popup.isVisible, authorized, isOnline, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
+        if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
             loadMetrics()
         }
         if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
@@ -1046,7 +1046,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let pending = account["status"] as? String == "authorizing"
             if pending { pendingInteractiveLogin = true }
             let code = account["user_code"] as? String ?? ""
-            let loginErrors = ["authorization_expired":"[[i18n:ui.authorization_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]"]
+            let loginErrors = ["authorization_expired":"[[i18n:ui.code_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]", "network_unavailable":"[[i18n:ui.cant_reach_runta_check_connection]]"]
             let errorCode = account["error"] as? String
             if errorCode != nil { pendingInteractiveLogin = false }
             let message = pending ? (code.isEmpty ? "[[i18n:ui.connecting_to_runta]]" : "[[i18n:ui.confirm_this_code_in_your_browser]]" + code) : (errorCode.map { loginErrors[$0] ?? "[[i18n:ui.could_not_sign_in_try_again]]" } ?? "")
@@ -1191,7 +1191,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadMetrics() {
-        guard authorized, isOnline, !loadingMetrics else { return }
+        guard authorized, !loadingMetrics else { return }
+        // Offline the daemon isn't asked; without this the card kept its last
+        // numbers (or "Checking…") with no word that the Mac is offline.
+        guard isOnline else { render("renderRuntimeMetrics", [["ready": false, "status": "offline"]]); return }
         loadingMetrics = true
         lastMetricsPoll = Date()
         let epoch = accountEpoch
@@ -1639,6 +1642,15 @@ struct FennecMain {
 	    }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-login-item" {
             exit(runLoginItemAdapter(CommandLine.arguments[2]) ? 0 : 1)
+        }
+        if let benchOut = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH"], !benchOut.isEmpty {
+            let samples = Int(ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SAMPLES"] ?? "") ?? 10
+            let source = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SOURCE"] ?? ""
+            let app = NSApplication.shared
+            let delegate = MenubarBenchDelegate(outputPath: benchOut, sampleCount: samples, sourceCommit: source)
+            app.delegate = delegate
+            withExtendedLifetime(delegate) { app.run() }
+            return
         }
         let app = NSApplication.shared
         let delegate = Companion()

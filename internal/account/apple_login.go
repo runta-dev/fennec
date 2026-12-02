@@ -2,11 +2,11 @@ package account
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 )
@@ -61,8 +61,9 @@ func (m *Manager) exchangeApple(parent context.Context, epoch uint64, attempt *n
 	}
 	attempt.attemptID = start.Data.AttemptID
 	var session struct {
-		AccessToken string `json:"access_token"`
-		User        struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		User         struct {
 			Email string `json:"email"`
 		} `json:"user"`
 	}
@@ -72,11 +73,22 @@ func (m *Manager) exchangeApple(parent context.Context, epoch uint64, attempt *n
 		return
 	}
 	if strings.TrimSpace(session.User.Email) == "" {
-		cleanup, stop := context.WithTimeout(ctx, 3*time.Second)
-		_ = m.loginRequest(cleanup, "POST", attempt.config.AuthURL+"/auth/v1/logout?scope=local", session.AccessToken, attempt.config.PublishableKey, nil, nil)
-		stop()
-		m.appleBrowserFallback(parent, epoch, attempt)
-		return
+		err := m.nativeRequest(ctx, attempt, "POST", "/v1/auth/session", session.AccessToken, map[string]string{"attempt_id": attempt.attemptID}, nil)
+		var rejected loginRejected
+		if !errors.As(err, &rejected) || rejected.status != 409 || rejected.message != "apple_email_session_refresh_required" || session.RefreshToken == "" {
+			m.failNativeRejection(epoch, err, "apple_session_email_required", "session")
+			return
+		}
+		refresh := map[string]string{"refresh_token": session.RefreshToken}
+		session.AccessToken, session.RefreshToken, session.User.Email = "", "", ""
+		if err := m.loginRequest(ctx, "POST", attempt.config.AuthURL+"/auth/v1/token?grant_type=refresh_token", "", attempt.config.PublishableKey, refresh, &session); err != nil {
+			m.failNativeRejection(epoch, err, "authorization_failed", "session_refresh")
+			return
+		}
+		if session.AccessToken == "" || strings.TrimSpace(session.User.Email) == "" {
+			m.failDetail(epoch, "apple_session_email_required", "stage=session_refresh http=422 code=email_required time="+time.Now().Format(time.RFC3339))
+			return
+		}
 	}
 	m.registerNative(ctx, epoch, attempt, session.AccessToken)
 }
@@ -94,21 +106,4 @@ func appleTokenHasEmail(token string) bool {
 		Email string `json:"email"`
 	}
 	return json.Unmarshal(payload, &claims) == nil && strings.TrimSpace(claims.Email) != ""
-}
-
-func (m *Manager) appleBrowserFallback(ctx context.Context, epoch uint64, previous *nativeAttempt) {
-	verifier := make([]byte, 32)
-	if _, err := rand.Read(verifier); err != nil {
-		m.failNativeRejection(epoch, err, "authorization_failed", "oauth_start")
-		return
-	}
-	attempt := &nativeAttempt{config: previous.config, provider: "apple", verifier: base64.RawURLEncoding.EncodeToString(verifier), expires: previous.expires}
-	m.mu.Lock()
-	if m.state.Epoch != epoch || m.native != previous || ctx.Err() != nil || m.state.Status != "authorizing" {
-		m.mu.Unlock()
-		return
-	}
-	m.native = attempt
-	m.mu.Unlock()
-	m.startNative(ctx, epoch, attempt, "apple")
 }

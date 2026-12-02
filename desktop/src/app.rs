@@ -33,6 +33,7 @@ mod thread_refs;
 mod rail;
 mod project_panel;
 mod usage_panel;
+mod model_order;
 mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
@@ -214,6 +215,8 @@ pub struct FennecWindow {
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
     rail_hover: rail::RailHover,
     rail_drag: rail::RailDrag,
+    /// Settings → the models Fennec replies on, in order (FEN-650).
+    model_order: model_order::ModelOrder,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
     /// Queue cards easing to a new place after their status moved them.
@@ -400,6 +403,7 @@ impl FennecWindow {
             notice: None,
             rail_hover: Default::default(),
             rail_drag: Default::default(),
+            model_order: Default::default(),
             history: Default::default(),
             queue_glide: Default::default(),
             queue_ghosts: Default::default(),
@@ -539,18 +543,40 @@ impl FennecWindow {
         use crate::project_settings::Tab;
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
-            (Some("measure-interaction"), Some(operation @ ("open" | "switch")), Some(id))
+            (Some("measure-interaction"), Some(operation @ ("open" | "switch" | "open_first")), Some(id))
                 if crate::shot::background() => {
                 let cached = self.main.project.as_deref() == Some(id) && self.main.loaded
                     || self.main.kept.contains_key(id)
                     || self.board_scope.as_ref().is_some_and(|s| main_channel::disk_cache::has_project(&s.0, id));
+                if operation == "open_first" && cached {
+                    tracing::error!("first-visit benchmark encountered cached channel {id}");
+                    return;
+                }
                 crate::interaction::begin(operation, id, cached);
                 self.go(Route::Project(id.into()), window, cx);
                 self.show_channel(window, cx);
                 cx.notify();
             }
+            // FEN-648: cold-cache channel open: evicts the in-memory channel
+            // cache so the channel reloads from the board/fixture and lays out
+            // from scratch.
+            (Some("measure-interaction"), Some("open-cold"), Some(id))
+                if crate::shot::background() => {
+                self.main.kept.remove(id);
+                self.main.polling = None;
+                self.main.poll_gen += 1;
+                if self.main.project.as_deref() == Some(id) {
+                    self.main.project = None;
+                    self.main.loaded = false;
+                    self.main.channel = board::MainChannel::default();
+                }
+                crate::interaction::begin("open_cold", id, false);
+                self.go(Route::Project(id.into()), window, cx);
+                self.show_channel(window, cx);
+                cx.notify();
+            }
             // FEN-600: a thread's session modal, a side tab (sessions,
-            // agenda, ingestions) or a scroll through the shown channel.
+            // agenda, ingestions, usage) or a scroll through the shown channel.
             (Some("measure-interaction"), Some("thread"), Some(n)) if crate::shot::background() => {
                 if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
                     crate::interaction::begin_view("thread", &project, &format!("session-overview-reveal-{n}"), false);
@@ -562,6 +588,7 @@ impl FennecWindow {
                 let (operation, marker, tab) = match which {
                     "agenda" => ("roadmap", "agenda-reveal-", SideTab::Agenda),
                     "ingestions" => ("routines", "senses-reveal-", SideTab::Ingestions),
+                    "usage" => ("usages", "usage-reveal", SideTab::Usage),
                     _ => ("sessions", "sessions-reveal-", SideTab::Sessions),
                 };
                 if let Some(project) = self.project_id() {
@@ -570,9 +597,21 @@ impl FennecWindow {
                     match tab {
                         SideTab::Ingestions => self.ingestions_tab_opened(cx),
                         SideTab::Agenda => self.agenda_tab_opened(cx),
+                        SideTab::Usage => self.usage_tab_opened(cx),
                         _ => self.sessions_tab_opened(cx),
                     }
                     cx.notify();
+                }
+            }
+            (Some("measure-interaction"), Some("settings"), _) if crate::shot::background() => {
+                let project = self.project_id().unwrap_or_default();
+                crate::interaction::begin_view("settings", &project, "app-settings-ready", true);
+                self.open_app_settings(window, cx);
+                cx.notify();
+            }
+            (Some("measure-interaction"), Some("form-submit"), Some(n)) if crate::shot::background() => {
+                if let Ok(msg_id) = n.parse::<u64>() {
+                    self.bench_submit_form(msg_id, window, cx);
                 }
             }
             (Some("measure-interaction"), Some("scroll"), Some(frames)) if crate::shot::background() => {
@@ -653,6 +692,14 @@ impl FennecWindow {
             (Some("compose"), text, _) if crate::preview::active() => {
                 let text = text.unwrap_or("").replace("\\n", "\n");
                 self.main.input.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+            (Some("input-benchmark"), _, _) if crate::preview::active()
+                && std::env::var("FENNEC_DESKTOP_INPUT_BENCH").as_deref() == Ok("1") => {
+                self.main.input.update(cx, |input, cx| input.set_value("i", window, cx));
+                cx.activate(true);
+                window.activate_window();
+                self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                cx.notify();
             }
             // FEN-428: the composer's last height ease held at `t` (0..1) of
             // its way, `off` lets go. Preview only.
@@ -1856,6 +1903,7 @@ impl FennecWindow {
         }
         self.go(Route::AppSettings, window, cx);
         self.load_billing(window, cx);
+        self.load_model_order(window, cx);
         self.focus.focus(window, cx);
     }
 
@@ -3192,6 +3240,8 @@ impl Render for FennecWindow {
             .on_drop(cx.listener(|this,_:&rail_resize::RailResizeDrag,window,cx|this.finish_rail_resize(window,cx)))
             // FEN-281: a queue dragged off the rail goes back to its place.
             .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
+            // FEN-650: so does a model dragged off its list in Settings.
+            .on_drop(cx.listener(|this, _: &model_order::ModelDrag, _, cx| this.cancel_model_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
                 if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}
             }))

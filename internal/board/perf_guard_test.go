@@ -87,6 +87,21 @@ func TestBoardOperationBudgets(t *testing.T) {
 		got["project list"] = append(got["project list"], took)
 		_, took = serve("GET", base+"/requests", "")
 		got["thread list"] = append(got["thread list"], took)
+		_, took = serve("GET", base+"/requests/1", "")
+		got["thread detail"] = append(got["thread detail"], took)
+		targetStatus := "resolved"
+		if i%2 == 1 {
+			targetStatus = "you"
+		}
+		code, took = serve("PATCH", base+"/requests/1", fmt.Sprintf(`{"status":%q}`, targetStatus))
+		if code != http.StatusOK {
+			t.Fatalf("mark done (%s): %d", targetStatus, code)
+		}
+		got["mark done"] = append(got["mark done"], took)
+		_, took = serve("GET", base+"/ingestions?include_retired=1", "")
+		got["routines read"] = append(got["routines read"], took)
+		_, took = serve("GET", base+"/agenda", "")
+		got["roadmap read"] = append(got["roadmap read"], took)
 	}
 	// Median and worst budgets: a few times what a CI runner takes, far
 	// under what a person notices. A slower board fails here first.
@@ -97,6 +112,10 @@ func TestBoardOperationBudgets(t *testing.T) {
 		"older channel page":    {30 * time.Millisecond, 120 * time.Millisecond},
 		"project list":          {30 * time.Millisecond, 120 * time.Millisecond},
 		"thread list":           {60 * time.Millisecond, 200 * time.Millisecond},
+		"thread detail":         {60 * time.Millisecond, 120 * time.Millisecond}, // CI runner median 20-32 ms (FEN-660)
+		"mark done":             {60 * time.Millisecond, 200 * time.Millisecond},
+		"routines read":         {30 * time.Millisecond, 120 * time.Millisecond},
+		"roadmap read":          {30 * time.Millisecond, 120 * time.Millisecond},
 	}
 	names := make([]string, 0, len(got))
 	for name := range got {

@@ -47,7 +47,12 @@ pub(crate) struct ProviderUsage {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct UsageResets {
+    /// Resets of the week's window (Codex: all; Z.ai: its weekly ones).
     pub count: u32,
+    /// Z.ai's resets of its five hours (FEN-653), shown by that window.
+    pub five_hour: u32,
+    /// The Codex credit Reset spends; empty when Fennec can't spend one
+    /// (Z.ai's are spent on its own page): a count with no button.
     pub credit: String,
 }
 
@@ -68,6 +73,9 @@ pub(crate) struct UsageWindow {
     pub resets_at: String,
     /// How long the window runs (seconds), 0 when its name doesn't say.
     pub span_secs: u64,
+    /// A pool the subscription's agent doesn't draw on (FEN-653: Cursor's
+    /// Other Models, as cursor-agent runs on Auto): not shown, never red.
+    pub aside: bool,
 }
 
 /// One account as the tab shows it; `windows` empty and `readable` false
@@ -106,7 +114,7 @@ pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
             readable,
             windows: if readable { glance(&p.windows) } else { Vec::new() },
             account: p.account.clone(),
-            resets: if readable && p.provider == "codex" { p.resets.clone() } else { None },
+            resets: if readable && matches!(p.provider.as_str(), "codex" | "zai") { p.resets.clone() } else { None },
         };
         if !readable && out.iter().any(|b| !b.readable && b.name == a.name && b.plan == a.plan) {
             continue;
@@ -118,11 +126,14 @@ pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
 
 /// At most two windows, as the TV card: the timed ones shortest first
 /// (5 hours, then 7 days; a per-model week like "7 days · Fable" comes
-/// after the week itself), else the first two (Cursor's model groups).
+/// after the week itself), else the first two (Cursor: its Cursor Models
+/// pool and the Total). Pools the agent doesn't draw on are left out
+/// (FEN-653: Cursor's Other Models, spent, read as Cursor running out).
 fn glance(windows: &[UsageWindow]) -> Vec<Win> {
-    let mut timed: Vec<&UsageWindow> = windows.iter().filter(|w| w.span_secs > 0).collect();
+    let windows: Vec<&UsageWindow> = windows.iter().filter(|w| !w.aside).collect();
+    let mut timed: Vec<&UsageWindow> = windows.iter().copied().filter(|w| w.span_secs > 0).collect();
     timed.sort_by_key(|w| w.span_secs); // stable: Magpie's order within a length
-    let picked: Vec<&UsageWindow> = if timed.is_empty() { windows.iter().take(2).collect() } else { timed.into_iter().take(2).collect() };
+    let picked: Vec<&UsageWindow> = if timed.is_empty() { windows.into_iter().take(2).collect() } else { timed.into_iter().take(2).collect() };
     picked.into_iter().map(|w| Win { name: w.name.clone(), left: w.left.clamp(0.0, 100.0), resets_at: w.resets_at.clone() }).collect()
 }
 
@@ -202,8 +213,9 @@ pub(crate) fn reset_label(at: &str) -> String {
 }
 
 /// When a window renews, as time from now (#755): hours and minutes under
-/// a day ("Resets in 3h 40m"), whole days after ("Resets in 6d"), never
-/// seconds. "" for a window with no renewal time.
+/// a day ("Resets in 3h 40m"), days and hours after ("Resets in 1d 20h",
+/// FEN-653: never rounded to "2d"), never seconds. "" for a window with no
+/// renewal time.
 fn reset_label_in(at: &str, now: DateTime<chrono::Utc>, language: &str) -> String {
     let Ok(t) = DateTime::parse_from_rfc3339(at) else { return String::new() };
     let text = |key: &str| crate::i18n::text_in(key, language);
@@ -219,7 +231,14 @@ fn reset_label_in(at: &str, now: DateTime<chrono::Utc>, language: &str) -> Strin
                 text("usage_resets_in_hm").replace("{h}", &h.to_string()).replace("{m}", &m.to_string())
             }
         }
-        _ => text("usage_resets_in_d").replace("{d}", &((minutes as f64 / 1440.0).round().max(1.0) as i64).to_string()),
+        _ => {
+            let (d, h) = (minutes / 1440, minutes % 1440 / 60);
+            if h == 0 {
+                text("usage_resets_in_d").replace("{d}", &d.to_string())
+            } else {
+                text("usage_resets_in_dh").replace("{d}", &d.to_string()).replace("{h}", &h.to_string())
+            }
+        }
     }
 }
 
@@ -352,19 +371,26 @@ impl FennecWindow {
         self.side_ticking = true;
         self._tasks.push(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
-            let go_on = this.update(cx, |this, cx| {
-                let shown = matches!(this.side_tab, SideTab::Usage | SideTab::Agenda) && !this.side_hidden;
-                if shown {
-                    cx.notify();
-                } else {
-                    this.side_ticking = false;
-                }
-                shown
-            });
+            let go_on = this.update(cx, |this, cx| this.side_tick_once(cx));
             if !matches!(go_on, Ok(true)) {
                 break;
             }
         }));
+    }
+
+    /// One tick: draws the side panel again while Usages or Roadmap is
+    /// shown, and says whether to keep ticking. FEN-658: only the Queue
+    /// pane, where the side panel is; notifying the window built the
+    /// channel's list and every message's text (~300 on a real account)
+    /// once a minute while the window sat idle.
+    pub(super) fn side_tick_once(&mut self, cx: &mut Context<Self>) -> bool {
+        let shown = matches!(self.side_tab, SideTab::Usage | SideTab::Agenda) && !self.side_hidden;
+        if shown {
+            self.notify_queue_pane(cx);
+        } else {
+            self.side_ticking = false;
+        }
+        shown
     }
 
     /// The Usages tab.
@@ -372,16 +398,30 @@ impl FennecWindow {
         let content = self.usage.as_ref().map(|u| {
             let rows = accounts(u);
             if rows.is_empty() {
-                // FEN-414: one light line, nothing else.
-                return div()
+                // FEN-414: one light line, nothing else. FEN-653: its end
+                // says where subscriptions come from and opens it (the menu
+                // bar's Agents, where an agent is signed in).
+                return h_flex()
                     .id("no-usage")
                     .debug_selector(|| "no-usage".into())
                     .py(px(40.0))
-                    .flex()
+                    .px(px(PAD))
+                    .flex_wrap()
                     .justify_center()
+                    .gap(px(2.0))
                     .text_size(px(12.5))
                     .text_color(c("f_muted"))
                     .child(t("no_usage"))
+                    .child(
+                        mark_done::quiet_message_button("usage-sign-in".into(), t("usage_sign_in"), window)
+                            .h_auto()
+                            .px(px(3.0))
+                            .border_0()
+                            .rounded(px(3.0))
+                            .text_size(px(12.5))
+                            .debug_selector(|| "usage-sign-in".into())
+                            .on_click(|_, _, _| super::main_channel::readiness::open_menubar_panel(None)),
+                    )
                     .into_any_element();
             }
             usage_list(rows.iter().enumerate().map(|(i, account)| {
@@ -403,13 +443,15 @@ impl FennecWindow {
 
     fn usage_reset_controls(&self, index: usize, account: &Account, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let resets = account.resets.as_ref()?;
+        // A Codex count is shown even at 0 (known, none left); Z.ai lists
+        // only the resets it has.
+        if resets.count == 0 && account.provider != "codex" {
+            return None;
+        }
         let target = (account.account.clone(), resets.credit.clone());
         let confirming = self.usage_reset.confirming.as_ref() == Some(&target);
-        let available = resets.count > 0 && !resets.credit.is_empty() && !account.account.is_empty();
-        let mut row = h_flex().gap(px(6.0)).flex_none()
-            .child(div().flex_none().whitespace_nowrap().text_size(px(RESET_SIZE)).text_color(c("f_muted"))
-                .debug_selector(move || format!("usage-reset-count-{index}"))
-                .child(t(if resets.count == 1 { "usage_reset_one" } else { "usage_reset_count" }).replace("{n}", &resets.count.to_string())));
+        let available = account.provider == "codex" && resets.count > 0 && !resets.credit.is_empty() && !account.account.is_empty();
+        let mut row = h_flex().gap(px(6.0)).flex_none().child(reset_count(format!("usage-reset-count-{index}"), resets.count));
         if available && !self.usage_reset.pending {
             let pick = target.clone();
             row = row.child(mark_done::quiet_message_button(format!("usage-use-reset-{index}").into(), t("usage_reset"), window)
@@ -482,6 +524,22 @@ impl FennecWindow {
     }
 }
 
+/// "1 reset left" (FEN-653: "1 reset" beside the Reset button read twice),
+/// at the renewal line's size.
+fn reset_count(selector: String, n: u32) -> Div {
+    div()
+        .flex_none()
+        .whitespace_nowrap()
+        .text_size(px(RESET_SIZE))
+        .text_color(c("f_muted"))
+        .debug_selector(move || selector.clone())
+        .child(reset_count_label(n, crate::i18n::language()))
+}
+
+fn reset_count_label(n: u32, language: &str) -> String {
+    crate::i18n::text_in(if n == 1 { "usage_reset_one" } else { "usage_reset_count" }, language).replace("{n}", &n.to_string())
+}
+
 /// Rows under the tabs, hairlines between them (no cards).
 fn usage_list(rows: Vec<AnyElement>) -> Div {
     let n = rows.len();
@@ -506,7 +564,7 @@ const PAD: f32 = 11.0;
 /// no agent (Z.ai, #751: its row had an empty slot). One-colour marks take
 /// the text colour, so they show in both themes. Anything else: an empty
 /// slot, so the names still line up.
-fn logo(provider: &str) -> AnyElement {
+pub(super) fn logo(provider: &str) -> AnyElement {
     if let Some(mark) = plan_mark(provider) {
         return svg().path(SharedString::from(mark)).size(px(ICON)).flex_none().text_color(c("f_text")).into_any_element();
     }
@@ -563,7 +621,14 @@ fn account_view(i: usize, a: &Account, controls: Option<AnyElement>) -> AnyEleme
         .gap(px(7.0))
         .child(head)
         .children(a.windows.iter().enumerate().map(|(j, w)| {
-            let reset = if w.name == "7 days" { controls.take() } else { None };
+            let reset = match w.name.as_str() {
+                "7 days" => controls.take(),
+                // Z.ai's resets of its five hours: a count only (FEN-653).
+                "5 hours" => a.resets.as_ref().filter(|r| r.five_hour > 0).map(|r| {
+                    div().flex_none().mt(px(3.0)).child(reset_count(format!("usage-reset-count-{i}-5h"), r.five_hour)).into_any_element()
+                }),
+                _ => None,
+            };
             window_view(format!("usage-reset-{i}-{j}"), w, reset)
         }))
         .into_any_element()
@@ -609,6 +674,9 @@ fn window_view(id: String, w: &Win, controls: Option<AnyElement>) -> AnyElement 
                 .debug_selector(move || format!("{renewal_id}-renewal"))
                 .id(SharedString::from(id))
                 .mt(px(3.0))
+                // One line whatever sits beside it (FEN-547: the reset count
+                // and button never move the rows); the tooltip has it all.
+                .truncate()
                 .text_size(px(RESET_SIZE))
                 .text_color(c("f_muted"))
                 .tooltip(move |_, cx| cx.new(|_| TextTip(at.clone())).into())
@@ -646,12 +714,12 @@ fn skeleton_rows() -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{accounts, percent, reset_label_in, retry_after, window_label_in, Account, ProviderUsage, Usage, UsageWindow, Win};
+    use super::{accounts, percent, reset_count_label, reset_label_in, retry_after, window_label_in, Account, ProviderUsage, Usage, UsageResets, UsageWindow, Win};
     use chrono::TimeZone;
 
     fn window(name: &str, left: f64, at: &str) -> UsageWindow {
         let span_secs = if name.starts_with("5 hours") { 18_000 } else if name.starts_with("7 days") { 604_800 } else { 0 };
-        UsageWindow { name: name.into(), used: 100.0 - left, left, resets_at: at.into(), span_secs }
+        UsageWindow { name: name.into(), used: 100.0 - left, left, resets_at: at.into(), span_secs, aside: false }
     }
 
     fn win(name: &str, left: f64, at: &str) -> Win {
@@ -672,7 +740,14 @@ mod tests {
                 ProviderUsage {
                     provider: "cursor".into(),
                     name: "Cursor".into(),
-                    windows: vec![window("Cursor Models", 92.0, "c"), window("Other Models", 0.0, "c"), window("Total", 78.0, "c")],
+                    // FEN-653: Other Models is a pool cursor-agent (Auto)
+                    // doesn't draw on; the board marks it aside.
+                    windows: vec![
+                        window("Cursor Models", 92.0, "c"),
+                        UsageWindow { aside: true, ..window("Other Models", 0.0, "c") },
+                        UsageWindow { aside: true, ..window("Grok Bot", 99.0, "c") },
+                        window("Total", 78.0, "c"),
+                    ],
                     ..Default::default()
                 },
                 ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
@@ -695,8 +770,9 @@ mod tests {
             vec![
                 // 5 hours before 7 days; the per-model week is left out.
                 account("claude", "Claude Code", "Team", vec![win("5 hours", 97.0, "a"), win("7 days", 17.0, "b")]),
-                // No timed windows: the first two, as Magpie lists them.
-                account("cursor", "Cursor", "", vec![win("Cursor Models", 92.0, "c"), win("Other Models", 0.0, "c")]),
+                // No timed windows: the first two the agent draws on, as
+                // Magpie lists them; the Total shows what is left overall.
+                account("cursor", "Cursor", "", vec![win("Cursor Models", 92.0, "c"), win("Total", 78.0, "c")]),
                 account("grok", "Grok", "", vec![]),
                 account("codex", "Codex", "Business", vec![]),
             ]
@@ -755,6 +831,8 @@ mod tests {
             "usage_resets_in_h",
             "usage_resets_in_hm",
             "usage_resets_in_d",
+            "usage_resets_in_dh",
+            "usage_sign_in",
             "usage_reset",
             "usage_reset_one",
             "usage_reset_count",
@@ -829,12 +907,54 @@ mod tests {
         assert_eq!(en("2026-12-01T19:40:30Z"), "Resets in 3h 40m");
         assert_eq!(en("2026-12-01T19:00:30Z"), "Resets in 3h");
         assert_eq!(en("2026-12-01T16:41:00Z"), "Resets in 40m");
-        assert_eq!(en("2026-12-08T03:05:53Z"), "Resets in 6d"); // 6 d 11 h: days only
+        // FEN-653: past a day, days and hours, never rounded.
+        assert_eq!(en("2026-12-08T03:05:53Z"), "Resets in 6d 11h");
+        assert_eq!(en("2026-12-03T12:00:30Z"), "Resets in 1d 20h"); // was "2d"
+        assert_eq!(en("2026-12-02T16:00:30Z"), "Resets in 1d");
         assert_eq!(en("2026-12-02T17:00:00Z"), "Resets in 1d");
+        assert_eq!(en("2026-12-03T15:59:30Z"), "Resets in 1d 23h");
         assert_eq!(en("2026-12-01T15:00:00Z"), "Resets soon");
         assert_eq!(en(""), "");
         let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
         assert_eq!(reset_label_in("2026-12-01T19:40:30Z", now, "zh-CN"), zh("usage_resets_in_hm").replace("{h}", "3").replace("{m}", "40"));
-        assert_eq!(reset_label_in("2026-12-08T03:05:53Z", now, "zh-CN"), zh("usage_resets_in_d").replace("{d}", "6"));
+        assert_eq!(reset_label_in("2026-12-03T12:00:30Z", now, "zh-CN"), zh("usage_resets_in_dh").replace("{d}", "1").replace("{h}", "20"));
+        assert_eq!(reset_label_in("2026-12-02T16:00:30Z", now, "zh-CN"), zh("usage_resets_in_d").replace("{d}", "1"));
+    }
+
+    /// FEN-653: the Chinese count beside Reset ("1 reset Reset") read twice;
+    /// the count says what is left.
+    #[test]
+    fn reset_counts_say_what_is_left() {
+        assert_eq!(reset_count_label(1, "en-US"), "1 reset left");
+        assert_eq!(reset_count_label(4, "en-US"), "4 resets left");
+        assert_eq!(reset_count_label(0, "en-US"), "0 resets left");
+        let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
+        assert_eq!(reset_count_label(1, "zh-CN"), zh("usage_reset_one"));
+        assert_eq!(reset_count_label(4, "zh-CN"), zh("usage_reset_count").replace("{n}", "4"));
+        // The count leads with what can still be done, then the number.
+        assert!(zh("usage_reset_count").ends_with("{n} \u{6b21}"), "{}", zh("usage_reset_count"));
+        for language in ["zh-TW", "ja", "ko"] {
+            for key in ["usage_reset_one", "usage_reset_count", "usage_resets_in_dh", "usage_sign_in"] {
+                let text = crate::i18n::text_in(key, language);
+                assert_ne!(text, crate::i18n::text_in(key, "en-US"), "{key} has no {language}");
+            }
+        }
+    }
+
+    /// FEN-653: Z.ai's resets show as counts with no button (they are spent
+    /// on Z.ai's page); Claude's stay unknown.
+    #[test]
+    fn zai_resets_are_shown_and_claude_stays_unknown() {
+        let zai = ProviderUsage {
+            provider: "zai".into(),
+            name: "Z.ai".into(),
+            windows: vec![window("5 hours", 100.0, ""), window("7 days", 0.0, "z")],
+            resets: Some(UsageResets { count: 4, five_hour: 0, credit: String::new() }),
+            ..Default::default()
+        };
+        let claude = ProviderUsage { provider: "claude".into(), resets: Some(UsageResets { count: 2, ..Default::default() }), ..zai.clone() };
+        let rows = accounts(&Usage { providers: vec![zai, claude], ..Default::default() });
+        assert_eq!(rows[0].resets.as_ref().map(|r| (r.count, r.credit.is_empty())), Some((4, true)));
+        assert_eq!(rows[1].resets, None);
     }
 }

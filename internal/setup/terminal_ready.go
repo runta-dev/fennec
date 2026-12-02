@@ -26,6 +26,19 @@ bin="$HOME/.local/fennec/terminal/$digest/fennec-terminal"
 test -x "$bin"
 printf '%%s  %%s\n' "$digest" "$bin" | sha256sum -c - >/dev/null
 "$HOME/.local/bin/herdr-core" server status >/dev/null 2>&1
+# Switch the stable link before serve starts: serve's first board connection
+# restarts fennec-queues.service at whatever the link resolves to (FEN-656).
+bin_dir="$HOME/.local/fennec/bin"
+mkdir -p "$bin_dir"
+chmod 700 "$bin_dir"
+if [ "$(readlink "$bin_dir/fennec-terminal" 2>/dev/null || true)" != "$bin" ]; then
+ tmp_link="$bin_dir/.terminal-ready-$$"
+ rm -f "$tmp_link"
+ ln -s "$bin" "$tmp_link"
+ mv -f "$tmp_link" "$bin_dir/fennec-terminal"
+fi
+entry="$HOME/.local/bin/fennec-escalate"
+if [ ! -e "$entry" ] || [ -L "$entry" ]; then mkdir -p "$HOME/.local/bin"; ln -sfn "$bin_dir/fennec-terminal" "$entry"; fi
 exec "$bin" serve --protocol=%d
 `, digests["amd64"], digests["arm64"], protocol), nil
 }

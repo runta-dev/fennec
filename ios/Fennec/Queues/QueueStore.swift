@@ -90,6 +90,9 @@ final class QueueStore {
 
     // MARK: Reading
 
+    /// True when the store has either a live Go core or an injected board caller.
+    private var hasBackend: Bool { core != nil || boardCaller != nil }
+
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
         if let boardCaller { return try await boardCaller(method, path, body) }
         guard let core else { throw QueueError.demo }
@@ -103,13 +106,25 @@ final class QueueStore {
         try JSONDecoder().decode(T.self, from: try await call("GET", path))
     }
 
+    /// FEN-650: the models Fennec replies on, in the order set in Settings
+    /// (one setting for every project, kept on the cloud computer).
+    func modelOrder() async throws -> ModelOrderList {
+        if core == nil && boardCaller == nil { return ModelOrderList.demo }
+        return try await get("/v1/model_order", as: ModelOrderList.self)
+    }
+
+    func saveModelOrder(_ providers: [String]) async throws -> ModelOrderList {
+        if core == nil && boardCaller == nil { return ModelOrderList.demo.ordered(providers) }
+        return try JSONDecoder().decode(ModelOrderList.self, from: try await call("POST", "/v1/model_order", ["providers": providers]))
+    }
+
     func routines(_ project: String) async throws -> RoutineFeed {
-        if core == nil { return RoutineDemo.feed }
+        if !hasBackend { return RoutineDemo.feed }
         return try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)
     }
 
     func routine(_ project: String, name: String, before: Int? = nil) async throws -> RoutineDetail {
-        if core == nil, let status = RoutineDemo.feed.ingestions?.first(where: { $0.name == name }) {
+        if !hasBackend, let status = RoutineDemo.feed.ingestions?.first(where: { $0.name == name }) {
             return RoutineDetail(status: status, events: [], more: false)
         }
         let query = before.map { "?before=\($0)" } ?? ""
@@ -121,7 +136,7 @@ final class QueueStore {
     }
 
     func routineChannel(_ project: String, before: Int? = nil) async throws -> RoutineChannel {
-        if core == nil { return RoutineChannel(messages: [], working: false) }
+        if !hasBackend { return RoutineChannel(messages: [], working: false) }
         let page = before.map { "/before/\($0)/last/80" } ?? "/last/80"
         return try await get("/v1/projects/\(project)/main/bare\(page)", as: RoutineChannel.self)
     }
@@ -162,7 +177,7 @@ final class QueueStore {
     /// the same time (FEN-60). A refresh asked for while one is running
     /// waits for that one instead of starting a second.
     func refresh() async {
-        guard core != nil else { return }
+        guard hasBackend else { return }
         if let running = refreshing {
             await running.value
             // It read the queue that was open then; another was picked since.
@@ -181,7 +196,7 @@ final class QueueStore {
 
     private func readRequests(_ project: String?) async throws -> [BoardRequest]? {
         guard let project else { return nil }
-        return try await get("/v1/projects/\(project)/requests", as: [BoardRequest].self)
+        return try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self)
     }
 
     private func readBoard() async {
@@ -223,7 +238,7 @@ final class QueueStore {
     }
 
     func loadRequests(_ project: String) async throws {
-        applyRequests(project, try await get("/v1/projects/\(project)/requests", as: [BoardRequest].self))
+        applyRequests(project, try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self))
     }
 
     private func applyRequests(_ project: String, _ read: [BoardRequest]) {
@@ -434,11 +449,17 @@ final class QueueStore {
         Task.detached(priority: .utility) { try? data.write(to: cache, options: .atomic) }
     }
 
+    @ObservationIgnored private var threadLoads: [String: Task<BoardRequest, Error>] = [:]
+
     func loadThread(_ project: String, _ number: Int) async {
         let number = boardNumber(project, number)
-        guard core != nil, number > 0 else { return }
+        guard hasBackend, number > 0 else { return }
         let key = "\(project)/\(number)"
-        if let request = try? await get("/v1/projects/\(project)/requests/\(number)", as: BoardRequest.self) {
+        let pending = threadLoads[key]
+        let task = pending ?? Task { try await self.get("/v1/projects/\(project)/requests/\(number)?view=mobile", as: BoardRequest.self) }
+        if pending == nil { threadLoads[key] = task }
+        defer { if pending == nil { threadLoads[key] = nil } }
+        if let request = try? await task.value {
             threadLoadFailed.remove(key)
             applyThread(project, number, request)
         } else if threads[key] == nil {
@@ -450,6 +471,7 @@ final class QueueStore {
         var request = read
         if pendingStatus.contains("\(project)/\(number)"), let local = thread(project, number) { request.status = local.status }
         mergePendingReplies(project, number, into: &request)
+        guard threads["\(project)/\(number)"] != request else { return }
         threads["\(project)/\(number)"] = request
         if var list = requests[project], let i = list.firstIndex(where: { $0.number == number }) {
             list[i].status = request.status
@@ -459,7 +481,7 @@ final class QueueStore {
     }
 
     func loadKnowledge(_ project: String, more: Bool = false) async {
-        guard core != nil || knowledgeReader != nil, !knowledgeLoading.contains(project) else { return }
+        guard hasBackend || knowledgeReader != nil, !knowledgeLoading.contains(project) else { return }
         let offset = more ? knowledgeNext[project] ?? 0 : 0
         if more && offset == 0 { return }
         knowledgeLoading.insert(project)
@@ -491,7 +513,7 @@ final class QueueStore {
     }
 
     func loadKnowledgeNote(_ project: String, _ id: String) async {
-        guard core != nil || knowledgeReader != nil else { return }
+        guard hasBackend || knowledgeReader != nil else { return }
         let key = "\(project)/\(id)"
         let generation = agendaGeneration[project, default: 0]
         guard !knowledgeNoteLoading.contains(key) else { return }
@@ -541,7 +563,7 @@ final class QueueStore {
     /// Runs a change, then reloads what it touched. False if it failed.
     @discardableResult
     private func change(_ project: String, number: Int? = nil, _ work: () async throws -> Void) async -> Bool {
-        if core == nil { return true }
+        if !hasBackend { return true }
         do {
             try await work()
             try? await loadRequests(project)
@@ -592,7 +614,7 @@ final class QueueStore {
         let first = trimmed.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
         let title = first.isEmpty ? L10n.text("desktop.image_request") : String(first.prefix(200))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if core == nil { return demoPost(project, title: title, text: trimmed, agent: agent).number }
+        if !hasBackend { return demoPost(project, title: title, text: trimmed, agent: agent).number }
 
         let number = nextLocalNumber
         nextLocalNumber -= 1
@@ -670,7 +692,7 @@ final class QueueStore {
     /// Replies to one thread reach the board in order. A failed one is
     /// taken out again, with an error tap; the thread puts its text back.
     func reply(_ project: String, _ number: Int, text: String, images: [BoardAttachment] = []) async -> Bool {
-        if core == nil { demoReply(project, number, text: text, images: images); return true }
+        if !hasBackend { demoReply(project, number, text: text, images: images); return true }
         // A new request still being posted gets its board number first.
         guard let shown = await onBoard(project, boardNumber(project, number)) else { return false }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -761,17 +783,28 @@ final class QueueStore {
         if justResolved != nil {
             Task { try? await Task.sleep(for: .seconds(4)); if justResolved == key { justResolved = nil } }
         }
-        if core == nil { return }
+        if !hasBackend { return }
         pendingStatus.insert(key)
-        let ok = await change(project, number: number) {
+        do {
+            let data: Data
             if status == "resolved" {
-                _ = try await call("POST", "/v1/projects/\(project)/requests/\(number)/actions", ["action": "done", "author": author])
+                data = try await call("POST", "/v1/projects/\(project)/requests/\(number)/actions?receipt=1", ["action": "done", "author": author])
             } else {
-                _ = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)", ["status": status])
+                data = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)?receipt=1", ["status": status])
             }
-        }
-        pendingStatus.remove(key)
-        if !ok {
+            let receipt = try JSONDecoder().decode(BoardRequest.self, from: data)
+            guard receipt.number == number else { throw URLError(.badServerResponse) }
+            pendingStatus.remove(key)
+            demoUpdate(project, number) {
+                $0.status = receipt.status
+                $0.updated = receipt.updated
+                $0.failure = receipt.failure
+                $0.closed = receipt.closed
+            }
+            saveCache()
+        } catch {
+            pendingStatus.remove(key)
+            actionError = error.localizedDescription
             if justResolved == key { justResolved = nil }
             withAnimation(.smooth(duration: 0.3)) { demoUpdate(project, number) { $0.status = previous } }
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -780,7 +813,7 @@ final class QueueStore {
 
     /// Links `number` to `to` as "related" or "duplicate"; "" removes the link.
     func link(_ project: String, _ number: Int, to: Int, kind: String) async {
-        if core == nil { demoLink(project, number, to: to, kind: kind); return }
+        if !hasBackend { demoLink(project, number, to: to, kind: kind); return }
         guard let number = await onBoard(project, number) else { return }
         await change(project, number: number) {
             _ = try await call("POST", "/v1/projects/\(project)/requests/\(number)/links", ["number": to, "kind": kind, "author": author])
@@ -788,7 +821,7 @@ final class QueueStore {
     }
 
     func update(_ project: String, _ change: [String: Any]) async -> Bool {
-        if core == nil { return true }
+        if !hasBackend { return true }
         do {
             let updated = try JSONDecoder().decode(BoardProject.self, from: try await call("PATCH", "/v1/projects/\(project)", change))
             if let i = projects.firstIndex(where: { $0.id == project }) { projects[i] = updated }

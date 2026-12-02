@@ -73,3 +73,26 @@ for (const status of [undefined,'paused','failed','unavailable','unknown','check
  const buttons=card.children.flatMap(x=>x.children).filter(x=>x.tag==='button');
  assert.equal(buttons.length,status==='not_created'?1:0,`${status} creation eligibility`);
 }
+
+// FEN-666: the badge is a short state; it must not repeat the sentence below it
+// ("Checking cloud computer status" was shown twice while the status loaded).
+for (const status of [undefined,'unknown','checking','connecting','offline','not_created','creating','unavailable']) {
+ const card=element('card');
+ const context=vm.createContext({lastMetricsPayload:{ready:false,status},ensureRuntimeMetricsCard:()=>card,document:{createElement:element},translate:x=>x});
+ vm.runInContext(render,context);
+ vm.runInContext('drawRuntimeMetrics()',context);
+ const [head,body]=card.children;
+ const badge=head.children[1].textContent;
+ const message=body.children[0].textContent;
+ assert.notEqual(badge,message,`${status} badge repeats the message`);
+}
+const catalog = JSON.parse(fs.readFileSync(path.join(uiRoot, 'translations.json'), 'utf8')).messages;
+for (const locale of ['en-US','zh-CN']) assert.ok(catalog['ui.checking']?.[locale], `ui.checking ${locale}`);
+
+// FEN-666: offline, the Mac app never asked the daemon, so the card kept its
+// last numbers (or "Checking…") instead of saying the Mac is offline.
+const swift = fs.readFileSync(path.join(uiRoot, '..', 'Fennec.swift'), 'utf8');
+const loadMetrics = swift.match(/private func loadMetrics\(\) \{[\s\S]*?\n    \}/)[0];
+assert.ok(!/guard authorized, isOnline/.test(loadMetrics), 'loadMetrics must not return silently offline');
+assert.ok(loadMetrics.includes('guard isOnline else { render("renderRuntimeMetrics", [["ready": false, "status": "offline"]])'), 'offline renders the offline card');
+assert.ok(!/authorized, isOnline, visibleRefreshTab == "computers"/.test(swift), 'the Computers poll keeps running offline');

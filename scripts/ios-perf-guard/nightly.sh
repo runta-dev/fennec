@@ -1,0 +1,134 @@
+#!/bin/bash
+# FEN-649 nightly iOS performance guard, run on the cloud computer
+# (ios-perf-guard.timer). Measures origin/main on Jarvis iOS Simulator:
+#   1. generates a real-account-scale fixture from a copy of ~/.fen/board,
+#   2. builds Fennec + FennecTests + FennecUITests on Jarvis in an isolated worktree,
+#   3. runs IOSPerformanceBenchmarkTests (UI + Network + Weak 3G) and
+#      IOSLaunchPerformanceUITests (cold start, warm start, post-login),
+#   4. judges p95 budgets and 2-consecutive-run median regressions, writing
+#      $RESULTS/{status.txt,latest.md,latest.json,history.jsonl,runs/}.
+# Exit 0 = PASS, 1 = benchmark failure, 2 = harness/infrastructure error.
+set -u
+: "${HOME:=$(getent passwd "$(id -u)" | cut -d: -f6)}"
+export HOME
+export PATH=/usr/local/go/bin:$PATH
+
+RESULTS=${IOS_PERF_GUARD_RESULTS:-$HOME/.fen/ios-perf-guard}
+REPO=${IOS_PERF_GUARD_REPO:-$HOME/repos/runta-dev/fennec}
+TREE=${IOS_PERF_GUARD_TREE:-$HOME/repos/runta-dev/fennec-ios-perf-guard}
+WORKER=${IOS_PERF_GUARD_WORKER:-shiqis-jarvis}
+BOARD=${IOS_PERF_GUARD_BOARD:-$HOME/.fen/board}
+SIM_NAME=${IOS_PERF_GUARD_SIM:-FennecPerfGuard}
+
+mkdir -p "$RESULTS"
+exec 8>"$RESULTS/.lock"
+flock -n 8 || { echo "another ios-perf-guard run is going"; exit 2; }
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
+
+git -C "$REPO" fetch -q origin main || { log "fetch failed"; exit 2; }
+SHA=${1:-$(git -C "$REPO" rev-parse origin/main)}
+if [ ! -d "$TREE" ]; then git -C "$REPO" worktree add -q --detach "$TREE" "$SHA" || exit 2; fi
+git -C "$TREE" checkout -q --detach --force "$SHA" || exit 2
+
+work=$(mktemp -d /tmp/ios-perf-guard.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+log "measuring iOS commit $SHA in $work"
+
+(cd "$TREE" && go build -o "$work/ios-perf-guard" ./scripts/ios-perf-guard) || { log "build ios-perf-guard failed"; exit 2; }
+(cd "$TREE" && go build -o "$work/perf-guard" ./scripts/perf-guard) || { log "build perf-guard failed"; exit 2; }
+
+# Build real-account-scale fixture from a copy of the board (live board never written).
+if [ -n "${IOS_PERF_GUARD_FIXTURE:-}" ]; then
+  cp "$IOS_PERF_GUARD_FIXTURE" "$work/fixture.json" || exit 2
+else
+  mkdir -p "$work/home/.fen"
+  cp -a "$BOARD" "$work/home/.fen/board" || exit 2
+  "$work/perf-guard" fixture -home "$work/home" -out "$work/fixture.json" || exit 2
+fi
+chmod 600 "$work/fixture.json"
+cp "$work/fixture.json" "$RESULTS/fixture.json"
+sha256sum "$RESULTS/fixture.json" > "$RESULTS/fixture.sha256"
+
+SSH_OPTS=(-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20)
+
+# Upload compressed fixture and execute XCTest suites on Jarvis Simulator.
+remote_dir='~/.cache/ios-perf-guard'
+if ! gzip -9 -c "$work/fixture.json" | ssh "${SSH_OPTS[@]}" "$WORKER" "umask 077; mkdir -p $remote_dir /tmp/fennec-ios-perf && gunzip > /tmp/fennec-ios-perf/fixture.json"; then
+  log "failed to upload fixture to $WORKER"
+  exit 2
+fi
+
+ssh_rc=0
+ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
+  export PATH=\$HOME/go/bin:/opt/homebrew/bin:/usr/local/go/bin:\$PATH
+  cd ~/repos/runta-dev/fennec
+  git fetch -q origin main
+  wt=\$HOME/repos/runta-dev/fennec-ios-perf-guard
+  if [ ! -d \"\$wt\" ]; then
+    git worktree add -q --detach \"\$wt\" \"$SHA\"
+  else
+    git -C \"\$wt\" checkout -q --detach --force \"$SHA\"
+  fi
+  mobile_tree=\$(git -C \"\$wt\" rev-parse HEAD:mobile)
+  core_cache=\$HOME/.cache/ios-perf-guard/core-\$mobile_tree
+  if [ ! -d \"\$core_cache/FennecCore.xcframework\" ]; then
+    (cd \"\$wt\" && make ios-core > $remote_dir/core.log 2>&1)
+    rm -rf \"\$core_cache\" && mkdir -p \"\$core_cache\"
+    ditto \"\$wt/ios/Frameworks/FennecCore.xcframework\" \"\$core_cache/FennecCore.xcframework\"
+  else
+    mkdir -p \"\$wt/ios/Frameworks\"
+    ditto \"\$core_cache/FennecCore.xcframework\" \"\$wt/ios/Frameworks/FennecCore.xcframework\"
+  fi
+  (cd \"\$wt/ios\" && xcodegen generate >/dev/null)
+
+  # Ensure a dedicated iPhone 18 Pro simulator clone exists so we never touch other agents' simulators.
+  udid=\$(xcrun simctl list devices available | grep -m1 \"^[[:space:]]*$SIM_NAME (\" | sed -E 's/.*\\(([0-9A-F-]+)\\).*/\\1/' || true)
+  if [ -z \"\$udid\" ]; then
+    base=\$(xcrun simctl list devices available | grep -m1 '^[[:space:]]*iPhone 18 Pro (' | sed -E 's/.*\\(([0-9A-F-]+)\\).*/\\1/')
+    udid=\$(xcrun simctl clone \"\$base\" \"$SIM_NAME\")
+  fi
+  xcrun simctl boot \"\$udid\" 2>/dev/null || true
+  xcrun simctl bootstatus \"\$udid\" -b
+
+  rm -f /tmp/fennec-ios-perf/unit-bench.json /tmp/fennec-ios-perf/launch-bench.json
+  dd=$remote_dir/DerivedData
+  mkdir -p \"\$dd\"
+
+  xcodebuild -project \"\$wt/ios/Fennec.xcodeproj\" -scheme Fennec \
+    -destination \"id=\$udid\" -derivedDataPath \"\$dd\" \
+    -skipPackagePluginValidation -skipMacroValidation \
+    CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+    build-for-testing > $remote_dir/build.log 2>&1
+
+  xcodebuild -project \"\$wt/ios/Fennec.xcodeproj\" -scheme Fennec \
+    -destination \"id=\$udid\" -derivedDataPath \"\$dd\" \
+    -skipPackagePluginValidation -skipMacroValidation \
+    -only-testing:FennecTests/IOSPerformanceBenchmarkTests/testFullIOSBenchmarkSuite \
+    test-without-building > $remote_dir/unit.log 2>&1
+
+  xcodebuild -project \"\$wt/ios/Fennec.xcodeproj\" -scheme Fennec \
+    -destination \"id=\$udid\" -derivedDataPath \"\$dd\" \
+    -skipPackagePluginValidation -skipMacroValidation \
+    -only-testing:FennecUITests/IOSLaunchPerformanceUITests/testLaunchAndLoginBenchmarks \
+    test-without-building > $remote_dir/launch.log 2>&1
+
+  rm -f /tmp/fennec-ios-perf/fixture.json
+" || ssh_rc=$?
+
+reports=()
+if scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/unit-bench.json" "$work/raw-unit.json" 2>/dev/null; then
+  cp "$work/raw-unit.json" "$RESULTS/raw-unit.json"
+  reports+=("$work/raw-unit.json")
+fi
+if scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/launch-bench.json" "$work/raw-launch.json" 2>/dev/null; then
+  cp "$work/raw-launch.json" "$RESULTS/raw-launch.json"
+  reports+=("$work/raw-launch.json")
+fi
+ssh "${SSH_OPTS[@]}" "$WORKER" "rm -f /tmp/fennec-ios-perf/fixture.json" 2>/dev/null || true
+
+if [ "${#reports[@]}" -eq 0 ]; then
+  log "no iOS benchmark reports produced (ssh_rc=$ssh_rc)"
+  exit 2
+fi
+
+"$work/ios-perf-guard" judge -results "$RESULTS" -source "$SHA" "${reports[@]}"

@@ -2,9 +2,12 @@ package cli
 
 import (
 	"context"
+	"fennec/internal/commandstream"
 	"fennec/internal/setup"
 	"fmt"
 	"golang.org/x/crypto/ssh"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -149,5 +152,27 @@ func TestPartialAgentCompletionRetainsVerifiedPeerAndReplacesFailure(t *testing.
 	}
 	if results[0].Status != "installation_failed" {
 		t.Fatal("failed recheck hid behind old success", results)
+	}
+}
+
+// Setup commands ride the resident command stream, whose exit is a
+// *commandstream.ExitError. A vendor download failing there (curl exit 28 on
+// a stalled CDN) must mark that one agent, not fail the whole preparation.
+func TestResidentStreamInstallExitMarksOnlyThatAgent(t *testing.T) {
+	var results []string
+	err := prepareAgentsIndependently(context.Background(), []setup.Agent{{ID: "cursor"}, {ID: "claude"}}, []setup.AgentRoute{{Agent: "cursor"}, {Agent: "claude"}}, func(_ context.Context, a setup.Agent) error {
+		if a.ID == "cursor" {
+			return fmt.Errorf("%w: curl: (28) Operation timed out", &commandstream.ExitError{Code: 28})
+		}
+		return nil
+	}, func(_ context.Context, r setup.AgentRoute) ([]setup.RouteResult, error) {
+		return []setup.RouteResult{{Agent: r.Agent, Status: "configured"}}, nil
+	}, func(r []setup.RouteResult) { results = append(results, r[0].Agent+":"+r[0].Status) })
+	if err != nil {
+		t.Fatalf("one agent's failed download failed preparation: %v", err)
+	}
+	sort.Strings(results)
+	if got := strings.Join(results, ","); got != "claude:configured,cursor:installation_failed" {
+		t.Fatal(got)
 	}
 }

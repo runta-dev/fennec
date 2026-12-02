@@ -1,86 +1,143 @@
-# Performance guard (FEN-600)
+# Performance guard (FEN-600, FEN-648, FEN-669)
 
-Two guards keep Fennec's everyday operations fast.
+Two automated guards keep Fennec Desktop, Menubar, cloud board, and Mac→cloud
+network operations fast.
 
 **On every push (CI, Linux):** `make test-board-performance` times the cloud
-board operations behind sending, opening and scrolling a channel and listing
-projects and threads. It runs on a board the size of a real account: 30
-projects, a full 500-message channel with ~1.7 KB messages, and 300 threads.
-A median or worst time over its budget fails the build.
+board operations behind project listing, channel paging, thread list & detail,
+sending + long-poll wake, Mark done status changes, Routines, and Roadmap on a
+synthetic board sized like a real account (30 projects, 500-message channel with
+~1.7 KB messages, 300 threads). Any median or worst time over budget fails CI.
 
 **Every night (cloud computer, `perf-guard.timer`, 04:10 UTC+8):**
-`scripts/perf-guard/nightly.sh` measures `origin/main` end to end and keeps
-a history. It needs no account and wakes no owner agent.
+`scripts/perf-guard/nightly.sh` measures `origin/main` end to end and appends to
+history. It needs no interactive account and wakes no owner agent.
 
-1. **Board**, on a copy of the real board. The copy receives the posts; the
-   live board is never written.
-2. **Desktop**, on Jarvis. A build of the commit runs as a separate
-   background Desktop process: it never takes focus or touches anyone's
-   window, drafts or selection. It reads a preview fixture made from the
-   same board copy, so it has the account's real projects, channel lengths
-   and threads, with no network. The board's answer to a send is held for
-   3 s, so the bubble must appear without waiting for it.
-3. **The Mac's send path**, when the Mac is online. `fen board-call` on the
-   Mac sends a POST to a project that does not exist (404: nothing is stored
-   and no agent wakes) and reads the channel head, through the daemon and
-   the resident stream.
+1. **Cloud-local board (`board.*`)**, on a copy of the live board. Posts and
+   status toggles run only against the copy; the live board is never written.
+2. **Desktop UI (`desktop.*`)**, on Jarvis in a separate background Desktop
+   process using an isolated channel cache and a preview fixture generated from
+   the board copy (real project count, channel lengths, threads, and a synthetic
+   pending form message, with no network). Sends hold the board reply for 3 s so
+   optimistic bubbles must appear without waiting.
+3. **Menubar UI (`menubar.*`)**, on Jarvis in an isolated background
+   non-activating `NSPanel` + `WKWebView` (`FENNEC_MENUBAR_BENCH`), measuring
+   cold load and repeated popup open-to-interactive without stealing focus or
+   touching the running daemon.
+4. **Mac local & Mac → cloud network (`mac.*`)**, when the Mac is online.
+   Separates local daemon replica reads (`mac.local_daemon_ms`) from Mac→cloud
+   TTFB (`mac.ttfb_ms`), network RTT (`mac.network_rtt_ms`), and per-operation
+   round trips over the resident stream (`project_list`, `channel_head`,
+   `channel_page`, `older_page`, `thread_list`, `thread_detail`, `routines`,
+   `roadmap`, and safe 404 write probes for `send` and `mark_done`).
+   Each read is the one the Desktop makes over the cloud link: `thread_list`
+   is the Queue's first `/requests/index` page (FEN-665; the whole
+   `/requests` list, ~1 MB on a busy project, is read from the Mac's replica,
+   and over the link took ~5.5 s), `channel_page` the bare `last/30` page.
+   Cloud egress is paced (bulk ~96 KB/s), so a Mac→cloud read costs about
+   one round trip plus its gzipped size at that rate: keep payloads small.
+5. **System keyboard to compositor pixels**, in an exclusively leased Tart VM
+   on Jarvis. `vm-input.sh` installs the same signed build in the disposable
+   guest, prepares its main composer, and injects RFB key-down/key-up events
+   through Virtualization.Framework's virtual keyboard. It never activates or
+   types into a host window. The guest is released even on failure.
 
-| Check (metric) | Budget (worst) |
-| --- | ---: |
-| Send: Enter to the message on screen (`desktop.send_to_bubble_ms`) | 200 ms |
-| Open a cached channel (`desktop.open_channel_ms`) | 200 ms |
-| Switch project (`desktop.switch_project_ms`) | 200 ms |
-| Open a thread (`desktop.open_thread_ms`) | 300 ms |
-| Open Sessions / Roadmap / Routines (`desktop.tab_*_ms`) | 250 ms |
-| Scroll a long channel: worst / p95 frame (`desktop.scroll_*_frame_ms`) | 50 / 16.7 ms |
-| Cold start to the first channel (`desktop.cold_start_ms`) | 3000 ms |
-| Idle: animation frames per second (`desktop.idle_animation_frames_per_s`) | 0.5 |
-| Idle: main-thread CPU (`desktop.idle_main_cpu_pct`) | 3 % |
-| Board: store a sent message (`board.post_message_ms`) | 300 ms |
-| Board: wake the channel's long poll (`board.wait_wakes_ms`) | 50 ms |
-| Board: channel page / older page (`board.*_page_ms`) | 80 ms |
-| Board: project list / thread list (`board.project_list_ms`, `board.thread_list_ms`) | 100 / 150 ms |
-| Mac → cloud send round trip / channel read (`mac.*_ms`) | 1000 ms |
+## First visits and system input (FEN-669)
 
-A run fails when a metric's worst sample is over budget, when its median is
-more than 30% (and more than a small slack) above the median of the last
-five good runs, or when an expected metric has no samples.
+The original `open_cold` clears in-memory channel state after already visiting
+the channel. Although preview runs use an empty isolated disk cache and skip
+disk writes, it does not prove a first visit to a previously unseen channel.
+`open_first` instead opens ten distinct fixture project IDs, each exactly once.
+They share the real channel workload through the fixture's server responses,
+but have no current, kept, or on-disk channel state. The action refuses a cache
+hit. The fixture aliases exist only in the private runner fixture, deleted
+afterward. Its 300 ms p95 budget matches the existing cold-channel budget;
+the boundary remains action dispatch to visible-row CPU paint, not WAN fetch.
+Nightly invokes `desktop -only open_first` in a separate process and report,
+so these extra sidebar projects cannot change the original 41 workloads.
 
-## Where the results are and how to read them
+`desktop.system_input_to_pixels_ms` starts the host monotonic clock immediately
+before the RFB key-down write and ends when the received guest compositor
+framebuffer matches the new glyph. A preparation command focuses the real
+composer and seeds `i`; calibration and all measured `m` and BackSpace events
+go through the VM keyboard, never `set_value` or application event dispatch.
+Preparation activates only the guest application and then stops the synthetic
+background frame driver before timing; input uses the normal display path.
+The VM receives a fixed additional 30-second settling period before samples.
+Calibration compares settled `i`/`im` images, excludes changing pixels such as
+the caret, and requires a two-dimensional glyph. Each of 50 samples first
+observes the reset pixels, preventing stale typed frames from passing. A
+missing glyph, failed reset, partial run, or unavailable VM fails closed.
 
-Results are in `~/.fen/perf-guard/` on the cloud computer:
+The report includes every sample, p50/p95/worst, capture round-trip samples,
+glyph pixel count, before/after composer crops, source, host/guest OS and
+hardware, host load, Tart version, UTC timestamp, and the exact boundary.
+Location/provider are explicitly unknown; transport is local host loopback,
+with no cloud server. This is a virtual keyboard-to-observed-compositor
+measurement, **not hardware key-switch-to-photon latency**: it includes guest
+input, rendering, composition and VNC capture/transport, and excludes keyboard
+electronics and physical display scanout. Capture cost is not subtracted.
+One authenticated loopback RFB connection carries keys and pixel updates;
+connection setup is outside the per-key measurement.
+It must not be compared directly with CPU-paint-only or real-device numbers.
 
-- `latest.md`: the verdict, `PASS` or `FAIL`, in its first line. Each
-  failure line gives the check, its value in ms, the budget or previous
-  median, and the commit range where it slowed down: `slow since
-  <last good>..<this run>`. A table of every check follows.
-- `latest.json`: the same data, machine-readable (`run.passed`,
-  `run.failed[]` with `metric`, `kind` (budget, regression or missing),
-  `value_ms`, `limit_ms`, `baseline_ms`, `since`, `until`).
-- `history.jsonl`: one line per run (commit, medians, worst values,
-  failures). `runs/<time>.json` keeps every run, and `raw-*.json` keeps the
-  last raw reports.
-- The timer's journal: `journalctl -u perf-guard`.
+The p95 ceiling is **100 ms**, using Google's RAIL input-to-paint response goal
+(`https://web.dev/articles/rail`, Response section: tap-to-paint under 100 ms).
+This is an end-to-end responsiveness ceiling, not a claim that 100 ms typing
+is ideal or a measured Grok Bot result. The existing two-consecutive-run
+20% median regression guard also applies, with 10 ms noise slack. Both new
+metrics are required, increasing the existing suite from 41 to 43 checks;
+the same `latest.md` and failure Routine handle regressions and missing data.
 
-To find the exact commit inside a `since..until` range, run the guard on
-each commit: `scripts/perf-guard/nightly.sh <sha>`.
+iOS's existing 29 checks do not claim hardware input-to-presentation coverage.
+This probe targets the macOS virtual keyboard/compositor; it does not relabel
+XCUITest `typeText` return time or SwiftUI layout callbacks as displayed pixels.
+The Tart base has no Xcode/iOS simulator, so iOS physical-input coverage remains
+outside this run rather than contributing a misleading baseline.
 
-## Running parts by hand
+## Pass / fail rules
+
+- **Threshold (p95):** any metric whose `p95` exceeds its budget fails
+  immediately (`kind: "budget"`).
+- **Regression (median, 2 consecutive runs):** if a metric's median is more than
+  **20%** (+ noise slack) slower than the median of the last five clean runs:
+  - 1st consecutive slow run: recorded in `warnings` (`regression_pending`).
+  - 2nd consecutive slow run: fails the run (`kind: "regression"`) and names the
+    commit range `since..until`.
+- **Missing required metric:** any missing `desktop.*`, `menubar.*`, or
+  `board.*` metric fails (`kind: "missing"`). `mac.*` metrics are skipped when
+  the Mac is offline.
+
+## Results location and format (for Routines)
+
+Results are stored on the cloud computer in `~/.fen/perf-guard/`:
+
+- `latest.md`:
+  - **Line 1** is a single-line status summary for automated monitoring:
+    - `STATUS: PASS | commit=<sha8> | 0 failed | <N> checks`
+    - `STATUS: FAIL | commit=<sha8> | <K> failed: <metric1>, <metric2>`
+  - Followed by failure/warning bullets (metric, ms, budget/baseline,
+    `slow since <good>..<bad>`) and a full Markdown table (`Check | Category |
+    Median | p95 | Worst | Budget | Status`).
+- `latest.json`: machine-readable JSON with top-level `"status_line"`, `"run"`
+  (`passed`, `status_line`, `medians`, `p95`, `worst`, `counts`, `failed[]`,
+  `warnings[]`, `skipped[]`), `"provenance"`, and `"notes"`.
+- `history.jsonl`: append-only JSONL, one `Run` object per execution.
+- `runs/<timestamp>.json`: immutable per-run JSON snapshots.
+- `raw-board.json`, `raw-desktop.json`, `raw-first-visit.json`, `raw-input.json`, `raw-menubar.json`, `raw-mac.json`:
+  latest raw component reports with full sample arrays and provenance.
+- Systemd journal: `journalctl -u perf-guard`.
+
+## Running manually
 
 ```sh
 go build -o /tmp/perf-guard ./scripts/perf-guard
-/tmp/perf-guard fixture -home <copy> -out fixture.json   # preview fixture
-/tmp/perf-guard board -home <copy> -out board.json       # board times
-/tmp/perf-guard desktop -binary .../fennec-desktop -fixture fixture.json -dir /tmp/pg -out desktop.json  # macOS
-/tmp/perf-guard judge -results /tmp/pg-results -source <sha> board.json desktop.json
+/tmp/perf-guard fixture -home <copy> -out fixture.json
+/tmp/perf-guard board -home <copy> -out board.json -source <sha>
+/tmp/perf-guard desktop -binary .../fennec-desktop -fixture fixture.json -dir /tmp/pg -out desktop.json -source <sha>
+/tmp/perf-guard desktop -binary .../fennec-desktop -fixture fixture.json -dir /tmp/pg-first -out first-visit.json -source <sha> -only open_first
+bash scripts/perf-guard/vm-input.sh /absolute/Fennec.app /absolute/fixture.json /absolute/perf-guard <sha> /absolute/input.json
+FENNEC_MENUBAR_BENCH=/tmp/menubar.json FENNEC_MENUBAR_BENCH_SOURCE=<sha> .../Fennec.app/Contents/MacOS/Fennec
+/tmp/perf-guard mac -ssh Shiqis-MacBook-Pro.local -project <id> -out mac.json
+/tmp/perf-guard judge -results ~/.fen/perf-guard -source <sha> board.json desktop.json first-visit.json input.json menubar.json mac.json
 ```
-
-The Desktop boundaries match docs/desktop-interaction-benchmark.md: from the
-programmatic UI action to the CPU paint end of the frame that shows the
-result. Thread and tab samples end when the real content, not its skeleton,
-is drawn. The scroll sample is main-thread time per frame while the channel
-moves 120 px a frame towards older messages, loading pages as it goes. The
-cold start runs from process start to the first channel row drawn. The idle
-sample comes 12 s after the last action and counts the animation frames the
-window asks for itself. A count above zero means something animates forever:
-FEN-600 found the Sessions list's fade doing this at the display rate.

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,10 +17,10 @@ import (
 	"fennec/internal/board"
 )
 
-// boardBench times the cloud board's side of the operations on a copy of
-// the real board (never the live one: it posts): a send, the parked
-// channel wait waking for it, the first page, an older page, the project
-// list and a project's thread list.
+// boardBench times the cloud board's own server-side processing on a copy of
+// the real board (never the live one: it posts and toggles a probe thread):
+// project list, channel paging, thread list & detail, send + long-poll wake,
+// Mark done status transition, routines, and roadmap reads.
 func boardBench(args []string) error {
 	fs := flag.NewFlagSet("board", flag.ExitOnError)
 	home := fs.String("home", "", "home holding a COPY of .fen/board (posts are written to it)")
@@ -59,6 +61,26 @@ func boardBench(args []string) error {
 		return fmt.Errorf("no project in %s", *home)
 	}
 	base := "/v1/projects/" + *project
+	// Create a dedicated probe request on the board COPY for Mark done status
+	// transitions and thread detail reads (preferring a real existing thread
+	// for detail reads when available).
+	detailThread := 0
+	if _, rawReqs, _ := serve("GET", base+"/requests", ""); len(rawReqs) > 0 {
+		var reqs []struct {
+			Number int `json:"number"`
+		}
+		if json.Unmarshal(rawReqs, &reqs) == nil && len(reqs) > 0 {
+			detailThread = reqs[0].Number
+		}
+	}
+	probeReq, err := s.CreateRequest(*project, "perf-guard", "Perf guard probe thread", "Synthetic probe on board copy for status transition benchmark.")
+	if err != nil {
+		return fmt.Errorf("create probe request: %w", err)
+	}
+	if detailThread == 0 {
+		detailThread = probeReq.Number
+	}
+
 	samples := map[string][]float64{}
 	for i := 0; i < *count; i++ {
 		c, err := s.Main(*project)
@@ -99,23 +121,49 @@ func boardBench(args []string) error {
 		samples["board.project_list_ms"] = append(samples["board.project_list_ms"], ms)
 		_, _, ms = serve("GET", base+"/requests", "")
 		samples["board.thread_list_ms"] = append(samples["board.thread_list_ms"], ms)
+		if code, _, ms := serve("GET", fmt.Sprintf("%s/requests/%d", base, detailThread), ""); code == http.StatusOK {
+			samples["board.thread_detail_ms"] = append(samples["board.thread_detail_ms"], ms)
+		}
+		targetStatus := "resolved"
+		if i%2 == 1 {
+			targetStatus = "you"
+		}
+		if code, raw, ms := serve("PATCH", fmt.Sprintf("%s/requests/%d", base, probeReq.Number), fmt.Sprintf(`{"status":%q}`, targetStatus)); code == http.StatusOK {
+			samples["board.mark_done_ms"] = append(samples["board.mark_done_ms"], ms)
+		} else {
+			return fmt.Errorf("mark_done (%s): %d %s", targetStatus, code, raw)
+		}
+		if code, _, ms := serve("GET", base+"/ingestions?include_retired=1", ""); code == http.StatusOK {
+			samples["board.routines_ms"] = append(samples["board.routines_ms"], ms)
+		}
+		if code, _, ms := serve("GET", base+"/agenda", ""); code == http.StatusOK {
+			samples["board.roadmap_ms"] = append(samples["board.roadmap_ms"], ms)
+		}
 	}
 	host, _ := os.Hostname()
-	return writeMetrics(*out, "board", *source, host, samples, map[string]any{"project": *project})
+	return writeMetrics(*out, "board", *source, host, samples, map[string]any{
+		"project":  *project,
+		"boundary": "cloud-local board HTTP handler processing time on a copy of the live board (no network)",
+	})
 }
 
-// macProbe times the send path from the person's Mac to the cloud board
-// exactly as Desktop sends: a `board.local.call` on the daemon's control
-// socket (~/.config/fennec/ipc/control.sock, with the board scope), which
-// forwards channel writes over the resident stream. It POSTs to a project
-// that does not exist (the board answers 404 without storing anything or
-// waking an agent) and reads the channel head.
+// macProbe times the Mac's real daemon and Mac→cloud network path:
+//   - Local daemon processing (`mac.local_daemon_ms`): `board.local.call` served
+//     from the Mac's local replica via `~/.config/fennec/ipc/control.sock`.
+//   - Mac → cloud RTT & TTFB (`mac.ttfb_ms`, `mac.network_rtt_ms`,
+//     `mac.channel_head_ms`): `board.call` over the resident stream, recording
+//     both first-byte arrival and full response completion.
+//   - Per-operation Mac → cloud end-to-end reads and safe write probes:
+//     project list, channel first/older page, thread list (the Queue's first
+//     index page, as the Desktop reads it) & detail, routines,
+//     roadmap, send (404 probe), and Mark done (404 probe).
 func macProbe(args []string) error {
 	fs := flag.NewFlagSet("mac", flag.ExitOnError)
 	alias := fs.String("ssh", "", "ssh alias of the Mac")
-	project := fs.String("project", "", "a real project for the head read")
+	project := fs.String("project", "", "a real project for read probes")
+	thread := fs.Int("thread", 0, "a real thread number for thread detail probes (optional)")
 	out := fs.String("out", "", "results JSON to write")
-	count := fs.Int("count", 10, "samples per operation")
+	count := fs.Int("count", 5, "samples per operation")
 	fs.Parse(args)
 	if *alias == "" || *out == "" || *project == "" {
 		return fmt.Errorf("-ssh, -project and -out are required")
@@ -124,45 +172,121 @@ func macProbe(args []string) error {
 my $home = $ENV{HOME};
 open(my $f, "<", "$home/.config/fennec/board-scope.json") or die "no board scope";
 my $scope = do { local $/; <$f> } =~ /"namespace"\s*:\s*"([0-9a-f]+)"/ ? $1 : "";
-sub call { my ($method, $path, $body) = @_;
-  my $s = IO::Socket::UNIX->new(Peer => "$home/.config/fennec/ipc/control.sock") or return "connect";
+sub call {
+  my ($rpc, $method, $path, $body) = @_;
+  my $t0 = time;
+  my $s = IO::Socket::UNIX->new(Peer => "$home/.config/fennec/ipc/control.sock") or return ("connect", 0, 0, "");
   my $id = "perf-guard-" . int(time * 1e6);
   my $b = defined $body ? $body : "null";
-  print $s qq({"version":1,"id":"$id","method":"board.local.call","params":{"method":"$method","path":"$path","body":$b,"scope":"$scope"}}\n);
-  my $reply = <$s>; close $s;
-  return $reply =~ /"error"\s*:\s*\{[^}]*"code"\s*:\s*"([a-z_]+)"/ ? $1 : ($reply =~ /"result"/ ? "ok" : "bad");
+  my $req = qq({"version":1,"id":"$id","method":"$rpc","params":{"method":"$method","path":"$path","body":$b,"scope":"$scope"}}\n);
+  syswrite($s, $req);
+  my ($ch, $t1, $reply) = ("", $t0, "");
+  eval {
+    local $SIG{ALRM} = sub { die "timeout\n" };
+    alarm(15);
+    my $n = sysread($s, $ch, 1);
+    $t1 = time;
+    $reply = $n ? $ch : "";
+    while ($n && index($reply, "\n") < 0) {
+      my $chunk = "";
+      my $r = sysread($s, $chunk, 65536);
+      last if !$r;
+      $reply .= $chunk;
+    }
+    alarm(0);
+  };
+  my $t2 = time;
+  close $s;
+  return ("timeout", ($t1 - $t0) * 1000, ($t2 - $t0) * 1000, "") if $@;
+  my $status = $reply =~ /"error"\s*:\s*\{[^}]*"code"\s*:\s*"([a-z_]+)"/ ? $1 : ($reply =~ /"result"/ ? "ok" : "bad");
+  return ($status, ($t1 - $t0) * 1000, ($t2 - $t0) * 1000, $reply);
+}
+my $project = %q;
+my $thread = %d;
+# Discover an older-page cursor and thread id once before timing.
+my ($ps, $pt1, $pt2, $page_reply) = call("board.call", "GET", "/v1/projects/$project/main/bare/last/30");
+my $before_id = 0;
+if ($page_reply =~ /"messages"\s*:\s*\[\s*\{\s*"id"\s*:\s*(\d+)/) { $before_id = $1; }
+if ($thread <= 0) {
+  my ($ts, $tt1, $tt2, $tr) = call("board.call", "GET", "/v1/projects/$project/requests");
+  if ($tr =~ /"number"\s*:\s*(\d+)/) { $thread = $1; }
 }
 for my $i (1..%d) {
-  my $a = time; my $p = call("POST", "/v1/projects/perf-guard-probe-000000/main/messages", '{"author":"perf-guard","body":"probe"}');
-  my $b = time; my $h = call("GET", "/v1/projects/%s/main/head");
-  my $c = time; printf "%%.6f %%.6f %%.6f %%s %%s\n", $a, $b, $c, $p, $h; sleep 1;
-}`, *count, *project)
-	cmd := exec.Command("ssh", "-o", "ConnectTimeout=15", *alias, "perl")
+  my ($ls, $lt1, $lt2) = call("board.local.call", "GET", "/v1/projects");
+  my ($hs, $ht1, $ht2) = call("board.call", "GET", "/v1/projects/$project/main/head");
+  my ($prs, $prt1, $prt2) = call("board.call", "GET", "/v1/projects");
+  my ($pgs, $pgt1, $pgt2) = call("board.call", "GET", "/v1/projects/$project/main/bare/last/30");
+  my ($os, $ot1, $ot2) = $before_id > 0 ? call("board.call", "GET", "/v1/projects/$project/main/bare/before/$before_id/last/30") : ("skip", 0, 0);
+  # FEN-665: the Desktop's Queue list reads /requests/index from the cloud;
+  # the whole /requests list (~1 MB) it reads from this Mac's replica.
+  my ($tls, $tlt1, $tlt2) = call("board.call", "GET", "/v1/projects/$project/requests/index");
+  my ($tds, $tdt1, $tdt2) = $thread > 0 ? call("board.call", "GET", "/v1/projects/$project/requests/$thread") : ("skip", 0, 0);
+  my ($rts, $rtt1, $rtt2) = call("board.call", "GET", "/v1/projects/$project/ingestions?include_retired=1");
+  my ($rms, $rmt1, $rmt2) = call("board.call", "GET", "/v1/projects/$project/agenda");
+  my ($ss, $st1, $st2) = call("board.local.call", "POST", "/v1/projects/perf-guard-probe-000000/main/messages", '{"author":"perf-guard","body":"probe"}');
+  my ($ms, $mt1, $mt2) = call("board.call", "PATCH", "/v1/projects/perf-guard-probe-000000/requests/1", '{"status":"resolved"}');
+  printf "local %%s %%.3f\n", $ls, $lt2;
+  printf "ttfb %%s %%.3f\n", $hs, $ht1;
+  printf "head %%s %%.3f\n", $hs, $ht2;
+  printf "net_rtt %%s %%.3f\n", ($hs eq "ok" && $ls eq "ok" ? "ok" : "skip"), ($ht2 > $lt2 ? $ht2 - $lt2 : 0);
+  printf "projects %%s %%.3f\n", $prs, $prt2;
+  printf "page %%s %%.3f\n", $pgs, $pgt2;
+  printf "older %%s %%.3f\n", $os, $ot2;
+  printf "threads %%s %%.3f\n", $tls, $tlt2;
+  printf "thread_detail %%s %%.3f\n", $tds, $tdt2;
+  printf "routines %%s %%.3f\n", $rts, $rtt2;
+  printf "roadmap %%s %%.3f\n", $rms, $rmt2;
+  printf "send %%s %%.3f\n", $ss, $st2;
+  printf "mark_done %%s %%.3f\n", $ms, $mt2;
+  sleep 0.3;
+}`, *project, *thread, *count)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ssh",
+		"-o", "ControlMaster=no", "-o", "ControlPath=none",
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+		"-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3",
+		*alias, "perl")
 	cmd.Stdin = strings.NewReader(script)
-	raw, err := cmd.Output()
+	raw, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("mac probe: %v", err)
+		return fmt.Errorf("mac probe: %v: %s", err, strings.TrimSpace(string(raw)))
+	}
+	metricMap := map[string]struct {
+		metric string
+		expect string
+	}{
+		"local":         {"mac.local_daemon_ms", "ok"},
+		"ttfb":          {"mac.ttfb_ms", "ok"},
+		"head":          {"mac.channel_head_ms", "ok"},
+		"net_rtt":       {"mac.network_rtt_ms", "ok"},
+		"projects":      {"mac.project_list_ms", "ok"},
+		"page":          {"mac.channel_page_ms", "ok"},
+		"older":         {"mac.older_page_ms", "ok"},
+		"threads":       {"mac.thread_list_ms", "ok"},
+		"thread_detail": {"mac.thread_detail_ms", "ok"},
+		"routines":      {"mac.routines_ms", "ok"},
+		"roadmap":       {"mac.roadmap_ms", "ok"},
+		// Probe project does not exist: not_found proves the cloud board answered.
+		"send":      {"mac.send_round_trip_ms", "not_found"},
+		"mark_done": {"mac.mark_done_round_trip_ms", "not_found"},
 	}
 	samples := map[string][]float64{}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-		var a, b, c float64
-		var post, head string
-		if n, _ := fmt.Sscanf(line, "%f %f %f %s %s", &a, &b, &c, &post, &head); n != 5 {
+		var key, status string
+		var ms float64
+		if n, _ := fmt.Sscanf(line, "%s %s %f", &key, &status, &ms); n != 3 {
 			continue
 		}
-		// The probe project does not exist: not_found is the board's answer.
-		if post == "not_found" {
-			samples["mac.send_round_trip_ms"] = append(samples["mac.send_round_trip_ms"], (b-a)*1000)
-		}
-		if head == "ok" {
-			samples["mac.channel_head_ms"] = append(samples["mac.channel_head_ms"], (c-b)*1000)
+		if spec, ok := metricMap[key]; ok && status == spec.expect {
+			samples[spec.metric] = append(samples[spec.metric], ms)
 		}
 	}
 	if len(samples) == 0 {
 		return fmt.Errorf("mac probe: no samples in %q", raw)
 	}
 	return writeMetrics(*out, "mac", "", *alias, samples, map[string]any{
-		"boundary": "board.local.call on the Mac's control socket, as Desktop sends: daemon, resident stream to the cloud board and back",
+		"boundary": "Mac daemon control.sock: local_daemon_ms is local replica read; all other mac.* metrics traverse daemon + resident stream to the cloud board and back (ttfb_ms is first byte from control.sock; network_rtt_ms subtracts local_daemon_ms from channel_head_ms)",
 	})
 }
 
@@ -170,8 +294,11 @@ func writeMetrics(out, kind, source, host string, samples map[string][]float64, 
 	metrics := map[string]any{}
 	for name, values := range samples {
 		sort.Float64s(values)
-		metrics[name] = map[string]any{"n": len(values), "median": median(values), "worst": values[len(values)-1], "values": values}
-		fmt.Printf("%s median %.1f worst %.1f (n=%d)\n", name, median(values), values[len(values)-1], len(values))
+		med := median(values)
+		p95 := percentile(values, 0.95)
+		worst := values[len(values)-1]
+		metrics[name] = map[string]any{"n": len(values), "median": med, "p95": p95, "worst": worst, "values": values}
+		fmt.Printf("%s median %.1f p95 %.1f worst %.1f (n=%d)\n", name, med, p95, worst, len(values))
 	}
 	report := map[string]any{"kind": kind, "source": source, "host": host, "at": time.Now().UTC().Format(time.RFC3339), "metrics": metrics}
 	for k, v := range extra {
@@ -186,4 +313,18 @@ func median(sorted []float64) float64 {
 		return 0
 	}
 	return (sorted[(len(sorted)-1)/2] + sorted[len(sorted)/2]) / 2
+}
+
+func percentile(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	idx := int(math.Ceil(float64(len(sorted))*p)) - 1
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(sorted) {
+		idx = len(sorted) - 1
+	}
+	return sorted[idx]
 }

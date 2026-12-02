@@ -27,8 +27,10 @@ func Command(ctx context.Context, home string, args []string, output io.Writer) 
 		path = "/status?id=" + url.QueryEscape(args[1])
 	case len(args) == 2 && args[0] == "done":
 		method, path = "POST", "/done?id="+url.QueryEscape(args[1])
+	case len(args) == 1 && args[0] == "cdp":
+		path = "/cdp"
 	default:
-		return errors.New("usage: computer start PROJECT URL MESSAGE | status ID | done ID")
+		return errors.New("usage: computer start PROJECT URL MESSAGE | status ID | done ID | cdp")
 	}
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return DialService(ctx, home) }}
 	defer transport.CloseIdleConnections()

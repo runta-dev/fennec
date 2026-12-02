@@ -4,6 +4,14 @@ import XCTest
 @testable import Fennec
 
 final class NativeLoginTests: XCTestCase {
+    func testStaleAppleSessionExplainsFailureWithoutAnotherLogin() {
+        XCTAssertEqual(RuntaAuth.message(for: "apple_session_email_required"), L10n.text("ios.apple_session_email_required"))
+        let english = L10n.text("ios.apple_session_email_required", language: "en-US")
+        let chinese = L10n.text("ios.apple_session_email_required", language: "zh-CN")
+        XCTAssertTrue(english.contains("Apple provided your email"))
+        XCTAssertNotEqual(english, chinese)
+        XCTAssertNotEqual(chinese, "ios.apple_session_email_required")
+    }
     func testMissingAppleEmailShowsLocalizedConsentRecovery() {
         XCTAssertEqual(RuntaAuth.message(for: "apple_email_required"), L10n.text("ios.apple_email_required"))
         let english = L10n.text("ios.apple_email_required", language: "en-US")

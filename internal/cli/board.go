@@ -93,6 +93,11 @@ const agentsPath = "/v1/agents"
 // there, on its accounts.
 const usagePath = "/v1/usage"
 
+// modelOrderPath is the order of the models the projects' assistant runs
+// on, and the one in use (FEN-650): kept on the cloud computer, where the
+// owner agents and Magpie run, and not replicated.
+const modelOrderPath = "/v1/model_order"
+
 // mainPath is a project's main channel (FEN-291, per project since
 // FEN-298): it lives on the cloud computer, where its owner agents run, and
 // is not replicated. So does its Ingestions feed (FEN-334).
@@ -124,7 +129,7 @@ func (b boardClient) forCall(method, path string) boardClient {
 	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
 		b.local = false
 	}
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && (startPath.MatchString(path) || formActionPath.MatchString(path))) {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || path == modelOrderPath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && (startPath.MatchString(path) || formActionPath.MatchString(path))) {
 		b.local = false
 	}
 	return b

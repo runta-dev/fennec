@@ -59,6 +59,13 @@ struct AgendaText {
     states: HashMap<(usize, String), Entity<gpui_base::text::TextViewState>>,
 }
 
+#[cfg(test)]
+impl Agenda {
+    pub(super) fn text_states(&self) -> Vec<(usize, Entity<gpui_base::text::TextViewState>)> {
+        self.text.borrow().states.iter().map(|((i, _), state)| (*i, state.clone())).collect()
+    }
+}
+
 impl FennecWindow {
     fn archive_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
@@ -198,6 +205,7 @@ impl FennecWindow {
             .id("agenda")
             .debug_selector(|| "agenda".into())
             .w_full()
+            .cursor_default()
             .pt(px(super::SIDE_LIST_TOP))
             .px(px(6.0))
             .gap(px(14.0));
@@ -223,6 +231,7 @@ impl FennecWindow {
                     cache.states.entry((i, markdown.clone())).or_insert_with(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(&markdown, cx))).clone()
                 }).unwrap_or_else(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(&markdown, cx)));
                 gpui_base::text::TextView::new(&state)
+                .selectable(false)
                 .style(ui::markdown_style().with_foreground(color).with_paragraph_gap(gpui::rems(0.)))
                 .text_size(px(TEXT_SIZE))
                 .line_height(px(LINE))
@@ -409,7 +418,12 @@ impl FennecWindow {
                             })
                             .into_any_element()
                     }
-                    Block::Text(md) => text(i, &strip_refs(&thread_link(&md).0), c("f_text"), cx).into_any_element(),
+                    Block::Text(md) => div()
+                        .id(SharedString::from(format!("agenda-block-text-{i}")))
+                        .debug_selector(move || format!("agenda-block-text-{i}"))
+                        .w_full()
+                        .child(text(i, &strip_refs(&thread_link(&md).0), c("f_text"), cx))
+                        .into_any_element(),
                 };
                 let key = format!("agenda-row-{i}");
                 let opacity = glide.borrow_mut().appear(&p.id, &key, super::glide::now());

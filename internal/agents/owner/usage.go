@@ -225,11 +225,16 @@ func boardQuota(b UsageBoard) func() *Usage {
 func fromBoard(u board.Usage) *Usage {
 	out := &Usage{ReadAt: u.ReadAt}
 	for _, p := range u.Providers {
-		if p.Error != "" || len(p.Windows) == 0 {
+		if _, ok := p.Tightest(); p.Error != "" || !ok {
 			continue
 		}
 		up := UsageProvider{Provider: p.Provider, Name: p.Name, User: p.Account, Plan: p.Plan}
 		for _, w := range p.Windows {
+			// FEN-653: a pool the agent doesn't draw on (Cursor's Other
+			// Models) never makes its subscription tight.
+			if w.Aside {
+				continue
+			}
 			uw := UsageWindow{Name: w.Name, Used: 100 - w.Left, WindowSecs: w.SpanSecs}
 			if !w.ResetsAt.IsZero() {
 				at := w.ResetsAt

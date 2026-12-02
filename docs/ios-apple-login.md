@@ -10,17 +10,18 @@ Native response diagnostics report only claim presence, the private-email boolea
 and audience/issuer/nonce comparisons. Parsing these claims does not authenticate
 them: Supabase still verifies the original, unmodified token. No token, email,
 subject, nonce value, or name enters logs. If sign-in fails, these facts appear
-with the safe error detail. The browser path below remains a fallback, not proof
-that native email handling is correct. Historical tokens are not retained.
+with the safe error detail. Historical tokens are not retained.
 
 Some native Apple sessions have no email even though Supabase accepts the ID
 token. Runta requires a verified email for admission. When the native exchange
-returns an empty user email, the client requests local logout of that temporary
-Supabase session and opens Apple web authorization through the configured Services ID,
-using a new PKCE verifier. This reuses the existing verified web identity rather
-than inventing an email or weakening admission checks. The browser callback is
-accepted only after this handoff; late native callbacks are rejected. The user
-may see an additional browser authorization sheet. Account deletion is unchanged.
+returns an empty user email despite a token email, the client asks Runta to recover
+the canonical email from the authenticated user's single, verified Apple identity.
+Runta does not trust client-supplied email or editable user metadata. On an explicit
+refresh-required response, the client refreshes the Supabase session once and
+registers the resulting session normally. Conflicts never trigger account merging.
+Missing token email still stops before exchange with reauthorization instructions.
+Failed recovery shows a localized explanation; no browser opens automatically.
+The refresh token stays in memory and is never saved or exposed in diagnostics.
 
 Release validation exports a local IPA before uploading. It checks both the
 distribution signature and embedded profile for the Apple entitlement and the

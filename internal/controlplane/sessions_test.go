@@ -3,7 +3,9 @@ package controlplane
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fennec/internal/account"
+	"fennec/internal/control"
 	"io"
 	"testing"
 )
@@ -98,5 +100,37 @@ func TestSessionsStayAvailableWhileTheSameComputerIsReprepared(t *testing.T) {
 	<-started
 	if state := c.runtimeSnapshot(); state.RuntimeID != "" {
 		t.Fatalf("a new epoch inherited a computer: %+v", state)
+	}
+}
+
+func TestSessionSendValidatesInput(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := account.New(ctx, &testCredentials{token: "private"}, "")
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	c := &Controller{Account: manager, Session: func(_ context.Context, _ account.Principal, _, _ string, p SessionParams) (any, error) {
+		sent = append(sent, p.Text)
+		return map[string]bool{"ok": true}, nil
+	}}
+	c.runtime = RuntimeState{Epoch: manager.Snapshot().Epoch, RuntimeID: "owned", Stage: "ready"}
+	handler := c.sessionHandler("send")
+	for _, text := range []string{"", " ", "\n\n", "x\x00y"} {
+		payload, _ := json.Marshal(map[string]any{"session_id": "calm-fox", "text": text})
+		var fault *control.Fault
+		if _, err := handler(ctx, payload); !errors.As(err, &fault) || fault.Code != "invalid_params" {
+			t.Fatalf("text %q: want invalid_params fault, got %v", text, err)
+		}
+	}
+	for _, text := range []string{"hello", "\r", "\n", "\r\n"} {
+		payload, _ := json.Marshal(map[string]any{"session_id": "calm-fox", "text": text})
+		if _, err := handler(ctx, payload); err != nil {
+			t.Fatalf("text %q rejected: %v", text, err)
+		}
+	}
+	if len(sent) != 4 {
+		t.Fatalf("sent = %q, want 4 valid sends", sent)
 	}
 }
