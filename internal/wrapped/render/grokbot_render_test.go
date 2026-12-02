@@ -75,3 +75,64 @@ func TestGrokBotAndGrokCLIRender(t *testing.T) {
 		t.Error("visible copy contains forbidden word favorite")
 	}
 }
+
+func TestCrewCardRenderCapsAtFive(t *testing.T) {
+	r := wrapped.Report{
+		Year: 2026,
+		Agents: map[string]wrapped.Stats{
+			"grokbot": {Sessions: 28, MessagesFromMe: 140, WordsFromMe: 2800, Events: 28, BusiestHour: 15},
+			"claude":  {Sessions: 22, MessagesFromMe: 110, WordsFromMe: 2200, Events: 22, LongestBackAndForth: 14},
+			"codex":   {Sessions: 14, MessagesFromMe: 75, WordsFromMe: 1500, Events: 14, BusiestHour: 11},
+			"grok":    {Sessions: 14, MessagesFromMe: 40, WordsFromMe: 900, Events: 14, BusiestHour: 18},
+			"cursor":  {Sessions: 6, MessagesFromMe: 25, WordsFromMe: 600, Events: 6, BusiestHour: 10},
+			"pi":      {Sessions: 2, MessagesFromMe: 5, WordsFromMe: 100, Events: 2},
+			"kimi":    {Sessions: 1, MessagesFromMe: 2, WordsFromMe: 40, Events: 1},
+		},
+		Total:   wrapped.Stats{Sessions: 87, ActiveDays: 30, MessagesFromMe: 397, WordsFromMe: 8140, Events: 87},
+		Persona: wrapped.Choose(wrapped.PersonaInput{Sessions: 87, TopAgentSessions: 28, Agents: 7, Messages: 397, MedianUnits: 20}),
+	}
+	if err := r.ApplyPasted(nil); err != nil {
+		t.Fatal(err)
+	}
+	cardHTML, err := Card(r, pos(r, "crew"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(cardHTML)
+	wantOrder := []string{`data-agent="grokbot"`, `data-agent="claude"`, `data-agent="codex"`, `data-agent="grok"`, `data-agent="cursor"`}
+	last := -1
+	for _, marker := range wantOrder {
+		idx := strings.Index(page, marker)
+		if idx <= last {
+			t.Fatalf("crew card order wrong for %s (idx=%d, last=%d)", marker, idx, last)
+		}
+		last = idx
+	}
+	for _, dropped := range []string{`data-agent="pi"`, `data-agent="kimi"`} {
+		if strings.Contains(page, dropped) {
+			t.Fatalf("crew card should drop agent past 5th: found %s", dropped)
+		}
+	}
+	if !strings.Contains(page, `<span class="nm">Grok Bot</span>`) {
+		t.Fatal("crew card speaker should be top agent Grok Bot")
+	}
+
+	// Defensive cap in render.build when a prebuilt card has more than MaxCrewRows rows.
+	extra := wrapped.Report{
+		Year: 2026,
+		Cards: []wrapped.Card{{
+			ID: "crew", Speaker: "grokbot", Lines: []string{`Grok Bot says... "You run a whole crew."`},
+			Vars: map[string]any{"rows": []map[string]any{
+				{"agent": "grokbot"}, {"agent": "claude"}, {"agent": "codex"},
+				{"agent": "grok"}, {"agent": "cursor"}, {"agent": "pi"}, {"agent": "kimi"},
+			}},
+		}},
+	}
+	p, err := Card(extra, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(p), `data-agent="`) != wrapped.MaxCrewRows {
+		t.Fatalf("rendered %d rows, want %d", strings.Count(string(p), `data-agent="`), wrapped.MaxCrewRows)
+	}
+}

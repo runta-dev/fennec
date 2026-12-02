@@ -492,6 +492,9 @@ func build(r wrapped.Report) view {
 		case "crew":
 			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			rows, _ := c.Vars["rows"].([]map[string]any)
+			if len(rows) > wrapped.MaxCrewRows {
+				rows = rows[:wrapped.MaxCrewRows]
+			}
 			for _, m := range rows {
 				id := str(m["agent"])
 				e := emoji[id]

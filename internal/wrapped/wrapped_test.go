@@ -273,6 +273,51 @@ func TestCrewSignatureAndGuests(t *testing.T) {
 	}
 }
 
+func TestCrewOrderTieBreakAndCap(t *testing.T) {
+	// 7 agents: rank by sessions desc, tie-break by messages desc, then stable name order; drop past 5.
+	r := Report{Agents: map[string]Stats{
+		"pi":      {Sessions: 2, MessagesFromMe: 5},                          // #6 (dropped)
+		"kimi":    {Sessions: 1, MessagesFromMe: 2},                          // #7 (dropped)
+		"grok":    {Sessions: 10, MessagesFromMe: 40, Events: 10},            // #4 (ties grokbot on sessions & msgs; "Grok Bot" < "Grok CLI")
+		"grokbot": {Sessions: 10, MessagesFromMe: 40, Events: 10},            // #3
+		"codex":   {Sessions: 10, MessagesFromMe: 60, Events: 10},            // #2 (ties on sessions; more msgs)
+		"cursor":  {Sessions: 20, MessagesFromMe: 30, Events: 20},            // #1 (most sessions, even with fewer msgs than codex)
+		"claude":  {Sessions: 5, MessagesFromMe: 15, LongestBackAndForth: 6}, // #5
+	}}
+	crew := cardByIDIn(buildCards(r), "crew")
+	rows := crew.Vars["rows"].([]map[string]any)
+	var got []string
+	for _, row := range rows {
+		got = append(got, row["agent"].(string))
+	}
+	want := []string{"cursor", "codex", "grokbot", "grok", "claude"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("crew rows = %v, want %v", got, want)
+	}
+	// Headline speaker matches the top agent in the crew list.
+	if crew.Speaker != "cursor" || crew.Lines[0] != `Cursor says... "You run a whole crew."` {
+		t.Fatalf("crew speaker=%q lines=%q", crew.Speaker, crew.Lines)
+	}
+	// CrewSize still counts every agent with data, not just the 5 shown on the card.
+	if CrewSize(r) != 7 {
+		t.Fatalf("CrewSize = %d, want 7", CrewSize(r))
+	}
+
+	// Tie on sessions and messages: top agent and headline follow stable name order ("Grok Bot" before "Grok CLI").
+	tied := Report{Agents: map[string]Stats{
+		"grok":    {Sessions: 8, MessagesFromMe: 25},
+		"grokbot": {Sessions: 8, MessagesFromMe: 25},
+	}}
+	tiedCrew := cardByIDIn(buildCards(tied), "crew")
+	tiedRows := tiedCrew.Vars["rows"].([]map[string]any)
+	if len(tiedRows) != 2 || tiedRows[0]["agent"] != "grokbot" || tiedRows[1]["agent"] != "grok" {
+		t.Fatalf("tied rows = %v", tiedRows)
+	}
+	if tiedCrew.Speaker != "grokbot" || tiedCrew.Lines[0] != `Grok Bot says... "You run a whole crew."` {
+		t.Fatalf("tied speaker=%q lines=%q", tiedCrew.Speaker, tiedCrew.Lines)
+	}
+}
+
 func TestPiKimiAgy(t *testing.T) {
 	home := t.TempDir()
 	write(t, filepath.Join(home, ".pi/agent/sessions/--fixture--/one.jsonl"),

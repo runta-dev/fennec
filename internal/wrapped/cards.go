@@ -33,6 +33,9 @@ var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "curs
 // count toward the persona's agent rules.
 func Regular(s Stats) bool { return s.Sessions >= 3 && s.MessagesFromMe >= 10 }
 
+// MaxCrewRows is the most agents the crew card lists, ranked by usage.
+const MaxCrewRows = 5
+
 // crewRoles are the fixed crew card rows. Each agent shows ONE signature
 // stat: the first of its candidates the collector has (sessions and turns
 // need a count above zero; the hour needs timestamped activity).
@@ -297,7 +300,29 @@ func buildCards(r Report) []Card {
 		}
 		rows = append(rows, row)
 	}
-	lead := pick(r, func(s Stats) int { return s.MessagesFromMe }, func(s Stats) int { return s.Sessions })
+	sort.Slice(rows, func(i, j int) bool {
+		ai, aj := rows[i]["agent"].(string), rows[j]["agent"].(string)
+		si, sj := r.Agents[ai], r.Agents[aj]
+		if si.Sessions != sj.Sessions {
+			return si.Sessions > sj.Sessions
+		}
+		if si.MessagesFromMe != sj.MessagesFromMe {
+			return si.MessagesFromMe > sj.MessagesFromMe
+		}
+		if displayNames[ai] != displayNames[aj] {
+			return displayNames[ai] < displayNames[aj]
+		}
+		return ai < aj
+	})
+	if len(rows) > MaxCrewRows {
+		rows = rows[:MaxCrewRows]
+	}
+	lead := "fennec"
+	if len(rows) > 0 {
+		if top := rows[0]["agent"].(string); r.Agents[top].Sessions > 0 || r.Agents[top].MessagesFromMe > 0 {
+			lead = top
+		}
+	}
 	crew := Card{ID: "crew", Speaker: lead, TemplateID: "crew_v8", Lines: []string{says(lead, "You run a whole crew.")},
 		Footnote: "Directed by you", Vars: map[string]any{"rows": rows}}
 
