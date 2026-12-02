@@ -14,7 +14,7 @@ import (
 
 // maxNamedSeries is how many named models a time chart stacks; the rest
 // (and any model whose peak period is small) fold into one grey Other.
-const maxNamedSeries = 4
+const maxNamedSeries = 6
 
 // minNamedMax is the peak period percent a model must reach to stay named.
 const minNamedMax = 10
