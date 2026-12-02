@@ -4765,7 +4765,24 @@
     "ui.cloud_remove_title": {"en-US": "Delete cloud computer", "en-GB": "Delete cloud computer", "zh-CN": "删除云电脑", "zh-TW": "刪除雲端電腦", "ja": "クラウドコンピュータを削除", "ko": "클라우드 컴퓨터 삭제"},
     "ui.cloud_remove_warning": {"en-US": "All projects, sessions, and files on this cloud computer will be permanently deleted.", "en-GB": "All projects, sessions, and files on this cloud computer will be permanently deleted.", "zh-CN": "这台云电脑上的所有项目、会话和文件都会永久删除，无法恢复。", "zh-TW": "這台雲端電腦上的所有專案、工作階段和檔案都會永久刪除，無法復原。", "ja": "このクラウドコンピュータ上のすべてのプロジェクト、セッション、ファイルが完全に削除されます。", "ko": "이 클라우드 컴퓨터의 모든 프로젝트, 세션 및 파일이 영구적으로 삭제됩니다."},
     "ui.cloud_remove_confirm": {"en-US": "Delete", "en-GB": "Delete", "zh-CN": "确认删除", "zh-TW": "確認刪除", "ja": "削除", "ko": "삭제"},
-    "ui.cloud_remove_failed": {"en-US": "Could not delete the cloud computer", "en-GB": "Could not delete the cloud computer", "zh-CN": "暂时无法删除云电脑", "zh-TW": "暫時無法刪除雲端電腦", "ja": "クラウドコンピュータを削除できませんでした", "ko": "클라우드 컴퓨터를 삭제할 수 없습니다"}
+    "ui.cloud_remove_failed": {"en-US": "Could not delete the cloud computer", "en-GB": "Could not delete the cloud computer", "zh-CN": "暂时无法删除云电脑", "zh-TW": "暫時無法刪除雲端電腦", "ja": "クラウドコンピュータを削除できませんでした", "ko": "클라우드 컴퓨터를 삭제할 수 없습니다"},
+    "desktop.cloud_new_button": {"en-US": "New cloud computer", "en-GB": "New cloud computer", "zh-CN": "新建云电脑", "zh-TW": "新增雲端電腦", "ja": "新しいクラウドコンピュータ", "ko": "새 클라우드 컴퓨터"},
+    "desktop.cloud_new_cost_note": {"en-US": "Creating an independent cloud computer incurs separate usage charges. You can delete it anytime.", "en-GB": "Creating an independent cloud computer incurs separate usage charges. You can delete it anytime.", "zh-CN": "新建独立云电脑会按实际使用单独计费，用完可随时删除。", "zh-TW": "建立獨立雲端電腦會依實際使用單獨計費，用完可隨時刪除。", "ja": "独立したクラウドコンピュータを作成すると、利用量に応じて別途課金されます。いつでも削除できます。", "ko": "독립 클라우드 컴퓨터를 만들면 사용량에 따라 별도 요금이 청구됩니다. 언제든지 삭제할 수 있습니다."},
+    "desktop.cloud_new_confirm": {"en-US": "Create", "en-GB": "Create", "zh-CN": "确认新建", "zh-TW": "確認建立", "ja": "作成", "ko": "만들기"},
+    "desktop.cloud_creating": {"en-US": "Creating…", "en-GB": "Creating…", "zh-CN": "正在新建…", "zh-TW": "正在建立…", "ja": "作成中…", "ko": "생성 중…"},
+    "desktop.cloud_active_badge": {"en-US": "Active", "en-GB": "Active", "zh-CN": "当前", "zh-TW": "目前", "ja": "使用中", "ko": "사용 중"},
+    "desktop.cloud_switch_button": {"en-US": "Switch", "en-GB": "Switch", "zh-CN": "切换", "zh-TW": "切換", "ja": "切り替え", "ko": "전환"},
+    "desktop.cloud_switching": {"en-US": "Switching…", "en-GB": "Switching…", "zh-CN": "正在切换…", "zh-TW": "正在切換…", "ja": "切り替え中…", "ko": "전환 중…"},
+    "desktop.cloud_remove_button": {"en-US": "Delete", "en-GB": "Delete", "zh-CN": "删除", "zh-TW": "刪除", "ja": "削除", "ko": "삭제"},
+    "desktop.cloud_remove_confirm": {"en-US": "Confirm delete", "en-GB": "Confirm delete", "zh-CN": "确认删除", "zh-TW": "確認刪除", "ja": "削除を確定", "ko": "삭제 확인"},
+    "desktop.cloud_deleting": {"en-US": "Deleting…", "en-GB": "Deleting…", "zh-CN": "正在删除…", "zh-TW": "正在刪除…", "ja": "削除中…", "ko": "삭제 중…"},
+    "desktop.cloud_state_running": {"en-US": "Running", "en-GB": "Running", "zh-CN": "运行中", "zh-TW": "執行中", "ja": "実行中", "ko": "실행 중"},
+    "desktop.cloud_state_starting": {"en-US": "Starting", "en-GB": "Starting", "zh-CN": "启动中", "zh-TW": "啟動中", "ja": "起動中", "ko": "시작 중"},
+    "desktop.cloud_state_stopped": {"en-US": "Stopped", "en-GB": "Stopped", "zh-CN": "已停止", "zh-TW": "已停止", "ja": "停止中", "ko": "중지됨"},
+    "desktop.cloud_state_paused": {"en-US": "Paused", "en-GB": "Paused", "zh-CN": "已暂停", "zh-TW": "已暫停", "ja": "一時停止中", "ko": "일시 중지됨"},
+    "desktop.cloud_new_failed": {"en-US": "Could not create the cloud computer", "en-GB": "Could not create the cloud computer", "zh-CN": "暂时无法创建云电脑", "zh-TW": "暫時無法建立雲端電腦", "ja": "クラウドコンピュータを作成できませんでした", "ko": "클라우드 컴퓨터를 만들 수 없습니다"},
+    "desktop.cloud_remove_failed": {"en-US": "Could not delete the cloud computer", "en-GB": "Could not delete the cloud computer", "zh-CN": "暂时无法删除云电脑", "zh-TW": "暫時無法刪除雲端電腦", "ja": "クラウドコンピュータを削除できませんでした", "ko": "클라우드 컴퓨터를 삭제할 수 없습니다"},
+    "desktop.cloud_billing_restricted": {"en-US": "Choose a plan or add credits to create a cloud computer", "en-GB": "Choose a plan or add credits to create a cloud computer", "zh-CN": "选择套餐或充值后即可创建云电脑", "zh-TW": "選擇方案或儲值後即可建立雲端電腦", "ja": "クラウドコンピュータを作成するにはプランを選ぶかクレジットを追加してください", "ko": "클라우드 컴퓨터를 만들려면 플랜을 선택하거나 크레딧을 충전하세요"}
   },
   "version": 1
 }

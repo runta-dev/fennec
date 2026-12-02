@@ -1754,6 +1754,7 @@ impl FennecWindow {
         }
         self.go(Route::AppSettings, window, cx);
         self.load_billing(window, cx);
+        self.load_cloud_computers(window, cx);
         self.focus.focus(window, cx);
     }
 

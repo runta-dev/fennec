@@ -71,6 +71,28 @@ pub struct State {
     /// FEN-447: the picture read for a URL, decoded once and kept for the
     /// app session (the daemon keeps the file in ~/Library/Caches/Fennec).
     pub profile_avatar: Option<(String, std::sync::Arc<Image>)>,
+    /// FEN-597: cloud computers under the signed-in Runta account.
+    pub cloud_computers: Vec<CloudComputerItem>,
+    pub cloud_confirm_create: bool,
+    pub cloud_creating: bool,
+    pub cloud_switching_id: Option<String>,
+    pub cloud_confirm_delete_id: Option<String>,
+    pub cloud_deleting_id: Option<String>,
+    pub cloud_error: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct CloudComputerItem {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub active: bool,
+    pub primary: bool,
+    pub can_delete: bool,
+    #[serde(default)]
+    pub vcpus: u32,
+    #[serde(default)]
+    pub memory_max_mib: u64,
 }
 impl State {
     /// FEN-447: the picture to draw for the signed-in account, or None for
@@ -287,6 +309,114 @@ impl FennecWindow {
             let (billing, dashboard) = cx.background_spawn(async move { fetch_billing() }).await;
             let _ = this.update(cx, |this, cx| {
                 this.app_preferences.set_billing(billing, dashboard);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Reads the account's Fennec cloud computers for Settings › Cloud computer.
+    pub(crate) fn load_cloud_computers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::preview::active() {
+            return;
+        }
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let reply = cx
+                .background_spawn(async move {
+                    crate::control::call("cloud.computers.list", json!({}))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Ok(value) = reply {
+                    if let Some(items) = value.get("computers") {
+                        if let Ok(parsed) = serde_json::from_value::<Vec<CloudComputerItem>>(items.clone()) {
+                            this.app_preferences.cloud_computers = parsed;
+                            this.app_preferences.cloud_error = None;
+                        }
+                    }
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub(crate) fn create_cloud_computer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.app_preferences.cloud_creating || crate::preview::active() {
+            return;
+        }
+        self.app_preferences.cloud_creating = true;
+        self.app_preferences.cloud_confirm_create = false;
+        self.app_preferences.cloud_error = None;
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_spawn(async move {
+                    crate::control::call("cloud.computers.create", json!({ "confirmed": true }))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.app_preferences.cloud_creating = false;
+                match res {
+                    Ok(_) => {
+                        this.app_preferences.cloud_error = None;
+                        this.load_cloud_computers(window, cx);
+                    }
+                    Err(err) => {
+                        let msg = err.to_string();
+                        this.app_preferences.cloud_error = Some(if msg.contains("billing_restricted") {
+                            t("cloud_billing_restricted")
+                        } else {
+                            t("cloud_new_failed")
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(crate) fn select_cloud_computer(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.app_preferences.cloud_switching_id.is_some() || crate::preview::active() {
+            return;
+        }
+        self.app_preferences.cloud_switching_id = Some(id.clone());
+        self.app_preferences.cloud_error = None;
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_spawn(async move {
+                    crate::control::call("cloud.computers.select", json!({ "runtime_id": id }))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.app_preferences.cloud_switching_id = None;
+                if res.is_ok() {
+                    this.load_cloud_computers(window, cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(crate) fn delete_cloud_computer(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.app_preferences.cloud_deleting_id.is_some() || crate::preview::active() {
+            return;
+        }
+        self.app_preferences.cloud_deleting_id = Some(id.clone());
+        self.app_preferences.cloud_confirm_delete_id = None;
+        self.app_preferences.cloud_error = None;
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_spawn(async move {
+                    crate::control::call("cloud.computers.delete", json!({ "runtime_id": id, "confirmed": true }))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.app_preferences.cloud_deleting_id = None;
+                match res {
+                    Ok(_) => this.load_cloud_computers(window, cx),
+                    Err(_) => this.app_preferences.cloud_error = Some(t("cloud_remove_failed")),
+                }
                 cx.notify();
             });
         }));
@@ -847,28 +977,272 @@ impl FennecWindow {
                                 ),
                             )
                             .child(
-                                div()
+                                h_flex()
                                     .mt(px(8.0))
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(t("archive_section")),
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(t("archive_section")),
+                                    )
+                                    .when(!self.app_preferences.cloud_computers.is_empty(), |d| {
+                                        let creating = self.app_preferences.cloud_creating;
+                                        d.child(
+                                            div()
+                                                .id("desktop-cloud-new-btn")
+                                                .h(px(26.0))
+                                                .px(px(10.0))
+                                                .rounded(px(6.0))
+                                                .border_1()
+                                                .border_color(c("f_field"))
+                                                .flex()
+                                                .items_center()
+                                                .text_size(px(12.0))
+                                                .text_color(c("f_text"))
+                                                .opacity(if creating { 0.55 } else { 1.0 })
+                                                .when(!creating, |b| {
+                                                    b.cursor_pointer()
+                                                        .hover(|s| s.bg(c("f_line")))
+                                                        .active(|s| s.bg(ui::press_bg()))
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.app_preferences.cloud_confirm_create =
+                                                                !this.app_preferences.cloud_confirm_create;
+                                                            this.app_preferences.cloud_error = None;
+                                                            cx.notify();
+                                                        }))
+                                                })
+                                                .child(if creating { t("cloud_creating") } else { t("cloud_new_button") }),
+                                        )
+                                    }),
                             )
-                            .child(card(vec![
-                                archive_row(
+                            .child(card({
+                                let mut cloud_rows: Vec<Div> = Vec::new();
+                                if self.app_preferences.cloud_confirm_create {
+                                    cloud_rows.push(
+                                        v_flex()
+                                            .py(px(10.0))
+                                            .gap(px(8.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.0))
+                                                    .text_color(c("f_muted"))
+                                                    .child(t("cloud_new_cost_note")),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .gap(px(8.0))
+                                                    .justify_end()
+                                                    .child(
+                                                        div()
+                                                            .id("desktop-cloud-create-cancel")
+                                                            .h(px(26.0))
+                                                            .px(px(10.0))
+                                                            .rounded(px(6.0))
+                                                            .flex()
+                                                            .items_center()
+                                                            .text_size(px(12.0))
+                                                            .text_color(c("f_muted"))
+                                                            .cursor_pointer()
+                                                            .hover(|s| s.bg(c("f_line")))
+                                                            .active(|s| s.bg(ui::press_bg()))
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.app_preferences.cloud_confirm_create = false;
+                                                                cx.notify();
+                                                            }))
+                                                            .child(t("cancel")),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id("desktop-cloud-create-confirm")
+                                                            .h(px(26.0))
+                                                            .px(px(12.0))
+                                                            .rounded(px(6.0))
+                                                            .bg(c("f_accent"))
+                                                            .flex()
+                                                            .items_center()
+                                                            .text_size(px(12.0))
+                                                            .text_color(gpui::white())
+                                                            .cursor_pointer()
+                                                            .hover(|s| s.opacity(0.9))
+                                                            .active(|s| s.opacity(0.8))
+                                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                                this.create_cloud_computer(window, cx);
+                                                            }))
+                                                            .child(t("cloud_new_confirm")),
+                                                    ),
+                                            ),
+                                    );
+                                }
+                                if let Some(err) = self.app_preferences.cloud_error.clone() {
+                                    cloud_rows.push(
+                                        div()
+                                            .py(px(8.0))
+                                            .text_size(px(12.0))
+                                            .text_color(c("f_muted"))
+                                            .child(err),
+                                    );
+                                }
+                                for item in self.app_preferences.cloud_computers.clone() {
+                                    let switching = self.app_preferences.cloud_switching_id.as_deref() == Some(item.id.as_str());
+                                    let deleting = self.app_preferences.cloud_deleting_id.as_deref() == Some(item.id.as_str());
+                                    let confirming_delete = self.app_preferences.cloud_confirm_delete_id.as_deref() == Some(item.id.as_str());
+                                    let status_label = match item.status.as_str() {
+                                        "running" => t("cloud_state_running"),
+                                        "provisioning" | "starting" | "creating" => t("cloud_state_starting"),
+                                        "stopped" | "shutdown" => t("cloud_state_stopped"),
+                                        "paused" | "suspended" => t("cloud_state_paused"),
+                                        _ => t("cloud_state_starting"),
+                                    };
+                                    let mut parts = vec![status_label];
+                                    if item.vcpus > 0 {
+                                        parts.push(format!("{} vCPU", item.vcpus));
+                                    }
+                                    if item.memory_max_mib > 0 {
+                                        parts.push(format!("{} GiB", (item.memory_max_mib / 1024).max(1)));
+                                    }
+                                    let sub = if deleting {
+                                        t("cloud_deleting")
+                                    } else if switching {
+                                        t("cloud_switching")
+                                    } else {
+                                        parts.join(" · ")
+                                    };
+                                    let item_id_switch = item.id.clone();
+                                    let item_id_del_ask = item.id.clone();
+                                    let item_id_del_go = item.id.clone();
+                                    let mut actions = h_flex().gap(px(6.0)).items_center();
+                                    if confirming_delete {
+                                        actions = actions
+                                            .child(
+                                                div()
+                                                    .id(SharedString::from(format!("cloud-del-cancel-{}", item.id)))
+                                                    .h(px(26.0))
+                                                    .px(px(8.0))
+                                                    .rounded(px(6.0))
+                                                    .flex()
+                                                    .items_center()
+                                                    .text_size(px(12.0))
+                                                    .text_color(c("f_muted"))
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(c("f_line")))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.app_preferences.cloud_confirm_delete_id = None;
+                                                        cx.notify();
+                                                    }))
+                                                    .child(t("cancel")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(SharedString::from(format!("cloud-del-go-{}", item.id)))
+                                                    .h(px(26.0))
+                                                    .px(px(10.0))
+                                                    .rounded(px(6.0))
+                                                    .bg(gpui::rgb(0xd93f3c))
+                                                    .flex()
+                                                    .items_center()
+                                                    .text_size(px(12.0))
+                                                    .text_color(gpui::white())
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.opacity(0.9))
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.delete_cloud_computer(item_id_del_go.clone(), window, cx);
+                                                    }))
+                                                    .child(t("cloud_remove_confirm")),
+                                            );
+                                    } else {
+                                        if item.can_delete && !deleting {
+                                            actions = actions.child(
+                                                div()
+                                                    .id(SharedString::from(format!("cloud-del-{}", item.id)))
+                                                    .h(px(26.0))
+                                                    .px(px(8.0))
+                                                    .rounded(px(6.0))
+                                                    .flex()
+                                                    .items_center()
+                                                    .text_size(px(12.0))
+                                                    .text_color(c("f_muted"))
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(c("f_line")).text_color(c("f_text")))
+                                                    .active(|s| s.bg(ui::press_bg()))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.app_preferences.cloud_confirm_delete_id = Some(item_id_del_ask.clone());
+                                                        cx.notify();
+                                                    }))
+                                                    .child(t("cloud_remove_button")),
+                                            );
+                                        }
+                                        if item.active {
+                                            actions = actions.child(
+                                                div()
+                                                    .h(px(22.0))
+                                                    .px(px(8.0))
+                                                    .rounded(px(5.0))
+                                                    .border_1()
+                                                    .border_color(c("f_field"))
+                                                    .flex()
+                                                    .items_center()
+                                                    .text_size(px(11.5))
+                                                    .text_color(c("f_muted"))
+                                                    .child(t("cloud_active_badge")),
+                                            );
+                                        } else if !deleting {
+                                            actions = actions.child(
+                                                div()
+                                                    .id(SharedString::from(format!("cloud-switch-{}", item.id)))
+                                                    .h(px(26.0))
+                                                    .px(px(10.0))
+                                                    .rounded(px(6.0))
+                                                    .border_1()
+                                                    .border_color(c("f_field"))
+                                                    .flex()
+                                                    .items_center()
+                                                    .text_size(px(12.0))
+                                                    .text_color(c("f_text"))
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(c("f_line")))
+                                                    .active(|s| s.bg(ui::press_bg()))
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.select_cloud_computer(item_id_switch.clone(), window, cx);
+                                                    }))
+                                                    .child(t("cloud_switch_button")),
+                                            );
+                                        }
+                                    }
+                                    cloud_rows.push(
+                                        h_flex()
+                                            .min_h(px(52.0))
+                                            .py(px(8.0))
+                                            .gap(px(12.0))
+                                            .items_center()
+                                            .child(
+                                                v_flex()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .gap(px(2.0))
+                                                    .child(div().text_size(px(13.0)).child(item.name))
+                                                    .child(div().text_size(px(11.5)).text_color(c("f_muted")).child(sub)),
+                                            )
+                                            .child(actions),
+                                    );
+                                }
+                                cloud_rows.push(archive_row(
                                     "archive-export-row",
                                     t("archive_export"),
                                     t("archive_export_description"),
                                     crate::app_archive::Mode::Export,
                                     cx,
-                                ),
-                                archive_row(
+                                ));
+                                cloud_rows.push(archive_row(
                                     "archive-import-row",
                                     t("archive_import"),
                                     t("archive_import_description"),
                                     crate::app_archive::Mode::Import,
                                     cx,
-                                ),
-                            ]))
+                                ));
+                                cloud_rows
+                            }))
                             .child(
                                 div()
                                     .mt(px(8.0))
