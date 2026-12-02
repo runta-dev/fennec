@@ -64,7 +64,7 @@ func run(developer, device, directory, source string, count int) error {
 	time.Sleep(250 * time.Millisecond)
 	inputRegion := ready.Composer.pixels()
 	inputRegion.Max.X = inputRegion.Min.X + int(10*ready.Scale)
-	messageRegion := image.Rect(ready.Message.pixels().Max.X-int(130*ready.Scale), inputRegion.Min.Y-int(200*ready.Scale), ready.Message.pixels().Max.X, inputRegion.Min.Y-int(20*ready.Scale))
+	messageRegion := image.Rect(ready.Message.pixels().Max.X-int(130*ready.Scale), inputRegion.Min.Y-int(200*ready.Scale), ready.Message.pixels().Max.X, inputRegion.Min.Y)
 	if inputRegion.Empty() || messageRegion.Empty() {
 		return fmt.Errorf("invalid regions: %+v", ready)
 	}

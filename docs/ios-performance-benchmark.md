@@ -100,7 +100,7 @@ already present before injection, and match 99% of the selected pixels within
 24 RGB levels. Input times out after three seconds.
 
 For sends, the observer timestamps compositor frames for 1.5 seconds in the
-newest-message strip (20–200 points above the composer). After recording, XCTest
+newest-message strip (the 200 points immediately above the composer). After recording, XCTest
 verifies the exact unique message and its visible rectangle. The observer builds
 a glyph-and-outline mask from that verified message and searches the recorded
 frames in timestamp order, allowing vertical movement within the strip. The
