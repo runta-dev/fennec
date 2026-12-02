@@ -1,6 +1,16 @@
 use gpui::{prelude::*, *};
 use std::cell::RefCell;
 use std::time::Instant;
+use std::io::Write;
+
+fn log_path() -> Option<&'static std::path::PathBuf> {
+    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| std::env::var_os("FENNEC_DESKTOP_INTERACTION_LOG").map(Into::into)).as_ref()
+}
+
+pub fn action(operation: &str, project: &str, cached: bool) {
+    if log_path().is_some() { begin(operation, project, cached); }
+}
 
 struct Sample {
     operation: String,
@@ -41,7 +51,7 @@ pub fn view(project: &str, visible: bool) {
 
 pub fn row(key: &str, item: AnyElement) -> AnyElement {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !ENABLED.get_or_init(crate::shot::background) { return item; }
+    if !ENABLED.get_or_init(|| crate::shot::background() || log_path().is_some()) { return item; }
     let key = key.to_owned();
     div().relative().w_full().child(item).child(
         canvas(|_, _, _| {}, move |bounds, _, window, _| {
@@ -68,14 +78,20 @@ pub fn frame_end() {
     });
     let Some(sample) = complete else { return };
     let elapsed = sample.started.elapsed().as_secs_f64() * 1000.0;
-    let Some(path) = crate::shot::path() else { return };
     let result = serde_json::json!({
         "operation": sample.operation, "project": sample.project, "cached": sample.cached,
         "milliseconds": elapsed, "at": chrono::Utc::now().to_rfc3339(),
         "boundary": "action_dispatch_to_visible_row_cpu_paint_end",
         "gpu_presentation_measured": false,
     });
-    if let Err(error) = std::fs::write(format!("{}.interaction.json", path.display()), result.to_string()) {
-        tracing::warn!("interaction measurement: {error}");
+    if let Some(path) = crate::shot::path() {
+        if let Err(error) = std::fs::write(format!("{}.interaction.json", path.display()), result.to_string()) {
+            tracing::warn!("interaction measurement: {error}");
+        }
+    }
+    if let Some(path) = log_path() {
+        let written = std::fs::OpenOptions::new().create(true).append(true).open(path)
+            .and_then(|mut file| writeln!(file, "{result}"));
+        if let Err(error) = written { tracing::warn!("interaction measurement: {error}"); }
     }
 }

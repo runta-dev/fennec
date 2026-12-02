@@ -35,6 +35,10 @@ func main() {
 		os.Exit(2)
 	}
 	var samples []sample
+	if err := os.MkdirAll(filepath.Dir(*output), 0700); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	run := func(command string, measured bool) error {
 		for _, path := range []string{*shot, *shot + ".interaction.json"} {
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

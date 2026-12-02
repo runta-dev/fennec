@@ -1213,6 +1213,12 @@ impl FennecWindow {
     }
 
     pub(crate) fn go(&mut self, mut route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        if let Route::Project(project) = &route {
+            let operation = if matches!(&self.route, Some(Route::Project(previous)) if previous != project) { "switch" } else { "open" };
+            let cached = self.main.project.as_deref() == Some(project.as_str()) && self.main.loaded
+                || self.main.kept.contains_key(project);
+            crate::interaction::action(operation, project, cached);
+        }
         self.close_session_modal(window, cx);
         self.ingestion_modal = None;
         self.close_others = None;

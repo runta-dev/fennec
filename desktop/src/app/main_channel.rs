@@ -811,6 +811,7 @@ impl FennecWindow {
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.main.project.clone() else { return };
+        crate::interaction::action("send", &project, self.main.loaded);
         let text = self.main.input.read(cx).value().trim().to_owned();
         let key = self.main.key.clone();
         // FEN-294: images still importing; it goes out once they're in.
