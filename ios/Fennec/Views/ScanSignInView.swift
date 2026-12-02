@@ -1,4 +1,5 @@
 import AVFoundation
+import AuthenticationServices
 import CoreImage
 import PhotosUI
 import SwiftUI
@@ -7,6 +8,8 @@ import SwiftUI
 struct ScanSignInView: View {
     @Environment(RuntaAuth.self) private var auth
     @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var appleEpoch: Int64 = 0
     @State private var web = WebSignIn()
     @State private var photo: PhotosPickerItem?
     @State private var notice: String?
@@ -137,6 +140,17 @@ struct ScanSignInView: View {
 
     private var choicesPanel: some View {
         VStack(spacing: 12) {
+            SignInWithAppleButton(.signIn) { request in
+                appleEpoch = auth.prepareApple(request)
+            } onCompletion: { result in
+                auth.completeApple(result, epoch: appleEpoch)
+            }
+            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+            .environment(\.locale, Locale(identifier: L10n.language))
+            .frame(height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .disabled(auth.isAuthorizing)
+            .accessibilityIdentifier("sign-in-with-apple")
             loginButton(L10n.text("ios.google_signin"), asset: "auth-google", method: "google")
             loginButton(L10n.text("ios.github_signin"), asset: "auth-github", method: "github")
             Button { mode = "scan" } label: { loginLabel(L10n.text("ios.scan"), symbol: "qrcode.viewfinder") }

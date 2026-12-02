@@ -19,6 +19,11 @@ targets:
   Fennec:
     type: application
     platform: iOS
+    entitlements:
+      path: Fennec/Fennec.entitlements
+      properties:
+        com.apple.developer.applesignin:
+          - Default
     sources:
       - path: Fennec
       - path: ../desktop/assets/icons/archive.svg

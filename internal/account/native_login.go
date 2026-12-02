@@ -36,6 +36,7 @@ type LoginOrganization struct {
 type nativeAttempt struct {
 	config              NativeOAuthConfig
 	verifier, attemptID string
+	provider            string
 	expires             time.Time
 	callbackUsed        bool
 	email               string
@@ -95,7 +96,7 @@ func DeepLinkRoute(raw string) string {
 // LoginNative starts a client-owned PKCE flow. Supabase credentials remain in
 // memory while the Dashboard API issues a separate Runta API key.
 func (m *Manager) LoginNative(provider string, config NativeOAuthConfig) (Snapshot, error) {
-	if provider != "google" && provider != "github" {
+	if provider != "google" && provider != "github" && provider != "apple" {
 		return m.Snapshot(), errors.New("unsupported provider")
 	}
 	return m.loginNative(provider, config, "")
@@ -147,7 +148,7 @@ func (m *Manager) loginNativeWith(provider string, config NativeOAuthConfig, ema
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	oldCancel := m.cancel
 	m.cancel = func() { cancel(); oldCancel() }
-	a := &nativeAttempt{config: config, expires: time.Now().Add(10 * time.Minute), email: email, turnstileToken: turnstileToken}
+	a := &nativeAttempt{config: config, provider: provider, expires: time.Now().Add(10 * time.Minute), email: email, turnstileToken: turnstileToken}
 	verifier := make([]byte, 32)
 	if _, e := rand.Read(verifier); e != nil {
 		cancel()
@@ -223,6 +224,9 @@ func (m *Manager) loginRequest(ctx context.Context, method, endpoint, token, key
 	return nil
 }
 func (m *Manager) startNative(ctx context.Context, epoch uint64, a *nativeAttempt, provider string) {
+	if provider == "apple" {
+		return
+	}
 	var start struct {
 		Data struct {
 			AttemptID string `json:"attempt_id"`
@@ -275,7 +279,7 @@ func (m *Manager) CompleteNative(raw string, epoch uint64) bool {
 	q := u.Query()
 	m.mu.Lock()
 	a := m.native
-	if a == nil || a.email != "" || m.state.Status != "authorizing" || m.state.Epoch != epoch || a.callbackUsed || time.Now().After(a.expires) {
+	if a == nil || a.email != "" || a.provider == "apple" || m.state.Status != "authorizing" || m.state.Epoch != epoch || a.callbackUsed || time.Now().After(a.expires) {
 		m.mu.Unlock()
 		return false
 	}

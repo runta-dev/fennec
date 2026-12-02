@@ -43,3 +43,14 @@ func DeepLinkRoute(raw string) string { return account.DeepLinkRoute(raw) }
 func (a *Auth) CompleteNativeLogin(raw string, epoch int64) bool {
 	return epoch > 0 && a.manager.CompleteNative(raw, uint64(epoch))
 }
+
+func (a *Auth) AppleNonce(epoch int64) string {
+	if epoch <= 0 {
+		return ""
+	}
+	return a.manager.AppleNonce(uint64(epoch))
+}
+
+func (a *Auth) CompleteAppleLogin(identityToken string, epoch int64) bool {
+	return epoch > 0 && a.manager.CompleteApple(identityToken, uint64(epoch))
+}

@@ -1,3 +1,4 @@
+import AuthenticationServices
 import FennecCore
 import Foundation
 import Observation
@@ -99,6 +100,38 @@ final class RuntaAuth {
             apply(snapshot)
         } catch {
             status = .failed("Couldn't start sign-in. Try again.")
+        }
+    }
+
+    func prepareApple(_ request: ASAuthorizationAppleIDRequest) -> Int64 {
+        guard !isAuthorizing else { return 0 }
+        signIn(method: "apple")
+        let nonce = core.appleNonce(epoch)
+        guard isAuthorizing, !nonce.isEmpty else { return 0 }
+        request.requestedScopes = [.email, .fullName]
+        request.nonce = nonce
+        request.state = String(epoch)
+        return epoch
+    }
+
+    func completeApple(_ result: Result<ASAuthorization, Error>, epoch: Int64) {
+        guard epoch > 0, epoch == self.epoch, isAuthorizing else { return }
+        switch result {
+        case .success(let authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  credential.state == String(epoch),
+                  let data = credential.identityToken,
+                  let token = String(data: data, encoding: .utf8),
+                  core.completeAppleLogin(token, epoch: epoch) else {
+                failSignIn("Apple authorization could not be verified")
+                return
+            }
+        case .failure(let error):
+            if (error as? ASAuthorizationError)?.code == .canceled {
+                cancelSignIn()
+            } else {
+                failSignIn("Apple authorization could not be completed")
+            }
         }
     }
 
