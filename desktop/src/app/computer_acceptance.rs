@@ -242,6 +242,9 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
         let visible: Bool = msg_send![&*window, isVisible];
         let number: isize = msg_send![&*window, windowNumber];
         let hidden: Bool = msg_send![container, isHidden];
+        let layer: Retained<AnyObject> = msg_send![container, layer];
+        let layer_z: f64 = msg_send![&*layer, zPosition];
+        let mask: Option<Retained<AnyObject>> = msg_send![&*layer, mask];
         capture_window(number as u32, Path::new(&format!("{}.native-window.png", path.display())));
         let bounds: Rect = msg_send![web, bounds];
         let clip: Rect = msg_send![container, frame];
@@ -249,7 +252,7 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
         let responder: Retained<AnyObject> = msg_send![&*window, firstResponder];
         let description: Retained<NSString> = msg_send![&*responder, description];
         let parent: Retained<AnyObject> = msg_send![web, superview];
-        let result = json!({"surface":true,"action":command["action"],"hit":hit_description,"frontmost_before":before,"frontmost_after":frontmost(),"clipboard_before":clipboard_before,"clipboard_after":clipboard_count(),"bounds":frame(bounds),"container":frame(clip),"container_hidden":hidden.as_bool(),"web_frame":frame(native_frame),"web_parent":format!("{:p}", &*parent),"window_visible":visible.as_bool(),"window_number":number,"responder":description.to_string()});
+        let result = json!({"surface":true,"action":command["action"],"hit":hit_description,"frontmost_before":before,"frontmost_after":frontmost(),"clipboard_before":clipboard_before,"clipboard_after":clipboard_count(),"bounds":frame(bounds),"container":frame(clip),"container_hidden":hidden.as_bool(),"layer_z":layer_z,"mask_active":mask.is_some(),"web_frame":frame(native_frame),"web_parent":format!("{:p}", &*parent),"window_visible":visible.as_bool(),"window_number":number,"responder":description.to_string()});
         let _ = std::fs::write(format!("{}.computer-result.json", path.display()), result.to_string());
         let output = format!("{}.web-state.json", path.display());
         let completion = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut AnyObject| {
@@ -257,7 +260,7 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
             let text: Retained<NSString> = msg_send![value, description];
             let _ = std::fs::write(&output, text.to_string());
         });
-        let script = NSString::from_str("JSON.stringify({host:location.host,session:location.pathname.split('/').pop(),input:window.fennecComputerState?.(),connected:document.getElementById('status').hidden,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
+        let script = NSString::from_str("JSON.stringify({host:location.host,session:location.pathname.split('/').pop(),input:window.fennecComputerState?.(),connected:document.getElementById('status').hidden,background:getComputedStyle(document.body).backgroundColor,close:document.getElementById('fennec-computer-close')?.title,canvas:(()=>{const canvas=document.querySelector('canvas');if(!canvas)return null;const rect=canvas.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height}})()})");
         let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: &*completion];
     }
 }

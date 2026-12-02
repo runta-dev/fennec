@@ -115,10 +115,9 @@ mod native {
     thread_local! { static ENDPOINT: RefCell<Option<String>> = const { RefCell::new(None) }; }
     thread_local! { static OCCLUSION: RefCell<Option<Rect>> = const { RefCell::new(None) }; }
 
-    pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, window: &Window) {
-        let height = f64::from(f32::from(window.viewport_size().height));
+    pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, _window: &Window) {
         let rect = bounds.map(|bounds| Rect {
-            origin: Point { x: f64::from(f32::from(bounds.left())), y: height - f64::from(f32::from(bounds.bottom())) },
+            origin: Point { x: f64::from(f32::from(bounds.left())), y: f64::from(f32::from(bounds.top())) },
             size: Size { width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)) },
         });
         OCCLUSION.with(|current| *current.borrow_mut() = rect);
@@ -134,7 +133,11 @@ mod native {
         }
         let occlusion = occlusion.unwrap();
         let bounds: Rect = msg_send![&*surface.container, bounds];
-        let hole = Rect { origin: Point { x: occlusion.origin.x - surface.clip_frame.origin.x, y: occlusion.origin.y - surface.clip_frame.origin.y }, size: occlusion.size };
+        let host: Retained<AnyObject> = msg_send![&*surface.container, superview];
+        let host_bounds: Rect = msg_send![&*host, bounds];
+        let flipped: Bool = msg_send![&*host, isFlipped];
+        let top = if flipped.as_bool() { surface.clip_frame.origin.y } else { host_bounds.size.height - surface.clip_frame.origin.y - surface.clip_frame.size.height };
+        let hole = Rect { origin: Point { x: occlusion.origin.x - surface.clip_frame.origin.x, y: bounds.size.height - (occlusion.origin.y - top) - occlusion.size.height }, size: occlusion.size };
         let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRect: bounds];
         let _: () = msg_send![&*path, appendBezierPathWithRoundedRect: hole, xRadius: 12.0f64, yRadius: 12.0f64];
         let shape: Retained<AnyObject> = msg_send![class!(CAShapeLayer), layer];
