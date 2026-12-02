@@ -1049,10 +1049,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 openedLoginURL = link; NSWorkspace.shared.open(url)
             }
         }
+        let prevRuntimeStage = preparationState["stage"]
         let runtime = state["runtime"] as? [String:Any] ?? [:]
         let events = runtime["events"] as? [String:[String:String]] ?? [:]
         preparationState = runtime["preparation"] as? [String:String] ?? events["runtime_progress"] ?? [:]
         if let id = runtime["runtime_id"] as? String { preparationState["runtime_id"] = id }
+        if visibleRefreshTab == "computers" && prevRuntimeStage != "ready" && (runtime["stage"] as? String == "ready" || preparationState["stage"] == "agents_installed") {
+            loadCloudComputers()
+        }
         if runtime["preparation"] == nil, runtime["stage"] as? String == "failed" {
             preparationState["stage"] = "failed"
             // Keep the specific reason the UI can act on (out of credits: add

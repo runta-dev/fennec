@@ -87,6 +87,7 @@ pub struct CloudComputerItem {
     pub name: String,
     pub status: String,
     pub active: bool,
+    #[allow(dead_code)]
     pub primary: bool,
     pub can_delete: bool,
     #[serde(default)]
