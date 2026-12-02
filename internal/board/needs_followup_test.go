@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -212,5 +213,44 @@ func TestNeedsFollowupNewQuestionAndRecordedAnswer(t *testing.T) {
 	text, err = store.NeedsYouContext(project.ID, now)
 	if err != nil || !strings.Contains(text, "An answer is already recorded") {
 		t.Fatal(text, err)
+	}
+}
+
+func TestNeedsFollowupSurvivesOlderChannelWriters(t *testing.T) {
+	store := testStore(t)
+	project, _ := store.CreateProject(Project{Name: "Nebula"})
+	request, _ := store.CreateRequest(project.ID, "person", "Choose", "Choose")
+	request, _ = store.Complete(project.ID, request.Number, request.Session, request.Agent, "Blue?", NeedsYou)
+	now := needsSince(request).Add(NeedsFollowupBase)
+	store.Now = func() time.Time { return now }
+	if fired, err := store.FollowUpNeedsYou(project.ID, "board-patrol", now); !fired || err != nil {
+		t.Fatal(fired, err)
+	}
+	store.TakeMain(project.ID)
+	store.SetMainWorking(project.ID, false)
+	var oldChannel map[string]any
+	if err := readJSON(store.mainPath(project.ID), &oldChannel); err != nil {
+		t.Fatal(err)
+	}
+	delete(oldChannel, "needs_followups")
+	if err := writeJSON(store.mainPath(project.ID), oldChannel); err != nil {
+		t.Fatal(err)
+	}
+	channel, err := store.Main(project.ID)
+	ref := fmt.Sprintf("%s-%d", project.Key, request.Number)
+	if err != nil || channel.NeedsFollowups[ref].Attempts != 1 {
+		t.Fatal(channel.NeedsFollowups, err)
+	}
+	now = now.Add(NeedsFollowupBase)
+	if fired, err := store.FollowUpNeedsYou(project.ID, "board-patrol", now); fired || err != nil {
+		t.Fatal(fired, err)
+	}
+	if _, err := store.Change(project.ID, request.Number, Resolved); err != nil {
+		t.Fatal(err)
+	}
+	store.FollowUpNeedsYou(project.ID, "board-patrol", now)
+	var states map[string]NeedsFollowup
+	if err := readJSON(filepath.Join(store.MainDir(project.ID), "needs-followups.json"), &states); err != nil || len(states) != 0 {
+		t.Fatal(states, err)
 	}
 }

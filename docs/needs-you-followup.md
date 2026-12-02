@@ -15,7 +15,9 @@ of the last wake and actual channel mention anchors the next interval. This
 is a cost policy, not an empirically optimal human-response time.
 
 The channel lock atomically saves the follow-up state and one combined quiet
-wake. Pending channel input, an active owner turn, or an unhandled wake prevents
+wake. A private `needs-followups.json` copy preserves that state when an older
+resident connection rewrites the channel without recognizing the new field.
+Pending channel input, an active owner turn, or an unhandled wake prevents
 another wake from accumulating. State survives service restarts; actual channel
 mentions survive the 500-message live-history limit. A new question resets its
 waiting episode, and requests that leave Needs you are removed on the next scan.

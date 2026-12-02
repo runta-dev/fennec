@@ -212,6 +212,11 @@ func (s Store) readMain(project string) (MainChannel, error) {
 	if errors.Is(err, ErrNotFound) {
 		err = nil
 	}
+	if err == nil && c.NeedsFollowups == nil {
+		if stateErr := readJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), &c.NeedsFollowups); stateErr != nil && !errors.Is(stateErr, ErrNotFound) {
+			return c, stateErr
+		}
+	}
 	if c.Messages == nil {
 		c.Messages = []MainMessage{}
 	}
@@ -269,6 +274,9 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 	}
 	bare := channel.Bare()
 	if err := writeJSON(s.mainPath(project), bare); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {
 		return err
 	}
 	*channel = bare
