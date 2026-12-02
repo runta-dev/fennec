@@ -91,7 +91,8 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#v}"
-          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qx "fen-$version-SHA256SUMS"; then
+          assets=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          if ! grep -qx "fen-$version-SHA256SUMS" <<<"$assets"; then
             echo "$TAG has no fen CLI archives"; exit 0
           fi
           for host in fennec.runta.com runfennec.com; do
@@ -101,5 +102,9 @@ jobs:
               curl -fsSI "$location" >/dev/null
             done
           done
-          for host in runfennec.com fennec.runta.com; do curl -fsS "https://$host/install.sh" | head -n 1 | grep -qx '#!/bin/sh'; done
+          for host in runfennec.com fennec.runta.com; do
+            script=$(curl -fsS "https://$host/install.sh")
+            first="${script%%$'\n'*}"
+            [ "$first" = '#!/bin/sh' ] || { echo "::error::$host install.sh first line is '$first', not '#!/bin/sh'"; exit 1; }
+          done
           echo "fen CLI: https://runfennec.com/download/fen/latest/<os>-<arch> -> v$version" >> "$GITHUB_STEP_SUMMARY"
