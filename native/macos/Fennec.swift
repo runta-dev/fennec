@@ -124,7 +124,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     /// Opened by the person (Finder, Dock, the installer), not at login.
     private var launchedByUser = true
     private var signInOffered = false
-    private var desktopClosedForSignOut = false
+    private var desktopAwaitingSignIn = false
     private var lastSessionsData: Data?
     private var terminalTransport: TerminalPTY?
     private var terminalGeneration: String?
@@ -230,7 +230,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	    if installationPending{return false}
         // Opening Fennec again (Dock, Finder, Spotlight) shows its window when
         // Fennec Desktop is on, otherwise the menu bar panel.
-        if fennecDesktopOn { openDesktop() } else { showPopupInForeground() }
+        if fennecDesktopOn && authorized { openDesktop() } else { showPopupInForeground() }
         return false
     }
 
@@ -972,11 +972,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        let desktopWanted = preferences["fennec_desktop"] as? Bool == true
 	        if desktopWanted != fennecDesktopEnabled {
 	            fennecDesktopEnabled = desktopWanted
-	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { openDesktop() }
+	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
 	        }
 	        if fennecDesktopLaunchPending {
 	            fennecDesktopLaunchPending = false
-	            if fennecDesktopOn && !CommandLine.arguments.contains("--background") { openDesktop() }
+	            if fennecDesktopOn && !CommandLine.arguments.contains("--background") { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
 	        }
 	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
@@ -1004,11 +1004,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let wasAuthorized = authorized && authorizationRendered
             authorizationRendered = true
             authorized = isAuthorized
-            // FEN-581: after Sign out the Fennec Desktop window kept showing
-            // the account's projects, avatar and name, stuck on loading. It
-            // closes on sign-out and comes back with the next sign-in.
-            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopClosedForSignOut = true }
-            if authorized && desktopClosedForSignOut { desktopClosedForSignOut = false; if fennecDesktopOn { openDesktop() } }
+            // FEN-581: signed out, the Fennec Desktop window showed an empty
+            // sidebar stuck on loading under the Mac's user name, and after
+            // Sign out it kept the account's projects, avatar and name. It
+            // runs only while signed in: closed on sign-out, opened with the
+            // sign-in.
+            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = true }
+            if authorized && desktopAwaitingSignIn { desktopAwaitingSignIn = false; if fennecDesktopOn { openDesktop() } }
             selfHosted = isSelfHosted
             if !selfHosted { selfHostedMachine = "" }
             if !authorized { profileLoaded = false; lastSessionsData = nil; desktopAccountName = "" }
