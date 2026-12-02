@@ -316,6 +316,18 @@ func TestCrewOrderTieBreakAndCap(t *testing.T) {
 	if tiedCrew.Speaker != "grokbot" || tiedCrew.Lines[0] != `Grok Bot says... "You run a whole crew."` {
 		t.Fatalf("tied speaker=%q lines=%q", tiedCrew.Speaker, tiedCrew.Lines)
 	}
+
+	// Pasted-only agents sink below local agents and are dropped when 5 local agents already fill the card.
+	r.Pasted = []PastedLine{{Agent: "agy", Line: "Keeps plans sharp.", Source: "user_pasted"}}
+	withPasted := cardByIDIn(buildCards(r), "crew").Vars["rows"].([]map[string]any)
+	if len(withPasted) != MaxCrewRows {
+		t.Fatalf("with pasted len = %d, want %d", len(withPasted), MaxCrewRows)
+	}
+	for _, row := range withPasted {
+		if row["agent"] == "agy" {
+			t.Fatalf("pasted-only agent should be dropped past top 5: %v", withPasted)
+		}
+	}
 }
 
 func TestPiKimiAgy(t *testing.T) {
