@@ -356,7 +356,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 @keyframes rv-art{from{opacity:0;transform:translateY(26px) scale(.94)}}
 @keyframes rv-grow{from{width:0}}
 @keyframes rv-draw{from{transform:scaleX(0)}}
-@keyframes rv-tick{from{transform:scaleY(.06)}}
+@keyframes rv-tick{from{opacity:0;transform:scaleY(.06)}}
 @keyframes rv-seg{from{transform:scaleY(0)}}
 @keyframes rv-track{from{clip-path:inset(-60px 50% -20px 50%)}to{clip-path:inset(-60px -6px -20px -6px)}}
 @keyframes rv-mk{from{left:50%}}
@@ -366,7 +366,8 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .story .card.on .artin{animation:rv-art .8s cubic-bezier(.2,.8,.25,1) var(--d,0s) both}
 .story .card.on .gr{animation:rv-grow .85s cubic-bezier(.2,.8,.2,1) var(--d,0s) both}
 .story .card.on .dr{transform-origin:0 50%;animation:rv-draw .7s cubic-bezier(.2,.8,.2,1) var(--d,0s) both}
-.story .card.on .tk{transform-origin:50% 100%;animation:rv-tick .55s cubic-bezier(.2,.8,.2,1) var(--d,0s) both}
+.story .card.on .tk{transform-origin:50% 100%;animation:rv-tick .75s cubic-bezier(.2,.8,.2,1) var(--d,0s) both}
+.story .c4.on .tl.rv{animation-duration:.75s}
 .story .card.on svg .sg{transform-box:fill-box;transform-origin:50% 100%;animation:rv-seg .7s cubic-bezier(.2,.8,.2,1) var(--d,0s) both}
 .story .card.on svg .fd{animation:rv-fade .5s ease-out var(--d,0s) both}
 .story .card.on .sb.bp .sp{animation:rv-track .7s cubic-bezier(.2,.8,.2,1) var(--d,0s) backwards}

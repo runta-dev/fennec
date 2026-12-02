@@ -112,9 +112,9 @@
     if(k==='ct'){words('.q');rv('.atl',.1);var tPop=t+.3*g;hero('.big','.o');q('.t').forEach(function(e){mark(e,'rv',tPop);});beat();rv('.bk.eq',.2);box('.panel');each('.panel .m',.16,grow);words('.beats .in');rv('.note',0);}
     else if(k==='c2'){rv('.spk',.15);words('.q');q('.rule').forEach(function(e){mark(e,'dr',t);t+=.3;});hero('.n','.o');beat();rv('.bookq',.15);words('.beats .in');rv('.note',0);}
     else if(k==='c3'){rv('.spk',.15);words('.q');beat();box('.panel');each('.panel .m',.2);words('.beats .in');}
-    else if(k==='c4'){rv('.spk',.15);words('.q');hero('.big');beat();
-      var d=t;q('.ticks i').forEach(function(e,i){mark(e,'tk',d+i*.025);});if(q('.ticks i').length)t=d+q('.ticks i').length*.025+.2;
-      rv('.tl',.1);rv('.row',0);count('.row b');t+=.25;words('.beats .in');}
+    else if(k==='c4'){rv('.spk',.15);words('.q');var tPeak=t+.3*g;hero('.big');
+      q('.ticks i').forEach(function(e){mark(e,'tk',tPeak);});q('.tl').forEach(function(e){mark(e,'rv',tPeak);});
+      beat();rv('.row',0);count('.row b');t+=.25;words('.beats .in');}
     else if(k==='cm'){words('.q');hero('.big');beat();rv('.t',.15);rv('.hd',.15);
       var d2=t,cols=q('svg.cols g.col');
       q('svg.cols .ax,svg.cols .gap').forEach(function(e){mark(e,'fd',d2);});
