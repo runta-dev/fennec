@@ -97,14 +97,20 @@ func (s Store) archiveMessages(project string, messages []MainMessage) error {
 		return err
 	}
 	newest := 0
+	// FEN-600: the newest record is read once; a post used to parse it
+	// twice (here and to append to it), and today's record grows to a few
+	// MB, so a send took longer as the day went on.
+	read := map[string]mainDay{}
 	if len(days) > 0 {
-		d, err := s.readDay(project, days[len(days)-1])
+		last := days[len(days)-1]
+		d, err := s.readDay(project, last)
 		if err != nil {
 			return err
 		}
 		for _, m := range d.Messages {
 			newest = max(newest, m.ID)
 		}
+		read[last] = d
 	}
 	var add []MainMessage
 	for _, m := range messages {
@@ -112,20 +118,28 @@ func (s Store) archiveMessages(project string, messages []MainMessage) error {
 			add = append(add, m)
 		}
 	}
-	return s.upsertArchive(project, add)
+	return s.upsertArchiveRead(project, add, read)
 }
 
 // upsertArchive writes messages into their days' records, replacing the
 // ones with the same id.
 func (s Store) upsertArchive(project string, messages []MainMessage) error {
+	return s.upsertArchiveRead(project, messages, nil)
+}
+
+// upsertArchiveRead is upsertArchive with some days' records already read.
+func (s Store) upsertArchiveRead(project string, messages []MainMessage, read map[string]mainDay) error {
 	byDay := map[string][]MainMessage{}
 	for _, m := range messages {
 		byDay[dayOf(m)] = append(byDay[dayOf(m)], m)
 	}
 	for day, add := range byDay {
-		d, err := s.readDay(project, day)
-		if err != nil {
-			return err
+		d, ok := read[day]
+		if !ok {
+			var err error
+			if d, err = s.readDay(project, day); err != nil {
+				return err
+			}
 		}
 		have := map[int]int{}
 		for i, m := range d.Messages {
