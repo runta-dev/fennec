@@ -48,6 +48,17 @@ foreground application and general clipboard. The driver also asserts stable
 WebView parent identity. A `frame-start` trace measures main-runloop timer gaps,
 not displayed frame rate; background throttling prevents a smoothness claim.
 
+`--phase unfocused` verifies that fullscreen keys do not fall through to the
+channel composer before clicking the remote canvas. Native GPUI keyDown/keyUp
+fallback ignores keys while the cloud WebView owns the native responder.
+The regular focus phase also reads back the synthetic channel input to detect
+remote typing leaks. `--phase channel` first checks the restored native GPUI
+responder, then explicitly focuses the test composer and sends native text keys;
+it verifies the resulting text without submitting a message. This controlled
+focus setup is not a physical background mouse/IME usability test. Do not use
+the private WebView clipboard shim to test GPUI paste: GPUI can cache its original
+pasteboard. The private Cmd+V check remains scoped to the cloud WebView.
+
 ## Setup
 
 On 2026-12-02, an authenticated production catalog read selected `clean` for a

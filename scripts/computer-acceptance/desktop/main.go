@@ -132,9 +132,9 @@ func main() {
 		native, _ := action("composer-responder", "inspect")
 		require(strings.Contains(native.Responder, "GPUIView"), "composer did not receive focus")
 		request("computer-input:focus")
-		probe("composer-pasted", map[string]any{"action": "paste", "text": "browser focus restored"})
-		require(channelInput() == initialInput+"browser focus restored", "channel did not receive pasted text")
-		fmt.Println("CHANNEL_INPUT_PASS: native Cmd+V text read back; not submitted")
+		probe("composer-typed", map[string]any{"action": "type", "text": "browser focus restored"})
+		require(channelInput() == initialInput+"browser focus restored", "channel did not receive typed text")
+		fmt.Println("CHANNEL_INPUT_PASS: native text read back after local input focus; not submitted")
 		return
 	}
 	if *phase == "scroll" {
