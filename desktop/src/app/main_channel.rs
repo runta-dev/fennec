@@ -1221,9 +1221,17 @@ impl FennecWindow {
         self.request_images.by_queue.remove(&key);
         self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
+        // FEN-667: at the bottom, the bubble only goes after the last
+        // message: none already shown changes shape, so the frame builds
+        // what's near the view and the bubble, not every message. Scrolled
+        // up, the list jumps, and that frame builds them all (cull.rs).
+        let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(1.0);
         // Grok jumps to the bottom on send (`origin: "submit"`).
         self.main.follow.set(None);
         self.main.scroll.scroll_to_bottom();
+        if at_bottom {
+            cull::keep_shapes();
+        }
         cx.notify();
         self.refresh_agent_readiness(cx);
         self.post_pending(project, token, window, cx);

@@ -35,11 +35,27 @@ const MARGIN: f32 = 400.0;
 thread_local! {
     /// Notifies of the window so far (each may change a message's shape).
     static WINDOW_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// FEN-667: the window's next notify changes no message's shape.
+    static KEEP_SHAPES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The window was notified: the next frame builds every message.
+/// The window was notified: the next frame builds every message, unless
+/// the notify was marked `keep_shapes`.
 pub(in crate::app) fn window_notified() {
+    if KEEP_SHAPES.with(|k| k.replace(false)) {
+        return;
+    }
     WINDOW_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+}
+
+/// FEN-667: the window's coming notify changes no message already shown,
+/// so the next frame needn't build and measure them all again. A send at
+/// the bottom of the list: its bubble goes after the last message (built
+/// in full, a new item) and the list stays where it is. Before, that
+/// frame laid out every loaded message, and with long owner replies (a
+/// view per review item) a send took 40-50 ms instead of ~20.
+pub(in crate::app) fn keep_shapes() {
+    KEEP_SHAPES.with(|k| k.set(true));
 }
 
 fn window_gen() -> u64 {
@@ -151,6 +167,8 @@ impl Cull {
             }
         }
         let notifies = window_gen();
+        // A `keep_shapes` covers only the notify it came with.
+        KEEP_SHAPES.with(|k| k.set(false));
         let fresh = laid_out && !self.stale && notifies == self.notifies;
         // From the next build on, heights are measured after this notify.
         self.notifies = notifies;
@@ -212,7 +230,9 @@ impl Cull {
     pub(super) fn built(&mut self, plan: &Plan, keys: Vec<String>, full: Vec<bool>, typing: bool) -> bool {
         let as_planned = match plan.change {
             Some(Change::Front) => follows_front(&self.keys, &keys),
-            _ => keys == self.keys,
+            // FEN-667: new items after the last (a bubble on its way, its
+            // time divider) are built in full; the rest are as planned.
+            _ => keys.starts_with(&self.keys),
         };
         let off_plan = !plan.is_empty() && !as_planned;
         self.keys = keys;

@@ -172,6 +172,38 @@ fn a_message_keeps_its_parse_while_it_is_a_spacer(cx: &mut TestAppContext) {
     assert_ne!(edited, parsed, "an edited message kept its old parse");
 }
 
+/// FEN-667: a send at the bottom builds the bubble and what is near the
+/// view, not every message (its notify of the window changes none of
+/// them, `cull::keep_shapes`), and the next frame stays culled. Any other
+/// notify of the window still builds everything.
+#[gpui::test]
+fn a_send_at_the_bottom_builds_only_the_view_and_the_bubble(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let (_, max) = offsets(&app, cx);
+    app.update(cx, |app, cx| {
+        // What `send_main` does at the bottom, without a board to post to.
+        let p = super::PendingMain { token: 3, body: "Sent".into(), images: Vec::new(), floor: N + 1, sent: None, failed: None, confirmed: None, quote: None };
+        app.main.pending.push(p);
+        app.main.follow.set(None);
+        app.main.scroll.scroll_to_bottom();
+        super::cull::keep_shapes();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (full, items) = built(&app, cx);
+    assert!(full > 0 && full < items / 3, "the send's frame built {full} of {items} items");
+    assert!(cx.debug_bounds("main-message-pending-3").is_some(), "the bubble is drawn");
+    assert_eq!(spacers_in_view(&app, cx), 0, "everything in view is built");
+    let (y, m) = offsets(&app, cx);
+    assert!(m > max && y == -m, "at the new bottom: {y:?} of {m:?} (was {max:?})");
+    frame(cx);
+    let (full, items) = built(&app, cx);
+    assert!(full < items / 3, "the frame after built {full} of {items} items");
+    notify(&app, cx);
+    let (full, items) = built(&app, cx);
+    assert_eq!(full, items, "a plain notify of the window builds every message");
+}
+
 /// A message in view keeps its place on screen across a notify of the
 /// window (everything built again) and a scroll back and forth.
 #[gpui::test]
