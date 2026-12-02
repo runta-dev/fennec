@@ -32,12 +32,12 @@ func dataURL(name, mime string) template.URL {
 	return template.URL("data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data))
 }
 
-var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "xai.svg", "fennec": "fennec.svg"}
+var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "xai.svg", "grokbot": "grokbot.svg", "fennec": "fennec.svg"}
 
-var names = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
+var names = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok CLI", "grokbot": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
 
 // emoji per crew role, as HTML entities to keep the source ASCII.
-var emoji = map[string]template.HTML{"claude": "&#x1F9E0;", "codex": "&#x1F3A5;", "cursor": "&#x1F6E0;&#xFE0F;", "grok": "&#x1F4CB;",
+var emoji = map[string]template.HTML{"claude": "&#x1F9E0;", "codex": "&#x1F3A5;", "cursor": "&#x1F6E0;&#xFE0F;", "grok": "&#x1F4CB;", "grokbot": "&#x1F916;",
 	"pi": "&#x1F9ED;", "kimi": "&#x1F50E;", "agy": "&#x1F4D0;", "guest": "&#x2B50;"}
 
 type who struct {
@@ -595,7 +595,7 @@ func build(r wrapped.Report) view {
 // crewRole is the fixed role title of an agent not in the crew rows.
 func crewRole(_ wrapped.Card, id string) string {
 	return map[string]string{"claude": "The strategist", "codex": "The camera crew", "cursor": "The builders", "grok": "The coordinator",
-		"pi": "The scout", "kimi": "The researcher", "agy": "The architect"}[id]
+		"grokbot": "The operator", "pi": "The scout", "kimi": "The researcher", "agy": "The architect"}[id]
 }
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.

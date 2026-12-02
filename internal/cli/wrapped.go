@@ -137,7 +137,7 @@ func agentList(agents []string) string {
 	return strings.Join(names, ", ")
 }
 
-const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
+const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
 
 func runWrapped(arguments []string, w wrappedIO) error {
 	f, err := parseWrapped(arguments, w.now().Year())

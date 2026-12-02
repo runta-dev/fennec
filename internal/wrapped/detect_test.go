@@ -13,6 +13,7 @@ func TestDetectChecksExistenceOnly(t *testing.T) {
 	keep := claudeConfigDir
 	claudeConfigDir = func() string { return "" }
 	defer func() { claudeConfigDir = keep }()
+	t.Setenv("GROK_HOME", "")
 	if got := Detect(home); len(got) != 0 {
 		t.Fatalf("empty home found %v", got)
 	}

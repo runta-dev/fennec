@@ -53,21 +53,22 @@ const LongGap = 2 * time.Hour
 
 // signalSupport is which signals each agent's local log can supply.
 var signalSupport = map[string][]string{
-	"claude": {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors},
-	"codex":  {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors},
-	"cursor": {SignalInterrupted, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors, SignalCancelled},
-	"pi":     {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors},
-	"kimi":   {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls},
-	"agy":    {SignalUnfinished, SignalLongGaps, SignalToolCalls},
-	"grok":   {},
+	"claude":  {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors},
+	"codex":   {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors},
+	"cursor":  {SignalInterrupted, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors, SignalCancelled},
+	"pi":      {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls, SignalToolErrors},
+	"kimi":    {SignalInterrupted, SignalErrorTurns, SignalUnfinished, SignalLongGaps, SignalToolCalls},
+	"agy":     {SignalUnfinished, SignalLongGaps, SignalToolCalls},
+	"grok":    {},
+	"grokbot": {},
 }
 
 // modelsPer is what one model use counts for each agent: a reply for Claude
 // Code and Pi (once per message ID), a turn for Codex (turn_context, once
 // per turn ID) and Cursor (the person's bubble modelInfo), and a session for
-// Grok Bot (summary.json current_model_id). Agents not listed record no
-// model locally.
-var modelsPer = map[string]string{"claude": "reply", "codex": "turn", "cursor": "turn", "pi": "reply", "grok": "session"}
+// Grok CLI (summary.json current_model_id) and Grok Bot (session.sqlite
+// systemPromptFingerprint). Agents not listed record no model locally.
+var modelsPer = map[string]string{"claude": "reply", "codex": "turn", "cursor": "turn", "pi": "reply", "grok": "session", "grokbot": "session"}
 
 type modelUse struct {
 	ms    int64

@@ -118,6 +118,7 @@ func cursorStore(t *testing.T, home string, rows map[string]string) {
 
 func collect(t *testing.T, home string) (Report, []byte) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("GROK_HOME", "")
 	r := Collect(home, Options{Year: 2026, Location: loc})
 	data, err := Encode(r)
 	if err != nil {
@@ -246,7 +247,7 @@ func TestSpeakersAndTies(t *testing.T) {
 	if cards[0].Lines[0] != `Codex says... "You never stop typing."` || cards[0].Lines[1] != "5 words to me." || cards[0].Lines[2] != "That's the start of a great short story." || cards[0].Vars["words"] != 5 {
 		t.Fatalf("words lines %q", cards[0].Lines)
 	}
-	if cards[1].Lines[0] != `Grok Bot says... "You run a whole crew."` {
+	if cards[1].Lines[0] != `Grok CLI says... "You run a whole crew."` {
 		t.Fatalf("crew line %q", cards[1].Lines)
 	}
 	// The persona footnote is fixed.

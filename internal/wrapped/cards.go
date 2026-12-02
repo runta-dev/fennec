@@ -25,7 +25,7 @@ type Card struct {
 	Vars map[string]any `json:"vars"`
 }
 
-var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
+var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok CLI", "grokbot": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
 
 // Regular is whether an agent has enough data for claims about its role:
 // at least 3 sessions and 10 messages from the person. Agents below it
@@ -40,13 +40,14 @@ var crewRoles = map[string]struct {
 	role, line string
 	stats      []string
 }{
-	"cursor": {"The builders", "Launched on your call", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
-	"codex":  {"The camera crew", "Rolls on every scene you call", []string{"busiest_hour_local", "longest_back_and_forth", "sessions"}},
-	"claude": {"The strategist", "Gets your hardest product questions", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
-	"grok":   {"The coordinator", "Keeps the whole studio on your beat", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
-	"pi":     {"The scout", "Tries every idea first", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
-	"kimi":   {"The researcher", "Digs up the details you ask for", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
-	"agy":    {"The architect", "Plans the build with you", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"cursor":  {"The builders", "Launched on your call", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"codex":   {"The camera crew", "Rolls on every scene you call", []string{"busiest_hour_local", "longest_back_and_forth", "sessions"}},
+	"claude":  {"The strategist", "Gets your hardest product questions", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
+	"grok":    {"The coordinator", "Keeps the whole studio on your beat", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"grokbot": {"The operator", "Runs the desk beside you", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"pi":      {"The scout", "Tries every idea first", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"kimi":    {"The researcher", "Digs up the details you ask for", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
+	"agy":     {"The architect", "Plans the build with you", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
 }
 
 // pick returns the agent with the highest positive value, comparing the

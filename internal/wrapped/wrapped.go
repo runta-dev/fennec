@@ -19,7 +19,7 @@ import (
 )
 
 // Agents is the stable order used for output and for every tie-break.
-var Agents = []string{"claude", "codex", "cursor", "grok", "pi", "kimi", "agy"}
+var Agents = []string{"claude", "codex", "cursor", "grok", "grokbot", "pi", "kimi", "agy"}
 
 // FocusGap is the longest pause that keeps a stretch of activity going.
 const FocusGap = 30 * time.Minute
@@ -185,7 +185,7 @@ func Collect(home string, opt Options) Report {
 	}
 	inYear := func(ms int64) bool { return ms > 0 && time.UnixMilli(ms).In(opt.Location).Year() == opt.Year }
 	sources := map[string]func(string, func(int64) bool) agentData{
-		"claude": collectClaude, "codex": collectCodex, "cursor": collectCursor, "grok": collectGrok,
+		"claude": collectClaude, "codex": collectCodex, "cursor": collectCursor, "grok": collectGrok, "grokbot": collectGrokBot,
 		"pi": collectPi, "kimi": collectKimi, "agy": collectAgy,
 	}
 	report := Report{Year: opt.Year, Agents: map[string]Stats{}}
