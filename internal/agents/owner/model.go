@@ -2,6 +2,7 @@ package owner
 
 import (
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -9,13 +10,12 @@ import (
 	"fennec/internal/board"
 )
 
-// Which model the owner agent runs on (FEN-485). The owner agent has one
-// model per provider (OwnerModels) and takes them in its own order,
-// OwnerModelOrder: Claude (Opus 5.5), then Codex (GPT-6-Astra), then any
-// other provider (#944, after the response-time benchmark: Opus answers
-// fastest). This is the owner agent's model policy only; the Usages tab
-// keeps board.ProviderOrder (Codex, Claude, others). A run takes the first
-// model that
+// Which model the owner agent runs on (FEN-485, FEN-650). The owner agent
+// may run on one model per provider Magpie routes (board.ModelOptions: Opus
+// 5.5 for Claude, GPT-6-Astra for Codex, the newest listed for any other)
+// and takes them in the order the person sets in Settings (board
+// ModelOrder; before they set one board.DefaultModelOrder: Claude, then
+// Codex, #944). A run takes the first model that
 //
 //   - Magpie lists (it can route it now),
 //   - did not just fail (a call refused or erroring: passed over for
@@ -30,31 +30,16 @@ import (
 // first call fails before anything was done starts again on the next model
 // (Runner.answer). Everything still goes through Magpie (magpie.go).
 
-// The owner agent's models, one per provider.
-const (
-	CodexModel  = "codex/gpt-6-astra"
-	ClaudeModel = "claude/claude-opus-5-5"
+// The models the owner agent was measured and tuned on (FEN-485).
+var (
+	CodexModel  = board.PreferredModels["codex"]
+	ClaudeModel = board.PreferredModels["claude"]
 )
 
-// OwnerModels are the models the owner agent may run on; their order
-// comes from OwnerModelOrder, not from this list.
+// OwnerModels are the models a run may take before Magpie's list is read
+// (afterwards the list gives them, board.ModelOptions); their order comes
+// from the setting, not from this list.
 var OwnerModels = []string{ClaudeModel, CodexModel}
-
-// OwnerModelOrder is the providers in the order the owner agent prefers
-// their models (#944): Claude, then Codex; others after, in their
-// board.ProviderOrder. Change the owner agent's preference here only.
-var OwnerModelOrder = []string{"claude", "codex"}
-
-// ownerRank is a provider's place in OwnerModelOrder; the others come
-// after, among themselves as board.ProviderRank puts them.
-func ownerRank(provider string) int {
-	for i, p := range OwnerModelOrder {
-		if strings.EqualFold(p, provider) {
-			return i
-		}
-	}
-	return len(OwnerModelOrder) + board.ProviderRank(provider)
-}
 
 // modelDownFor is how long a model whose call failed is passed over.
 var modelDownFor = 15 * time.Minute
@@ -65,11 +50,12 @@ func providerOf(model string) string {
 	return p
 }
 
-// orderedModels are models in OwnerModelOrder, the others after them.
-func orderedModels(models []string) []string {
+// orderedModels are models in the person's order (providers; nil is
+// board.DefaultModelOrder), the others after them as they came.
+func orderedModels(models, order []string) []string {
 	out := slices.Clone(models)
 	slices.SortStableFunc(out, func(a, b string) int {
-		return ownerRank(providerOf(a)) - ownerRank(providerOf(b))
+		return board.ModelRank(order, providerOf(a)) - board.ModelRank(order, providerOf(b))
 	})
 	return out
 }
@@ -112,9 +98,10 @@ type modelChoice struct {
 	Why   string
 }
 
-// chooseModel picks among models (in any order) by the rules above.
-func chooseModel(models []string, state func(string) modelState, u *Usage, now time.Time) modelChoice {
-	ordered := orderedModels(models)
+// chooseModel picks among models (in any order) by the rules above, in
+// order (the providers as the person ordered them).
+func chooseModel(models, order []string, state func(string) modelState, u *Usage, now time.Time) modelChoice {
+	ordered := orderedModels(models, order)
 	if len(ordered) == 0 {
 		return modelChoice{}
 	}
@@ -129,7 +116,7 @@ func chooseModel(models []string, state func(string) modelState, u *Usage, now t
 		case u.providerTight(providerOf(m), now):
 			passed = append(passed, providerOf(m)+" allowance tight")
 		default:
-			why := "first in the owner model order"
+			why := "first in the model order"
 			if len(passed) > 0 {
 				why = strings.Join(passed, "; ")
 			}
@@ -158,4 +145,19 @@ func modelLine(name, id string) string {
 		return fmt.Sprintf("\n\nYou run on the model %s, through Magpie.", id)
 	}
 	return fmt.Sprintf("\n\nYou run on the model %s (%s), through Magpie.", name, id)
+}
+
+// noteModel records the model a run took for Settings to show (FEN-650).
+// Only a change is written (one small file), so a run on the same model as
+// the last one doesn't touch the disk.
+func (r Runner) noteModel(c modelChoice) {
+	if r.Store == nil || c.Model == "" || r.Magpie == nil {
+		return
+	}
+	if prev := r.Magpie.noted.Swap(&c.Model); prev != nil && *prev == c.Model {
+		return
+	}
+	if err := r.Store.SetModelInUse(c.Model, c.Why); err != nil {
+		log.Printf("owner agent: recording the model in use: %v", err)
+	}
 }

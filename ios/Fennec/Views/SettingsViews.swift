@@ -124,6 +124,8 @@ struct AccountView: View {
                     if let url = URL(string: auth.core.dashboardURL()) { openURL(url.appendingPathComponent("billing")) }
                 }
                 systemSettings
+                // FEN-650: the models Fennec replies on, in order.
+                ModelOrderSection()
                 GroupHeader(title: L10n.text("ios.notify_when")).padding(.horizontal, -18)
                     .accessibilityIdentifier("notification-settings-heading")
                 ListCard {

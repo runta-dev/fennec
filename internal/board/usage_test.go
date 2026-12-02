@@ -49,14 +49,14 @@ func TestParseMagpieQuotasKeepsSubscriptionAllowances(t *testing.T) {
 	for _, p := range got {
 		names = append(names, p.Name+"/"+p.Account)
 	}
-	// Readable first in Magpie's order, then every account that can't be
-	// read (#719: each its own row); the coding plan counts, the balance
-	// doesn't.
-	want := []string{"Codex/a@example.com", "Codex/a@example.com · 2", "Claude Code/a@example.com · Team", "Cursor/a@example.com", "Grok/b@example.com", "Z.ai/"}
+	// In the model order (FEN-650: Claude, Codex, then Magpie's order), a
+	// provider's readable accounts before every one that can't be read
+	// (#719: each its own row); the coding plan counts, the balance doesn't.
+	want := []string{"Claude Code/a@example.com · Team", "Codex/a@example.com", "Codex/a@example.com · 2", "Cursor/a@example.com", "Grok/b@example.com", "Z.ai/"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("accounts = %v, want %v", names, want)
 	}
-	claude := got[2]
+	claude := got[0]
 	if len(claude.Windows) != 3 || claude.Windows[1].Name != "7 days" || claude.Windows[1].Left != 17 || claude.Windows[1].Used != 83 {
 		t.Fatalf("claude windows = %+v", claude.Windows)
 	}
@@ -70,8 +70,8 @@ func TestParseMagpieQuotasKeepsSubscriptionAllowances(t *testing.T) {
 	if len(got[3].Windows) != 1 || got[3].Windows[0].Name != "Cursor Models" {
 		t.Fatalf("cursor windows = %+v", got[3].Windows)
 	}
-	if len(got[0].Windows) != 1 {
-		t.Fatalf("codex windows = %+v", got[0].Windows)
+	if len(got[1].Windows) != 1 {
+		t.Fatalf("codex windows = %+v", got[1].Windows)
 	}
 	zai := got[5]
 	if len(zai.Windows) != 2 || !zai.Windows[0].ResetsAt.IsZero() || zai.Windows[0].Left != 100 {
@@ -83,8 +83,8 @@ func TestParseMagpieQuotasKeepsSubscriptionAllowances(t *testing.T) {
 	if got[4].Error == "" || len(got[4].Windows) != 0 {
 		t.Fatalf("grok = %+v", got[4])
 	}
-	if got[1].Error == "" {
-		t.Fatalf("the unreadable Codex isn't after the readable one: %+v", got[1])
+	if got[2].Error == "" {
+		t.Fatalf("the unreadable Codex isn't after the readable one: %+v", got[2])
 	}
 }
 
@@ -224,8 +224,9 @@ func TestUsageRoute(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	// Codex first (#800), then the unreadable Codex, then Claude Code.
-	if len(got.Providers) != 5 || got.Providers[0].Name != "Codex" || got.Providers[2].Windows[1].Left != 17 || got.Providers[2].Windows[1].ResetsAt != "2026-12-03T10:00:00Z" || got.ReadAt == "" {
+	// Claude Code first (the model order, FEN-650), then Codex and the
+	// unreadable Codex.
+	if len(got.Providers) != 5 || got.Providers[0].Name != "Claude Code" || got.Providers[1].Name != "Codex" || got.Providers[0].Windows[1].Left != 17 || got.Providers[0].Windows[1].ResetsAt != "2026-12-03T10:00:00Z" || got.ReadAt == "" {
 		t.Fatalf("got %s", rec.Body)
 	}
 }
@@ -235,8 +236,8 @@ func TestUsageBrief(t *testing.T) {
 	sgt := time.FixedZone("SGT", 8*3600)
 	now := time.Date(2026, 12, 1, 14, 50, 0, 0, time.UTC)
 	brief := UsageBrief(Usage{Providers: got}, sgt, now)
-	want := "- Codex (pro): 7 days 100% left, renews 12-08 11:05\n" +
-		"- Claude Code (team): 5 hours 97% left, renews 03:40; 7 days 17% left, renews 12-03 18:00; 7 days · Fable 100% left, renews 12-03 18:00\n" +
+	want := "- Claude Code (team): 5 hours 97% left, renews 03:40; 7 days 17% left, renews 12-03 18:00; 7 days · Fable 100% left, renews 12-03 18:00\n" +
+		"- Codex (pro): 7 days 100% left, renews 12-08 11:05\n" +
 		"- Cursor (Team): Cursor Models 92% left, renews 12-08 06:12\n" +
 		"- Z.ai (max): 5 hours 100% left; 7 days 0% left, renews 12-04 22:19\n"
 	if brief != want {
@@ -273,8 +274,8 @@ func TestWindowSpansComeFromTheirNames(t *testing.T) {
 		}
 	}
 	got, _ := parseMagpieQuotas([]byte(magpieReport))
-	if got[2].Windows[0].SpanSecs != 18000 || got[3].Windows[0].SpanSecs != 0 {
-		t.Fatalf("spans: %+v / %+v", got[2].Windows, got[3].Windows)
+	if got[0].Windows[0].SpanSecs != 18000 || got[3].Windows[0].SpanSecs != 0 {
+		t.Fatalf("spans: %+v / %+v", got[0].Windows, got[3].Windows)
 	}
 }
 
@@ -302,21 +303,27 @@ func TestKeepMeteredDropsProvidersWithoutAllowances(t *testing.T) {
 	}
 }
 
-// #800: Codex, then Claude, then the others in Magpie's order; within a
-// provider the readable accounts first.
+// FEN-650: the model order (Claude, then Codex by default, or the person's),
+// then the others in Magpie's order; within a provider the readable
+// accounts first.
 func TestProvidersInTheirOrder(t *testing.T) {
 	ps := []ProviderUsage{
 		{Provider: "zai"}, {Provider: "claude", Error: "x"}, {Provider: "cursor"},
 		{Provider: "codex", Error: "revoked"}, {Provider: "claude"}, {Provider: "codex"}, {Provider: "kimi-code"},
 	}
-	sortProviders(ps)
-	var got []string
-	for _, p := range ps {
-		got = append(got, p.Provider+"/"+p.Error)
+	order := func(o []string) string {
+		sortProviders(ps, o)
+		var got []string
+		for _, p := range ps {
+			got = append(got, p.Provider+"/"+p.Error)
+		}
+		return strings.Join(got, ",")
 	}
-	want := "codex/,codex/revoked,claude/,claude/x,zai/,cursor/,kimi-code/"
-	if strings.Join(got, ",") != want {
-		t.Fatalf("order %v, want %s", got, want)
+	if got, want := order(nil), "claude/,claude/x,codex/,codex/revoked,zai/,cursor/,kimi-code/"; got != want {
+		t.Fatalf("default order %v, want %s", got, want)
+	}
+	if got, want := order([]string{"cursor", "codex"}), "cursor/,codex/,codex/revoked,claude/,claude/x,zai/,kimi-code/"; got != want {
+		t.Fatalf("set order %v, want %s", got, want)
 	}
 	if ProviderRank("codex") != 0 || ProviderRank("claude") != 1 || ProviderRank("zai") != len(ProviderOrder) {
 		t.Fatal("ranks")

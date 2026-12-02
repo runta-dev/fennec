@@ -161,6 +161,24 @@ func (s Store) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/usage/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.WaitSubscriptionUsage(r.Context(), r.PathValue("stamp"), 20*time.Second), nil)
 	})
+	// FEN-650: the models the projects' assistant (owner agent) may run on,
+	// in the order the person set in Settings, and the one in use.
+	mux.HandleFunc("GET /v1/model_order", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.ModelOrderView(r.Context()), nil)
+	})
+	mux.HandleFunc("POST /v1/model_order", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Providers []string `json:"providers"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if err := s.SetModelOrder(body.Providers); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, s.ModelOrderView(r.Context()), nil)
+	})
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		if AgentModels == nil {
 			writeError(w, ErrNotFound)

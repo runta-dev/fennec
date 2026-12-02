@@ -103,6 +103,18 @@ final class QueueStore {
         try JSONDecoder().decode(T.self, from: try await call("GET", path))
     }
 
+    /// FEN-650: the models Fennec replies on, in the order set in Settings
+    /// (one setting for every project, kept on the cloud computer).
+    func modelOrder() async throws -> ModelOrderList {
+        if core == nil && boardCaller == nil { return ModelOrderList.demo }
+        return try await get("/v1/model_order", as: ModelOrderList.self)
+    }
+
+    func saveModelOrder(_ providers: [String]) async throws -> ModelOrderList {
+        if core == nil && boardCaller == nil { return ModelOrderList.demo.ordered(providers) }
+        return try JSONDecoder().decode(ModelOrderList.self, from: try await call("POST", "/v1/model_order", ["providers": providers]))
+    }
+
     func routines(_ project: String) async throws -> RoutineFeed {
         if core == nil { return RoutineDemo.feed }
         return try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)

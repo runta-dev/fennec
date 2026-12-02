@@ -1,6 +1,8 @@
 package owner
 
 import (
+	"fennec/internal/board"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -44,7 +46,7 @@ const MagpieURL = "http://127.0.0.1:3425/v1"
 const magpieAddr = "127.0.0.1:3425"
 
 // The owner agent's models are Magpie routes, picked per run (model.go,
-// FEN-485): OwnerModels.
+// FEN-485, FEN-650): one per provider Magpie lists, in the person's order.
 
 // callTimeout bounds one model call.
 const callTimeout = 10 * time.Minute
@@ -69,9 +71,16 @@ func checkMagpieURL(raw string) error {
 type Magpie struct {
 	// url is MagpieURL; tests set another one to check it is refused.
 	url string
-	// models are the models the owner agent may run on (FEN-485); nil is
-	// model alone.
+	// models are the models the owner agent may run on before Magpie's
+	// list is read (FEN-485); afterwards one per provider of the list
+	// (options, FEN-650). nil is model alone.
 	models []string
+	// options are the models of Magpie's list the owner agent may run on,
+	// one per provider (board.ModelOptions); set with listed.
+	options atomic.Pointer[[]string]
+	// order is the providers in the person's order (board ModelOrder,
+	// read per run); nil is board.DefaultModelOrder.
+	order func() []string
 	// model is the one a call without a model of its own uses, and the
 	// only one when models is nil.
 	model  string
@@ -87,6 +96,8 @@ type Magpie struct {
 	down   map[string]time.Time
 	// current is the model the last run took.
 	current atomic.Pointer[string]
+	// noted is the model last recorded for Settings (Runner.noteModel).
+	noted atomic.Pointer[string]
 }
 
 // listedModel is one model of Magpie's list.
@@ -104,9 +115,20 @@ func NewMagpie() *Magpie {
 // candidates are the models a run may take.
 func (m *Magpie) candidates() []string {
 	if len(m.models) > 0 {
+		if o := m.options.Load(); o != nil && len(*o) > 0 {
+			return *o
+		}
 		return m.models
 	}
 	return []string{m.model}
+}
+
+// orderNow is the person's model order now.
+func (m *Magpie) orderNow() []string {
+	if m.order == nil {
+		return nil
+	}
+	return m.order()
 }
 
 // state is what the model choice knows of a model: whether Magpie lists it
@@ -137,7 +159,7 @@ func (m *Magpie) failed(model string, now time.Time) {
 
 // choose is the model for a run, by the quota u (model.go).
 func (m *Magpie) choose(u *Usage, now time.Time) modelChoice {
-	c := chooseModel(m.candidates(), func(id string) modelState { return m.state(id, now) }, u, now)
+	c := chooseModel(m.candidates(), m.orderNow(), func(id string) modelState { return m.state(id, now) }, u, now)
 	if c.Model == "" {
 		c.Model = m.model
 	}
@@ -153,7 +175,7 @@ func (m *Magpie) Current() string {
 	if c := m.current.Load(); c != nil {
 		return *c
 	}
-	if o := orderedModels(m.candidates()); len(o) > 0 {
+	if o := orderedModels(m.candidates(), m.orderNow()); len(o) > 0 {
 		return o[0]
 	}
 	return m.model
@@ -257,9 +279,7 @@ func (m *Magpie) verify(ctx context.Context) error {
 	defer resp.Body.Close()
 	var list struct {
 		Data []struct {
-			ID      string       `json:"id"`
-			Name    string       `json:"display_name"`
-			Label   string       `json:"magpie_label"`
+			board.MagpieModel
 			Pricing listedPrices `json:"pricing"`
 		} `json:"data"`
 	}
@@ -267,7 +287,9 @@ func (m *Magpie) verify(ctx context.Context) error {
 		return fmt.Errorf("%w: %s did not answer like Magpie (%s)", ErrNotMagpie, MagpieURL, resp.Status)
 	}
 	listed := map[string]listedModel{}
+	var models []board.MagpieModel
 	for _, d := range list.Data {
+		models = append(models, d.MagpieModel)
 		if d.Label == "" {
 			continue
 		}
@@ -281,6 +303,11 @@ func (m *Magpie) verify(ctx context.Context) error {
 		}
 		listed[d.ID] = lm
 	}
+	var options []string
+	for _, o := range board.ModelOptions(models) {
+		options = append(options, o.Model)
+	}
+	m.options.Store(&options)
 	for _, id := range m.candidates() {
 		if _, ok := listed[id]; ok {
 			m.listed.Store(&listed)
