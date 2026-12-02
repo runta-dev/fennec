@@ -11,6 +11,7 @@ import (
 	"fennec/internal/terminalstream"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -46,8 +47,10 @@ type credentialSync struct {
 	changes <-chan []string       // Mac credential files that may have changed
 	save    func(setup.NativeCredentialSyncState)
 	record  func(event, name string)
-	retry   time.Duration
-	wait    time.Duration // how long one cloud watch stays open
+	// allowPush is ShouldSyncAgentToCloud for the current account/runtime.
+	allowPush func(agent string) bool
+	retry     time.Duration
+	wait      time.Duration // how long one cloud watch stays open
 
 	mu      sync.Mutex
 	state   setup.NativeCredentialSyncState
@@ -78,9 +81,14 @@ func (c *credentialSync) run(ctx context.Context) {
 func (c *credentialSync) queue(names ...string) {
 	c.mu.Lock()
 	for _, name := range names {
-		if setup.NativeCredentialAgent(name) != "" {
-			c.pending[name] = true
+		agent := setup.NativeCredentialAgent(name)
+		if agent == "" {
+			continue
 		}
+		if c.allowPush != nil && !c.allowPush(agent) {
+			continue
+		}
+		c.pending[name] = true
 	}
 	c.mu.Unlock()
 	select {
@@ -140,6 +148,10 @@ func (c *credentialSync) flush(ctx context.Context) {
 func (c *credentialSync) push(ctx context.Context, link credentialLink, name string) error {
 	c.apply.Lock()
 	defer c.apply.Unlock()
+	if agent := setup.NativeCredentialAgent(name); c.allowPush != nil && (agent == "" || !c.allowPush(agent)) {
+		c.record("push_skipped", name)
+		return nil
+	}
 	data, err := c.mac.Gather(ctx, name)
 	if err != nil {
 		// Unreadable now (Keychain access not granted, invalid file): the next
@@ -468,6 +480,11 @@ func (s *daemonServices) runCredentialSync(ctx context.Context, epoch uint64) {
 	syncer.save = func(state setup.NativeCredentialSyncState) { _ = setup.SaveNativeCredentialSyncState(s.home, state) }
 	syncer.record = func(event, name string) {
 		launchprofile.Record("credential_sync."+event+"."+setup.NativeCredentialAgent(name), time.Now(), 0)
+	}
+	configDir := filepath.Join(s.home, ".config/fennec")
+	setup.MigrateCloudSyncPreferences(configDir, user, runtimeID, s.home)
+	syncer.allowPush = func(agent string) bool {
+		return setup.ShouldSyncAgentToCloud(configDir, user, runtimeID, s.home, agent)
 	}
 	syncer.run(ctx)
 }

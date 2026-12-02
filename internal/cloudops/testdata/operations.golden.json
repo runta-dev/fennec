@@ -227,6 +227,26 @@
     "calls": null
   },
   {
+    "name": "native_account_logout codex",
+    "result": {
+      "accounts": [],
+      "agent": "codex",
+      "location": "cloud",
+      "status": "signed_out"
+    },
+    "calls": null
+  },
+  {
+    "name": "native_account_logout signed out",
+    "error": "agent is not signed in",
+    "calls": null
+  },
+  {
+    "name": "native_account_logout unsupported",
+    "error": "unsupported native model agent",
+    "calls": null
+  },
+  {
     "name": "native_models opencode unsupported",
     "error": "unsupported native model agent",
     "calls": null

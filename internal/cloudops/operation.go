@@ -102,11 +102,11 @@ func (o Operation) Validate() error {
 		}
 		return o.Login.Validate()
 	}
-	if o.Kind == "native_models" || o.Kind == "native_model_set" || o.Kind == "native_account" {
+	if o.Kind == "native_models" || o.Kind == "native_model_set" || o.Kind == "native_account" || o.Kind == "native_account_logout" {
 		agents := map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true}
 		// Antigravity CLI and opencode show their sign-in; Fennec lists no
 		// models for them.
-		if o.Kind == "native_account" {
+		if o.Kind == "native_account" || o.Kind == "native_account_logout" {
 			agents["agy"] = true
 			agents["opencode"] = true
 		}

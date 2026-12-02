@@ -46,6 +46,8 @@ type NativeCredentialStore struct {
 	Source NativeSource
 	// KeychainWrite stores a Keychain item; tests replace it.
 	KeychainWrite func(ctx context.Context, service, account string, data []byte) error
+	// KeychainDelete removes a Keychain item; tests replace it.
+	KeychainDelete func(ctx context.Context, service, account string) error
 	// KeychainModified returns an item's modification stamp without reading
 	// its secret; tests replace it.
 	KeychainModified func(ctx context.Context, service, account string) (string, error)

@@ -203,6 +203,31 @@ func eventually(t *testing.T, what string, check func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+func TestCredentialSyncRespectsCloudOptIn(t *testing.T) {
+	first := claudeGrant("a1", "r1", 1)
+	h := startSyncHarness(t, map[string][]byte{claudeName: first}, setup.NativeCredentialSyncState{}, true)
+	allowed := false
+	h.sync.allowPush = func(agent string) bool { return allowed && agent == "claude" }
+	h.changes <- []string{claudeName}
+	time.Sleep(80 * time.Millisecond)
+	if n := len(h.cloud.pushed()); n != 0 {
+		t.Fatalf("pushed %d without opt-in", n)
+	}
+	allowed = true
+	second := claudeGrant("a2", "r2", 2)
+	h.mac.set(claudeName, second)
+	h.changes <- []string{claudeName}
+	eventually(t, "push after opt-in", func() bool { return len(h.cloud.pushed()) == 1 })
+	allowed = false
+	third := claudeGrant("a3", "r3", 3)
+	h.mac.set(claudeName, third)
+	h.changes <- []string{claudeName}
+	time.Sleep(80 * time.Millisecond)
+	if n := len(h.cloud.pushed()); n != 1 {
+		t.Fatalf("re-pushed after opt-out: %d", n)
+	}
+}
+
 func TestCredentialSyncPushesMacRefreshOnceAndSkipsNoOps(t *testing.T) {
 	first := claudeGrant("a1", "r1", 1)
 	h := startSyncHarness(t, map[string][]byte{claudeName: first}, setup.NativeCredentialSyncState{}, true)

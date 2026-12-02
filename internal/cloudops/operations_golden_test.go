@@ -74,6 +74,9 @@ func TestOperationsGolden(t *testing.T) {
 			native: map[string]string{"opencode/data/opencode/auth.json": `{"openai":{"type":"oauth","access":"secret-access-token","refresh":"secret-refresh-token","expires":1},"anthropic":{"type":"api","key":"secret-api-key"},"empty":{"type":"api","key":""}}`},
 			secret: "secret-"},
 		{name: "native_account unsupported", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "inkwell"}}},
+		{name: "native_account_logout codex", op: Operation{Kind: "native_account_logout", NativeModel: &setup.NativeModelSelection{Agent: "codex"}}, native: map[string]string{"codex/auth.json": `{"auth_mode":"chatgpt","tokens":{"access_token":"cloud-token"}}`}},
+		{name: "native_account_logout signed out", op: Operation{Kind: "native_account_logout", NativeModel: &setup.NativeModelSelection{Agent: "codex"}}},
+		{name: "native_account_logout unsupported", op: Operation{Kind: "native_account_logout", NativeModel: &setup.NativeModelSelection{Agent: "nope"}}},
 		{name: "native_models opencode unsupported", op: Operation{Kind: "native_models", NativeModel: &setup.NativeModelSelection{Agent: "opencode"}}},
 		{name: "native_model_set opencode unsupported", op: Operation{Kind: "native_model_set", NativeModel: &setup.NativeModelSelection{Agent: "opencode", Model: "x"}}},
 		{name: "native_models agy unsupported", op: Operation{Kind: "native_models", NativeModel: &setup.NativeModelSelection{Agent: "agy"}}},
@@ -116,7 +119,7 @@ func TestOperationsGolden(t *testing.T) {
 			t.Fatal(err)
 		}
 		for name, contents := range c.native {
-			path := filepath.Join(home, ".local/fennec/native", name)
+			path := filepath.Join(home, ".local/fennec/native", filepath.FromSlash(name))
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
 			}

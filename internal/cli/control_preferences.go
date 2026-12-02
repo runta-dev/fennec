@@ -28,7 +28,11 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 		"runtime.metrics": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			return s.runtimeMetrics(ctx, raw, controller)
 		},
-		"agent.account.get": s.nativeAccount,
+		"agent.account.get":    s.nativeAccount,
+		"agent.account.logout": s.nativeAccountLogout,
+		"agent.account.cloud_sign_in": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return s.nativeAccountCloudSignIn(ctx, raw, controller)
+		},
 		"agent.login.start": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			return s.nativeLogin(ctx, raw, "start", controller)
 		},

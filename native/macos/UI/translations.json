@@ -1556,6 +1556,13 @@
       "zh-CN": "账户",
       "zh-TW": "帳戶"
     },
+    "ui.account_actions": {
+      "en-US": "Account actions",
+      "ja": "アカウント操作",
+      "ko": "계정 작업",
+      "zh-CN": "账户操作",
+      "zh-TW": "帳戶操作"
+    },
     "ui.account_settings": {
       "en-US": "Account settings",
       "ja": "アカウント設定",
@@ -1984,12 +1991,12 @@
       "zh-TW": "授權碼已過期，請重新登入。"
     },
     "ui.agy_sign_in_on_mac": {
-      "en-GB": "Sign in to Antigravity CLI on this Mac, and Fennec will copy that sign-in to the cloud computer.",
-      "en-US": "Sign in to Antigravity CLI on this Mac, and Fennec will copy that sign-in to the cloud computer.",
-      "ja": "この Mac で Antigravity CLI にログインすると、Fennec がそのログイン情報をクラウドコンピューターにコピーします。",
-      "ko": "이 Mac에서 Antigravity CLI에 로그인하면 Fennec이 그 로그인 정보를 클라우드 컴퓨터로 복사합니다.",
-      "zh-CN": "在这台 Mac 上登录 Antigravity CLI 后，Fennec 会把登录信息迁移到云电脑。",
-      "zh-TW": "在這台 Mac 上登入 Antigravity CLI 後，Fennec 會把登入資訊遷移到雲端電腦。"
+      "en-GB": "Sign in to Antigravity CLI on this Mac, then choose Sign in on cloud to copy that account.",
+      "en-US": "Sign in to Antigravity CLI on this Mac, then choose Sign in on cloud to copy that account.",
+      "ja": "この Mac で Antigravity CLI にサインインしてから、「クラウドでサインイン」でそのアカウントをコピーします。",
+      "ko": "이 Mac에서 Antigravity CLI에 로그인한 다음, 클라우드에 로그인을 선택해 그 계정을 복사하세요.",
+      "zh-CN": "先在这台 Mac 上登录 Antigravity CLI，再选择“在云电脑上登录”以复制该账户。",
+      "zh-TW": "先在這台 Mac 上登入 Antigravity CLI，再選擇「在雲端電腦登入」以複製該帳戶。"
     },
     "ui.gcp_project": {
       "en-GB": "GCP Project",
@@ -2896,12 +2903,47 @@
       "zh-CN": "网络恢复后将自动重连",
       "zh-TW": "網路恢復後將自動重新連線"
     },
+    "ui.refresh": {
+      "en-US": "Refresh",
+      "ja": "更新",
+      "ko": "새로 고침",
+      "zh-CN": "刷新",
+      "zh-TW": "重新整理"
+    },
     "ui.refresh_account": {
       "en-US": "Refresh account",
       "ja": "アカウントを更新",
       "ko": "계정 새로 고침",
       "zh-CN": "刷新账户",
       "zh-TW": "重新整理帳戶"
+    },
+    "ui.sign_in_on_cloud": {
+      "en-US": "Sign in on cloud",
+      "ja": "クラウドでサインイン",
+      "ko": "클라우드에 로그인",
+      "zh-CN": "在云电脑上登录",
+      "zh-TW": "在雲端電腦登入"
+    },
+    "ui.use_mac_account_on_cloud": {
+      "en-US": "Use {account} on your cloud computer?",
+      "ja": "クラウドコンピューターで {account} を使いますか？",
+      "ko": "클라우드 컴퓨터에서 {account}을(를) 사용할까요?",
+      "zh-CN": "要在云电脑上使用 {account} 吗？",
+      "zh-TW": "要在雲端電腦使用 {account} 嗎？"
+    },
+    "ui.sign_out_agent_title": {
+      "en-US": "Sign out of this agent?",
+      "ja": "このエージェントからログアウトしますか？",
+      "ko": "이 에이전트에서 로그아웃할까요?",
+      "zh-CN": "退出此代理的登录？",
+      "zh-TW": "登出此代理？"
+    },
+    "ui.sign_out_agent_body": {
+      "en-US": "This signs out the agent on the selected run location only.",
+      "ja": "選択中の実行場所でのみエージェントからログアウトします。",
+      "ko": "선택한 실행 위치에서만 에이전트에서 로그아웃합니다.",
+      "zh-CN": "仅退出当前所选运行位置上的代理登录。",
+      "zh-TW": "僅登出目前所選執行位置上的代理。"
     },
     "ui.refresh_agents": {
       "en-US": "Refresh agents",

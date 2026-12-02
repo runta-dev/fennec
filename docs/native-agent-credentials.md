@@ -112,8 +112,21 @@ state, not a global preparation failure. Magpie mode uses gateway model selectio
 local changes use the local Magpie CLI and cloud changes use the cloud control plane.
 
 `fen agent account <agent> [local|cloud]` reads the same account view as the UI.
-`fen agent login <agent>` opens an isolated cloud sign-in session. Its successful
-completion selects the cloud account without modifying the Mac's credentials.
+Mac-to-cloud credential copy is opt-in per agent. Preparation and live sync both
+call one policy (`ShouldSyncAgentToCloud`): unset and opted-out agents are never
+uploaded; an explicit cloud sign-in sets opted-in and keeps token refreshes
+flowing until cloud sign-out sets opted-out. Existing synced or cloud-signed-in
+agents migrate to opted-in so running sessions are unchanged.
+`fen agent login <agent>` is the explicit cloud sign-in: when this Mac already
+has that agent's login it copies that account (and opts in); otherwise it opens
+the isolated cloud / device-code session. The panel account menu offers the same
+"Sign in on cloud" action (with a confirm that names the Mac account when one
+exists).
+`fen agent logout <agent> [local|cloud]` signs out one agent at the chosen run
+location only: `local` clears that agent's Mac credentials, and `cloud` clears
+the cloud account and turns sync off for that agent until the next explicit
+sign-in. The panel account row offers Sign out from its overflow menu
+(Refresh, Sign in on cloud when it applies, Sign out).
 The daemon observes completed login IDs through its existing session channel,
 including when the UI is closed. Canceling invalidates the pending login before
 stopping it; temporary credentials are removed only after stop is confirmed.
