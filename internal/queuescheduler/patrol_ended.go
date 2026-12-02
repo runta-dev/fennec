@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -65,6 +66,51 @@ type TurnEnd struct {
 	// Streak counts the turns in a row that ended this way, each started by
 	// a prompt (a nudge) and none doing any work, plus the newest one.
 	Streak int
+	// SameError counts consecutive turns at the end of the streak that failed
+	// with the same normalized error without doing any work (FEN-612).
+	SameError int
+}
+
+var volatileErrorRe = regexp.MustCompile(`\b(?:pid\s+\d+|after\s+\d+(?:\.\d+)?(?:ms|s|m))\b`)
+
+// sameErrorKey normalizes an error message for repeated-failure matching so
+// identical failures match even when whitespace, PIDs, durations, or trailing
+// truncation differ (FEN-612).
+func sameErrorKey(s string) string {
+	s = strings.ToLower(strings.Join(strings.Fields(s), " "))
+	if s == "" {
+		return ""
+	}
+	s = volatileErrorRe.ReplaceAllString(s, "")
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.TrimRight(s, "….")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200])
+	}
+	return s
+}
+
+// deterministicTurnError reports errors that will deterministically fail again
+// if the same session is simply nudged to carry on (FEN-612).
+func deterministicTurnError(s string) bool {
+	low := strings.ToLower(strings.Join(strings.Fields(s), " "))
+	if low == "" {
+		return false
+	}
+	for _, needle := range []string{
+		"api error: 400",
+		"interactive mode didn't start",
+		"never runs it as claude -p",
+		"bypass permissions mode and asks to accept",
+		"asks to sign in",
+		"not signed in",
+		"prompt is too long",
+	} {
+		if strings.Contains(low, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 type logEntry struct {
@@ -154,11 +200,20 @@ func LogTurnEnded(tail []byte) (TurnEnd, bool) {
 		return TurnEnd{}, false
 	}
 	end := TurnEnd{Why: why, Text: clip(strings.TrimSpace(last.text), 500), At: last.at}
+	wantKey := sameErrorKey(end.Text)
+	sameOpen := wantKey != ""
 	// Walk back turn by turn: each ended the same way, started by a prompt
 	// and called no tools. A turn that did work ends the streak (it counts).
 	i := len(entries) - 1
 	for i >= 0 && endOf(entries[i]) == why {
 		end.Streak++
+		if sameOpen {
+			if sameErrorKey(entries[i].text) == wantKey {
+				end.SameError++
+			} else {
+				sameOpen = false
+			}
+		}
 		worked := false
 		j := i - 1
 		for ; j >= 0 && !entries[j].prompt; j-- {
@@ -183,9 +238,12 @@ func turnEnded(s Session, tail []byte) (TurnEnd, bool) {
 	}
 	if s.Status == "error" {
 		e := TurnEnd{Why: EndedAgentError, Text: clip(strings.TrimSpace(s.Msg), 500), At: s.StatusAt, Streak: 1}
+		if sameErrorKey(e.Text) != "" {
+			e.SameError = 1
+		}
 		// Claude Code's log knows how many came in a row.
 		if l, ok := LogTurnEnded(tail); ok && l.Why == EndedAPIError {
-			e.Why, e.Streak = EndedAPIError, l.Streak
+			e.Why, e.Streak, e.SameError = EndedAPIError, l.Streak, l.SameError
 			if e.Text == "" {
 				e.Text = l.Text
 			}
@@ -236,7 +294,7 @@ func (e TurnEnd) wait() time.Duration {
 // endedFinding fills an "ended" finding.
 func endedFinding(f *Finding, e TurnEnd, now time.Time) {
 	f.Kind, f.Short, f.Activity, f.Count, f.Minutes = "ended", e.short(), e.At, e.Streak, mins(now.Sub(e.At))
-	f.Error, f.Why = e.Text, e.Why
+	f.Error, f.Why, f.SameError = e.Text, e.Why, e.SameError
 	what := map[string]string{EndedAPIError: "stopped on an error", EndedAgentError: "stopped on an error",
 		EndedInterrupted: "had its turn interrupted"}[e.Why]
 	f.Detail = fmt.Sprintf("%s's agent %s %s ago without reporting and is sitting at its prompt, but the thread still shows running", f.Ref, what, minutes(now.Sub(e.At)))
@@ -267,8 +325,44 @@ func patrolNudges(feed board.IngestionFeed, ref string, since time.Time) int {
 	return n
 }
 
+// sameErrorNudges counts prior patrol nudges of ref since the thread's last
+// progress (across runs and follow-ups) that were triggered by the same
+// normalized error (FEN-612).
+func sameErrorNudges(feed board.IngestionFeed, ref string, since time.Time, errText string) int {
+	want := sameErrorKey(errText)
+	if want == "" {
+		return 0
+	}
+	wantPrefix := want
+	if r := []rune(wantPrefix); len(r) > 80 {
+		wantPrefix = string(r[:80])
+	}
+	n := 0
+	lastFindingKey := ""
+	for _, e := range feed.Events {
+		if e.Ingestion != PatrolName || e.Ref != ref || e.Code != "ended" || e.At.Before(since) {
+			continue
+		}
+		switch e.Kind {
+		case board.IngestionFinding:
+			lastFindingKey = sameErrorKey(e.Detail)
+		case board.IngestionAction:
+			if e.Verb != "follow_up" {
+				continue
+			}
+			actionKey := sameErrorKey(e.Detail)
+			if lastFindingKey == want || (actionKey != "" && strings.Contains(actionKey, wantPrefix)) {
+				n++
+			}
+			lastFindingKey = ""
+		}
+	}
+	return n
+}
+
 // handleEnded acts on a fresh "ended" finding: a nudge, or the owner agent
-// once nudging has not helped.
+// once nudging has not helped (or when the error is deterministic or repeats
+// without progress).
 func (p Patrol) handleEnded(proj board.Project, f Finding) (string, error) {
 	r, err := p.Store.Request(p.Project, f.Number)
 	if err != nil {
@@ -288,7 +382,21 @@ func (p Patrol) handleEnded(proj board.Project, f Finding) (string, error) {
 		since = r.Runs[n-1].Started
 	}
 	nudged := patrolNudges(feed, f.Ref, since)
-	if f.Count > PatrolNudges || nudged >= PatrolNudgesPerRun {
+	var progressSince time.Time
+	if m, ok := board.LastAgentMessage(r); ok {
+		progressSince = m.At
+	}
+	sameNudged := sameErrorNudges(feed, f.Ref, progressSince, f.Error)
+	switch {
+	case deterministicTurnError(f.Error):
+		f.Kind, f.Short = "ended", "failed to resume"
+		f.Detail += " This looks like a deterministic startup or request error rather than a transient failure; stopped nudging and escalated to investigate the root cause or continue in a fresh thread."
+		return "owner woken", p.report(proj, f)
+	case f.SameError >= 2 || sameNudged >= 1:
+		f.Kind, f.Short = "ended", "failed to resume"
+		f.Detail += fmt.Sprintf(" The same error repeated without progress (nudged %d times for this error since last progress); stopped sending identical nudges and escalated to investigate the root cause or hand off in a fresh thread.", sameNudged)
+		return "owner woken", p.report(proj, f)
+	case f.Count > PatrolNudges || nudged >= PatrolNudgesPerRun:
 		f.Kind, f.Short = "ended", "failed to resume"
 		f.Detail += fmt.Sprintf(" The board patrol has nudged it %d times in this run and it did not get going again, so it is failed to resume.", nudged)
 		return "owner woken", p.report(proj, f)

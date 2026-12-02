@@ -267,3 +267,72 @@ func TestPatrolGivesAnInterruptedTurnTime(t *testing.T) {
 		t.Fatalf("not nudged: %+v", m)
 	}
 }
+
+// FEN-612: deterministic startup / 400 errors should never be nudged with a
+// blind "carry on" follow-up; escalate straight to the owner to investigate
+// the root cause or continue in a fresh thread.
+func TestPatrolEscalatesDeterministicErrorWithoutNudging(t *testing.T) {
+	for _, errMsg := range []string{
+		`API Error: 400 Claude Code: Claude Code's interactive mode didn't start: Bypass Permissions mode and asks to accept`,
+		`API Error: 502 Claude Code: Claude Code's interactive mode, on in Settings › Models › Replies, can't answer this request (Claude Code's interactive mode didn't start: exited before it answered magpie's initialize request (exit status 1))`,
+	} {
+		pt, r := endedPatrol(t, Session{}, nil)
+		pt.Sessions = staticSessions(Session{ID: r.Session, State: "live", Status: "error", Msg: errMsg, Address: "t1", StatusAt: pt.now().Add(-2 * time.Minute)})
+		patrolRun(t, pt)
+		if m := lastMessage(t, pt, r.Number); m.FollowUp {
+			t.Fatalf("nudged deterministic error %q: %+v", errMsg, m)
+		}
+		w := wakes(t, pt)
+		if len(w) != 1 || w[0].Wake.Kind != "ended" || !strings.Contains(w[0].Body, "fresh thread") {
+			t.Fatalf("expected owner wake with fresh-thread guidance for %q, got %+v", errMsg, w)
+		}
+	}
+}
+
+// FEN-612: when the exact same transient error repeats consecutively without
+// progress, stop sending identical nudges and escalate to the owner.
+func TestPatrolStopsNudgingOnRepeatedSameError(t *testing.T) {
+	pt, r := endedPatrol(t, Session{}, errorTurns(2, fen384At))
+	pt.Sessions = staticSessions(Session{ID: r.Session, State: "live", Status: "error", Msg: "API Error: 529 overloaded", Address: "t1", StatusAt: pt.now().Add(-2 * time.Minute)})
+	patrolRun(t, pt)
+	if m := lastMessage(t, pt, r.Number); m.FollowUp {
+		t.Fatalf("sent identical nudge on repeated error: %+v", m)
+	}
+	w := wakes(t, pt)
+	if len(w) != 1 || w[0].Wake.Kind != "ended" || !strings.Contains(w[0].Body, "same error repeated") || !strings.Contains(w[0].Body, "fresh thread") {
+		t.Fatalf("wakes %+v", w)
+	}
+}
+
+// FEN-612: same-error nudge history survives across runs when no agent
+// progress message was posted in between.
+func TestPatrolStopsNudgingSameErrorAcrossRuns(t *testing.T) {
+	pt, r := endedPatrol(t, Session{}, fen384Tail(t))
+	pt.Sessions = staticSessions(Session{ID: r.Session, State: "live", Status: "error", Msg: fen384Error, Address: "t1", StatusAt: pt.now().Add(-2 * time.Minute)})
+	proj, _ := pt.Store.Project(pt.Project)
+	ref := fmt.Sprintf("%s-%d", proj.Key, r.Number)
+	// Record an earlier nudge from BEFORE the current run started (simulating
+	// a prior run / follow-up that hit the same error with no agent progress).
+	earlier := r.Runs[len(r.Runs)-1].Started.Add(-10 * time.Minute)
+	if _, err := pt.Store.AddIngestionEvent(pt.Project, board.IngestionEvent{
+		Ingestion: PatrolName, Kind: board.IngestionFinding, Ref: ref, Number: r.Number,
+		Text: ref + " stopped on an error", Code: "ended", Detail: fen384Error, At: earlier,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pt.Store.AddIngestionEvent(pt.Project, board.IngestionEvent{
+		Ingestion: PatrolName, Kind: board.IngestionAction, Ref: ref, Number: r.Number,
+		Text: ref + " stopped on an error → follow-up sent", Code: "ended", Verb: "follow_up",
+		Detail: nudgeText(TurnEnd{Why: EndedAPIError, Text: fen384Error}), At: earlier.Add(time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	patrolRun(t, pt)
+	if m := lastMessage(t, pt, r.Number); m.FollowUp {
+		t.Fatalf("nudged same error again across runs: %+v", m)
+	}
+	w := wakes(t, pt)
+	if len(w) != 1 || w[0].Wake.Kind != "ended" || !strings.Contains(w[0].Body, "same error repeated") {
+		t.Fatalf("wakes %+v", w)
+	}
+}

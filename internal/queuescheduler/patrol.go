@@ -127,6 +127,9 @@ type Finding struct {
 	Version int
 	// Why an ended turn ended (EndedAPIError, …).
 	Why string
+	// SameError counts consecutive ended turns in the streak that failed with
+	// the same normalized error without doing any work (FEN-612).
+	SameError int
 }
 
 func (f Finding) key(status string) string {
@@ -396,7 +399,7 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 		fmt.Fprintf(&b, "\n%s:\n```\n%s\n```\n", label, f.Error)
 	}
 	if f.Kind == "ended" {
-		b.WriteString("\nThe board patrol already sent it follow-ups to carry on; they did not help. Decide yourself: retry the thread (thread action=status status=retry) when the session looks broken, or tell the person when the error is something only they can fix (credits, a login, a rate limit) or the thread keeps failing.\n")
+		b.WriteString("\nDo not send another identical follow-up to this session. First investigate the root cause of the error (for example gateway/magpie logs or the session state). If the session itself is broken or keeps failing with the same error, close this thread and open a fresh thread to continue with the original request, context, and progress instead of retrying the broken session in place. Only ask the person when the error requires something only they can provide (credits, a login, a decision).\n")
 	}
 	if bg, images := board.Background(r); bg != "" {
 		fmt.Fprintf(&b, "\nWhat was asked (the thread's original request):\n%s\n", clip(bg, 3000))
