@@ -518,13 +518,14 @@ func (s Store) Handler() http.Handler {
 	// FEN-376: each read also comes bare, under /main/bare/..., without
 	// the images' thumbnails (MainChannel.Bare); a client reads those
 	// separately from /main/thumbnails/{ids}. The plain routes still carry
-	// them, for clients that predate it.
+	// them, for clients that predate it. FEN-665: bare thread events carry
+	// only their headline (MainChannel.Headlines).
 	for _, prefix := range []string{"/v1/projects/{id}/main", "/v1/projects/{id}/main/bare"} {
 		bare := strings.HasSuffix(prefix, "/bare")
 		send := func(w http.ResponseWriter, c MainChannel, err error) {
 			c.Messages = withoutAgendaEvents(c.Messages)
 			if bare && err == nil {
-				c = c.Bare()
+				c = c.Bare().Headlines()
 			} else if err == nil {
 				c = s.MainForUI(c)
 			}

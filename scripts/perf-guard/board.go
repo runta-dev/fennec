@@ -154,7 +154,8 @@ func boardBench(args []string) error {
 //     `mac.channel_head_ms`): `board.call` over the resident stream, recording
 //     both first-byte arrival and full response completion.
 //   - Per-operation Mac → cloud end-to-end reads and safe write probes:
-//     project list, channel first/older page, thread list & detail, routines,
+//     project list, channel first/older page, thread list (the Queue's first
+//     index page, as the Desktop reads it) & detail, routines,
 //     roadmap, send (404 probe), and Mark done (404 probe).
 func macProbe(args []string) error {
 	fs := flag.NewFlagSet("mac", flag.ExitOnError)
@@ -216,7 +217,9 @@ for my $i (1..%d) {
   my ($prs, $prt1, $prt2) = call("board.call", "GET", "/v1/projects");
   my ($pgs, $pgt1, $pgt2) = call("board.call", "GET", "/v1/projects/$project/main/bare/last/30");
   my ($os, $ot1, $ot2) = $before_id > 0 ? call("board.call", "GET", "/v1/projects/$project/main/bare/before/$before_id/last/30") : ("skip", 0, 0);
-  my ($tls, $tlt1, $tlt2) = call("board.call", "GET", "/v1/projects/$project/requests");
+  # FEN-665: the Desktop's Queue list reads /requests/index from the cloud;
+  # the whole /requests list (~1 MB) it reads from this Mac's replica.
+  my ($tls, $tlt1, $tlt2) = call("board.call", "GET", "/v1/projects/$project/requests/index");
   my ($tds, $tdt1, $tdt2) = $thread > 0 ? call("board.call", "GET", "/v1/projects/$project/requests/$thread") : ("skip", 0, 0);
   my ($rts, $rtt1, $rtt2) = call("board.call", "GET", "/v1/projects/$project/ingestions?include_retired=1");
   my ($rms, $rmt1, $rmt2) = call("board.call", "GET", "/v1/projects/$project/agenda");

@@ -30,6 +30,12 @@ history. It needs no interactive account and wakes no owner agent.
    round trips over the resident stream (`project_list`, `channel_head`,
    `channel_page`, `older_page`, `thread_list`, `thread_detail`, `routines`,
    `roadmap`, and safe 404 write probes for `send` and `mark_done`).
+   Each read is the one the Desktop makes over the cloud link: `thread_list`
+   is the Queue's first `/requests/index` page (FEN-665; the whole
+   `/requests` list, ~1 MB on a busy project, is read from the Mac's replica,
+   and over the link took ~5.5 s), `channel_page` the bare `last/30` page.
+   Cloud egress is paced (bulk ~96 KB/s), so a Mac→cloud read costs about
+   one round trip plus its gzipped size at that rate: keep payloads small.
 
 ## Pass / fail rules
 

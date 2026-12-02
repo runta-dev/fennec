@@ -490,3 +490,23 @@ func TestMainHeadNotify(t *testing.T) {
 		t.Fatalf("after second silent reply: head = %+v", h)
 	}
 }
+
+// FEN-665: a bare read's thread events carry only what a channel row draws;
+// the agent's final reply, failure, reason and question stay in the stored
+// channel (Headlines must not write through the shared event).
+func TestMainChannelHeadlinesDropEventDetail(t *testing.T) {
+	full := &MainEvent{Ref: "FEN-1", Number: 1, Status: Review, Title: "Fix it", Agent: "claude", State: "asking", Trigger: "nightly",
+		Summary: strings.Repeat("done ", 1000), Failure: "exit 1", Reason: "duplicate", Question: &Question{Text: "Which?"}}
+	c := MainChannel{Messages: []MainMessage{{ID: 1, Author: "shiqimei", Body: "hi"}, {ID: 2, Author: MainEventAuthor, System: true, Event: full}}}
+	got := c.Headlines()
+	e := got.Messages[1].Event
+	if e.Summary != "" || e.Failure != "" || e.Reason != "" || e.Question != nil {
+		t.Fatalf("headline kept detail: %+v", e)
+	}
+	if e.Ref != "FEN-1" || e.Number != 1 || e.Status != Review || e.Title != "Fix it" || e.State != "asking" || e.Trigger != "nightly" {
+		t.Fatalf("headline lost a row field: %+v", e)
+	}
+	if full.Summary == "" || full.Question == nil || c.Messages[1].Event != full || got.Messages[0].Body != "hi" {
+		t.Fatal("Headlines changed the channel it was given")
+	}
+}
