@@ -438,7 +438,7 @@ func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.Main
 	// much allowance is left, so the agent sets its pace by it. A work
 	// session's own wake has it already.
 	if !board.HasPersonMessage(taken) && !onlyReview(taken) {
-		b.WriteString("\n" + r.quota().Line(r.now(), loc) + "\n")
+		b.WriteString("\n" + r.dispatchQuota(project, r.now()).Line(r.now(), loc) + "\n")
 	}
 	switch {
 	case board.HasPersonMessage(taken):

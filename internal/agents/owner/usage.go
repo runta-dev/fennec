@@ -28,7 +28,8 @@ type Usage struct {
 	Providers []UsageProvider `json:"providers"`
 	// Own is the provider the owner agent runs on now (FEN-485, its
 	// model's); "" is Claude.
-	Own string `json:"-"`
+	Own           string `json:"-"`
+	dispatchLevel string
 }
 
 // UsageProvider is one subscription account.
@@ -97,11 +98,6 @@ func windowLevel(w UsageWindow, now time.Time) string {
 
 var levelRank = map[string]int{QuotaTight: 0, QuotaNormal: 1, QuotaUnknown: 1, QuotaPlenty: 2}
 
-// ownerProvider is the provider the owner agent runs on when Usage.Own
-// doesn't say (before FEN-485 it always ran on Claude): its level caps
-// the overall one.
-const ownerProvider = "claude"
-
 // providerLevel is a provider's tightest window; "" when it has none
 // with a reading.
 func providerLevel(p UsageProvider, now time.Time) string {
@@ -117,20 +113,14 @@ func providerLevel(p UsageProvider, now time.Time) string {
 	return level
 }
 
-// Level is the best provider's level, capped by the owner agent's own
-// (Claude's). A provider out of allowance means "send no threads there",
-// not "stop working": one exhausted plan (a coding plan's 7 days at 0%)
-// must not hold everything back while others are full; the Quota line
-// lists each provider so the agent routes threads to one with room.
 func (u *Usage) Level(now time.Time) string {
 	if u == nil {
 		return QuotaUnknown
 	}
-	best, own := "", ""
-	self := u.Own
-	if self == "" {
-		self = ownerProvider
+	if u.dispatchLevel != "" {
+		return u.dispatchLevel
 	}
+	best := ""
 	for _, p := range u.Providers {
 		l := providerLevel(p, now)
 		if l == "" {
@@ -139,17 +129,48 @@ func (u *Usage) Level(now time.Time) string {
 		if best == "" || levelRank[l] > levelRank[best] {
 			best = l
 		}
-		if strings.EqualFold(p.Provider, self) && (own == "" || levelRank[l] < levelRank[own]) {
-			own = l
-		}
 	}
 	if best == "" {
 		return QuotaUnknown
 	}
-	if own != "" && levelRank[own] < levelRank[best] {
-		return own
-	}
 	return best
+}
+
+func (r Runner) dispatchQuota(project string, now time.Time) *Usage {
+	u := r.modelQuota()
+	p, err := r.Store.Project(project)
+	if err != nil {
+		return nil
+	}
+	pool := p.Pool()
+	if fixed := p.FixedAgent(); fixed != "" {
+		pool = []string{fixed}
+	}
+	if len(pool) == 0 {
+		return &Usage{dispatchLevel: QuotaTight}
+	}
+	if u == nil {
+		return nil
+	}
+	out := &Usage{ReadAt: u.ReadAt, dispatchLevel: QuotaTight}
+	for _, agent := range pool {
+		level, ok := agentLevel(u, agent, now)
+		if !ok {
+			continue
+		}
+		if levelRank[level] > levelRank[out.dispatchLevel] {
+			out.dispatchLevel = level
+		}
+		if level == QuotaUnknown {
+			continue
+		}
+		for _, provider := range u.Providers {
+			if strings.EqualFold(provider.Provider, agentProvider[agent]) {
+				out.Providers = append(out.Providers, provider)
+			}
+		}
+	}
+	return out
 }
 
 // Line is the quota in one line for a prompt: the level, then each

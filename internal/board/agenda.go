@@ -85,6 +85,7 @@ type AgendaSession struct {
 
 // AgendaBook is the work sessions' state.
 type AgendaBook struct {
+	Dispatch *AgendaDispatch `json:"dispatch,omitempty"`
 	// Last is the last session (quiet or not); Woke the last one that woke
 	// the owner agent: what changed since then decides whether the next
 	// one does.
@@ -110,6 +111,16 @@ type AgendaBook struct {
 	// Reformat is when a session last asked the owner agent to rewrite an
 	// agenda not yet in the format (FEN-484), so it asks at most daily.
 	Reformat time.Time `json:"reformat,omitzero"`
+}
+
+type AgendaDispatch struct {
+	Checked     time.Time `json:"checked"`
+	IdleSince   time.Time `json:"idle_since,omitzero"`
+	IdleSeconds int64     `json:"idle_seconds"`
+	Candidates  int       `json:"candidates"`
+	Running     int       `json:"running"`
+	Capacity    int       `json:"capacity"`
+	Quota       string    `json:"quota"`
 }
 
 // AgendaAsk is when the agenda alignment last woke the owner agent to ask

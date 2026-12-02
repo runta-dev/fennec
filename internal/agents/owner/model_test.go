@@ -59,11 +59,10 @@ func TestModelChoiceFollowsTheProviderOrder(t *testing.T) {
 	}
 }
 
-// The owner agent's quota level is capped by the provider it runs on now.
-func TestQuotaLevelFollowsTheOwnersProvider(t *testing.T) {
+func TestQuotaLevelIndependentOfOwnersProvider(t *testing.T) {
 	now := time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC)
 	u := quotaOf(now, map[string]float64{"codex": 2, "claude": 93})
-	if got := u.Level(now); got != QuotaTight {
+	if got := u.Level(now); got != QuotaPlenty {
 		t.Fatalf("on claude: %s", got)
 	}
 	u.Own = "codex"

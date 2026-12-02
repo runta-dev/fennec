@@ -103,8 +103,6 @@ func TestWindowLevel(t *testing.T) {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
-	// The best provider's level, capped by Claude's (the owner agent runs
-	// on it): one plan out of allowance doesn't stop the work.
 	u := &Usage{Providers: []UsageProvider{
 		{Provider: "claude", Name: "Claude", Windows: []UsageWindow{{Name: "5h", Used: 10}, {Name: "7d", Used: 30}}},
 		{Provider: "codex", Name: "Codex", Windows: []UsageWindow{{Name: "5h", Used: 95, ResetsAt: at(3 * time.Hour)}}},
@@ -116,9 +114,6 @@ func TestWindowLevel(t *testing.T) {
 	if !strings.Contains(line, "Quota: plenty") || !strings.Contains(line, "Codex tight (5h 5% left, resets 12-01 20:00 (UTC+8))") || !strings.Contains(line, "Claude plenty (") {
 		t.Fatalf("line = %q", line)
 	}
-	// The live reading of 2026-12-01 23:00 (UTC+8) (FEN-472): Z.ai's 7 days
-	// and Cursor's Other Models at 0% made it tight; Claude's 7 days with
-	// 17% left renewing in 43 h is on pace (normal), so it is normal.
 	week := int64(7 * 24 * 3600)
 	live := &Usage{Providers: []UsageProvider{
 		{Provider: "claude", Name: "Claude Code", Windows: []UsageWindow{{Name: "5 hours", Used: 3, ResetsAt: at(4 * time.Hour), WindowSecs: 18000}, {Name: "7 days", Used: 83, ResetsAt: at(43 * time.Hour), WindowSecs: week}}},
@@ -127,12 +122,11 @@ func TestWindowLevel(t *testing.T) {
 		{Provider: "kimi", Name: "Kimi Code", Windows: []UsageWindow{{Name: "5 hours", Used: 0}, {Name: "7 days", Used: 0}}},
 		{Provider: "zai", Name: "Z.ai", Windows: []UsageWindow{{Name: "5 hours", Used: 0}, {Name: "7 days", Used: 100, ResetsAt: at(60 * time.Hour), WindowSecs: week}}},
 	}}
-	if got := live.Level(now); got != QuotaNormal {
+	if got := live.Level(now); got != QuotaPlenty {
 		t.Fatalf("live level = %s", got)
 	}
-	// Claude itself out: tight, whatever the others have.
 	live.Providers[0].Windows[1].Used = 95
-	if got := live.Level(now); got != QuotaTight {
+	if got := live.Level(now); got != QuotaPlenty {
 		t.Fatalf("claude out: %s", got)
 	}
 	// No Claude reading: the best provider's.
@@ -141,6 +135,12 @@ func TestWindowLevel(t *testing.T) {
 	}
 	if got := (*Usage)(nil).Level(now); got != QuotaUnknown {
 		t.Fatalf("nil level = %s", got)
+	}
+}
+
+func TestAgendaCandidatesChinese(t *testing.T) {
+	if got := agendaCandidates("## 现在\n- [ ] 已派发 (NR-1)\n## 接下来\n- [ ] 新里程碑"); got != 1 {
+		t.Fatalf("candidates = %d", got)
 	}
 }
 
@@ -265,6 +265,7 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 	drain(t, s, p)
 	// Changes every 4 minutes never settle: the session comes 15 min
 	// after the first.
+	*level = QuotaTight
 	for m := 30; m <= 45; m++ {
 		if m%4 == 2 {
 			*now = start.Add(time.Duration(m) * time.Minute)
@@ -435,7 +436,7 @@ func TestAlignmentSection(t *testing.T) {
 func TestAgendaPrompt(t *testing.T) {
 	r, s, p, _, _ := agendaRunner(t, QuotaTight)
 	sys := r.systemPrompt(p.ID)
-	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: start nothing from the agenda"} {
+	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: start only necessary repairs", "Review, pending acceptance", "Break Next milestones into threads"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

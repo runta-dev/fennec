@@ -17,8 +17,8 @@ import (
 
 // Work sessions (FEN-471, #648, #650, #652, #654, #686): besides events,
 // the owner agent keeps moving its agenda (AGENDA.md) forward, around the
-// clock. There is no timer to wait for: a session comes as soon as
-// something changed, and never when nothing did.
+// clock. Changes are coalesced; unused dispatch capacity also wakes a
+// session after ten minutes even when nothing changes.
 //
 //  1. Every minute, per project, a few stats (the threads' directory, the
 //     channel, the triggers' feed and declarations) tell whether anything
@@ -180,7 +180,16 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		since = now.Add(-24 * time.Hour)
 	}
 	focus, text := r.agendaFocus(project)
+	quota := r.dispatchQuota(project, now)
+	level := quota.Level(now)
+	dispatch, err := r.dispatchProgress(project, text, level, a.Dispatch, now)
+	if err != nil {
+		return now.Add(agendaCheck), err
+	}
 	var why []string
+	if !dispatch.IdleSince.IsZero() && now.Sub(dispatch.IdleSince) >= dispatchGap && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
+		why = append(why, "unused dispatch capacity")
+	}
 	// FEN-484: an agenda not yet in the format gets a session to rewrite
 	// it, at most once a day (until the owner agent has).
 	oldFormat := ""
@@ -227,6 +236,9 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 			at = gap
 		}
 		if now.Before(at) {
+			if next := now.Add(agendaCheck); next.Before(at) {
+				at = next
+			}
 			return at, nil
 		}
 		due = true
@@ -239,8 +251,6 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 	if weekly {
 		why = append(why, "week")
 	}
-	quota := r.quota()
-	level := quota.Level(now)
 	if _, err := r.Store.ChangeAgenda(project, func(b *board.AgendaBook) error {
 		b.Last, b.Woke = now, now
 		if reformat {
@@ -255,7 +265,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		return now.Add(time.Minute), err
 	}
 	m.first, m.last = time.Time{}, time.Time{}
-	body := r.agendaBody(project, now, since, changed, lines, focus, weekly) + r.alignSection(project, a, focus, now) + formatSection(oldFormat, reformat) + "\n" + quota.Line(now, loc) + "\n"
+	body := r.agendaBody(project, now, since, changed, lines, focus, weekly) + dispatchSection(dispatch) + r.alignSection(project, a, focus, now) + formatSection(oldFormat, reformat) + "\n" + quota.Line(now, loc) + "\n"
 	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "agenda",
 		Finding: "work session", Count: len(why)}, body); err != nil {
 		return now.Add(time.Minute), err
@@ -750,7 +760,7 @@ const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours 
 - Align with the person when progress calls for it, not only weekly: when the Now milestone is reached or stuck, what you see says the priorities are wrong, or the session's "## Alignment" asks, propose the next milestone or the order of Next on one card (agenda action=align): done = what moved, plan = what you propose. Approved, move the reached milestone into Recently done and the next one up from Next into Now. Their attention goes to two things only: seeing what you are busy with (the agenda), and correcting your priorities when they are wrong (this card). So make it decidable in seconds; until they answer, carry on with the agenda as it stands.
 - Weekly card: when the session asks for it, post one card with agenda action=week: done = what moved last week (threads, numbers), plan = this week's plan (the Now milestone first), a line each in the person's language, no internal terms, limits or quota figures. The card is the message. Then remove from Recently done what is older than 7 days. The person approves it with one tap, or answers it in a few words: change AGENDA.md as they said, then call agenda action=week again (the waiting card is rewritten).
 Accepting threads yourself: the person wants to hand you nearly all authority, filing and accepting the work, so that they only look at what you are busy with. Which threads you accept yourself is their taste: TASTE.md › Self-acceptance (or GLOBAL_TASTE), plus what "What you do without asking" allows. A thread that matches it: when it goes to review, verify it (its tests, its commit on main, the problem gone) and mark it done yourself, with no review message; if it doesn't hold up, send it back yourself. Everything else goes to the person for review as before. Widen it step by step: when the person keeps marking a kind of thread done without changes, propose a rule for it on an alignment card (plan: "Accept X myself: …"); once approved, append it to TASTE.md › Self-acceptance with why.
-Quota: work sessions and wakes without a message from the person give a "Quota:" line, the subscriptions' allowance left: the overall level (plenty, normal, tight, or unknown; it follows the subscription with the most room, held back by the one you run on), then each subscription with its own level. Leave agent empty on thread create unless the person named one: the project's setting picks it (a fixed agent, or the one whose subscription has the most room). Set how much work you start by the overall level: plenty: start the next agenda items too, several threads at once where they don't touch the same code; normal: one thing at a time, the Now milestone first; tight: start nothing from the agenda, only what is needed (a broken build, what the person asked for), and leave the allowance to the person's requests. Never tell the person the quota figures unless they ask.
+Quota: work sessions and wakes without a message from the person give a "Quota:" line: the best remaining allowance among the project's dispatchable subscriptions, independent of the subscription running you. Leave agent empty on thread create unless the person named one: the project's setting picks it. Plenty: keep three independent threads working where they do not touch the same code; normal or unknown: keep one working, Now first; tight: start only necessary repairs and the person's requests. These are proactive dispatch targets, not limits on the person's requests. Review, pending acceptance, decisions and credentials block only the work that depends on them, never other agenda work. Break Next milestones into threads; when Now has no actionable work, promote the next approved milestone and replenish Next within the existing Goal. Ask before changing direction or doing anything the person's permissions reserve. A capacity wake requires dispatching available work now, or recording a concrete dependency for each remaining candidate; do not stop merely because nothing changed. Never tell the person quota figures unless they ask.
 When the person states a goal, a priority or a change of direction anywhere, it goes into AGENDA.md (Goal, a milestone in Now or Next, or Later for "not now"), as an item of the tree.
 `
 

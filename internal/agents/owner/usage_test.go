@@ -41,8 +41,7 @@ func TestQuotaFromTheBoard(t *testing.T) {
 	if z := u.Providers[1].Windows[0]; z.ResetsAt != nil || z.Used != 0 {
 		t.Fatalf("z.ai = %+v", z)
 	}
-	// 17% left of the week with 29% of it gone: on pace to run out.
-	if got := u.Level(now); got != QuotaTight {
+	if got := u.Level(now); got != QuotaPlenty {
 		t.Fatalf("level = %s", got)
 	}
 	// Nothing readable (Magpie down before its first read, or every

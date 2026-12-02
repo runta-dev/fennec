@@ -36,7 +36,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 // to rewrite it, at once and then at most daily while it stays old; one in
 // the format gets none.
 func TestAgendaFormatSession(t *testing.T) {
-	r, s, p, now, _ := agendaRunner(t, QuotaNormal)
+	r, s, p, now, _ := agendaRunner(t, QuotaTight)
 	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Week = board.ISOWeek(*now, r.zone(p.ID)); return nil })
 	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- Tiles for the delivery app (#12)\n- Keep the bill low\n\n## Focus\n- p95 tile latency under 50 ms\n\n## Dirty work\n- [ ] Cache headers on 404s (TIL-9)\n")
 	tick(r, p, *now)
