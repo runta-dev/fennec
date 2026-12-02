@@ -20,6 +20,7 @@ var fixtures = map[string]string{
 	"desktop/src/app/main_channel/forms_tests.rs":     "multilingual message form wrapping fixtures (FEN-556)",
 	"ios/Fennec/Queues/MessageFormView.swift":         "debug-only multilingual message form wrapping fixture (FEN-556)",
 	"ios/FennecUITests/MessageFormUITests.swift":      "localized form placeholder assertions (FEN-556)",
+	"ios/FennecUITests/NewProjectUITests.swift":       "localized new project menu assertions (FEN-622)",
 	"desktop/src/app/agenda.rs":                       "legacy Chinese AGENDA.md section heading parser (FEN-557)",
 	"desktop/src/app/agenda_live_tests.rs":            "multilingual agenda wrapping fixtures",
 	"ios/Fennec/Queues/QueueModels.swift":             "legacy Chinese AGENDA.md section heading parser (FEN-557)",

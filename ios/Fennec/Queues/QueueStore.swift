@@ -30,6 +30,7 @@ final class QueueStore {
     var knowledgeNoteFailed: Set<String> = []
     @ObservationIgnored var knowledgeReader: ((String) async throws -> Data)?
     @ObservationIgnored var agendaWriter: ((String) async throws -> Data)?
+    @ObservationIgnored var boardCaller: ((String, String, Any?) async throws -> Data)?
     var agendaArchiving: Set<String> = []
     private var agendaGeneration: [String: Int] = [:]
     var loaded = false
@@ -87,6 +88,7 @@ final class QueueStore {
     // MARK: Reading
 
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
+        if let boardCaller { return try await boardCaller(method, path, body) }
         guard let core else { throw QueueError.demo }
         var text = ""
         if let body { text = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self) }
@@ -801,11 +803,47 @@ final class QueueStore {
         }
     }
 
-    func create(name: String, key: String, repository: String, org: String, agent: String) async -> BoardProject? {
-        var body: [String: Any] = ["name": name, "org": org, "description": "", "repository": repository,
-                                   "color": "#f38d25", "workers": [["agent": agent, "model": "", "on": true]]]
+    /// FEN-622: the agents ready on the cloud computer (`GET /v1/agents`, the
+    /// same source Desktop and the starter project use, FEN-603). Empty when
+    /// the list cannot be read; new projects then fall back to Claude Code.
+    func readyAgents() async -> [String] {
+        struct Response: Decodable {
+            struct Item: Decodable { var agent: String }
+            var agents: [Item]?
+        }
+        guard let response = try? await get("/v1/agents", as: Response.self) else { return [] }
+        return (response.agents ?? []).map(\.agent)
+    }
+
+    /// FEN-622: a new project uses every agent ready on the cloud computer as
+    /// its Multiple-agents set and workers, matching Desktop (FEN-603). When
+    /// none are known, fall back to Claude Code alone (no `agents` field).
+    static func newProjectBody(name: String, key: String, repository: String, org: String, readyAgents: [String]) -> [String: Any] {
+        var body: [String: Any] = [
+            "name": name,
+            "org": org,
+            "description": "",
+            "repository": repository,
+            "color": "#f38d25",
+        ]
         if !key.isEmpty { body["key"] = key }
-        if core == nil { return nil }
+        var picked: [String] = []
+        for agent in readyAgents where !agent.isEmpty && !picked.contains(agent) {
+            picked.append(agent)
+        }
+        if picked.isEmpty {
+            body["workers"] = [["agent": "claude", "model": "", "on": true]]
+        } else {
+            body["workers"] = picked.map { ["agent": $0, "model": "", "on": true] as [String: Any] }
+            body["agents"] = picked
+        }
+        return body
+    }
+
+    func create(name: String, key: String, repository: String, org: String) async -> BoardProject? {
+        if core == nil && boardCaller == nil { return nil }
+        let ready = await readyAgents()
+        let body = Self.newProjectBody(name: name, key: key, repository: repository, org: org, readyAgents: ready)
         do {
             let project = try JSONDecoder().decode(BoardProject.self, from: try await call("POST", "/v1/projects", body))
             projects.append(project)
@@ -950,6 +988,32 @@ extension QueueStore {
             store.requests = [:]
             store.loaded = state != "loading"
             store.unavailable = state == "failed"
+        }
+        if let raw = UserDefaults.standard.string(forKey: "PreviewReadyAgents") {
+            let readyList = raw == "failed" ? nil : raw.split(separator: ",").map(String.init).filter { !$0.isEmpty }
+            store.boardCaller = { method, path, body in
+                if method == "GET", path == "/v1/agents" {
+                    guard let readyList else { throw URLError(.timedOut) }
+                    return try JSONSerialization.data(withJSONObject: ["agents": readyList.map { ["agent": $0] }])
+                }
+                if method == "POST", path == "/v1/projects", let dict = body as? [String: Any] {
+                    let name = dict["name"] as? String ?? "New Project"
+                    let key = dict["key"] as? String ?? "NEW"
+                    let id = name.lowercased().filter { $0.isLetter || $0.isNumber }
+                    var project: [String: Any] = [
+                        "id": id.isEmpty ? "project" : id,
+                        "key": key,
+                        "name": name,
+                        "workers": dict["workers"] ?? [],
+                    ]
+                    if let agents = dict["agents"] { project["agents"] = agents }
+                    return try JSONSerialization.data(withJSONObject: project)
+                }
+                if method == "GET", path.hasSuffix("/requests") {
+                    return Data("[]".utf8)
+                }
+                throw QueueError.demo
+            }
         }
 #endif
         return store

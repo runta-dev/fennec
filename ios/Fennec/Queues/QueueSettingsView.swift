@@ -197,7 +197,6 @@ struct NewQueueSheet: View {
     @State private var keyEdited = false
     @State private var repository = ""
     @State private var org = ""
-    @State private var agent = AgentKind.claudeCode
     @State private var creating = false
 
     var body: some View {
@@ -216,22 +215,17 @@ struct NewQueueSheet: View {
                                 .multilineTextAlignment(.trailing).font(.system(size: 15, design: .monospaced))
                                 .textInputAutocapitalization(.characters)
                         }
-                        ListRow(title: L10n.text("desktop.repository"), showDivider: !orgs.isEmpty || true) {
+                        ListRow(title: L10n.text("desktop.repository"), showDivider: !orgs.isEmpty) {
                             TextField(L10n.text("ios.repository_optional"), text: $repository).multilineTextAlignment(.trailing)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
                         if orgs.count > 0 {
-                            ListRow(title: L10n.text("desktop.organization")) {
+                            ListRow(title: L10n.text("desktop.organization"), showDivider: false) {
                                 Picker("", selection: $org) {
                                     Text("—").tag("")
                                     ForEach(orgs, id: \.self) { Text($0).tag($0) }
                                 }.labelsHidden().tint(Theme.fg2)
                             }
-                        }
-                        ListRow(title: L10n.text("desktop.default_agent"), showDivider: false) {
-                            Picker("", selection: $agent) {
-                                ForEach(AgentKind.allCases) { Text($0.displayName).tag($0) }
-                            }.labelsHidden().tint(Theme.fg2)
                         }
                     }
                     if !key.isEmpty {
@@ -246,12 +240,13 @@ struct NewQueueSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.text("desktop.cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.text("desktop.create")) {
+                    Button(L10n.text(creating ? "desktop.creating_project" : "desktop.create")) {
+                        guard !creating else { return }
                         creating = true
                         Task {
                             defer { creating = false }
                             if await queues.create(name: name.trimmingCharacters(in: .whitespaces), key: key,
-                                                   repository: repository.trimmingCharacters(in: .whitespaces), org: org, agent: agent.launcherID) != nil {
+                                                   repository: repository.trimmingCharacters(in: .whitespaces), org: org) != nil {
                                 dismiss()
                             }
                         }
