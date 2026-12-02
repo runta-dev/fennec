@@ -18,8 +18,15 @@ var errMacUnreachable = errors.New("Mac reachability failed")
 // failure still triggers repair at once.
 const linkUnhealthyAfter = 3
 
-// linkProbeInterval separates probes. A variable for tests.
+// linkProbeInterval separates probes until the link is stable, and after a
+// failed probe. A variable for tests.
 var linkProbeInterval = 2 * time.Second
+
+// linkSteadyInterval separates probes of a link that has been healthy for
+// onlineStableWindow (FEN-468: every probe is an ssh command from the cloud
+// through the relay into the Mac; every 2 s was a steady idle cost). A
+// network change probes at once. A variable for tests.
+var linkSteadyInterval = 10 * time.Second
 
 // linkProbeTimeout bounds one probe: ProbeMac's multiplexed attempt, its fresh
 // fallback, stopping the old master and the final multiplexed attempt.
@@ -31,15 +38,19 @@ const linkProbeTimeout = macProbeTimeout + macFreshProbeTimeout + time.Second + 
 func monitorLink(ctx context.Context, config LinkConfig, device, alias string, emit func(string, string)) error {
 	health := LinkHealth{Device: device}
 	first := true
-	round := 0
 	stableSince := time.Time{}
 	notifying := false
 	eligible := false
 	failures := 0
 	notifyCtx, cancelNotify := context.WithCancel(ctx)
 	defer cancelNotify()
+	lastFresh := time.Time{}
 	for {
-		health.Fresh = first || round%15 == 0
+		// A fresh connection is tried every 30 s, as when rounds were 2 s.
+		health.Fresh = first || time.Since(lastFresh) >= 30*time.Second
+		if health.Fresh {
+			lastFresh = time.Now()
+		}
 		step, cancel := context.WithTimeout(ctx, linkProbeTimeout)
 		probed := time.Now()
 		err := config.Health(step, health)
@@ -97,11 +108,26 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 			go config.Notify(notifyCtx, health)
 			notifying = true
 		}
-		round++
+		wait := linkProbeInterval
+		if time.Since(stableSince) >= onlineStableWindow {
+			wait = linkSteadyInterval
+		}
+		var changed <-chan struct{}
+		if config.Network != nil {
+			changed = config.Network.Changes()
+		}
 		select {
 		case <-ctx.Done():
+			// Probes are farther apart now: remember that the link was
+			// healthy until here, so a restart doesn't read the gap since
+			// the last probe as an outage (onlineBatch.recovered).
+			if config.onlineBatch != nil {
+				config.onlineBatch.LastHealthy = time.Now().UnixNano()
+				_ = saveOnlineBatch(config.Directory, *config.onlineBatch)
+			}
 			return ctx.Err()
-		case <-time.After(linkProbeInterval):
+		case <-time.After(wait):
+		case <-changed:
 		}
 	}
 }

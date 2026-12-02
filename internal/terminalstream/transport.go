@@ -311,19 +311,33 @@ func (transport *Transport) Supports(capability string) bool {
 	return transport.capabilities[capability]
 }
 
+// heartbeatIdle is how long the transport goes without reading anything
+// before it pings the cloud. A variable for tests.
+var heartbeatIdle = 10 * time.Second
+
 func (transport *Transport) heartbeat() {
 	select {
 	case <-transport.ready:
 	case <-transport.done:
 		return
 	}
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	// FEN-468: a frame from the cloud proves the connection as well as a
+	// pong does, so a probe goes only after heartbeatIdle with nothing read;
+	// a streaming connection is never pinged, an idle one every
+	// heartbeatIdle (it was every 2 s regardless). The server's idle lease
+	// is a minute.
+	timer := time.NewTimer(heartbeatIdle)
+	defer timer.Stop()
 	for {
 		select {
 		case <-transport.done:
 			return
-		case <-ticker.C:
+		case <-timer.C:
+			if quiet := time.Since(time.Unix(0, transport.lastRead.Load())); quiet < heartbeatIdle {
+				timer.Reset(heartbeatIdle - quiet)
+				continue
+			}
+			timer.Reset(heartbeatIdle)
 			transport.mu.Lock()
 			generation, suspended := transport.suspensionGeneration, transport.suspended
 			transport.mu.Unlock()
