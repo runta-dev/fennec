@@ -293,6 +293,7 @@ struct KnowledgeView: View {
     var projectID: String
     @Binding var path: [QueueRoute]
     @State private var query = ""
+    @State private var requested = false
 
     private static let order = ["decision", "architecture", "glossary", "runbook"]
 
@@ -363,7 +364,11 @@ struct KnowledgeView: View {
         .navigationTitle(L10n.text("desktop.knowledge"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .task { await queues.loadKnowledge(projectID) }
+        .task {
+            guard !requested else { return }
+            requested = true
+            await queues.loadKnowledge(projectID)
+        }
     }
 
     static func typeLabel(_ type: String) -> String {
@@ -405,10 +410,9 @@ struct ConceptView: View {
                     MarkdownText(text: Self.linked(concept.body ?? ""))
                         .environment(\.openURL, OpenURLAction { url in
                             guard url.scheme == "fennec-concept" else { return .systemAction }
-                            let name = url.host() ?? ""
-                            if let target = queues.knowledge[projectID]?.first(where: { $0.id.hasSuffix("/" + name) || $0.id == name }) {
-                                path.append(.concept(projectID, target.id))
-                            }
+                            let name = (url.host() ?? "") + url.path
+                            let target = queues.knowledge[projectID]?.first(where: { $0.id.hasSuffix("/" + name) || $0.id == name })
+                            path.append(.concept(projectID, target?.id ?? name))
                             return .handled
                         })
                 }

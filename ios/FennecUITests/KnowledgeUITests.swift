@@ -29,6 +29,10 @@ final class KnowledgeUITests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(app.staticTexts["Note 40"].waitForExistence(timeout: 3))
+        app.staticTexts["Note 40"].tap()
+        XCTAssertTrue(app.staticTexts["The complete note is read only when opened."].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["Note 40"].isHittable)
     }
 
     func testChineseListAndNoteFailureCanRetry() {
