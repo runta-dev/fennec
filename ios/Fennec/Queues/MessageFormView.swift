@@ -55,7 +55,6 @@ struct MessageFormView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var values: [String: FormValue] = [:]
     @State private var secrets: [String: String] = [:]
-    @State private var others: Set<String> = []
     @State private var step = 0
     @State private var busy = false
     @State private var error = ""
@@ -90,7 +89,6 @@ struct MessageFormView: View {
                                     if field.kind == "single" {
                                         value.picks = [option.id]
                                         value.other = nil
-                                        others.remove(field.id)
                                     } else if value.picks?.contains(option.id) == true {
                                         value.picks?.removeAll { $0 == option.id }
                                     } else {
@@ -100,26 +98,22 @@ struct MessageFormView: View {
                                     error = ""
                                     if fields.count == 1 && field.kind == "single" { submit() }
                                 } label: {
-                                    HStack(spacing: 12) {
+                                    HStack(alignment: .top, spacing: 12) {
                                         Text(String(UnicodeScalar(65 + index)!)).fontWeight(.medium).frame(width: 24)
-                                        Text(option.label).frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(option.label).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                                         if values[field.id]?.picks?.contains(option.id) == true { Image(systemName: "checkmark") }
                                     }.padding(.vertical, 9).contentShape(Rectangle())
                                 }.buttonStyle(FormRowStyle())
                                 Divider()
                             }
                             if field.other == true {
-                                Button(L10n.text("desktop.form_other")) {
-                                    others.insert(field.id)
-                                    if field.kind == "single" { values[field.id] = FormValue(other: "") }
-                                }.buttonStyle(.plain).accessibilityIdentifier("form-other-" + field.id)
-                                if others.contains(field.id) {
-                                    TextField(L10n.text("desktop.form_other"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
-                                        var current = values[field.id] ?? FormValue()
-                                        current.other = value
-                                        values[field.id] = current
-                                    })).textFieldStyle(.roundedBorder).accessibilityIdentifier("form-other-input-" + field.id)
-                                }
+                                TextField(L10n.text("desktop.form_other"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
+                                    var current = values[field.id] ?? FormValue()
+                                    current.other = value
+                                    if field.kind == "single" && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { current.picks = [] }
+                                    values[field.id] = current
+                                    error = ""
+                                })).textFieldStyle(.roundedBorder).accessibilityIdentifier("form-other-input-" + field.id)
                             }
                         } else if field.kind == "password" {
                             if let target = field.use {
@@ -151,15 +145,16 @@ struct MessageFormView: View {
                             submit(action: form.kind == "task" ? "done" : "approve")
                         }.buttonStyle(.bordered)
                     } else if form.stepwise == true && step + 1 < fields.count {
-                        Button(L10n.text("desktop.form_next")) {
-                            if valid(shownFields) { step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
-                        }.buttonStyle(.bordered).accessibilityIdentifier("form-next")
-                    } else if fields.count != 1 || fields.first?.kind != "single" || !others.isEmpty {
+                        Button(L10n.text("desktop.form_next")) { advance() }.buttonStyle(.bordered).accessibilityIdentifier("form-next")
+                    } else if fields.count != 1 || fields.first?.kind != "single" || fields.first?.other == true {
                         Button(L10n.text("desktop.form_submit")) { submit() }.buttonStyle(.bordered).accessibilityIdentifier("form-submit")
                     }
                 }.font(.subheadline.weight(.medium))
             }
         }.disabled(busy)
+        .tint(.primary)
+        .submitLabel(form.stepwise == true && step + 1 < fields.count ? .next : .send)
+        .onSubmit { advance() }
         .onDisappear { secrets.removeAll() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { secrets.removeAll() } }
     }
@@ -196,6 +191,15 @@ struct MessageFormView: View {
         return true
     }
 
+    private func advance() {
+        guard !busy else { return }
+        if form.stepwise == true && step + 1 < fields.count {
+            if valid(shownFields) { step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
+        } else {
+            submit(action: form.kind == "task" ? "done" : form.kind == "decision" ? "approve" : "")
+        }
+    }
+
     private func submit(action: String = "") {
         guard !busy else { return }
         guard valid(fields) else { error = L10n.text("desktop.form_invalid"); return }
@@ -223,11 +227,11 @@ private struct FormRowStyle: ButtonStyle {
 extension MessageForm {
     static func preview(_ kind: String?) -> MessageForm? {
         guard let kind else { return nil }
-        let options = [FormOption(id: "sg", label: "Singapore"), FormOption(id: "jp", label: "Tokyo"), FormOption(id: "uk", label: "London")]
-        let choice = FormField(id: "region", label: "Choose a region", kind: kind == "multi" ? "multi" : "single", required: true, options: options, other: kind == "other")
+        let options = [FormOption(id: "sg", label: "Singapore"), FormOption(id: "jp", label: kind == "long" ? "Restore the latest backup to a new directory, verify every repository and route the service to the recovered copy without losing existing data. 从备份恢复到新目录，核对仓库后再切换服务，保留现有数据。" : "Tokyo"), FormOption(id: "uk", label: "London")]
+        let choice = FormField(id: "region", label: "Choose a region", kind: kind == "multi" || kind == "multi-other" ? "multi" : "single", required: true, options: options, other: ["other", "multi-other", "long", "steps"].contains(kind))
         var fields: [FormField] = []
         switch kind {
-        case "single", "multi", "other": fields = [choice]
+        case "single", "multi", "other", "multi-other", "long": fields = [choice]
         case "steps": fields = [choice, FormField(id: "name", label: "Your name", kind: "text", required: true)]
         case "password": fields = [FormField(id: "token", label: "API key", kind: "password", required: true, use: FormSecretUse(url: "https://api.example.com/connect", method: "POST", header: "Authorization", prefix: "Bearer "))]
         case "fields": fields = [FormField(id: "street", label: "Street address", kind: "text", required: true), FormField(id: "city", label: "City", kind: "text", required: true), FormField(id: "postcode", label: "Postal code", kind: "text", required: true)]

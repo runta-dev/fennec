@@ -2854,14 +2854,19 @@ impl FennecWindow {
     /// gpui-kit inputs fall back to its own theme, not the app palette, so the
     /// caret and text would stay dark on a dark card. Re-applied each frame to
     /// follow theme switches.
-    fn sync_input_styles(&mut self, cx: &mut Context<Self>) {
-        let style = InputEditorStyle {
+    fn input_editor_style() -> InputEditorStyle {
+        InputEditorStyle {
             foreground: c("f_text"),
             muted_foreground: c("f_muted"),
             selection: c("selection"),
             caret: c("f_text"),
             ..InputEditorStyle::default()
-        };
+        }
+    }
+
+    fn sync_input_styles(&mut self, cx: &mut Context<Self>) {
+        let style = Self::input_editor_style();
+        self.sync_form_input_styles(&style, cx);
         self.search
             .update(cx, |s, _| s.set_editor_style(style.clone()));
         // FEN-294: the main channel's box too, or its caret stays black.

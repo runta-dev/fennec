@@ -1,19 +1,28 @@
 use super::*;
 use crate::app::mark_done::{message_button, quiet_message_button};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct FormDraft {
     pub(super) sensitive: bool,
     inputs: HashMap<String, Entity<InputState>>,
     values: HashMap<String, board::FormValue>,
-    others: HashSet<String>,
+    subscriptions: Vec<Subscription>,
+    other_placeholder: String,
     step: usize,
     busy: bool,
     error: Option<String>,
 }
 
 impl FennecWindow {
+    pub(in crate::app) fn sync_form_input_styles(&self, style: &InputEditorStyle, cx: &mut Context<Self>) {
+        for draft in self.main.forms.borrow().values() {
+            for input in draft.inputs.values() {
+                input.update(cx, |input, _| input.set_editor_style(style.clone()));
+            }
+        }
+    }
+
     pub(super) fn form_actions(&self, project: &str, id: u64, form: &board::MessageForm, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let key = (project.to_owned(), id);
         if form.state != "pending" {
@@ -26,13 +35,46 @@ impl FennecWindow {
         }
         let mut drafts = self.main.forms.borrow_mut();
         let draft = drafts.entry(key.clone()).or_default();
+        let other_placeholder = t("form_other");
+        let language_changed = draft.other_placeholder != other_placeholder;
+        draft.other_placeholder = other_placeholder.clone();
         for field in &form.fields {
             draft.sensitive |= field.kind == "password";
             if field.kind == "text" || field.kind == "password" || field.other {
-                draft.inputs.entry(field.id.clone()).or_insert_with(|| cx.new(|cx| InputState::new(window, cx).masked(field.kind == "password")));
+                if !draft.inputs.contains_key(&field.id) {
+                    let input = cx.new(|cx| {
+                        let mut input = InputState::new(window, cx).masked(field.kind == "password")
+                            .placeholder(if field.other { t("form_other") } else { String::new() });
+                        input.set_editor_style(Self::input_editor_style());
+                        input
+                    });
+                    let draft_key = key.clone();
+                    let field_id = field.id.clone();
+                    let single = field.kind == "single";
+                    let form_copy = form.clone();
+                    draft.subscriptions.push(cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, window, cx| {
+                        match event {
+                            InputEvent::PressEnter { shift: false, .. } => this.advance_form(draft_key.clone(), form_copy.clone(), window, cx),
+                            InputEvent::Change => {
+                                if let Some(draft) = this.main.forms.borrow_mut().get_mut(&draft_key) {
+                                    if single && !input.read(cx).value().trim().is_empty() {
+                                        draft.values.entry(field_id.clone()).or_default().picks.clear();
+                                    }
+                                    draft.error = None;
+                                }
+                                cx.notify();
+                            }
+                            _ => {}
+                        }
+                    }));
+                    draft.inputs.insert(field.id.clone(), input);
+                }
+                if field.other && language_changed {
+                    draft.inputs[&field.id].update(cx, |input, cx| input.set_placeholder(other_placeholder.clone(), window, cx));
+                }
             }
         }
-        let mut view = v_flex().w_full().gap(px(10.0)).text_size(px(13.0));
+        let mut view = v_flex().w_full().min_w_0().gap(px(10.0)).text_size(px(13.0));
         for (index, field) in form.fields.iter().enumerate() {
             if form.stepwise && index != draft.step { continue; }
             let label = if field.required { format!("{} · {}", field.label, t("form_required")) } else { field.label.clone() };
@@ -50,7 +92,8 @@ impl FennecWindow {
                 let form_copy = form.clone();
                 view = view.child(h_flex()
                     .id(SharedString::from(format!("form-{id}-{}-{}", field.id, option.id)))
-                    .w_full().py(px(9.0)).px(px(6.0)).gap(px(12.0))
+                    .debug_selector({ let selector = format!("form-{id}-{}-{}", field.id, option.id); move || selector.clone() })
+                    .w_full().min_w_0().items_start().py(px(9.0)).px(px(6.0)).gap(px(12.0))
                     .border_b_1().border_color(c("f_field")).cursor_pointer()
                     .hover(|style| style.bg(c("f_field")))
                     .active(|style| style.bg(ui::secondary_press()))
@@ -63,7 +106,9 @@ impl FennecWindow {
                             if single {
                                 value.picks = vec![pick.clone()];
                                 value.other.clear();
-                                draft.others.remove(&field_id);
+                                if let Some(input) = draft.inputs.get(&field_id) {
+                                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                                }
                             } else if value.picks.contains(&pick) {
                                 value.picks.retain(|item| item != &pick);
                             } else { value.picks.push(pick.clone()); }
@@ -72,27 +117,13 @@ impl FennecWindow {
                         if immediate { this.submit_form(draft_key.clone(), form_copy.clone(), "", window, cx); }
                         cx.notify();
                     }))
-                    .child(div().w(px(20.0)).font_weight(FontWeight::MEDIUM).child(((b'A' + option_index as u8) as char).to_string()))
-                    .child(div().flex_1().child(option.label.clone()))
+                    .child(div().debug_selector({ let selector = format!("form-letter-{id}-{}-{}", field.id, option.id); move || selector.clone() }).w(px(20.0)).flex_shrink_0().font_weight(FontWeight::MEDIUM).child(((b'A' + option_index as u8) as char).to_string()))
+                    .child(div().debug_selector({ let selector = format!("form-label-{id}-{}-{}", field.id, option.id); move || selector.clone() }).flex_1().min_w_0().whitespace_normal().child(option.label.clone()))
                     .when(selected, |row| row.child(ui::icon("check", 12.0, c("f_text")))));
             }
-            if field.other {
-                let draft_key = key.clone();
-                let field_id = field.id.clone();
-                let single = field.kind == "single";
-                view = view.child(quiet_message_button(SharedString::from(format!("form-other-{id}-{}", field.id)), t("form_other"), window)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let mut drafts = this.main.forms.borrow_mut();
-                        let draft = drafts.entry(draft_key.clone()).or_default();
-                        if draft.busy { return; }
-                        draft.others.insert(field_id.clone());
-                        if single { draft.values.entry(field_id.clone()).or_default().picks.clear(); }
-                        cx.notify();
-                    })));
-            }
-            if field.kind == "text" || field.kind == "password" || draft.others.contains(&field.id) {
+            if field.kind == "text" || field.kind == "password" || field.other {
                 if let Some(input) = draft.inputs.get(&field.id) {
-                    view = view.child(div().h(px(30.0)).w_full().px(px(9.0)).rounded(px(7.0)).border_1()
+                    view = view.child(div().debug_selector({ let selector = format!("form-input-{id}-{}", field.id); move || selector.clone() }).h(px(30.0)).w_full().px(px(9.0)).rounded(px(7.0)).border_1()
                         .border_color(c("f_field")).bg(c("background")).flex().items_center().child(Input::new(input)));
                 }
             }
@@ -121,28 +152,36 @@ impl FennecWindow {
                     .on_click(cx.listener(move |this, _, window, cx| this.submit_form(draft_key.clone(), form_copy.clone(), if task { "cannot" } else { "decline" }, window, cx))));
             }
             let next = form.stepwise && draft.step + 1 < form.fields.len();
-            let instant = form.fields.len() == 1 && form.fields[0].kind == "single" && draft.others.is_empty();
+            let instant = form.fields.len() == 1 && form.fields[0].kind == "single" && !form.fields[0].other;
             if !instant || form.kind != "form" {
                 let draft_key = key.clone();
                 let form_copy = form.clone();
                 let label = if next { "form_next" } else if form.kind == "task" { "form_done" } else if form.kind == "decision" { "decision_approve" } else { "form_submit" };
                 footer = footer.child(message_button(SharedString::from(format!("form-submit-{id}")), Some("check"), t(label), window)
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        if next {
-                            if let Some(draft) = this.main.forms.borrow_mut().get_mut(&draft_key) {
-                                if !draft.busy && form_values(draft, &form_copy.fields[draft.step..draft.step + 1], cx).is_some() {
-                                    draft.step += 1; draft.error = None;
-                                } else { draft.error = Some(t("form_invalid")); }
-                            }
-                            cx.notify();
-                        } else {
-                            let action = match form_copy.kind.as_str() { "task" => "done", "decision" => "approve", _ => "" };
-                            this.submit_form(draft_key.clone(), form_copy.clone(), action, window, cx);
-                        }
+                        this.advance_form(draft_key.clone(), form_copy.clone(), window, cx);
                     })));
             }
         }
         vec![view.child(footer).into_any_element()]
+    }
+
+    fn advance_form(&mut self, key: (String, u64), form: board::MessageForm, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut drafts = self.main.forms.borrow_mut();
+            let Some(draft) = drafts.get_mut(&key) else { return; };
+            if draft.busy { return; }
+            if form.stepwise && draft.step + 1 < form.fields.len() {
+                if form_values(draft, &form.fields[draft.step..draft.step + 1], cx).is_some() {
+                    draft.step += 1;
+                    draft.error = None;
+                } else { draft.error = Some(t("form_invalid")); }
+                cx.notify();
+                return;
+            }
+        }
+        let action = match form.kind.as_str() { "task" => "done", "decision" => "approve", _ => "" };
+        self.submit_form(key, form, action, window, cx);
     }
 
     fn submit_form(&mut self, key: (String, u64), form: board::MessageForm, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -202,7 +241,10 @@ fn form_values(draft: &FormDraft, fields: &[board::FormField], cx: &App) -> Opti
                 if field.format == "url" && !(value.text.starts_with("https://") || value.text.starts_with("http://")) { return None; }
             }
         } else {
-            if draft.others.contains(&field.id) { value.other = text.trim().to_owned(); }
+            if field.other {
+                value.other = text.trim().to_owned();
+                if field.kind == "single" && !value.other.is_empty() { value.picks.clear(); }
+            }
             if field.required && value.picks.is_empty() && value.other.is_empty() { return None; }
         }
         values.insert(field.id.clone(), value);
@@ -228,3 +270,7 @@ fn form_label(form: &board::MessageForm) -> String {
     }
     t("form_submitted")
 }
+
+#[cfg(test)]
+#[path = "forms_tests.rs"]
+mod tests;
