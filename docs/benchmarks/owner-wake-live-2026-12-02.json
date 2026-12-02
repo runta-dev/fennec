@@ -1,0 +1,380 @@
+{
+  "from": "2026-12-02T09:07:55+08:00",
+  "until": "2026-12-02T09:08:40+08:00",
+  "first_run": "2026-12-02T01:08:12.315216866Z",
+  "last_run": "2026-12-02T01:08:12.315216866Z",
+  "groups": {
+    "all": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 104925,
+          "median": 104925,
+          "sum": 104925
+        },
+        "cache_write": {
+          "mean": 13430,
+          "median": 13430,
+          "sum": 13430
+        },
+        "calls": {
+          "mean": 3,
+          "median": 3,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 38847.25,
+          "median": 38847.25,
+          "sum": 38847.25
+        },
+        "input": {
+          "mean": 6,
+          "median": 6,
+          "sum": 6
+        },
+        "output": {
+          "mean": 1347,
+          "median": 1347,
+          "sum": 1347
+        },
+        "prompt": {
+          "mean": 118361,
+          "median": 118361,
+          "sum": 118361
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 1,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 15425.513513513502,
+          "median": 15425.513513513502,
+          "sum": 15425.513513513502
+        },
+        "assistant_history": {
+          "mean": 980.9729729729729,
+          "median": 980.9729729729729,
+          "sum": 980.9729729729729
+        },
+        "board": {
+          "mean": 2936.594594594595,
+          "median": 2936.594594594595,
+          "sum": 2936.594594594595
+        },
+        "channel_history": {
+          "mean": 6240.405405405401,
+          "median": 6240.405405405401,
+          "sum": 6240.405405405401
+        },
+        "system": {
+          "mean": 34654.45945945946,
+          "median": 34654.45945945946,
+          "sum": 34654.45945945946
+        },
+        "tool_results": {
+          "mean": 137.6216216216216,
+          "median": 137.6216216216216,
+          "sum": 137.6216216216216
+        },
+        "tool_schemas": {
+          "mean": 22211.513513513513,
+          "median": 22211.513513513513,
+          "sum": 22211.513513513513
+        },
+        "turn_and_other": {
+          "mean": 164.27027027027026,
+          "median": 164.27027027027026,
+          "sum": 164.27027027027026
+        }
+      }
+    },
+    "model/claude/claude-opus-5-5": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 104925,
+          "median": 104925,
+          "sum": 104925
+        },
+        "cache_write": {
+          "mean": 13430,
+          "median": 13430,
+          "sum": 13430
+        },
+        "calls": {
+          "mean": 3,
+          "median": 3,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 38847.25,
+          "median": 38847.25,
+          "sum": 38847.25
+        },
+        "input": {
+          "mean": 6,
+          "median": 6,
+          "sum": 6
+        },
+        "output": {
+          "mean": 1347,
+          "median": 1347,
+          "sum": 1347
+        },
+        "prompt": {
+          "mean": 118361,
+          "median": 118361,
+          "sum": 118361
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 1,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 15425.513513513502,
+          "median": 15425.513513513502,
+          "sum": 15425.513513513502
+        },
+        "assistant_history": {
+          "mean": 980.9729729729729,
+          "median": 980.9729729729729,
+          "sum": 980.9729729729729
+        },
+        "board": {
+          "mean": 2936.594594594595,
+          "median": 2936.594594594595,
+          "sum": 2936.594594594595
+        },
+        "channel_history": {
+          "mean": 6240.405405405401,
+          "median": 6240.405405405401,
+          "sum": 6240.405405405401
+        },
+        "system": {
+          "mean": 34654.45945945946,
+          "median": 34654.45945945946,
+          "sum": 34654.45945945946
+        },
+        "tool_results": {
+          "mean": 137.6216216216216,
+          "median": 137.6216216216216,
+          "sum": 137.6216216216216
+        },
+        "tool_schemas": {
+          "mean": 22211.513513513513,
+          "median": 22211.513513513513,
+          "sum": 22211.513513513513
+        },
+        "turn_and_other": {
+          "mean": 164.27027027027026,
+          "median": 164.27027027027026,
+          "sum": 164.27027027027026
+        }
+      }
+    },
+    "model_wake/claude/claude-opus-5-5/human": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 104925,
+          "median": 104925,
+          "sum": 104925
+        },
+        "cache_write": {
+          "mean": 13430,
+          "median": 13430,
+          "sum": 13430
+        },
+        "calls": {
+          "mean": 3,
+          "median": 3,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 38847.25,
+          "median": 38847.25,
+          "sum": 38847.25
+        },
+        "input": {
+          "mean": 6,
+          "median": 6,
+          "sum": 6
+        },
+        "output": {
+          "mean": 1347,
+          "median": 1347,
+          "sum": 1347
+        },
+        "prompt": {
+          "mean": 118361,
+          "median": 118361,
+          "sum": 118361
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 1,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 15425.513513513502,
+          "median": 15425.513513513502,
+          "sum": 15425.513513513502
+        },
+        "assistant_history": {
+          "mean": 980.9729729729729,
+          "median": 980.9729729729729,
+          "sum": 980.9729729729729
+        },
+        "board": {
+          "mean": 2936.594594594595,
+          "median": 2936.594594594595,
+          "sum": 2936.594594594595
+        },
+        "channel_history": {
+          "mean": 6240.405405405401,
+          "median": 6240.405405405401,
+          "sum": 6240.405405405401
+        },
+        "system": {
+          "mean": 34654.45945945946,
+          "median": 34654.45945945946,
+          "sum": 34654.45945945946
+        },
+        "tool_results": {
+          "mean": 137.6216216216216,
+          "median": 137.6216216216216,
+          "sum": 137.6216216216216
+        },
+        "tool_schemas": {
+          "mean": 22211.513513513513,
+          "median": 22211.513513513513,
+          "sum": 22211.513513513513
+        },
+        "turn_and_other": {
+          "mean": 164.27027027027026,
+          "median": 164.27027027027026,
+          "sum": 164.27027027027026
+        }
+      }
+    },
+    "wake/human": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 104925,
+          "median": 104925,
+          "sum": 104925
+        },
+        "cache_write": {
+          "mean": 13430,
+          "median": 13430,
+          "sum": 13430
+        },
+        "calls": {
+          "mean": 3,
+          "median": 3,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 38847.25,
+          "median": 38847.25,
+          "sum": 38847.25
+        },
+        "input": {
+          "mean": 6,
+          "median": 6,
+          "sum": 6
+        },
+        "output": {
+          "mean": 1347,
+          "median": 1347,
+          "sum": 1347
+        },
+        "prompt": {
+          "mean": 118361,
+          "median": 118361,
+          "sum": 118361
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 1,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 15425.513513513502,
+          "median": 15425.513513513502,
+          "sum": 15425.513513513502
+        },
+        "assistant_history": {
+          "mean": 980.9729729729729,
+          "median": 980.9729729729729,
+          "sum": 980.9729729729729
+        },
+        "board": {
+          "mean": 2936.594594594595,
+          "median": 2936.594594594595,
+          "sum": 2936.594594594595
+        },
+        "channel_history": {
+          "mean": 6240.405405405401,
+          "median": 6240.405405405401,
+          "sum": 6240.405405405401
+        },
+        "system": {
+          "mean": 34654.45945945946,
+          "median": 34654.45945945946,
+          "sum": 34654.45945945946
+        },
+        "tool_results": {
+          "mean": 137.6216216216216,
+          "median": 137.6216216216216,
+          "sum": 137.6216216216216
+        },
+        "tool_schemas": {
+          "mean": 22211.513513513513,
+          "median": 22211.513513513513,
+          "sum": 22211.513513513513
+        },
+        "turn_and_other": {
+          "mean": 164.27027027027026,
+          "median": 164.27027027027026,
+          "sum": 164.27027027027026
+        }
+      }
+    }
+  },
+  "incomplete_tail": false,
+  "notes": [
+    "One sample is a recorded Go owner run, including all successful model calls and any follow-up turns; not one API call or one reused conversation. Failed requests without returned usage are not measured.",
+    "Input is uncached input; prompt = input + cache_read + cache_write. Provider usage is authoritative, but historical missing usage cannot be recovered from these rows.",
+    "Legacy wake labels are inferred only for single-turn runs with the recorded number of messages within 5 seconds before the start; all other legacy rows remain unknown. Mixed runs form one group and are not counted twice.",
+    "Component estimates sum transmitted text on each successful call (ASCII/3.7 + non-ASCII characters); exclude images, protocol framing and hidden provider instructions. They are not billed tokens or cache attribution. Legacy rows have no component measurements.",
+    "Equivalent input tokens use the model/TTL prices recorded by the runtime; not subscription quota or a monetary charge. Compare like models and wake types."
+  ]
+}

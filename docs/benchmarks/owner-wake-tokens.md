@@ -76,6 +76,17 @@ not prompt or tool-result bodies. Image and hidden-provider tokens remain
 unattributed. Runs containing calls with missing usage are flagged; requests
 that fail without returning usage cannot be counted as measured token spend.
 
+After cloud deployment of `6badc476`, the organic human wake at 2026-12-02
+09:08:12 (UTC+8) finished at 09:08:28 and recorded the new fields: one run,
+three calls, 118361 total prompt tokens (6 uncached, 104925 cache read, 13430
+cache write), 1347 output tokens. Visible text estimates across those three
+calls: system 34654, schemas 22212, agenda/TASTE 15426, channel 6240, board 2937,
+assistant history 981, tool results 138, other 164. This validates the live
+measurement path; **one fresh human wake is not an after-optimization sample**
+and must not be compared with the mixed historical mean as a claimed saving.
+The tool-result share of this particular run was only 0.17%; it does not
+establish the share of historical demand reviews or long conversations.
+
 ## Read it without calling a model
 
 ```sh
