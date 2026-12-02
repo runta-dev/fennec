@@ -1,7 +1,6 @@
 package wrapped
 
 import (
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -112,37 +111,18 @@ func eachAgent(r Report, fn func(id string, s Stats)) {
 }
 
 // combineMonthScores is YYYY-MM to model to a message-weighted share, from
-// every agent that recorded models. Agents with no model field (Kimi,
-// Antigravity, and any future agent that lists "models" as unavailable)
-// are skipped.
+// every agent that recorded models, derived from the same rollup used for
+// the headline and per-agent cards.
 func combineMonthScores(r Report) map[string]map[string]float64 {
-	scores := map[string]map[string]float64{}
-	eachAgent(r, func(_ string, s Stats) {
-		if s.Models == nil || slices.Contains(s.Unavailable, "models") || len(s.Models.ByMonth) == 0 {
-			return
-		}
-		weight := float64(max(s.MessagesFromMe, 1))
-		for month, counts := range s.Models.ByMonth {
-			var total float64
-			for _, n := range counts {
-				total += float64(n)
-			}
-			if total == 0 {
-				continue
-			}
-			if scores[month] == nil {
-				scores[month] = map[string]float64{}
-			}
-			for model, n := range counts {
-				scores[month][model] += weight * float64(n) / total
-			}
-		}
-	})
-	return scores
+	return modelRollup(r).monthScores
 }
 
 func modelTime(r Report) (grain string, periods []ModelPeriod, claudeNote bool) {
-	scores := combineMonthScores(r)
+	return modelTimeFromRollup(r, modelRollup(r))
+}
+
+func modelTimeFromRollup(r Report, rollup modelRollupData) (grain string, periods []ModelPeriod, claudeNote bool) {
+	scores := rollup.monthScores
 	var months []string
 	for month := range scores {
 		months = append(months, month)
@@ -155,7 +135,7 @@ func modelTime(r Report) (grain string, periods []ModelPeriod, claudeNote bool) 
 	last := latestModelDate(r)
 	for _, key := range keys {
 		p := ModelPeriod{Key: key, Label: periodLabel(grain, key, last)}
-		counts := periodScores(r, grain, key)
+		counts := periodScoresFromMonths(scores, grain, key)
 		if len(counts) == 0 {
 			p.Missing = true
 			p.Name = NotInLocalHistory
@@ -169,34 +149,21 @@ func modelTime(r Report) (grain string, periods []ModelPeriod, claudeNote bool) 
 	return grain, periods, note
 }
 
-// periodScores weights each agent's model shares in the period by the
-// messages they sent. A quarter sums that agent's month counts first, so a
-// late burst can beat two earlier month winners.
-func periodScores(r Report, grain, key string) map[string]float64 {
+// periodScoresFromMonths sums the precomputed monthly cross-agent scores
+// for every month inside the period. A quarter sums its months' scores, so a
+// heavy month can beat two lighter months.
+func periodScoresFromMonths(monthScores map[string]map[string]float64, grain, key string) map[string]float64 {
 	scores := map[string]float64{}
-	eachAgent(r, func(_ string, s Stats) {
-		if s.Models == nil || slices.Contains(s.Unavailable, "models") || len(s.Models.ByMonth) == 0 {
-			return
+	for month, byModel := range monthScores {
+		if !inPeriod(grain, key, month) {
+			continue
 		}
-		counts := map[string]int{}
-		var total float64
-		for month, byModel := range s.Models.ByMonth {
-			if !inPeriod(grain, key, month) {
-				continue
-			}
-			for model, n := range byModel {
-				counts[model] += n
-				total += float64(n)
+		for model, v := range byModel {
+			if v > 0 && !isNonUserModel(model) {
+				scores[model] += v
 			}
 		}
-		if total == 0 {
-			return
-		}
-		weight := float64(max(s.MessagesFromMe, 1))
-		for model, n := range counts {
-			scores[model] += weight * float64(n) / total
-		}
-	})
+	}
 	if len(scores) == 0 {
 		return nil
 	}
@@ -212,16 +179,22 @@ func inPeriod(grain, key, month string) bool {
 }
 
 // topScore is the highest-scoring model; a tie goes to the name first in
-// sort order. Auto is never chosen when a named model has any score.
+// sort order. Auto and non-user reviewer models are never chosen when a named
+// model has any score.
 func topScore(counts map[string]float64) string {
 	named := map[string]float64{}
+	filtered := map[string]float64{}
 	for model, n := range counts {
-		if n > 0 && !isAuto(model) {
+		if n <= 0 || isNonUserModel(model) {
+			continue
+		}
+		filtered[model] = n
+		if !isAuto(model) {
 			named[model] = n
 		}
 	}
 	if len(named) == 0 {
-		named = counts
+		named = filtered
 	}
 	best := ""
 	for model, n := range named {
@@ -238,7 +211,7 @@ func periodShares(counts map[string]float64) []ModelShare {
 	var total float64
 	ids := make([]string, 0, len(counts))
 	for model, n := range counts {
-		if n > 0 {
+		if n > 0 && !isNonUserModel(model) {
 			total += n
 			ids = append(ids, model)
 		}
@@ -261,12 +234,16 @@ func periodShares(counts map[string]float64) []ModelShare {
 
 func claudeTranscriptsLookShort(r Report) bool {
 	s, ok := r.Agents["claude"]
-	if !ok || s.Models == nil || slices.Contains(s.Unavailable, "models") {
+	if !ok {
+		return false
+	}
+	byMonth, year, _ := agentModelProfile(s)
+	if len(year) == 0 {
 		return false
 	}
 	first, last := s.FirstDate, s.LastDate
 	if first == "" || last == "" {
-		if months := uniqueSorted(monthKeys(s.Models.ByMonth)); len(months) > 0 {
+		if months := uniqueSorted(floatMonthKeys(byMonth)); len(months) > 0 {
 			if first == "" {
 				first = months[0] + "-01"
 			}
@@ -296,13 +273,22 @@ func claudeTranscriptsLookShort(r Report) bool {
 	return earliest != "" && earliest < claudeMonth
 }
 
+func floatMonthKeys(m map[string]map[string]float64) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
 func earliestModelMonth(r Report) string {
 	first := ""
 	eachAgent(r, func(id string, s Stats) {
-		if id == "claude" || s.Models == nil || len(s.Models.ByMonth) == 0 {
+		if id == "claude" {
 			return
 		}
-		for month := range s.Models.ByMonth {
+		byMonth, _, _ := agentModelProfile(s)
+		for month := range byMonth {
 			if first == "" || month < first {
 				first = month
 			}
@@ -314,7 +300,8 @@ func earliestModelMonth(r Report) string {
 func latestModelDate(r Report) string {
 	last := ""
 	eachAgent(r, func(_ string, s Stats) {
-		if s.Models == nil || slices.Contains(s.Unavailable, "models") {
+		_, year, _ := agentModelProfile(s)
+		if len(year) == 0 {
 			return
 		}
 		if s.LastDate != "" && s.LastDate > last {

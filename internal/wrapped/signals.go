@@ -117,6 +117,9 @@ func summarizeModels(uses []modelUse, loc *time.Location) *ModelStats {
 	days := map[string]bool{}
 	for _, u := range uses {
 		model := modelName(u.model)
+		if isNonUserModel(model) {
+			continue
+		}
 		m.Uses++
 		m.ByModel[model]++
 		when := time.UnixMilli(u.ms).In(loc)
@@ -126,6 +129,9 @@ func summarizeModels(uses []modelUse, loc *time.Location) *ModelStats {
 			months[month] = map[string]int{}
 		}
 		months[month][model]++
+	}
+	if m.Uses == 0 {
+		return nil
 	}
 	m.Top = top(m.ByModel)
 	m.ByMonth = months
