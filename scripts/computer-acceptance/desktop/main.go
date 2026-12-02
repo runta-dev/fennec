@@ -90,12 +90,28 @@ func remote(label string, web state, x, y float64) {
 	click(label, web.Canvas.X+x*web.Canvas.Width/1280, web.Canvas.Y+y*web.Canvas.Height/720)
 }
 
+func channelInput() string {
+	os.Remove(shot + ".channel-input.json")
+	request("computer-input")
+	data, err := os.ReadFile(shot + ".channel-input.json")
+	for attempt := 0; err != nil && attempt < 40; attempt++ {
+		time.Sleep(50 * time.Millisecond)
+		data, err = os.ReadFile(shot + ".channel-input.json")
+	}
+	require(err == nil, "read synthetic channel input")
+	var value struct {
+		Text string `json:"text"`
+	}
+	require(json.Unmarshal(data, &value) == nil, "decode channel input")
+	return value.Text
+}
+
 func main() {
 	flag.StringVar(&shot, "shot", "", "Background Desktop screenshot path")
 	flag.StringVar(&browser, "browser", "", "Synthetic browser session ID")
 	flag.StringVar(&project, "project", "", "Synthetic project ID")
 	flag.StringVar(&output, "output", "", "Evidence directory")
-	phase := flag.String("phase", "focus", "focus, scroll, or channel")
+	phase := flag.String("phase", "focus", "focus, scroll, channel, or unfocused")
 	flag.Parse()
 	require(shot != "" && browser != "" && project != "" && output != "", "all paths and IDs required")
 	require(os.MkdirAll(output, 0700) == nil, "create output")
@@ -103,11 +119,22 @@ func main() {
 	time.Sleep(time.Second)
 	inline, web := action("inline", "inspect")
 	require(web.Input.ViewOnly && !web.Input.Interactive, "inline captures input")
+	initialInput := channelInput()
+	if *phase == "unfocused" {
+		click("open-unfocused", inline.Bounds[2]/2, inline.Bounds[3]/2)
+		probe("type-unfocused", map[string]any{"action": "type", "text": "loadingkeys"})
+		require(channelInput() == initialInput, "unfocused desktop keys leaked into channel")
+		action("escape-unfocused", "escape")
+		fmt.Println("UNFOCUSED_PASS")
+		return
+	}
 	if *phase == "channel" {
-		native, _ := click("composer", 500-inline.Container[0]-inline.WebFrame[0], inline.Bounds[3]-(25-inline.Container[1]-inline.WebFrame[1]))
+		native, _ := action("composer-responder", "inspect")
 		require(strings.Contains(native.Responder, "GPUIView"), "composer did not receive focus")
-		probe("composer-typed", map[string]any{"action": "type", "text": "browser focus restored"})
-		fmt.Println("CHANNEL_INPUT_SENT: inspect composer-typed screenshot; do not submit")
+		request("computer-input:focus")
+		probe("composer-pasted", map[string]any{"action": "paste", "text": "browser focus restored"})
+		require(channelInput() == initialInput+"browser focus restored", "channel did not receive pasted text")
+		fmt.Println("CHANNEL_INPUT_PASS: native Cmd+V text read back; not submitted")
 		return
 	}
 	if *phase == "scroll" {
@@ -141,6 +168,7 @@ func main() {
 	remote("reenter", web, 640, 326)
 	probe("reenter-type", map[string]any{"action": "type", "text": "x"})
 	action("backspace", "backspace")
+	require(channelInput() == initialInput, "remote typing leaked into channel")
 	action("escape", "escape")
 	time.Sleep(400 * time.Millisecond)
 	native, web = action("after-escape", "inspect")

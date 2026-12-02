@@ -2620,11 +2620,40 @@ extern "C" fn handle_key_equivalent(this: &Object, _: Sel, native_event: id) -> 
 }
 
 extern "C" fn handle_key_down(this: &Object, _: Sel, native_event: id) {
+    if computer_owns_keyboard(this) {
+        return;
+    }
     handle_key_event(this, native_event, false);
 }
 
 extern "C" fn handle_key_up(this: &Object, _: Sel, native_event: id) {
+    if computer_owns_keyboard(this) {
+        return;
+    }
     handle_key_event(this, native_event, false);
+}
+
+fn computer_owns_keyboard(this: &Object) -> bool {
+    unsafe {
+        let window: id = msg_send![this, window];
+        let responder: id = msg_send![window, firstResponder];
+        if responder.is_null() || responder == this as *const Object as id {
+            return false;
+        }
+        let is_view: BOOL = msg_send![responder, isKindOfClass: class!(NSView)];
+        if is_view != YES {
+            return false;
+        }
+        let mut view = responder;
+        while !view.is_null() && view != this as *const Object as id {
+            let owns: BOOL = msg_send![view, respondsToSelector: sel!(fennecPerformKeyEquivalent:)];
+            if owns == YES {
+                return true;
+            }
+            view = msg_send![view, superview];
+        }
+        false
+    }
 }
 
 // Things to test if you're modifying this method:

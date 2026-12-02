@@ -788,6 +788,16 @@ impl FennecWindow {
                 computer::probe(id);
                 cx.notify();
             }
+            (Some("computer-input"), action, _) if crate::shot::background()
+                && self.project_id().is_some_and(|id| id.starts_with("browser-acceptance-")) => {
+                if action == Some("focus") {
+                    self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                }
+                if let Some(path) = crate::shot::path() {
+                    let value = serde_json::json!({"text": self.main.input.read(cx).value().to_string(), "focused": self.main.input.read(cx).focus_handle(cx).is_focused(window)});
+                    let _ = std::fs::write(format!("{}.channel-input.json", path.display()), value.to_string());
+                }
+            }
             (Some("motion-pin"), Some(t), _) if crate::preview::active() => {
                 screen_motion::pin(t.parse().ok());
             }
