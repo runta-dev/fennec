@@ -197,8 +197,7 @@ type Overlap struct {
 	// active, rounded to a whole percent.
 	SerialPercent  int `json:"serial_percent"`
 	OverlapMinutes int `json:"overlap_minutes"`
-	// ParallelMinutes is active minutes with TeamMinSessions (3+) sessions
-	// running concurrently.
+	// ParallelMinutes is active minutes with 3+ sessions running concurrently.
 	ParallelMinutes   int `json:"parallel_minutes"`
 	CrossAgentMinutes int `json:"cross_agent_minutes"`
 	MaxSessions       int `json:"max_concurrent_sessions"`
@@ -305,7 +304,7 @@ func computeOverlap(all []taggedSession) *Overlap {
 				}
 			}
 		}
-		if len(active) >= TeamMinSessions {
+		if len(active) >= 3 {
 			parallelMS += span
 		}
 		if len(agents) > 1 {

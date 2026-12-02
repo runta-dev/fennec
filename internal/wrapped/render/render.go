@@ -106,6 +106,7 @@ func PastePrompt() string {
 type pasteAgent struct{ ID, Name string }
 
 type tokenRow struct {
+	ID        string
 	Who       who
 	Total     string
 	Untracked bool
@@ -195,7 +196,7 @@ func poleLabel(name string) template.HTML {
 // versions: moon and sun, dagger and shield, bolt and scroll.
 var poleEmoji = map[string]string{
 	"Night": "&#x1F319;", "Day": "&#x2600;&#xFE0F;",
-	"Solo": "&#x1F5E1;&#xFE0F;", "Team": "&#x1F6E1;&#xFE0F;",
+	"Solo": "&#x1F5E1;&#xFE0F;", "Squad": "&#x1F6E1;&#xFE0F;",
 	"Brief": "&#x26A1;", "Chatty": "&#x1F4DC;",
 }
 
@@ -246,6 +247,7 @@ var highlightEmoji = map[string]template.HTML{
 	"active_days":            "&#x1F4C5;",
 	"peak_concurrent_agents": "&#x1F916;",
 	"agents_used":            "&#x1F916;",
+	"models_used":            "&#x1F9ED;",
 }
 
 type modelSeg struct {
@@ -281,7 +283,7 @@ var statLook = map[string]struct {
 	icon  template.HTML
 }{
 	"Day": {"day", "&#x2600;&#xFE0F;"}, "Night": {"night", "&#x1F319;"},
-	"Team": {"team", "&#x1F6E1;&#xFE0F;"}, "Solo": {"solo", "&#x1F5E1;&#xFE0F;"},
+	"Squad": {"squad", "&#x1F6E1;&#xFE0F;"}, "Solo": {"solo", "&#x1F5E1;&#xFE0F;"},
 	"Chatty": {"chatty", "&#x1F4DC;"}, "Brief": {"brief", "&#x26A1;"},
 }
 
@@ -440,6 +442,7 @@ type view struct {
 		AtLeast                             bool
 		Eq                                  wrapped.Equation
 		EqRight                             citedText
+		Cols                                int
 		Rows                                []tokenRow
 	}
 	Models struct {
@@ -580,11 +583,16 @@ func build(r wrapped.Report) view {
 			v.Tokens.Tagline = line(c, 3)
 			v.Tokens.Head, v.Tokens.Unit = head, "tokens."
 			if rows, ok := c.Vars["rows"].([]map[string]any); ok {
+				if len(rows) > wrapped.MaxTokenRows {
+					rows = rows[:wrapped.MaxTokenRows]
+				}
 				for _, m := range rows {
+					id := str(m["agent"])
 					share, _ := m["part_pct"].(int)
-					v.Tokens.Rows = append(v.Tokens.Rows, tokenRow{agent(str(m["agent"])), strings.TrimSuffix(str(m["line"]), " tokens"), m["untracked"] == true, max(share, 2)})
+					v.Tokens.Rows = append(v.Tokens.Rows, tokenRow{id, agent(id), strings.TrimSuffix(str(m["line"]), " tokens"), m["untracked"] == true, max(share, 2)})
 				}
 			}
+			v.Tokens.Cols = min(max(len(v.Tokens.Rows), 1), 4)
 		case "words":
 			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(line(c, 1), " ") // "106,232" / "words to me."
@@ -619,7 +627,7 @@ func build(r wrapped.Report) view {
 			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
 			v.Persona.Art = art(id, dataURL(PersonaArtSlot(id), "image/svg+xml"))
 			v.Persona.Verdict = c.Footnote
-			head := line(c, 0) // You're the Speedrunner
+			head := line(c, 0) // You're the Sprinter
 			if id != str(c.Vars["persona"]) {
 				// A saved card under a retired ID shows the persona that replaced it.
 				np := wrapped.PersonaByID(id)

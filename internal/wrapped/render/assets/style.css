@@ -190,7 +190,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .sb.day{--c1:#ffb703;--c2:#ffe14d}.c5 .sb.day .sn{color:#d98e00}
 .c5 .sb.night{--c1:#1a1f6b;--c2:#7b4dff}.c5 .sb.night .sn{color:#3b2fb5}
 .c5 .sb.night .tr i{background:linear-gradient(90deg,#0d1147,#3b2fb5 60%,#9d7bff);box-shadow:inset 0 6px 0 rgba(255,255,255,.2),0 0 18px #7b4dff}
-.c5 .sb.team{--c1:#0f9d6e;--c2:#4fe3a6}.c5 .sb.team .sn{color:#0f8a61}
+.c5 .sb.squad{--c1:#0f9d6e;--c2:#4fe3a6}.c5 .sb.squad .sn{color:#0f8a61}
 .c5 .sb.solo{--c1:#c62f2f;--c2:#ff7a59}.c5 .sb.solo .sn{color:#b72b2b}
 .c5 .sb.chatty{--c1:#c2188b;--c2:#ff6ec7}.c5 .sb.chatty .sn{color:#b0167e}
 .c5 .sb.brief{--c1:#0a84c6;--c2:#4fd2ff}.c5 .sb.brief .sn{color:#0a77b3}
@@ -238,14 +238,22 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .sb .sp .tick{position:absolute;left:50%;top:-9px;bottom:-9px;width:4px;margin-left:-2px;background:#202020;border-radius:2px}
 .c5 .sb .sp .mk{position:absolute;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;background:#fff;border:5px solid #202020;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .c5 .sb .ends{display:flex;justify-content:space-between;margin-top:8px;font-size:20px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#777}
-/* tokens card: agents side by side so the insight never overlaps */
-.ct .panel{display:flex;gap:18px;padding:22px 26px}
-.ct .m{flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:12px;padding:6px 0;border-top:0}
-.ct .m+.m{border-left:1px solid var(--border);padding-left:18px}
-.ct .m .ic{width:64px;height:64px;border-radius:16px}
-.ct .m .ic img{width:40px;height:40px}
-.ct .mn{font-size:32px}
-.ct .sig{font-size:26px;line-height:1.25}
+/* tokens card: clean 4-column, at most 2-row agent grid */
+.ct .panel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:20px 24px}
+.ct .panel.cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}
+.ct .panel.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ct .panel.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ct .panel.cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ct .m{min-width:0;flex-direction:column;align-items:flex-start;gap:10px;padding:8px 16px;border-top:0}
+.ct .m:nth-child(4n+1){padding-left:4px}
+.ct .m:nth-child(4n){padding-right:4px}
+.ct .m:not(:nth-child(4n+1)){border-left:1px solid var(--border)}
+.ct .m:nth-child(n+5){border-top:1px solid var(--border);padding-top:18px;margin-top:10px}
+.ct .m>div{width:100%;min-width:0}
+.ct .m .ic{width:56px;height:56px;border-radius:14px;font-size:28px}
+.ct .m .ic img{width:34px;height:34px}
+.ct .mn{font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct .sig{font-size:22px;line-height:1.25}
 /* opening: the agents have been talking */
 .c1 .qs{font-size:104px;letter-spacing:-4.5px;line-height:1.04}
 .c1 .subs{margin-top:46px;font-size:54px;font-weight:500;letter-spacing:-1px;line-height:1.5;color:var(--faint)}
@@ -309,7 +317,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .sb .sp .mk{width:18px;height:18px;margin:-9px 0 0 -9px;border:0;box-shadow:none;background:#4a5468;border-radius:50%}
 .c5 .sb .ends{display:flex;justify-content:space-between;margin-top:8px;font-size:20px;font-weight:500;letter-spacing:1px;text-transform:uppercase;color:#9aa0aa}
 .c5 .sb .ends .lean{font-weight:700;color:#202020}
-.c5 .sb.day .sn,.c5 .sb.night .sn,.c5 .sb.team .sn,.c5 .sb.solo .sn,.c5 .sb.chatty .sn,.c5 .sb.brief .sn{color:inherit}
+.c5 .sb.day .sn,.c5 .sb.night .sn,.c5 .sb.squad .sn,.c5 .sb.solo .sn,.c5 .sb.chatty .sn,.c5 .sb.brief .sn{color:inherit}
 .c5 .stats{gap:14px}
 
 /* persona: larger fox (~1.5x), tighter stack so title, bars and highlights still fit one screen */
@@ -327,9 +335,9 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 /* conclusion word sits just above the marker and follows the dot */
 .c5 .sb .sp{overflow:visible;margin-top:28px}
 .c5 .stats{overflow:visible}
-.c5 .sb .mw{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);font-size:16px;font-weight:700;letter-spacing:1.2px;line-height:1;text-transform:uppercase;color:#202020;white-space:nowrap;pointer-events:none}
-.c5 .sb .mw.end{transform:translateX(-85%)}
-.c5 .sb .mw.start{transform:translateX(-15%)}
+.c5 .sb .mw{position:absolute;left:50%;top:auto;right:auto;bottom:calc(100% + 8px);transform:translateX(-50%);background:transparent;z-index:auto;font-size:16px;font-weight:700;letter-spacing:1.2px;line-height:1;text-transform:uppercase;color:#202020;white-space:nowrap;pointer-events:none}
+.c5 .sb .mw.end{left:auto;right:0;transform:none}
+.c5 .sb .mw.start{left:0;right:auto;transform:none}
 
 /* persona highlights: bold dark section header and big orange Bricolage brag
    numbers on one line with generous breathing room; no borders, fills, glows, or shadows. */

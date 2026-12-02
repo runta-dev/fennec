@@ -21,6 +21,12 @@ import (
 // Agents is the stable order used for output and for every tie-break.
 var Agents = []string{"claude", "codex", "cursor", "grok", "grokbot", "pi", "kimi", "agy"}
 
+// collectors maps every supported source ID to its local log reader.
+var collectors = map[string]func(string, func(int64) bool) agentData{
+	"claude": collectClaude, "codex": collectCodex, "cursor": collectCursor, "grok": collectGrok, "grokbot": collectGrokBot,
+	"pi": collectPi, "kimi": collectKimi, "agy": collectAgy,
+}
+
 // FocusGap is the longest pause that keeps a stretch of activity going.
 const FocusGap = 30 * time.Minute
 
@@ -231,10 +237,6 @@ func Collect(home string, opt Options) Report {
 		opt.Location = time.Local
 	}
 	inYear := func(ms int64) bool { return ms > 0 && time.UnixMilli(ms).In(opt.Location).Year() == opt.Year }
-	sources := map[string]func(string, func(int64) bool) agentData{
-		"claude": collectClaude, "codex": collectCodex, "cursor": collectCursor, "grok": collectGrok, "grokbot": collectGrokBot,
-		"pi": collectPi, "kimi": collectKimi, "agy": collectAgy,
-	}
 	report := Report{Year: opt.Year, Agents: map[string]Stats{}}
 	var all agentData
 	var allUses []modelUse
@@ -242,7 +244,7 @@ func Collect(home string, opt Options) Report {
 	var tagged []taggedSession
 	for _, agent := range Agents {
 		before := unreadable.Load()
-		data := sources[agent](home, inYear)
+		data := collectors[agent](home, inYear)
 		if n := unreadable.Load() - before; n > 0 {
 			if report.Unreadable == nil {
 				report.Unreadable = map[string]int{}

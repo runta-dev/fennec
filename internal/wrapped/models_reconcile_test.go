@@ -452,3 +452,186 @@ func TestCursorIDETokenCount(t *testing.T) {
 		}
 	})
 }
+
+func TestShortModelLabel(t *testing.T) {
+	cases := map[string]string{
+		"claude-fable-5-2":         "Fable 5.2",
+		"claude-opus-5-5":          "Opus 5.5",
+		"claude-opus-4-5-20251101": "Opus 4.5",
+		"claude-sonnet-5-5":        "Sonnet 5.5",
+		"claude-3-5-sonnet-202410": "Sonnet 3.5",
+		"claude-haiku-4-5":         "Haiku 4.5",
+		"gemini-4-neon":            "Neon 4",
+		"gemini-4-carbon":          "Carbon 4",
+		"gemini-2.5-pro":           "Pro 2.5",
+		"gpt-6-astra":              "Astra 6",
+		"gpt-5.6-sol":              "Sol 5.6",
+		"gpt-5.6-sol-fast":         "Sol 5.6",
+		"gpt-5.6-mini":             "Mini 5.6",
+		"gpt-5.3":                  "GPT 5.3",
+		"gpt-4o":                   "GPT 4o",
+		"grok-4.7":                 "Grok 4.7",
+		"muse-wonder-1.0":          "Wonder 1.0",
+		"composer-1":               "Composer 1",
+		"composer-2.5-fast":        "Composer 2.5",
+		"default":                  "Auto",
+		"":                         "Auto",
+	}
+	for id, want := range cases {
+		if got := ShortModelLabel(id); got != want {
+			t.Errorf("ShortModelLabel(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestTokensByModelWithoutTokensByMonthDistributesAcrossMonths(t *testing.T) {
+	// Reproduces 0.5.30-style exports where TokensByModel and Models.ByMonth exist
+	// but TokensByMonth is absent. Each model's year tokens must distribute across
+	// its monthly use shares so sum_month(monthScores[m][model]) == yearScores[model].
+	r := Report{
+		Year: 2026,
+		Agents: map[string]Stats{
+			"claude": {
+				Sessions:       40,
+				MessagesFromMe: 300,
+				TokensByModel: map[string]Tokens{
+					"claude-fable-5-2":  {Total: 100_000_000},
+					"claude-sonnet-5-5": {Total: 20_000_000},
+					"claude-haiku-4-5":  {Total: 12_000_000}, // missing from ByMonth: falls back to overall monthly share
+				},
+				Models: &ModelStats{
+					CountedPer: "reply",
+					Days:       14,
+					ByModel: map[string]int{
+						"claude-fable-5-2":  80,
+						"claude-sonnet-5-5": 20,
+					},
+					ByMonth: map[string]map[string]int{
+						"2026-10": {"claude-fable-5-2": 20, "claude-sonnet-5-5": 10}, // 30 total uses (30%)
+						"2026-11": {"claude-fable-5-2": 60, "claude-sonnet-5-5": 10}, // 70 total uses (70%)
+					},
+				},
+			},
+			"codex": {
+				Sessions:       60,
+				MessagesFromMe: 300,
+				TokensByMonth: map[string]map[string]int64{
+					"2026-10": {"gpt-6-astra": 50_000_000},
+					"2026-11": {"gpt-6-astra": 50_000_000},
+				},
+				TokensByModel: map[string]Tokens{
+					"gpt-6-astra": {Total: 100_000_000},
+				},
+				Models: &ModelStats{
+					CountedPer: "turn",
+					Days:       20,
+					ByModel:    map[string]int{"gpt-6-astra": 100},
+					ByMonth:    map[string]map[string]int{"2026-10": {"gpt-6-astra": 50}, "2026-11": {"gpt-6-astra": 50}},
+				},
+			},
+		},
+	}
+
+	rollup := modelRollup(r)
+	summed := map[string]float64{}
+	for _, mo := range rollup.monthScores {
+		for model, v := range mo {
+			summed[model] += v
+		}
+	}
+	for model, want := range rollup.yearScores {
+		if math.Abs(summed[model]-want) > 1e-9 {
+			t.Fatalf("sum_month(%s) = %v, want yearScore %v", model, summed[model], want)
+		}
+	}
+	// Claude Fable 5.2 must have 25% of its weight in Oct (20/80) and 75% in Nov (60/80).
+	octFable := rollup.monthScores["2026-10"]["claude-fable-5-2"]
+	novFable := rollup.monthScores["2026-11"]["claude-fable-5-2"]
+	if novFable <= 0 || math.Abs(novFable/octFable-3.0) > 1e-9 {
+		t.Fatalf("expected 3:1 Nov:Oct split for claude-fable-5-2, got oct=%v nov=%v", octFable, novFable)
+	}
+	// Haiku (not in Models.ByMonth) splits by overall monthly share (30% Oct, 70% Nov).
+	octHaiku := rollup.monthScores["2026-10"]["claude-haiku-4-5"]
+	novHaiku := rollup.monthScores["2026-11"]["claude-haiku-4-5"]
+	if octHaiku <= 0 || math.Abs(novHaiku/octHaiku-(70.0/30.0)) > 1e-9 {
+		t.Fatalf("expected 7:3 Nov:Oct fallback for claude-haiku-4-5, got oct=%v nov=%v", octHaiku, novHaiku)
+	}
+}
+
+func TestModelRollupWeightFallbackAndMinDaysAlignment(t *testing.T) {
+	// 1) MessagesFromMe == 0 must use real activity (Sessions / Models.Uses / tokens),
+	//    never equal weight 1 across agents.
+	rZeroMsg := Report{
+		Year: 2026,
+		Agents: map[string]Stats{
+			"codex": {
+				Sessions:       120,
+				MessagesFromMe: 0,
+				TokensByMonth: map[string]map[string]int64{
+					"2026-09": {"gpt-6-astra": 60_000_000},
+					"2026-10": {"gpt-6-astra": 60_000_000},
+				},
+				TokensByModel: map[string]Tokens{"gpt-6-astra": {Total: 120_000_000}},
+				Models: &ModelStats{
+					CountedPer: "turn", Days: 20, Uses: 500,
+					ByModel: map[string]int{"gpt-6-astra": 500},
+					ByMonth: map[string]map[string]int{"2026-09": {"gpt-6-astra": 250}, "2026-10": {"gpt-6-astra": 250}},
+				},
+			},
+			"pi": {
+				Sessions:       5,
+				MessagesFromMe: 0,
+				Models: &ModelStats{
+					CountedPer: "reply", Days: 4, Uses: 12,
+					ByModel: map[string]int{"gemini-4-neon": 12},
+					ByMonth: map[string]map[string]int{"2026-09": {"gemini-4-neon": 6}, "2026-10": {"gemini-4-neon": 6}},
+				},
+			},
+		},
+	}
+	rollup := modelRollup(rZeroMsg)
+	if topScore(rollup.yearScores) != "gpt-6-astra" {
+		t.Fatalf("expected gpt-6-astra (120 sessions) to outweigh gemini-4-neon (5 sessions), got %+v", rollup.yearScores)
+	}
+	if math.Abs(rollup.yearScores["gpt-6-astra"]-120) > 1e-9 || math.Abs(rollup.yearScores["gemini-4-neon"]-5) > 1e-9 {
+		t.Fatalf("unexpected fallback weights: %+v", rollup.yearScores)
+	}
+
+	// 2) Short-lived agent (< modelAgentMinDays = 3) must be excluded from Card 05
+	//    rollup when >= 1 agent qualifies, matching Card 06 exclusion.
+	rShort := Report{
+		Year: 2026,
+		Agents: map[string]Stats{
+			"codex": {
+				Sessions:       40,
+				MessagesFromMe: 100,
+				Models: &ModelStats{
+					CountedPer: "turn", Days: 15, Uses: 100,
+					ByModel: map[string]int{"gpt-6-astra": 100},
+					ByMonth: map[string]map[string]int{"2026-09": {"gpt-6-astra": 50}, "2026-10": {"gpt-6-astra": 50}},
+				},
+			},
+			"grok": {
+				Sessions:       7,
+				MessagesFromMe: 500, // huge burst over only 2 days: Card 06 excludes it, Card 05 must too
+				Models: &ModelStats{
+					CountedPer: "session", Days: 2, Uses: 7,
+					ByModel: map[string]int{"grok-4.7": 7},
+					ByMonth: map[string]map[string]int{"2026-09": {"grok-4.7": 7}},
+				},
+			},
+		},
+	}
+	c5, ok := modelsCard(rShort)
+	if !ok {
+		t.Fatal("expected models card")
+	}
+	if c5.Vars["most_used"] != "gpt-6-astra" {
+		t.Fatalf("short-lived agent (<3 days) must not hijack Card 05 headline: got %v", c5.Vars["most_used"])
+	}
+	for _, m := range c5.Vars["models"].([]string) {
+		if m == "grok-4.7" {
+			t.Fatalf("short-lived agent's model leaked into Card 05 models: %v", c5.Vars["models"])
+		}
+	}
+}
