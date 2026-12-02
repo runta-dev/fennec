@@ -102,7 +102,7 @@ fn right_click_on_selected_text_offers_copy(cx: &mut TestAppContext) {
         .expect("channel message is rendered");
     let y = bounds.top() + px(8.);
     let start = point(bounds.left() + px(1.), y);
-    let end = point(bounds.right() - px(1.), y);
+    let end = point(bounds.left() + bounds.size.width / 2.0, y);
 
     // Nothing selected: a right-click opens the message's own menu (FEN-366:
     // Reply, Copy); Esc closes it.
@@ -119,20 +119,22 @@ fn right_click_on_selected_text_offers_copy(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
     cx.run_until_parked();
 
+    let selected = cx.update(|window, cx| gpui_base::TextSelection::selected_text(window, cx));
+    assert!(!selected.is_empty() && selected.len() < BODY.len());
+
     let at = point(bounds.left() + px(20.), y);
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
     cx.run_until_parked();
-    // Selected text keeps the plain Copy menu, not the message's.
-    assert!(app.read_with(cx, |app, _| app.context_menu.is_some() && app.message_menu_open().is_none()));
+    assert_eq!(app.read_with(cx, |app, _| app.message_menu_open()), Some(1));
 
-    // The menu opens at the click; its first item sits just below it.
-    let item = point(at.x + px(30.), at.y + px(18.));
+    let item = cx.debug_bounds("message-menu-item-1").unwrap().center();
     cx.simulate_mouse_down(item, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_up(item, MouseButton::Left, Modifiers::default());
     cx.run_until_parked();
     assert!(app.read_with(cx, |app, _| app.context_menu.is_none()));
     let text = copied(cx);
+    assert_eq!(text, selected);
     assert!(
         text.starts_with("Selectable") && BODY.contains(text.as_str()),
         "copied {text:?}"

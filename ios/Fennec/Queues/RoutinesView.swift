@@ -105,7 +105,6 @@ struct RoutineDetailView: View {
     @State private var implementation = false
     @State private var channel = false
     @State private var loadingOlder = false
-    @State private var replying: RoutineMessage?
     @State private var showHistory = false
 
     var body: some View {
@@ -226,6 +225,7 @@ struct RoutineChannelView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var channel: RoutineChannel?
+    @State private var replying: RoutineMessage?
     @State private var failed = false
     @State private var busy = false
     @State private var hasOlder = false
