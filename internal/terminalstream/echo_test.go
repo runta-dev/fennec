@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	cloudruntime "fennec/internal/runtime"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -222,21 +223,80 @@ func TestEchoAckRequiresFeature(t *testing.T) {
 
 func TestInputCadenceSpacesBunchedKeys(t *testing.T) {
 	s, _ := startEchoSession(t, "echo", []string{CapabilityInputCadence})
+	// Measure from before the first send rather than between echoed data
+	// frames: READY sets the output conflator's lastTake, so key 1's echo waits
+	// up to outputMergeInterval (16ms) plus scheduling jitter, which shrinks
+	// arrivals[2]-arrivals[0] even when PTY writes are spaced by 2*40ms = 80ms.
+	sent := time.Now()
 	for i, key := range []string{"a", "b", "c"} {
 		s.send(Frame{Type: "input", Data: []byte(key), Seq: uint64(i + 1), DelayMS: 40})
 	}
-	var arrivals []time.Time
-	for len(arrivals) < 3 {
+	var echoed []byte
+	for len(echoed) < 3 {
 		frame := s.next()
 		if frame.Type == "data" {
-			for range frame.Data {
-				arrivals = append(arrivals, time.Now())
-			}
+			echoed = append(echoed, frame.Data...)
 			s.send(Frame{Type: "credit", Bytes: len(frame.Data)})
 		}
 	}
-	if gap := arrivals[2].Sub(arrivals[0]); gap < 60*time.Millisecond {
-		t.Fatalf("three bunched keys arrived within %v; want paced by ~40ms", gap)
+	elapsed := time.Since(sent)
+	if string(echoed) != "abc" {
+		t.Fatalf("echoed %q, want %q", echoed, "abc")
+	}
+	if elapsed < 75*time.Millisecond {
+		t.Fatalf("three bunched keys completed in %v; want paced across two 40ms gaps", elapsed)
+	}
+}
+
+type recordingConn struct {
+	net.Conn
+	writes []time.Time
+	data   []byte
+}
+
+func (c *recordingConn) Write(p []byte) (int, error) {
+	c.writes = append(c.writes, time.Now())
+	c.data = append(c.data, p...)
+	return len(p), nil
+}
+
+func TestPumpInputCadenceSpacesEachWrite(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rec := &recordingConn{}
+	session := &serverSession{
+		ctx:     ctx,
+		cancel:  cancel,
+		input:   make(chan Frame, 4),
+		conn:    rec,
+		cadence: &cadence{},
+	}
+	credits := make(chan struct{}, 3)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		session.pumpInput("cadence-direct", func(frame Frame) error {
+			if frame.Type == "input_credit" {
+				credits <- struct{}{}
+			}
+			return nil
+		})
+	}()
+	for i, key := range []string{"a", "b", "c"} {
+		session.input <- Frame{Type: "input", Data: []byte(key), Seq: uint64(i + 1), DelayMS: 40}
+	}
+	for range 3 {
+		<-credits
+	}
+	cancel()
+	<-done
+	if string(rec.data) != "abc" || len(rec.writes) != 3 {
+		t.Fatalf("writes=%d data=%q, want 3 writes of %q", len(rec.writes), rec.data, "abc")
+	}
+	for i := 1; i < len(rec.writes); i++ {
+		if gap := rec.writes[i].Sub(rec.writes[i-1]); gap < 35*time.Millisecond {
+			t.Fatalf("gap %d between bunched writes = %v; want paced by ~40ms", i, gap)
+		}
 	}
 }
 
