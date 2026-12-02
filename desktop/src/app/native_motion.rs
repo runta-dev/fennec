@@ -16,9 +16,11 @@
 //! overlay_open`: menus, dialogs, the Sessions summary panel): then the
 //! motion layer paints in gpui again, under them, and `clear` hides these.
 //! Animations start at the same phase as the gpui ones (one clock each), so
-//! a switch between the two doesn't jump. With the window inactive they
-//! hold still at their current phase; with Reduce motion the spinner holds
-//! still, the dots only brighten and the veils don't breathe, as in gpui.
+//! a switch between the two doesn't jump. They keep running while the window
+//! is visible (even when unfocused) and pause via `container.speed = 0` when
+//! the window is occluded, minimized or in a hidden Space (FEN-634); with
+//! Reduce motion the spinner holds still, the dots only brighten and the
+//! veils don't breathe, as in gpui.
 //!
 //! FEN-464: a focused input's caret too (`native_caret`): on for a moment
 //! after each keystroke, then 500 ms off, 500 ms on, as gpui's blink. Typing
@@ -105,8 +107,10 @@ struct Native {
     view: usize,
     container: Retained<AnyObject>,
     layers: Vec<(Key, Retained<AnyObject>)>,
+    /// FEN-634: whether the window is visible (not occluded/minimized/hidden).
+    /// Flipping this pauses or resumes `container` without remaking layers.
+    visible: bool,
     /// What the layers were made for: a change of either remakes them.
-    active: bool,
     still: bool,
     scale: f32,
 }
@@ -123,9 +127,9 @@ fn ns_view(window: &Window) -> Option<usize> {
     }
 }
 
-/// Shows `items` as native layers. `active`: the window is the active one
-/// (otherwise they hold still); `still`: Reduce motion.
-pub(crate) fn sync(window: &Window, items: &[Item], active: bool, still: bool) -> bool {
+/// Shows `items` as native layers. `visible`: at least part of the window is
+/// presented (otherwise animations pause); `still`: Reduce motion.
+pub(crate) fn sync(window: &Window, items: &[Item], visible: bool, still: bool) -> bool {
     let Some(view) = ns_view(window) else { return false };
     let scale = window.scale_factor();
     NATIVE.with(|n| {
@@ -137,9 +141,25 @@ pub(crate) fn sync(window: &Window, items: &[Item], active: bool, still: bool) -
             *n = unsafe { Native::new(view) };
         }
         let Some(native) = n.as_mut() else { return false };
-        unsafe { native.sync(items, active, still, scale) };
+        unsafe { native.sync(items, visible, still, scale) };
         true
     })
+}
+
+/// FEN-634: pauses native animations when the window becomes occluded,
+/// minimized or in a hidden Space, and resumes them immediately when visible
+/// again without waiting for a full redraw.
+pub(crate) fn set_visible(window: &Window, visible: bool) {
+    let Some(view) = ns_view(window) else { return };
+    NATIVE.with(|n| {
+        if let Some(native) = n.borrow_mut().as_mut().filter(|n| n.view == view) {
+            unsafe {
+                begin();
+                native.apply_visible(visible);
+                commit();
+            }
+        }
+    });
 }
 
 /// No native layers (something floats over the panes, or the gpui layer
@@ -147,7 +167,7 @@ pub(crate) fn sync(window: &Window, items: &[Item], active: bool, still: bool) -
 pub(crate) fn clear() {
     NATIVE.with(|n| {
         if let Some(native) = n.borrow_mut().as_mut() {
-            unsafe { native.sync(&[], native.active, native.still, native.scale) };
+            unsafe { native.sync(&[], native.visible, native.still, native.scale) };
         }
     });
 }
@@ -170,11 +190,28 @@ impl Native {
             let _: () = msg_send![&*container, setGeometryFlipped: Bool::new(!flipped.as_bool())];
             let _: () = msg_send![&*container, setZPosition: 1.0f64];
             let _: () = msg_send![host, addSublayer: &*container];
-            Some(Native { view, container, layers: Vec::new(), active: true, still: false, scale: 1.0 })
+            Some(Native { view, container, layers: Vec::new(), visible: true, still: false, scale: 1.0 })
         }
     }
 
-    unsafe fn sync(&mut self, items: &[Item], active: bool, still: bool, scale: f32) {
+    unsafe fn apply_visible(&mut self, visible: bool) {
+        if visible == self.visible {
+            return;
+        }
+        self.visible = visible;
+        unsafe {
+            if visible {
+                let _: () = msg_send![&*self.container, setSpeed: 1.0f32];
+                let _: () = msg_send![&*self.container, setTimeOffset: 0.0f64];
+            } else {
+                let now = CACurrentMediaTime();
+                let _: () = msg_send![&*self.container, setSpeed: 0.0f32];
+                let _: () = msg_send![&*self.container, setTimeOffset: now];
+            }
+        }
+    }
+
+    unsafe fn sync(&mut self, items: &[Item], visible: bool, still: bool, scale: f32) {
         unsafe {
             begin();
             let host: Option<Retained<AnyObject>> = msg_send![&*self.container, superlayer];
@@ -182,12 +219,13 @@ impl Native {
                 let bounds: CGRect = msg_send![&*host, bounds];
                 let _: () = msg_send![&*self.container, setFrame: bounds];
             }
-            if active != self.active || still != self.still || scale != self.scale {
+            if still != self.still || scale != self.scale {
                 for (_, layer) in self.layers.drain(..) {
                     let _: () = msg_send![&*layer, removeFromSuperlayer];
                 }
-                (self.active, self.still, self.scale) = (active, still, scale);
+                (self.still, self.scale) = (still, scale);
             }
+            self.apply_visible(visible);
             let keys: Vec<Key> = items.iter().map(|i| key(i, scale)).collect();
             let mut kept = Vec::with_capacity(items.len());
             for (k, layer) in self.layers.drain(..) {
@@ -202,7 +240,7 @@ impl Native {
                 if kept.iter().any(|(x, _)| x == k) {
                     continue;
                 }
-                let layer = make(item, active, still, scale);
+                let layer = make(item, still, scale);
                 let _: () = msg_send![&*self.container, addSublayer: &*layer];
                 kept.push((*k, layer));
             }
@@ -353,14 +391,8 @@ unsafe fn add(layer: &AnyObject, animation: &AnyObject, name: &str) {
     }
 }
 
-unsafe fn set_number(layer: &AnyObject, path: &str, v: f64) {
-    unsafe {
-        let _: () = msg_send![layer, setValue: &*number(v), forKeyPath: &*NSString::from_str(path)];
-    }
-}
-
 /// The layer for `item`: a clip of the slot's content mask holding it.
-unsafe fn make(item: &Item, active: bool, still: bool, scale: f32) -> Retained<AnyObject> {
+unsafe fn make(item: &Item, still: bool, scale: f32) -> Retained<AnyObject> {
     unsafe {
         let clip: Retained<AnyObject> = msg_send![class!(CALayer), new];
         let _: () = msg_send![&*clip, setFrame: frame_of(item.mask)];
@@ -368,7 +400,7 @@ unsafe fn make(item: &Item, active: bool, still: bool, scale: f32) -> Retained<A
         let mut inner = frame_of(item.bounds);
         inner.origin.x -= f32::from(item.mask.origin.x) as f64;
         inner.origin.y -= f32::from(item.mask.origin.y) as f64;
-        let moving = active && !still;
+        let moving = !still;
         match item.look {
             Look::Spinner { color, phase, period } => {
                 // The svg's 24-unit box: ring r 9.4, stroke 3.2, the arc
@@ -400,8 +432,6 @@ unsafe fn make(item: &Item, active: bool, still: bool, scale: f32) -> Retained<A
                 if moving {
                     let a = keyframes("transform.rotation.z", &[0.0, 1.0], &[0.0, TAU], "linear", period, phase * period);
                     add(&shape, &a, "turn");
-                } else if !still {
-                    set_number(&shape, "transform.rotation.z", phase * TAU);
                 }
                 let _: () = msg_send![&*clip, addSublayer: &*shape];
             }
@@ -417,14 +447,12 @@ unsafe fn make(item: &Item, active: bool, still: bool, scale: f32) -> Retained<A
                     set_color(&layer, "fill", color);
                     // Keyframes 0/30/60/100%: .35 / 1 / .35 / .35, rising 2 px at 30%.
                     let times = [0.0, 0.3, 0.6, 1.0];
-                    if active {
-                        let offset = clock + lead;
-                        let o = keyframes("opacity", &times, &[0.35, 1.0, 0.35, 0.35], "easeInEaseOut", period, offset);
-                        add(&layer, &o, "pulse");
-                        if !still {
-                            let y = keyframes("transform.translation.y", &times, &[0.0, -2.0, 0.0, 0.0], "easeInEaseOut", period, offset);
-                            add(&layer, &y, "lift");
-                        }
+                    let offset = clock + lead;
+                    let o = keyframes("opacity", &times, &[0.35, 1.0, 0.35, 0.35], "easeInEaseOut", period, offset);
+                    add(&layer, &o, "pulse");
+                    if !still {
+                        let y = keyframes("transform.translation.y", &times, &[0.0, -2.0, 0.0, 0.0], "easeInEaseOut", period, offset);
+                        add(&layer, &y, "lift");
                     }
                     let _: () = msg_send![&*layer, setOpacity: 0.35f32];
                     let _: () = msg_send![&*clip, addSublayer: &*layer];
@@ -450,20 +478,18 @@ unsafe fn make(item: &Item, active: bool, still: bool, scale: f32) -> Retained<A
                 set_color(&layer, "background", color);
                 // Before `solid_at` the layer shows as it is (on); from then
                 // a cycle of off, then on, each `INTERVAL`, held per step.
-                if active {
-                    let step = gpui_base::input::native_caret::INTERVAL.as_secs_f64();
-                    let a: Retained<AnyObject> =
-                        msg_send![class!(CAKeyframeAnimation), animationWithKeyPath: &*NSString::from_str("opacity")];
-                    let _: () = msg_send![&*a, setCalculationMode: &*NSString::from_str("discrete")];
-                    let _: () = msg_send![&*a, setKeyTimes: &*array(&[number(0.0), number(0.5), number(1.0)])];
-                    let _: () = msg_send![&*a, setValues: &*array(&[number(0.0), number(1.0)])];
-                    let _: () = msg_send![&*a, setDuration: 2.0 * step];
-                    let _: () = msg_send![&*a, setRepeatCount: f32::INFINITY];
-                    let begin = CACurrentMediaTime() + (solid_at - clock_of(std::time::Instant::now()));
-                    let _: () = msg_send![&*a, setBeginTime: begin];
-                    let _: () = msg_send![&*a, setRemovedOnCompletion: Bool::NO];
-                    add(&layer, &a, "blink");
-                }
+                let step = gpui_base::input::native_caret::INTERVAL.as_secs_f64();
+                let a: Retained<AnyObject> =
+                    msg_send![class!(CAKeyframeAnimation), animationWithKeyPath: &*NSString::from_str("opacity")];
+                let _: () = msg_send![&*a, setCalculationMode: &*NSString::from_str("discrete")];
+                let _: () = msg_send![&*a, setKeyTimes: &*array(&[number(0.0), number(0.5), number(1.0)])];
+                let _: () = msg_send![&*a, setValues: &*array(&[number(0.0), number(1.0)])];
+                let _: () = msg_send![&*a, setDuration: 2.0 * step];
+                let _: () = msg_send![&*a, setRepeatCount: f32::INFINITY];
+                let begin = CACurrentMediaTime() + (solid_at - clock_of(std::time::Instant::now()));
+                let _: () = msg_send![&*a, setBeginTime: begin];
+                let _: () = msg_send![&*a, setRemovedOnCompletion: Bool::NO];
+                add(&layer, &a, "blink");
                 let _: () = msg_send![&*clip, addSublayer: &*layer];
             }
         }
@@ -512,13 +538,13 @@ mod tests {
                     },
                 ]
             };
-            for (active, still) in [(true, false), (true, true), (false, false)] {
-                native.sync(&items(0.0), active, still, 2.0);
+            for (visible, still) in [(true, false), (true, true), (false, false)] {
+                native.sync(&items(0.0), visible, still, 2.0);
                 assert_eq!(native.layers.len(), 4);
                 let kept = native.layers[0].1.clone();
-                native.sync(&items(0.0), active, still, 2.0);
+                native.sync(&items(0.0), visible, still, 2.0);
                 assert!(std::ptr::eq(&*kept, &*native.layers[0].1), "an unmoved slot keeps its layer");
-                native.sync(&items(5.0), active, still, 2.0);
+                native.sync(&items(5.0), visible, still, 2.0);
                 assert!(!std::ptr::eq(&*kept, &*native.layers[0].1), "a moved slot gets a new layer");
             }
             native.sync(&[], true, false, 2.0);
@@ -526,6 +552,56 @@ mod tests {
             let subs: Option<Retained<AnyObject>> = msg_send![&*native.container, sublayers];
             let count: usize = subs.map_or(0, |s| msg_send![&*s, count]);
             assert_eq!(count, 0, "dropped layers leave the container");
+        }
+    }
+
+    /// FEN-634: hiding/occluding pauses the container layer via `speed = 0`
+    /// without tearing down spinner layers, and becoming visible again resumes
+    /// them immediately with `speed = 1, timeOffset = 0`.
+    #[test]
+    fn visibility_pauses_and_resumes_without_remaking_layers() {
+        unsafe {
+            let host: Retained<AnyObject> = msg_send![class!(CALayer), new];
+            let _: () = msg_send![&*host, setFrame: rect(0.0, 0.0, 800.0, 600.0)];
+            let mut native = Native::on(&host, 1).expect("container");
+            let spinner = Item {
+                look: Look::Spinner { color: hsla(0.1, 0.6, 0.6, 1.0), phase: 0.25, period: 0.9 },
+                bounds: Bounds::new(point(px(10.0), px(20.0)), size(px(12.0), px(12.0))),
+                mask: Bounds::new(point(px(0.0), px(0.0)), size(px(400.0), px(200.0))),
+            };
+            native.sync(&[spinner], true, false, 2.0);
+            let clip = native.layers[0].1.clone();
+            let speed: f32 = msg_send![&*native.container, speed];
+            let offset: f64 = msg_send![&*native.container, timeOffset];
+            assert_eq!(speed, 1.0);
+            assert_eq!(offset, 0.0);
+
+            // Spinner sublayer carries the repeating turn animation.
+            let subs: Retained<AnyObject> = msg_send![&*clip, sublayers];
+            let shape: Retained<AnyObject> = msg_send![&*subs, objectAtIndex: 0usize];
+            let anim: Option<Retained<AnyObject>> =
+                msg_send![&*shape, animationForKey: &*NSString::from_str("turn")];
+            assert!(anim.is_some(), "spinner layer must carry its turn animation");
+
+            // Occluded / minimized: pauses container, keeps the exact layer.
+            native.sync(&[spinner], false, false, 2.0);
+            assert!(std::ptr::eq(&*clip, &*native.layers[0].1), "hiding keeps the spinner layer");
+            let speed: f32 = msg_send![&*native.container, speed];
+            let offset: f64 = msg_send![&*native.container, timeOffset];
+            assert_eq!(speed, 0.0);
+            assert!(offset > 0.0);
+
+            // Visible again: immediately resumes without remaking the layer.
+            begin();
+            native.apply_visible(true);
+            commit();
+            let speed: f32 = msg_send![&*native.container, speed];
+            let offset: f64 = msg_send![&*native.container, timeOffset];
+            assert_eq!(speed, 1.0);
+            assert_eq!(offset, 0.0);
+            let anim_after: Option<Retained<AnyObject>> =
+                msg_send![&*shape, animationForKey: &*NSString::from_str("turn")];
+            assert!(anim_after.is_some(), "turn animation stays attached across pause/resume");
         }
     }
 }

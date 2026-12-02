@@ -313,6 +313,10 @@ impl FennecWindow {
         }));
         // FEN-468: cloud views of an inactive window are hidden at once.
         subs.push(cx.observe_window_activation(window, |this, window, _| this.sync_view_states(window)));
+        // FEN-634: pause motion animations when occluded/minimized/hidden and resume immediately on reveal.
+        subs.push(cx.observe_window_visibility(window, |_, visibility, window, cx| {
+            motion_layer::on_visibility_change(window, visibility, cx);
+        }));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
             if crate::preview::active() && std::env::var("FENNEC_PREVIEW_THEME").is_ok() {
                 return;

@@ -22,8 +22,9 @@
 //! a frame of it renders nothing but the layer. The window's own spinners
 //! (the session tab row) use slots as well (`PaneId::Window`). The layer
 //! asks for at most 30 frames a second (a timer, not the display's 120 Hz),
-//! and none while the window isn't the active one or isn't drawn at all
-//! (hidden, minimized, covered): the spinners hold still until it is again.
+//! and pauses while the window isn't visible at all (hidden, minimized,
+//! fully occluded, or in a hidden Space), while continuing to animate when
+//! unfocused but still visible on screen (FEN-634).
 //!
 //! FEN-464: a focused input's blinking caret is drawn here too. On macOS
 //! with nothing over the panes the inputs don't paint it (`native_caret`):
@@ -238,10 +239,14 @@ fn carets(window: &Window) -> Vec<Caret> {
     native_caret::carets().into_iter().filter(|c| c.window == id && c.focus.is_focused(window)).collect()
 }
 
+fn in_viewport(bounds: Bounds<Pixels>, mask: Bounds<Pixels>) -> bool {
+    !bounds.intersect(&mask).is_empty()
+}
+
 fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
-    // FEN-392: an inactive window's spinners hold still (they are drawn at
-    // their current turn); activating the window redraws it, and they go on.
-    let active = window.is_window_active() || crate::shot::background();
+    // FEN-634: keep animating whenever the window is visible (even when
+    // unfocused); pause only when minimized, fully occluded or hidden.
+    let visible = window.is_visible() || crate::shot::background();
     let still = ui::reduce_motion();
     let carets = carets(window);
     // FEN-392: with nothing floating over the panes, macOS animates them
@@ -250,7 +255,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     if at_root() && !crate::bench::old_idle() && !crate::bench::no_native() {
         if let Some(mut items) = native_items() {
             items.extend(caret_items(&carets));
-            if super::native_motion::sync(window, &items, active, still) {
+            if super::native_motion::sync(window, &items, visible, still) {
                 return;
             }
         }
@@ -262,7 +267,11 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     let mut flashing = false;
     SLOTS.with(|s| {
         let s = s.borrow();
-        for slot in s.slots.iter().filter(|slot| s.present.contains(&slot.pane)) {
+        for slot in s
+            .slots
+            .iter()
+            .filter(|slot| s.present.contains(&slot.pane) && in_viewport(slot.bounds, slot.mask.bounds))
+        {
             // A still spinner (Reduce motion) needs no frames; the typing
             // dots pulse their opacity even then (FEN-372).
             // The waiting fox says itself (FEN-384: still with Reduce motion).
@@ -316,13 +325,33 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     }
     if (moving || flashing) && crate::bench::old_idle() {
         window.request_animation_frame();
-    } else if (moving || flashing) && active {
+    } else if (moving || flashing) && visible {
         next_frame(layer, cx);
-    } else if veiled && active && !still {
+    } else if veiled && visible && !still {
         // FEN-398: a skeleton breathes on the same 30 fps frames.
         next_frame(layer, cx);
     } else if let Some(change) = carets.iter().map(|c| c.next_change(now)).min() {
         frame_in(layer, change, cx);
+    }
+}
+
+/// FEN-634: pauses native animations when the window becomes occluded,
+/// minimized or in a hidden Space, and resumes them immediately when visible
+/// again. Also wakes the gpui fallback layer on reveal so overlays and
+/// non-native spinners resume without waiting for another state change.
+pub(crate) fn on_visibility_change(window: &Window, visibility: gpui::WindowVisibility, cx: &mut App) {
+    let visible = visibility.is_visible() || crate::shot::background();
+    #[cfg(target_os = "macos")]
+    super::native_motion::set_visible(window, visible);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+    if visible {
+        if let Some(layer) = handle() {
+            let _ = layer.update(cx, |_, cx| {
+                crate::bench::cause("motion");
+                cx.notify()
+            });
+        }
     }
 }
 
@@ -342,7 +371,7 @@ fn caret_items(carets: &[Caret]) -> Vec<super::native_motion::Item> {
 /// FEN-398: a skeleton painted outside the layer (in a dialog) asks for the
 /// layer's next frame, which draws the window's view with it.
 pub(crate) fn tick(window: &Window, cx: &mut App) {
-    if !window.is_window_active() || ui::reduce_motion() {
+    if !(window.is_visible() || crate::shot::background()) || ui::reduce_motion() {
         return;
     }
     if let Some(layer) = handle() {
@@ -401,7 +430,7 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
         let s = s.borrow();
         s.slots
             .iter()
-            .filter(|slot| s.present.contains(&slot.pane))
+            .filter(|slot| s.present.contains(&slot.pane) && in_viewport(slot.bounds, slot.mask.bounds))
             // FEN-410: a highlight that is over is nothing to draw.
             .filter(|slot| !matches!(slot.kind, Kind::Flash(_, _, start) if flash_level(start.elapsed()).is_none()))
             // FEN-384: nor is a waiting fox that has faded out.
@@ -430,4 +459,30 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
             })
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_viewport;
+    use gpui::{point, px, size, Bounds};
+
+    #[test]
+    fn offscreen_slots_are_filtered_out_of_viewport() {
+        let viewport = Bounds::new(point(px(0.0), px(100.0)), size(px(300.0), px(400.0)));
+        // Fully inside viewport.
+        assert!(in_viewport(Bounds::new(point(px(10.0), px(150.0)), size(px(12.0), px(12.0))), viewport));
+        // Partially visible at top edge.
+        assert!(in_viewport(Bounds::new(point(px(10.0), px(94.0)), size(px(12.0), px(12.0))), viewport));
+        // Scrolled completely above viewport.
+        assert!(!in_viewport(Bounds::new(point(px(10.0), px(80.0)), size(px(12.0), px(12.0))), viewport));
+        // Touching edge only (zero overlap).
+        assert!(!in_viewport(Bounds::new(point(px(10.0), px(500.0)), size(px(12.0), px(12.0))), viewport));
+        // Scrolled completely below viewport.
+        assert!(!in_viewport(Bounds::new(point(px(10.0), px(520.0)), size(px(12.0), px(12.0))), viewport));
+        // Empty viewport (collapsed panel).
+        assert!(!in_viewport(
+            Bounds::new(point(px(10.0), px(150.0)), size(px(12.0), px(12.0))),
+            Bounds::new(point(px(0.0), px(100.0)), size(px(0.0), px(400.0))),
+        ));
+    }
 }
