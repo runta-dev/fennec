@@ -242,16 +242,18 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            // #868: Recently done reads newest first, by the times shown.
-            let order = shown_order(&blocks, &times);
+            // #868 & FEN-557: display order is Goals → Priorities → Upcoming milestones → Deferred → Shipped,
+            // with Shipped items sorted newest first by the times shown.
+            let order = shown_order_with_sections(&blocks, &times, &doc.sections);
             let mut done = false;
             let done_rows: HashSet<usize> = blocks.iter().enumerate().filter_map(|(index, block)| {
                 if let Block::Heading(title) = block {
-                    done = DONE_TITLES.iter().any(|known| known.eq_ignore_ascii_case(title.trim()));
+                    done = section_role(title, &doc.sections) == SectionRole::Done;
                 }
                 done.then_some(index)
             }).collect();
-            let first_remaining = (0..blocks.len()).find(|index| !done_rows.contains(index));
+            let first_shown = order.first().copied();
+            let first_remaining = order.iter().copied().find(|index| !done_rows.contains(index));
             let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
             let mut doc_el = v_flex().id("agenda-doc").w_full()
@@ -264,11 +266,15 @@ impl FennecWindow {
                     continue;
                 }
                 let lead = if fold.gutter { FOLD } else { 0.0 };
-                let heading_gap = if i == 0 { 0.0 } else if first_remaining == Some(i) {
+                let heading_gap = if first_shown == Some(i) { 0.0 } else if first_remaining == Some(i) {
                     14.0 * (1.0 - collapse.unwrap_or(0.0))
                 } else { 14.0 };
                 let row = match block {
-                    Block::Heading(h) => v_flex()
+                    Block::Heading(h) => {
+                        let title = section_role(&h, &doc.sections).display_title(&h);
+                        v_flex()
+                        .id(SharedString::from(format!("agenda-heading-{i}")))
+                        .debug_selector(move || format!("agenda-heading-{i}"))
                         .child(div().h(px(heading_gap)).flex_none())
                         .child(h_flex()
                             .justify_between()
@@ -278,7 +284,7 @@ impl FennecWindow {
                             .line_height(px(22.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(c("f_text"))
-                            .child(h)
+                            .child(title)
                             .when(done_rows.contains(&i), |row| {
                                 let project = p.id.clone();
                                 row.child(ui::icon_button("agenda-archive", "archive")
@@ -288,7 +294,8 @@ impl FennecWindow {
                                     .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
                                     .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("desktop.agenda_archive_failed"))))
                             }))
-                        .into_any_element(),
+                        .into_any_element()
+                    }
                     Block::Item { depth, check, text: md } => {
                         let (md, thread) = item_thread(&md, &p.key);
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
@@ -716,16 +723,111 @@ pub(crate) fn row_times(
     out
 }
 
-/// The "Recently done" section's titles (FEN-484's template, both
-/// languages; board `agendaTitles`).
-const DONE_TITLES: [&str; 2] = ["Recently done", "\u{6700}\u{8fd1}\u{5b8c}\u{6210}"];
+/// FEN-557: canonical roadmap section roles, mapping both current and legacy
+/// AGENDA.md headings (Chinese and English) to localized titles and display order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SectionRole {
+    Goal,
+    Now,
+    Next,
+    Later,
+    Done,
+    Other,
+}
 
-/// #868: the order blocks are drawn in. In "Recently done" the top-level
-/// items go newest first by the time each shows (`row_times`), and the
-/// sub-items under each too, each carrying its own sub-items along; items
-/// without a time go last, keeping their order. Every other section keeps
-/// the order it is written in (Now, Next and Later are by priority).
+impl SectionRole {
+    pub(crate) fn from_role_str(role: &str) -> Self {
+        match role.trim().to_ascii_lowercase().as_str() {
+            "goal" => Self::Goal,
+            "now" => Self::Now,
+            "next" => Self::Next,
+            "later" => Self::Later,
+            "done" => Self::Done,
+            _ => Self::Other,
+        }
+    }
+
+    pub(crate) fn from_heading(heading: &str) -> Self {
+        let h = heading.trim().to_lowercase();
+        match h.as_str() {
+            "goals" | "goal" | "目标" => return Self::Goal,
+            "priorities" | "当前优先级" | "now" | "现在" => return Self::Now,
+            "upcoming milestones" | "后续里程碑" | "next" | "接下来" => return Self::Next,
+            "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
+            "shipped" | "已交付" | "recently done" | "最近完成" | "done" => return Self::Done,
+            _ => {}
+        }
+        const LEGACY: [(&str, SectionRole); 11] = [
+            ("direction", SectionRole::Goal),
+            ("方向", SectionRole::Goal),
+            ("what the project is for", SectionRole::Goal),
+            ("focus", SectionRole::Now),
+            ("重点", SectionRole::Now),
+            ("焦点", SectionRole::Now),
+            ("current priorities", SectionRole::Now),
+            ("routines", SectionRole::Now),
+            ("dirty work", SectionRole::Now),
+            ("not now", SectionRole::Later),
+            ("parking lot", SectionRole::Later),
+        ];
+        if let Some((_, role)) = LEGACY.iter().find(|(name, _)| h == *name) {
+            return *role;
+        }
+        if let Some((_, role)) = LEGACY.iter().find(|(name, _)| h.contains(name)) {
+            return *role;
+        }
+        Self::Other
+    }
+
+    pub(crate) fn rank(self) -> usize {
+        match self {
+            Self::Goal => 0,
+            Self::Now => 1,
+            Self::Next => 2,
+            Self::Later => 3,
+            Self::Done => 4,
+            Self::Other => 5,
+        }
+    }
+
+    pub(crate) fn display_title(self, raw: &str) -> String {
+        match self {
+            Self::Goal => t("agenda_section_goal"),
+            Self::Now => t("agenda_section_now"),
+            Self::Next => t("agenda_section_next"),
+            Self::Later => t("agenda_section_later"),
+            Self::Done => t("agenda_section_done"),
+            Self::Other => raw.to_owned(),
+        }
+    }
+}
+
+pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> SectionRole {
+    let trimmed = heading.trim();
+    if let Some(section) = sections.iter().find(|s| s.title.trim().eq_ignore_ascii_case(trimmed) && !s.role.is_empty()) {
+        let role = SectionRole::from_role_str(&section.role);
+        if role != SectionRole::Other {
+            return role;
+        }
+    }
+    SectionRole::from_heading(trimmed)
+}
+
+/// #868 & FEN-557: the order blocks are drawn in. Sections are ordered as
+/// Goals → Priorities → Upcoming milestones → Deferred → Shipped (unknown
+/// headings after). Inside Shipped (done), top-level items go newest first by
+/// the time each shows (`row_times`), and the sub-items under each too, each
+/// carrying its own sub-items along; items without a time go last, keeping
+/// their order. Every other section keeps the order it is written in.
 pub(crate) fn shown_order(blocks: &[Block], times: &[Option<u64>]) -> Vec<usize> {
+    shown_order_with_sections(blocks, times, &[])
+}
+
+pub(crate) fn shown_order_with_sections(
+    blocks: &[Block],
+    times: &[Option<u64>],
+    sections: &[board::AgendaSection],
+) -> Vec<usize> {
     // A run of items: each item at `depth` with the deeper ones under it.
     fn sorted(run: &[usize], blocks: &[Block], times: &[Option<u64>], depth: usize) -> Vec<usize> {
         let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -750,21 +852,39 @@ pub(crate) fn shown_order(blocks: &[Block], times: &[Option<u64>]) -> Vec<usize>
             })
             .collect()
     }
-    let mut out = Vec::with_capacity(blocks.len());
+    let mut leading: Vec<usize> = Vec::new();
+    let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
     let mut i = 0;
-    while i < blocks.len() {
-        let done = matches!(&blocks[i], Block::Heading(h) if DONE_TITLES.iter().any(|t| t.eq_ignore_ascii_case(h.trim())));
-        out.push(i);
+    while i < blocks.len() && !matches!(blocks[i], Block::Heading(_)) {
+        leading.push(i);
         i += 1;
-        if !done {
-            continue;
+    }
+    while i < blocks.len() {
+        let role = match &blocks[i] {
+            Block::Heading(h) => section_role(h, sections),
+            _ => SectionRole::Other,
+        };
+        let mut indices = vec![i];
+        i += 1;
+        while i < blocks.len() && !matches!(blocks[i], Block::Heading(_)) {
+            if role == SectionRole::Done && matches!(blocks[i], Block::Item { .. }) {
+                let start = i;
+                while i < blocks.len() && matches!(blocks[i], Block::Item { .. }) {
+                    i += 1;
+                }
+                indices.extend(sorted(&(start..i).collect::<Vec<_>>(), blocks, times, 0));
+            } else {
+                indices.push(i);
+                i += 1;
+            }
         }
-        // The section's items, up to the next heading or text.
-        let start = i;
-        while i < blocks.len() && matches!(blocks[i], Block::Item { .. }) {
-            i += 1;
-        }
-        out.extend(sorted(&(start..i).collect::<Vec<_>>(), blocks, times, 0));
+        groups.push((role.rank(), indices));
+    }
+    groups.sort_by_key(|(rank, _)| *rank);
+    let mut out = Vec::with_capacity(blocks.len());
+    out.extend(leading);
+    for (_, indices) in groups {
+        out.extend(indices);
     }
     out
 }
@@ -969,15 +1089,51 @@ mod tests {
         );
     }
 
-    /// #868: Recently done goes newest first by the times shown, groups
-    /// and the tickets in them alike; other sections keep their order.
+    /// #868 & FEN-557: Shipped (Recently done) moves to the bottom and reads
+    /// newest first by the times shown, groups and the tickets in them alike;
+    /// other sections keep their priority order.
     #[test]
     fn recently_done_reads_newest_first() {
         use super::shown_order;
-        let b = blocks("## \u{6700}\u{8fd1}\u{5b8c}\u{6210}\n\n- [x] A\n  - [x] a1\n  - [x] a2\n    - [x] a2 detail\n- [x] B\n- [x] C\n  - [x] c1\n\n## Now\n\n- [ ] Old\n- [ ] New\n");
+        let b = blocks("## 最近完成\n\n- [x] A\n  - [x] a1\n  - [x] a2\n    - [x] a2 detail\n- [x] B\n- [x] C\n  - [x] c1\n\n## Now\n\n- [ ] Old\n- [ ] New\n");
         // 0 heading, 1 A, 2 a1, 3 a2, 4 a2 detail, 5 B, 6 C, 7 c1, 8 Now, 9 Old, 10 New
         let t = [None, Some(10), Some(5), Some(10), None, None, Some(60), Some(60), None, Some(1), Some(99)];
-        assert_eq!(shown_order(&b, &t), vec![0, 6, 7, 1, 3, 4, 2, 5, 8, 9, 10]);
+        assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
+    }
+
+    /// FEN-557: old and new headings in both languages map to the canonical
+    /// roles, render in Goals → Priorities → Upcoming milestones → Deferred → Shipped
+    /// order, and carry localized titles in both app languages.
+    #[test]
+    fn old_and_new_headings_map_to_roadmap_roles_and_order() {
+        use super::{shown_order, SectionRole};
+        for (heading, want) in [
+            ("目标", SectionRole::Goal), ("Goal", SectionRole::Goal), ("Goals", SectionRole::Goal), ("Direction", SectionRole::Goal),
+            ("现在", SectionRole::Now), ("Now", SectionRole::Now), ("当前优先级", SectionRole::Now), ("Priorities", SectionRole::Now), ("Focus", SectionRole::Now),
+            ("接下来", SectionRole::Next), ("Next", SectionRole::Next), ("后续里程碑", SectionRole::Next), ("Upcoming milestones", SectionRole::Next),
+            ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
+            ("最近完成", SectionRole::Done), ("Recently done", SectionRole::Done), ("已交付", SectionRole::Done), ("Shipped", SectionRole::Done),
+            ("Custom", SectionRole::Other),
+        ] {
+            assert_eq!(SectionRole::from_heading(heading), want, "{heading}");
+        }
+        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
+        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Now, 6 n, 7 Next, 8 nx, 9 Later, 10 l
+        let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None];
+        assert_eq!(shown_order(&b, &t), vec![0, 1, 5, 6, 7, 8, 9, 10, 2, 4, 3]);
+        for (key, en, zh) in [
+            ("agenda", "Roadmap", "路线图"),
+            ("agenda_section_goal", "Goals", "目标"),
+            ("agenda_section_now", "Priorities", "当前优先级"),
+            ("agenda_section_next", "Upcoming milestones", "后续里程碑"),
+            ("agenda_section_later", "Deferred", "暂缓"),
+            ("agenda_section_done", "Shipped", "已交付"),
+            ("agenda_metrics", "Roadmap alignment", "Roadmap 对齐"),
+            ("agenda_week", "This week", "本周 Roadmap"),
+        ] {
+            assert_eq!(crate::i18n::text_in(key, "en-US"), en, "{key} en-US");
+            assert_eq!(crate::i18n::text_in(key, "zh-CN"), zh, "{key} zh-CN");
+        }
     }
 
     /// Four-space and uneven indents still nest one level at a time, and

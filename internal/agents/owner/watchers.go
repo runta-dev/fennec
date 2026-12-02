@@ -29,14 +29,16 @@ var watcherTool = map[string]any{
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"action":   map[string]any{"type": "string", "enum": []string{"list", "show", "create", "update", "retire", "reason"}},
-			"proposal": map[string]any{"type": "integer", "description": "reason: the rejected card's message id (#N)."},
-			"text":     map[string]any{"type": "string", "description": "reason: the person's reason, in their words."},
-			"name":     map[string]any{"type": "string", "description": "show, create, update, retire: the trigger's id, lowercase with dashes, e.g. ci-main or fen-12-recheck."},
-			"title":    map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
-			"what":     map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Triggers list shows it under the title."},
-			"icon":     map[string]any{"type": "string", "description": "create (update to redraw): the trigger's icon, an SVG you draw for it, shown beside its title. " + iconRules},
-			"run":      map[string]any{"type": "string", "description": "create, update: the command that starts it, run with sh -c in its folder (where files are), e.g. a bash one-liner, `python3 check.py`, `node watch.js`, or `test -x ./w || go build -o w main.go; exec ./w`. May be left out when files has one file with a #! line."},
+			"action":          map[string]any{"type": "string", "enum": []string{"list", "show", "create", "update", "retire", "reason"}},
+			"proposal":        map[string]any{"type": "integer", "description": "reason: the rejected card's message id (#N)."},
+			"text":            map[string]any{"type": "string", "description": "reason: the person's reason, in their words."},
+			"name":            map[string]any{"type": "string", "description": "show, create, update, retire: the trigger's id, lowercase with dashes, e.g. ci-main or fen-12-recheck."},
+			"title":           map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
+			"what":            map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Triggers list shows it under the title."},
+			"icon":            map[string]any{"type": "string", "description": "create (update to redraw): the trigger's icon, an SVG you draw for it, shown beside its title. " + iconRules},
+			"connection":      map[string]any{"type": "string", "enum": []string{"connected", "reauth", "disconnected", "error"}, "description": "create, update: optional external-service connection state (connected, reauth, disconnected, error); applies immediately without approval."},
+			"connection_note": map[string]any{"type": "string", "description": "create, update: optional short note describing the current connection state (e.g. session active, awaiting login); applies immediately without approval."},
+			"run":             map[string]any{"type": "string", "description": "create, update: the command that starts it, run with sh -c in its folder (where files are), e.g. a bash one-liner, `python3 check.py`, `node watch.js`, or `test -x ./w || go build -o w main.go; exec ./w`. May be left out when files has one file with a #! line."},
 			"files": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"},
 				"description": "create, update: the script's source files, by name (e.g. {\"check.py\": \"#!/usr/bin/env python3\\n…\"}); at most 8 files, 32 KB in all. On update, the files given replace all of them."},
 			"every": map[string]any{"type": "string", "description": "create, update: optional, for a check that exits: start it again this long after it exits (e.g. 10m, 6h, at least 1m; default 10m; the script's own NEXT wins). Its runs are also cut off after half of it (1–5 min). Leave it out for a process that keeps running."},
@@ -61,12 +63,13 @@ var watcherTool = map[string]any{
 }
 
 type watcherInput struct {
-	Action, Name, Title, What, Icon, Every, Why, Expect, Text, From, Note, Focus string
-	Run                                                                          *string
-	Files                                                                        map[string]string
-	Fix                                                                          *board.FixRule
-	Proposal                                                                     int
-	Logic                                                                        json.RawMessage
+	Action, Name, Title, What, Icon, Connection, Every, Why, Expect, Text, From, Note, Focus string
+	ConnectionNote                                                                           string `json:"connection_note"`
+	Run                                                                                      *string
+	Files                                                                                    map[string]string
+	Fix                                                                                      *board.FixRule
+	Proposal                                                                                 int
+	Logic                                                                                    json.RawMessage
 }
 
 func (t Tools) watcher(raw json.RawMessage) (string, error) {
@@ -206,6 +209,8 @@ func (in watcherInput) apply(w *board.Watcher) error {
 	}
 	set(&w.Title, in.Title)
 	set(&w.What, in.What)
+	set(&w.Connection, in.Connection)
+	set(&w.ConnectionNote, in.ConnectionNote)
 	set(&w.Why, in.Why)
 	set(&w.Expect, in.Expect)
 	set(&w.From, in.From)

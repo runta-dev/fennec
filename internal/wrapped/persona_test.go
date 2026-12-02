@@ -103,7 +103,7 @@ func TestEveryPersonaMapping(t *testing.T) {
 		}
 		r := Report{Persona: got, Agents: map[string]Stats{}}
 		c := cardByIDIn(buildCards(r), "persona")
-		if c.Lines[0] != "You're the "+names[id] || c.Vars["callsign"] != "They gave you a callsign." || c.Lines[1] != persona(id).Praise {
+		if c.Lines[0] != "You're the "+names[id] || c.Vars["callsign"] != nil || c.Lines[1] != persona(id).Praise {
 			t.Errorf("%s card %q", id, c.Lines)
 		}
 		if ValidateLine(persona(id).Praise) != nil || regexp.MustCompile(`[0-9]|\bAI\b`).MatchString(persona(id).Praise+persona(id).Title) {
@@ -232,11 +232,16 @@ func TestBeatsHaveNoDigits(t *testing.T) {
 			t.Errorf("beat %+v", b)
 		}
 	}
-	// Card one holds no digits either.
-	for _, l := range append(append(append([]string{}, OpeningTitle...), OpeningLines...), OpeningNote) {
+	// Card one's headline and subtitle hold no digits; the disclaimer uses digits
+	// (0 tokens, 8 agents) and avoids AI, favorite, and em-dashes.
+	for _, l := range append(append([]string{}, OpeningTitle...), OpeningLines...) {
 		if anyDigit.MatchString(l) {
 			t.Errorf("opening line %q", l)
 		}
+	}
+	disclaimer := OpeningNote + " " + OpeningSources
+	if !anyDigit.MatchString(disclaimer) || regexp.MustCompile(`(?i)\bAI\b|(?i)favou?rite|\x{2014}`).MatchString(disclaimer) {
+		t.Errorf("opening disclaimer violates copy rules: %q", disclaimer)
 	}
 }
 

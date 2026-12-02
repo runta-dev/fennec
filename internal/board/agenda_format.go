@@ -1,6 +1,8 @@
 package board
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,8 +36,12 @@ const (
 	AgendaLater = "later"
 )
 
-// agendaRoles are the sections in order.
-var agendaRoles = []string{AgendaGoal, AgendaDone, AgendaNow, AgendaNext, AgendaLater}
+// agendaRoles are the sections in display order (FEN-557).
+var agendaRoles = []string{AgendaGoal, AgendaNow, AgendaNext, AgendaLater, AgendaDone}
+
+// agendaRolesFEN484 is the prior section order accepted without forcing a
+// rewrite of existing AGENDA.md files (FEN-557).
+var agendaRolesFEN484 = []string{AgendaGoal, AgendaDone, AgendaNow, AgendaNext, AgendaLater}
 
 // agendaTitles are the sections' titles by language, and the title of
 // Now's maintenance parent.
@@ -43,8 +49,23 @@ var agendaTitles = map[string]struct {
 	sections    []string
 	maintenance string
 }{
-	"en": {[]string{"Goal", "Recently done", "Now", "Next", "Later"}, "Maintenance"},
-	"zh": {[]string{"目标", "最近完成", "现在", "接下来", "以后"}, "维护"},
+	"en": {[]string{"Goals", "Priorities", "Upcoming milestones", "Deferred", "Shipped"}, "Maintenance"},
+	"zh": {[]string{"目标", "当前优先级", "后续里程碑", "暂缓", "已交付"}, "维护"},
+}
+
+// agendaCompat maps the FEN-484 section titles to their role without marking
+// existing AGENDA.md files as legacy (FEN-557).
+var agendaCompat = map[string]string{
+	"goal":          AgendaGoal,
+	"now":           AgendaNow,
+	"现在":            AgendaNow,
+	"next":          AgendaNext,
+	"接下来":           AgendaNext,
+	"later":         AgendaLater,
+	"以后":            AgendaLater,
+	"recently done": AgendaDone,
+	"最近完成":          AgendaDone,
+	"done":          AgendaDone,
 }
 
 // agendaLegacy maps the titles of agendas written before FEN-484 (and
@@ -77,8 +98,9 @@ func AgendaTitle(lang, role string) string {
 }
 
 // AgendaRole is the role of an agenda section heading: AgendaGoal,
-// AgendaNow, AgendaNext or AgendaLater, in either language, or an older
-// title's role; "" for any other heading. legacy reports an older title.
+// AgendaNow, AgendaNext, AgendaLater or AgendaDone, in either language
+// (including FEN-484 titles), or an older pre-FEN-484 title's role; "" for
+// any other heading. legacy reports a pre-FEN-484 title.
 func AgendaRole(heading string) (role string, legacy bool) {
 	h := strings.ToLower(strings.TrimSpace(heading))
 	for _, t := range agendaTitles {
@@ -87,6 +109,9 @@ func AgendaRole(heading string) (role string, legacy bool) {
 				return agendaRoles[i], false
 			}
 		}
+	}
+	if r, ok := agendaCompat[h]; ok {
+		return r, false
 	}
 	if r, ok := agendaLegacy[h]; ok {
 		return r, true
@@ -165,13 +190,17 @@ func AgendaItem(line string) (text string, task, done, ok bool) {
 }
 
 // AgendaText fills the placeholders of prompt text: {GOAL}, {NOW},
-// {NEXT}, {LATER}, {MAINTENANCE} (the English titles; the format rules
-// give the Chinese ones), {SECTIONS} ("Goal / Recently done / Now / Next / Later") and
-// {AGENDA_FORMAT} (the format rules).
+// {NEXT}, {LATER}, {DONE}, {MAINTENANCE} (the English titles; the format
+// rules give the Chinese ones), {SECTIONS} ("Goals / Priorities / Upcoming
+// milestones / Deferred / Shipped") and {AGENDA_FORMAT} (the format rules).
 func AgendaText(s string) string {
 	en, zh := agendaTitles["en"], agendaTitles["zh"]
 	fill := strings.NewReplacer(
-		"{GOAL}", en.sections[0], "{DONE}", en.sections[1], "{NOW}", en.sections[2], "{NEXT}", en.sections[3], "{LATER}", en.sections[4],
+		"{GOAL}", AgendaTitle("en", AgendaGoal),
+		"{NOW}", AgendaTitle("en", AgendaNow),
+		"{NEXT}", AgendaTitle("en", AgendaNext),
+		"{LATER}", AgendaTitle("en", AgendaLater),
+		"{DONE}", AgendaTitle("en", AgendaDone),
 		"{MAINTENANCE}", en.maintenance,
 		"{SECTIONS}", strings.Join(en.sections, " / "),
 		"{SECTIONS_ZH}", strings.Join(zh.sections, " / "),
@@ -185,26 +214,35 @@ func AgendaText(s string) string {
 func AgendaFormat() string { return AgendaText("{AGENDA_FORMAT}") }
 
 // agendaFormat is the format rules, with placeholders AgendaText fills.
-const agendaFormat = `How AGENDA.md is written, in every project: five sections, {SECTIONS}, in that order, titled in the person's language ("## {SECTIONS_ZH}" for a person who writes Chinese; rename the headings when they are in the other language), each a nested list (a tree), not prose and not flat sentences.
+const agendaFormat = `How AGENDA.md (shown to the person as Roadmap / 路线图) is written, in every project: five sections, {SECTIONS}, in that order, titled in the person's language ("## {SECTIONS_ZH}" for a person who writes Chinese; rename the headings when they are in the other language), each a nested list (a tree), not prose and not flat sentences.
 - Top-level items carry the meaning: the person sees only them, the items under them are folded away. So each top-level item reads on its own: one sentence of the outcome or the goal ("Thread states and buttons in the channel are accurate and consistent", "Mac daemon idle CPU from about 5% to near 0"), never a bare area, label or internal term ("Channel", "Sidebar", "Maintenance", "owner agent").
 - Thread keys: in {DONE} and {NOW}, each second-level item ends with the thread it is, in parentheses: "  - [x] Load the list in pages, it shows in under a second (FEN-483)". Top-level items carry none. A thing with only one thread is still a top-level outcome with that one second-level item under it. {GOAL}, {NEXT} and {LATER} carry no thread keys, and no section carries message numbers (#N): where something came from goes into the edit's why.
 - {GOAL}: only the directions, two or three plain "- " lines, no checkboxes. No metric line and no placeholders ("to be confirmed").
-- {DONE}: what got done since the person last aligned with you, as outcomes in plain words, grouped under the milestone or direction they served: "- [x] the outcome", its threads' results under it. When a thread is done, merge it in here in your work session (and tick its item in {NOW}). When the person approves an agenda card or answers an alignment, clear this section (the edit history keeps it) and start the next batch; never keep a line longer than 7 days.
-- {NOW}: the current milestone, "- [ ] " with its metric in its own title ("Idle CPU 18% → under 1%"; write the new number in when you measure it; no metric yet, none written) or its done criterion, and the concrete items for it under it. Routine care (CI, upgrades, the review backlog) and loose ends (small bugs agents left) go under one top-level item in {NOW} that says what it keeps true ("Builds stay green and small bugs get fixed"). When all of a milestone is done, move it whole into {DONE} (as its outcome); don't leave a pile of ticks in {NOW}.
+- {NOW}: the current outcomes, each "- [ ] " with its metric in its own title ("Idle CPU 18% → under 1%"; write the new number in when you measure it; no metric yet, none written) or its done criterion, and the concrete items for it under it. Human requests and any work beyond small repairs each get a top-level outcome in {NOW} or {NEXT}; related work may share an outcome when it delivers the same result. Before opening a thread or adding an agenda item, decide which outcome it serves; create one if none fits. Being user feedback, a blocker, or a single thread does not make it upkeep.
+- Upkeep is only CI/test repairs, upgrades, small bugs and small loose ends from agent reports, under one top-level outcome in {NOW} ("Builds stay green and small bugs get fixed"). Classify by the work's scope, not who reported it or which old heading contains it. Never use upkeep as a catch-all for human requests, independent features or major projects. At every work session, move completed upkeep children into {DONE}, grouped by outcome and merged with existing results; remove their duplicates from {NOW}, even while the upkeep parent stays open. When all of a milestone is done, move it whole into {DONE} (as its outcome); don't leave a pile of ticks in {NOW}.
+- Good grouping: "Remote services can be signed into inside messages" and "The CLI installs with one command" are separate top-level outcomes, with their own tasks beneath them; a flaky CI test belongs under upkeep. Bad grouping: putting embedded VNC, a launch brief, message forms and CLI publication together under "User feedback is handled and small bugs get fixed". Split such existing catch-alls into outcomes, preserving work, dependencies and thread links.
+- Performance goals, integrations, deliverables and releases are outcomes. Their verification, blockers and follow-up measurements stay with that outcome, even when an agent report calls them loose ends; reopen an outcome when it still has unfinished work. For example, cold-start timing checks and playback handoff fixes belong to the fast-playback outcome, not "TV tools and playback stay usable" upkeep. Do not duplicate the same open work under upkeep and a queued milestone.
 - {NEXT}: the milestones queued after it, most important first, "- [ ] " lines. {LATER}: what is put off, plain "- " lines.
+- {DONE}: what got done since the person last aligned with you, as outcomes in plain words, grouped under the milestone or direction they served: "- [x] the outcome", its threads' results under it. When a thread is done, merge it in here in your work session (and tick its item in {NOW}). When the person approves a roadmap card or answers an alignment, clear this section (the edit history keeps it) and start the next batch; never keep a line longer than 7 days.
 - A child is indented two spaces per level ("  - [ ] …"); go no deeper than three levels. One thing per line, short: a phrase, not a sentence with its reasons. Tick an item ("- [x] ") when it is done; don't delete it then.
 These rules hold in every language. Example:
-## {DONE}
-- [x] Sign-in works offline and remembers the last account
-  - [x] Sign in without a network (FEN-9)
-  - [x] Remember the last account (FEN-11)
 ## {NOW}
 - [ ] First run takes under 2 min (6 min now)
   - [x] Cache the toolchain download (FEN-14)
   - [ ] Skip sign-in for local projects (FEN-31)
 - [ ] Builds stay green and small bugs get fixed
   - [ ] Flaky upload test (FEN-17)
+## {DONE}
+- [x] Sign-in works offline and remembers the last account
+  - [x] Sign in without a network (FEN-9)
+  - [x] Remember the last account (FEN-11)
 `
+
+const AgendaReviewVersion = "outcomes-v2:"
+
+func AgendaReviewRevision(body string) string {
+	return fmt.Sprintf("%s%x", AgendaReviewVersion, sha256.Sum256([]byte(strings.TrimSpace(body))))
+}
 
 // agendaLongItem: an item longer than this many characters is a sentence,
 // not one short thing.
@@ -221,7 +259,7 @@ func AgendaOldFormat(body string) string {
 	}
 	role := ""
 	var legacy []string
-	last, order := 0, false
+	var seen []string
 	plain, long, refs, goalTasks, labels := 0, 0, 0, 0, 0
 	for _, l := range strings.Split(body, "\n") {
 		if m := headingRE.FindStringSubmatch(l); m != nil {
@@ -230,11 +268,8 @@ func AgendaOldFormat(body string) string {
 				var old bool
 				if role, old = AgendaRole(m[2]); old {
 					legacy = append(legacy, strings.TrimSpace(m[2]))
-				} else if at := slices.Index(agendaRoles, role); role != "" {
-					if at < last {
-						order = true
-					}
-					last = at
+				} else if role != "" {
+					seen = append(seen, role)
 				}
 			}
 			continue
@@ -264,7 +299,7 @@ func AgendaOldFormat(body string) string {
 		}
 	}
 	var why []string
-	if order {
+	if !agendaOrderOK(seen) {
 		why = append(why, "sections out of order")
 	}
 	if len(legacy) > 0 {
@@ -286,6 +321,24 @@ func AgendaOldFormat(body string) string {
 		why = append(why, strconv.Itoa(long)+" items written as long sentences")
 	}
 	return strings.Join(why, ", ")
+}
+
+func agendaOrderOK(seen []string) bool {
+	fits := func(order []string) bool {
+		last := 0
+		for _, role := range seen {
+			at := slices.Index(order, role)
+			if at < 0 {
+				continue
+			}
+			if at < last {
+				return false
+			}
+			last = at
+		}
+		return true
+	}
+	return fits(agendaRoles) || fits(agendaRolesFEN484)
 }
 
 // AgendaLang is the language the agenda's titles are written in for a

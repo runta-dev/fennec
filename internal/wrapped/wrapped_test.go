@@ -118,6 +118,8 @@ func cursorStore(t *testing.T, home string, rows map[string]string) {
 
 func collect(t *testing.T, home string) (Report, []byte) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("CURSOR_CONFIG_DIR", "")
 	r := Collect(home, Options{Year: 2026, Location: loc})
 	data, err := Encode(r)
 	if err != nil {
@@ -172,8 +174,16 @@ func TestAgentsParsed(t *testing.T) {
 		last["agent"] != "cursor" || last["untracked"] != true || last["line"] != "not tracked locally" || len(rows) != 4 || rows[0]["part_pct"] == nil || last["part_pct"] != nil {
 		t.Fatalf("lower bound %q %+v", tc.Lines, tc.Vars)
 	}
-	if cardByID(r, "opening").ID != "" || OpeningNote != "Read from logs already on your computer. No agents asked, no tokens used." {
-		t.Fatalf("opening is a card, or its note changed")
+	if cardByID(r, "opening").ID != "" || !strings.Contains(OpeningNote, "0 tokens") || !strings.Contains(OpeningSources, "8 agents") {
+		t.Fatalf("opening is a card, or its disclaimer changed: %q %q", OpeningNote, OpeningSources)
+	}
+	for _, agent := range Agents {
+		if AgentHistoryPath(agent, "darwin") == "" || AgentHistoryPath(agent, "linux") == "" {
+			t.Fatalf("missing history path for %s", agent)
+		}
+		if !strings.Contains(OpeningSources, AgentNames[agent]) {
+			t.Fatalf("OpeningSources lacks %s: %q", AgentNames[agent], OpeningSources)
+		}
 	}
 	// Models: split by tokens per model; Cursor's fixture records none and is named on the by-agent card.
 	mc := cardByID(r, "models")
@@ -246,7 +256,7 @@ func TestSpeakersAndTies(t *testing.T) {
 	if cards[0].Lines[0] != `Codex says... "You never stop typing."` || cards[0].Lines[1] != "5 words to me." || cards[0].Lines[2] != "That's the start of a great short story." || cards[0].Vars["words"] != 5 {
 		t.Fatalf("words lines %q", cards[0].Lines)
 	}
-	if cards[1].Lines[0] != `Grok Bot says... "You run a whole crew."` {
+	if cards[1].Lines[0] != `Grok CLI says... "You run a whole crew."` {
 		t.Fatalf("crew line %q", cards[1].Lines)
 	}
 	// The persona footnote is fixed.
@@ -269,6 +279,63 @@ func TestCrewSignatureAndGuests(t *testing.T) {
 	}
 	if Regular(Stats{Sessions: 3, MessagesFromMe: 9}) || Regular(Stats{Sessions: 2, MessagesFromMe: 50}) || !Regular(Stats{Sessions: 3, MessagesFromMe: 10}) {
 		t.Fatal("threshold")
+	}
+}
+
+func TestCrewOrderTieBreakAndCap(t *testing.T) {
+	// 7 agents: rank by sessions desc, tie-break by messages desc, then stable name order; drop past 5.
+	r := Report{Agents: map[string]Stats{
+		"pi":      {Sessions: 2, MessagesFromMe: 5},                          // #6 (dropped)
+		"kimi":    {Sessions: 1, MessagesFromMe: 2},                          // #7 (dropped)
+		"grok":    {Sessions: 10, MessagesFromMe: 40, Events: 10},            // #4 (ties grokbot on sessions & msgs; "Grok Bot" < "Grok CLI")
+		"grokbot": {Sessions: 10, MessagesFromMe: 40, Events: 10},            // #3
+		"codex":   {Sessions: 10, MessagesFromMe: 60, Events: 10},            // #2 (ties on sessions; more msgs)
+		"cursor":  {Sessions: 20, MessagesFromMe: 30, Events: 20},            // #1 (most sessions, even with fewer msgs than codex)
+		"claude":  {Sessions: 5, MessagesFromMe: 15, LongestBackAndForth: 6}, // #5
+	}}
+	crew := cardByIDIn(buildCards(r), "crew")
+	rows := crew.Vars["rows"].([]map[string]any)
+	var got []string
+	for _, row := range rows {
+		got = append(got, row["agent"].(string))
+	}
+	want := []string{"cursor", "codex", "grokbot", "grok", "claude"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("crew rows = %v, want %v", got, want)
+	}
+	// Headline speaker matches the top agent in the crew list.
+	if crew.Speaker != "cursor" || crew.Lines[0] != `Cursor says... "You run a whole crew."` {
+		t.Fatalf("crew speaker=%q lines=%q", crew.Speaker, crew.Lines)
+	}
+	// CrewSize still counts every agent with data, not just the 5 shown on the card.
+	if CrewSize(r) != 7 {
+		t.Fatalf("CrewSize = %d, want 7", CrewSize(r))
+	}
+
+	// Tie on sessions and messages: top agent and headline follow stable name order ("Grok Bot" before "Grok CLI").
+	tied := Report{Agents: map[string]Stats{
+		"grok":    {Sessions: 8, MessagesFromMe: 25},
+		"grokbot": {Sessions: 8, MessagesFromMe: 25},
+	}}
+	tiedCrew := cardByIDIn(buildCards(tied), "crew")
+	tiedRows := tiedCrew.Vars["rows"].([]map[string]any)
+	if len(tiedRows) != 2 || tiedRows[0]["agent"] != "grokbot" || tiedRows[1]["agent"] != "grok" {
+		t.Fatalf("tied rows = %v", tiedRows)
+	}
+	if tiedCrew.Speaker != "grokbot" || tiedCrew.Lines[0] != `Grok Bot says... "You run a whole crew."` {
+		t.Fatalf("tied speaker=%q lines=%q", tiedCrew.Speaker, tiedCrew.Lines)
+	}
+
+	// Pasted-only agents sink below local agents and are dropped when 5 local agents already fill the card.
+	r.Pasted = []PastedLine{{Agent: "agy", Line: "Keeps plans sharp.", Source: "user_pasted"}}
+	withPasted := cardByIDIn(buildCards(r), "crew").Vars["rows"].([]map[string]any)
+	if len(withPasted) != MaxCrewRows {
+		t.Fatalf("with pasted len = %d, want %d", len(withPasted), MaxCrewRows)
+	}
+	for _, row := range withPasted {
+		if row["agent"] == "agy" {
+			t.Fatalf("pasted-only agent should be dropped past top 5: %v", withPasted)
+		}
 	}
 }
 
@@ -392,7 +459,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 1 || r.Badges.Earned[0].ID != "fresh_recruit" || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Highlights) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }

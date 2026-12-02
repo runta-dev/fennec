@@ -47,19 +47,6 @@ pub fn control_call(method: &str, mut params: Value) -> Result<Value> {
     crate::control::call(method, params)
 }
 
-/// Where outside messages become the project's requests (FEN-228): a
-/// Discord channel, the web widget, a Slack channel or X mentions. Each
-/// message is a new request; `on` pauses the channel.
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-#[serde(default)]
-pub struct Channel {
-    pub id: String,
-    pub kind: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub source: String,
-    pub on: bool,
-}
-
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Worker {
@@ -92,7 +79,6 @@ pub struct Project {
     /// The agents "multiple" picks among (#896); empty (projects from
     /// before) picks among the turned-on workers.
     pub agents: Vec<String>,
-    pub channels: Vec<Channel>,
     pub open: usize,
     pub needs_you: usize,
 }
@@ -183,6 +169,16 @@ pub struct Concept {
     /// keyed by the item's words as `agenda::blocks` reads them; on the
     /// agenda's read only.
     pub line_times: std::collections::HashMap<String, String>,
+    /// FEN-528: parsed agenda sections with their canonical role.
+    pub sections: Vec<AgendaSection>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AgendaSection {
+    pub title: String,
+    pub role: String,
+    pub body: String,
 }
 
 /// One logged edit of a knowledge note (FEN-449).
@@ -269,15 +265,6 @@ impl Attachment {
 
     pub fn display_size(&self) -> String {
         format_bytes(self.size)
-    }
-
-    pub fn short_ext(&self) -> Option<String> {
-        let ext = std::path::Path::new(&self.name).extension()?.to_str()?;
-        let ext = ext.trim();
-        if ext.is_empty() || ext.len() > 6 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return None;
-        }
-        Some(ext.to_ascii_uppercase())
     }
 }
 
@@ -603,7 +590,7 @@ mod thread_tests {
             "channels":[{"id":"discord-1","kind":"discord","tags":["discord"],"on":true}]
         }))
         .unwrap();
-        assert_eq!(p.channels[0].kind, "discord");
+        assert_eq!(p.id, "fennec");
     }
 
     #[test]
@@ -957,9 +944,12 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 #[serde(default)]
 pub struct MainMessage {
     pub form: Option<MessageForm>,
+    pub computer: Option<ComputerMessage>,
     pub id: u64,
     pub author: String,
     pub agent: bool,
+    /// FEN-550: owner agent requested a notification sound with this message.
+    pub notify: bool,
     pub body: String,
     pub notice: String,
     /// Images pasted with the message (FEN-294).
@@ -1036,6 +1026,13 @@ pub struct FormValue {
 pub struct FormResponse {
     pub action: String,
     pub values: std::collections::HashMap<String, FormValue>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ComputerMessage {
+    pub id: String,
+    pub state: String,
 }
 
 /// FEN-441: a watcher proposal card: what the owner agent wants to start,
@@ -1508,6 +1505,10 @@ pub struct WatcherFace {
     /// FEN-456: what it runs (a command trigger's command; FEN-458's script
     /// source), shown read-only under "View implementation".
     pub script: String,
+    /// FEN-555: optional external-service connection status (connected, reauth,
+    /// disconnected, error) and note.
+    pub connection: String,
+    pub connection_note: String,
 }
 
 /// FEN-442: a watcher's counts: how often it woke Fennec, how often that

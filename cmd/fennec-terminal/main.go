@@ -10,13 +10,14 @@ import (
 	"fennec/internal/agents/owner"
 	"fennec/internal/agylog"
 	"fennec/internal/board"
-	"fennec/internal/channel"
 	"fennec/internal/chatlog"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cloudarchive"
 	"fennec/internal/cloudops"
 	"fennec/internal/commandstream"
+	"fennec/internal/computer"
 	"fennec/internal/cpusched"
+	"fennec/internal/discord"
 	"fennec/internal/formvault"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
@@ -191,8 +192,19 @@ func run() (int, error) {
 		defer stop()
 		return 0, sensors.Command(ctx, os.Args[2:], os.Stdout)
 	}
+	// Discord Routine listener and reply CLI (FEN-554).
+	if len(os.Args) >= 2 && os.Args[1] == "discord" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, discord.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "computer" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, computer.Command(ctx, home, os.Args[2:], os.Stdout)
 	}
 	if len(os.Args) == 4 && os.Args[1] == "board-call" {
 		err := board.Call(home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
@@ -218,12 +230,6 @@ func run() (int, error) {
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
 		board.RenderIcon = projecticon.FromSVG // `queue icon` (FEN-267)
 		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
-		board.WaitLaunches()
-		return 0, err
-	}
-	// External feedback intake (FEN-224): the public server and reply().
-	if len(os.Args) >= 2 && os.Args[1] == "channel" {
-		err := channel.Command(home, os.Args[2:], os.Stdin, os.Stdout)
 		board.WaitLaunches()
 		return 0, err
 	}
@@ -263,6 +269,9 @@ func run() (int, error) {
 			return 1, err
 		}
 		defer release()
+		if err := setup.PruneTerminalBinaries(home); err != nil {
+			log.Printf("terminal build cleanup: %v", err)
+		}
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
@@ -281,7 +290,13 @@ func run() (int, error) {
 		// They are their own module (internal/agents/owner, FEN-443): they
 		// get the board and the supervisor, nothing else, and call the
 		// model through Magpie only (FEN-314).
-		owner.Start(ctx, owner.Deps{Board: store, Ingestions: supervisor})
+		owner.Start(ctx, owner.Deps{
+			Board:      store,
+			Ingestions: supervisor,
+			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
+				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
+			},
+		})
 		scheduler.Run(ctx)
 		return 0, nil
 	}
@@ -565,6 +580,9 @@ func run() (int, error) {
 		}, cloudops.Operator(runtime), func(ctx context.Context, target string) (net.Conn, error) {
 			if target == terminalstream.SocketPreview {
 				return (preview.Store{Home: home}).Dial(ctx)
+			}
+			if target == terminalstream.SocketComputer {
+				return computer.DialService(ctx, home)
 			}
 			if target == terminalstream.SocketBoard {
 				// Without systemd nothing restarts an exited scheduler, so

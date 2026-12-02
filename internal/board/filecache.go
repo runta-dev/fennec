@@ -146,6 +146,14 @@ var summaries sync.Map // request path -> cachedSummary
 // summaryEntry returns request n's cached summary, reading the request file
 // only when it changed since the last call. The entry is shared: read only.
 func (s Store) summaryEntry(project string, n int) (cachedSummary, error) {
+	entry, err := s.summaryEntryIncludingDeleted(project, n)
+	if err == nil && entry.deleted {
+		return cachedSummary{}, ErrNotFound
+	}
+	return entry, err
+}
+
+func (s Store) summaryEntryIncludingDeleted(project string, n int) (cachedSummary, error) {
 	if !projectID.MatchString(project) || n < 1 {
 		return cachedSummary{}, ErrNotFound
 	}
@@ -160,20 +168,13 @@ func (s Store) summaryEntry(project string, n int) (cachedSummary, error) {
 	}
 	if v, ok := summaries.Load(path); ok && v.(cachedSummary).key == key {
 		c := v.(cachedSummary)
-		if c.deleted {
-			return cachedSummary{}, ErrNotFound
-		}
 		return c, nil
 	}
 	var r Request
 	if err = readJSON(path, &r); err != nil {
 		return cachedSummary{}, err
 	}
-	if r.Deleted {
-		summaries.Store(path, cachedSummary{key: key, deleted: true})
-		return cachedSummary{}, ErrNotFound
-	}
-	c := cachedSummary{key: key, followUp: r.HasPendingFollowUp(), attachments: RequestAttachments(r)}
+	c := cachedSummary{key: key, deleted: r.Deleted, followUp: r.HasPendingFollowUp(), attachments: RequestAttachments(r)}
 	if c.data, err = json.Marshal(summarize(r)); err != nil {
 		return cachedSummary{}, err
 	}

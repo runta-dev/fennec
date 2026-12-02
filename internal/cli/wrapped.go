@@ -19,7 +19,7 @@ import (
 	"fennec/internal/wrapped/render"
 )
 
-const wrappedUsage = "usage: fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>] [--music <mp3>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
+const wrappedUsage = "usage: fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
 
 // wrappedIO is what "fen wrapped" talks to; tests replace it.
 type wrappedIO struct {
@@ -32,7 +32,7 @@ type wrappedIO struct {
 	open             func(path string) error
 	now              func() time.Time
 	chrome           func(home, override string) string
-	writeDeck        func(r wrapped.Report, dir, chrome, music, name string, log io.Writer) error
+	writeDeck        func(r wrapped.Report, dir, chrome, name string, log io.Writer) error
 	collect          func(home string, opt wrapped.Options) wrapped.Report
 	detect           func(home string) []string
 	displayName      func() string
@@ -59,10 +59,10 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 }
 
 type wrappedFlags struct {
-	year                   int
-	yes, json, noOpen      bool
-	htmlDir, chrome, music string
-	lines                  map[string]string
+	year              int
+	yes, json, noOpen bool
+	htmlDir, chrome   string
+	lines             map[string]string
 }
 
 func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
@@ -99,16 +99,12 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 				f.lines = map[string]string{}
 			}
 			f.lines[agent] = line
-		case "--chrome", "--music":
+		case "--chrome":
 			if i+1 == len(arguments) {
 				return f, errors.New(wrappedUsage)
 			}
 			i++
-			if arguments[i-1] == "--chrome" {
-				f.chrome = arguments[i]
-			} else {
-				f.music = arguments[i]
-			}
+			f.chrome = arguments[i]
 		case "--year":
 			if i+1 == len(arguments) {
 				return f, errors.New(wrappedUsage)
@@ -123,21 +119,20 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 			return f, errors.New(wrappedUsage)
 		}
 	}
-	if f.json && (f.noOpen || f.htmlDir != "" || f.chrome != "" || f.music != "") {
+	if f.json && (f.noOpen || f.htmlDir != "" || f.chrome != "") {
 		return f, errors.New(wrappedUsage)
 	}
 	return f, nil
 }
 
-func agentList(agents []string) string {
-	names := make([]string, len(agents))
-	for i, a := range agents {
-		names[i] = wrapped.AgentNames[a]
-	}
-	return strings.Join(names, ", ")
-}
+const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
 
-const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
+func writeWrappedConsent(w io.Writer) {
+	fmt.Fprintln(w, "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.")
+	fmt.Fprintln(w, "It makes no model calls and uses 0 tokens.")
+	fmt.Fprintln(w, "It computes counts only (sessions, messages, days, tokens where available).")
+	fmt.Fprintln(w, "No session or conversation content is shown, stored, or uploaded.")
+}
 
 func runWrapped(arguments []string, w wrappedIO) error {
 	f, err := parseWrapped(arguments, w.now().Year())
@@ -148,8 +143,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	if len(found) == 0 {
 		return errors.New("No agent history found on this machine, so there is nothing to wrap yet.\n" + supportedAgents)
 	}
-	fmt.Fprintln(w.stderr, "Reading your local agent history. Nothing leaves this machine.")
-	fmt.Fprintln(w.stderr, "Found: "+agentList(found))
+	writeWrappedConsent(w.stderr)
 	if !f.yes {
 		if !w.stdinTTY {
 			return errors.New("fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes")
@@ -343,7 +337,7 @@ func openInBrowser(path string) error {
 func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error) {
 	chrome := w.chrome(w.home, f.chrome)
 	if f.htmlDir != "" {
-		if err := w.writeDeck(r, f.htmlDir, chrome, f.music, w.displayName(), w.stderr); err != nil {
+		if err := w.writeDeck(r, f.htmlDir, chrome, w.displayName(), w.stderr); err != nil {
 			return "", err
 		}
 		removeStaleCards(f.htmlDir, r, chrome != "")
@@ -374,7 +368,7 @@ func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error)
 	if chrome == "" {
 		fmt.Fprintln(w.stderr, "No local Chrome found, so the page has no PNG share cards. Pass --chrome <path> to add them.")
 	}
-	if err := w.writeDeck(r, next, chrome, f.music, w.displayName(), quietLog{w.stderr}); err != nil {
+	if err := w.writeDeck(r, next, chrome, w.displayName(), quietLog{w.stderr}); err != nil {
 		return "", err
 	}
 	old := dir + ".old"

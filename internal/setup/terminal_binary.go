@@ -19,14 +19,22 @@ import (
 )
 
 func InstallTerminalBinary(ctx context.Context, client *ssh.Client, artifacts string) (err error) {
-	// FEN-364: an upgrade's upload decides how long the cloud computer stays
-	// unready after a restart (the channel page is blank until then).
+	return installTerminalBinary(ctx, artifacts, func(ctx context.Context) (*commandstream.Session, error) {
+		return commandstream.NewSession(ctx, client)
+	}, true)
+}
+
+func PrewarmTerminalBinary(ctx context.Context, artifacts string, open func(context.Context) (*commandstream.Session, error)) error {
+	return installTerminalBinary(ctx, artifacts, open, false)
+}
+
+func installTerminalBinary(ctx context.Context, artifacts string, open func(context.Context) (*commandstream.Session, error), activate bool) (err error) {
 	started, mode, sent, resident := time.Now(), "check", 0, false
 	defer func() {
 		log.Printf("terminal service install: %s, %d bytes sent (resident stream %t) in %d ms, err=%v", mode, sent, resident, time.Since(started).Milliseconds(), err)
 	}()
 	run := func(command string, stdin []byte) ([]byte, error) {
-		session, err := commandstream.NewSession(ctx, client)
+		session, err := open(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -58,21 +66,33 @@ func InstallTerminalBinary(ctx context.Context, client *ssh.Client, artifacts st
 	}
 	digest := sha256.Sum256(data)
 	version := hex.EncodeToString(digest[:])
+	cachedVersion := ""
+	if directory := terminalCacheDir(); directory != "" {
+		if cached, err := os.ReadFile(filepath.Join(directory, "fennec-terminal-linux-"+arch)); err == nil {
+			cachedVersion = fmt.Sprintf("%x", sha256.Sum256(cached))
+		}
+	}
 	checkScript := fmt.Sprintf(`set -eu
 root="$HOME/.local/fennec/terminal/%s"
 bin="$root/fennec-terminal"
 if [ -x "$bin" ] && printf '%%s  %%s\n' '%s' "$bin" | sha256sum -c - >/dev/null 2>&1; then
+ if %t; then
  mkdir -p "$HOME/.local/fennec/bin"
  chmod 700 "$HOME/.local/fennec/bin"
  ln -sfn "$bin" "$HOME/.local/fennec/bin/fennec-terminal"
  entry="$HOME/.local/bin/fennec-escalate"
  if [ ! -e "$entry" ] || [ -L "$entry" ]; then mkdir -p "$HOME/.local/bin"; ln -sfn "$HOME/.local/fennec/bin/fennec-terminal" "$entry"; fi
+ fi
  printf 'already_installed\n'
 else
  current=$(readlink "$HOME/.local/fennec/bin/fennec-terminal" 2>/dev/null || true)
+ cached="$HOME/.local/fennec/terminal/%s/fennec-terminal"
+ if [ -x "$cached" ] && printf '%%s  %%s\n' '%s' "$cached" | sha256sum -c - >/dev/null 2>&1; then
+  current="$cached"
+ fi
  printf 'current=%%s\n' "$(basename "$(dirname "$current")")"
 fi
-`, version, version)
+`, version, version, activate, cachedVersion, cachedVersion)
 	chk, chkErr := run(checkScript, nil)
 	if chkErr == nil && strings.Contains(string(chk), "already_installed") {
 		mode = "already installed"
@@ -95,7 +115,7 @@ fi
 	// installScript stages the binary produced by decode, verifies it and
 	// switches the stable link to it.
 	installScript := func(decode string) string {
-		return fmt.Sprintf(installTemplate, version, suffix, decode, version, suffix)
+		return fmt.Sprintf(installTemplate, version, suffix, decode, version, activate, suffix)
 	}
 	if old := cachedTerminalBinary(arch, current); old != nil && current != version {
 		if patch, err := EncodeTerminalPatch(old, data); err == nil && len(patch) < len(data)/2 {
@@ -137,10 +157,12 @@ printf '%%s  %%s\n' '%s' "$staged" | sha256sum -c - >/dev/null
 chmod 700 "$staged"
 mv -f "$staged" "$root/fennec-terminal"
 trap - EXIT
+if %t; then
 tmp_link="$bin_dir/.terminal-%s"
 ln -s "$root/fennec-terminal" "$tmp_link"
 mv -f "$tmp_link" "$bin_dir/fennec-terminal"
 # Agents request Mac escalation with fennec-escalate; never replace a user's own file.
 entry="$HOME/.local/bin/fennec-escalate"
 if [ ! -e "$entry" ] || [ -L "$entry" ]; then mkdir -p "$HOME/.local/bin"; ln -sfn "$HOME/.local/fennec/bin/fennec-terminal" "$entry"; fi
+fi
 `

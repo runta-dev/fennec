@@ -3,6 +3,7 @@ package queuescheduler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"fennec/internal/board"
@@ -125,7 +126,7 @@ func TestBackgroundOnly(t *testing.T) {
 	}
 }
 
-func TestSessionsResolvedBeforeOrReopenedAreKept(t *testing.T) {
+func TestReopenedSessionIsKeptAndResolvedSessionIsReclaimedAgain(t *testing.T) {
 	store, p, r, ex := finishedRequest(t, "done")
 	s := Scheduler{Store: store, Executor: ex}
 	store.Change(p.ID, r.Number, board.Resolved)
@@ -134,13 +135,57 @@ func TestSessionsResolvedBeforeOrReopenedAreKept(t *testing.T) {
 		t.Fatal("reopen kept the reclaim flag")
 	}
 	reclaimStep(t, s)
+	if len(ex.ended) != 0 {
+		t.Fatal("ended a reopened request", ex.ended)
+	}
 	// Marking an already-done request done again is not a new mark.
 	store.Change(p.ID, r.Number, board.Resolved)
 	store.Reclaimed(p.ID, r.Number)
 	store.Change(p.ID, r.Number, board.Resolved)
 	reclaimStep(t, s)
-	if len(ex.ended) != 0 {
-		t.Fatal("ended a session that was not newly marked done", ex.ended)
+	if len(ex.ended) != 1 {
+		t.Fatal("kept a live session after its reclaim flag cleared", ex.ended)
+	}
+}
+
+func TestDeletedOwnersReclaimOnlyTheirIdleSessions(t *testing.T) {
+	for _, projectDeleted := range []bool{false, true} {
+		t.Run(fmt.Sprint(projectDeleted), func(t *testing.T) {
+			store, project, request, executor := finishedRequest(t, "working")
+			executor.sessions[0].Project = project.ID
+			executor.sessions[0].Request = request.Number
+			if _, err := store.CreateProject(board.Project{Name: "Keep"}); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			if projectDeleted {
+				err = store.DeleteProject(project.ID)
+			} else {
+				err = store.DeleteRequest(project.ID, request.Number)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			executor.sessions = append(executor.sessions,
+				Session{ID: "manual", Address: "t2", State: "live", Status: "idle"},
+				Session{ID: "unrelated", Address: "t3", State: "live", Status: "idle", Project: project.ID, Request: request.Number})
+			scheduler := Scheduler{Store: store, Executor: executor}
+			reclaimStep(t, scheduler)
+			if len(executor.ended) != 0 {
+				t.Fatal("ended busy, manual, or unrelated session", executor.ended)
+			}
+			executor.sessions[0].Status = "done"
+			scheduler.Store.Role = "local"
+			reclaimStep(t, scheduler)
+			if len(executor.ended) != 0 {
+				t.Fatal("ended another computer's session", executor.ended)
+			}
+			scheduler.Store.Role = "cloud"
+			reclaimStep(t, scheduler)
+			if len(executor.ended) != 1 || executor.ended[0] != "t1" {
+				t.Fatal("did not reclaim exactly the deleted owner's session", executor.ended)
+			}
+		})
 	}
 }
 

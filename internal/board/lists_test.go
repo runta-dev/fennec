@@ -154,9 +154,8 @@ func TestProjectFileIsCachedAsCopies(t *testing.T) {
 		t.Fatalf("project: %+v %v", first, err)
 	}
 	first.Workers[0].Agent = "changed by a caller"
-	first.Channels = append(first.Channels, Channel{ID: "x"})
 	again, _ := s.Project(p.ID)
-	if again.Workers[0].Agent == "changed by a caller" || len(again.Channels) != 0 {
+	if again.Workers[0].Agent == "changed by a caller" {
 		t.Fatalf("a caller's change reached the cache: %+v", again)
 	}
 	renamed := again

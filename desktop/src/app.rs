@@ -7,6 +7,7 @@ mod activity;
 mod agenda;
 mod card_preview;
 mod cloud;
+mod computer;
 mod context_menu;
 mod glide;
 mod local_state;
@@ -738,6 +739,9 @@ impl FennecWindow {
             }
             // FEN-436 (preview only): transitions started from now on hold at
             // progress <t> (0..=1); `motion-pin:off` lets them go.
+            (Some("computer-shot"), Some(id), _) if crate::preview::active() => {
+                computer::snapshot(id);
+            }
             (Some("motion-pin"), Some(t), _) if crate::preview::active() => {
                 screen_motion::pin(t.parse().ok());
             }
@@ -808,20 +812,8 @@ impl FennecWindow {
             (Some("knowledge"), Some(id), _) | (Some("settings"), Some(id), Some("knowledge")) => {
                 self.go(Route::Knowledge(id.into()), window, cx)
             }
-            // FEN-228: the channel connect form, for screenshots.
-            (Some("channel-form"), Some(id), kind @ (Some("discord") | Some("widget"))) => {
-                self.go(Route::Settings(id.into(), Tab::Channels), window, cx);
-                if let Some(p) = self.projects.iter().find(|p| p.id == id).cloned() {
-                    let kind = if kind == Some("discord") { "discord" } else { "widget" };
-                    self.open_channel_form(&p, kind, None, window, cx);
-                }
-            }
-            (Some("settings"), Some(id), tab) => {
-                let tab = match tab.unwrap_or_default() {
-                    "channels" => Tab::Channels,
-                    _ => Tab::General,
-                };
-                self.go(Route::Settings(id.into(), tab), window, cx);
+            (Some("settings"), Some(id), _) => {
+                self.go(Route::Settings(id.into(), Tab::General), window, cx);
             }
             _ => {}
         }
@@ -2919,6 +2911,7 @@ impl Render for FennecWindow {
             }
         }
         if !matches!(route, Some(Route::Project(_))) {
+            computer::retain(&[]);
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         }

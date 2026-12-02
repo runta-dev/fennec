@@ -8,6 +8,36 @@ import (
 	"testing"
 )
 
+func TestPreparedServicesRunAfterVerificationBeforeStopping(t *testing.T) {
+	root := t.TempDir()
+	source, dest := filepath.Join(root, "source.app"), filepath.Join(root, "installed.app")
+	bundle(t, source, "com.runta.fennec", "new")
+	bundle(t, dest, "com.runta.fennec", "old")
+	ops := operations()
+	verified, services, stopped := false, false, false
+	ops.Verify = func(context.Context, string) error { verified = true; return nil }
+	ops.PrepareServices = func(_ context.Context, path string) error {
+		if !verified || stopped || contents(t, path) != "new" || contents(t, dest) != "old" {
+			t.Fatal("services prepared outside verified, live-app boundary")
+		}
+		services = true
+		return nil
+	}
+	ops.StopUI = func(context.Context, string, string) (bool, error) { stopped = true; return true, nil }
+	ops.OpenUI = func(context.Context, string) error { return nil }
+	prepared, err := Prepare(context.Background(), source, dest, true, ops)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	if !services || stopped {
+		t.Fatal("preparation interrupted running app")
+	}
+	if _, err := prepared.Apply(context.Background()); err != nil || !stopped {
+		t.Fatal(err)
+	}
+}
+
 func TestPreparedInstallMovesVerificationAndStartupBeforeClick(t *testing.T) {
 	root := t.TempDir()
 	source, dest := filepath.Join(root, "source.app"), filepath.Join(root, "installed.app")

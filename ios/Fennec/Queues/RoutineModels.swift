@@ -14,6 +14,22 @@ struct RoutineFace: Decodable {
     var icon: String?
     var state: String?
     var script: String?
+    var connection: String?
+    var connection_note: String?
+
+    var connectionKey: String? {
+        switch connection {
+        case "connected": return "desktop.connection_connected"
+        case "reauth": return "desktop.connection_reauth"
+        case "disconnected": return "desktop.connection_disconnected"
+        case "error": return "desktop.connection_error"
+        default: return nil
+        }
+    }
+
+    var connectionText: String? {
+        connectionKey.map { L10n.text($0) }
+    }
 }
 
 struct RoutineStatus: Decodable, Identifiable {
@@ -168,6 +184,7 @@ struct RoutineMessage: Decodable, Identifiable {
     var body: String?
     var author: String?
     var agent: Bool?
+    var notify: Bool?
     var system: Bool?
     var at: String?
     var proposal: RoutineProposal?

@@ -59,14 +59,11 @@ func TestFenUpdateCommandsAndAutoUpdateSettingsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(sandbox)
+	t.Cleanup(func() { _ = os.RemoveAll(sandbox) })
 
-	ipcHome, err := os.MkdirTemp("/tmp", "fen-upd-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(ipcHome)
+	ipcHome := shortTempDir(t, "fen-upd-")
 	t.Setenv("HOME", ipcHome)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
 
 	appDir := filepath.Join(sandbox, "Fennec.app")
 	if err := os.MkdirAll(filepath.Join(appDir, "Contents/MacOS"), 0755); err != nil {

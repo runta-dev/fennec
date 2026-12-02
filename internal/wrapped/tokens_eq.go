@@ -10,29 +10,31 @@ import (
 // picked by size at render time. All sizes are rough estimates, for fun,
 // not measurements.
 
-// TokenRef is something to measure tokens against.
+// TokenRef is something to measure tokens against. Title, when set, is the
+// book or work title inside Label to italicize in comparison copy.
 type TokenRef struct {
 	ID, Label, Tagline string
 	Tokens             float64 // approximate size in tokens
+	Title              string
 }
 
 // TokenRefs is smallest first; every size is approximate.
 var TokenRefs = []TokenRef{
 	// left-pad: the eleven-line npm package, about 100 tokens (a joke).
-	{"left_pad", "left-pad", "Small but mighty, like the package that once broke the internet.", 100},
+	{ID: "left_pad", Label: "left-pad", Tagline: "Small but mighty, like the package that once broke the internet.", Tokens: 100},
 	// The Bee Movie script: about 9,000 words, so about 12,000 tokens.
-	{"bee_movie", "the Bee Movie script", "According to all known laws of aviation, your agents should not read this much.", 12_000},
+	{ID: "bee_movie", Label: "the Bee Movie script", Tagline: "According to all known laws of aviation, your agents should not read this much.", Tokens: 12_000, Title: "Bee Movie"},
 	// One full 200k-token context window.
-	{"context_window", "a full 200k context window", "Your agents filled their whole heads, again and again.", 200_000},
+	{ID: "context_window", Label: "a full 200k context window", Tagline: "Your agents filled their whole heads, again and again.", Tokens: 200_000},
 	// The nine Star Wars saga scripts: about 270,000 tokens.
-	{"star_wars", "the nine Star Wars saga scripts", "A long time ago, in a terminal far, far away.", 270_000},
+	{ID: "star_wars", Label: "the nine Star Wars saga scripts", Tagline: "A long time ago, in a terminal far, far away.", Tokens: 270_000, Title: "Star Wars"},
 	// A floppy disk: 1.44 MB at about 4 bytes a token, about 360,000 tokens.
-	{"floppy", "a floppy disk", "That's a lot of save icons.", 360_000},
+	{ID: "floppy", Label: "a floppy disk", Tagline: "That's a lot of save icons.", Tokens: 360_000},
 	// All seven Harry Potter books: about 1.08 million words, about 1.45 million tokens.
-	{"harry_potter", "all seven Harry Potter books", "Mischief managed.", 1_450_000},
+	{ID: "harry_potter", Label: "all seven Harry Potter books", Tagline: "Mischief managed.", Tokens: 1_450_000, Title: "Harry Potter"},
 	// Apollo 11 flight software: about 145,000 lines at about 10 tokens a
 	// line, about 1.5 million tokens.
-	{"apollo", "Apollo 11 flight software", "One small prompt for you, one giant leap for your agents.", 1_500_000},
+	{ID: "apollo", Label: "Apollo 11 flight software", Tagline: "One small prompt for you, one giant leap for your agents.", Tokens: 1_500_000},
 }
 
 // Landmark is something tall to stack printed tokens against, with its

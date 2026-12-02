@@ -22,6 +22,12 @@ func withAgenda(t *testing.T, s board.Store, p board.Project, body string) {
 	if err := os.WriteFile(filepath.Join(dir, agendaDoc()+".md"), []byte(doc), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.ChangeAgenda(p.ID, func(agenda *board.AgendaBook) error {
+		agenda.Reviewed = board.AgendaReviewRevision(body)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 const testAgenda = `# Agenda
@@ -436,7 +442,7 @@ func TestAlignmentSection(t *testing.T) {
 func TestAgendaPrompt(t *testing.T) {
 	r, s, p, _, _ := agendaRunner(t, QuotaTight)
 	sys := r.systemPrompt(p.ID)
-	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: start only necessary repairs", "Review, pending acceptance", "Break Next milestones into threads"} {
+	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: start only necessary repairs", "Review, pending acceptance", "Break Upcoming milestones into threads"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

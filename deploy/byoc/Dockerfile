@@ -39,6 +39,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && test "$(/seed/node/bin/node --version)" = "v$NODE_VERSION"
 
 FROM debian:bookworm-slim
+COPY deploy/computer/setup.sh /usr/local/lib/fennec/setup-computer.sh
+RUN bash /usr/local/lib/fennec/setup-computer.sh && rm -rf /var/lib/apt/lists/*
 LABEL org.opencontainers.image.title="Fennec cloud computer" \
       org.opencontainers.image.description="Self-hosted cloud computer for Fennec coding agents" \
       org.opencontainers.image.source="https://github.com/runta-dev/fennec"

@@ -20,13 +20,16 @@ function bucket(context, versions, pointer, { tamper = false } = {}) {
   for (const version of versions) {
     const stage = join(root, `stage-${version}`);
     mkdirSync(stage);
-    writeFileSync(join(stage, 'fen'), `#!/bin/sh\necho "fen ${version} $*"\n`);
-    chmodSync(join(stage, 'fen'), 0o755);
+    mkdirSync(join(stage, 'bin'));
+    mkdirSync(join(stage, 'share', 'fennec'), { recursive: true });
+    writeFileSync(join(stage, 'bin', 'fen'), `#!/bin/sh\necho "fen ${version} $*"\n`);
+    chmodSync(join(stage, 'bin', 'fen'), 0o755);
+    for (const arch of ['amd64', 'arm64']) writeFileSync(join(stage, 'share', 'fennec', `fennec-terminal-linux-${arch}`), `terminal ${version}`);
     const sums = [];
     for (const target of ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64']) {
       const name = `fen-${version}-${target}.tar.gz`;
       const archive = join(root, name);
-      assert.equal(spawnSync('tar', ['-C', stage, '-czf', archive, 'fen']).status, 0);
+      assert.equal(spawnSync('tar', ['-C', stage, '-czf', archive, 'bin', 'share']).status, 0);
       const data = readFileSync(archive);
       objects.set(`fen/v${version}/${name}`, data);
       sums.push(`${createHash('sha256').update(tamper ? Buffer.from('x') : data).digest('hex')}  ${name}\n`);
@@ -82,6 +85,9 @@ test('installs the latest stable fen into ~/.local/bin after checking SHA256', {
   assert.match(result.stdout, /is not in your PATH/);
   const run = spawnSync(join(root, '.local/bin/fen'), ['login'], { encoding: 'utf8' });
   assert.equal(run.stdout.trim(), 'fen 0.5.28 login');
+  for (const arch of ['amd64', 'arm64']) {
+    assert.equal(readFileSync(join(root, '.local/share/fennec', `fennec-terminal-linux-${arch}`), 'utf8'), 'terminal 0.5.28');
+  }
 });
 
 test('FEN_VERSION pins a stable version and FEN_INSTALL_DIR moves the target', { skip: !os || !arch }, async context => {

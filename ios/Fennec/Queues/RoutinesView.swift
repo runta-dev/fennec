@@ -21,8 +21,16 @@ struct RoutinesView: View {
                             HStack(spacing: 10) {
                                 RoutineIcon(source: routine.icon(feed.faces?[routine.name])).frame(width: 20)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                        .foregroundStyle(feed.faces?[routine.name]?.state == "retired" ? .secondary : .primary)
+                                    HStack(spacing: 6) {
+                                        Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                            .foregroundStyle(feed.faces?[routine.name]?.state == "retired" ? .secondary : .primary)
+                                        if let status = feed.faces?[routine.name]?.connectionText {
+                                            Spacer(minLength: 4)
+                                            Text(status).font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(connectionColor(feed.faces?[routine.name]?.connection))
+                                                .accessibilityIdentifier("routine-connection-\(routine.name)")
+                                        }
+                                    }
                                     Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
                                         .foregroundStyle(.secondary).lineLimit(1)
                                 }
@@ -77,6 +85,17 @@ struct RoutineDetailView: View {
         Group {
             if let detail {
                 List {
+                    if let status = face?.connectionText {
+                        Section(L10n.text("desktop.connection_label")) {
+                            Text(status)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(connectionColor(face?.connection))
+                                .accessibilityIdentifier("routine-detail-connection")
+                            if let note = face?.connection_note, !note.isEmpty {
+                                Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     Section(L10n.text("desktop.ingestion_watches")) {
                         Text(detail.status.purpose(face))
                     }
@@ -183,6 +202,7 @@ struct RoutineChannelView: View {
     @State private var busy = false
     @State private var hasOlder = false
     @State private var loadingOlder = false
+    @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
 
     var body: some View {
         NavigationStack {
@@ -287,10 +307,22 @@ struct RoutineChannelView: View {
         catch { failed = true }
     }
 
-    private func merge(_ page: RoutineChannel) {
+    private func merge(_ page: RoutineChannel, isOlder: Bool = false) {
+        let triggeredAt = DispatchTime.now()
+        let isInitial = (channel == nil)
         var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, newer in newer })
         for message in page.messages ?? [] { messages[message.id] = message }
-        channel = RoutineChannel(messages: messages.values.sorted { $0.id < $1.id }, working: page.working, older: hasOlder)
+        let sorted = messages.values.sorted { $0.id < $1.id }
+        channel = RoutineChannel(messages: sorted, working: page.working, older: hasOlder)
+        if !isOlder {
+            NotificationSound.shared.playIfNeeded(
+                project: projectID,
+                messages: sorted,
+                isInitialLoad: isInitial,
+                enabled: notifyRequest,
+                triggeredAt: triggeredAt
+            )
+        }
     }
 
     private func older() async {
@@ -300,7 +332,7 @@ struct RoutineChannelView: View {
         do {
             let page = try await queues.routineChannel(projectID, before: before)
             hasOlder = page.older == true
-            merge(page)
+            merge(page, isOlder: true)
         } catch { failed = true }
     }
 
@@ -348,5 +380,14 @@ private struct ChannelMessageImages: View {
                     }
                 }
             }
+    }
+}
+
+private func connectionColor(_ status: String?) -> Color {
+    switch status {
+    case "connected": return .green
+    case "reauth": return .orange
+    case "error": return .red
+    default: return .secondary
     }
 }

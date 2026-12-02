@@ -191,6 +191,9 @@ check_signature() {
 }
 
 install_app() {
+  step "preparing session service while the installed app remains available"
+  "$app/Contents/MacOS/fen" prepare-session-update "$app/Contents/Resources" 9>&- ||
+    step "session service prewarm unavailable; startup will prepare it"
   if [ -d "$installed_app" ]; then
     backup="/Applications/Fennec.before-$tag-$(date +%m%d).app"
     n=2
@@ -222,7 +225,11 @@ install_app() {
   fi
   rm -rf "$installed_app"
   ditto "$app" "$installed_app"
-  open "$installed_app" 9>&-
+  if [ "${FENNEC_DEV_BACKGROUND:-0}" = 1 ]; then
+    open -g "$installed_app" --args --background 9>&-
+  else
+    open "$installed_app" 9>&-
+  fi
   step "installed and opened"
 }
 

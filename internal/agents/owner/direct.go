@@ -263,7 +263,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
 	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project), Usage: r.Usage}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
 	a.tools.Model = &a.model
 	// Off the critical path as well (FEN-511): the watcher and demand
 	// bookkeeping writes board files under the board lock and compares the

@@ -25,13 +25,16 @@ type Card struct {
 	Vars map[string]any `json:"vars"`
 }
 
-var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
+var displayNames = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok CLI", "grokbot": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
 
 // Regular is whether an agent has enough data for claims about its role:
 // at least 3 sessions and 10 messages from the person. Agents below it
 // still appear, as a guest with a neutral line and no stat, and do not
 // count toward the persona's agent rules.
 func Regular(s Stats) bool { return s.Sessions >= 3 && s.MessagesFromMe >= 10 }
+
+// MaxCrewRows is the most agents the crew card lists, ranked by usage.
+const MaxCrewRows = 5
 
 // crewRoles are the fixed crew card rows. Each agent shows ONE signature
 // stat: the first of its candidates the collector has (sessions and turns
@@ -40,13 +43,14 @@ var crewRoles = map[string]struct {
 	role, line string
 	stats      []string
 }{
-	"cursor": {"The builders", "Launched on your call", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
-	"codex":  {"The camera crew", "Rolls on every scene you call", []string{"busiest_hour_local", "longest_back_and_forth", "sessions"}},
-	"claude": {"The strategist", "Gets your hardest product questions", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
-	"grok":   {"The coordinator", "Keeps the whole studio on your beat", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
-	"pi":     {"The scout", "Tries every idea first", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
-	"kimi":   {"The researcher", "Digs up the details you ask for", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
-	"agy":    {"The architect", "Plans the build with you", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"cursor":  {"The builders", "Launched on your call", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"codex":   {"The camera crew", "Rolls on every scene you call", []string{"busiest_hour_local", "longest_back_and_forth", "sessions"}},
+	"claude":  {"The strategist", "Gets your hardest product questions", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
+	"grok":    {"The coordinator", "Keeps the whole studio on your beat", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"grokbot": {"The operator", "Runs the desk beside you", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"pi":      {"The scout", "Tries every idea first", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
+	"kimi":    {"The researcher", "Digs up the details you ask for", []string{"longest_back_and_forth", "sessions", "busiest_hour_local"}},
+	"agy":     {"The architect", "Plans the build with you", []string{"sessions", "longest_back_and_forth", "busiest_hour_local"}},
 }
 
 // pick returns the agent with the highest positive value, comparing the
@@ -207,11 +211,44 @@ var (
 	OpeningLines = []string{"About you,", "all year,", "and it's all good things..."}
 )
 
-// OpeningNote is the first page's small source line.
-const OpeningNote = "Read from logs already on your computer. No agents asked, no tokens used."
+// OpeningNote is the first page's plain privacy and cost disclaimer.
+const OpeningNote = "Everything runs locally and costs 0 tokens because there are no model calls. Wrapped computes counts and numbers only (sessions, messages, days, and tokens where available), and no session or conversation content is shown, stored, or uploaded."
 
-// CallsignLine frames the persona reveal.
-const CallsignLine = "They gave you a callsign."
+// OpeningSources lists the 8 agents and the local history paths the collectors
+// read.
+const OpeningSources = "Reads local history for 8 agents: Claude Code (~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR), Codex (~/.codex/{sessions,archived_sessions}), Cursor (~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR), Grok CLI (~/.grok/sessions), Grok Bot (~/.grok/agent-host-daemon/sessions), Pi (~/.pi/agent/sessions), Kimi Code (~/.kimi-code/sessions), Antigravity (~/.gemini/antigravity-cli/brain), and Fennec native folders (~/.local/fennec/native*)."
+
+// AgentHistoryPath describes the local history paths that the collector for
+// agent reads on goos.
+func AgentHistoryPath(agent, goos string) string {
+	switch agent {
+	case "claude":
+		return "~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR, ~/.local/fennec/native*/claude"
+	case "codex":
+		return "~/.codex/{sessions,archived_sessions}, ~/.local/fennec/native*/codex"
+	case "cursor":
+		switch goos {
+		case "darwin":
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR, ~/.local/fennec/native*/cursor"
+		case "linux":
+			return "~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR, ~/.local/fennec/native*/cursor"
+		default:
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR, ~/.local/fennec/native*/cursor"
+		}
+	case "grok":
+		return "~/.grok/sessions, ~/.local/fennec/native*/grok"
+	case "grokbot":
+		return "~/.grok/agent-host-daemon/sessions, ~/.local/fennec/native*/grok"
+	case "pi":
+		return "~/.pi/agent/sessions, ~/.local/fennec/native*/pi"
+	case "kimi":
+		return "~/.kimi-code/sessions, ~/.local/fennec/native*/kimi"
+	case "agy":
+		return "~/.gemini/antigravity-cli/brain"
+	default:
+		return ""
+	}
+}
 
 // The tokens card's one-line footnote; the "at least" form shows only when
 // some agent keeps no token counts locally.
@@ -296,7 +333,29 @@ func buildCards(r Report) []Card {
 		}
 		rows = append(rows, row)
 	}
-	lead := pick(r, func(s Stats) int { return s.MessagesFromMe }, func(s Stats) int { return s.Sessions })
+	sort.Slice(rows, func(i, j int) bool {
+		ai, aj := rows[i]["agent"].(string), rows[j]["agent"].(string)
+		si, sj := r.Agents[ai], r.Agents[aj]
+		if si.Sessions != sj.Sessions {
+			return si.Sessions > sj.Sessions
+		}
+		if si.MessagesFromMe != sj.MessagesFromMe {
+			return si.MessagesFromMe > sj.MessagesFromMe
+		}
+		if displayNames[ai] != displayNames[aj] {
+			return displayNames[ai] < displayNames[aj]
+		}
+		return ai < aj
+	})
+	if len(rows) > MaxCrewRows {
+		rows = rows[:MaxCrewRows]
+	}
+	lead := "fennec"
+	if len(rows) > 0 {
+		if top := rows[0]["agent"].(string); r.Agents[top].Sessions > 0 || r.Agents[top].MessagesFromMe > 0 {
+			lead = top
+		}
+	}
 	crew := Card{ID: "crew", Speaker: lead, TemplateID: "crew_v8", Lines: []string{says(lead, "You run a whole crew.")},
 		Footnote: "Directed by you", Vars: map[string]any{"rows": rows}}
 
@@ -316,13 +375,9 @@ func buildCards(r Report) []Card {
 	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Team"}[pp.Team],
 		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
 	bars := StatBars(p.Axes, pp.Night, pp.Team, pp.Chatty)
-	var badges []Badge
-	if r.Badges != nil {
-		badges = r.Badges.Earned
-	}
-	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"You're the " + p.Title, p.Praise},
+	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v10", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: "Your crew agrees.",
-		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "badges": badges, "agents_with_data": CrewSize(r), "callsign": CallsignLine}}
+		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r)}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b

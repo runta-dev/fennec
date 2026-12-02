@@ -1,8 +1,10 @@
 #!/bin/bash
 # Builds the standalone fen CLI archives that ship with every stable release:
 #
-#   fen-<version>-<os>-<arch>.tar.gz    one `fen` binary each, for
-#                                       linux/darwin x amd64/arm64
+#   fen-<version>-<os>-<arch>.tar.gz    bin/fen for linux/darwin x
+#                                       amd64/arm64, and share/fennec/ with
+#                                       the Linux terminal service fen
+#                                       installs on the cloud computer
 #   fen-<version>-notarization.json     Apple's verdict on the darwin binaries
 #   fen-<version>-SHA256SUMS            digests of the archives
 #
@@ -97,6 +99,13 @@ if [[ $signed == 1 ]]; then
   [[ -n "$sign_keychain" && -s "$notary_key" ]] || { echo 'FENNEC_SIGN_KEYCHAIN and FEN_CLI_NOTARY_KEY are required with FENNEC_SIGN_IDENTITY' >&2; exit 1; }
 fi
 
+# The cloud computer runs Fennec's Linux terminal service, which fen uploads
+# while preparing it; every archive carries both architectures, as the app's
+# Resources do, in share/fennec beside bin/fen (FEN-540).
+mkdir -p "$work/share/fennec"
+for arch in amd64 arm64; do
+  (cd "$source_dir" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$work/share/fennec/fennec-terminal-linux-$arch" ./cmd/fennec-terminal)
+done
 for target in "${targets[@]}"; do
   os="${target%-*}" arch="${target#*-}"
   mkdir -p "$work/$target"
@@ -132,9 +141,11 @@ fi
 archives=()
 for target in "${targets[@]}"; do
   archive="fen-$version-$target.tar.gz"
-  chmod 0755 "$work/$target/fen"
+  mkdir -p "$work/stage-$target/bin" "$work/stage-$target/share/fennec"
+  install -m 0755 "$work/$target/fen" "$work/stage-$target/bin/fen"
+  install -m 0755 "$work/share/fennec/"fennec-terminal-linux-* "$work/stage-$target/share/fennec/"
   # COPYFILE_DISABLE keeps macOS tar from adding AppleDouble files.
-  COPYFILE_DISABLE=1 tar -C "$work/$target" -czf "$out_dir/$archive" fen
+  COPYFILE_DISABLE=1 tar -C "$work/stage-$target" -czf "$out_dir/$archive" bin share
   archives+=("$archive")
 done
 (cd "$out_dir" && if command -v sha256sum >/dev/null; then sha256sum "${archives[@]}"; else shasum -a 256 "${archives[@]}"; fi > "fen-$version-SHA256SUMS")
@@ -142,12 +153,12 @@ done
 for target in "${targets[@]}"; do
   mkdir "$work/check-$target"
   tar -C "$work/check-$target" -xzf "$out_dir/fen-$version-$target.tar.gz"
-  [[ "$(ls -A "$work/check-$target")" == fen && -x "$work/check-$target/fen" ]] || { echo "Bad archive for $target" >&2; exit 1; }
-  if [[ $signed == 1 && $target == darwin-* ]]; then codesign --verify --strict "$work/check-$target/fen"; fi
+  [[ -x "$work/check-$target/bin/fen" && -x "$work/check-$target/share/fennec/fennec-terminal-linux-amd64" && -x "$work/check-$target/share/fennec/fennec-terminal-linux-arm64" ]] || { echo "Bad archive for $target" >&2; exit 1; }
+  if [[ $signed == 1 && $target == darwin-* ]]; then codesign --verify --strict "$work/check-$target/bin/fen"; fi
 done
 host="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
-if [[ -x "$work/check-$host/fen" ]]; then
-  usage=$("$work/check-$host/fen" --help 2>&1 || true)
+if [[ -x "$work/check-$host/bin/fen" ]]; then
+  usage=$("$work/check-$host/bin/fen" --help 2>&1 || true)
   [[ "$usage" == *'fen login'* ]] || { echo "fen from the $host archive does not run" >&2; exit 1; }
 fi
 ls -l "$out_dir"/fen-"$version"-*

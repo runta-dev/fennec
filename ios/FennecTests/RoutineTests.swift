@@ -73,4 +73,85 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(feed.ingestions?.first?.purpose(feed.faces?["ci"]), "Keep CI healthy")
         XCTAssertEqual(feed.faces?["ci"]?.script, "echo FIRE")
     }
+
+    func testRoutineFaceDecodesConnectionStatus() throws {
+        let json = """
+        {
+          "ingestions": [{"name": "discord-server-monitor", "builtin": false, "title": "Discord"}],
+          "faces": {
+            "discord-server-monitor": {
+              "what": "Server channels and DMs",
+              "state": "active",
+              "connection": "reauth",
+              "connection_note": "Awaiting QR login"
+            }
+          }
+        }
+        """
+        let feed = try JSONDecoder().decode(RoutineFeed.self, from: Data(json.utf8))
+        let face = try XCTUnwrap(feed.faces?["discord-server-monitor"])
+        XCTAssertEqual(face.connection, "reauth")
+        XCTAssertEqual(face.connection_note, "Awaiting QR login")
+        XCTAssertEqual(face.connectionKey, "desktop.connection_reauth")
+        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "en-US"), "Needs re-login")
+        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
+    }
+
+    func testRoutineMessageDecodesNotifyFlag() throws {
+        let json = """
+        {
+          "messages": [
+            {"id": 1, "agent": true, "notify": true, "body": "Need your decision"},
+            {"id": 2, "agent": true, "notify": false, "body": "Routine update"},
+            {"id": 3, "agent": false, "body": "Hi"}
+          ],
+          "working": false
+        }
+        """
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: Data(json.utf8))
+        let messages = try XCTUnwrap(channel.messages)
+        XCTAssertEqual(messages.count, 3)
+        XCTAssertEqual(messages[0].notify, true)
+        XCTAssertEqual(messages[1].notify, false)
+        XCTAssertNil(messages[2].notify)
+    }
+
+    @MainActor
+    func testNotificationSoundPlaysSameFrameAndUnder50ms() throws {
+        let sound = NotificationSound.shared
+        sound.reset()
+        sound.onPlayForTesting = nil
+        sound.prewarm()
+        XCTAssertTrue(sound.isPrewarmed)
+
+        let baseline = [
+            RoutineMessage(id: 10, body: "History", author: "owner", agent: true, notify: true)
+        ]
+        // Initial load records baseline without chiming.
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: baseline, isInitialLoad: true, enabled: true))
+
+        // Silent owner-agent message must not chime.
+        let silent = baseline + [
+            RoutineMessage(id: 11, body: "Silent", author: "owner", agent: true, notify: false)
+        ]
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: silent, isInitialLoad: false, enabled: true))
+
+        // Notifying owner-agent message chimes immediately on the same update under 50 ms.
+        let loud = silent + [
+            RoutineMessage(id: 12, body: "Decision needed", author: "owner", agent: true, notify: true)
+        ]
+        let delay = sound.playIfNeeded(project: "fennec", messages: loud, isInitialLoad: false, enabled: true)
+        let measured = try XCTUnwrap(delay, "expected prewarmed sound playback to start")
+        XCTAssertLessThan(measured, 50.0, "iOS trigger-to-play latency \(measured) ms exceeded 50 ms budget")
+
+        // Same message id must not double-chime.
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: loud, isInitialLoad: false, enabled: true))
+
+        // Disabled notification setting suppresses playback.
+        let muted = loud + [
+            RoutineMessage(id: 13, body: "Muted", author: "owner", agent: true, notify: true)
+        ]
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: muted, isInitialLoad: false, enabled: false))
+        sound.reset()
+    }
 }

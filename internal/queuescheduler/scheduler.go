@@ -21,6 +21,8 @@ import (
 // title, and the agent's own status word with when that word last changed.
 type Session struct {
 	ID, State, Title, Status string
+	Project                  string
+	Request                  int
 	App                      string // herdr-core's status app, e.g. "claude-code"
 	Address                  string // herdr-core terminal address, for ending it
 	// Kind and Msg detail a blocked agent's status: "question" or

@@ -493,7 +493,7 @@ impl FennecWindow {
                         return;
                     }
                     let mut changed = false;
-                    let mut play_sound = false;
+                    let mut play_notify: Option<(String, u64)> = None;
                     let shown = this.channel_project().map(str::to_owned);
                     for (p, head) in heads {
                         changed |= this.update_main_preview_notice(&p, head.next, &head.preview, &head.notice);
@@ -504,17 +504,14 @@ impl FennecWindow {
                             *read = agent;
                         }
                         if this.main.note_notify(&p, head.notify) {
-                            play_sound = true;
+                            play_notify = Some((p.clone(), head.notify));
                         }
                         if this.main.heads.insert(p, agent) != Some(agent) {
                             changed = true;
                         }
                     }
-                    if play_sound && !crate::preview::active() && this.app_preferences.value.notification_sounds {
-                        cx.background_spawn(async {
-                            let _ = crate::control::call("desktop.notice.sound", serde_json::json!({}));
-                        })
-                        .detach();
+                    if let Some((project, message_id)) = play_notify {
+                        this.play_notify_sound(&project, message_id, std::time::Instant::now());
                     }
                     if changed {
                         cx.notify();
@@ -764,6 +761,27 @@ impl FennecWindow {
         if moved && self.side_tab == SideTab::Usage {
             self.usage_tab_opened(cx);
         }
+        // FEN-550: chime in the same update that inserts a newly arrived
+        // notifying owner-agent message, rather than waiting for follow_main_heads.
+        let play_notify = self.main.project.clone().and_then(|project| {
+            let newest_notify = channel
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.agent && m.notify)
+                .map_or(0, |m| m.id);
+            if !self.main.loaded {
+                // First load establishes the baseline without chiming (and
+                // floors at last_id so an older notifying message outside the
+                // initial page cannot trigger a late chime from main_heads).
+                self.main.note_notify(&project, newest_notify.max(channel.last_id()));
+                None
+            } else if newest_notify > 0 && self.main.note_notify(&project, newest_notify) {
+                Some((project, newest_notify))
+            } else {
+                None
+            }
+        });
         self.main.channel = channel;
         self.main.loaded = true;
         self.main.load_failed = false;
@@ -771,6 +789,16 @@ impl FennecWindow {
         if !same || self.main.pending.len() != pending || crate::bench::old_idle() {
             crate::bench::cause("channel_read");
             cx.notify();
+        }
+        if let Some((project, message_id)) = play_notify {
+            self.play_notify_sound(&project, message_id, now);
+        }
+    }
+
+    /// FEN-550: plays the prewarmed in-process notification chime when enabled.
+    fn play_notify_sound(&self, project: &str, message_id: u64, triggered_at: std::time::Instant) {
+        if !crate::preview::active() && self.app_preferences.value.notification_sounds {
+            crate::sound::play(project, message_id, triggered_at);
         }
     }
 
@@ -1077,6 +1105,8 @@ impl FennecWindow {
             &self.main.channel.messages,
             self.requests.get(&project).map(Vec::as_slice),
         );
+        super::computer::retain(&visible.iter().filter(|message| !self.overlay_open() && plan.spacer(&message.id.to_string()).is_none()).filter_map(|message| message.computer.as_ref())
+            .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>());
         for m in visible {
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {
@@ -1118,6 +1148,18 @@ impl FennecWindow {
                     body: SharedString::from(m.body.clone()),
                     images,
                     actions: self.form_actions(&project, m.id, form, window, cx),
+                    divider_spacer,
+                    ..Default::default()
+                });
+                continue;
+            }
+            if let Some(computer) = m.computer.as_ref().filter(|_| m.agent) {
+                rows.push(bubbles::Row {
+                    key: row_key,
+                    agent: true,
+                    at: m.at.clone(),
+                    body: if computer.state == "done" { SharedString::default() } else { SharedString::from(m.body.clone()) },
+                    images: Some(self.computer_message(computer, window)),
                     divider_spacer,
                     ..Default::default()
                 });

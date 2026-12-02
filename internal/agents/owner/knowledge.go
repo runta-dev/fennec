@@ -86,6 +86,9 @@ func (t Tools) knowledge(raw json.RawMessage) (string, error) {
 		}
 		var b strings.Builder
 		b.WriteString(text)
+		if c.ID == board.AgendaDoc {
+			fmt.Fprintf(&b, "\n\nreview_revision: %s\n", board.AgendaReviewRevision(c.Body))
+		}
 		if changes, err := t.Store.KnowledgeChanges(t.Project, c.ID); err == nil && len(changes) > 0 {
 			b.WriteString("\n\n# Recent changes\n")
 			writeChanges(&b, changes, 5, t.zone())

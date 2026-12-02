@@ -13,6 +13,11 @@ use super::segment_slide;
 use crate::ui::{self, c};
 use gpui::{canvas, fill};
 
+pub(super) const SIDE_TAB_HEIGHT: f32 = 26.0;
+pub(super) const SIDE_TAB_PX: f32 = 11.0;
+pub(super) const SIDE_TAB_FONT_SIZE: f32 = 13.0;
+pub(super) const SIDE_TAB_GAP: f32 = 4.0;
+
 impl FennecWindow {
     /// The pane's top row. Like the sidebar's, it moves the window; the
     /// buttons keep their clicks to themselves.
@@ -80,12 +85,12 @@ impl FennecWindow {
                 .debug_selector(move || id.into())
                 .relative()
                 .flex_none()
-                .h(px(26.0))
-                .px(px(11.0))
+                .h(px(SIDE_TAB_HEIGHT))
+                .px(px(SIDE_TAB_PX))
                 .flex()
                 .items_center()
                 .rounded(px(13.0))
-                .text_size(px(13.0))
+                .text_size(px(SIDE_TAB_FONT_SIZE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c("f_muted").blend(c("f_text").opacity(lit)))
                 .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
@@ -124,7 +129,7 @@ impl FennecWindow {
         h_flex()
             .relative()
             .flex_none()
-            .gap(px(4.0))
+            .gap(px(SIDE_TAB_GAP))
             // The pill, under the labels, between the two tabs' bounds of
             // this frame (prepaint runs for the whole tree before paint).
             .child(

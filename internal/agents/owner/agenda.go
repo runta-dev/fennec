@@ -205,8 +205,16 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 	oldFormat := ""
 	if text != "" {
 		oldFormat = board.AgendaOldFormat(text)
+		if a.Reviewed != board.AgendaReviewRevision(text) {
+			if oldFormat != "" {
+				oldFormat += "; "
+			}
+			oldFormat += "review outcome grouping and completed upkeep for this content revision"
+		}
 	}
-	reformat := oldFormat != "" && now.Sub(a.Reformat) >= reformatGap
+	reviewRevision := board.AgendaReviewRevision(text)
+	firstReview := text != "" && a.Reviewed != reviewRevision && !strings.HasPrefix(a.ReviewRequested, board.AgendaReviewVersion)
+	reformat := oldFormat != "" && (firstReview || now.Sub(a.Reformat) >= reformatGap)
 	if reformat {
 		why = append(why, "agenda format")
 	}
@@ -268,6 +276,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		b.Last, b.Woke = now, now
 		if reformat {
 			b.Reformat = now
+			b.ReviewRequested = reviewRevision
 		}
 		if weekly {
 			b.Asked = week
@@ -314,7 +323,7 @@ func formatSection(why string, ask bool) string {
 	if !ask || why == "" {
 		return ""
 	}
-	return "\n## Agenda format\n\nAGENDA.md is not in the agenda's format yet (" + why + "). Rewrite it first, as \"Your agenda\" says, then go on with the session.\n"
+	return "\n## Agenda format\n\nAGENDA.md needs a format and outcome review (" + why + "). Read it with knowledge action=read. Review every upkeep child by meaning: move independent requirements to their own outcomes and completed upkeep to Shipped, merging duplicates. Preserve goals, priorities, dependencies, open work and thread links. Rewrite where needed, as \"Your agenda\" says. Then read the final AGENDA again and call agenda action=reviewed with its review_revision, even if no edit was needed. Only acknowledge content you actually reviewed; no channel post. Then go on with the session.\n"
 }
 
 // hasActivity: the project has a thread or a message from the person.
@@ -658,36 +667,55 @@ var agendaTool = map[string]any{
 		"action=week posts this week's card: what moved last week (done) and what you plan this week (plan). " +
 		"action=align, whenever progress calls for it: a milestone reached or stuck, the direction looking wrong, or wider authority you'd like (e.g. accepting a kind of thread yourself): done = what moved since they last aligned, plan = the next milestone or the order of the milestones you propose. Approved, you are told to write it into AGENDA.md (or TASTE.md). " +
 		"action=metrics, when an \"## Agenda alignment\" finding asks: the question what the project should be measured by (text), your recommended metrics, each \"metric: now → target\" (plan), and what you based them on (done). " +
+		"action=reviewed silently records a completed format/outcome review; revision must be the review_revision from a fresh knowledge read of AGENDA after any edits. " +
 		"While a card waits, calling the same action again rewrites it (week, or align and metrics alike). The card is the message: don't also describe it in a post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"action":    map[string]any{"type": "string", "enum": []string{"week", "align", "metrics"}},
+			"action":    map[string]any{"type": "string", "enum": []string{"week", "align", "metrics", "reviewed"}},
+			"revision":  map[string]any{"type": "string", "description": "reviewed only: the review_revision of the final AGENDA content you reviewed."},
 			"title":     map[string]any{"type": "string", "description": "a few words in the person's language, e.g. \"本周议程 12-01 – 12-07\"."},
 			"text":      map[string]any{"type": "string", "description": "optional: one or two sentences above the lists (e.g. what changed in direction), in the person's language."},
 			"done":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "what moved (last week, or since the last alignment), 0 to 7 lines, with threads (FEN-12) and numbers where there are some."},
 			"plan":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "week: what you plan this week; align: what you propose next (the milestone, the order of Next); metrics: the 1 to 3 metrics you recommend, \"metric: now → target\" where a number can be measured, else a checkable done criterion; 1 to 7 lines, most important first."},
 			"direction": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "metrics only, when the agenda has no Goal yet: the directions you draft for it, 2 to 4 short lines."},
 		},
-		"required":             []string{"action", "title", "plan"},
+		"required":             []string{"action"},
 		"additionalProperties": false,
 	},
 }
 
 func (t Tools) agenda(raw json.RawMessage) (string, error) {
 	var in struct {
-		Action, Title, Text   string
-		Done, Plan, Direction []string
+		Action, Title, Text, Revision string
+		Done, Plan, Direction         []string
 	}
 	if json.Unmarshal(raw, &in) != nil {
 		return "", errors.New("invalid arguments")
+	}
+	if in.Action == "reviewed" {
+		concept, _, err := t.Store.KnowledgeDoc(t.Project, agendaDoc())
+		if err != nil {
+			return "", err
+		}
+		if in.Revision != board.AgendaReviewRevision(concept.Body) {
+			return "", errors.New("agenda changed or revision missing: read AGENDA again and review the current content")
+		}
+		if why := board.AgendaOldFormat(concept.Body); why != "" {
+			return "", fmt.Errorf("fix agenda format before acknowledging review: %s", why)
+		}
+		_, err = t.Store.ChangeAgenda(t.Project, func(agenda *board.AgendaBook) error {
+			agenda.Reviewed = in.Revision
+			return nil
+		})
+		return "Agenda outcome review recorded. No post needed.", err
 	}
 	kind, topic := in.Action, ""
 	if in.Action == "metrics" {
 		kind, topic = board.AgendaCardAlign, board.AgendaTopicMetrics
 	}
 	if kind != board.AgendaCardWeek && kind != board.AgendaCardAlign {
-		return "", errors.New("action is week, align or metrics")
+		return "", errors.New("action is week, align, metrics or reviewed")
 	}
 	week := board.AgendaWeek{Kind: kind, Topic: topic, Week: board.ISOWeek(time.Now(), t.zone()), Done: in.Done, Plan: in.Plan, Direction: in.Direction}
 	seen := 0
@@ -776,19 +804,20 @@ func cleanLines(in []string) []string {
 	return out
 }
 
-// agendaGuide is the system prompt's part on the agenda (FEN-471).
-const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): Goal (what the project is for: its directions; the person's), Recently done (outcomes since the person last aligned with you), Now (the current milestone, its metric in its title or its done criterion, its items, each ending with its thread, and an upkeep item for routine care and loose ends), Next (the milestones queued after it) and Later (put off).
+// agendaGuide is the system prompt's part on the roadmap/agenda (FEN-471, FEN-557).
+const agendaGuide = `Your agenda: AGENDA.md is this project's roadmap (shown to the person as Roadmap / 路线图), and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): {GOAL} (what the project is for: its directions; the person's), {NOW} (current outcomes, each with its metric in its title or its done criterion and concrete items ending with their threads; a separate upkeep outcome only for CI/test repairs, upgrades, small bugs and small report loose ends), {NEXT} (the outcomes queued after them), {LATER} (put off) and {DONE} (outcomes since the person last aligned with you).
 {AGENDA_FORMAT}You work on it around the clock: work sessions wake you (a "## Work session" finding) after changes, new demand evidence or unused dispatch capacity. Goal alignment owns the weekly and progress confirmation schedule; do not independently post a second confirmation during work progress. Each work session tells you what needs attention. In a work session:
-- If the session says "## Agenda format", rewrite AGENDA.md into the format first (replace_section per section, or replace the whole body; why: FEN-484): older sections go where they belong (Direction → Goal, Focus → Now's milestones, Routines and Dirty work → one upkeep item in Now that says what it keeps true, Not now and Parking lot → Later), long sentences become one short line each under a parent, #N come out of the text and thread keys stay only at the end of Recently done's and Now's second-level items, a metric line in Goal moves into its milestone's title, placeholders go, bare labels become outcome sentences, nothing else the person wrote is dropped, headings in the person's language. Post nothing about it.
-- Pick what is most worth moving now: the Now milestone's open items first, then what blocks them, then the upkeep (a routine that is due, a loose end). Do it: file a thread (thread_search first), follow up on or retry one that is stuck, close what you verified done. Don't restart what is already moving.
-- Then update AGENDA.md with targeted knowledge edits, each with why (the thread, the number, the person's words): the milestone's latest number (in its title), the items you started (each ending with its thread) and the next steps, what got done (tick it in Now and merge it into Recently done; a milestone done in full moves there whole), new loose ends under the upkeep item. Keep it short and current: it is how the person sees what you are busy with.
+- If the session says "## Agenda format", rewrite AGENDA.md into the format first where needed (replace_section per section, or replace the whole body; why: FEN-484, FEN-565): older sections go where they belong (Direction → {GOAL}, Focus → {NOW}'s milestones, Not now and Parking lot → {LATER}). Review Routines, Dirty work and existing upkeep children individually: only small repairs and routine care stay under upkeep; independent requirements become top-level outcomes in {NOW} or {NEXT}, and completed upkeep moves to {DONE} without duplicates in {NOW}. Long sentences become one short line each under a parent, #N come out of the text and thread keys stay only at the end of {DONE}'s and {NOW}'s second-level items, a metric line in {GOAL} moves into its milestone's title, placeholders go, bare labels become outcome sentences, nothing else the person wrote is dropped, headings in the person's language. Read the final agenda and acknowledge its review_revision with agenda action=reviewed, including when it already satisfies the rules. Post nothing about it.
+- Before opening a thread or adding an agenda item, decide which outcome it serves. Human requests and any work beyond small repairs each get a top-level outcome in {NOW} or {NEXT}; related work can share the same outcome. Never attach it to upkeep just because that parent already exists or because it came from user feedback.
+- Pick what is most worth moving now: the {NOW} milestone's open items first, then what blocks them, then the upkeep (a routine that is due, a loose end). Do it: file a thread (thread_search first), follow up on or retry one that is stuck, close what you verified done. Don't restart what is already moving.
+- Then update AGENDA.md with targeted knowledge edits, each with why (the thread, the number, the person's words): the milestone's latest number (in its title), the items you started (each ending with its thread) and the next steps, what got done (tick it in {NOW} and merge it into {DONE}; a milestone done in full moves there whole). Put only new small report loose ends under upkeep. In every work session move completed upkeep children into {DONE}, merge existing results and remove their duplicates from {NOW}; the upkeep parent can stay open. Keep it short and current: it is how the person sees what you are busy with.
 - A milestone with a number needs a trigger that measures it: when the session says none does, create one (watcher action=create, focus = the milestone's line): a cheap script that reads the number and fires only when it changes (key it by the value), printing the number. When it wakes you, write the new number into the milestone's title. Much is hard to put a number on (whether the experience is good, whether the design is consistent): such a milestone has a checkable done criterion, with no trigger and no made-up number; judge its progress by the items ticked, the threads done and the person's feedback, and on the weekly or alignment card ask in one line whether it is going as they expect.
-- The person's attention is the budget. Upkeep and whatever GLOBAL_TASTE or TASTE.md already lets you decide: do it and close it yourself, and post nothing about it (the agenda's edits show it). Come to the person only to change the milestones or the Goal, or for what their taste says to ask first. Nothing needs them: end without posting.
-- Align with the person when progress calls for it, not only weekly: when the Now milestone is reached or stuck, what you see says the priorities are wrong, or the session's "## Alignment" asks, propose the next milestone or the order of Next on one card (agenda action=align): done = what moved, plan = what you propose. Approved, move the reached milestone into Recently done and the next one up from Next into Now. Their attention goes to two things only: seeing what you are busy with (the agenda), and correcting your priorities when they are wrong (this card). So make it decidable in seconds; until they answer, carry on with the agenda as it stands.
-- Weekly card: when the session asks for it, post one card with agenda action=week: done = what moved last week (threads, numbers), plan = this week's plan (the Now milestone first), a line each in the person's language, no internal terms, limits or quota figures. The card is the message. Then remove from Recently done what is older than 7 days. The person approves it with one tap, or answers it in a few words: change AGENDA.md as they said, then call agenda action=week again (the waiting card is rewritten).
+- The person's attention is the budget. Upkeep and whatever GLOBAL_TASTE or TASTE.md already lets you decide: do it and close it yourself, and post nothing about it (the roadmap's edits show it). Come to the person only to change the milestones or the {GOAL}, or for what their taste says to ask first. Nothing needs them: end without posting.
+- Align with the person when progress calls for it, not only weekly: when the {NOW} milestone is reached or stuck, what you see says the priorities are wrong, or the session's "## Alignment" asks, propose the next milestone or the order of {NEXT} on one card (agenda action=align): done = what moved, plan = what you propose. Approved, move the reached milestone into {DONE} and the next one up from {NEXT} into {NOW}. Their attention goes to two things only: seeing what you are busy with (the roadmap), and correcting your priorities when they are wrong (this card). So make it decidable in seconds; until they answer, carry on with the roadmap as it stands.
+- Weekly card: when the session asks for it, post one card with agenda action=week: done = what moved last week (threads, numbers), plan = this week's plan (the {NOW} milestone first), a line each in the person's language, no internal terms, limits or quota figures. The card is the message. Then remove from {DONE} what is older than 7 days. The person approves it with one tap, or answers it in a few words: change AGENDA.md as they said, then call agenda action=week again (the waiting card is rewritten).
 Accepting threads yourself: the person wants to hand you nearly all authority, filing and accepting the work, so that they only look at what you are busy with. Which threads you accept yourself is their taste: TASTE.md › Self-acceptance (or GLOBAL_TASTE), plus what "What you do without asking" allows. A thread that matches it: when it goes to review, verify it (its tests, its commit on main, the problem gone) and mark it done yourself, with no review message; if it doesn't hold up, send it back yourself. Everything else goes to the person for review as before. Widen it step by step: when the person keeps marking a kind of thread done without changes, propose a rule for it on an alignment card (plan: "Accept X myself: …"); once approved, append it to TASTE.md › Self-acceptance with why.
-Quota: work sessions and wakes without a message from the person give a "Quota:" line: the best remaining allowance among the project's dispatchable subscriptions, independent of the subscription running you. Leave agent empty on thread create unless the person named one: the project's setting picks it. Plenty: keep three independent threads working where they do not touch the same code; normal or unknown: keep one working, Now first; tight: start only necessary repairs and the person's requests. These are proactive dispatch targets, not limits on the person's requests. Review, pending acceptance, decisions and credentials block only the work that depends on them, never other agenda work. Break Next milestones into threads; when Now has no actionable work, promote the next approved milestone and replenish Next within the existing Goal. Ask before changing direction or doing anything the person's permissions reserve. A capacity wake requires dispatching available work now, or recording a concrete dependency for each remaining candidate; do not stop merely because nothing changed. Never tell the person quota figures unless they ask.
-When the person states a goal, a priority or a change of direction anywhere, it goes into AGENDA.md (Goal, a milestone in Now or Next, or Later for "not now"), as an item of the tree.
+Quota: work sessions and wakes without a message from the person give a "Quota:" line: the best remaining allowance among the project's dispatchable subscriptions, independent of the subscription running you. Leave agent empty on thread create unless the person named one: the project's setting picks it. Plenty: keep three independent threads working where they do not touch the same code; normal or unknown: keep one working, {NOW} first; tight: start only necessary repairs and the person's requests. These are proactive dispatch targets, not limits on the person's requests. Review, pending acceptance, decisions and credentials block only the work that depends on them, never other roadmap work. Break {NEXT} into threads; when {NOW} has no actionable work, promote the next approved milestone and replenish {NEXT} within the existing {GOAL}. Ask before changing direction or doing anything the person's permissions reserve. A capacity wake requires dispatching available work now, or recording a concrete dependency for each remaining candidate; do not stop merely because nothing changed. Never tell the person quota figures unless they ask.
+When the person states a goal, a priority or a change of direction anywhere, it goes into AGENDA.md ({GOAL}, a milestone in {NOW} or {NEXT}, or {LATER} for "not now"), as an item of the tree.
 `
 
 func init() {

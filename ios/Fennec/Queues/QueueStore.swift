@@ -919,6 +919,16 @@ extension QueueStore {
                              description: "Top-level sections use the iOS bottom tab bar.", status: "draft", generated_by: "claude",
                              body: "Top-level sections (Sessions, Projects) live in a bottom tab bar."),
         ]
+        store.knowledgeNotes["fennec/AGENDA"] = KnowledgeConcept(
+            id: "AGENDA", type: "Agenda", title: "AGENDA.md", fixed: true,
+            sections: [
+                AgendaSection(title: "Goal", role: "goal", body: "- Hand work to agents asynchronously\n- Keep desktop and mobile fast and restrained"),
+                AgendaSection(title: "Recently done", role: "done", body: "- [x] Roadmap rename and section ordering"),
+                AgendaSection(title: "Now", role: "now", body: "- [ ] Ship Fennec iOS to App Store\n- [ ] Keep desktop interactions under 200 ms"),
+                AgendaSection(title: "Next", role: "next", body: "- [ ] Keep review queue under half a day"),
+                AgendaSection(title: "Later", role: "later", body: "- Keep routines quiet when nothing changed"),
+            ]
+        )
         store.me = "you"
         store.loaded = true
         store.lastSync = .now

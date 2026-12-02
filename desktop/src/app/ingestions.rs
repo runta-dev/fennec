@@ -362,14 +362,36 @@ impl FennecWindow {
                         .min_w_0()
                         .gap(px(1.0))
                         .child(
-                            div()
-                                .h(px(super::CARD_TITLE_LINE))
-                                .line_height(px(super::CARD_TITLE_LINE))
-                                .truncate()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(c(if face.is_some_and(|face| face.state == "retired") { "f_muted" } else { "f_text" }))
-                                .child(title_of(st)),
+                            h_flex()
+                                .w_full()
+                                .gap(px(6.0))
+                                .items_center()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .h(px(super::CARD_TITLE_LINE))
+                                        .line_height(px(super::CARD_TITLE_LINE))
+                                        .truncate()
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(c(if face.is_some_and(|face| face.state == "retired") { "f_muted" } else { "f_text" }))
+                                        .child(title_of(st)),
+                                )
+                                .when_some(face.and_then(connection_badge), |d, (label, color)| {
+                                    d.child(
+                                        div()
+                                            .debug_selector({
+                                                let n = st.name.clone();
+                                                move || format!("ingestion-connection-{n}")
+                                            })
+                                            .flex_none()
+                                            .text_size(px(11.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(c(color))
+                                            .child(label),
+                                    )
+                                }),
                         )
                         .child(
                             h_flex()
@@ -821,10 +843,28 @@ impl FennecWindow {
                 if advanced { chevron } else { chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2))) }
             })
             .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(t("ingestion_implementation")));
+        let connection = face.and_then(connection_badge).map(|(label, color)| {
+            let note = face.map(|f| f.connection_note.trim()).unwrap_or("");
+            section(
+                t("connection_label"),
+                v_flex()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .debug_selector(|| "ingestion-detail-connection".into())
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c(color))
+                            .child(label),
+                    )
+                    .when(!note.is_empty(), |d| d.child(para(note.to_owned()))),
+            )
+        });
         let name = title_of(st);
         v_flex()
             .gap(px(22.0))
             .children(trouble)
+            .children(connection)
             .child(section(t("ingestion_watches"), para(what_of(st, face))))
             .child(section(t("routine_when"), para(routine_schedule(st, face, now))))
             .child(section(t("ingestion_recent_catches"), recent))
@@ -1337,6 +1377,17 @@ const WATCHER_ICON: f32 = 16.0;
 /// FEN-445: the icon's ink, as a share of the text colour (Grok Bot's
 /// `--sand-text-secondary`: #1c1c1c at 68 % light, #f5f5f5 at 66 % dark).
 const ICON_ALPHA: f32 = 0.68;
+
+fn connection_badge(face: &board::WatcherFace) -> Option<(String, &'static str)> {
+    let (key, color) = match face.connection.as_str() {
+        "connected" => ("connection_connected", "ok"),
+        "reauth" => ("connection_reauth", "working"),
+        "error" => ("connection_error", "danger"),
+        "disconnected" => ("connection_disconnected", "f_muted"),
+        _ => return None,
+    };
+    Some((t(key), color))
+}
 
 /// FEN-445: when a watcher last woke Fennec, as a Sessions card says an
 /// age ("5m", "2h", "3d"); None when it never did.

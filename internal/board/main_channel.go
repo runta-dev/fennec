@@ -29,8 +29,9 @@ import (
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
-	ID     int    `json:"id"`
-	Author string `json:"author"`
+	Computer *ComputerMessage `json:"computer,omitempty"`
+	ID       int              `json:"id"`
+	Author   string           `json:"author"`
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
 	Agent bool `json:"agent,omitempty"`
@@ -121,8 +122,9 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
-	Messages       []MainMessage            `json:"messages"`
-	NeedsFollowups map[string]NeedsFollowup `json:"needs_followups,omitempty"`
+	Messages            []MainMessage                 `json:"messages"`
+	NeedsFollowups      map[string]NeedsFollowup      `json:"needs_followups,omitempty"`
+	ConnectionFollowups map[string]ConnectionFollowup `json:"connection_followups,omitempty"`
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
@@ -222,11 +224,19 @@ func (s Store) readMain(project string) (MainChannel, error) {
 			return c, stateErr
 		}
 	}
+	if err == nil && c.ConnectionFollowups == nil {
+		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), &c.ConnectionFollowups); stateErr != nil && !errors.Is(stateErr, ErrNotFound) {
+			return c, stateErr
+		}
+	}
 	if c.Messages == nil {
 		c.Messages = []MainMessage{}
 	}
 	if c.Next < 1 {
 		c.Next = 1
+	}
+	if err == nil {
+		err = s.readComputers(project, &c)
 	}
 	return c, err
 }
@@ -278,10 +288,16 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		}
 	}
 	bare := channel.Bare()
+	if err := s.writeComputers(project, bare); err != nil {
+		return err
+	}
 	if err := writeJSON(s.mainPath(project), bare); err != nil {
 		return err
 	}
 	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), bare.ConnectionFollowups); err != nil {
 		return err
 	}
 	*channel = bare
@@ -563,7 +579,13 @@ func (c MainChannel) After(id int) MainChannel {
 		return c
 	}
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
-	c.Messages = append([]MainMessage{}, c.Messages[i:]...)
+	messages := make([]MainMessage, 0, len(c.Messages)-i)
+	for _, message := range c.Messages[:i] {
+		if message.Computer != nil {
+			messages = append(messages, message)
+		}
+	}
+	c.Messages = append(messages, c.Messages[i:]...)
 	c.Ends = nil
 	return c
 }
@@ -739,6 +761,7 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
 	files := ""
 	var heads MainHeads
 	for {
+		signal := changedSignal()
 		projects, err := s.Projects()
 		if err != nil {
 			return MainHeads{}, err
@@ -766,7 +789,7 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
 		select {
 		case <-ctx.Done():
 			return heads, nil
-		case <-changedSignal():
+		case <-signal:
 		case <-time.After(min(headsPoll, time.Until(deadline))):
 		}
 	}

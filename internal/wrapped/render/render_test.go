@@ -84,14 +84,18 @@ func TestFirstPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := regexp.MustCompile(`(?s)<div id="start".*?<script>`).FindString(string(page))
-	// The shared header carries the year, the one allowed number here.
+	// The shared header carries the year and the disclaimer uses digits (0 tokens, 8 agents);
+	// the opening headline and subtitle stay digit-free.
 	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(noHeader(start), " "))
-	for _, want := range []string{"Your agents have", "been talking.", "About you,", "all year,", "and it's all good things...", "Read from logs already on your computer. No agents asked, no tokens used.", "Start", "Sharing as"} {
+	for _, want := range []string{"Your agents have", "been talking.", "About you,", "all year,", "and it's all good things...",
+		wrapped.OpeningNote, wrapped.OpeningSources, "0 tokens", "8 agents", "Start", "Sharing as"} {
 		if !strings.Contains(visible, want) {
 			t.Errorf("first page lacks %q", want)
 		}
 	}
-	if regexp.MustCompile(`[0-9]`).MatchString(visible) || strings.Contains(string(page), "Add a line") || strings.Contains(string(page), `class="paste"`) ||
+	withoutNote := regexp.MustCompile(`(?s)<div class="note">.*?</div>`).ReplaceAllString(noHeader(start), " ")
+	visibleWithoutNote := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(withoutNote, " "))
+	if regexp.MustCompile(`[0-9]`).MatchString(visibleWithoutNote) || strings.Contains(string(page), "Add a line") || strings.Contains(string(page), `class="paste"`) ||
 		strings.Contains(string(page), `class="card c1"`) || !strings.Contains(start, `id="nm"`) || strings.Contains(start, `class="spot"`) || !strings.Contains(start, `<img class="sil"`) ||
 		!strings.Contains(start, `<section class="card first on"`) || !strings.Contains(start, `<div class="top">`) || !strings.Contains(start, `<div class="foot">`) ||
 		!strings.Contains(start, `<div class="label">Your year</div>`) ||
@@ -115,11 +119,15 @@ func TestCardCopyAndArt(t *testing.T) {
 	}
 	p, _ = Card(r, pos(r, "persona"))
 	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), `<div class="stats">`) ||
-		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `<div class="frame">They gave you a callsign.</div><div class="lede">You&#39;re the</div>`) || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
+		!strings.Contains(string(p), `<div class="lede">You&#39;re the</div>`) ||
+		!strings.Contains(string(p), `class="hero h o persona-name`) ||
+		strings.Contains(strings.ToLower(string(p)), "callsign") ||
+		strings.Contains(string(p), `class="frame"`) ||
+		!strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
 	}
 	// Three spectrums with poles at both ends; no conclusion word on the left, no numbers.
-	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(regexp.MustCompile(`(?s)<div class="stats">.*?(<div class="ach">|<div class="foot">)`).FindString(string(p)), " "))
+	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(regexp.MustCompile(`(?s)<div class="stats">.*?(<div class="hl">|<div class="foot">)`).FindString(string(p)), " "))
 	if strings.Count(string(p), `<div class="sb `) != 3 || regexp.MustCompile(`[0-9]`).MatchString(visible) || strings.Contains(string(p), `class="row"`) ||
 		strings.Contains(string(p), `class="sn"`) || strings.Contains(string(p), `class="lv"`) ||
 		!strings.Contains(visible, "Night") || !strings.Contains(visible, "Day") {
@@ -159,10 +167,10 @@ func TestOutputDirMustBeIgnored(t *testing.T) {
 func TestWriteHTMLWithoutChrome(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	var log strings.Builder
-	if err := Write(report(t), dir, "", "", "", &log); err != nil {
+	if err := Write(report(t), dir, "", "", &log); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || !strings.Contains(log.String(), "no local Chrome") || !strings.Contains(log.String(), "music.mp3") {
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || !strings.Contains(log.String(), "no local Chrome") || !strings.Contains(log.String(), "music.mp3") || strings.Contains(log.String(), "--music") {
 		t.Fatalf("log %q %v", log.String(), err)
 	}
 }
@@ -192,7 +200,7 @@ func TestTokensCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(page)
-	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, `<b>05</b> / Your models`, `<b>06</b> / Your persona`, `<b>07</b> / Your playbook`,
+	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, `<b>05</b> / Your models`, `<b>06</b> / Your title`, `<b>07</b> / Your playbook`,
 		">903 million<", `<span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.",
 		"<div class=\"note\">Counted from local input, output and cached token logs.</div>"} {
 		if !strings.Contains(html, want) {
@@ -255,7 +263,7 @@ func TestDisplayNameFallbacks(t *testing.T) {
 func TestNameStaysOutOfJSON(t *testing.T) {
 	r := report(t)
 	dir := filepath.Join(t.TempDir(), "out")
-	if err := Write(r, dir, "", "", "Fixture Sharer", io.Discard); err != nil {
+	if err := Write(r, dir, "", "Fixture Sharer", io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	page, _ := os.ReadFile(filepath.Join(dir, "index.html"))
@@ -477,8 +485,13 @@ func TestStartArt(t *testing.T) {
 }
 
 func TestOpeningSaysLocal(t *testing.T) {
-	if p, _ := Deck(report(t), Options{}); !strings.Contains(string(p), `<div class="note">Read from logs already on your computer. No agents asked, no tokens used.</div>`) {
-		t.Fatal("opening lacks the local-records line")
+	p, err := Deck(report(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<div class="note"><p>` + html.EscapeString(wrapped.OpeningNote) + `</p><p class="srcs">` + html.EscapeString(wrapped.OpeningSources) + `</p></div>`
+	if !strings.Contains(string(p), want) {
+		t.Fatalf("opening lacks the local-records disclaimer %q", want)
 	}
 }
 
@@ -506,28 +519,81 @@ func TestShareWithImage(t *testing.T) {
 	}
 }
 
-// Achievement tiles carry their tier; Legendary sparkles sit at the
-// corners and never cover the text. Only the story page animates them,
-// and reduced motion turns that off. A static sheen must not sit on the tile.
-func TestBadgeTierCSS(t *testing.T) {
+// Highlights render as a big brand-orange Bricolage number with one small emoji
+// plus a short dark playful line, with no tiers, badges, borders, or decoration.
+func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	css, _ := assets.ReadFile("assets/style.css")
 	s := string(css)
-	for _, want := range []string{".c5 .t-legendary .ai{", ".c5 .t-epic .ai{", ".c5 .t-common .ai{",
-		"padding-box", "border-box", "#f6e27a", "#e85d6a", "#c44dff", "#ff4da6", "#12c4b0", "#3b6eff", "text-wrap:balance"} {
+	for _, want := range []string{
+		".c5 .hl{margin-top:76px}",
+		".c5 .hh{font-size:30px;font-weight:700;letter-spacing:3.2px;text-transform:uppercase;color:#202020;line-height:1}",
+		".c5 .hlist{display:flex;align-items:flex-start;gap:44px;margin-top:38px}",
+		".c5 .hi{flex:1 1 0;min-width:min-content}",
+		".c5 .hv{", ".c5 .he{", ".c5 .hn{font-family:var(--persona-font);font-size:60px;", "color:var(--primary)",
+		"white-space:nowrap", ".c5 .ht{", "color:#202020",
+	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("style.css lacks %q", want)
 		}
 	}
-	if strings.Contains(s, "animation:shimmer") || strings.Contains(s, "rgba(255,255,255,.75)") {
-		t.Fatal("static sheen overlay still present")
+	if PersonaLabel != "Your title" {
+		t.Fatalf("PersonaLabel = %q, want %q", PersonaLabel, "Your title")
 	}
-	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "x"},
-		Vars: map[string]any{"persona": "conductor", "badges": []wrapped.Badge{{ID: "heavy_lifter", Name: "Heavy Lifter", Perk: "p", Tier: wrapped.Legendary},
-			{ID: "early_bird", Name: "Early Bird", Perk: "p", Tier: wrapped.Epic}, {ID: "marathoner", Name: "Marathoner", Perk: "p", Tier: wrapped.Common}}}}}}
-	p, _ := Card(r, 1)
-	for _, want := range []string{`class="a a-heavy_lifter t-legendary"><div class="tier">legendary</div>`, `t-epic"><div class="tier">epic</div>`, `t-common"><div class="tier">common</div>`} {
-		if !strings.Contains(string(p), want) {
+	for _, tc := range []struct{ id, in, want string }{
+		{"total_tokens", "420M tokens", "420M"},
+		{"total_tokens", "1.2B tokens", "1.2B"},
+		{"longest_focus", "12h 45m", "12h 45m"},
+		{"longest_focus", "45 min", "45 min"},
+		{"messages", "260 messages", "260"},
+		{"longest_back_and_forth", "18 turns", "18"},
+		{"longest_streak", "14 days", "14"},
+		{"active_days", "29 days", "29"},
+	} {
+		if got := highlightHeadline(tc.id, tc.in); got != tc.want {
+			t.Errorf("highlightHeadline(%q, %q) = %q, want %q", tc.id, tc.in, got, tc.want)
+		}
+	}
+	for id := range wrapped.HighlightLines {
+		if highlightEmoji[id] == "" {
+			t.Errorf("highlightEmoji missing %q", id)
+		}
+	}
+	for _, gone := range []string{".c5 .ach", ".c5 .t-legendary", ".c5 .t-epic", ".c5 .t-common", ".c5 .tier", "@keyframes rv-medal", "@keyframes rv-star", "@keyframes twinkle", "@keyframes shine-once", "padding-box"} {
+		if strings.Contains(s, gone) {
+			t.Errorf("style.css still contains badge rule %q", gone)
+		}
+	}
+	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "A few words from you and the whole crew moves in time."},
+		Vars: map[string]any{"persona": "conductor", "highlights": []wrapped.Highlight{
+			{ID: "total_tokens", Category: wrapped.CategoryVolume, Unit: "tokens", Value: 420_000_000, Display: "420M tokens", Line: wrapped.HighlightLines["total_tokens"]},
+			{ID: "longest_focus", Category: wrapped.CategoryTime, Unit: "minutes", Value: 255, Display: "4h 15m", Line: wrapped.HighlightLines["longest_focus"]},
+			{ID: "longest_streak", Category: wrapped.CategoryConsistency, Unit: "days", Value: 14, Display: "14 days", Line: wrapped.HighlightLines["longest_streak"]},
+		}}}}}
+	p, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(p)
+	for _, want := range []string{
+		`<div class="hl"><div class="hh">Highlights</div><div class="hlist">`,
+		`<div class="hi" data-highlight="total_tokens"><div class="hv"><span class="he" aria-hidden="true">&#x26A1;</span><span class="hn">420M</span></div><div class="ht">` + wrapped.HighlightLines["total_tokens"] + `</div></div>`,
+		`<div class="hi" data-highlight="longest_focus"><div class="hv"><span class="he" aria-hidden="true">&#x23F1;&#xFE0F;</span><span class="hn">4h 15m</span></div><div class="ht">` + wrapped.HighlightLines["longest_focus"] + `</div></div>`,
+		`<div class="hi" data-highlight="longest_streak"><div class="hv"><span class="he" aria-hidden="true">&#x1F525;</span><span class="hn">14</span></div><div class="ht">` + wrapped.HighlightLines["longest_streak"] + `</div></div>`,
+	} {
+		if !strings.Contains(page, want) {
 			t.Errorf("persona card lacks %q", want)
+		}
+	}
+	for _, gone := range []string{`class="ach"`, `class="tier"`, `t-legendary`, `t-epic`, `t-common`, `Achievements unlocked`, `class="ai"`, `badge`} {
+		if strings.Contains(strings.ToLower(page), strings.ToLower(gone)) {
+			t.Errorf("persona card still contains badge/tier markup %q", gone)
+		}
+	}
+	// Highlight flattering lines hold no digits, AI, favorite, or agent persona.
+	for _, m := range regexp.MustCompile(`<div class="ht">([^<]*)</div>`).FindAllStringSubmatch(page, -1) {
+		line := html.UnescapeString(m[1])
+		if regexp.MustCompile(`[0-9]|(?i)\bAI\b|(?i)favou?rite|(?i)agent persona`).MatchString(line) {
+			t.Errorf("highlight line violates copy rules: %q", line)
 		}
 	}
 }
@@ -677,15 +743,14 @@ func TestLegacyPersonaCard(t *testing.T) {
 	}
 }
 
-// A badge with no name (a retired ID from saved JSON) is not shown, and
-// with nothing to show the achievements section is left out.
-func TestNoEmptyAchievements(t *testing.T) {
-	for _, badges := range [][]wrapped.Badge{nil, {}, {{ID: "binge_builder"}}} {
+// With no highlights (or incomplete entries), the highlights section is left out.
+func TestNoEmptyHighlights(t *testing.T) {
+	for _, hs := range [][]wrapped.Highlight{nil, {}, {{ID: "sessions"}}} {
 		r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "x"},
-			Vars: map[string]any{"persona": "conductor", "badges": badges}}}}
+			Vars: map[string]any{"persona": "conductor", "highlights": hs}}}}
 		p, _ := Card(r, 1)
-		if strings.Contains(string(p), `class="ach"`) || strings.Contains(string(p), "binge_builder") {
-			t.Fatalf("empty achievements shown for %+v", badges)
+		if strings.Contains(string(p), `class="hl"`) || strings.Contains(string(p), "Highlights") {
+			t.Fatalf("empty highlights shown for %+v", hs)
 		}
 	}
 }
@@ -696,22 +761,19 @@ func TestNoEmptyAchievements(t *testing.T) {
 func TestEntryAnimation(t *testing.T) {
 	css, _ := assets.ReadFile("assets/style.css")
 	js, _ := assets.ReadFile("assets/story.js")
-	for _, want := range []string{"@keyframes rv-rise", "@keyframes rv-grow", "@keyframes rv-pop", ".story .card.skip", "@property --glow", ".story.desk .card", "prefers-reduced-motion",
-		"rv-star 3.4s ease-in-out calc(var(--d,0s) + .4s)"} {
+	for _, want := range []string{"@keyframes rv-rise", "@keyframes rv-grow", "@keyframes rv-pop", "@keyframes rv-tick{from{opacity:0;transform:scaleY(.06)}}", ".story .card.on .tk{transform-origin:50% 100%;animation:rv-tick .75s", ".story .c4.on .tl.rv{animation-duration:.75s}", ".story .card.skip", "@property --glow", ".story.desk .card", "prefers-reduced-motion"} {
 		if !strings.Contains(string(css), want) {
 			t.Errorf("style.css lacks %q", want)
 		}
 	}
-	if strings.Contains(string(css), "rv-star 3.4s ease-in-out calc(var(--d,0s) + 1s)") {
-		t.Error("badge twinkle still waits a full second to start")
-	}
-	for _, want := range []string{"prefers-reduced-motion", "skip", "requestAnimationFrame", "HOLD=1800", "BEAT=1", "function box(", "+4500", "t+=1.25+1.5"} {
+	for _, want := range []string{"prefers-reduced-motion", "skip", "requestAnimationFrame", "HOLD=1800", "BEAT=1", "function box(", "+4500", "t+=1.25+1.5",
+		"var tPeak=t+.3*g;hero('.big');", "mark(e,'tk',tPeak)", "mark(e,'rv',tPeak)"} {
 		if !strings.Contains(string(js), want) {
 			t.Errorf("story.js lacks %q", want)
 		}
 	}
-	if !strings.Contains(string(js), "q('.al .a').forEach(function(e){mark(e,'bp',t);t+=.26;})") {
-		t.Error("persona badge stagger was changed")
+	if !strings.Contains(string(js), "each('.hlist .hi',.22)") {
+		t.Error("persona highlights stagger missing")
 	}
 	r := report(t)
 	for n := 1; n <= Cards(r); n++ {
@@ -722,5 +784,183 @@ func TestEntryAnimation(t *testing.T) {
 		if strings.Contains(string(p), "<script") {
 			t.Errorf("card %d image page carries a script", n)
 		}
+	}
+}
+
+// The persona card opens with "You are..." and a black silhouette derived
+// from the same persona art, then reveals the persona name and full-color
+// art together after a short beat. Callsign copy is gone; single-card PNGs
+// and reduced motion skip straight to the revealed state.
+func TestPersonaSilhouetteReveal(t *testing.T) {
+	cssBytes, _ := assets.ReadFile("assets/style.css")
+	jsBytes, _ := assets.ReadFile("assets/story.js")
+	css, js := string(cssBytes), string(jsBytes)
+
+	// No callsign copy or frame hook remains anywhere.
+	r := report(t)
+	deckBytes, err := Deck(r, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deck := string(deckBytes)
+	cardBytes, err := Card(r, pos(r, "persona"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := string(cardBytes)
+	for _, hay := range []string{deck, card, css, js} {
+		if strings.Contains(strings.ToLower(hay), "callsign") || strings.Contains(hay, "They gave you") {
+			t.Fatal("callsign copy still present")
+		}
+	}
+	if strings.Contains(css, ".c5 .frame") || strings.Contains(js, "'.frame'") {
+		t.Fatal("stale .frame styling or timer remains")
+	}
+
+	// Silhouette step: "You are..." + existing art forced black via CSS filter.
+	if !strings.Contains(deck, `<div class="lede"><span class="pre-lede">You are&hellip;</span><span class="rev-lede">You&#39;re the</span></div>`) {
+		t.Fatal("story persona card lacks You are... teaser and revealed lead")
+	}
+	for _, want := range []string{
+		`.c5{--persona-font:"Bricolage Grotesque"`,
+		`.c5 .persona-name{font-family:var(--persona-font);font-weight:700;letter-spacing:-3.5px}`,
+		`.story .c5.pre:not(.skip) .art{filter:brightness(0)}`,
+		`.story .c5.pre:not(.skip) .pre-lede{display:inline}`,
+		`.story .c5.pre:not(.skip) .rev-lede{display:none}`,
+		`.story .c5.on.revealed .rev-lede,.story .c5.on.revealed .persona-name{animation:rv-fade`,
+		`.story .c5.pre .art{filter:none}`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %q", want)
+		}
+	}
+
+	// Bricolage Grotesque display font is embedded locally with its OFL 1.1 license
+	// and scoped solely to the persona name via --persona-font.
+	fontBytes, err := assets.ReadFile("assets/fonts/BricolageGrotesque-Bold.woff2")
+	if err != nil || len(fontBytes) == 0 {
+		t.Fatalf("missing embedded Bricolage Grotesque font: %v", err)
+	}
+	oflBytes, err := assets.ReadFile("assets/fonts/BricolageGrotesque-OFL.txt")
+	if err != nil || !strings.Contains(string(oflBytes), "SIL OPEN FONT LICENSE Version 1.1") ||
+		!strings.Contains(string(oflBytes), "Copyright 2022 The Bricolage Grotesque Project Authors") {
+		t.Fatalf("missing or incomplete OFL 1.1 license file: %v", err)
+	}
+	for _, hay := range []string{deck, card} {
+		for _, want := range []string{
+			`font-src data:;`,
+			`@font-face{font-family:"Bricolage Grotesque";src:url("data:font/woff2;base64,`,
+		} {
+			if !strings.Contains(hay, want) {
+				t.Errorf("rendered page lacks %q", want)
+			}
+		}
+	}
+
+	// Single-card non-interactive render skips straight to the revealed state.
+	cardBody := card[strings.Index(card, "<body"):]
+	if strings.Contains(cardBody, "pre-lede") || strings.Contains(cardBody, "You are&hellip;") || strings.Contains(cardBody, `class="card c5 pre"`) {
+		t.Fatal("single-card render must skip straight to the revealed state")
+	}
+	if !strings.Contains(cardBody, `<div class="lede">You&#39;re the</div>`) || !strings.Contains(cardBody, `class="hero h o persona-name`) {
+		t.Fatal("single-card render missing revealed persona title hook")
+	}
+
+	// Story script swaps silhouette to revealed state together after a 1.25s beat,
+	// without scale/bounce animations on persona art or name, and honors still/skip.
+	for _, want := range []string{
+		`REVEAL=BEAT*1.25`,
+		`function stopReveal(c)`,
+		`if(!still&&kind(c)==='c5')`,
+		`c.classList.add('pre')`,
+		`c.classList.remove('pre');c.classList.add('revealed')`,
+		`else if(k==='c5'){t=REVEAL+.35;beat();words('.pl');`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("story.js lacks %q", want)
+		}
+	}
+	if strings.Contains(js, `k==='c5'){q('.art')`) || strings.Contains(js, `words('.frame')`) || strings.Contains(js, `hero('.h')`) {
+		t.Error("story.js c5 reveal must not use old callsign or pop/artin scale animations")
+	}
+}
+
+// Book and work titles in comparison lines are rendered inside <cite> via
+// html/template escaping (italic only, no color/weight change, no raw HTML).
+func TestComparisonBookTitlesItalicAndEscaped(t *testing.T) {
+	css, _ := assets.ReadFile("assets/style.css")
+	if !strings.Contains(string(css), "cite{font-style:italic;font-weight:inherit;color:inherit}") {
+		t.Fatal("style.css lacks italic-only cite rule")
+	}
+
+	// All 5 books in wrapped.Books italicize cleanly on the words card.
+	for _, b := range wrapped.Books {
+		r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+			ID: "words", Speaker: "claude",
+			Lines: []string{"You never stop typing.", "1,250,000 words to me.", "That's more than twice " + b.Title + "."},
+			Vars:  map[string]any{"book": b.Title},
+		}}}
+		p, err := Card(r, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `<div class="bt">That&#39;s more than twice <cite>` + html.EscapeString(b.Title) + `</cite>.</div>`
+		if !strings.Contains(string(p), want) {
+			t.Errorf("%q: card lacks %q", b.Title, want)
+		}
+	}
+
+	// Short-story fallback has no book title and renders no <cite>.
+	shortRep := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+		ID: "words", Speaker: "claude",
+		Lines: []string{"You never stop typing.", "100 words to me.", "That's the start of a great short story."},
+	}}}
+	if p, err := Card(shortRep, 1); err != nil || strings.Contains(string(p), "<cite>") {
+		t.Fatalf("short story card should not contain <cite>: %v", err)
+	}
+
+	// Work titles in TokenRefs italicize; non-work refs stay roman.
+	for _, ref := range wrapped.TokenRefs {
+		eq := wrapped.Equation{Left: "100 tokens", Sign: "\u2248", Right: ref.Label + " \u00d7 3"}
+		r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+			ID:    "tokens",
+			Lines: []string{"Your crew went through", "100 tokens.", eq.Sign + " " + eq.Right, ref.Tagline},
+			Vars:  map[string]any{"compare_eq": eq, "compare_ref": ref.ID},
+		}}}
+		p, err := Card(r, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(p)
+		if ref.Title == "" {
+			if strings.Contains(page, "<cite>") {
+				t.Errorf("non-work ref %q unexpectedly rendered <cite>", ref.ID)
+			}
+			continue
+		}
+		want := `<cite>` + html.EscapeString(ref.Title) + `</cite>`
+		if !strings.Contains(page, want) {
+			t.Errorf("work ref %q lacks %q", ref.ID, want)
+		}
+	}
+
+	// A title containing < and & must be HTML-escaped by html/template.
+	evilTitle := `Cats & Dogs <script>alert(1)</script>`
+	evilRep := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+		ID: "words", Speaker: "claude",
+		Lines: []string{"You never stop typing.", "100,000 words to me.", "That's more than " + evilTitle + "."},
+		Vars:  map[string]any{"book": evilTitle},
+	}}}
+	p, err := Card(evilRep, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(p)
+	wantEscaped := `<div class="bt">That&#39;s more than <cite>Cats &amp; Dogs &lt;script&gt;alert(1)&lt;/script&gt;</cite>.</div>`
+	if !strings.Contains(page, wantEscaped) {
+		t.Fatalf("escaped title missing; want %q", wantEscaped)
+	}
+	if strings.Contains(page, "<script>alert(1)</script>") {
+		t.Fatal("unescaped <script> leaked into rendered HTML")
 	}
 }

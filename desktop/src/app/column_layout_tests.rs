@@ -41,6 +41,55 @@ fn request(number: u64) -> Request {
 }
 
 #[gpui::test]
+fn usage_reset_controls_preserve_renewal_row_geometry(cx: &mut TestAppContext) {
+    use super::usage_panel::Usage;
+    use serde_json::json;
+    let (app, cx) = window(cx);
+    for width in [280, 360, 480] {
+        let fixture = json!({"providers":[
+            {"provider":"codex","name":"Codex","plan":"pro","account":"layout-test",
+             "windows":[{"name":"7 days","left":99,"resets_at":"2099-12-09T00:00:00Z","span_secs":604800}]},
+            {"provider":"claude","name":"Claude Code","plan":"ultra",
+             "windows":[{"name":"7 days","left":99,"resets_at":"2099-12-09T00:00:00Z","span_secs":604800}]}
+        ]});
+        app.update(cx, |app, cx| {
+            app.side_tab = super::SideTab::Usage;
+            app.app_preferences.value.queue_width = width;
+            app.usage = Some(serde_json::from_value::<Usage>(fixture.clone()).unwrap());
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let selectors = ["usage-reset-0-0-share", "usage-reset-0-0-bar", "usage-reset-0-0-renewal", "usage-reset-1-0-window"];
+        let before = selectors.map(|selector| cx.debug_bounds(selector).unwrap());
+        for count in [1, 3, 123] {
+            let mut with_resets = fixture.clone();
+            with_resets["providers"][0]["resets"] = json!({"count":count,"credit":"mock"});
+            app.update(cx, |app, cx| {
+                app.usage = Some(serde_json::from_value::<Usage>(with_resets).unwrap());
+                cx.notify();
+            });
+            cx.run_until_parked();
+            for (selector, original) in selectors.iter().zip(before) {
+                let current = cx.debug_bounds(selector).unwrap();
+                assert_eq!(current.top(), original.top(), "{selector}, width {width}");
+                assert_eq!(current.bottom(), original.bottom(), "{selector}, width {width}");
+            }
+            let button = cx.debug_bounds("usage-use-reset-0").unwrap();
+            let count = cx.debug_bounds("usage-reset-count-0").unwrap();
+            let renewal = cx.debug_bounds("usage-reset-0-0-renewal").unwrap();
+            let bar = cx.debug_bounds("usage-reset-0-0-bar").unwrap();
+            assert!(button.top() >= bar.bottom());
+            assert_eq!(button.top(), renewal.top());
+            assert!(button.size.height <= renewal.size.height);
+            assert_eq!(count.top(), renewal.top());
+            assert!(count.right() < button.left());
+            assert!(renewal.right() <= count.left());
+            assert!(button.right() <= bar.right());
+        }
+    }
+}
+
+#[gpui::test]
 fn usage_reset_requires_confirmation_and_applies_mock_result(cx: &mut TestAppContext) {
     use super::usage_panel::Usage;
     use serde_json::json;
@@ -342,6 +391,16 @@ fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
     let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
     for pair in tabs.windows(2) {
         assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
+        assert!((pair[1].left() - pair[0].right() - px(super::project_panel::SIDE_TAB_GAP)).abs() < px(1.0), "tab gap preserved");
+    }
+    // FEN-555 (#1392): lock right-sidebar tab typography and spacing so adding
+    // content never silently shrinks the segment tabs.
+    assert_eq!(super::project_panel::SIDE_TAB_FONT_SIZE, 13.0);
+    assert_eq!(super::project_panel::SIDE_TAB_PX, 11.0);
+    assert_eq!(super::project_panel::SIDE_TAB_HEIGHT, 26.0);
+    assert_eq!(super::project_panel::SIDE_TAB_GAP, 4.0);
+    for tab in tabs {
+        assert!((tab.size.height - px(26.0)).abs() < px(1.0), "tab height stays 26 px");
     }
 }
 
@@ -357,4 +416,66 @@ fn a_saved_pick_from_before_opens_on_sessions_once() {
     let picked = Saved { side_tab: SideTab::Agenda, ..Default::default() };
     let again: Saved = serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
     assert_eq!(again.side_tab, SideTab::Agenda);
+}
+
+/// FEN-555: external services (e.g. Discord) live in the Routines/Ingestions
+/// list and show their brand SVG icon, title, and connection status in both
+/// the list row and detail modal, with no separate Integrations tab.
+#[gpui::test]
+fn external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("tab-integrations").is_none(), "no separate Integrations tab");
+    let tab = cx.debug_bounds("tab-ingestions").expect("Ingestions tab");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    app.update(cx, |app, cx| {
+        let mut faces = std::collections::BTreeMap::new();
+        faces.insert(
+            "discord-server-monitor".into(),
+            crate::board::WatcherFace {
+                what: "Server channels and DMs".into(),
+                icon: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" ry="3"/></svg>"#.into(),
+                state: "active".into(),
+                script: String::new(),
+                connection: "reauth".into(),
+                connection_note: "Awaiting QR login".into(),
+            },
+        );
+        let status = crate::board::IngestionStatus {
+            builtin: Some(false),
+            name: "discord-server-monitor".into(),
+            title: "Discord".into(),
+            health: "ok".into(),
+            ..Default::default()
+        };
+        app.ingestion_feeds.insert(
+            "fennec".into(),
+            crate::board::IngestionFeed {
+                ingestions: vec![status],
+                faces,
+                ..Default::default()
+            },
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "connection status in list row");
+    let card = cx.debug_bounds("ingestion-card-discord-server-monitor").expect("Discord card");
+    cx.simulate_click(card.center(), Modifiers::default());
+    app.update(cx, |app, cx| {
+        if let Some(m) = app.ingestion_modal.as_mut() {
+            m.detail = Some(crate::board::IngestionDetail {
+                status: crate::board::IngestionStatus {
+                    builtin: Some(false),
+                    name: "discord-server-monitor".into(),
+                    title: "Discord".into(),
+                    health: "ok".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "connection status in detail modal");
 }

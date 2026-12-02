@@ -154,9 +154,6 @@ type Project struct {
 	// the person chose them (FEN-491, #896): threads never go outside
 	// them. Empty (projects from before) picks among the turned-on workers.
 	Agents []string `json:"agents,omitempty"`
-	// Channels are where outside messages become this project's requests
-	// (FEN-228, Settings › Channels).
-	Channels []Channel `json:"channels,omitempty"`
 	// Position is where the project sits in the project list, from 1; 0 is
 	// unplaced, after the placed ones by creation time (FEN-281: dragged in
 	// the desktop rail).
@@ -230,7 +227,7 @@ type Request struct {
 	// queue (see links.go); backlinks and mentions are derived.
 	Links []Link `json:"links,omitempty"`
 	// Reclaim is set when a person marks the request done: its agent sessions
-	// are ended once their agents stop. Requests resolved earlier keep theirs.
+	// are ended once their agents stop. The scheduler also repairs late sessions.
 	Reclaim bool `json:"reclaim,omitempty"`
 	// Closed is set when the agent closed the request with a reason
 	// instead of handing it over for review (FEN-220).
@@ -511,13 +508,13 @@ var projectFiles sync.Map // project.json path -> cachedProject
 // projectFile reads a project.json, parsing it only when the file changed
 // since the last read (FEN-468: the scheduler, sync and every request list
 // read each project's file several times a step). The caller gets its own
-// copy: Workers, Channels and Agents hold flat values, so cloning them is enough.
+// copy: Workers and Agents hold flat values, so cloning them is enough.
 func (s Store) projectFile(path string) (Project, error) {
 	key, err := statKey(path)
 	if err == nil {
 		if v, ok := projectFiles.Load(path); ok && v.(cachedProject).key == key {
 			p := v.(cachedProject).p
-			p.Workers, p.Channels, p.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
+			p.Workers, p.Agents = slices.Clone(p.Workers), slices.Clone(p.Agents)
 			return p, nil
 		}
 	}
@@ -528,7 +525,7 @@ func (s Store) projectFile(path string) (Project, error) {
 	}
 	if key != (fileKey{}) {
 		c := p
-		c.Workers, c.Channels, c.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
+		c.Workers, c.Agents = slices.Clone(p.Workers), slices.Clone(p.Agents)
 		projectFiles.Store(path, cachedProject{key: key, p: c})
 	}
 	return p, nil
@@ -685,7 +682,7 @@ func validProject(p Project) error {
 	if on == 0 {
 		return ErrInvalid
 	}
-	return validChannels(p.Channels)
+	return nil
 }
 
 // CreateProject adds a project with the given worker. Its id comes from the name, made unique.

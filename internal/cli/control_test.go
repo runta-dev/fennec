@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fennec/internal/control"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,12 +12,9 @@ import (
 )
 
 func TestFenControlUsesDaemonAPI(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fen-cli-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fen-cli-")
 	t.Setenv("HOME", home)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
 	socket := filepath.Join(home, ".config/fennec/ipc/control.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

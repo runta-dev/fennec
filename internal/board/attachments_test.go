@@ -306,8 +306,20 @@ func TestFileAttachmentsPersistReplicateAndRejectOversized(t *testing.T) {
 	if err := os.WriteFile(emptyPath, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ImportFile(emptyPath); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("empty file error = %v, want ErrInvalid", err)
+	if _, err := a.ImportFile(emptyPath); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("empty file error = %v, want ErrEmpty", err)
+	}
+	// Staged temporary files keep the caller-provided original display name and MIME type.
+	stagedPath := filepath.Join(dir, "fennec-file-123.bin")
+	if err := os.WriteFile(stagedPath, []byte("staged docx payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := a.ImportFileNamed(stagedPath, "Fennec-Launch-Brief (2).docx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staged.Name != "Fennec-Launch-Brief (2).docx" || filepath.Ext(a.AttachmentPath(staged)) != ".docx" {
+		t.Fatalf("staged file did not preserve name/ext: %+v (%s)", staged, a.AttachmentPath(staged))
 	}
 	bigPath := filepath.Join(dir, "big.bin")
 	if err := os.WriteFile(bigPath, make([]byte, MaxFileBytes+1), 0600); err != nil {

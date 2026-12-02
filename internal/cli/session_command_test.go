@@ -198,12 +198,9 @@ func TestSessionCommandErrorsAreStructuredAndRedacted(t *testing.T) {
 }
 
 func TestSessionMutationDoesNotRetryDaemonFault(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fen-session-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fen-session-")
 	t.Setenv("HOME", home)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ready, done := make(chan struct{}), make(chan error, 1)

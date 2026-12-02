@@ -126,13 +126,29 @@ impl PasteSource {
     }
 }
 
-fn paste_source_from_path(path: PathBuf) -> Option<PasteSource> {
-    let meta = std::fs::metadata(&path).ok()?;
+fn paste_source_from_path(path: PathBuf) -> Result<PasteSource, &'static str> {
+    let meta = std::fs::metadata(&path).map_err(|e| {
+        tracing::warn!("attach file metadata failed ({}): {e}", path.display());
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => "attachment_permission",
+            std::io::ErrorKind::NotFound => "attachment_not_found",
+            _ => "attachment_error",
+        }
+    })?;
+    if meta.is_dir() {
+        return Err("attachment_folder");
+    }
     if !meta.is_file() {
-        return None;
+        return Err("attachment_error");
     }
     if is_image_path(&path) {
-        return Some(PasteSource::ImageFile(path));
+        return Ok(PasteSource::ImageFile(path));
+    }
+    if meta.len() == 0 {
+        return Err("attachment_empty");
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err("attachment_too_large");
     }
     let name = path
         .file_name()
@@ -140,93 +156,394 @@ fn paste_source_from_path(path: PathBuf) -> Option<PasteSource> {
         .filter(|s| !s.is_empty())
         .unwrap_or("file")
         .to_owned();
-    Some(PasteSource::File {
+    Ok(PasteSource::File {
         path,
         name,
         size: meta.len(),
     })
 }
 
-pub(super) fn file_icon_name(media_type: &str, name: &str) -> &'static str {
-    if media_type.starts_with("text/")
-        || matches!(
-            media_type,
-            "application/pdf"
-                | "application/json"
-                | "application/x-ndjson"
-                | "application/yaml"
-                | "application/toml"
-                | "application/xml"
-                | "application/sql"
-                | "application/javascript"
-                | "application/typescript"
-                | "application/x-sh"
-                | "application/x-shellscript"
-        )
+fn classify_import_error(msg: &str) -> &'static str {
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("too_large") || lower.contains("8 mb") || lower.contains("too large") {
+        "attachment_too_large"
+    } else if lower.contains("empty_file") || lower.contains("empty files") {
+        "attachment_empty"
+    } else if lower.contains("permission_denied") || lower.contains("permission") {
+        "attachment_permission"
+    } else if lower.contains("not_found") || lower.contains("not found") {
+        "attachment_not_found"
+    } else if lower.contains("isn't running")
+        || lower.contains("scope not loaded")
+        || lower.contains("connection refused")
+        || lower.contains("broken pipe")
+        || lower.contains("timed out")
     {
-        return "file-text";
+        "attachment_disconnected"
+    } else {
+        "attachment_error"
     }
+}
+
+fn collect_paste_paths(paths: impl IntoIterator<Item = PathBuf>) -> (Vec<PasteSource>, Option<&'static str>) {
+    let mut sources = Vec::new();
+    let mut first_error = None;
+    for path in paths {
+        match paste_source_from_path(path) {
+            Ok(source) => sources.push(source),
+            Err(err) => {
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+            }
+        }
+    }
+    (sources, first_error)
+}
+
+/// Visual format category for non-image file attachment thumbnails (FEN-537).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FileFormatKind {
+    Document,
+    Pdf,
+    Spreadsheet,
+    Presentation,
+    Archive,
+    Audio,
+    Video,
+    CodeText,
+    Other,
+}
+
+impl FileFormatKind {
+    pub(super) fn slug(self) -> &'static str {
+        match self {
+            Self::Document => "doc",
+            Self::Pdf => "pdf",
+            Self::Spreadsheet => "sheet",
+            Self::Presentation => "slide",
+            Self::Archive => "archive",
+            Self::Audio => "audio",
+            Self::Video => "video",
+            Self::CodeText => "code",
+            Self::Other => "other",
+        }
+    }
+
+    pub(super) fn glyph_icon(self) -> &'static str {
+        match self {
+            Self::Document => "file-thumb-doc",
+            Self::Pdf => "file-thumb-pdf",
+            Self::Spreadsheet => "file-thumb-sheet",
+            Self::Presentation => "file-thumb-slide",
+            Self::Archive => "file-thumb-archive",
+            Self::Audio => "file-thumb-audio",
+            Self::Video => "file-thumb-video",
+            Self::CodeText => "file-thumb-code",
+            Self::Other => "file-thumb-other",
+        }
+    }
+
+    pub(super) fn band_color(self, dark: bool) -> Hsla {
+        let hex = match (self, dark) {
+            (Self::Document, true) => 0x2F80ED,
+            (Self::Document, false) => 0x2B72D6,
+            (Self::Pdf, true) => 0xD64545,
+            (Self::Pdf, false) => 0xC93B3B,
+            (Self::Spreadsheet, true) => 0x2E9E60,
+            (Self::Spreadsheet, false) => 0x258750,
+            (Self::Presentation, true) => 0xD97736,
+            (Self::Presentation, false) => 0xC86828,
+            (Self::Archive, true) => 0xA68252,
+            (Self::Archive, false) => 0x8F6D40,
+            (Self::Audio, true) => 0x8B5CF6,
+            (Self::Audio, false) => 0x7647E0,
+            (Self::Video, true) => 0x5C6BC0,
+            (Self::Video, false) => 0x4B59AC,
+            (Self::CodeText, true) => 0x3B8EA5,
+            (Self::CodeText, false) => 0x2F7A90,
+            (Self::Other, true) => 0x6E7178,
+            (Self::Other, false) => 0x80848D,
+        };
+        rgb(hex).into()
+    }
+}
+
+pub(super) fn file_format_kind(media_type: &str, name: &str) -> FileFormatKind {
+    let media = media_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     let ext = std::path::Path::new(name)
         .extension()
         .and_then(|s| s.to_str())
         .map(|s| s.to_ascii_lowercase());
-    if matches!(
-        ext.as_deref(),
-        Some(
-            "pdf"
-                | "txt"
-                | "log"
-                | "md"
-                | "markdown"
-                | "json"
-                | "jsonl"
-                | "yaml"
-                | "yml"
-                | "toml"
-                | "xml"
-                | "csv"
-                | "tsv"
-                | "go"
-                | "rs"
-                | "py"
-                | "js"
-                | "ts"
-                | "tsx"
-                | "jsx"
-                | "swift"
-                | "sh"
-                | "sql"
-                | "html"
-                | "css"
-        )
-    ) {
-        "file-text"
-    } else {
-        "file"
+
+    // Specific extensions first so e.g. `.csv` (text/csv) or `.rtf` (text/rtf)
+    // don't get swallowed by generic `text/*`.
+    if let Some(ext) = ext.as_deref() {
+        match ext {
+            "doc" | "docx" | "rtf" | "odt" | "pages" => return FileFormatKind::Document,
+            "pdf" => return FileFormatKind::Pdf,
+            "xls" | "xlsx" | "csv" | "tsv" | "ods" | "numbers" => {
+                return FileFormatKind::Spreadsheet
+            }
+            "ppt" | "pptx" | "odp" | "key" => return FileFormatKind::Presentation,
+            "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "dmg" | "pkg"
+            | "zst" => return FileFormatKind::Archive,
+            "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus" | "aiff" | "aif" | "wma"
+            | "mid" | "midi" => return FileFormatKind::Audio,
+            "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "wmv" | "flv" | "mpeg" | "mpg" => {
+                return FileFormatKind::Video
+            }
+            "txt" | "log" | "md" | "markdown" | "json" | "jsonl" | "ndjson" | "yaml" | "yml"
+            | "toml" | "xml" | "go" | "rs" | "py" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx"
+            | "swift" | "c" | "cc" | "cpp" | "cxx" | "h" | "hpp" | "java" | "kt" | "kts" | "rb"
+            | "php" | "sh" | "bash" | "zsh" | "fish" | "sql" | "html" | "htm" | "css" | "scss"
+            | "less" | "env" | "ini" | "conf" | "cfg" | "diff" | "patch" | "proto" | "graphql"
+            | "vue" | "svelte" | "lua" | "zig" | "nix" => return FileFormatKind::CodeText,
+            _ => {}
+        }
+    }
+
+    match media.as_str() {
+        "application/pdf" => FileFormatKind::Pdf,
+        "application/msword"
+        | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        | "application/rtf"
+        | "text/rtf"
+        | "application/vnd.oasis.opendocument.text" => FileFormatKind::Document,
+        "application/vnd.ms-excel"
+        | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        | "text/csv"
+        | "text/tab-separated-values"
+        | "application/vnd.oasis.opendocument.spreadsheet" => FileFormatKind::Spreadsheet,
+        "application/vnd.ms-powerpoint"
+        | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        | "application/vnd.oasis.opendocument.presentation" => FileFormatKind::Presentation,
+        "application/zip"
+        | "application/x-zip-compressed"
+        | "application/gzip"
+        | "application/x-gzip"
+        | "application/x-tar"
+        | "application/x-7z-compressed"
+        | "application/vnd.rar"
+        | "application/x-rar-compressed"
+        | "application/x-bzip2"
+        | "application/x-xz" => FileFormatKind::Archive,
+        m if m.starts_with("audio/") => FileFormatKind::Audio,
+        m if m.starts_with("video/") => FileFormatKind::Video,
+        m if m.starts_with("text/") => FileFormatKind::CodeText,
+        "application/json"
+        | "application/x-ndjson"
+        | "application/yaml"
+        | "application/x-yaml"
+        | "application/toml"
+        | "application/xml"
+        | "application/sql"
+        | "application/javascript"
+        | "application/typescript"
+        | "application/x-sh"
+        | "application/x-shellscript" => FileFormatKind::CodeText,
+        _ => FileFormatKind::Other,
     }
 }
 
-fn import_file(path: PathBuf) -> Result<board::Attachment, &'static str> {
-    let meta = std::fs::metadata(&path).map_err(|_| "attachment_error")?;
-    if !meta.is_file() || meta.len() == 0 {
-        return Err("attachment_error");
+pub(super) const FILE_THUMB_W: f32 = 32.0;
+pub(super) const FILE_THUMB_H: f32 = 38.0;
+
+/// Flat vector SVG file-format thumbnail (document silhouette + format glyph +
+/// restrained colored bottom band, no shadows).
+pub(super) fn file_format_thumb(kind: FileFormatKind, selector: Option<String>) -> AnyElement {
+    let dark = crate::settings::get().dark;
+    let base: Hsla = if dark { rgb(0x2B2B2F).into() } else { rgb(0xF1F1F4).into() };
+    let glyph: Hsla = if dark {
+        hsla(0.0, 0.0, 1.0, 0.34)
+    } else {
+        hsla(0.0, 0.0, 0.0, 0.28)
+    };
+    let band = kind.band_color(dark);
+    let border = c("f_line");
+    let mut tile = div()
+        .relative()
+        .w(px(FILE_THUMB_W))
+        .h(px(FILE_THUMB_H))
+        .flex_none();
+    if let Some(selector) = selector {
+        tile = tile.debug_selector(move || selector.clone());
     }
-    if meta.len() > MAX_FILE_BYTES {
-        return Err("attachment_too_large");
-    }
-    let value = board::control_call(
-        "board.attachment.import",
-        serde_json::json!({"path": path, "kind": "file"}),
+    tile.child(
+        div()
+            .absolute()
+            .inset_0()
+            .child(ui::icon_rect("file-thumb-base", FILE_THUMB_W, FILE_THUMB_H, base)),
     )
-    .map_err(|e| {
-        let msg = format!("{e:#}");
-        if msg.contains("too_large") || msg.contains("8 MB") {
-            "attachment_too_large"
-        } else {
-            "attachment_error"
+    .child(
+        div()
+            .absolute()
+            .inset_0()
+            .child(ui::icon_rect("file-thumb-band", FILE_THUMB_W, FILE_THUMB_H, band)),
+    )
+    .child(
+        div()
+            .absolute()
+            .inset_0()
+            .child(ui::icon_rect(kind.glyph_icon(), FILE_THUMB_W, FILE_THUMB_H, glyph)),
+    )
+    .child(
+        div()
+            .absolute()
+            .inset_0()
+            .child(ui::icon_rect("file-thumb-border", FILE_THUMB_W, FILE_THUMB_H, border)),
+    )
+    .into_any_element()
+}
+
+fn char_display_units(ch: char) -> usize {
+    if ch.is_ascii() { 1 } else { 2 }
+}
+
+fn str_display_units(s: &str) -> usize {
+    s.chars().map(char_display_units).sum()
+}
+
+fn take_prefix_units(s: &str, max_units: usize) -> &str {
+    let mut units = 0usize;
+    let mut end = 0usize;
+    for (idx, ch) in s.char_indices() {
+        let w = char_display_units(ch);
+        if units + w > max_units {
+            break;
+        }
+        units += w;
+        end = idx + ch.len_utf8();
+    }
+    &s[..end]
+}
+
+fn take_suffix_units(s: &str, max_units: usize) -> &str {
+    if max_units == 0 {
+        return "";
+    }
+    let mut units = 0usize;
+    let mut start = s.len();
+    for (idx, ch) in s.char_indices().rev() {
+        let w = char_display_units(ch);
+        if units + w > max_units {
+            break;
+        }
+        units += w;
+        start = idx;
+    }
+    &s[start..]
+}
+
+/// Truncates a long filename in the middle while preserving its extension
+/// (e.g. `Very-Long-Launch-Brief.docx` -> `Very-Long-La…ef.docx`).
+pub(super) fn truncate_middle_filename(name: &str, max_units: usize) -> String {
+    if str_display_units(name) <= max_units || max_units < 4 {
+        return name.to_owned();
+    }
+    if let Some(dot) = name.rfind('.') {
+        let stem = &name[..dot];
+        let ext = &name[dot..]; // includes '.'
+        let ext_body = &ext[1..];
+        let has_valid_ext = !stem.is_empty()
+            && !ext_body.is_empty()
+            && ext_body.len() <= 8
+            && ext_body.chars().all(|c| c.is_ascii_alphanumeric());
+        if has_valid_ext {
+            let ext_units = str_display_units(ext);
+            if ext_units + 3 <= max_units {
+                let budget = max_units - ext_units - 1; // reserve 1 unit for '…'
+                let tail_budget = if budget >= 6 { (budget / 3).min(4) } else { 0 };
+                let head_budget = budget - tail_budget;
+                let head = take_prefix_units(stem, head_budget);
+                let tail = take_suffix_units(stem, tail_budget);
+                return format!("{head}…{tail}{ext}");
+            }
+        }
+    }
+    let budget = max_units - 1;
+    let head_budget = (budget + 1) * 3 / 5;
+    let tail_budget = budget.saturating_sub(head_budget);
+    let head = take_prefix_units(name, head_budget);
+    let tail = take_suffix_units(name, tail_budget);
+    format!("{head}…{tail}")
+}
+
+fn import_file(path: PathBuf, name: String) -> Result<board::Attachment, &'static str> {
+    use std::io::Read as _;
+    let file = std::fs::File::open(&path).map_err(|e| {
+        tracing::warn!("attach file open failed ({}): {e}", path.display());
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => "attachment_permission",
+            std::io::ErrorKind::NotFound => "attachment_not_found",
+            _ => "attachment_error",
         }
     })?;
-    serde_json::from_value(value).map_err(|_| "attachment_error")
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            tracing::warn!("attach file read failed ({}): {e}", path.display());
+            match e.kind() {
+                std::io::ErrorKind::PermissionDenied => "attachment_permission",
+                _ => "attachment_error",
+            }
+        })?;
+    if bytes.is_empty() {
+        return Err("attachment_empty");
+    }
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err("attachment_too_large");
+    }
+    // Stage into a private temporary file (like import_image) so the daemon
+    // can always read it even when macOS TCC restricts the daemon from reading
+    // the original folder directly.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let staged = std::env::temp_dir().join(format!(
+        "fennec-file-{}-{stamp}.bin",
+        std::process::id()
+    ));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let result = (|| {
+        let mut out = options.open(&staged).map_err(|e| {
+            tracing::warn!("attach file stage open failed ({}): {e}", staged.display());
+            "attachment_error"
+        })?;
+        out.write_all(&bytes).map_err(|e| {
+            tracing::warn!("attach file stage write failed ({}): {e}", staged.display());
+            "attachment_error"
+        })?;
+        drop(out);
+        let value = board::control_call(
+            "board.attachment.import",
+            serde_json::json!({"path": staged, "kind": "file", "name": name}),
+        )
+        .map_err(|e| {
+            let msg = format!("{e:#}");
+            tracing::warn!("board.attachment.import failed ({name}): {msg}");
+            classify_import_error(&msg)
+        })?;
+        serde_json::from_value(value).map_err(|e| {
+            tracing::warn!("board.attachment.import decode failed ({name}): {e}");
+            "attachment_error"
+        })
+    })();
+    let _ = std::fs::remove_file(&staged);
+    result
 }
 
 fn open_path_with_system(path: &std::path::Path) -> bool {
@@ -382,19 +699,18 @@ impl FennecWindow {
             return false;
         };
         let mut file_sources = Vec::new();
+        let mut first_error = None;
         let mut image_source = None;
         for entry in clipboard.into_entries() {
             match entry {
                 // Prefer real file paths over clipboard image thumbnails:
                 // Finder puts both the file URL and its icon image on the pasteboard.
                 ClipboardEntry::ExternalPaths(files) if !files.paths().is_empty() => {
-                    file_sources.extend(
-                        files
-                            .paths()
-                            .iter()
-                            .cloned()
-                            .filter_map(paste_source_from_path),
-                    );
+                    let (sources, err) = collect_paste_paths(files.paths().iter().cloned());
+                    file_sources.extend(sources);
+                    if first_error.is_none() {
+                        first_error = err;
+                    }
                 }
                 ClipboardEntry::Image(image) if image_source.is_none() => {
                     image_source = Some(PasteSource::Image(image.bytes));
@@ -404,12 +720,20 @@ impl FennecWindow {
         }
         let sources = if !file_sources.is_empty() {
             file_sources
+        } else if let Some(err) = first_error {
+            self.request_images.errors.insert(key, err);
+            cx.notify();
+            return true;
         } else if let Some(image) = image_source {
             vec![image]
         } else {
             return false;
         };
-        self.add_draft_images(key, sources, window, cx);
+        self.add_draft_images(key.clone(), sources, window, cx);
+        if let Some(err) = first_error {
+            self.request_images.errors.entry(key).or_insert(err);
+            cx.notify();
+        }
         true
     }
 
@@ -424,14 +748,13 @@ impl FennecWindow {
         if crate::preview::active() {
             return;
         }
-        let sources: Vec<PasteSource> = paths
-            .paths()
-            .iter()
-            .cloned()
-            .filter_map(paste_source_from_path)
-            .collect();
+        let (sources, first_error) = collect_paste_paths(paths.paths().iter().cloned());
         if !sources.is_empty() {
-            self.add_draft_images(key, sources, window, cx);
+            self.add_draft_images(key.clone(), sources, window, cx);
+        }
+        if let Some(err) = first_error {
+            self.request_images.errors.entry(key).or_insert(err);
+            cx.notify();
         }
     }
 
@@ -451,14 +774,19 @@ impl FennecWindow {
             let Ok(Ok(Some(paths))) = selected.await else {
                 return;
             };
-            let sources: Vec<PasteSource> = paths
-                .into_iter()
-                .filter_map(paste_source_from_path)
-                .collect();
-            if sources.is_empty() {
+            let (sources, first_error) = collect_paste_paths(paths);
+            if sources.is_empty() && first_error.is_none() {
                 return;
             }
-            let _ = this.update_in(cx, |this, window, cx| this.add_draft_images(key, sources, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !sources.is_empty() {
+                    this.add_draft_images(key.clone(), sources, window, cx);
+                }
+                if let Some(err) = first_error {
+                    this.request_images.errors.entry(key).or_insert(err);
+                    cx.notify();
+                }
+            });
         }));
     }
 
@@ -498,7 +826,7 @@ impl FennecWindow {
                 if *size == 0 {
                     self.request_images
                         .errors
-                        .insert(project.clone(), "attachment_error");
+                        .insert(project.clone(), "attachment_empty");
                     continue;
                 }
             }
@@ -519,10 +847,12 @@ impl FennecWindow {
             let scope = scope.clone();
             self._tasks.push(cx.spawn_in(window, async move |this, cx| {
                 let result: Result<board::Attachment, &'static str> = match source {
-                    PasteSource::File { path, .. } => {
+                    PasteSource::File { path, name, .. } => {
                         let worker_scope = scope.clone();
-                        cx.background_spawn(async move { worker_scope.run(|| import_file(path)) })
-                            .await
+                        cx.background_spawn(async move {
+                            worker_scope.run(|| import_file(path, name))
+                        })
+                        .await
                     }
                     image_source => {
                         match cx.background_spawn(async move { image_source.image_bytes() }).await {
@@ -780,21 +1110,25 @@ impl FennecWindow {
                             } else {
                                 let open_id = attachment.id.clone();
                                 let selector = format!("draft-file-{}", attachment.id);
-                                let icon_name = file_icon_name(&attachment.media_type, &attachment.name);
+                                let thumb_selector = format!("draft-file-thumb-{}", attachment.id);
+                                let name_selector = format!("draft-file-name-{}", attachment.id);
+                                let size_selector = format!("draft-file-size-{}", attachment.id);
+                                let kind = file_format_kind(&attachment.media_type, &attachment.name);
+                                let display_name = truncate_middle_filename(&attachment.name, 26);
                                 let size_label = attachment.display_size();
                                 h_flex()
                                     .id(SharedString::from(format!("draft-file-{}", attachment.id)))
                                     .debug_selector(move || selector.clone())
                                     .group("request-attachment")
                                     .relative()
-                                    .h(px(48.0))
-                                    .min_w(px(140.0))
-                                    .max_w(px(220.0))
+                                    .h(px(56.0))
+                                    .min_w(px(190.0))
+                                    .max_w(px(268.0))
                                     .flex_none()
                                     .items_center()
-                                    .gap(px(9.0))
+                                    .gap(px(10.0))
                                     .px(px(10.0))
-                                    .rounded(px(10.0))
+                                    .rounded(px(12.0))
                                     .bg(c("f_expanded"))
                                     .border_1()
                                     .border_color(c("f_line"))
@@ -808,33 +1142,25 @@ impl FennecWindow {
                                         cx.stop_propagation();
                                         this.open_attachment_file(open_id.clone(), cx);
                                     }))
-                                    .child(
-                                        div()
-                                            .size(px(28.0))
-                                            .flex_none()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded(px(7.0))
-                                            .bg(c("f_card"))
-                                            .child(ui::icon(icon_name, 15.0, c("f_text"))),
-                                    )
+                                    .child(file_format_thumb(kind, Some(thumb_selector)))
                                     .child(
                                         v_flex()
                                             .flex_1()
                                             .min_w_0()
-                                            .gap(px(1.0))
+                                            .gap(px(2.0))
                                             .child(
                                                 div()
-                                                    .text_size(px(12.5))
+                                                    .debug_selector(move || name_selector.clone())
+                                                    .text_size(px(13.0))
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(c("f_text"))
                                                     .truncate()
-                                                    .child(attachment.name.clone()),
+                                                    .child(display_name),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.0))
+                                                    .debug_selector(move || size_selector.clone())
+                                                    .text_size(px(11.5))
                                                     .text_color(c("f_muted"))
                                                     .truncate()
                                                     .child(size_label),
@@ -881,50 +1207,41 @@ impl FennecWindow {
                                         })),
                                 );
                             if let Some(name) = file_name {
-                                let icon_name = file_icon_name("", &name);
+                                let kind = file_format_kind("", &name);
+                                let display_name = truncate_middle_filename(&name, 26);
                                 h_flex()
                                     .id(SharedString::from(format!("pending-file-{token}")))
                                     .group("request-attachment")
                                     .relative()
-                                    .h(px(48.0))
-                                    .min_w(px(140.0))
-                                    .max_w(px(220.0))
+                                    .h(px(56.0))
+                                    .min_w(px(190.0))
+                                    .max_w(px(268.0))
                                     .flex_none()
                                     .items_center()
-                                    .gap(px(9.0))
+                                    .gap(px(10.0))
                                     .px(px(10.0))
-                                    .rounded(px(10.0))
+                                    .rounded(px(12.0))
                                     .bg(c("f_expanded"))
                                     .border_1()
                                     .border_color(c("f_line"))
                                     .opacity(0.75)
-                                    .child(
-                                        div()
-                                            .size(px(28.0))
-                                            .flex_none()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded(px(7.0))
-                                            .bg(c("f_card"))
-                                            .child(ui::icon(icon_name, 15.0, c("f_muted"))),
-                                    )
+                                    .child(file_format_thumb(kind, None))
                                     .child(
                                         v_flex()
                                             .flex_1()
                                             .min_w_0()
-                                            .gap(px(1.0))
+                                            .gap(px(2.0))
                                             .child(
                                                 div()
-                                                    .text_size(px(12.5))
+                                                    .text_size(px(13.0))
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(c("f_text"))
                                                     .truncate()
-                                                    .child(name),
+                                                    .child(display_name),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.0))
+                                                    .text_size(px(11.5))
                                                     .text_color(c("f_muted"))
                                                     .truncate()
                                                     .child(board::format_bytes(file_size)),
@@ -1233,9 +1550,15 @@ pub(super) fn file_url_path(url: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_icon_name, file_url_path, hits_image, preview};
-    use crate::board::{format_bytes, Attachment};
-    use gpui::{bounds, point, px, size};
+    use super::{
+        classify_import_error, collect_paste_paths, file_format_kind, file_url_path, hits_image,
+        main_draft, paste_source_from_path, preview, truncate_middle_filename, FileFormatKind,
+        PasteSource, FILE_THUMB_H, FILE_THUMB_W, MAX_FILE_BYTES,
+    };
+    use crate::app::{FennecWindow, Route};
+    use crate::board::{format_bytes, Attachment, MainChannel, MainMessage, Project};
+    use gpui::{bounds, point, px, size, TestAppContext};
+    use std::collections::HashSet;
     use std::path::PathBuf;
 
     #[test]
@@ -1290,27 +1613,52 @@ mod tests {
         assert_eq!(format_bytes(45 * 1024), "45 KB");
         assert_eq!(format_bytes(3 * 1024 * 1024 / 2), "1.5 MB");
 
-        let pdf = Attachment {
-            id: "a".repeat(64),
-            name: "spec.pdf".into(),
-            media_type: "application/pdf".into(),
-            size: 120_000,
-            ..Default::default()
-        };
-        assert!(!pdf.is_image());
-        assert_eq!(pdf.short_ext().as_deref(), Some("PDF"));
-        assert_eq!(file_icon_name(&pdf.media_type, &pdf.name), "file-text");
+        let cases = [
+            ("Fennec-Launch-Brief.docx", "", FileFormatKind::Document),
+            ("notes.DOC", "", FileFormatKind::Document),
+            ("memo.rtf", "text/rtf", FileFormatKind::Document),
+            ("spec.pdf", "application/pdf", FileFormatKind::Pdf),
+            ("report.PDF", "", FileFormatKind::Pdf),
+            ("budget.xlsx", "", FileFormatKind::Spreadsheet),
+            ("metrics.csv", "text/csv", FileFormatKind::Spreadsheet),
+            ("deck.pptx", "", FileFormatKind::Presentation),
+            ("slides.key", "", FileFormatKind::Presentation),
+            ("logs.zip", "application/zip", FileFormatKind::Archive),
+            ("release.tar.gz", "", FileFormatKind::Archive),
+            ("theme.mp3", "", FileFormatKind::Audio),
+            ("voice", "audio/aac", FileFormatKind::Audio),
+            ("demo.mp4", "", FileFormatKind::Video),
+            ("clip", "video/quicktime", FileFormatKind::Video),
+            ("main.rs", "", FileFormatKind::CodeText),
+            ("server.log", "text/plain", FileFormatKind::CodeText),
+            ("payload", "application/json", FileFormatKind::CodeText),
+            ("mystery.bin", "application/octet-stream", FileFormatKind::Other),
+            ("README", "", FileFormatKind::Other),
+        ];
+        for (name, media, expected) in cases {
+            assert_eq!(
+                file_format_kind(media, name),
+                expected,
+                "name={name} media={media}"
+            );
+        }
 
-        let zip = Attachment {
-            id: "b".repeat(64),
-            name: "logs.zip".into(),
-            media_type: "application/zip".into(),
-            size: 4096,
-            ..Default::default()
-        };
-        assert!(!zip.is_image());
-        assert_eq!(zip.short_ext().as_deref(), Some("ZIP"));
-        assert_eq!(file_icon_name(&zip.media_type, &zip.name), "file");
+        // Every format category has its own distinct flat SVG glyph and slug.
+        let all = [
+            FileFormatKind::Document,
+            FileFormatKind::Pdf,
+            FileFormatKind::Spreadsheet,
+            FileFormatKind::Presentation,
+            FileFormatKind::Archive,
+            FileFormatKind::Audio,
+            FileFormatKind::Video,
+            FileFormatKind::CodeText,
+            FileFormatKind::Other,
+        ];
+        let glyphs: HashSet<&str> = all.iter().map(|k| k.glyph_icon()).collect();
+        let slugs: HashSet<&str> = all.iter().map(|k| k.slug()).collect();
+        assert_eq!(glyphs.len(), all.len());
+        assert_eq!(slugs.len(), all.len());
 
         let img = Attachment {
             id: "c".repeat(64),
@@ -1322,5 +1670,166 @@ mod tests {
             ..Default::default()
         };
         assert!(img.is_image());
+    }
+
+    #[test]
+    fn middle_ellipsis_preserves_extension_for_long_filenames() {
+        assert_eq!(
+            truncate_middle_filename("Fennec-Launch-Brief.docx", 26),
+            "Fennec-Launch-Brief.docx"
+        );
+        let long_docx = truncate_middle_filename("Fennec-Launch-Brief-2026-Final-Draft.docx", 24);
+        assert!(long_docx.ends_with(".docx"), "got {long_docx}");
+        assert!(long_docx.contains('…'), "got {long_docx}");
+        assert!(long_docx.starts_with("Fennec-"), "got {long_docx}");
+
+        // Wide (CJK) characters count as 2 display units; extension stays intact.
+        let wide_name = format!("{}.mp3", "\u{4e2d}".repeat(16));
+        let long_cjk = truncate_middle_filename(&wide_name, 22);
+        assert!(long_cjk.ends_with(".mp3"), "got {long_cjk}");
+        assert!(long_cjk.contains('…'), "got {long_cjk}");
+
+        let no_ext = truncate_middle_filename("Dockerfile-production-release-artifact", 20);
+        assert!(no_ext.contains('…'), "got {no_ext}");
+        assert!(no_ext.starts_with("Dockerfile"), "got {no_ext}");
+
+        let dotfile = truncate_middle_filename(".gitignore", 20);
+        assert_eq!(dotfile, ".gitignore");
+    }
+
+    #[gpui::test]
+    fn file_attachment_cards_layout_in_composer_and_channel(cx: &mut TestAppContext) {
+        cx.update(gpui_base::init);
+        const DRAFT_ID: &str = "draftdocx1";
+        const SENT_ID: &str = "sentpdf1";
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.board_scope = None;
+            app.projects = vec![Project {
+                id: "fennec".into(),
+                name: "Fennec".into(),
+                key: "FEN".into(),
+                ..Default::default()
+            }];
+            app.route = Some(Route::Project("fennec".into()));
+            app.main.switch_channel(main_draft("fennec"), window, cx);
+            app.main.project = Some("fennec".into());
+            app.main.polling = Some("fennec".into());
+            let channel = MainChannel {
+                messages: vec![MainMessage {
+                    id: 1,
+                    author: "shiqimei".into(),
+                    body: "See attached spec".into(),
+                    at: "2026-12-02T05:50:00Z".into(),
+                    attachments: vec![Attachment {
+                        id: SENT_ID.into(),
+                        name: "Q4-Architecture-Review-Final.pdf".into(),
+                        media_type: "application/pdf".into(),
+                        size: 245_760,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                handled: Some(1),
+                next: 2,
+                ..Default::default()
+            };
+            app.show_main(channel, false, cx);
+            app.request_images.by_queue.insert(
+                main_draft("fennec"),
+                vec![Attachment {
+                    id: DRAFT_ID.into(),
+                    name: "Fennec-Launch-Brief.docx".into(),
+                    media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document".into(),
+                    size: 678_912,
+                    ..Default::default()
+                }],
+            );
+            app
+        });
+        let _ = app;
+        cx.simulate_resize(size(px(1200.0), px(800.0)));
+        cx.run_until_parked();
+
+        // Draft file card sits inside the composer, above the text input row.
+        let composer = cx.debug_bounds("main-composer-box").unwrap();
+        let input = cx.debug_bounds("main-input").unwrap();
+        let draft_card = cx.debug_bounds("draft-file-draftdocx1").unwrap();
+        let draft_thumb = cx.debug_bounds("draft-file-thumb-draftdocx1").unwrap();
+        let draft_name = cx.debug_bounds("draft-file-name-draftdocx1").unwrap();
+        let draft_size = cx.debug_bounds("draft-file-size-draftdocx1").unwrap();
+
+        assert!(draft_card.top() >= composer.top());
+        assert!(draft_card.bottom() <= input.top());
+        assert_eq!(draft_thumb.size.width, px(FILE_THUMB_W));
+        assert_eq!(draft_thumb.size.height, px(FILE_THUMB_H));
+        assert!(draft_thumb.right() < draft_name.left());
+        assert!(draft_thumb.right() < draft_size.left());
+        assert!(draft_name.bottom() <= draft_size.top());
+        assert!(draft_size.bottom() <= draft_card.bottom());
+
+        // Sent channel file card uses the same left-thumbnail, two-line layout.
+        let chat_card = cx.debug_bounds("chat-file-sentpdf1").unwrap();
+        let chat_thumb = cx.debug_bounds("chat-file-thumb-sentpdf1").unwrap();
+        let chat_name = cx.debug_bounds("chat-file-name-sentpdf1").unwrap();
+        let chat_size = cx.debug_bounds("chat-file-size-sentpdf1").unwrap();
+
+        assert_eq!(chat_thumb.size.width, px(FILE_THUMB_W));
+        assert_eq!(chat_thumb.size.height, px(FILE_THUMB_H));
+        assert!(chat_thumb.right() < chat_name.left());
+        assert!(chat_thumb.right() < chat_size.left());
+        assert!(chat_name.bottom() <= chat_size.top());
+        assert!(chat_size.bottom() <= chat_card.bottom());
+    }
+
+    #[test]
+    fn paste_and_drop_paths_report_specific_errors() {
+        let dir = std::env::temp_dir().join(format!("fen537-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let pdf = dir.join("brief.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4\nhello").unwrap();
+        assert!(matches!(
+            paste_source_from_path(pdf.clone()),
+            Ok(PasteSource::File { ref name, size: 14, .. }) if name == "brief.pdf"
+        ));
+
+        let png = dir.join("shot.png");
+        std::fs::write(&png, b"\x89PNG").unwrap();
+        assert!(matches!(
+            paste_source_from_path(png.clone()),
+            Ok(PasteSource::ImageFile(_))
+        ));
+
+        let empty = dir.join("empty.txt");
+        std::fs::write(&empty, b"").unwrap();
+        assert_eq!(paste_source_from_path(empty.clone()).err(), Some("attachment_empty"));
+
+        let big = dir.join("big.bin");
+        std::fs::write(&big, vec![0u8; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        assert_eq!(paste_source_from_path(big.clone()).err(), Some("attachment_too_large"));
+
+        let subdir = dir.join("folder");
+        std::fs::create_dir_all(&subdir).unwrap();
+        assert_eq!(paste_source_from_path(subdir.clone()).err(), Some("attachment_folder"));
+
+        let missing = dir.join("nope.txt");
+        assert_eq!(paste_source_from_path(missing.clone()).err(), Some("attachment_not_found"));
+
+        let (sources, err) = collect_paste_paths([pdf, empty, png]);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(err, Some("attachment_empty"));
+
+        assert_eq!(classify_import_error("Use a file up to 8 MB"), "attachment_too_large");
+        assert_eq!(classify_import_error("Empty files cannot be attached"), "attachment_empty");
+        assert_eq!(classify_import_error("No permission to read this file"), "attachment_permission");
+        assert_eq!(classify_import_error("File not found"), "attachment_not_found");
+        assert_eq!(classify_import_error("Fennec isn't running"), "attachment_disconnected");
+        assert_eq!(classify_import_error("queue scope not loaded"), "attachment_disconnected");
+        assert_eq!(classify_import_error("something else"), "attachment_error");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

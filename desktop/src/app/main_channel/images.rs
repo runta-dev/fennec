@@ -16,7 +16,9 @@
 //! the dark channel has no visible edge: the eye takes the shapes inside the
 //! picture (a grey panel with square corners) for its outline, and the
 //! radius seems to cut at random places.
-use super::super::request_attachments::{file_icon_name, file_url_path};
+use super::super::request_attachments::{
+    file_format_kind, file_format_thumb, file_url_path, truncate_middle_filename,
+};
 use super::*;
 
 /// The largest box a lone image is fitted into, in points.
@@ -106,20 +108,21 @@ impl FennecWindow {
             .children(files.iter().enumerate().map(|(index, file)| {
                 let id = file.id.clone();
                 let selector = format!("chat-file-{}", file.id);
-                let icon_name = file_icon_name(&file.media_type, &file.name);
-                let meta = match file.short_ext() {
-                    Some(ext) => format!("{ext} · {}", file.display_size()),
-                    None => file.display_size(),
-                };
+                let thumb_selector = format!("chat-file-thumb-{}", file.id);
+                let name_selector = format!("chat-file-name-{}", file.id);
+                let size_selector = format!("chat-file-size-{}", file.id);
+                let kind = file_format_kind(&file.media_type, &file.name);
+                let display_name = truncate_middle_filename(&file.name, 28);
+                let size_label = file.display_size();
                 h_flex()
                     .id(SharedString::from(format!("chat-file-{key}-{index}")))
                     .debug_selector(move || selector.clone())
-                    .min_w(px(180.0))
+                    .h(px(56.0))
+                    .min_w(px(190.0))
                     .max_w(px(280.0))
                     .items_center()
                     .gap(px(10.0))
-                    .px(px(11.0))
-                    .py(px(9.0))
+                    .px(px(10.0))
                     .rounded(px(RADIUS))
                     .bg(c("f_card"))
                     .border_1()
@@ -130,17 +133,7 @@ impl FennecWindow {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_attachment_file(id.clone(), cx);
                     }))
-                    .child(
-                        div()
-                            .size(px(32.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(8.0))
-                            .bg(c("f_expanded"))
-                            .child(ui::icon(icon_name, 16.0, c("f_text"))),
-                    )
+                    .child(file_format_thumb(kind, Some(thumb_selector)))
                     .child(
                         v_flex()
                             .flex_1()
@@ -148,18 +141,20 @@ impl FennecWindow {
                             .gap(px(2.0))
                             .child(
                                 div()
+                                    .debug_selector(move || name_selector.clone())
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(c("f_text"))
                                     .truncate()
-                                    .child(file.name.clone()),
+                                    .child(display_name),
                             )
                             .child(
                                 div()
+                                    .debug_selector(move || size_selector.clone())
                                     .text_size(px(11.5))
                                     .text_color(c("f_muted"))
                                     .truncate()
-                                    .child(meta),
+                                    .child(size_label),
                             ),
                     )
             }))

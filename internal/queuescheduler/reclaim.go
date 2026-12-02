@@ -13,7 +13,8 @@ type Ender interface {
 	End(ctx context.Context, address string) error
 }
 
-// reclaim ends the agent sessions of requests marked done (board.Request.Reclaim).
+// reclaim ends idle sessions of done or deleted requests, including sessions
+// that reappeared after the one-shot board.Request.Reclaim flag was cleared.
 // It only touches sessions this scheduler's location runs, never one an
 // unfinished request still uses, and never an agent in the middle of a turn
 // (Session.Busy): that session is ended after its turn. Open background shells
@@ -56,9 +57,7 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 			all = append(all, r)
 			current[r.ExecutionSession()] = true
 			if r.Status == board.Resolved {
-				if r.Reclaim {
-					pending = append(pending, item{p.ID, r})
-				}
+				pending = append(pending, item{p.ID, r})
 				continue
 			}
 			inUse[r.Session] = true
@@ -91,6 +90,19 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 		}
 	}
 	ended := map[string]bool{}
+	for _, terminal := range listed {
+		if terminal.State != "live" || terminal.ID == "" || terminal.Address == "" || terminal.Project == "" || terminal.Request < 1 || terminal.Busy() || inUse[terminal.ID] {
+			continue
+		}
+		deleted, err := s.Store.DeletedSession(terminal.Project, terminal.Request, terminal.ID, s.Store.Role)
+		if err != nil {
+			s.report(err)
+			continue
+		}
+		if deleted {
+			end(terminal)
+		}
+	}
 	for _, r := range all {
 		for _, run := range r.Runs {
 			if run.Location != s.Store.Role || run.Session == "" || current[run.Session] || ended[run.Session] {
@@ -120,13 +132,18 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 					done = false
 					continue
 				}
+				latest, err := s.Store.Request(it.project, it.request.Number)
+				if err != nil || latest.Status != board.Resolved {
+					done = false
+					continue
+				}
 				if !end(t) {
 					done = false
 				}
 			}
 		}
 		owner := it.request.RunLocation
-		if done && (owner == "" || owner == s.Store.Role) {
+		if done && it.request.Reclaim && (owner == "" || owner == s.Store.Role) {
 			s.report(s.Store.Reclaimed(it.project, it.request.Number))
 		}
 	}

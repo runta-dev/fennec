@@ -32,17 +32,18 @@ func dataURL(name, mime string) template.URL {
 	return template.URL("data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data))
 }
 
-var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "grok-bot.svg", "fennec": "fennec.svg"}
+var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "xai.svg", "grokbot": "grokbot.png", "fennec": "fennec.svg"}
 
-var names = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
+var names = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok CLI", "grokbot": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
 
 // emoji per crew role, as HTML entities to keep the source ASCII.
-var emoji = map[string]template.HTML{"claude": "&#x1F9E0;", "codex": "&#x1F3A5;", "cursor": "&#x1F6E0;&#xFE0F;", "grok": "&#x1F4CB;",
+var emoji = map[string]template.HTML{"claude": "&#x1F9E0;", "codex": "&#x1F3A5;", "cursor": "&#x1F6E0;&#xFE0F;", "grok": "&#x1F4CB;", "grokbot": "&#x1F916;",
 	"pi": "&#x1F9ED;", "kimi": "&#x1F50E;", "agy": "&#x1F4D0;", "guest": "&#x2B50;"}
 
 type who struct {
 	Name, Initial string
 	Icon          template.URL
+	Full          bool
 }
 
 func agent(id string) who {
@@ -51,8 +52,13 @@ func agent(id string) who {
 		name = id
 	}
 	w := who{Name: name, Initial: strings.ToUpper(name[:1])}
-	if icons[id] != "" {
-		w.Icon = dataURL(icons[id], "image/svg+xml")
+	if file := icons[id]; file != "" {
+		mime := "image/svg+xml"
+		if strings.HasSuffix(file, ".png") {
+			mime = "image/png"
+			w.Full = true
+		}
+		w.Icon = dataURL(file, mime)
 	}
 	return w
 }
@@ -190,10 +196,41 @@ func barLean(marker int) string {
 	return ""
 }
 
-// badge is one achievement tile.
-type badge struct {
-	ID, Name, Perk, Tier string
-	Icon                 template.HTML
+// PersonaLabel is the persona card's section header label.
+const PersonaLabel = "Your title"
+
+// highlight is one persona card highlight: a big orange number, a small emoji,
+// and a short playful line.
+type highlight struct {
+	ID, Display, Line string
+	Emoji             template.HTML
+}
+
+// highlightHeadline keeps the rendered highlight figure concise so every
+// highlight stays on one line across the 3-column grid; the unit word sits
+// in the playful line beneath it (except durations like "4h 15m" / "45 min").
+func highlightHeadline(id, display string) string {
+	if id == "longest_focus" {
+		return display
+	}
+	if head, _, ok := strings.Cut(display, " "); ok && head != "" {
+		return head
+	}
+	return display
+}
+
+// highlightEmoji pairs each highlight ID with one small ASCII-encoded emoji.
+var highlightEmoji = map[string]template.HTML{
+	"total_tokens":           "&#x26A1;",
+	"messages":               "&#x1F4AC;",
+	"sessions":               "&#x1F680;",
+	"longest_back_and_forth": "&#x1F3D3;",
+	"longest_focus":          "&#x23F1;&#xFE0F;",
+	"busiest_day":            "&#x2728;",
+	"longest_streak":         "&#x1F525;",
+	"active_days":            "&#x1F4C5;",
+	"peak_concurrent_agents": "&#x1F916;",
+	"agents_used":            "&#x1F916;",
 }
 
 type modelSeg struct {
@@ -231,14 +268,6 @@ var statLook = map[string]struct {
 	"Day": {"day", "&#x2600;&#xFE0F;"}, "Night": {"night", "&#x1F319;"},
 	"Team": {"team", "&#x1F6E1;&#xFE0F;"}, "Solo": {"solo", "&#x1F5E1;&#xFE0F;"},
 	"Chatty": {"chatty", "&#x1F4DC;"}, "Brief": {"brief", "&#x26A1;"},
-}
-
-// badgeIcons are the achievement emblems.
-var badgeIcons = map[string]template.HTML{
-	"attendance": "&#x1F4C5;", "year_rounder": "&#x1F5D3;&#xFE0F;", "sprint_artist": "&#x1F525;", "focus": "&#x23F3;", "concurrency": "&#x1F9ED;",
-	"early_bird": "&#x1F305;", "prime_timer": "&#x1F31E;", "golden_hour": "&#x1F307;", "night_owl": "&#x1F989;", "witching_hour": "&#x1F52E;",
-	"novelist": "&#x1F4D6;", "word_economist": "&#x2702;&#xFE0F;", "words": "&#x1F58B;&#xFE0F;", "heavy_lifter": "&#x1F3CB;&#xFE0F;",
-	"agents": "&#x1FA84;", "models": "&#x1F48E;", "loyal_maestro": "&#x1F3BB;", "fresh_recruit": "&#x1F331;",
 }
 
 // refIcons mark each token comparison.
@@ -310,6 +339,50 @@ func art(id string, fallback template.URL) template.URL {
 	return fallback
 }
 
+// citedText holds a comparison line split around an optional book or work
+// title so html/template renders the title inside <cite> with standard
+// escaping and no raw HTML construction.
+type citedText struct {
+	Before, Title, After string
+}
+
+func (c citedText) NonEmpty() bool { return c.Before != "" || c.Title != "" || c.After != "" }
+
+func splitTitle(text, title string) citedText {
+	if title != "" {
+		if before, after, ok := strings.Cut(text, title); ok {
+			return citedText{Before: before, Title: title, After: after}
+		}
+	}
+	return citedText{Before: text}
+}
+
+func bookTitleFor(text, explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	for _, b := range wrapped.Books {
+		if strings.Contains(text, b.Title) {
+			return b.Title
+		}
+	}
+	return ""
+}
+
+func tokenRefTitleFor(refID, text string) string {
+	for _, ref := range wrapped.TokenRefs {
+		if ref.ID == refID {
+			return ref.Title
+		}
+	}
+	for _, ref := range wrapped.TokenRefs {
+		if ref.Title != "" && strings.Contains(text, ref.Title) {
+			return ref.Title
+		}
+	}
+	return ""
+}
+
 type view struct {
 	CSS        template.CSS
 	Brand1     brand
@@ -320,12 +393,13 @@ type view struct {
 	Questions  []string
 	Subs       []string
 	Note       string
+	Sources    string
 	Beats      map[string]*wrapped.Beat
 	PersonaIDs string
 	Words      struct {
 		Speaker                           who
 		Quote, Count, CountRest, Footnote string
-		Book                              string
+		Book                              citedText
 	}
 	Crew struct {
 		Speaker         who
@@ -339,10 +413,10 @@ type view struct {
 	}
 	Persona struct {
 		Art                                    template.URL
-		Slot, Verdict, Frame, Lead, Name, Line string
+		Label, Slot, Verdict, Lead, Name, Line string
 		Axes                                   []string
 		Bars                                   []statBar
-		Badges                                 []badge
+		Highlights                             []highlight
 		Crew                                   int
 	}
 	Tokens struct {
@@ -350,6 +424,7 @@ type view struct {
 		RefIcon                             template.HTML
 		AtLeast                             bool
 		Eq                                  wrapped.Equation
+		EqRight                             citedText
 		Rows                                []tokenRow
 	}
 	Models struct {
@@ -448,13 +523,21 @@ func short(s string) string {
 	return s
 }
 
+func personaFontCSS() template.CSS {
+	u := dataURL("fonts/BricolageGrotesque-Bold.woff2", "font/woff2")
+	if u == "" {
+		return ""
+	}
+	return template.CSS(`@font-face{font-family:"Bricolage Grotesque";src:url("` + string(u) + `") format("woff2");font-weight:700;font-style:normal;font-display:block}` + "\n")
+}
+
 func build(r wrapped.Report) view {
 	css, _ := assets.ReadFile("assets/style.css")
 	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year), Year: r.Year}
 	fennec := dataURL("fennec.svg", "image/svg+xml")
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
-	v.Questions, v.Subs, v.Note = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningNote
+	v.Questions, v.Subs, v.Note, v.Sources = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningNote, wrapped.OpeningSources
 	v.Opening = art("silhouette", dataURL(PersonaArtSlot("silhouette"), "image/svg+xml"))
 	v.Start = art(StartArt, v.Opening)
 	v.Pos = map[string]int{}
@@ -476,7 +559,9 @@ func build(r wrapped.Report) view {
 			head := strings.TrimSuffix(line(c, 1), " tokens.") // "2.4 billion" or "at least 2.4 billion"
 			head, v.Tokens.AtLeast = strings.CutPrefix(head, "at least ")
 			v.Tokens.Eq = equation(c.Vars["compare_eq"])
-			v.Tokens.RefIcon = refIcons[str(c.Vars["compare_ref"])]
+			refID := str(c.Vars["compare_ref"])
+			v.Tokens.EqRight = splitTitle(v.Tokens.Eq.Right, tokenRefTitleFor(refID, v.Tokens.Eq.Right))
+			v.Tokens.RefIcon = refIcons[refID]
 			v.Tokens.Tagline = line(c, 3)
 			v.Tokens.Head, v.Tokens.Unit = head, "tokens."
 			if rows, ok := c.Vars["rows"].([]map[string]any); ok {
@@ -488,10 +573,14 @@ func build(r wrapped.Report) view {
 		case "words":
 			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(line(c, 1), " ") // "106,232" / "words to me."
-			v.Words.Book = line(c, 2)                                          // "That's more than The Hobbit."
+			bookLine := line(c, 2)                                             // "That's more than The Hobbit."
+			v.Words.Book = splitTitle(bookLine, bookTitleFor(bookLine, str(c.Vars["book"])))
 		case "crew":
 			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			rows, _ := c.Vars["rows"].([]map[string]any)
+			if len(rows) > wrapped.MaxCrewRows {
+				rows = rows[:wrapped.MaxCrewRows]
+			}
 			for _, m := range rows {
 				id := str(m["agent"])
 				e := emoji[id]
@@ -511,6 +600,7 @@ func build(r wrapped.Report) view {
 			}
 		case "persona":
 			id := wrapped.CanonicalPersona(str(c.Vars["persona"]))
+			v.Persona.Label = PersonaLabel
 			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
 			v.Persona.Art = art(id, dataURL(PersonaArtSlot(id), "image/svg+xml"))
 			v.Persona.Verdict = c.Footnote
@@ -523,7 +613,6 @@ func build(r wrapped.Report) view {
 			}
 			if name, ok := strings.CutPrefix(head, "You're the "); ok {
 				v.Persona.Lead, v.Persona.Name = "You're the", name
-				v.Persona.Frame = str(c.Vars["callsign"])
 			} else {
 				v.Persona.Name = head
 			}
@@ -543,12 +632,12 @@ func build(r wrapped.Report) view {
 					Left: poleLabel(ends[0]), Right: poleLabel(ends[1]), Icon: look.icon, Fill: b.Fill, Marker: b.Marker,
 				})
 			}
-			if badges, ok := c.Vars["badges"].([]wrapped.Badge); ok {
-				for _, b := range badges {
-					if b.Name == "" {
-						continue // a retired or unknown badge has nothing to show
+			if hs, ok := c.Vars["highlights"].([]wrapped.Highlight); ok {
+				for _, h := range hs {
+					if h.Display == "" || h.Line == "" {
+						continue
 					}
-					v.Persona.Badges = append(v.Persona.Badges, badge{b.ID, b.Name, b.Perk, b.Tier, badgeIcons[b.ID]})
+					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, Emoji: highlightEmoji[h.ID]})
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
@@ -595,7 +684,7 @@ func build(r wrapped.Report) view {
 // crewRole is the fixed role title of an agent not in the crew rows.
 func crewRole(_ wrapped.Card, id string) string {
 	return map[string]string{"claude": "The strategist", "codex": "The camera crew", "cursor": "The builders", "grok": "The coordinator",
-		"pi": "The scout", "kimi": "The researcher", "agy": "The architect"}[id]
+		"grokbot": "The operator", "pi": "The scout", "kimi": "The researcher", "agy": "The architect"}[id]
 }
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.
@@ -610,6 +699,7 @@ func ShareText(r wrapped.Report) string {
 // post page opens only when the person clicks Share.
 func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	v := build(r)
+	v.CSS = personaFontCSS() + v.CSS
 	js, _ := assets.ReadFile("assets/story.js")
 	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, len(v.Order)), template.JS(js)
 	v.Prompt = PastePrompt()
@@ -640,6 +730,9 @@ func Card(r wrapped.Report, n int) ([]byte, error) {
 	}
 	v := build(r)
 	v.Only = r.Cards[n-1].ID
+	if v.Only == "persona" {
+		v.CSS = personaFontCSS() + v.CSS
+	}
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "single", v)
 	return b.Bytes(), err

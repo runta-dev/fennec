@@ -1,0 +1,389 @@
+package discord
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	webHomeURL      = "https://discord.com/channels/@me"
+	webLoginURL     = "https://discord.com/login"
+	maxDMsPerPoll   = 5
+	maxSeenMessages = 5000
+)
+
+// DefaultWebProfileDir returns ~/.fen/discord/chromium-profile.
+func DefaultWebProfileDir(home string) string {
+	return filepath.Join(home, ".fen", "discord", "chromium-profile")
+}
+
+// DefaultWebStatePath returns the default seen-message state file path.
+func DefaultWebStatePath(home string) string {
+	if dir := strings.TrimSpace(os.Getenv("FENNEC_TRIGGER_STATE")); dir != "" {
+		return filepath.Join(dir, "dm-seen.json")
+	}
+	return filepath.Join(home, ".fen", "discord", "dm-seen.json")
+}
+
+type webSeenState struct {
+	Initialized bool     `json:"initialized"`
+	SeenIDs     []string `json:"seen_ids,omitempty"`
+}
+
+func loadWebSeen(path string) webSeenState {
+	var st webSeenState
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return st
+	}
+	_ = json.Unmarshal(data, &st)
+	return st
+}
+
+func saveWebSeen(path string, st webSeenState) error {
+	if len(st.SeenIDs) > maxSeenMessages {
+		st.SeenIDs = st.SeenIDs[len(st.SeenIDs)-maxSeenMessages:]
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+type webPageState struct {
+	Path      string `json:"path"`
+	LoggedOut bool   `json:"logged_out"`
+	HasApp    bool   `json:"has_app"`
+	HasQR     bool   `json:"has_qr"`
+	SelfName  string `json:"self_name"`
+}
+
+const jsInspectState = `(() => {
+	const path = window.location.pathname || "";
+	const hasLoginForm = !!document.querySelector('input[name="email"], input[name="password"], form[class*="authBox"]');
+	const qrEl = document.querySelector('[class*="qrCode"] svg[viewBox], [class*="qrCode"] img, [class*="qrCode"] canvas');
+	const hasQR = !!(qrEl && qrEl.getBoundingClientRect().width >= 100);
+	const loggedOut = path.startsWith("/login") || path.startsWith("/register") || hasLoginForm || hasQR;
+	const hasApp = !loggedOut && !!document.querySelector('nav[aria-label="Private channels"], nav[aria-label="Servers sidebar"], section[aria-label="User area"], div[class*="privateChannels"]');
+	let selfName = "";
+	const panel = document.querySelector('section[aria-label="User area"], div[class*="panels_"]');
+	if (panel) {
+		const nameEl = panel.querySelector('[class*="panelTitleContainer"], [class*="title_"], [class*="subtext_"]');
+		if (nameEl) selfName = (nameEl.textContent || "").trim();
+	}
+	return { path, logged_out: loggedOut, has_app: hasApp, has_qr: hasQR, self_name: selfName };
+})()`
+
+type webDMChannel struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Unread bool   `json:"unread"`
+}
+
+const jsListDMs = `(() => {
+	const out = [];
+	const seen = new Set();
+	const links = document.querySelectorAll('a[href^="/channels/@me/"]');
+	for (const a of links) {
+		const href = a.getAttribute("href") || "";
+		const m = href.match(/^\/channels\/@me\/(\d{17,22})$/);
+		if (!m) continue;
+		const id = m[1];
+		if (seen.has(id)) continue;
+		seen.add(id);
+		const li = a.closest('li, div[role="listitem"]') || a.parentElement;
+		const aria = ((a.getAttribute("aria-label") || "") + " " + (li ? (li.getAttribute("aria-label") || "") : "")).toLowerCase();
+		const hasUnreadDot = !!(li && li.querySelector('[class*="unread"], [class*="numberBadge"], [class*="pill"]'));
+		const unread = aria.includes("unread") || hasUnreadDot;
+		const nameEl = a.querySelector('[class*="name_"], [class*="overflow_"]') || a;
+		const name = (nameEl.textContent || "").trim().split("\n")[0].trim();
+		out.push({ id, name, unread });
+	}
+	return out;
+})()`
+
+type webDOMMessage struct {
+	ID          string   `json:"id"`
+	Author      string   `json:"author"`
+	Content     string   `json:"content"`
+	Attachments []string `json:"attachments"`
+}
+
+const jsReadMessages = `(() => {
+	const items = document.querySelectorAll('ol[data-list-id="chat-messages"] li[id^="chat-messages-"]');
+	const out = [];
+	let lastAuthor = "";
+	const start = Math.max(0, items.length - 12);
+	for (let i = start; i < items.length; i++) {
+		const li = items[i];
+		const m = (li.id || "").match(/^chat-messages-\d+-(\d{17,22})$/);
+		if (!m) continue;
+		const msgID = m[1];
+		const authorEl = li.querySelector('span[class*="username_"], h3 span[role="button"]');
+		let author = authorEl ? (authorEl.textContent || "").trim() : lastAuthor;
+		if (author) lastAuthor = author;
+		const contentEl = li.querySelector('div[id^="message-content-"]');
+		const content = contentEl ? (contentEl.innerText || "").trim() : "";
+		const attachments = [];
+		for (const img of li.querySelectorAll('a[href*="cdn.discordapp.com/attachments"], img[src*="media.discordapp.net/attachments"]')) {
+			const u = img.getAttribute("href") || img.getAttribute("src") || "";
+			if (u && !attachments.includes(u)) attachments.push(u);
+		}
+		if (!content && attachments.length === 0) continue;
+		out.push({ id: msgID, author, content, attachments });
+	}
+	return out;
+})()`
+
+// WebLoginOptions controls interactive QR-code / browser login for Discord Web.
+type WebLoginOptions struct {
+	ProfileDir string
+	QROut      string
+	Wait       time.Duration
+}
+
+// WebLogin launches the persistent cloud Chromium profile on Discord Web. If
+// already logged in it reports logged_in immediately; otherwise it captures a
+// QR code screenshot and waits for the user to scan it with Discord mobile.
+func WebLogin(ctx context.Context, opts WebLoginOptions, stdout io.Writer) error {
+	unlock, err := lockProfile(opts.ProfileDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if opts.Wait <= 0 {
+		opts.Wait = 3 * time.Minute
+	}
+	session, err := launchChrome(ctx, opts.ProfileDir, webHomeURL)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+
+	// Wait for initial redirect / hydration (either app shell or login QR).
+	var st webPageState
+	for i := 0; i < 25; i++ {
+		if !sleep(ctx, time.Second) {
+			return ctx.Err()
+		}
+		if err := session.evalJSON(ctx, jsInspectState, &st); err == nil {
+			if st.HasApp {
+				return json.NewEncoder(stdout).Encode(map[string]any{
+					"status":  "logged_in",
+					"profile": opts.ProfileDir,
+				})
+			}
+			if st.LoggedOut && st.HasQR {
+				break
+			}
+		}
+	}
+
+	if opts.QROut != "" {
+		if err := session.screenshotPNG(ctx, opts.QROut); err != nil {
+			return fmt.Errorf("discord web-login: capture qr: %w", err)
+		}
+	}
+	_ = json.NewEncoder(stdout).Encode(map[string]any{
+		"status":  "waiting_for_login",
+		"qr_path": opts.QROut,
+		"profile": opts.ProfileDir,
+	})
+
+	deadline := time.Now().Add(opts.Wait)
+	for time.Now().Before(deadline) {
+		if !sleep(ctx, 2*time.Second) {
+			return ctx.Err()
+		}
+		var cur webPageState
+		if err := session.evalJSON(ctx, jsInspectState, &cur); err == nil {
+			if cur.HasApp {
+				// Let cookies and IndexedDB flush cleanly to the persistent profile.
+				sleep(ctx, 3*time.Second)
+				return json.NewEncoder(stdout).Encode(map[string]any{
+					"status":  "logged_in",
+					"profile": opts.ProfileDir,
+				})
+			}
+		}
+	}
+	return errors.New("discord web-login: timed out waiting for user login")
+}
+
+// WebPollOptions configures one gentle keep-alive + read-only DM check.
+type WebPollOptions struct {
+	ProfileDir string
+	StatePath  string
+	MaxDMs     int
+}
+
+// WebPoll opens Discord Web in the persistent Chromium profile, keeps the
+// session alive, detects session expiry without retrying login, and emits one
+// RoutineEvent JSON line per new incoming personal DM.
+func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
+	unlock, err := lockProfile(opts.ProfileDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if opts.MaxDMs <= 0 {
+		opts.MaxDMs = maxDMsPerPoll
+	}
+
+	session, err := launchChrome(ctx, opts.ProfileDir, webHomeURL)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+
+	// Give Discord Web time to hydrate naturally until either the app shell or
+	// the login page is rendered.
+	var st webPageState
+	for i := 0; i < 25; i++ {
+		if !sleep(ctx, time.Second) {
+			return ctx.Err()
+		}
+		if err := session.evalJSON(ctx, jsInspectState, &st); err == nil {
+			if st.LoggedOut || st.HasApp {
+				break
+			}
+		}
+	}
+
+	if st.LoggedOut {
+		ev := sessionExpiredEvent(time.Now().UTC())
+		raw, _ := json.Marshal(ev)
+		_, _ = stdout.Write(append(raw, '\n'))
+		log.Printf("discord web: session expired (path=%s); reported once, not retrying login", st.Path)
+		return nil
+	}
+	if !st.HasApp {
+		return fmt.Errorf("discord web: page did not finish loading (path=%s)", st.Path)
+	}
+
+	var dms []webDMChannel
+	if err := session.evalJSON(ctx, jsListDMs, &dms); err != nil {
+		return fmt.Errorf("discord web: list DMs: %w", err)
+	}
+
+	// Prioritize unread DMs first, then recent DMs, capped at opts.MaxDMs.
+	var candidates []webDMChannel
+	for _, dm := range dms {
+		if dm.Unread {
+			candidates = append(candidates, dm)
+		}
+	}
+	for _, dm := range dms {
+		if !dm.Unread && len(candidates) < opts.MaxDMs {
+			candidates = append(candidates, dm)
+		}
+	}
+	if len(candidates) > opts.MaxDMs {
+		candidates = candidates[:opts.MaxDMs]
+	}
+
+	seenState := loadWebSeen(opts.StatePath)
+	seenSet := make(map[string]bool, len(seenState.SeenIDs))
+	for _, id := range seenState.SeenIDs {
+		seenSet[id] = true
+	}
+
+	emitted := 0
+	for _, dm := range candidates {
+		if err := session.navigate(ctx, webHomeURL+"/"+dm.ID); err != nil {
+			log.Printf("discord web: navigate DM %s: %v", dm.ID, err)
+			continue
+		}
+		if !sleep(ctx, 2500*time.Millisecond) {
+			return ctx.Err()
+		}
+		var msgs []webDOMMessage
+		if err := session.evalJSON(ctx, jsReadMessages, &msgs); err != nil {
+			log.Printf("discord web: read DM %s: %v", dm.ID, err)
+			continue
+		}
+		for _, m := range msgs {
+			if !isSnowflake(m.ID) || seenSet[m.ID] {
+				continue
+			}
+			seenSet[m.ID] = true
+			seenState.SeenIDs = append(seenState.SeenIDs, m.ID)
+
+			// First run seeds the baseline without flooding old messages.
+			if !seenState.Initialized {
+				continue
+			}
+			// Skip messages sent by the logged-in user themselves.
+			if st.SelfName != "" && strings.EqualFold(strings.TrimSpace(m.Author), strings.TrimSpace(st.SelfName)) {
+				continue
+			}
+			author := m.Author
+			if author == "" {
+				author = dm.Name
+			}
+			ev := buildEvent(MessageData{
+				Source:      "discord_web",
+				Kind:        "personal_dm",
+				MessageID:   m.ID,
+				ChannelID:   dm.ID,
+				ChannelName: dm.Name,
+				AuthorName:  author,
+				Link:        webHomeURL + "/" + dm.ID + "/" + m.ID,
+				ReadOnly:    true,
+				Attachments: m.Attachments,
+			}, m.Content)
+			raw, err := json.Marshal(ev)
+			if err != nil {
+				continue
+			}
+			_, _ = stdout.Write(append(raw, '\n'))
+			emitted++
+		}
+	}
+
+	if !seenState.Initialized {
+		seenState.Initialized = true
+		log.Printf("discord web: keep-alive ok; initialized DM baseline (%d messages across %d DMs)", len(seenState.SeenIDs), len(candidates))
+	} else {
+		log.Printf("discord web: keep-alive ok; checked %d DMs, emitted %d new message(s)", len(candidates), emitted)
+	}
+	slices.Sort(seenState.SeenIDs)
+	seenState.SeenIDs = slices.Compact(seenState.SeenIDs)
+	return saveWebSeen(opts.StatePath, seenState)
+}
+
+func sessionExpiredEvent(now time.Time) RoutineEvent {
+	day := now.Format("2006-01-02")
+	return RoutineEvent{
+		Fire: "Discord Web session expired — please re-login",
+		Key:  "discord-web-session-expired-" + day,
+		Link: webLoginURL,
+		Detail: "The cloud Chromium Discord Web session is logged out. " +
+			"Do not auto-retry login; notify the user so they can scan a fresh QR code or re-authenticate.",
+		Data: MessageData{
+			Source: "discord_web",
+			Kind:   "session_expired",
+			Link:   webLoginURL,
+		},
+	}
+}

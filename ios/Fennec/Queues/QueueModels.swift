@@ -283,7 +283,65 @@ struct AgendaSection: Codable, Hashable {
     var role: String
     var body: String
 
-    var canArchive: Bool { role == "done" && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canonicalRole: String {
+        let normalized = role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["goal", "now", "next", "later", "done"].contains(normalized) { return normalized }
+        return Self.role(forHeading: title)
+    }
+
+    var displayOrder: Int {
+        switch canonicalRole {
+        case "goal": 0
+        case "now": 1
+        case "next": 2
+        case "later": 3
+        case "done": 4
+        default: 5
+        }
+    }
+
+    var displayTitle: String {
+        switch canonicalRole {
+        case "goal": L10n.text("desktop.agenda_section_goal")
+        case "now": L10n.text("desktop.agenda_section_now")
+        case "next": L10n.text("desktop.agenda_section_next")
+        case "later": L10n.text("desktop.agenda_section_later")
+        case "done": L10n.text("desktop.agenda_section_done")
+        default: title
+        }
+    }
+
+    var canArchive: Bool { canonicalRole == "done" && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    static func ordered(_ sections: [AgendaSection]) -> [AgendaSection] {
+        sections.enumerated()
+            .sorted { left, right in
+                let leftRank = left.element.displayOrder, rightRank = right.element.displayOrder
+                return leftRank != rightRank ? leftRank < rightRank : left.offset < right.offset
+            }
+            .map(\.element)
+    }
+
+    static func role(forHeading heading: String) -> String {
+        let normalized = heading.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch normalized {
+        case "goals", "goal", "目标": return "goal"
+        case "priorities", "当前优先级", "now", "现在": return "now"
+        case "upcoming milestones", "后续里程碑", "next", "接下来": return "next"
+        case "deferred", "暂缓", "later", "以后": return "later"
+        case "shipped", "已交付", "recently done", "最近完成", "done": return "done"
+        default: break
+        }
+        let legacy: [(String, String)] = [
+            ("direction", "goal"), ("方向", "goal"), ("what the project is for", "goal"),
+            ("focus", "now"), ("重点", "now"), ("焦点", "now"), ("current priorities", "now"),
+            ("routines", "now"), ("dirty work", "now"),
+            ("not now", "later"), ("parking lot", "later"),
+        ]
+        if let hit = legacy.first(where: { normalized == $0.0 }) { return hit.1 }
+        if let hit = legacy.first(where: { normalized.contains($0.0) }) { return hit.1 }
+        return ""
+    }
 }
 
 struct KnowledgePage: Decodable {
