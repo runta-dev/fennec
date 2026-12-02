@@ -413,6 +413,7 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 		} else {
 			s.errText = "Could not verify downloaded update"
 		}
+		log.Printf("update stage %s: %v (network=%t)", rel.Version, err, s.networkErr)
 		return s.snapshotLocked(time.Now())
 	}
 	s.state = "ready"
@@ -505,6 +506,7 @@ func (s *Service) Install(ctx context.Context) (Snapshot, error) {
 	defer s.mu.Unlock()
 	s.installing = false
 	if err != nil {
+		log.Printf("update install: %v", err)
 		// Move back to non-.app staged name so the user can retry without re-downloading.
 		if prepared == nil {
 			_ = os.Rename(stagedApp, staged)
