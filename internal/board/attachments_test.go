@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func attachmentFixture(t *testing.T) []byte {
@@ -44,7 +45,7 @@ func TestRequestImagesPersistAndResumeAcrossReplicas(t *testing.T) {
 		t.Fatal("image import did not deduplicate")
 	}
 	p, _ := a.CreateProject(Project{Name: "Images"})
-	request, err := a.CreateRequestWithAttachments(p.ID, "me", "Inspect this screenshot", nil, "", []Attachment{image})
+	request, err := a.CreateRequestWithAttachments(p.ID, "me", "Inspect this screenshot", "", []Attachment{image})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,9 +53,6 @@ func TestRequestImagesPersistAndResumeAcrossReplicas(t *testing.T) {
 	remote, _ := b.Request(p.ID, request.Number)
 	if len(remote.Messages[0].Attachments) != 1 || b.AttachmentsReady(remote) {
 		t.Fatal("metadata was treated as a complete image")
-	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("started without original image", err)
 	}
 	missing := b.MissingAttachments()
 	if len(missing) != 1 || missing[0].Offset != 0 {
@@ -92,8 +90,8 @@ func TestRequestImagesPersistAndResumeAcrossReplicas(t *testing.T) {
 	if err != nil || !bytes.Equal(actual, data) {
 		t.Fatal("original pixels were changed during sync")
 	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); err != nil {
-		t.Fatal(err)
+	if remote.Status != Working || !remote.Starting() || remote.Session != request.Session {
+		t.Fatal("replicated request lost its run", remote)
 	}
 }
 func TestRequestImagesRejectInvalidAndCorruptedUploads(t *testing.T) {
@@ -141,12 +139,10 @@ func TestImageInputRequiresResultConfirmationAndHidesThumbnailFromAgent(t *testi
 		t.Fatal(err)
 	}
 	p, _ := s.CreateProject(Project{Name: "Input"})
-	r, err := s.CreateRequestWithAttachments(p.ID, "me", "Check image", nil, "", []Attachment{a})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Claim(p.ID, r.Number, "calm-fox", "codex"); err != nil {
-		t.Fatal(err)
+	s.RunID = RunIDs("calm-fox")
+	r, err := s.CreateRequestForAgent(p.ID, "me", "Check image", "", []Attachment{a}, "codex")
+	if err != nil || r.Session != "calm-fox" || r.Agent != "codex" {
+		t.Fatal(r, err)
 	}
 	// Image delivery reports an uncertain paste as input failure.
 	if _, err = s.FailInput(p.ID, r.Number, "calm-fox"); err != nil {
@@ -172,7 +168,7 @@ func TestPartialRequestMetadataCannotStartBeforeImageReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := a.CreateProject(Project{Name: "Partial"})
-	request, err := a.CreateRequestWithAttachments(p.ID, "me", "Inspect image", nil, "", []Attachment{image})
+	request, err := a.CreateRequestWithAttachments(p.ID, "me", "Inspect image", "", []Attachment{image})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,13 +189,78 @@ func TestPartialRequestMetadataCannotStartBeforeImageReferences(t *testing.T) {
 	if _, err = b.Sync(Exchange{Events: out.Events[:cut]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("partial request was started", err)
+	partial, _ := b.Request(p.ID, request.Number)
+	// A run replicates after the messages it was given: no run can be seen
+	// starting with nothing to deliver.
+	if partial.Starting() && len(partial.Messages) == 0 {
+		t.Fatal("partial request has a starting run without its messages", partial)
+	}
+	if n, err := b.StartLeftovers(); err != nil || n != 0 {
+		t.Fatal("partial request was started", n, err)
 	}
 	if _, err = b.Sync(Exchange{Events: out.Events[cut:]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.Claim(p.ID, request.Number, "calm-fox", "codex"); !errors.Is(err, ErrConflict) {
-		t.Fatal("metadata alone started an image request", err)
+	remote, _ := b.Request(p.ID, request.Number)
+	if len(remote.Messages) != 1 || b.AttachmentsReady(remote) {
+		t.Fatal("metadata alone made an image request ready", remote)
+	}
+	if n, err := b.StartLeftovers(); err != nil || n != 0 {
+		t.Fatal("metadata alone started an image request", n, err)
+	}
+}
+
+// FEN-468: "nothing missing" is kept while the attachments and every request
+// list are unchanged; an attachment that goes away, or a new request that
+// needs one, is seen on the next exchange.
+func TestNoMissingAttachmentsIsKeptUntilSomethingChanges(t *testing.T) {
+	a, b := testStore(t), testStore(t)
+	image, err := a.SaveAttachment(attachmentFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := a.CreateProject(Project{Name: "Images"})
+	if _, err = a.CreateRequestWithAttachments(p.ID, "me", "Look", "", []Attachment{image}); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	age := func(s Store) {
+		t.Helper()
+		for _, dir := range []string{s.attachmentDir(), filepath.Join(s.projectDir(p.ID), "requests")} {
+			if err := os.Chtimes(dir, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	age(a)
+	if len(a.MissingAttachments()) != 0 || len(a.MissingAttachments()) != 0 {
+		t.Fatal("a saved image counts as missing")
+	}
+	// Kept: the data file removed with the directory's time put back.
+	if err = os.Rename(a.AttachmentPath(image), a.AttachmentPath(image)+".away"); err != nil {
+		t.Fatal(err)
+	}
+	age(a)
+	if len(a.MissingAttachments()) != 0 {
+		t.Fatal("an unchanged state was checked again")
+	}
+	// A real change moves the directory's time.
+	if err = os.Rename(a.AttachmentPath(image)+".away", filepath.Join(t.TempDir(), "x")); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.MissingAttachments(); len(got) != 1 || got[0].Attachment.ID != image.ID {
+		t.Fatalf("a removed image wasn't missed: %+v", got)
+	}
+
+	// The other replica: nothing missing, then a request needing an image.
+	if _, err = b.CreateProject(Project{Name: "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.MissingAttachments()) != 0 {
+		t.Fatal("empty replica misses something")
+	}
+	exchange(t, a, b)
+	if got := b.MissingAttachments(); len(got) != 1 || got[0].Attachment.ID != image.ID {
+		t.Fatalf("a replicated request's image wasn't requested: %+v", got)
 	}
 }

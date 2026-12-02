@@ -6,13 +6,14 @@
     ['codex-desktop', 'ChatGPT', 'chatgpt.svg'],
     ['codex', 'Codex', 'codex-color.svg'],
     ['claude', 'Claude Code', 'claudecode-color.svg'],
-    ['pi', 'Pi', 'pi.svg'], ['kimi', 'Kimi Code', 'kimi-color.svg'],
+    ['agy', 'Antigravity', 'antigravity.svg'],
+    ['pi', 'Pi', 'pi.svg'],
     ['opencode', 'OpenCode', 'opencode.svg'], ['grok', 'Grok Build', 'xai.svg'],
     ['cursor', 'Cursor CLI', 'cursor.svg'],
+    ['kimi', 'Kimi Code', 'kimi-color.svg'],
     ['claude-desktop', 'Claude Desktop', 'claude-color.svg'],
-    ['gemini', 'Gemini CLI', 'geminicli-color.svg'],
-  ].map(([id, name, icon], i) => ({ id, name, icon, installed: true, cloudSupported: i < 8 }));
-  let prefs = { magpie: false, theme: 'light', language: 'en-US', permission_mode: 'auto', initialized: true };
+  ].map(([id, name, icon], i) => ({ id, name, icon, installed: true, cloudSupported: i < 9 }));
+  let prefs = { magpie: false, theme: 'light', language: 'en-US', permission_mode: 'auto', initialized: true, get_started_hidden: true };
   let selected = agents.filter(a => a.cloudSupported).map(a => a.id);
   let entries = [], currentTab = 'agents', automatic = false;
   const billing = { currency: 'USD', balance: 3192, spend: 1808, cpu: '197.35 vCPU-h', memory: '480.85 GiB-h', disk: '3194.79 GiB-h' };
@@ -30,7 +31,7 @@
       if (action === 'audit-clear') { entries = []; audit(); }
       if (action === 'settings') { prefs = { ...prefs, ...value }; window.renderPreferences(prefs); }
       if (action === 'toggle-takeover') { selected = selected.includes(raw) ? selected.filter(x => x !== raw) : [...selected, raw]; takeover(); }
-      if (action === 'get-agent-account') window.renderNativeAccount({ agent: value.agent, location: value.location, status: 'signed_in', accounts: [{ provider: value.agent === 'claude' ? 'anthropic' : 'openai', email: 'alex@relay.dev', subscription: 'Pro', auth_type: 'oauth' }] });
+      if (action === 'get-agent-account') window.renderNativeAccount({ agent: value.agent, location: value.location, status: 'signed_in', accounts: [{ provider: value.agent === 'claude' ? 'anthropic' : 'openai', email: 'alex@runfennec.com', subscription: 'Pro', auth_type: 'oauth' }] });
       if (action === 'get-model') window.renderNativeModels({ agent: value.agent, model: '', models: [{ id: '', name: 'Default' }] });
       if (action === 'copy-attach') { emit('copy', value.session_id); }
       if (action === 'stop-session') emit('stop', value.session_id);
@@ -40,7 +41,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     window.renderPreferences(prefs);
     window.renderAuthorized();
-    window.renderProfile('alex@relay.dev');
+    window.renderProfile('alex@runfennec.com');
     window.renderAgents(agents);
     takeover();
     window.renderBilling(billing);
@@ -50,7 +51,11 @@
   });
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== location.origin || event.data?.source !== 'fennec-demo-host') return;
-    const { sessions, panel, activity } = event.data;
+    const { sessions, panel, activity, theme } = event.data;
+    if ((theme === 'dark' || theme === 'light') && theme !== prefs.theme) {
+      prefs = { ...prefs, theme };
+      window.renderPreferences(prefs);
+    }
     if (sessions) window.renderHerdrSessions(sessions);
     if (activity) { entries = activity; audit(document.querySelector('#audit-filter').value); }
     if (panel && panel !== currentTab) {

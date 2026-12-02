@@ -1,0 +1,171 @@
+//! FEN-318: the project page's right pane, the project's details: a top row
+//! with the knowledge book, project settings (gear) and close, the Sessions /
+//! Ingestions segment (FEN-296 had put it in the window's title bar, which is
+//! gone; since FEN-482 (#791) it stays put and only what is under it
+//! scrolls), then the threads grouped under status labels, with no cards
+//! (FEN-394; `FennecWindow::project` in app.rs). No large icon or name (the user found them redundant).
+//!
+//! Closing the pane gives the channel the whole width; a button at the
+//! channel's top right opens it again. Whether it is closed is kept with
+//! the window's other local state (`side_hidden`).
+use super::*;
+use super::segment_slide;
+use crate::ui::{self, c};
+use gpui::{canvas, fill};
+
+impl FennecWindow {
+    /// The pane's top row. Like the sidebar's, it moves the window; the
+    /// buttons keep their clicks to themselves.
+    pub(super) fn side_top(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = p.id.clone();
+        h_flex()
+            .id("side-top")
+            .debug_selector(|| "side-top".into())
+            .w_full()
+            .h(px(rail::TITLEBAR_HEIGHT))
+            .flex_none()
+            .px(px(10.0))
+            .gap(px(4.0))
+            .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
+            // FEN-246: the Fennec plan, at the top left of the pane.
+            .children(self.plan_chip(cx))
+            .child(div().flex_1())
+            .child(self.knowledge_button(cx))
+            .child(
+                ui::icon_button("side-settings", "gear")
+                    .debug_selector(|| "side-settings".into())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.go(Route::Settings(id.clone(), crate::project_settings::Tab::General), window, cx)
+                    })),
+            )
+            .child(
+                ui::icon_button("side-close", "close")
+                    .debug_selector(|| "side-close".into())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.side_hidden = true;
+                        super::screen_motion::side_toggled(false);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    /// The Sessions / Ingestions segment, with an offline note above it when
+    /// the board is unreachable (FEN-75). The user had the project's large
+    /// icon and name removed from here: the sidebar already shows which
+    /// project this is, so the pane starts with the tabs.
+    pub(super) fn side_head(&self, p: &Project, now: u64, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .id("side-head")
+            .debug_selector(|| "side-head".into())
+            .w_full()
+            .flex_none()
+            .items_center()
+            .gap(px(8.0))
+            .when(p.sync_status == "offline", |d| d.child(offline_badge(&p.synced_at, now)))
+            .child(self.side_tabs(slide, cx))
+    }
+
+    /// FEN-296: Sessions and Ingestions; FEN-470 (#659): Agenda; FEN-489:
+    /// Sessions first again, then Agenda, Triggers, Usages. The picked one
+    /// on a faint pill.
+    /// FEN-418: the pill slides between them and the labels cross-fade
+    /// (`segment_slide`); `slide` is the pill's position (0 = Sessions, 1 = Agenda, 2 = Triggers, 3 = Usages).
+    fn side_tabs(&self, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = |id: &'static str, label: String, which: SideTab| {
+            let i = side_index(which);
+            let on = self.side_tab == which;
+            let lit = segment_slide::emphasis(slide, i);
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .relative()
+                .flex_none()
+                .h(px(26.0))
+                .px(px(11.0))
+                .flex()
+                .items_center()
+                .rounded(px(13.0))
+                .text_size(px(13.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c("f_muted").blend(c("f_text").opacity(lit)))
+                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    segment_slide::side_go(i);
+                    this.side_tab = which;
+                    // FEN-334: the list shows from what was prefetched, and
+                    // is read again at once.
+                    match which {
+                        SideTab::Ingestions => this.ingestions_tab_opened(cx),
+                        SideTab::Agenda => this.agenda_tab_opened(cx),
+                        SideTab::Usage => this.usage_tab_opened(cx),
+                        SideTab::Sessions => this.sessions_tab_opened(cx),
+                    }
+                    cx.notify();
+                }))
+                // Its laid-out bounds, for the pill painted behind the tabs.
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            segment_slide::SIDE_TABS.with(|t| {
+                                let mut t = t.borrow_mut();
+                                if t.len() <= i {
+                                    t.resize(i + 1, None);
+                                }
+                                t[i] = Some(bounds);
+                            })
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+                .child(label)
+        };
+        h_flex()
+            .relative()
+            .flex_none()
+            .gap(px(4.0))
+            // The pill, under the labels, between the two tabs' bounds of
+            // this frame (prepaint runs for the whole tree before paint).
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let pill = segment_slide::SIDE_TABS.with(|t| segment_slide::pill(&t.borrow(), slide));
+                        if let Some(pill) = pill {
+                            window.paint_quad(fill(pill, c("f_field")).corner_radii(px(13.0)));
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
+            .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
+            .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
+            .child(tab("tab-usage", t("usages"), SideTab::Usage))
+    }
+
+    /// While the pane is closed: the button at the channel's top right that
+    /// opens it again.
+    pub(super) fn side_open_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::icon_button("side-open", "sidebar")
+            .debug_selector(|| "side-open".into())
+            .bg(c("f_card"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.side_hidden = false;
+                super::screen_motion::side_toggled(true);
+                cx.notify();
+            }))
+    }
+}
+
+/// FEN-418: a side tab's place in the segment.
+pub(super) fn side_index(tab: SideTab) -> usize {
+    match tab {
+        SideTab::Sessions => 0,
+        SideTab::Agenda => 1,
+        SideTab::Ingestions => 2,
+        SideTab::Usage => 3,
+    }
+}

@@ -86,7 +86,10 @@ const (
 	CapabilityBoardWebP      = "board_webp_v1"
 	// CapabilityBoardWait: POST /v1/sync honours Exchange.Wait, holding an
 	// exchange with nothing to send until the board changes (FEN-193).
-	CapabilityBoardWait     = "board_wait_v1"
+	CapabilityBoardWait = "board_wait_v1"
+	// CapabilityListWait: the list_wait operation holds the session listing
+	// until it changes (FEN-468).
+	CapabilityListWait      = "list_wait_v1"
 	CapabilityThreadSession = "thread_session_v1"
 	// CapabilityCloudArchive: `fennec-terminal archive` exports and imports
 	// queues and sessions over the command stream (THI-165).

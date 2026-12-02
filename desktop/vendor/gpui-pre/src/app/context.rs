@@ -218,7 +218,10 @@ impl<'a, T: 'static> Context<'a, T> {
     }
 
     /// Tell GPUI that this entity has changed and observers of it should be notified.
+    #[track_caller]
     pub fn notify(&mut self) {
+        // HERDR (FEN-392): who notifies, while an app measures it.
+        crate::frame_requests::note_as("notify", std::panic::Location::caller());
         self.app.notify(self.entity_state.entity_id);
     }
 

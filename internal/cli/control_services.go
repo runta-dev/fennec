@@ -54,6 +54,7 @@ type daemonServices struct {
 	metricsCache                               map[string]any
 	metricsCacheAt                             time.Time
 	metricsDemandAt                            time.Time
+	metricsWake                                chan struct{}
 	channel                                    *terminalChannel
 	onRuntimeDeleted                           func(ctx context.Context, epoch uint64, owner, runtimeID string) error
 	transferSlots                              chan struct{}

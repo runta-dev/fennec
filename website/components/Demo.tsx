@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Monitor, Plus, PanelLeft, Terminal, X } from "lucide-react";
+import { BatteryMedium, ChevronDown, Monitor, Plus, PanelLeft, Terminal, X } from "lucide-react";
 import FennecPanel from "./FennecPanel";
+import MenuBarFox from "./MenuBarFox";
 import RecordedTerminal from "./RecordedTerminal";
 import { duration, pickerStart, pickerDuration, tasks, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
 import "./demo.css";
@@ -16,6 +17,10 @@ export default function Demo() {
   const [panelOverride, setPanelOverride] = useState<PanelTab | null>(null);
   const [tabOverride, setTabOverride] = useState<number | null>(null);
   const [stopped, setStopped] = useState<number[]>([]);
+  // The panel is a menu bar popover: the fox icon opens and closes it, and
+  // each new cycle starts with it open.
+  const [panelOpen, setPanelOpen] = useState(true), [foxTwitch, setFoxTwitch] = useState(0);
+  useEffect(() => setPanelOpen(true), [cycle]);
   useEffect(() => {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const onMotion = () => {
@@ -70,13 +75,12 @@ export default function Demo() {
     if (event.key === "Escape") { userPaused.current = true; pause(); }
   }}>
     <div className="workflow-desktop">
-      <div className="fennec-window"><FennecPanel key={cycle} time={time} tab={panel} onTab={value => { pause(); setPanelOverride(value); }} onAttach={attach} onInteract={pause} stopped={stopped} onStop={index => { pause(); setStopped(value => [...value, index]); }} /></div>
       <div className="herdr-window">
         <aside className="herdr-sidebar">
           <div className="herdr-brand"><div className="mac-dots" aria-hidden="true"><i/><i/><i/></div><PanelLeft size={15}/></div>
           <div className="herdr-sidebar-heading">Spaces <Plus size={13}/></div>
           <div className="herdr-computer"><Monitor size={14}/>This computer<ChevronDown size={12}/></div>
-          <div className="herdr-project"><span>R</span>relay</div>
+          <div className="herdr-project"><span>F</span>fennec-go-demo</div>
           <div className="herdr-sidebar-heading herdr-agents-heading">Agents <span>{sessions.length}</span></div>
           {["Working", "Idle"].map(state => {
             const group = sessions.filter(({ task }) => sessionState(task, time) === state);
@@ -89,10 +93,29 @@ export default function Demo() {
             <button className="herdr-new-tab" aria-label="Open next terminal tab" disabled={current === 3} onClick={() => { clearTimeout(resumeTimer.current); userPaused.current = false; setTime(current === 2 ? pickerStart : tasks[current + 1].start); setTabOverride(null); setPanelOverride(null); setPlaying(true); }}><Plus size={17}/></button>
           </div>
           <div className="herdr-terminal" id="demo-terminal" role="tabpanel" aria-labelledby={"terminal-tab-" + active}>
-            <div className="herdr-terminal-heading">{shell || active === 3 ? <Terminal size={15}/> : <img src={"/icons/" + task.icon} alt=""/>}<strong>{shell ? "zsh" : active === 3 ? "fen" : task.name}</strong><span>/tmp/relay-mac-demo</span></div>
+            <div className="herdr-terminal-heading">
+              {shell || active === 3 ? <Terminal size={15}/> : <img src={"/icons/" + task.icon} alt=""/>}
+              <strong>{shell ? "zsh" : active === 3 ? "fen" : task.name}</strong>
+              <span>/tmp/fennec-go-demo</span>
+            </div>
             <RecordedTerminal name={active === 3 ? "fen" : task.command} progress={age / (active === 3 ? pickerDuration : task.done - task.start)} />
           </div>
         </div>
+      </div>
+      <div className="fennec-column">
+        {/* A slice of the Mac's menu bar: Fennec's status item first (the app's
+            own fox, which twitches on click and opens or closes its panel), then
+            the agents' menu bar icons and the battery. */}
+        <div className="mac-menubar">
+          <button type="button" className="mac-menubar-item mac-menubar-fennec" aria-label={panelOpen ? "Close Fennec" : "Open Fennec"} aria-expanded={panelOpen} aria-controls="demo-fennec-panel" onClick={() => { pause(); setFoxTwitch(count => count + 1); setPanelOpen(open => !open); }}>
+            <MenuBarFox twitch={foxTwitch}/>
+          </button>
+          <span className="mac-menubar-item" title="Codex"><img src="/icons/chatgpt.svg" width="15" height="15" alt="Codex"/></span>
+          <span className="mac-menubar-item" title="Claude Code"><img src="/icons/claude-color.svg" width="15" height="15" alt="Claude Code"/></span>
+          <span className="mac-menubar-item" title="Antigravity"><img src="/icons/antigravity.svg" width="15" height="15" alt="Antigravity"/></span>
+          <span className="mac-menubar-item" aria-hidden="true"><BatteryMedium size={18}/></span>
+        </div>
+        <div className="fennec-window" id="demo-fennec-panel" data-open={panelOpen} inert={!panelOpen}><FennecPanel key={cycle} time={time} tab={panel} onTab={value => { pause(); setPanelOverride(value); }} onAttach={attach} onInteract={pause} stopped={stopped} onStop={index => { pause(); setStopped(value => [...value, index]); }} /></div>
       </div>
     </div>
   </section>;

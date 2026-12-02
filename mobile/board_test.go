@@ -1,12 +1,65 @@
 package fennecmobile
 
 import (
+	"bytes"
+	"compress/gzip"
 	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
+func TestBoardReadScriptCompressesAndPreservesFailures(t *testing.T) {
+	home := t.TempDir()
+	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	if err := os.MkdirAll(filepath.Dir(binary), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fixture := "#!/bin/sh\n[ \"$1 $2 $3\" = 'board-call GET /v1/projects' ] || exit 3\nprintf '[{\"id\":\"project\"}]'\n"
+	if err := os.WriteFile(binary, []byte(fixture), 0700); err != nil {
+		t.Fatal(err)
+	}
+	script, err := boardReadScript("/v1/projects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("bash", "-c", script)
+	command.Env = append(os.Environ(), "HOME="+home)
+	raw, err := command.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	decoded, err := io.ReadAll(reader)
+	if err != nil || string(decoded) != `[{"id":"project"}]` {
+		t.Fatalf("decoded %q: %v", decoded, err)
+	}
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\necho 'board-call: 500 unavailable' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	command = exec.Command("bash", "-c", script)
+	command.Env = append(os.Environ(), "HOME="+home)
+	if raw, err := command.CombinedOutput(); err == nil || !bytes.Contains(raw, []byte("500 unavailable")) {
+		t.Fatalf("failure lost: %q %v", raw, err)
+	}
+	if _, err := boardReadScript("/v1/x'; touch /tmp/unsafe"); err == nil {
+		t.Fatal("unsafe path accepted")
+	}
+}
+
 func TestBoardScriptQuotesOnlySafePaths(t *testing.T) {
+	for _, path := range []string{"/v1/projects/demo/ingestions?include_retired=1", "/v1/projects/demo/ingestions/check?before=12&limit=20"} {
+		if _, err := boardScript("GET", path); err != nil {
+			t.Fatal(err)
+		}
+	}
 	script, err := boardScript("GET", "/v1/projects/this/requests/124")
 	if err != nil || !strings.Contains(script, "board-call GET '/v1/projects/this/requests/124'") {
 		t.Fatalf("script = %q, %v", script, err)

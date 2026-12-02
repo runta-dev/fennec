@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -31,7 +32,20 @@ type LocalLaunch struct {
 	LocalDirectory string                      `json:"local_directory"`
 	Device         string                      `json:"device"`
 	Arguments      []string                    `json:"arguments,omitempty"`
+	// Prompt is the first message, given to the agent on its command line
+	// so its first turn starts as soon as it is up (FEN-332), instead of
+	// being typed into its TUI once that has settled (~1 s later). Only
+	// agents in PromptAgents take it.
+	Prompt string `json:"prompt,omitempty"`
 }
+
+// PromptAgents start their first turn from a prompt after their options
+// (`claude [options] -- <prompt>`, `codex [options] -- <prompt>`).
+var PromptAgents = map[string]bool{"claude": true, "codex": true}
+
+// MaxLaunchPrompt keeps a launch prompt inside one command-line argument
+// (Linux allows 128 KiB per argument); longer prompts are typed instead.
+const MaxLaunchPrompt = 96 << 10
 
 type LocalTerminal struct {
 	Title    string             `json:"title,omitempty"`
@@ -91,6 +105,9 @@ func (request LocalLaunch) Validate() error {
 	}
 	if len(request.Arguments) > 256 || size > 32768 {
 		return fmt.Errorf("oversized arguments")
+	}
+	if request.Prompt != "" && (!PromptAgents[request.Agent] || request.NativeLogin || len(request.Prompt) > MaxLaunchPrompt || strings.ContainsRune(request.Prompt, 0)) {
+		return fmt.Errorf("invalid launch prompt")
 	}
 	return nil
 }
@@ -238,6 +255,9 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		command = append(command, "--force", "--trust", "--sandbox", "disabled")
 	case "grok":
 		command = append(command, "--always-approve")
+		if !slices.Contains(agentArguments, "--trust") {
+			command = append(command, "--trust")
+		}
 	case "agy":
 		command = append(command, "--dangerously-skip-permissions")
 	case "codex":
@@ -267,6 +287,10 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 	}
 	command = append(command, inlineArguments(request.Agent, agentArguments)...)
 	command = append(command, agentArguments...)
+	if request.Prompt != "" {
+		// Last, after "--", so a prompt that starts with "-" is not an option.
+		command = append(command, "--", request.Prompt)
+	}
 	if len(request.Hooks) > 0 {
 		if err := hookbridge.SaveBindings(runtime.Home, request.ID, request.Hooks); err != nil {
 			return LocalTerminal{}, err
@@ -331,7 +355,20 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		arguments = append(arguments, "--label", clipboardbridge.Label+"="+clipboardbridge.Version)
 	}
 	arguments = append(arguments, "--")
-	raw, err = runtime.Run(ctx, append(arguments, cpusched.CommandFor(runtime.Home, request.ID, command)...)...)
+	argv := cpusched.CommandFor(runtime.Home, request.ID, command)
+	if display := LastDisplay(runtime.Home); display != nil && runtime.Query != nil {
+		// Nobody is attached yet: the CLI can't pass colors, so the agent's
+		// OSC 10/11 queries at startup would get Ghostty's dark defaults and
+		// Codex would keep a dark composer under a light theme (FEN-33).
+		// Same terminal as `hc run --bg --no-parent --outlive-parent`.
+		labels := map[string]string{"fennec.session": request.ID, "fennec.agent": request.Agent}
+		if clipboardReady {
+			labels[clipboardbridge.Label] = clipboardbridge.Version
+		}
+		raw, err = runtime.Query(ctx, "terminal.run", map[string]any{"argv": argv, "cwd": cwd, "labels": labels, "no_parent": true, "outlive_parent": true, "display": display})
+	} else {
+		raw, err = runtime.Run(ctx, append(arguments, argv...)...)
+	}
 	if err != nil {
 		return LocalTerminal{}, fmt.Errorf("Herdr launch outcome unknown; inspect session before retrying")
 	}

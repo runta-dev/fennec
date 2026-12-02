@@ -1,0 +1,129 @@
+package owner
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"fennec/internal/board"
+)
+
+func TestKnowledgeTool(t *testing.T) {
+	s, p := setup(t)
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	call := func(args string) (string, error) {
+		t.Helper()
+		return tools.Call("knowledge", json.RawMessage(args))
+	}
+	out, err := call(`{"action":"list"}`)
+	if err != nil || !strings.HasPrefix(out, "- GLOBAL_TASTE — TASTE.md (fixed; shared by all projects)\n- TASTE.md — TASTE.md (fixed)\n- AGENDA.md — AGENDA.md (fixed)\n") {
+		t.Fatalf("list = %q, %v", out, err)
+	}
+	if _, err := call(`{"action":"append","id":"TASTE","section":"Wording","text":"- No vibe copy"}`); err == nil || !strings.Contains(err.Error(), "needs why") {
+		t.Fatalf("an edit without why: %v", err)
+	}
+	out, err = call(`{"action":"append","id":"TASTE","section":"Wording","text":"- No vibe copy (FEN-445)","why":"#470: the person said 去掉 vibe 味"}`)
+	if err != nil || out != "Added to TASTE.md › Wording (- No vibe copy (FEN-445)). Logged with your reason; the person sees the change in Knowledge." {
+		t.Fatalf("append = %q, %v", out, err)
+	}
+	if _, err := call(`{"action":"append","id":"TASTE","section":"Design","text":"- no vibe copy (FEN-445)","why":"again"}`); err == nil || !strings.Contains(err.Error(), "already there") {
+		t.Fatalf("duplicate: %v", err)
+	}
+	out, err = call(`{"action":"read","id":"taste.md"}`)
+	if err != nil || !strings.Contains(out, "## Wording\n\n- No vibe copy (FEN-445)\n") || !strings.Contains(out, "# Recent changes\n") || !strings.Contains(out, "why: #470") {
+		t.Fatalf("read = %q, %v", out, err)
+	}
+	if _, err := call(`{"action":"read","id":"nope"}`); err == nil || !strings.Contains(err.Error(), "no note") {
+		t.Fatal(err)
+	}
+	if _, err := call(`{"action":"create","id":"decisions/x","title":"X","text":"body","why":"#1","sources":["NR-1"]}`); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = call(`{"action":"list","query":"body"}`)
+	if out != "- decisions/x — X\n" {
+		t.Fatalf("query = %q", out)
+	}
+	out, _ = call(`{"action":"history"}`)
+	if !strings.Contains(out, "create decisions/x by owner agent: X — why: #1") || !strings.Contains(out, "append TASTE.md › Wording by owner agent") {
+		t.Fatalf("history = %q", out)
+	}
+	if _, err := call(`{"action":"delete","id":"TASTE"}`); err == nil {
+		t.Fatal("delete accepted")
+	}
+}
+
+func TestTasteAndGoalShapeThePrompt(t *testing.T) {
+	s, p := setup(t)
+	r := Runner{Store: s}
+	m, _ := s.PostMain(p.ID, "shiqimei", "hi", false)
+	text := r.firstPrompt(p.ID, []board.MainMessage{m})
+	if !strings.HasPrefix(text, "# The person's taste (in all projects, then this project's) and your agenda for the project") ||
+		!strings.Contains(text, "## GLOBAL_TASTE (the person's taste in all their projects)\n(empty so far)\n## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n(empty so far)\n## AGENDA.md (your agenda for this project)\n(empty so far)\n") {
+		t.Fatalf("first prompt:\n%s", text)
+	}
+	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Now", Text: "- [ ] Idle CPU: 5% → under 1%", Why: "w"})
+	know := r.knowledgeContext(p.ID)
+	if !strings.Contains(know, "## AGENDA.md (your agenda for this project)\n# Agenda\n## Goal\n## Recently done\n## Now\n- [ ] Idle CPU: 5% → under 1%\n## Next\n## Later\n") || strings.Contains(know, "description:") {
+		t.Fatalf("context:\n%s", know)
+	}
+	// A kept conversation gets them again only when they changed.
+	c, _ := s.Main(p.ID)
+	o := &ownerSession{board: r.boardContext(p.ID), knowledge: know, seen: m.ID}
+	m2, _ := s.PostMain(p.ID, "shiqimei", "next", false)
+	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); strings.Contains(next, "taste or the project's agenda changed") {
+		t.Fatalf("unchanged knowledge sent again:\n%s", next)
+	}
+	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Design", Text: "- Restrained UI", Why: "w"})
+	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.Contains(next, "taste or the project's agenda changed") || !strings.Contains(next, "- Restrained UI") {
+		t.Fatalf("changed knowledge not sent:\n%s", next)
+	}
+	// A long document is cut, with a pointer to the rest.
+	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Wording", Text: strings.Repeat("- a long entry about wording\n", 400), Why: "w"})
+	if know := r.knowledgeContext(p.ID); len(know) > 2*maxDocPrompt || !strings.Contains(know, "knowledge action=read id=TASTE has the rest") {
+		t.Fatalf("not cut: %d bytes", len(know))
+	}
+}
+
+// FEN-454: the global TASTE is shared by every project: an edit made from
+// one project's owner agent is in another's prompt, and is logged.
+func TestGlobalTasteIsShared(t *testing.T) {
+	s, p := setup(t)
+	q, _ := s.CreateProject(board.Project{Name: "Blog"})
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	out, err := tools.Call("knowledge", json.RawMessage(`{"action":"append","id":"GLOBAL_TASTE","section":"How work is done","text":"- owner agent may mark done (#561)","why":"#563"}`))
+	if err != nil || !strings.HasPrefix(out, "Added to GLOBAL_TASTE › How work is done") {
+		t.Fatalf("append = %q, %v", out, err)
+	}
+	r := Runner{Store: s}
+	if know := r.knowledgeContext(q.ID); !strings.Contains(know, "## GLOBAL_TASTE (the person's taste in all their projects)\n# Taste\n## Design\n## Wording\n## How work is done\n- owner agent may mark done (#561)\n") {
+		t.Fatalf("other project's context:\n%s", know)
+	}
+	other := Tools{Store: s, Author: "shiqimei", Project: q.ID}
+	if out, _ := other.Call("knowledge", json.RawMessage(`{"action":"history","id":"GLOBAL_TASTE"}`)); !strings.Contains(out, "append GLOBAL_TASTE › How work is done by owner agent") || !strings.Contains(out, "why: #563") {
+		t.Fatalf("history = %q", out)
+	}
+	if out, _ := other.Call("knowledge", json.RawMessage(`{"action":"history"}`)); !strings.Contains(out, "GLOBAL_TASTE") {
+		t.Fatalf("project history misses the global edit: %q", out)
+	}
+	// The project's TASTE is still its own.
+	if _, text, _ := s.KnowledgeDoc(q.ID, board.TasteDoc); strings.Contains(text, "mark done") {
+		t.Fatal("global edit landed in the project's TASTE")
+	}
+}
+
+func TestSystemPromptNamesTheKnowledgeTool(t *testing.T) {
+	sp := systemPrompt
+	if !strings.Contains(sp, "- knowledge: ") || !strings.Contains(sp, "Taste and agenda:") ||
+		!strings.Contains(sp, "Five sections, each a nested task tree") || strings.Contains(sp+demandGuide, "GOAL") {
+		t.Fatal("system prompt doesn't describe the knowledge tool")
+	}
+	found := false
+	for _, tool := range ownerTools {
+		if tool["function"].(map[string]any)["name"] == "knowledge" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("knowledge tool not offered to the model")
+	}
+}

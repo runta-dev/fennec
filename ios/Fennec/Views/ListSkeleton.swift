@@ -42,6 +42,47 @@ struct ListSkeleton: View {
     }
 }
 
+/// A thread page before its first read (FEN-398): the person's message as a
+/// bubble at the right, then an agent's reply (icon, name, lines), with the
+/// thread's own paddings, so nothing jumps when the messages arrive.
+struct ThreadSkeleton: View {
+    private let lines: [CGFloat] = [0.94, 0.88, 0.97, 0.52]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Spacer(minLength: 40)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Theme.surface2)
+                    .frame(width: 210, height: 41)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 7) {
+                    Circle().fill(Theme.surface2).frame(width: 16, height: 16)
+                    SkeletonBar(width: 92, height: 10)
+                }
+                .frame(height: 17)
+                GeometryReader { geometry in
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, width in
+                            SkeletonBar(width: geometry.size.width * width, height: 12)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                .frame(height: 4 + 12 * 4 + 9 * 3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .shimmer()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement()
+        .accessibilityLabel(L10n.text("desktop.loading"))
+    }
+}
+
 struct SkeletonBar: View {
     var width: CGFloat
     var height: CGFloat

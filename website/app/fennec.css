@@ -81,3 +81,19 @@
 .legal b{font-weight:600}
 .legal a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:760px){.legal{padding:48px 20px 72px}.legal h1{font-size:32px}}
+/* HIPAA link (hero platform note and footer); opens Runta's Trust Center.
+   The shield sits inline on the text baseline so the label lines up with the
+   surrounding words. */
+.hipaa-link { color:inherit; text-decoration:underline; text-decoration-color:transparent; text-underline-offset:3px; transition:color .15s, text-decoration-color .15s; }
+.hipaa-link svg { display:inline-block; vertical-align:-2px; margin-right:4px; color:var(--green); }
+.hipaa-link:hover { color:var(--text); text-decoration-color:currentColor; }
+/* Phone widths: nothing may widen the page (a wider layout makes mobile
+   browsers zoom the whole site out). The footer's links wrap, the iPhone
+   mockup (laid out at full size, then scaled by script) is clipped to its
+   section until it scales, and the body clips any remaining stray overflow
+   without becoming a scroll container, so the sticky header keeps working. */
+body { overflow-x:clip; }
+.landing-mobile { overflow-x:clip; }
+@media(max-width:760px) {
+  footer > div { flex-wrap:wrap; gap:12px 20px; }
+}

@@ -12,9 +12,8 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"io"
 	"math"
-	"os"
+	"regexp"
 
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
@@ -25,33 +24,21 @@ import (
 // the board's 256 KB icon limit.
 const Size = 256
 
-const maxSVG = 256 << 10
-
-// FromSVGFile renders the SVG file at path; see FromSVG.
-func FromSVGFile(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxSVG+1))
-	if err != nil {
-		return "", err
-	}
-	if len(data) > maxSVG {
-		return "", fmt.Errorf("the SVG is larger than %d KB", maxSVG>>10)
-	}
-	return FromSVG(data)
-}
+// gradient finds a gradient definition. Project icons are flat (FEN-380), so
+// one is refused instead of drawn.
+var gradient = regexp.MustCompile(`<\s*(?:[A-Za-z_][\w.-]*:)?(?:linear|radial)Gradient\b`)
 
 // FromSVG renders a square SVG to a Size×Size PNG data URL. It refuses what
 // would not draw as written: elements the renderer doesn't support (text,
 // filters, images, masks), a missing or non-square viewBox, and a blank
-// result.
+// result. It also refuses gradients: project icons are flat (FEN-380).
 func FromSVG(data []byte) (string, error) {
+	if gradient.Match(data) {
+		return "", errors.New("project icons are flat: fill with solid colours only, without <linearGradient> or <radialGradient>")
+	}
 	icon, err := oksvg.ReadIconStream(bytes.NewReader(data), oksvg.StrictErrorMode)
 	if err != nil {
-		return "", fmt.Errorf("cannot draw this SVG (%v); use only paths, basic shapes, groups, transforms and linear/radial gradients", err)
+		return "", fmt.Errorf("cannot draw this SVG (%v); use only paths, basic shapes, groups and transforms with solid fills", err)
 	}
 	box := icon.ViewBox
 	if box.W <= 0 || box.H <= 0 {

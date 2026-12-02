@@ -66,3 +66,22 @@ check:
 		}
 	}
 }
+
+// FEN-468: the watcher sleeps until a routing message, so ending ctx must
+// wake and close it at once.
+func TestRouteWatcherStopsWithContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	out := watchRouteChanges(ctx)
+	cancel()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case _, ok := <-out:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the route watcher kept running after ctx ended")
+		}
+	}
+}

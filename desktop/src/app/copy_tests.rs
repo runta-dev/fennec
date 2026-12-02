@@ -1,12 +1,13 @@
-//! THI-169: thread message text can be selected with the mouse and copied with ⌘C.
+//! THI-169: message text can be selected with the mouse and copied with ⌘C.
+//! FEN-316: the thread page is gone; the channel's bubbles are where it is read.
 
 use super::{FennecWindow, Route};
-use crate::board::{Message, Project, Request};
+use crate::board::{MainChannel, MainMessage, Project};
 use gpui::{
     Entity, Focusable, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
 };
 
-const BODY: &str = "Selectable thread message body";
+const BODY: &str = "Selectable channel message body";
 
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -22,24 +23,24 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
             name: "Fennec".into(),
             ..Default::default()
         };
-        let request = Request {
-            number: 169,
-            title: "Copy thread text".into(),
-            status: "working".into(),
-            messages: vec![Message {
+        app.projects = vec![project];
+        app.requests.insert("this".into(), Vec::new());
+        app.route = Some(Route::Project("this".into()));
+        // Shown as loaded, so no poll replaces the channel.
+        app.main.project = Some("this".into());
+        app.main.polling = Some("this".into());
+        app.main.loaded = true;
+        app.main.channel = MainChannel {
+            messages: vec![MainMessage {
                 id: 1,
-                author: "someone".into(),
+                author: "owner agent".into(),
+                agent: true,
                 body: BODY.into(),
                 at: "2026-11-25T08:47:12Z".into(),
                 ..Default::default()
             }],
             ..Default::default()
         };
-        app.projects = vec![project];
-        app.requests.insert("this".into(), vec![request.clone()]);
-        app.route = Some(Route::Project("this".into()));
-        app.open = Some(169);
-        app.thread = Some(request);
         app
     });
     cx.run_until_parked();
@@ -57,14 +58,14 @@ fn copied(cx: &mut VisualTestContext) -> String {
 #[gpui::test]
 fn dragging_over_a_message_selects_it_and_cmd_c_copies_it(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    // The reply box has focus, as after typing a reply: ⌘C must still copy the thread text.
+    // The channel's box has focus, as after typing: ⌘C must still copy the message text.
     cx.update(|window, cx| {
-        let reply = app.read(cx).reply.clone();
-        reply.read(cx).focus_handle(cx).focus(window, cx);
+        let input = app.read(cx).main.input.clone();
+        input.read(cx).focus_handle(cx).focus(window, cx);
     });
     let bounds = cx
-        .debug_bounds("thread-message-1")
-        .expect("thread message is rendered");
+        .debug_bounds("main-message-1")
+        .expect("channel message is rendered");
     let y = bounds.top() + px(8.);
     let start = point(bounds.left() + px(1.), y);
     let end = point(bounds.right() - px(1.), y);
@@ -82,30 +83,35 @@ fn dragging_over_a_message_selects_it_and_cmd_c_copies_it(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn cmd_c_in_the_reply_box_still_copies_its_own_selection(cx: &mut TestAppContext) {
+fn cmd_c_in_the_channel_box_still_copies_its_own_selection(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     cx.update(|window, cx| {
-        let reply = app.read(cx).reply.clone();
-        reply.update(cx, |s, cx| s.set_value("draft reply", window, cx));
-        reply.read(cx).focus_handle(cx).focus(window, cx);
+        let input = app.read(cx).main.input.clone();
+        input.update(cx, |s, cx| s.set_value("draft message", window, cx));
+        input.read(cx).focus_handle(cx).focus(window, cx);
     });
     cx.simulate_keystrokes("cmd-a cmd-c");
-    assert_eq!(copied(cx), "draft reply");
+    assert_eq!(copied(cx), "draft message");
 }
 
 #[gpui::test]
 fn right_click_on_selected_text_offers_copy(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     let bounds = cx
-        .debug_bounds("thread-message-1")
-        .expect("thread message is rendered");
+        .debug_bounds("main-message-1")
+        .expect("channel message is rendered");
     let y = bounds.top() + px(8.);
     let start = point(bounds.left() + px(1.), y);
     let end = point(bounds.right() - px(1.), y);
 
-    // Nothing selected: a right-click opens no menu.
+    // Nothing selected: a right-click opens the message's own menu (FEN-366:
+    // Reply, Copy); Esc closes it.
     cx.simulate_mouse_down(start, MouseButton::Right, Modifiers::default());
     cx.simulate_mouse_up(start, MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(app.read_with(cx, |app, _| app.message_menu_open()), Some(1));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
     assert!(app.read_with(cx, |app, _| app.context_menu.is_none()));
 
     cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
@@ -117,7 +123,8 @@ fn right_click_on_selected_text_offers_copy(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
     cx.run_until_parked();
-    assert!(app.read_with(cx, |app, _| app.context_menu.is_some()));
+    // Selected text keeps the plain Copy menu, not the message's.
+    assert!(app.read_with(cx, |app, _| app.context_menu.is_some() && app.message_menu_open().is_none()));
 
     // The menu opens at the click; its first item sits just below it.
     let item = point(at.x + px(30.), at.y + px(18.));

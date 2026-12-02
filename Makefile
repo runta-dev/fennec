@@ -9,6 +9,9 @@ build:
 	go build -trimpath -o bin/fennec .
 test:
 	go test -race ./...
+.PHONY: test-owner-performance
+test-owner-performance:
+	FENNEC_OWNER_PERF=1 go test ./internal/agents/owner -run '^TestOverheadUnderTenMilliseconds$$' -count=3 -v
 check:
 	go vet ./...
 	# website/demo/fixture is a separate module the landing demo's agents

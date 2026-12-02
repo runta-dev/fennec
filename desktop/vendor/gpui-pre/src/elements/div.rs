@@ -23,7 +23,7 @@ use crate::{
     KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent, MouseButton,
     MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MousePressureEvent,
     MouseUpEvent, OngoingScroll, Overflow, ParentElement, PinchEvent, Pixels, Point, Render,
-    ScrollWheelEvent, SharedString, Size, Style, StyleRefinement, Styled, Task, TooltipId,
+    Hsla, Rgba, ScrollWheelEvent, SharedString, Size, Style, StyleRefinement, Styled, Task, TooltipId,
     TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
 };
 use collections::HashMap;
@@ -3406,10 +3406,12 @@ impl Interactivity {
     fn compute_style_internal(
         &self,
         hitbox: Option<&Hitbox>,
-        element_state: Option<&mut InteractiveElementState>,
+        mut element_state: Option<&mut InteractiveElementState>,
         window: &mut Window,
         cx: &mut App,
     ) -> Style {
+        let fade = hover_fade_duration();
+        let now = std::time::Instant::now();
         let mut style = Style::default();
         style.refine(&self.base_style);
 
@@ -3450,8 +3452,23 @@ impl Interactivity {
                         false
                     };
 
-                if is_group_hovered {
-                    style.refine(&group_hover.style);
+                match element_state.as_mut() {
+                    // Fade only in prepaint/paint (with a hitbox), where the
+                    // colors are used; layout keeps the target style.
+                    Some(state) if !fade.is_zero() && hitbox.is_some() => {
+                        let (amount, fading) = state.group_hover_fade.step(is_group_hovered, now, fade);
+                        if fading {
+                            window.request_animation_frame();
+                        }
+                        if amount > 0.0 || is_group_hovered {
+                            refine_faded(&mut style, &group_hover.style, amount, is_group_hovered);
+                        }
+                    }
+                    _ => {
+                        if is_group_hovered {
+                            style.refine(&group_hover.style);
+                        }
+                    }
                 }
             }
 
@@ -3469,8 +3486,21 @@ impl Interactivity {
                     false
                 };
 
-                if is_hovered {
-                    style.refine(hover_style);
+                match element_state.as_mut() {
+                    Some(state) if !fade.is_zero() && hitbox.is_some() => {
+                        let (amount, fading) = state.hover_fade.step(is_hovered, now, fade);
+                        if fading {
+                            window.request_animation_frame();
+                        }
+                        if amount > 0.0 || is_hovered {
+                            refine_faded(&mut style, hover_style, amount, is_hovered);
+                        }
+                    }
+                    _ => {
+                        if is_hovered {
+                            style.refine(hover_style);
+                        }
+                    }
                 }
             }
         }
@@ -3611,6 +3641,10 @@ pub struct InteractiveElementState {
     pub(crate) clicked_state: Option<Rc<RefCell<ElementClickedState>>>,
     pub(crate) hover_state: Option<Rc<RefCell<ElementHoverState>>>,
     pub(crate) hover_listener_state: Option<Rc<RefCell<bool>>>,
+    /// Fennec (FEN-424): how far the `.hover()` / `.group_hover()` styles
+    /// have faded in, see [`set_hover_fade`].
+    pub(crate) hover_fade: HoverFade,
+    pub(crate) group_hover_fade: HoverFade,
     pub(crate) pending_mouse_down: Option<Rc<RefCell<Option<MouseDownEvent>>>>,
     /// Set to the window's [`focus_generation`](crate::Window::focus_generation)
     /// when an Enter/Space keydown is received while this element is focused,
@@ -3639,6 +3673,159 @@ pub struct ElementClickedState {
 impl ElementClickedState {
     fn is_clicked(&self) -> bool {
         self.group || self.element
+    }
+}
+
+static HOVER_FADE_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Fennec (FEN-424): fade `.hover()` and `.group_hover()` backgrounds and
+/// text colors in and out over `duration` (CSS `ease`, like a browser's
+/// `transition: background-color`), instead of switching them at once.
+/// Zero (the default) switches at once, e.g. for Reduce motion. A fading
+/// element asks for the next frame only while it fades, so nothing runs
+/// while the pointer rests. Only elements with an id fade (they keep state
+/// across frames); gradients and other hover properties switch at once.
+pub fn set_hover_fade(duration: Duration) {
+    HOVER_FADE_MS.store(
+        duration.as_millis().min(u32::MAX as u128) as u32,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+fn hover_fade_duration() -> Duration {
+    Duration::from_millis(HOVER_FADE_MS.load(std::sync::atomic::Ordering::Relaxed) as u64)
+}
+
+/// How far a hover style has faded in: 0 at rest, 1 hovered.
+#[derive(Copy, Clone, Default, Debug)]
+pub(crate) struct HoverFade {
+    target: bool,
+    from: f32,
+    since: Option<std::time::Instant>,
+}
+
+impl HoverFade {
+    fn amount(&self, now: std::time::Instant, duration: Duration) -> f32 {
+        let to = if self.target { 1.0 } else { 0.0 };
+        let Some(since) = self.since else { return to };
+        if duration.is_zero() {
+            return to;
+        }
+        let t = now.saturating_duration_since(since).as_secs_f32() / duration.as_secs_f32();
+        if t >= 1.0 {
+            return to;
+        }
+        self.from + (to - self.from) * ease(t)
+    }
+
+    fn fading(&self, now: std::time::Instant, duration: Duration) -> bool {
+        self.since
+            .is_some_and(|since| now.saturating_duration_since(since) < duration)
+    }
+
+    /// Points the fade at `target` (from wherever it is now), and returns
+    /// the amount to paint and whether another frame is needed.
+    fn step(&mut self, target: bool, now: std::time::Instant, duration: Duration) -> (f32, bool) {
+        if target != self.target {
+            self.from = self.amount(now, duration);
+            self.target = target;
+            self.since = (!duration.is_zero()).then_some(now);
+        }
+        (self.amount(now, duration), self.fading(now, duration))
+    }
+}
+
+/// CSS `ease`, cubic-bezier(.25, .1, .25, 1).
+fn ease(t: f32) -> f32 {
+    let (x1, y1, x2, y2) = (0.25f32, 0.1f32, 0.25f32, 1.0f32);
+    let bez = |a: f32, b: f32, s: f32| 3.0 * a * s * (1.0 - s) * (1.0 - s) + 3.0 * b * s * s * (1.0 - s) + s * s * s;
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..20 {
+        let mid = (lo + hi) / 2.0;
+        if bez(x1, x2, mid) < t { lo = mid } else { hi = mid }
+    }
+    bez(y1, y2, (lo + hi) / 2.0)
+}
+
+fn mix_colors(from: Hsla, to: Hsla, amount: f32) -> Hsla {
+    let (a, b) = (from.to_rgb(), to.to_rgb());
+    // Premultiplied, so a fade from transparent doesn't pass through black.
+    let alpha = a.a + (b.a - a.a) * amount;
+    if alpha <= 0.0 {
+        return to.opacity(0.0);
+    }
+    let channel = |x: f32, y: f32| (x * a.a + (y * b.a - x * a.a) * amount) / alpha;
+    let (x, y) = (a, b);
+    Rgba { r: channel(x.r, y.r), g: channel(x.g, y.g), b: channel(x.b, y.b), a: alpha }.into()
+}
+
+/// `hover` applied `amount` of the way over `style`: its solid background
+/// and text color mix in; the rest of it applies once the pointer is in
+/// (`entered`), as before.
+fn refine_faded(style: &mut Style, hover: &StyleRefinement, amount: f32, entered: bool) {
+    let background = hover.background.as_ref().and_then(|fill| fill.color()).and_then(|bg| bg.as_solid());
+    let text_color = hover.text.color;
+    let from_background = style
+        .background
+        .as_ref()
+        .and_then(|fill| fill.color())
+        .and_then(|bg| bg.as_solid());
+    let from_text = style.text.color;
+    if entered {
+        style.refine(hover);
+    }
+    if let Some(to) = background {
+        let from = from_background.unwrap_or(to.opacity(0.0));
+        style.background = Some(mix_colors(from, to, amount).into());
+    }
+    if let (Some(to), Some(from)) = (text_color, from_text) {
+        style.text.color = Some(mix_colors(from, to, amount));
+    }
+}
+
+#[cfg(test)]
+mod hover_fade_tests {
+    use super::{HoverFade, ease, mix_colors};
+    use crate::{Hsla, black, white};
+    use std::time::{Duration, Instant};
+
+    const D: Duration = Duration::from_millis(150);
+
+    #[test]
+    fn hover_fades_in_then_back_out_from_where_it_is() {
+        let t0 = Instant::now();
+        let mut fade = HoverFade::default();
+        assert_eq!(fade.step(false, t0, D), (0.0, false));
+        let (start, fading) = fade.step(true, t0, D);
+        assert!(fading && start < 1e-3, "{start}");
+        let (mid, fading) = fade.step(true, t0 + D / 2, D);
+        assert!(fading && mid > 0.5 && mid < 1.0, "{mid}");
+        assert_eq!(fade.step(true, t0 + D, D), (1.0, false));
+        // Leaving halfway into a fade-out reverses from where it is.
+        let t1 = t0 + D * 2;
+        fade.step(false, t1, D);
+        let (out, _) = fade.step(false, t1 + D / 2, D);
+        assert!(out > 0.0 && out < 0.5, "{out}");
+        let (back, fading) = fade.step(true, t1 + D / 2, D);
+        assert!(fading && (back - out).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zero_duration_switches_at_once() {
+        let t0 = Instant::now();
+        let mut fade = HoverFade::default();
+        assert_eq!(fade.step(true, t0, Duration::ZERO), (1.0, false));
+        assert_eq!(fade.step(false, t0, Duration::ZERO), (0.0, false));
+    }
+
+    #[test]
+    fn ease_and_mix_hit_their_ends() {
+        assert!(ease(0.0).abs() < 1e-3 && (ease(1.0) - 1.0).abs() < 1e-3);
+        let to: Hsla = white().opacity(0.07);
+        let from = to.opacity(0.0);
+        let half = mix_colors(from, to, 0.5);
+        assert!((half.a - 0.035).abs() < 1e-3 && half.l > 0.99, "{half:?}");
+        assert_eq!(mix_colors(black(), white(), 1.0).to_rgb().r, 1.0);
     }
 }
 
@@ -4240,6 +4427,9 @@ enum ScrollStrategy {
     #[default]
     FirstVisible,
     Top,
+    /// Fennec (FEN-358): the item's top this far from the view's top
+    /// (negative: partly scrolled out), as `logical_scroll_top` gave it.
+    TopAt(Pixels),
 }
 
 /// A handle to the scrollable aspects of an element.
@@ -4337,6 +4527,16 @@ impl ScrollHandle {
         });
     }
 
+    /// Fennec (FEN-358): puts the child's top `from_top` below the view's
+    /// top in prepaint, so content added above it doesn't move what shows.
+    pub fn scroll_to_item_at(&self, ix: usize, from_top: Pixels) {
+        let mut state = self.0.borrow_mut();
+        state.active_item = Some(ScrollActiveItem {
+            index: ix,
+            strategy: ScrollStrategy::TopAt(from_top),
+        });
+    }
+
     /// Scrolls the minimal amount to either ensure that the child is
     /// fully visible or the top element of the view depends on the
     /// scroll strategy
@@ -4367,6 +4567,9 @@ impl ScrollHandle {
                     }
                     ScrollStrategy::Top => {
                         scroll_offset.y = state.bounds.top() - bounds.top();
+                    }
+                    ScrollStrategy::TopAt(from_top) => {
+                        scroll_offset.y = state.bounds.top() - bounds.top() + from_top;
                     }
                 }
 

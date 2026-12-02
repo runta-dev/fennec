@@ -7,14 +7,14 @@ import (
 
 func unconfirmedRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
-	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Confirm", Queue: 1})
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "new-run")}
+	p, err := store.CreateProject(Project{Name: "Confirm"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := store.CreateRequest(p.ID, "me", "Question", "", "")
-	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
+	r, err := store.CreateRequest(p.ID, "me", "Question", "")
+	if err != nil || r.Session != "calm-fox" {
+		t.Fatal(r, err)
 	}
 	if r, err = store.FailInput(p.ID, r.Number, "calm-fox"); err != nil || r.Status != Unknown {
 		t.Fatal(r.Status, err)
@@ -59,12 +59,10 @@ func TestLaunchFailureOnImageThreadIsNotUnconfirmedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := s.CreateProject(Project{Name: "Input"})
-	r, err := s.CreateRequestWithAttachments(p.ID, "me", "Check image", nil, "", []Attachment{a})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
+	s.RunID = RunIDs("calm-fox")
+	r, err := s.CreateRequestWithAttachments(p.ID, "me", "Check image", "", []Attachment{a})
+	if err != nil || r.Session != "calm-fox" {
+		t.Fatal(r, err)
 	}
 	if r, err = s.Fail(p.ID, r.Number, "calm-fox"); err != nil || r.Status != Unknown {
 		t.Fatal(r.Status, err)

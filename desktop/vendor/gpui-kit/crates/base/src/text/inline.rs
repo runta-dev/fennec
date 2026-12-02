@@ -239,6 +239,8 @@ pub(crate) struct InlineState {
     /// The text that actually rendering, matched with selection.
     pub(super) text: SharedString,
     pub(super) selection: Option<Selection>,
+    /// The link under a held left button (Fennec FEN-370: press feedback).
+    pub(super) pressed_link: Option<Range<usize>>,
 }
 
 /// One frame's [`StyledText`], kept for the next frame's [`Inline`] of the
@@ -1012,6 +1014,26 @@ impl Element for Inline {
             }
         }
 
+        // Fennec FEN-370: a link answers hover and press with a tint behind
+        // it, like every other clickable in the app.
+        if let Some(range) = hovered_link.clone()
+            && !is_selection
+            && hitbox.is_hovered(window)
+        {
+            let pressed = state.pressed_link.as_ref() == Some(&range);
+            let link = GlobalState::global(cx)
+                .text_view_state()
+                .map(|state| state.read(cx).text_view_style.link())
+                .unwrap_or_else(|| crate::Theme::global(cx).tokens.colors.primary);
+            Self::paint_selection(
+                &Selection::new(range.start, range.end),
+                &text_layout,
+                &bounds,
+                window,
+                link.opacity(if pressed { 0.24 } else { 0.12 }),
+            );
+        }
+
         self.styled_text
             .paint(global_id, None, bounds, &mut (), &mut (), window, cx);
 
@@ -1126,6 +1148,42 @@ impl Element for Inline {
                         Self::link_range_for_position(&text_layout, &links, event.position);
                     if hovered_link != updated {
                         hovered_link = updated;
+                        cx.notify(current_view);
+                    }
+                }
+            });
+        }
+
+        if !self.links.is_empty() {
+            window.on_mouse_event({
+                let hitbox = hitbox.clone();
+                let text_layout = text_layout.clone();
+                let links = self.links.clone();
+                let state = self.state.clone();
+                move |event: &MouseDownEvent, phase, window, cx| {
+                    if !phase.bubble()
+                        || event.button != MouseButton::Left
+                        || !hitbox.is_hovered(window)
+                    {
+                        return;
+                    }
+                    let pressed =
+                        Self::link_range_for_position(&text_layout, &links, event.position);
+                    if pressed.is_some()
+                        && let Ok(mut state) = state.lock()
+                    {
+                        state.pressed_link = pressed;
+                        cx.notify(current_view);
+                    }
+                }
+            });
+            window.on_mouse_event({
+                let state = self.state.clone();
+                move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase == gpui::DispatchPhase::Capture
+                        && let Ok(mut state) = state.lock()
+                        && state.pressed_link.take().is_some()
+                    {
                         cx.notify(current_view);
                     }
                 }

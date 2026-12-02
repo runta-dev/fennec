@@ -1,68 +1,66 @@
-//! FEN-106: a title bar across the window (the traffic lights at its left,
-//! search in the middle) over a narrow rail on the left edge, as in Discord,
-//! instead of the old sidebar. The rail holds the local terminal, the queues
-//! (one icon each), New queue, and Settings at the bottom. The queue column
-//! and the thread beside it fill the rest of the window.
+//! The sidebar, the window's left pane. FEN-106 made it a rail of queue
+//! icons under a title bar across the window; FEN-287 turned the icons into
+//! rows (icon, name, a second line) and FEN-304 made it resizable.
 //!
-//! FEN-125: laid out like Slack. The title bar and the rail are one surface
-//! (the chrome, `f_bg`, with no line between them), the content is a rounded
-//! panel on it, and rail buttons grow under the pointer. A selected queue
-//! gets a ring and a selected button a lighter square, with no pill at the
-//! rail's edge.
+//! FEN-318: three panes (sidebar | channel | project details), each with its
+//! own top controls, and no title bar across the window. The sidebar's top
+//! row holds the traffic lights, search (⌘K, which used to sit in the title
+//! bar) and New project; then the projects, each with its channel's last
+//! message as the second line and the needs-you / unread dot on its icon;
+//! and at the foot who is signed in, with Settings beside the name. The
+//! panes are set off by hairlines (FEN-308), never cards or margins.
 use crate::ui::Hairline as _;
 use super::*;
-use std::time::Instant;
 
-/// The sidebar's width. FEN-287: a list of rows (icon, then the name and a
-/// second line beside it, like a chat app's conversation list); it was a
-/// 72 pt rail of icons lined up under the traffic lights.
-pub(crate) const RAIL_WIDTH: f32 = 232.0;
+/// The sidebar's default width. FEN-287: a list of rows (icon, then the name
+/// and a second line beside it, like a chat app's conversation list); it was
+/// a 72 pt rail of icons lined up under the traffic lights. FEN-304: its right
+/// edge drags it wider or narrower (`rail_width`, rail_resize.rs). FEN-378:
+/// Grok Bot's `expandedWidth` 280 (was 232), then 320 (user asked for 40 more).
+pub(crate) const RAIL_WIDTH: f32 = crate::app_preferences::RAIL_DEFAULT as f32;
 /// The title bar's height; the traffic lights (y 17–29) sit in its middle.
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
-/// The square a row's icon sits in, with room for it to grow under the
-/// pointer and for the needs-you dot.
-const RAIL_ITEM: f32 = 34.0;
-/// A project icon, and a button's tile, at rest.
-const RAIL_ICON: f32 = 30.0;
-/// A project row (name and description) and a button row (name only).
-const ROW_HEIGHT: f32 = 48.0;
-const BUTTON_ROW_HEIGHT: f32 = 38.0;
-/// The rows' inset from the sidebar's edges.
-const ROW_INSET: f32 = 8.0;
-/// How much a hovered button grows (FEN-125).
-const GROW: f32 = 0.1;
-const GROW_IN: Duration = Duration::from_millis(140);
-const GROW_OUT: Duration = Duration::from_millis(180);
+/// The square a row's icon sits in, with room for the needs-you dot.
+const RAIL_ITEM: f32 = 40.0;
+/// A project icon, and a button's tile, at rest. FEN-318: larger, as in a
+/// chat app's conversation list.
+const RAIL_ICON: f32 = 36.0;
+/// A project row: its name and the channel's last message.
+const ROW_HEIGHT: f32 = 56.0;
+/// The rows' inset from the sidebar's edges. FEN-378: Grok Bot's list
+/// `padding-inline: 12px`; with the row's 6 and the icon box's 2 the icon
+/// sits 20 from the edge, as with Grok's 8 px row padding.
+const ROW_INSET: f32 = 12.0;
 
 /// The rail's queue list: its top padding and the gap between icons, for
 /// finding the slot under a dragged queue (FEN-281).
 const QUEUES_PAD: f32 = 4.0;
 const QUEUES_GAP: f32 = 2.0;
 
-/// The gap between the content panel and the window's right and bottom edges.
-pub(crate) const PANEL_INSET: f32 = 6.0;
-/// The content panel's corner radius.
-pub(crate) const PANEL_RADIUS: f32 = 10.0;
-
 /// A queue being dragged to a new place in the rail (FEN-281).
 #[derive(Clone)]
 pub(crate) struct ProjectDrag {
     id: String,
     project: Project,
+    /// The row's second line.
+    detail: SharedString,
+    /// The sidebar's width when the drag started.
+    width: f32,
 }
 
 impl Render for ProjectDrag {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // Drawn where the icon was picked up (gpui keeps the pointer's offset
-        // in the dragged element), lifted by a shadow.
+        // in the dragged element); the row is lifted by a shadow, the icon
+        // stays flat (FEN-474).
         rail_row(
             ROW_HEIGHT,
-            div().size(px(RAIL_ICON)).rounded(px(7.0)).shadow_lg().child(ui::project_icon(&self.project, RAIL_ICON)),
+            ui::project_icon(&self.project, RAIL_ICON),
             self.project.display_name().into(),
-            Some(self.project.display_description().into()),
+            Some(self.detail.clone()),
             true,
         )
-        .w(px(RAIL_WIDTH - 2.0 * ROW_INSET))
+        .w(px(self.width - 2.0 * ROW_INSET))
         .bg(c("f_field"))
         .shadow_lg()
     }
@@ -87,103 +85,25 @@ fn moved(mut ids: Vec<String>, drag: &str, slot: usize) -> Vec<String> {
     ids
 }
 
-/// The hovered rail button, and the one shrinking back after the pointer
-/// left it: (id, start, the scale it started from).
+/// The hovered rail button. FEN-390: hovering only tints the row; the icon
+/// no longer grows (FEN-125 scaled it by 10%).
 #[derive(Default)]
 pub(crate) struct RailHover {
-    hovered: Option<(SharedString, Instant, f32)>,
-    leaving: Option<(SharedString, Instant, f32)>,
-}
-
-fn ease_out_cubic(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+    hovered: Option<SharedString>,
 }
 
 impl RailHover {
-    /// The button's scale now, and whether it is still moving.
-    fn scale(&self, id: &str, now: Instant) -> (f32, bool) {
-        let step = |start: Instant, duration: Duration| {
-            let t = now.saturating_duration_since(start).as_secs_f32() / duration.as_secs_f32();
-            (ease_out_cubic(t), t < 1.0)
-        };
-        match (&self.hovered, &self.leaving) {
-            (Some((h, start, from)), _) if h == id => {
-                let (p, moving) = step(*start, GROW_IN);
-                (from + (1.0 + GROW - from) * p, moving)
-            }
-            (_, Some((l, start, from))) if l == id => {
-                let (p, moving) = step(*start, GROW_OUT);
-                (from + (1.0 - from) * p, moving)
-            }
-            _ => (1.0, false),
-        }
-    }
-
     fn set(&mut self, id: SharedString, hovered: bool) {
-        let now = Instant::now();
-        let (from, _) = self.scale(&id, now);
         if hovered {
-            if let Some((old, ..)) = self.hovered.take() {
-                let (f, _) = self.scale(&old, now);
-                self.leaving = Some((old, now, f));
-            }
-            if self.leaving.as_ref().is_some_and(|(l, ..)| l == &id) {
-                self.leaving = None;
-            }
-            self.hovered = Some((id, now, from));
-        } else if self.hovered.as_ref().is_some_and(|(h, ..)| h == &id) {
+            self.hovered = Some(id);
+        } else if self.hovered.as_ref() == Some(&id) {
             self.hovered = None;
-            self.leaving = Some((id, now, from));
         }
     }
 
     fn is_hovered(&self, id: &str) -> bool {
-        self.hovered.as_ref().is_some_and(|(h, ..)| h == id)
+        self.hovered.as_ref().is_some_and(|h| h == id)
     }
-}
-
-/// FEN-125: the content panel's corners and edge. gpui clips children to the
-/// panel's rectangle, not its rounded corners (see gpui-rounded-clipping in
-/// the queue knowledge), so this paints the chrome over each corner outside
-/// the curve, then the panel's border on top. It's the panel's last child.
-pub(crate) fn panel_frame() -> impl IntoElement {
-    let chrome = c("f_bg");
-    let corners = canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let r = px(PANEL_RADIUS);
-            let (o, w, h) = (bounds.origin, bounds.size.width, bounds.size.height);
-            // Each corner, and the direction into the panel from it.
-            for (corner, dx, dy) in [
-                (o, 1.0, 1.0),
-                (point(o.x + w, o.y), -1.0, 1.0),
-                (point(o.x + w, o.y + h), -1.0, -1.0),
-                (point(o.x, o.y + h), 1.0, -1.0),
-            ] {
-                let mut path = PathBuilder::fill();
-                path.move_to(corner);
-                path.line_to(point(corner.x + r * dx, corner.y));
-                path.arc_to(point(r, r), px(0.0), false, dx * dy < 0.0, point(corner.x, corner.y + r * dy));
-                path.close();
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, chrome);
-                }
-            }
-        },
-    )
-    .absolute()
-    .inset_0();
-    div()
-        .absolute()
-        .inset_0()
-        .child(corners)
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(PANEL_RADIUS))
-                .sep(),
-        )
 }
 
 /// FEN-287: a sidebar row, as in a chat app's conversation list: the icon,
@@ -245,20 +165,19 @@ impl FennecWindow {
         }
     }
 
-    /// ⌘N: the New request box, from anywhere (FEN-106). An open thread
-    /// stays open beside it.
+    /// ⌘N: a new request, from anywhere (FEN-106). FEN-298: the project's
+    /// owner agent files threads, so ⌘N goes to its channel's box.
     pub(super) fn focus_new_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.route, Some(Route::Project(_) | Route::Main)) {
+        if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
         }
-        self.menu = None;
-        self.queue_scroll.set_offset(point(px(0.0), px(0.0)));
-        self.composer.read(cx).focus_handle(cx).focus(window, cx);
+        self.close_session_modal(window, cx);
+        self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
     /// What the menu bar app asks (commands.rs). New request: the panel's Add
-    /// my own agent row (JAR-13) lands in the New Request box, started with
+    /// my own agent row (JAR-13) lands in the channel's box, started with
     /// the catalog's starter text when the box holds no draft of its own.
     pub(super) fn run_command(
         &mut self,
@@ -269,9 +188,10 @@ impl FennecWindow {
         match command {
             crate::commands::Command::NewRequest { starter } => {
                 self.focus_new_request(window, cx);
-                if !starter.is_empty() && self.composer.read(cx).value().trim().is_empty() {
+                let target = self.main.input.clone();
+                if !starter.is_empty() && target.read(cx).value().trim().is_empty() {
                     let text = crate::i18n::t(&starter);
-                    self.composer.update(cx, |s, cx| {
+                    target.update(cx, |s, cx| {
                         s.set_value("", window, cx);
                         s.insert(text, window, cx);
                     });
@@ -283,67 +203,65 @@ impl FennecWindow {
 
     /// ⌘K: search the queue's requests.
     pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.route, Some(Route::Project(_) | Route::Main)) {
+        if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
         }
-        self.menu = None;
         self.search.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
-    /// The rail's terminal button: back to the terminal shown last, or a
-    /// new local shell. More shells open as tabs there (⌘T or +).
-    pub(super) fn open_local_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let alive = |this: &Self, a: &String| {
-            this.layout.members.contains_key(a) || this.sessions.iter().any(|s| &s.address == a)
-        };
-        match self.last_terminal.clone().filter(|a| alive(self, a)) {
-            Some(address) => self.go(Route::Session(address), window, cx),
-            None => self.start_session(String::new(), window, cx),
-        }
-    }
-
-    /// The title bar: it moves the window like a native one, holds the
-    /// traffic lights at its left and search (⌘K) in its middle, with
-    /// knowledge to its right. It has no
-    /// background or line of its own: it is the chrome the rail is on too.
-    pub(super) fn titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// FEN-318: the sidebar's top row, where the window's title bar was. It
+    /// moves the window like a native title bar, holds the traffic lights at
+    /// its left (main.rs puts them at 16,17) and, at its right, search (⌘K)
+    /// and New project. There is no title bar across the window: each pane
+    /// has its own top controls.
+    fn rail_top(&self, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
-            .id("titlebar")
-            .debug_selector(|| "titlebar".into())
+            .id("rail-top")
+            .debug_selector(|| "rail-top".into())
             .w_full()
             .h(px(TITLEBAR_HEIGHT))
             .flex_none()
-            // FEN-287: search is centred over the content, right of the sidebar.
-            .pl(px(RAIL_WIDTH + 12.0))
-            .pr(px(12.0))
+            .pl(px(80.0))
+            .pr(px(10.0))
+            .gap(px(4.0))
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-            // FEN-203: back and forward sit just left of search, which stays centred.
+            .child(div().flex_1())
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .justify_end()
-                    .pr(px(8.0))
-                    .child(self.history_buttons(cx)),
+                ui::icon_button("rail-search", "search")
+                    .debug_selector(|| "rail-search".into())
+                    .when(self.search_shown_flag(), |d| d.bg(c("f_line")))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
             )
-            .child(self.search_field())
-            // FEN-211: the current project's knowledge, just right of search.
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .pl(px(8.0))
-                    .gap(px(8.0))
-                    .child(self.knowledge_button(cx))
-                    // FEN-246: the Fennec plan, at the title bar's right end.
-                    .child(div().flex_1())
-                    .children(self.plan_chip(cx)),
+                ui::icon_button("rail-new-project", "plus")
+                    .debug_selector(|| "rail-new-project".into())
+                    .on_click(cx.listener(|this, _, window, cx| this.open_new_project(window, cx))),
             )
     }
 
-    /// The project whose knowledge the book (and ⌘⇧K) opens: the current
-    /// one, else the last queue shown.
+    /// Whether the sidebar shows its search field: while it has the cursor
+    /// or holds a query. Set each frame by `rail` (focus needs the window).
+    fn search_shown_flag(&self) -> bool {
+        self.search_shown.get()
+    }
+
+    /// The search button: shows the field with the cursor in it, or, when
+    /// it is already up, clears and hides it.
+    fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_shown.get() {
+            self.search.update(cx, |s, cx| s.set_value("", window, cx));
+            self.focus.focus(window, cx);
+            self.search_shown.set(false);
+            cx.notify();
+        } else {
+            self.focus_search(window, cx);
+        }
+    }
+
+    /// The project details panel's knowledge book (FEN-211): opens the
+    /// current project's knowledge, or goes back to the project when it's
+    /// already showing.
     fn knowledge_project(&self) -> Option<String> {
         self.project_id()
             .or_else(|| self.local_state.last_queue.clone())
@@ -361,29 +279,27 @@ impl FennecWindow {
         self.go(route, window, cx);
     }
 
-    /// The book right of search: opens the current project's knowledge, or
-    /// goes back to the project when it's already showing.
-    fn knowledge_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The book in the project details panel's top row.
+    pub(super) fn knowledge_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let showing = matches!(self.route, Some(Route::Knowledge(_)));
-        ui::icon_button("titlebar-knowledge", "book")
-            .debug_selector(|| "titlebar-knowledge".into())
+        ui::icon_button("side-knowledge", "book")
+            .debug_selector(|| "side-knowledge".into())
             .when(showing, |d| d.bg(c("f_line")))
             .when(self.knowledge_project().is_none(), |d| d.opacity(0.45))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_knowledge(window, cx)))
     }
 
-    /// The title bar's search field (⌘K).
+    /// The sidebar's search field (⌘K), under its top row while shown. It
+    /// filters the project list and the shown project's Sessions.
     fn search_field(&self) -> Stateful<Div> {
         h_flex()
-            .id("titlebar-search")
-            .debug_selector(|| "titlebar-search".into())
-            .w(px(360.0))
-            .flex_shrink(1.0)
-            .min_w(px(160.0))
-            .h(px(28.0))
-            .px(px(8.0))
+            .id("rail-search-field")
+            .debug_selector(|| "rail-search-field".into())
+            .w_full()
+            .h(px(30.0))
+            .px(px(10.0))
             .gap(px(7.0))
-            .rounded(px(7.0))
+            .rounded(px(15.0))
             .bg(c("f_line"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(ui::icon("search", 13.0, c("f_muted")))
@@ -397,27 +313,55 @@ impl FennecWindow {
             .child(div().text_size(px(11.0)).text_color(c("f_muted")).child("⌘K"))
     }
 
-    /// One rail button: its icon with its name under it (FEN-287). `content`
-    /// draws the icon at a scale: it grows while hovered (FEN-125), in place,
-    /// so nothing moves. `selected` brightens the name.
-    #[allow(clippy::too_many_arguments)]
+    /// FEN-318: the sidebar's foot: who is signed in (a letter avatar and
+    /// the account's name) and, at its right, Settings.
+    fn rail_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let name = self
+            .app_preferences
+            .profile_name
+            .clone()
+            .unwrap_or_else(|| self.me.clone());
+        let avatar = account_avatar(&name, self.app_preferences.account_avatar(), 30.0);
+        let settings_shown = self.route == Some(Route::AppSettings);
+        h_flex()
+            .id("rail-footer")
+            .debug_selector(|| "rail-footer".into())
+            .w_full()
+            .h(px(56.0))
+            .flex_none()
+            .px(px(14.0))
+            .gap(px(10.0))
+            .child(avatar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(13.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(name),
+            )
+            .child(
+                ui::icon_button("rail-settings", "gear")
+                    .debug_selector(|| "rail-settings".into())
+                    .when(settings_shown, |d| d.bg(c("f_line")))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_app_settings(window, cx))),
+            )
+    }
+
+    /// One rail button: its icon with its name beside it (FEN-287).
+    /// `selected` brightens the name. FEN-390: hover tints the row only; the
+    /// icon keeps its size.
     fn rail_item(
         &self,
         id: SharedString,
         name: SharedString,
         detail: Option<SharedString>,
         selected: bool,
-        content: impl FnOnce(f32, bool) -> AnyElement,
-        now: Instant,
-        window: &mut Window,
+        content: AnyElement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (scale, moving) = self.rail_hover.scale(&id, now);
-        if moving {
-            window.request_animation_frame();
-        }
         let hovered = self.rail_hover.is_hovered(&id);
-        let height = if detail.is_some() { ROW_HEIGHT } else { BUTTON_ROW_HEIGHT };
         div()
             .id(id.clone())
             .debug_selector({
@@ -428,6 +372,7 @@ impl FennecWindow {
             .w_full()
             .px(px(ROW_INSET))
             .flex_none()
+            .group(id.clone())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_hover(cx.listener({
                 let id = id.clone();
@@ -437,75 +382,15 @@ impl FennecWindow {
                 }
             }))
             .child(
-                rail_row(height, content(scale, hovered), name, detail, selected || hovered)
+                rail_row(ROW_HEIGHT, content, name, detail, selected || hovered)
+                    .id(SharedString::from(format!("{id}-row")))
                     .when(selected, |d| d.bg(c("f_field")))
-                    .when(!selected && hovered, |d| d.bg(c("f_line"))),
+                    .when(!selected && hovered, |d| d.bg(c("f_line").opacity(0.5)))
+                    // FEN-370: pressed, one step past hover (or past selected).
+                    .group_active(id.clone(), move |s| {
+                        s.bg(if selected { c("f_text").opacity(0.16) } else { c("f_line") })
+                    }),
             )
-    }
-
-    /// A glyph for the rail's own buttons.
-    fn rail_glyph(
-        icon: &'static str,
-        selected: bool,
-        filled: bool,
-    ) -> impl FnOnce(f32, bool) -> AnyElement {
-        Self::rail_tile(
-            move |size, color| ui::icon(icon, size, color).into_any_element(),
-            selected,
-            filled,
-        )
-    }
-
-    /// The terminal button wears the icon of the tab its terminal shows
-    /// (Node, Claude, a shell…), so it matches the tab strip (FEN-127).
-    /// Before any terminal opened it is the plain terminal glyph.
-    ///
-    /// A shell (or a program not known yet) is drawn exactly like that plain
-    /// glyph, and the terminal counts as alive while its view is open, so a
-    /// core resync that briefly empties the session list or the activity
-    /// result doesn't flash the button to a different icon (FEN-161).
-    fn rail_terminal_icon(&self, selected: bool) -> Box<dyn FnOnce(f32, bool) -> AnyElement + '_> {
-        let alive = |a: &String| {
-            self.layout.members.contains_key(a)
-                || self.sessions.iter().any(|s| &s.address == a)
-                || self.terms.contains_key(&self.shown_tab(a))
-        };
-        let program = self.last_terminal.as_ref().filter(|a| alive(a)).map(|root| {
-            let tab = self.shown_tab(root);
-            tab.strip_prefix("local:").unwrap_or(&tab).to_string()
-        });
-        match program.filter(|p| !self.program(p)["shell"].as_bool().unwrap_or(true)) {
-            Some(program) => Box::new(Self::rail_tile(
-                move |size, _| self.program_icon(&program, "shell", size),
-                selected,
-                false,
-            )),
-            None => Box::new(Self::rail_glyph("term", selected, false)),
-        }
-    }
-
-    /// A rail button's tile, as in Slack: no square at rest, a faint one on
-    /// hover, a lighter one when selected. `filled` keeps the faint square at
-    /// rest (New queue). `icon` draws the glyph at a size and color.
-    fn rail_tile(
-        icon: impl FnOnce(f32, Hsla) -> AnyElement,
-        selected: bool,
-        filled: bool,
-    ) -> impl FnOnce(f32, bool) -> AnyElement {
-        move |scale, hovered| {
-            div()
-                .size(px(RAIL_ICON))
-                .rounded(px(8.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(filled, |d| d.bg(c("f_line")))
-                .child(icon(
-                    16.0 * scale,
-                    if selected || hovered { c("f_text") } else { c("f_muted") },
-                ))
-                .into_any_element()
-        }
     }
 
     /// The slot under a queue dragged over the rail's queue list.
@@ -585,13 +470,38 @@ impl FennecWindow {
 
     pub(super) fn rail(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let route = self.route.clone();
-        let now = Instant::now();
         // FEN-281: while a queue is dragged, the others make room for it at
         // the slot under the pointer, and it shows there as a faint ghost.
         // A drop anywhere clears `hover` (`cancel_project_drag`), and a stale
         // one never shows without a drag going on.
         let dragging = self.rail_drag.hover.clone().filter(|_| cx.has_active_drag());
+        let width = self.rail_width(window);
+        // FEN-318: search lives in the sidebar now. While it holds a query
+        // it filters the project list (name, description, last message) as
+        // well as the shown project's Sessions; rows don't drag meanwhile,
+        // since slots count the whole list.
+        let query = self.query(cx);
+        let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
+        self.search_shown.set(focused || !query.is_empty());
+        let detail = |p: &Project| -> SharedString {
+            match self.main_preview(&p.id).map(|body| super::card_preview::preview(&body).text) {
+                Some(text) if !text.trim().is_empty() => text.into(),
+                // A project row always has two lines, so drag slots stay
+                // one height.
+                _ => match p.display_description() {
+                    d if d.trim().is_empty() => " ".into(),
+                    d => d.into(),
+                },
+            }
+        };
         let mut projects = self.visible_projects();
+        if !query.is_empty() {
+            projects.retain(|p| {
+                [p.display_name(), p.display_description(), detail(p).to_string()]
+                    .iter()
+                    .any(|text| text.to_lowercase().contains(&query))
+            });
+        }
         if let Some((id, slot)) = &dragging {
             let order = moved(projects.iter().map(|p| p.id.clone()).collect(), id, *slot);
             projects.sort_by_key(|p| order.iter().position(|o| o == &p.id).unwrap_or(usize::MAX));
@@ -600,13 +510,14 @@ impl FennecWindow {
             .into_iter()
             .map(|p| {
                 let ghost = dragging.as_ref().is_some_and(|(id, _)| id == &p.id);
-                let drag = ProjectDrag { id: p.id.clone(), project: p.clone() };
+                let detail = detail(p);
+                let drag = ProjectDrag { id: p.id.clone(), project: p.clone(), detail: detail.clone(), width };
                 let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) if id == &p.id);
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
-                let icon = move |scale: f32, _hovered: bool| {
-                    let size = RAIL_ICON * scale;
-                    let radius = px(7.0);
+                let unread = self.main_unread(&p.id);
+                let icon = {
+                    let size = RAIL_ICON;
                     div()
                         .relative()
                         .size(px(RAIL_ITEM))
@@ -618,36 +529,37 @@ impl FennecWindow {
                             div()
                                 .relative()
                                 .size_full()
-                                .rounded(radius)
-                                // FEN-125: the other queues are dimmed, the
-                                // shown one stays in full color, lifted by a
-                                // soft shadow and a faint edge. No ring.
-                                .when(selected, |d| d.shadow_md())
-                                .child(ui::project_icon(p, size))
-                                .when(selected, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .inset_0()
-                                            .rounded(radius)
-                                            .border_1()
-                                            .border_color(c("f_field")),
-                                    )
-                                }),
+                                .rounded_full()
+                                // FEN-474: the icon is flat in every state,
+                                // with no shadow or edge; the row shows the
+                                // selection.
+                                .child(ui::project_icon(p, size)),
                             )
-                            // Needs you: a dot at the top right, as in Slack,
-                            // outside the dimmed icon so it stays bright.
+                            // Needs you: a dot outside the dimmed icon so it
+                            // stays bright. FEN-474: at the bottom right, its
+                            // centre on the circle's rim, flat with no ring.
                             .when(needs_you > 0, |d| {
                                     d.child(
                                         div()
                                             .absolute()
-                                            .top(px(-3.0))
-                                            .right(px(-3.0))
-                                            .size(px(10.0))
+                                            .bottom(px(1.0))
+                                            .right(px(1.0))
+                                            .size(px(8.0))
                                             .rounded_full()
-                                            .bg(c("orange"))
-                                            .border_2()
-                                            .border_color(c("f_bg")),
+                                            .bg(c("orange")),
+                                    )
+                                })
+                            // FEN-312: the owner agent wrote since the person
+                            // last looked at the channel; Needs you wins.
+                            .when(unread && needs_you == 0, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .bottom(px(1.0))
+                                            .right(px(1.0))
+                                            .size(px(8.0))
+                                            .rounded_full()
+                                            .bg(c("ok")),
                                     )
                                 }),
                         )
@@ -657,74 +569,47 @@ impl FennecWindow {
                     self.rail_item(
                         SharedString::from(format!("rail-queue-{}", p.id)),
                         p.display_name().into(),
-                        // A project row always has two lines, so drag slots
-                        // stay one height.
-                        Some(match p.display_description() {
-                            d if d.trim().is_empty() => " ".into(),
-                            d => d.into(),
-                        }),
+                        Some(detail),
                         selected,
                         icon,
-                        now,
-                        window,
                         cx,
                     ),
                     context_menu::Target::Project(p.id.clone()),
                     cx,
                 )
                 .when(ghost, |d| d.opacity(0.3))
-                .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                .when(query.is_empty(), |d| d.on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone())))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if !event.is_right_click() && !event.modifiers().control {
-                        this.go(Route::Project(id.clone()), window, cx);
+                        // FEN-298: the shown project again goes back from a
+                        // thread to its owner agent's channel.
+                        if this.route == Some(Route::Project(id.clone())) {
+                            this.show_channel(window, cx);
+                        } else {
+                            this.go(Route::Project(id.clone()), window, cx);
+                        }
                     }
                 }))
                 .into_any_element()
             })
             .collect();
-        let terminal_shown = matches!(route, Some(Route::Session(_)));
-        let settings_shown = route == Some(Route::AppSettings);
-        let main_shown = route == Some(Route::Main);
-        // FEN-159: a hairline, one device pixel tall (0.5 pt on Retina). The
-        // margin grows by what the line lost, so the rail keeps its spacing.
-        let hairline = px(1.0 / window.scale_factor());
-        let separator = move || div().w(px(RAIL_WIDTH - 4.0 * ROW_INSET)).h(hairline).my((px(6.0) - hairline) / 2.0).bg(c("f_line")).flex_none();
+        let search_shown = self.search_shown.get();
         v_flex()
             .id("rail")
             .debug_selector(|| "rail".into())
-            .w(px(RAIL_WIDTH))
+            .relative()
+            .w(px(width))
             .h_full()
             .flex_none()
+            // FEN-308: one hairline between the sidebar and the content.
+            .sep_r()
             .items_center()
-            .pt(px(4.0))
-            .child(
-                self.rail_item(
-                    "rail-terminal".into(),
-                    t("terminal").into(),
-                    None,
-                    terminal_shown,
-                    self.rail_terminal_icon(terminal_shown),
-                    now,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_local_terminal(window, cx))),
-            )
-            // FEN-291: the Main channel, the person's line to the owner agent.
-            .child(
-                self.rail_item(
-                    "rail-main".into(),
-                    t("main_channel").into(),
-                    None,
-                    main_shown,
-                    Self::rail_glyph("message-circle", main_shown, false),
-                    now,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.go(Route::Main, window, cx))),
-            )
-            .child(separator())
+            // FEN-318: the traffic lights, search and New project on top,
+            // the projects, then who is signed in and Settings at the foot.
+            .child(self.rail_top(cx))
+            .when(search_shown, |d| {
+                d.child(div().w_full().flex_none().px(px(ROW_INSET)).pb(px(6.0)).child(self.search_field()))
+            })
             .child(
                 v_flex()
                     .id("rail-queues")
@@ -743,36 +628,11 @@ impl FennecWindow {
                         cx.stop_propagation();
                         this.drop_project(drag, window, cx)
                     }))
-                    .children(queues)
-                    .child(
-                        self.rail_item(
-                            "rail-new-queue".into(),
-                            t("new_project").into(),
-                    None,
-                            false,
-                            Self::rail_glyph("plus", false, true),
-                            now,
-                            window,
-                            cx,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.open_new_project(window, cx))),
-                    ),
+                    .children(queues),
             )
-            .child(
-                div().w_full().pt(px(6.0)).pb(px(12.0)).flex_none().child(
-                    self.rail_item(
-                        "rail-settings".into(),
-                        t("settings").into(),
-                    None,
-                        settings_shown,
-                        Self::rail_glyph("gear", settings_shown, false),
-                        now,
-                        window,
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.open_app_settings(window, cx))),
-                ),
-            )
+            .child(self.rail_footer(cx))
+            // FEN-304: drag the right edge to resize, double-click for the default.
+            .child(self.rail_resize_handle(cx))
     }
 
     /// No project to show yet. The board always has one (FEN-231: the
@@ -813,4 +673,31 @@ mod tests {
         assert_eq!(moved(ids(&["a", "b", "c"]), "b", 9), ids(&["a", "c", "b"]));
         assert_eq!(moved(ids(&["a", "b"]), "x", 0), ids(&["a", "b"]));
     }
+}
+
+/// FEN-447: the signed-in account's avatar, a circle `size` wide: Runta's
+/// picture once it is read, else (no picture, loading, failed) the orange
+/// circle with the name's initial (FEN-318). The picture is a square PNG
+/// at twice the size, so it is drawn 1:1 on Retina.
+pub(crate) fn account_avatar(name: &str, picture: Option<Arc<Image>>, size: f32) -> AnyElement {
+    let circle = div().size(px(size)).flex_none().rounded_full().overflow_hidden();
+    if let Some(picture) = picture {
+        return circle
+            .debug_selector(|| "account-avatar-picture".into())
+            .bg(c("f_line"))
+            .child(img(picture).size(px(size)).rounded_full().object_fit(ObjectFit::Fill))
+            .into_any_element();
+    }
+    let initial = name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_default();
+    circle
+        .debug_selector(|| "account-avatar-initial".into())
+        .bg(c("orange"))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px((size * 0.43).round()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(gpui::white())
+        .child(initial)
+        .into_any_element()
 }

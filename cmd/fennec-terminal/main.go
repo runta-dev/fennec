@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agents/owner"
 	"fennec/internal/agylog"
 	"fennec/internal/board"
 	"fennec/internal/channel"
@@ -18,14 +19,15 @@ import (
 	"fennec/internal/cpusched"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
+	"fennec/internal/ingestion"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
-	"fennec/internal/owneragent"
 	"fennec/internal/preview"
 	"fennec/internal/project"
 	"fennec/internal/projecticon"
 	"fennec/internal/queuescheduler"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/sensors"
 	"fennec/internal/setup"
 	"fennec/internal/stackdump"
 	"fennec/internal/tailnet"
@@ -101,6 +103,10 @@ func run() (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	// Requests start their agent in the write that files them (FEN-332):
+	// any command here that writes the board starts the session itself.
+	queueCommand := filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " queue"
+	board.Launcher = queuescheduler.CloudLauncher(home, queueCommand)
 	if len(os.Args) == 2 && os.Args[1] == "sftp-stdio" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 		defer stop()
@@ -157,11 +163,19 @@ func run() (int, error) {
 		fmt.Println(url)
 		return 0, nil
 	}
+	// Ready-made checks for watchers (#546), e.g. `sense ci --repo o/n`.
+	if len(os.Args) >= 2 && os.Args[1] == "sense" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, sensors.Command(ctx, os.Args[2:], os.Stdout)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
 	}
 	if len(os.Args) == 4 && os.Args[1] == "board-call" {
-		return 0, board.Call(home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+		err := board.Call(home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	if len(os.Args) == 2 && os.Args[1] == "board-watch" {
 		// Pushes board changes to Fennec for iPhone (FEN-60); ends when the
@@ -179,22 +193,17 @@ func run() (int, error) {
 		}
 		return 0, output.Flush()
 	}
-	// The owner agent's tools, over MCP on stdio (FEN-291).
-	if len(os.Args) == 2 && os.Args[1] == "owner-mcp" {
-		boardHome := home
-		if h := os.Getenv("FENNEC_MAIN_HOME"); filepath.IsAbs(h) {
-			boardHome = h
-		}
-		tools := owneragent.Tools{Store: board.Store{Home: boardHome, Role: "cloud"}, Author: os.Getenv("FENNEC_MAIN_AUTHOR")}
-		return 0, tools.ServeMCP(os.Stdin, os.Stdout)
-	}
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
-		board.RenderIcon = projecticon.FromSVGFile // `queue icon` (FEN-267)
-		return 0, board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
+		board.RenderIcon = projecticon.FromSVG // `queue icon` (FEN-267)
+		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	// External feedback intake (FEN-224): the public server and reply().
 	if len(os.Args) >= 2 && os.Args[1] == "channel" {
-		return 0, channel.Command(home, os.Args[2:], os.Stdin, os.Stdout)
+		err := channel.Command(home, os.Args[2:], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	// Tailscale on the cloud computer (FEN-104): "up" is the detached sign-in
 	// worker tailnet.StartLogin starts; "status" prints the tailnet for agents.
@@ -231,17 +240,30 @@ func run() (int, error) {
 		defer release()
 		store := board.Store{Home: home, Role: "cloud"}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
-		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " queue", OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
+		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).
 		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
-		// The main channel's owner agents (FEN-291) run beside the scheduler.
+		// Fennec's node and agent CLIs, for what the service starts.
 		os.Setenv("PATH", filepath.Join(home, ".local/fennec/node/bin")+":"+filepath.Join(home, ".local/fennec/agents/bin")+":"+filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH"))
-		go owneragent.Runner{Store: store, Terminal: filepath.Join(home, ".local/fennec/bin/fennec-terminal"), Command: queuescheduler.AgentCommand}.Run(ctx)
+		// Ingestions (FEN-334): a supervisor runs each project's board
+		// patrol and judges its health; findings wake the owner agent.
+		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: func(st ingestion.Status) string {
+			p, _ := store.Project(st.Project)
+			return owner.HealthBody(st, p.Location())
+		}}}
+		go queuescheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
+		// The main channel's owner agents (FEN-291) run beside the scheduler.
+		// They are their own module (internal/agents/owner, FEN-443): they
+		// get the board and the supervisor, nothing else, and call the
+		// model through Magpie only (FEN-314).
+		owner.Start(ctx, owner.Deps{Board: store, Ingestions: supervisor})
 		scheduler.Run(ctx)
 		return 0, nil
 	}
 	if len(os.Args) >= 2 && (os.Args[1] == "reply" || os.Args[1] == "request") {
-		return 0, board.Command(home, os.Args[1], os.Args[2:], os.Stdin, os.Stdout)
+		err := board.Command(home, os.Args[1], os.Args[2:], os.Stdin, os.Stdout)
+		board.WaitLaunches()
+		return 0, err
 	}
 	if len(os.Args) == 3 && os.Args[1] == "receive-project" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

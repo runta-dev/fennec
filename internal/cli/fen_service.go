@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fennec/internal/cloudops"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -40,14 +42,26 @@ type fenServiceReply struct {
 	Refreshing  bool                    `json:"refreshing"`
 }
 
+// listWaitHold is how long the cloud may hold a list_wait.
+const listWaitHold = 25 * time.Second
+
 type fenSessionService struct {
-	network    *connectivity.Monitor
-	stop       func(context.Context, launcher.LaunchReceipt) (map[string]float64, error)
-	resume     func(context.Context, launcher.LaunchReceipt) (launcher.LaunchPlan, error)
-	mu         sync.Mutex
-	sessions   []fenSession
-	listing    json.RawMessage
-	list       func(context.Context) ([]byte, error)
+	network  *connectivity.Monitor
+	stop     func(context.Context, launcher.LaunchReceipt) (map[string]float64, error)
+	resume   func(context.Context, launcher.LaunchReceipt) (launcher.LaunchPlan, error)
+	mu       sync.Mutex
+	sessions []fenSession
+	listing  json.RawMessage
+	list     func(context.Context) ([]byte, error)
+	// listWait holds a listing request open on the cloud until the listing
+	// changes (list_wait_v1); ok is false when the cloud can't.
+	listWait func(ctx context.Context, since string) (data []byte, ok bool, err error)
+	// held: a list_wait is keeping listing current, so neither the 5 s
+	// refresh nor each sessions.list call needs to list (FEN-468).
+	held atomic.Bool
+	// changed is closed (and replaced) whenever listing changes, for
+	// sessions.wait (FEN-468).
+	changed    chan struct{}
 	refreshing bool
 	updateDone chan struct{}
 	problem    string
@@ -57,6 +71,83 @@ type fenSessionService struct {
 	control    func(context.Context) (string, error)
 	runtimeID  string
 	home       string
+}
+
+// holdListing keeps listing current with list_wait while the cloud supports
+// it: one request open at a time, answered when the listing changes.
+func (service *fenSessionService) holdListing(ctx context.Context) {
+	if service.listWait == nil {
+		return
+	}
+	stamp := ""
+	for ctx.Err() == nil {
+		if service.network != nil && !service.network.Online() {
+			service.held.Store(false)
+			select {
+			case <-ctx.Done():
+				return
+			case <-service.network.Changes():
+			}
+			continue
+		}
+		service.mu.Lock()
+		generation := service.generation
+		service.mu.Unlock()
+		started := time.Now()
+		data, ok, err := service.listWait(ctx, stamp)
+		if !ok {
+			service.held.Store(false)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Minute): // the cloud may be updated meanwhile
+			}
+			continue
+		}
+		if err != nil {
+			service.held.Store(false)
+			stamp = ""
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			continue
+		}
+		var listing map[string]json.RawMessage
+		if json.Unmarshal(data, &listing) != nil {
+			service.held.Store(false)
+			stamp = ""
+			continue
+		}
+		var next string
+		json.Unmarshal(listing["stamp"], &next)
+		delete(listing, "stamp")
+		raw, _ := json.Marshal(listing)
+		sessions, err := fenParseSessions(raw, service.runtimeID)
+		service.mu.Lock()
+		if err == nil && service.generation == generation {
+			service.sessions = sessions
+			service.listing = raw
+			service.problem = ""
+			service.markChangedLocked()
+			stamp = next
+			service.held.Store(true)
+		} else {
+			// A local change raced the answer: ask again at once.
+			stamp = ""
+		}
+		service.mu.Unlock()
+		// A burst of changes is answered at most twice a second.
+		if wait := 500*time.Millisecond - time.Since(started); wait > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+		}
+	}
+	service.held.Store(false)
 }
 
 func (service *fenSessionService) update(ctx context.Context) {
@@ -118,6 +209,42 @@ func (service *fenSessionService) update(ctx context.Context) {
 	service.sessions = sessions
 	service.listing = append(json.RawMessage{}, data...)
 	service.problem = ""
+	service.markChangedLocked()
+}
+
+// markChangedLocked wakes every sessions.wait; service.mu is held.
+func (service *fenSessionService) markChangedLocked() {
+	if service.changed != nil {
+		close(service.changed)
+	}
+	service.changed = make(chan struct{})
+}
+
+// waitListing returns the listing's stamp once it differs from since, or
+// after wait (or ctx ending) with it unchanged.
+func (service *fenSessionService) waitListing(ctx context.Context, since string, wait time.Duration) string {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		service.mu.Lock()
+		if service.changed == nil {
+			service.changed = make(chan struct{})
+		}
+		changed := service.changed
+		sum := sha256.Sum256(service.listing)
+		service.mu.Unlock()
+		stamp := hex.EncodeToString(sum[:12])
+		if stamp != since || wait <= 0 {
+			return stamp
+		}
+		select {
+		case <-ctx.Done():
+			return stamp
+		case <-deadline.C:
+			return stamp
+		case <-changed:
+		}
+	}
 }
 
 func (service *fenSessionService) handle(ctx context.Context, request fenServiceRequest) fenServiceReply {
@@ -285,6 +412,25 @@ func startFenSessionService(ctx context.Context, home, runtimeID string, shared 
 			}
 			return data, err
 		}
+		service.listWait = func(operation context.Context, since string) ([]byte, bool, error) {
+			transport, err := channels[0].get(operation)
+			if err != nil {
+				return nil, true, err
+			}
+			if !transport.Supports(terminalstream.CapabilityListWait) {
+				return nil, false, nil
+			}
+			call, cancel := context.WithTimeout(operation, listWaitHold+10*time.Second)
+			defer cancel()
+			data, err := transport.Operate(call, cloudops.Operation{Kind: "list_wait", Since: since, WaitMS: int(listWaitHold / time.Millisecond)})
+			channels[0].mu.Lock()
+			observe := channels[0].onListing
+			channels[0].mu.Unlock()
+			if err == nil && observe != nil {
+				observe(operation, data)
+			}
+			return data, true, err
+		}
 		service.stop = func(operation context.Context, receipt launcher.LaunchReceipt) (map[string]float64, error) {
 			transport, err := channels[0].get(operation)
 			if err != nil {
@@ -311,6 +457,7 @@ func startFenSessionService(ctx context.Context, home, runtimeID string, shared 
 			return launcher.LaunchPlan{RuntimeID: runtimeID, SessionID: receipt.SessionID, Agent: receipt.Agent, StreamID: id, StreamPath: path, Resume: true}, nil
 		}
 	}
+	go service.holdListing(ctx)
 	go func() {
 		service.update(ctx)
 		ticker := time.NewTicker(5 * time.Second)
@@ -332,7 +479,7 @@ func startFenSessionService(ctx context.Context, home, runtimeID string, shared 
 					service.mu.Unlock()
 				}
 			case <-ticker.C:
-				if service.network == nil || service.network.Online() {
+				if (service.network == nil || service.network.Online()) && !service.held.Load() {
 					service.update(ctx)
 				}
 			case <-service.refresh:
@@ -415,7 +562,7 @@ func (channel *terminalChannel) cachedListing(refresh bool) json.RawMessage {
 	if service == nil {
 		return json.RawMessage(`{"terminals":[],"loaded":false,"refreshing":false}`)
 	}
-	if refresh {
+	if refresh && !service.held.Load() {
 		select {
 		case service.refresh <- struct{}{}:
 		default:

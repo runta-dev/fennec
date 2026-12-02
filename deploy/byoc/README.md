@@ -37,7 +37,7 @@ On the server (any Linux host with Docker, amd64 or arm64):
 docker run -d --name fennec-cloud --restart unless-stopped \
   -p 2222:22 -v fennec-home:/home/fennec \
   -e FENNEC_AUTHORIZED_KEY='<output of fen cloud byoc key>' \
-  docker.io/shiqimei/fennec-cloud:1
+  ghcr.io/runta-dev/fennec-cloud
 ```
 
 `docker logs fennec-cloud` prints the machine ID and the host key fingerprint.
@@ -101,5 +101,5 @@ FENNEC_BYOC_IMAGE=fennec-cloud:local FENNEC_BYOC_BOOTSTRAP=1 go test ./deploy/by
 
 The second test pairs and connects with Fennec's client code; the third also
 runs the first-connection bootstrap. `.github/workflows/byoc-image.yml` runs
-both on every change and publishes multi-arch, signed images to Docker Hub for `byoc-v*`
+both on every change and publishes multi-arch, signed images to GHCR for `byoc-v*`
 tags.

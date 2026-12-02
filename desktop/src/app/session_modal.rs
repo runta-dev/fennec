@@ -1,3 +1,8 @@
+//! FEN-330: the modal opens on an overview of the thread; the terminal is
+//! its Session tab. FEN-440: the overview is the thread as a conversation,
+//! like the thread page FEN-316 removed (the user found FEN-330's two
+//! columns of "Request" / "Latest summary" impossible to read).
+//!
 //! THI-115: "Open session" and a click on a thread's agent peek show the
 //! agent's terminal in a modal over the thread, so the user keeps their place
 //! instead of switching the whole window to the session. Behind it, a blurred
@@ -7,9 +12,40 @@ use crate::ui::Hairline as _;
 use super::*;
 use gpui::{ImageSource, ObjectFit, RenderImage};
 
-pub(super) struct SessionModal {
-    /// The terminal's key (its address, `cloud:tXXX` for cloud agents).
-    pub address: String,
+/// FEN-330: the modal's two tabs. It opens on Overview, the thread's
+/// conversation (FEN-440); Session is the agent's raw terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModalTab {
+    Overview,
+    Session,
+}
+
+pub(crate) struct SessionModal {
+    /// The terminal's key (its address, `cloud:tXXX` for cloud agents), once
+    /// known: None for a thread that never started, or whose ended session
+    /// is resumed only when the Session tab is picked.
+    pub address: Option<String>,
+    /// The thread shown (project, number), when the modal is about one.
+    pub thread: Option<(String, u64)>,
+    pub tab: ModalTab,
+    /// The thread with its messages, for the overview.
+    detail: Option<board::Request>,
+    /// FEN-398: the first read of `detail` failed (it is read again in 3 s);
+    /// the overview says so instead of showing its skeleton.
+    load_failed: bool,
+    /// `updated` of the thread when it was last fetched (or is being).
+    fetched: Option<String>,
+    /// The Session tab is resuming the thread's ended session.
+    resuming: bool,
+    /// FEN-440: the conversation's scroll, its scrollbar's grab (FEN-416),
+    /// and how many messages it drew last (a new one scrolls to it).
+    scroll: ScrollHandle,
+    scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
+    drawn: std::cell::Cell<usize>,
+    /// FEN-440: the request the owner agent wrote for the working agent,
+    /// shown under the person's own words: always folded until clicked
+    /// (the user, on FEN-440: "collapse this by default").
+    brief_open: bool,
     pub backdrop: Option<Arc<RenderImage>>,
     focused: bool,
 }
@@ -24,32 +60,91 @@ const BLUR_PASSES: usize = 3;
 /// not to rounded corners, so square children would poke out of the corners
 /// (FEN-51): the header is rounded on top, and the terminal is inset from the
 /// bottom corners by more than `radius × (1 − 1/√2)`.
-const RADIUS: f32 = 12.0;
-const INNER_RADIUS: f32 = RADIUS - 1.0;
+pub(super) const RADIUS: f32 = 12.0;
+pub(super) const INNER_RADIUS: f32 = RADIUS - 1.0;
 const CORNER_INSET: f32 = 4.0;
 
 impl FennecWindow {
-    pub(super) fn open_session_modal(
+    /// FEN-316: opening a thread, from anywhere (a Sessions card, a channel
+    /// event line, a `KEY-n` link, the queue in Settings), shows it in this
+    /// modal over the project's channel. There is no thread page any more.
+    /// FEN-330: it opens on the overview (the thread's conversation); the
+    /// agent's screen is the Session tab. FEN-440 (user, #860): a thread
+    /// that is running when it is opened opens on Session instead. Only the
+    /// open picks the tab: a status change while it shows, or the person's
+    /// own pick, is left alone; the next open looks again. A thread whose
+    /// session ended is resumed only when that tab is picked; one that never
+    /// started says so there.
+    pub(crate) fn open_thread(
         &mut self,
-        address: String,
+        project: String,
+        number: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .session_modal
-            .as_ref()
-            .is_some_and(|m| m.address == address)
+        if self.project_id().as_deref() != Some(project.as_str())
+            || !matches!(self.route, Some(Route::Project(_)))
         {
-            return;
+            self.go(Route::Project(project.clone()), window, cx);
+        }
+        let address = self
+            .requests
+            .get(&project)
+            .and_then(|list| list.iter().find(|r| r.number == number))
+            .and_then(|r| r.active_session(&self.sessions))
+            .map(|s| s.address.clone());
+        let running = self
+            .requests
+            .get(&project)
+            .and_then(|list| list.iter().find(|r| r.number == number))
+            .is_some_and(|r| thread_running(&r.status));
+        if self.show_modal(Some((project, number)), address, window, cx) && running {
+            self.pick_modal_tab(ModalTab::Session, window, cx);
+        }
+    }
+
+    /// Shows the modal; false when it was already open on that thread (it
+    /// keeps its tab then).
+    fn show_modal(
+        &mut self,
+        thread: Option<(String, u64)>,
+        address: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Some(m) = self.session_modal.as_mut() {
+            let same = match (&thread, &m.thread) {
+                (Some(a), Some(b)) => a == b,
+                _ => address.is_some() && address == m.address,
+            };
+            if same {
+                if m.address.is_none() && address.is_some() {
+                    m.address = address;
+                    cx.notify();
+                }
+                return false;
+            }
         }
         self.close_session_modal(window, cx);
-        self.menu = None;
         self.context_menu = None;
-        self.cloud_attach_failed.remove(&address);
+        if let Some(address) = &address {
+            self.cloud_attach_failed.remove(address);
+        }
         // Read before the modal is drawn, so the copy is of the thread alone.
         let frame = window.render_to_image().ok();
+        let tab = if thread.is_some() { ModalTab::Overview } else { ModalTab::Session };
         self.session_modal = Some(SessionModal {
-            address: address.clone(),
+            address,
+            thread: thread.clone(),
+            tab,
+            detail: None,
+            load_failed: false,
+            fetched: None,
+            resuming: false,
+            scroll: ScrollHandle::new(),
+            scrollbar_grab: Default::default(),
+            drawn: Default::default(),
+            brief_open: false,
             backdrop: None,
             focused: false,
         });
@@ -57,15 +152,133 @@ impl FennecWindow {
             self._tasks.push(cx.spawn(async move |this, cx| {
                 let image = cx.background_spawn(async move { blurred(frame) }).await;
                 let _ = this.update(cx, |this, cx| {
-                    if let Some(m) = this.session_modal.as_mut().filter(|m| m.address == address)
-                    {
+                    if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread) {
                         m.backdrop = image;
                         cx.notify();
                     }
                 });
             }));
         }
+        // The overview's first frame focuses the window, so Escape works.
+        self.focus.focus(window, cx);
         cx.notify();
+        true
+    }
+
+    /// FEN-330: the thread `project`/`number`'s ended session was resumed for
+    /// the Session tab (or could not be: `address` None).
+    pub(super) fn session_modal_resumed(
+        &mut self,
+        project: &str,
+        number: u64,
+        address: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(m) = self
+            .session_modal
+            .as_mut()
+            .filter(|m| m.thread.as_ref().is_some_and(|(p, n)| p == project && *n == number))
+        {
+            m.resuming = false;
+            if address.is_some() {
+                m.address = address;
+                m.focused = false;
+            }
+            cx.notify();
+        }
+    }
+
+    fn pick_modal_tab(&mut self, tab: ModalTab, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self.session_modal.as_mut() else {
+            return;
+        };
+        if m.tab == tab {
+            return;
+        }
+        m.tab = tab;
+        m.focused = false;
+        let resume = (tab == ModalTab::Session && m.address.is_none() && !m.resuming)
+            .then(|| m.thread.clone())
+            .flatten();
+        if let Some((project, number)) = resume {
+            let started = self.modal_thread_summary().is_none_or(|r| !r.runs.is_empty())
+                || self.session_modal.as_ref().and_then(|m| m.detail.as_ref()).is_some_and(|r| !r.runs.is_empty());
+            if started && self.open_request_session(project, number, window, cx) {
+                if let Some(m) = self.session_modal.as_mut() {
+                    m.resuming = true;
+                }
+            }
+        }
+        if tab == ModalTab::Overview {
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The modal's thread as the loaded list has it.
+    fn modal_thread_summary(&self) -> Option<&Request> {
+        let (project, n) = self.session_modal.as_ref()?.thread.as_ref()?;
+        self.requests.get(project)?.iter().find(|r| r.number == *n)
+    }
+
+    /// FEN-330: fetches the modal's thread with its messages, when it opens
+    /// and again whenever the list shows the thread changed (a new report).
+    fn fetch_modal_thread(&mut self, cx: &mut Context<Self>) {
+        let updated = self.modal_thread_summary().map(|r| r.updated.clone()).unwrap_or_default();
+        let Some(m) = self.session_modal.as_mut() else {
+            return;
+        };
+        let Some((project, n)) = m.thread.clone() else {
+            return;
+        };
+        if m.fetched.as_deref() == Some(updated.as_str()) {
+            return;
+        }
+        m.fetched = Some(updated);
+        let Some(scope) = self.board_scope.clone() else {
+            return;
+        };
+        let worker = scope.clone();
+        let (fetch_project, thread) = (project.clone(), Some((project, n)));
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { worker.run(|| board::request(&fetch_project, n)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                match result {
+                    Ok(request) => {
+                        if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread) {
+                            m.detail = Some(request);
+                            m.load_failed = false;
+                            cx.notify();
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!("thread {n}: {e:#}");
+                        // FEN-398: no skeleton forever; say so and read again
+                        // in 3 s (the list may not change to trigger it).
+                        let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread && m.detail.is_none())
+                        else {
+                            return;
+                        };
+                        m.load_failed = true;
+                        cx.notify();
+                        this._tasks.push(cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(Duration::from_secs(3)).await;
+                            let _ = this.update(cx, |this, cx| {
+                                if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread && m.detail.is_none()) {
+                                    m.fetched = None;
+                                    cx.notify();
+                                }
+                            });
+                        }));
+                    }
+                }
+            });
+        }));
     }
 
     /// Close the modal. Its terminal stops streaming unless the window is
@@ -74,19 +287,278 @@ impl FennecWindow {
         let Some(modal) = self.session_modal.take() else {
             return;
         };
-        let on_screen =
-            matches!(&self.route, Some(Route::Session(a)) if self.shown_tab(a) == modal.address);
-        if !on_screen {
-            if let Some(view) = self.terms.remove(&modal.address) {
-                view.read(cx).detach();
-            }
-        }
-        if matches!(self.route, Some(Route::Project(_))) && self.open.is_some() {
-            self.reply.read(cx).focus_handle(cx).focus(window, cx);
+        // FEN-372: it fades out over 160 ms; its terminal keeps drawing
+        // until then, and is let go after.
+        let detach = modal.address.clone();
+        self.leave(super::leaving::Ghost::Session { modal, detach }, cx);
+        // Back on a project, the cursor returns to its channel's box.
+        if let Some(Route::Project(_)) = self.route {
+            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         } else {
             self.focus.focus(window, cx);
         }
         cx.notify();
+    }
+
+    /// Stops `address`'s terminal streaming, unless the window shows that
+    /// session or a modal on it is open again.
+    pub(super) fn detach_unless_shown(&mut self, address: &str, cx: &mut Context<Self>) {
+        let on_screen = matches!(&self.route, Some(Route::Session(a)) if self.shown_tab(a) == address);
+        let reopened = self.session_modal.as_ref().is_some_and(|m| m.address.as_deref() == Some(address));
+        if !on_screen && !reopened {
+            if let Some(view) = self.terms.remove(address) {
+                view.read(cx).detach();
+            }
+        }
+    }
+
+    /// FEN-330: the Overview / Session segment in the modal's header.
+    fn modal_tabs(&self, tab: ModalTab, cx: &mut Context<Self>) -> impl IntoElement {
+        let item = |id: &'static str, label: String, which: ModalTab| {
+            let on = tab == which;
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex_none()
+                .h(px(24.0))
+                .px(px(10.0))
+                .flex()
+                .items_center()
+                .rounded(px(12.0))
+                .when(on, |d| d.bg(c("f_field")))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if on { c("f_text") } else { c("f_muted") })
+                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
+                .on_click(cx.listener(move |this, _, window, cx| this.pick_modal_tab(which, window, cx)))
+                .child(label)
+        };
+        h_flex()
+            .flex_none()
+            .gap(px(2.0))
+            .child(item("modal-tab-overview", t("thread_overview"), ModalTab::Overview))
+            .child(item("modal-tab-session", t("thread_session"), ModalTab::Session))
+    }
+
+    /// FEN-440: the thread as a conversation, oldest first, in the
+    /// channel's bubbles (FEN-300): the person's own words and images (the
+    /// origin the owner agent kept, else the first message), the request it
+    /// wrote for the working agent (folded until clicked),
+    /// then every message, each with its author and time; a working thread
+    /// ends with a still "working…" line (no animation, FEN-392). It opens
+    /// at the newest message and follows new ones while at the bottom.
+    fn thread_overview(&self, n: u64, agent: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use super::skeleton;
+        let failed = self.session_modal.as_ref().is_some_and(|m| m.load_failed);
+        let content = self.thread_overview_content(n, agent, window, cx);
+        let root = || {
+            div()
+                .id("session-modal-overview")
+                .debug_selector(|| "session-modal-overview".into())
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .rounded_b(px(INNER_RADIUS))
+                .bg(c("background"))
+        };
+        if content.is_none() && failed {
+            return root().child(div().flex_1().child(skeleton::failed())).into_any_element();
+        }
+        // FEN-398: the conversation's skeleton until the thread is read;
+        // FEN-434: it crossfades into the conversation.
+        skeleton::reveal(
+            format!("session-overview-reveal-{n}"),
+            content,
+            false,
+            move || {
+                root()
+                    .child(
+                        skeleton::pulse("session-overview-skeleton", "background", skeleton::session_conversation())
+                            .flex_1(),
+                    )
+                    .into_any_element()
+            },
+            move || div().flex().child(skeleton::session_conversation()).into_any_element(),
+        )
+        .flex_1()
+        .min_h_0()
+        .into_any_element()
+    }
+
+    /// The conversation, once the thread is read.
+    fn thread_overview_content(&self, n: u64, agent: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::main_channel::bubbles::{self, Row};
+        let m = self.session_modal.as_ref()?;
+        let r = m.detail.as_ref()?;
+        let root = || {
+            div()
+                .id("session-modal-overview")
+                .debug_selector(|| "session-modal-overview".into())
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .size_full()
+                .rounded_b(px(INNER_RADIUS))
+                .bg(c("background"))
+        };
+        let caption = |who: &str, agent: bool, at: &str| {
+            h_flex()
+                .gap(px(5.0))
+                .px(px(4.0))
+                .text_size(px(11.5))
+                .text_color(c("f_muted"))
+                .when(agent, |d| d.child(ui::agent_icon(who, 12.0)))
+                .child(if agent { sessions::agent_name(who).to_owned() } else { who.to_owned() })
+                .when(!at.is_empty(), |d| d.child("·").child(crate::local_time::chat_divider(at)))
+                .into_any_element()
+        };
+        let mut rows: Vec<Row> = Vec::new();
+        let mut brief_el = None;
+        let mut messages = r.messages.iter().peekable();
+        let origin = r
+            .origin
+            .as_ref()
+            .filter(|o| !o.body.trim().is_empty() || !o.attachments.is_empty());
+        if let Some(o) = origin {
+            rows.push(Row {
+                key: "origin".into(),
+                body: o.body.clone().into(),
+                images: (!o.attachments.is_empty()).then(|| self.chat_images(&o.attachments, n << 20, false, window, cx)),
+                caption: Some(caption(&o.author, false, &o.at)),
+                ..Default::default()
+            });
+            // Its first message is what the owner agent wrote for the agent.
+            if let Some(brief) = messages.next().filter(|b| !b.body.trim().is_empty()) {
+                let open = m.brief_open;
+                brief_el = Some(self.thread_brief(n, brief, open, cx));
+            }
+        }
+        for msg in messages {
+            let is_agent = !msg.agent.is_empty();
+            let body = match &msg.permission {
+                Some(p) if msg.body.trim().is_empty() => {
+                    format!("{} `{}`", if p.allow { "✓" } else { "✗" }, p.command)
+                }
+                _ => msg.body.clone(),
+            };
+            if body.trim().is_empty() && msg.attachments.is_empty() {
+                continue;
+            }
+            let who = if is_agent {
+                msg.agent.clone()
+            } else {
+                msg.external.as_ref().map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| msg.author.clone())
+            };
+            rows.push(Row {
+                key: format!("m{}", msg.id),
+                agent: is_agent,
+                body: body.into(),
+                images: (!msg.attachments.is_empty())
+                    .then(|| self.chat_images(&msg.attachments, (n << 20) + msg.id, is_agent, window, cx)),
+                caption: Some(caption(&who, is_agent, &msg.at)),
+                ..Default::default()
+            });
+        }
+        let working = thread_running(&r.status);
+        // Each bubble carries its time, so no time dividers between them
+        // (`bubbles` draws one only for a row with `at`).
+        let (mut items, _) = bubbles::bubbles(rows, None);
+        // Right under the person's words (item 0: no dividers before it).
+        if let Some(brief) = brief_el {
+            items.insert(1.min(items.len()), brief);
+        }
+        // Open at the newest message; a new one is followed while the
+        // conversation is at (or near) its bottom.
+        let count = items.len() + usize::from(working);
+        let before = m.drawn.replace(count);
+        let at_bottom = m.scroll.offset().y <= -m.scroll.max_offset().y + px(48.0);
+        if count != before && (before == 0 || at_bottom) {
+            m.scroll.scroll_to_bottom();
+        }
+        let list = v_flex()
+            .id("overview-conversation")
+            .debug_selector(|| "overview-conversation".into())
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&m.scroll)
+            .px(px(22.0))
+            .pt(px(12.0))
+            .pb(px(24.0))
+            .children(items)
+            .when(working, |d| {
+                // The thread's own agent, else the session's.
+                let who = if r.agent.is_empty() { agent.to_owned() } else { r.agent.clone() };
+                d.child(
+                    h_flex()
+                        .debug_selector(|| "overview-working".into())
+                        .pt(px(14.0))
+                        .px(px(4.0))
+                        .gap(px(6.0))
+                        .text_size(px(12.5))
+                        .text_color(c("f_muted"))
+                        .when(!who.is_empty(), |d| d.child(ui::agent_icon(&who, 13.0)))
+                        .child(tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })])),
+                )
+            });
+        Some(
+            root()
+                .child(list)
+                .child(super::main_channel::scrollbar::list_scrollbar(m.scroll.clone(), m.scrollbar_grab.clone(), |_| {}, cx))
+                .into_any_element(),
+        )
+    }
+
+    /// FEN-440: the request the owner agent wrote for the working agent,
+    /// under the person's own words: a fold line, and the text when open.
+    fn thread_brief(&self, n: u64, brief: &board::Message, open: bool, cx: &mut Context<Self>) -> AnyElement {
+        let toggle = h_flex()
+            .id("overview-brief-toggle")
+            .debug_selector(|| "overview-brief-toggle".into())
+            .gap(px(4.0))
+            .px(px(8.0))
+            .h(px(22.0))
+            .rounded(px(11.0))
+            .text_size(px(11.5))
+            .text_color(c("f_muted"))
+            .hover(|s| s.text_color(c("f_text")).bg(c("f_line")))
+            .active(|s| s.opacity(ui::PRESS_OPACITY))
+            .child(t("thread_brief"))
+            .child(
+                ui::icon("chevron", 12.0, c("f_muted"))
+                    .when(!open, |i| i.with_transformation(Transformation::rotate(percentage(0.75)))),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(m) = this.session_modal.as_mut() {
+                    m.brief_open = !open;
+                    cx.notify();
+                }
+            }));
+        v_flex()
+            .w_full()
+            .pt(px(8.0))
+            .items_center()
+            .gap(px(6.0))
+            .child(toggle)
+            .when(open, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "overview-brief".into())
+                        .w_full()
+                        .px(px(14.0))
+                        .py(px(10.0))
+                        .rounded(px(12.0))
+                        .border_1()
+                        .border_color(c("f_line"))
+                        .child(
+                            gpui_base::text::TextView::markdown(SharedString::from(format!("overview-brief-{n}")), brief.body.clone())
+                                .style(ui::markdown_style())
+                                .text_size(px(13.0))
+                                .text_color(c("f_muted"))
+                                .plugin(crate::mermaid::MermaidPlugin),
+                        ),
+                )
+            })
+            .into_any_element()
     }
 
     pub(super) fn session_modal_view(
@@ -94,9 +566,19 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let address = self.session_modal.as_ref()?.address.clone();
-        let backdrop = self.session_modal.as_ref()?.backdrop.clone();
-        let view = self.terminal(&address, window, cx);
+        self.fetch_modal_thread(cx);
+        let modal = self.session_modal.as_ref()?;
+        let address = modal.address.clone();
+        let backdrop = modal.backdrop.clone();
+        let thread = modal.thread.clone();
+        let tab = modal.tab;
+        let resuming = modal.resuming;
+        let on_session = tab == ModalTab::Session;
+        // The terminal streams only while the Session tab shows it.
+        let view = match (&address, on_session) {
+            (Some(address), true) => self.terminal(address, window, cx),
+            _ => None,
+        };
         // The terminal schedules output paints only while marked in this frame.
         if let Some(view) = &view {
             view.read(cx).mark_shown();
@@ -105,49 +587,115 @@ impl FennecWindow {
                 m.focused = true;
             }
         }
-        let session = self.sessions.iter().find(|s| s.address == address).cloned();
-        let cloud_failed = self.cloud_attach_failed.contains(&address);
-        let connecting = view.is_none() && !cloud_failed;
-        let title = session
+        let session = address
             .as_ref()
-            .and_then(|s| self.session_request(s))
-            .map(|(_, _, title)| title);
-        let agent = session.as_ref().map(|s| s.agent.clone()).unwrap_or_default();
+            .and_then(|a| self.sessions.iter().find(|s| &s.address == a).cloned());
+        let cloud_failed = address.as_ref().is_some_and(|a| self.cloud_attach_failed.contains(a));
+        let summary = self.modal_thread_summary().cloned();
+        let detail = self.session_modal.as_ref().and_then(|m| m.detail.clone());
+        let request = match &thread {
+            Some((project, n)) => Some((
+                project.clone(),
+                *n,
+                summary
+                    .as_ref()
+                    .map(|r| r.title.clone())
+                    .or_else(|| detail.as_ref().map(|r| r.title.clone()))
+                    .unwrap_or_default(),
+            )),
+            None => session.as_ref().and_then(|s| self.session_request(s)),
+        };
+        let started = summary
+            .as_ref()
+            .or(detail.as_ref())
+            .is_none_or(|r| !r.runs.is_empty());
+        let connecting = on_session && view.is_none() && !cloud_failed && (address.is_some() || resuming);
+        // FEN-302: Mark done, only while the session's thread is In review.
+        // FEN-316: just marked done, "✓ Done" stands there (FEN-342: no Undo).
+        let done_pending = request
+            .as_ref()
+            .filter(|(project, n, _)| self.is_just_done(project, *n))
+            .map(|_| self.done_badge(None, 12.0));
+        let done_target = request.as_ref().and_then(|(project, n, _)| {
+            self.requests
+                .get(project)
+                .and_then(|list| list.iter().find(|r| r.number == *n))
+                .filter(|r| Self::can_mark_done(&r.status))
+                .map(|_| (project.clone(), *n))
+        });
+        // FEN-316: the thread's ticket number leads the title ("FEN-318 ·
+        // title"), wherever the modal was opened from.
+        let reference = request.as_ref().map(|(project, n, _)| {
+            self.projects
+                .iter()
+                .find(|p| &p.id == project)
+                .map(|p| format!("{}-{n}", p.key))
+                .unwrap_or_else(|| format!("#{n}"))
+        });
+        let title = request.as_ref().map(|(_, _, title)| title.clone()).filter(|t| !t.is_empty());
+        let agent = session
+            .as_ref()
+            .map(|s| s.agent.clone())
+            .filter(|a| !a.is_empty())
+            .or_else(|| summary.as_ref().map(|r| r.agent.clone()))
+            .unwrap_or_default();
         let activity = session
             .as_ref()
             .map(|s| s.activity.clone())
             .unwrap_or_default();
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .px(px(CORNER_INSET))
-            .pb(px(CORNER_INSET))
-            .rounded_b(px(INNER_RADIUS))
-            .bg(c("background"))
-            .when(connecting, |d| {
-                d.flex().items_center().justify_center().child(
-                    svg()
-                        .path("programs/activity-spinner.svg")
-                        .size(px(18.0))
-                        .text_color(c("muted"))
-                        .with_animation(
-                            "session-modal-connecting",
-                            Animation::new(Duration::from_millis(900)).repeat(),
-                            |icon, delta| {
-                                icon.with_transformation(Transformation::rotate(percentage(
-                                    delta,
-                                )))
-                            },
-                        ),
-                )
-            })
-            .when(cloud_failed, |d| {
-                d.flex()
-                    .items_center()
-                    .justify_center()
-                    .child(self.cloud_failure("session-modal-retry", address.clone(), cx))
-            })
-            .when_some(view, |d, v| d.child(v));
+        let body = if !on_session {
+            let n = request.as_ref().map(|(_, n, _)| *n).unwrap_or_default();
+            self.thread_overview(n, &agent, window, cx)
+        } else {
+            let not_started = (address.is_none() && !resuming).then(|| {
+                if started {
+                    String::new()
+                } else {
+                    tf("thread_not_started", &[("ref", reference.as_deref().unwrap_or_default())])
+                }
+            });
+            div()
+                .flex_1()
+                .min_h_0()
+                .px(px(CORNER_INSET))
+                .pb(px(CORNER_INSET))
+                .rounded_b(px(INNER_RADIUS))
+                .bg(c("background"))
+                .when(connecting, |d| {
+                    d.flex().items_center().justify_center().child(
+                        svg()
+                            .path("programs/activity-spinner.svg")
+                            .size(px(18.0))
+                            .text_color(c("muted"))
+                            .with_animation(
+                                "session-modal-connecting",
+                                Animation::new(Duration::from_millis(900)).repeat(),
+                                |icon, delta| {
+                                    icon.with_transformation(Transformation::rotate(percentage(
+                                        delta,
+                                    )))
+                                },
+                            ),
+                    )
+                })
+                .when_some(not_started.filter(|s| !s.is_empty()), |d, text| {
+                    d.flex()
+                        .items_center()
+                        .justify_center()
+                        .debug_selector(|| "session-modal-not-started".into())
+                        .text_size(px(13.0))
+                        .text_color(c("f_muted"))
+                        .child(text)
+                })
+                .when_some(address.clone().filter(|_| cloud_failed), |d, address| {
+                    d.flex()
+                        .items_center()
+                        .justify_center()
+                        .child(self.cloud_failure("session-modal-retry", address, cx))
+                })
+                .when_some(view, |d, v| d.child(v))
+                .into_any_element()
+        };
         let header = h_flex()
             .h(px(44.0))
             .flex_none()
@@ -165,11 +713,27 @@ impl FennecWindow {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(c("f_text"))
                     .child(if agent.is_empty() {
-                        address.clone()
+                        address.clone().unwrap_or_default()
                     } else {
                         sessions::agent_name(&agent).to_owned()
                     }),
             )
+            .when_some(reference, |d, reference| {
+                d.child(
+                    h_flex()
+                        .flex_none()
+                        .gap(px(6.0))
+                        .text_size(px(12.5))
+                        .child(
+                            div()
+                                .debug_selector(|| "session-modal-ref".into())
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c("f_text"))
+                                .child(reference),
+                        )
+                        .child(div().text_color(c("f_muted")).child("·")),
+                )
+            })
             .child(
                 div()
                     .min_w_0()
@@ -177,12 +741,23 @@ impl FennecWindow {
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(c("f_muted"))
-                    .child(if activity.is_empty() {
-                        title.unwrap_or_default()
-                    } else {
-                        activity
+                    .child(match (title, activity.is_empty()) {
+                        (Some(title), true) => title,
+                        (Some(title), false) => format!("{title} · {activity}"),
+                        (None, _) => activity,
                     }),
             )
+            .when(thread.is_some(), |d| d.child(self.modal_tabs(tab, cx)))
+            .children(done_pending)
+            .when_some(done_target, |d, (project, n)| {
+                d.child(
+                    secondary_button("session-modal-done", t("resolve"), true)
+                        .debug_selector(|| "session-modal-done".into())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.mark_done(project.clone(), n, window, cx)
+                        })),
+                )
+            })
             .child(
                 ui::icon_button("session-modal-close", "close").on_click(
                     cx.listener(|this, _, window, cx| this.close_session_modal(window, cx)),
@@ -219,32 +794,46 @@ impl FennecWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when_some(backdrop, |d, image| {
-                    d.child(
-                        img(ImageSource::Render(image))
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Fill),
-                    )
-                })
-                // The tint alone stands in for the blur until it is ready
-                // (and on platforms that cannot read the frame back).
-                .child(
+                // FEN-372: the backdrop fades in (200 ms ease-sharp) while
+                // the panel fades in and rises 8 px into place.
+                .child(super::motion::backdrop(
+                    "session-modal-backdrop-in",
                     div()
                         .absolute()
                         .inset_0()
-                        .bg(hsla(0.0, 0.0, 0.0, 0.38)),
-                )
+                        .when_some(backdrop, |d, image| {
+                            d.child(
+                                img(ImageSource::Render(image))
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full()
+                                    .object_fit(ObjectFit::Fill),
+                            )
+                        })
+                        // The tint alone stands in for the blur until it is ready
+                        // (and on platforms that cannot read the frame back).
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .bg(hsla(0.0, 0.0, 0.0, 0.38)),
+                        ),
+                ))
                 .on_click(cx.listener(|this, _, window, cx| this.close_session_modal(window, cx)))
-                .child(panel)
+                .child(super::motion::dialog("session-modal-in", panel))
                 .into_any_element(),
         )
     }
 }
 
+/// FEN-440: a thread whose agent is at work now (the board's `working`;
+/// the same test as the overview's "working…" line).
+pub(super) fn thread_running(status: &str) -> bool {
+    status == "working"
+}
+
 /// A small, blurred BGRA copy of an RGBA frame.
-fn blurred(frame: image::RgbaImage) -> Option<Arc<RenderImage>> {
+pub(super) fn blurred(frame: image::RgbaImage) -> Option<Arc<RenderImage>> {
     let (w, h) = (frame.width() / SHRINK, frame.height() / SHRINK);
     if w == 0 || h == 0 {
         return None;

@@ -23,16 +23,42 @@ func watchRouteChanges(ctx context.Context) <-chan struct{} {
 		close(out)
 		return out
 	}
+	// ctx ending writes to a pipe, so the loop sleeps in poll until a routing
+	// message arrives instead of waking every 250 ms to check ctx (FEN-468).
+	var stopPipe [2]int
+	if err := unix.Pipe(stopPipe[:]); err != nil {
+		unix.Close(fd)
+		close(out)
+		return out
+	}
+	unix.CloseOnExec(stopPipe[0])
+	unix.CloseOnExec(stopPipe[1])
+	triggered := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(triggered)
+		unix.Write(stopPipe[1], []byte{1})
+	})
 	go func() {
 		defer close(out)
-		defer unix.Close(fd)
+		defer func() {
+			// The pipe closes only after the trigger can no longer write to it.
+			if !stop() {
+				<-triggered
+			}
+			unix.Close(stopPipe[0])
+			unix.Close(stopPipe[1])
+			unix.Close(fd)
+		}()
 		buffer := make([]byte, 64<<10)
 		for ctx.Err() == nil {
-			poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-			if _, err := unix.Poll(poll, 250); err != nil {
+			poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}, {Fd: int32(stopPipe[0]), Events: unix.POLLIN}}
+			if _, err := unix.Poll(poll, -1); err != nil {
 				if errors.Is(err, unix.EINTR) {
 					continue
 				}
+				return
+			}
+			if ctx.Err() != nil || poll[1].Revents != 0 {
 				return
 			}
 			if poll[0].Revents == 0 {

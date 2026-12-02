@@ -29,7 +29,8 @@ type terminalChannel struct {
 	// downSince is when the channel last lost a usable transport; zero while
 	// one is connected. It distinguishes a brief reconnect from a computer
 	// that stays unreachable.
-	downSince time.Time
+	downSince        time.Time
+	connectionFailed bool
 }
 
 func (channel *terminalChannel) start() <-chan struct{} {
@@ -150,6 +151,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 			}
 			var transport *terminalstream.Transport
 			var err error
+			connectionFailed := false
 			preserved := false
 			if previous != nil && previous.Suspended() && previous.Alive() {
 				reused, replacement, recoveryErr := raceConnectionRecovery(operation, func(probe context.Context) error {
@@ -172,6 +174,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 				} else {
 					previous.Abort()
 					channel.preparedSSH, err = replacement, recoveryErr
+					connectionFailed = recoveryErr != nil
 				}
 				previousFailed = false
 			}
@@ -181,6 +184,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 			}
 			if transport == nil && err == nil && channel.preparedSSH == nil && channel.connect != nil {
 				channel.preparedSSH, err = channel.connect(operation)
+				connectionFailed = err != nil
 			}
 			if transport == nil && err == nil && channel.preparedSSH != nil {
 				transport, err = terminalstream.StartSSHContext(operation, channel.preparedSSH, `"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=`+strconv.Itoa(terminalstream.ProtocolVersion))
@@ -197,9 +201,9 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 			}
 			channel.mu.Lock()
 			channel.transport = transport
+			channel.connectionFailed = connectionFailed
 			if err == nil && transport != nil {
 				channel.generation++
-				channel.downSince = time.Time{}
 			}
 			channel.err = err
 			channel.pending = nil
@@ -217,7 +221,11 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 						return
 					}
 					channel.mu.Lock()
-					current := channel.transport == transport && channel.ctx.Err() == nil
+					current := channel.transport == transport && channel.ctx.Err() == nil && channel.pending == nil && transport.IsReady()
+					if current {
+						channel.downSince = time.Time{}
+						channel.err = nil
+					}
 					channel.mu.Unlock()
 					if current {
 						notifyConnectionReady(channel.home)
@@ -245,26 +253,33 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 // the channel reports it, so an ordinary reconnect never changes the state.
 const unreachableAfter = 15 * time.Second
 
-// unreachable reports whether the channel has had no usable transport for
-// unreachableAfter while this Mac is online. Offline Macs are reported as
-// offline by the network monitor instead.
-func (channel *terminalChannel) unreachable(now time.Time) bool {
+func (channel *terminalChannel) connectionStatus(now time.Time) string {
 	if channel.network != nil && !channel.network.Online() {
-		return false
+		return "offline"
 	}
 	channel.mu.Lock()
 	defer channel.mu.Unlock()
-	if channel.transport != nil && channel.transport.Alive() && !channel.transport.Suspended() && channel.pending == nil {
-		return false
+	if channel.transport != nil && channel.transport.IsReady() && channel.pending == nil {
+		return "ready"
 	}
-	return !channel.downSince.IsZero() && now.Sub(channel.downSince) >= unreachableAfter
+	if channel.downSince.IsZero() || now.Sub(channel.downSince) < unreachableAfter {
+		return "connecting"
+	}
+	if channel.err == nil && (channel.transport == nil || channel.transport.Alive()) {
+		return "connecting"
+	}
+	if channel.connectionFailed {
+		return "unreachable"
+	}
+	return "session_unavailable"
 }
 
-// cloudUnreachable reports whether the prepared cloud computer of epoch has
-// stayed unreachable from this online Mac (see terminalChannel.unreachable).
-func (s *daemonServices) cloudUnreachable(epoch uint64) bool {
+func (s *daemonServices) cloudConnection(epoch uint64) string {
 	s.mu.Lock()
 	channel, current := s.channel, s.epoch
 	s.mu.Unlock()
-	return channel != nil && current == epoch && channel.unreachable(time.Now())
+	if channel == nil || current != epoch {
+		return ""
+	}
+	return channel.connectionStatus(time.Now())
 }

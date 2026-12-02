@@ -1,0 +1,256 @@
+//! FEN-348: a channel message's images, drawn like Grok bot's: on their own
+//! above the text bubble (not inside it), with large rounded corners and no
+//! frame. A lone image keeps its aspect ratio inside a box and is drawn from
+//! its file; several make a grid of square tiles drawn from the board's
+//! square thumbnails. Sizes come from the attachment's recorded pixel size,
+//! so nothing moves when a file loads, nor when a message on its way becomes
+//! the saved one (same attachments, same size).
+//!
+//! gpui's `ObjectFit::Cover` paints past the element's bounds (it isn't
+//! clipped, and `overflow_hidden` would square the rounded corners), so every
+//! image here is drawn with `Fill` into a box of its own shape.
+//!
+//! FEN-408: like Grok Bot (`border-radius: 12px` and a `0 0 0 .5px`
+//! `--sand-border-tertiary-translucent` ring, `#1c1c1c14`), every image gets
+//! a hairline ring on its own rounded rect. Without it a dark screenshot on
+//! the dark channel has no visible edge: the eye takes the shapes inside the
+//! picture (a grey panel with square corners) for its outline, and the
+//! radius seems to cut at random places.
+use super::super::request_attachments::file_url_path;
+use super::*;
+
+/// The largest box a lone image is fitted into, in points.
+const LONE_MAX: (f32, f32) = (280.0, 360.0);
+/// A lone image's box when the attachment has no recorded size.
+const LONE_UNKNOWN: f32 = 180.0;
+const LONE_MIN: f32 = 48.0;
+/// Corner radius of a lone image and of the tiles (Grok Bot: 12 px).
+const RADIUS: f32 = 12.0;
+const TILE_RADIUS: f32 = 12.0;
+/// The ring's width (one device pixel on Retina) and strength: Grok Bot's
+/// `#1c1c1c14`, the text color at 8%, so it follows the theme.
+const RING: f32 = 0.5;
+const RING_ALPHA: f32 = 0.08;
+const GAP: f32 = 4.0;
+
+/// How long a failed file lookup waits before the next render may try again
+/// (the image may still be syncing to this computer).
+const RETRY: Duration = Duration::from_secs(5);
+
+/// A lone image's size in points: its aspect ratio inside `LONE_MAX`,
+/// never larger than its own pixels at 2× (no upscaling), and no side under
+/// `LONE_MIN`.
+pub(super) fn lone_size(width: u32, height: u32) -> (f32, f32) {
+    if width == 0 || height == 0 {
+        return (LONE_UNKNOWN, LONE_UNKNOWN);
+    }
+    let (w, h) = (width as f32 / 2.0, height as f32 / 2.0);
+    let scale = (LONE_MAX.0 / w).min(LONE_MAX.1 / h).min(1.0);
+    ((w * scale).round().max(LONE_MIN), (h * scale).round().max(LONE_MIN))
+}
+
+/// The grid for `count` (≥ 2) images: columns and the tile side in points.
+/// Two or four make 2 wide; three or more otherwise make rows of 3.
+pub(super) fn grid(count: usize) -> (usize, f32) {
+    // The board's thumbnails are 192 px, sharp up to about 2× these.
+    match count {
+        0..=2 | 4 => (2, 120.0),
+        _ => (3, 92.0),
+    }
+}
+
+impl FennecWindow {
+    /// The images of a channel message (`key` keeps element IDs apart),
+    /// lined up on the sender's side.
+    pub(in crate::app) fn chat_images(
+        &self,
+        images: &[board::Attachment],
+        key: u64,
+        agent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Only a lone image is drawn from its file.
+        let missing: Vec<String> = images
+            .iter()
+            .filter(|_| images.len() == 1)
+            .filter(|a| {
+                !self.request_images.files.contains_key(&a.id)
+                    && !self.request_images.resolving.contains(&a.id)
+            })
+            .map(|a| a.id.clone())
+            .collect();
+        if !missing.is_empty() {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| this.resolve_chat_images(missing, cx));
+            });
+        }
+        let viewer: Vec<(String, (u32, u32))> =
+            images.iter().map(|a| (a.id.clone(), (a.width, a.height))).collect();
+        let tile = |index: usize,
+                    image: &board::Attachment,
+                    (w, h): (f32, f32),
+                    radius: f32,
+                    body: AnyElement,
+                    cx: &mut Context<Self>| {
+            let viewer = viewer.clone();
+            div()
+                .id(SharedString::from(format!("chat-image-{key}-{index}")))
+                .debug_selector({
+                    let id = image.id.clone();
+                    move || format!("chat-image-{id}")
+                })
+                .relative()
+                .w(px(w))
+                .h(px(h))
+                .flex_none()
+                .rounded(px(radius))
+                .bg(c("f_card"))
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.92))
+                .active(|s| s.opacity(ui::PRESS_OPACITY))
+                .child(body)
+                // Drawn over the image, on exactly its rect and radius, so
+                // the edge and the corners show on any picture and theme.
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(radius))
+                        .border(px(RING))
+                        .border_color(c("f_text").opacity(RING_ALPHA)),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_request_image(viewer.clone(), index, window, cx)
+                }))
+                .into_any_element()
+        };
+        // FEN-372: each image fades in (180 ms) when it finishes loading.
+        let fill = |name: String,
+                    source: ImageSource,
+                    (w, h): (f32, f32),
+                    radius: f32,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
+            crate::app::motion::image(&name, &source, img(source.clone()), window, cx)
+                .w(px(w))
+                .h(px(h))
+                .object_fit(ObjectFit::Fill)
+                .rounded(px(radius))
+        };
+        if let [image] = images {
+            let size = lone_size(image.width, image.height);
+            // Until the file is known (or if it can't be read) the tile's own
+            // card color shows; a square thumbnail would be stretched.
+            let body = match self.request_images.files.get(&image.id) {
+                Some(path) => fill(format!("chat-file:{}", image.id), path.clone().into(), size, RADIUS, window, cx)
+                    .with_fallback(|| div().into_any_element())
+                    .into_any_element(),
+                None => div().into_any_element(),
+            };
+            return tile(0, image, size, RADIUS, body, cx);
+        }
+        let (columns, side) = grid(images.len());
+        let width = columns as f32 * side + (columns - 1) as f32 * GAP;
+        // FEN-376: thumbnails come apart from the messages; a tile shows
+        // its card color until its thumbnail is here.
+        let thumbs: Vec<Option<Arc<Image>>> = images.iter().map(|a| self.request_images.thumbs.get(a)).collect();
+        // Rows on their way have keys counting down from u64::MAX, and
+        // their images carry thumbnails.
+        let watch = (key < u64::MAX / 2 && thumbs.iter().any(Option::is_none))
+            .then(|| self.thumbs_watch(key, cx))
+            .flatten();
+        h_flex()
+            .relative()
+            .w(px(width))
+            .flex_wrap()
+            .when(!agent, |d| d.justify_end())
+            .gap(px(GAP))
+            .children(images.iter().zip(thumbs).enumerate().map(|(i, (image, thumb))| {
+                let body = match thumb {
+                    Some(thumb) => {
+                        fill(format!("chat-thumb:{}", image.id), thumb.into(), (side, side), TILE_RADIUS, window, cx)
+                            .into_any_element()
+                    }
+                    None => div().into_any_element(),
+                };
+                tile(i, image, (side, side), TILE_RADIUS, body, cx)
+            }))
+            .children(watch)
+            .into_any_element()
+    }
+
+    /// Asks the daemon where each lone image's file is; the channel redraws
+    /// with it. A failed lookup is retried by a later render after `RETRY`.
+    fn resolve_chat_images(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+        if crate::preview::active() {
+            for id in ids {
+                // One without a fixture file stays a blank card.
+                if let Some(path) = crate::preview::attachment_file(&id) {
+                    self.request_images.files.insert(id, path);
+                } else {
+                    self.request_images.resolving.insert(id);
+                }
+            }
+            cx.notify();
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else { return };
+        for id in ids {
+            if self.request_images.files.contains_key(&id) || !self.request_images.resolving.insert(id.clone()) {
+                continue;
+            }
+            let (scope, worker_scope) = (scope.clone(), scope.clone());
+            self._tasks.push(cx.spawn(async move |this, cx| {
+                let request = id.clone();
+                let result = cx
+                    .background_spawn(async move {
+                        worker_scope.run(|| board::control_call("board.attachment.url", serde_json::json!({"id": request})))
+                    })
+                    .await;
+                let path = result.ok().and_then(|value| value["url"].as_str().and_then(file_url_path));
+                if path.is_none() {
+                    cx.background_executor().timer(RETRY).await;
+                }
+                let _ = this.update(cx, |this, cx| {
+                    if this.board_scope.as_ref() != Some(&scope) {
+                        return;
+                    }
+                    this.request_images.resolving.remove(&id);
+                    if let Some(path) = path {
+                        this.request_images.files.insert(id, path);
+                        cx.notify();
+                    }
+                });
+            }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{grid, lone_size};
+
+    #[test]
+    fn a_lone_image_keeps_its_shape_inside_the_box() {
+        // A portrait iPhone screenshot: as tall as the box allows.
+        assert_eq!(lone_size(1179, 2556), (166.0, 360.0));
+        // A Retina Mac screenshot: as wide as the box allows.
+        assert_eq!(lone_size(3024, 1964), (280.0, 182.0));
+        // Small images aren't blown up past their pixels at 2×.
+        assert_eq!(lone_size(200, 100), (100.0, 50.0));
+        // A very thin one still has a side you can click.
+        assert_eq!(lone_size(4000, 40), (280.0, 48.0));
+        // No recorded size: a square.
+        assert_eq!(lone_size(0, 0), (180.0, 180.0));
+    }
+
+    #[test]
+    fn several_images_make_a_grid() {
+        assert_eq!(grid(2).0, 2);
+        assert_eq!(grid(3).0, 3);
+        assert_eq!(grid(4).0, 2);
+        assert_eq!(grid(5).0, 3);
+    }
+}

@@ -7,15 +7,12 @@ import (
 
 func runningRequest(t *testing.T) (Store, Project, Request) {
 	t.Helper()
-	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Stall", Queue: 1})
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf")}
+	p, err := store.CreateProject(Project{Name: "Stall"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "", "")
-	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
-	}
+	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "")
 	if r, err = store.Reconcile(p.ID, r.Number, "calm-fox", "live"); err != nil || r.Status != Working || r.Runs[len(r.Runs)-1].State != "running" {
 		t.Fatal(r.Status, err)
 	}
@@ -83,11 +80,11 @@ func TestReplyToStalledRequestStartsAFreshRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != Queued || got.Failure != "" || got.Session != "" {
-		t.Fatalf("reply did not requeue: %+v", got)
+	if got.Status != Working || got.Failure != "" || got.Session != "green-leaf" || !got.Starting() || got.Stalled() {
+		t.Fatalf("reply did not start a fresh run: %+v", got)
 	}
 	// The old run can no longer complete the request.
 	if _, err = store.Complete(p.ID, r.Number, "calm-fox", "claude", "late", Resolved); !errors.Is(err, ErrConflict) {
-		t.Fatal("old run completed a requeued request", err)
+		t.Fatal("old run completed a restarted request", err)
 	}
 }

@@ -1,0 +1,215 @@
+//! FEN-452: the channel builds in full only the messages in and near the
+//! view; the rest are spacers of the height they had when last built.
+//!
+//! The list is a cached pane (FEN-368), but a wheel scroll notifies it, and
+//! its render built every loaded message: Markdown views, images, the hover
+//! tray and menu, quotes, watcher tags, Mark done buttons, the bubble edges.
+//! Then taffy laid all of it out and it was painted. With a long channel that
+//! was 9-13 ms a frame on the MacBook, over a 120 Hz frame's 8.3 ms, on
+//! every scroll frame and every frame of a hover fade (gpui's 150 ms hover
+//! fade asks for frames, and those notify the pane too).
+//!
+//! A spacer is an empty box of the item's measured height, so the list's
+//! content height, child indexes (`seek`, the older-page anchor) and
+//! scrollbar are exactly as with every message built. Heights come from the
+//! last layout (`ScrollHandle::bounds_for_item`) and stay valid while
+//! nothing that shapes a message changes. All of that arrives as a notify
+//! of the window, which every pane observes (`window_notified`); after one,
+//! a frame builds everything and measures it again. So do frames while the
+//! list moves itself (a glide, a jump, an earlier page anchored), whose
+//! next offset isn't known before the build. A wheel scroll, a scrollbar
+//! drag, hover, a caret blink or a refresh build only what is in view, one
+//! view's height above and below it included.
+use super::*;
+use std::collections::HashMap;
+
+/// The least distance past the view, above and below, still built in full.
+const MARGIN: f32 = 400.0;
+
+thread_local! {
+    /// Notifies of the window so far (each may change a message's shape).
+    static WINDOW_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The window was notified: the next frame builds every message.
+pub(in crate::app) fn window_notified() {
+    WINDOW_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+}
+
+fn window_gen() -> u64 {
+    WINDOW_GEN.with(|g| g.get())
+}
+
+/// The list's item key of the time divider shown before row `key`.
+pub(super) fn divider_key(key: &str) -> String {
+    format!("t:{key}")
+}
+
+#[derive(Default)]
+pub(super) struct Cull {
+    /// The items (time dividers and rows) of the last build, in order: the
+    /// list's child `i + 1` is `keys[i]` (child 0 is the earlier-page row).
+    keys: Vec<String>,
+    /// Whether each was built in full (else it was a spacer).
+    full: Vec<bool>,
+    /// Whether the last build ended with the typing bubble.
+    typing: bool,
+    /// Each item's height as last laid out in full.
+    heights: HashMap<String, f32>,
+    /// The list's width those heights were laid out at.
+    width: f32,
+    /// The window's notify count the heights were measured after.
+    notifies: u64,
+    /// The last build didn't come out as planned: build all next frame.
+    stale: bool,
+}
+
+/// Where the list is headed this frame besides where it is: a glide's
+/// end, whose frames move the offset after the plan is made.
+pub(super) enum Toward {
+    /// Nowhere: only the person moves it (wheel, scrollbar).
+    Here,
+    /// The bottom (FEN-382's glide to a new message).
+    Bottom,
+    /// A message (FEN-432's glide to a message jumped to), by row key.
+    Item(String),
+}
+
+/// Which items this frame draws as spacers, and their heights.
+#[derive(Default)]
+pub(super) struct Plan {
+    spacers: HashMap<String, f32>,
+}
+
+impl Plan {
+    /// The spacer height for item `key`, or None to build it in full.
+    pub(super) fn spacer(&self, key: &str) -> Option<f32> {
+        self.spacers.get(key).copied()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.spacers.is_empty()
+    }
+}
+
+impl Cull {
+    /// Takes the heights of the items the last frame built in full from its
+    /// layout, then plans this frame: with `allowed` and nothing changed
+    /// since they were measured, items wholly outside the view and the way
+    /// to `toward` (plus a view's height above and below) are spacers.
+    pub(super) fn plan(&mut self, scroll: &ScrollHandle, allowed: bool, toward: Toward) -> Plan {
+        let view = scroll.bounds();
+        let width = f32::from(view.size.width);
+        let laid_out = scroll.children_count() == 1 + self.keys.len() + usize::from(self.typing);
+        if (width - self.width).abs() > 0.5 {
+            // Another width wraps the text anew: measure everything again.
+            self.heights.clear();
+            self.width = width;
+            self.stale = true;
+        } else if laid_out {
+            for (i, key) in self.keys.iter().enumerate() {
+                if self.full[i] {
+                    if let Some(b) = scroll.bounds_for_item(i + 1) {
+                        self.heights.insert(key.clone(), f32::from(b.size.height));
+                    }
+                }
+            }
+            // Only this list's (another channel's may share message ids).
+            if self.heights.len() > self.keys.len() {
+                let keep: std::collections::HashSet<&String> = self.keys.iter().collect();
+                self.heights.retain(|k, _| keep.contains(k));
+            }
+        }
+        let notifies = window_gen();
+        let fresh = laid_out && !self.stale && notifies == self.notifies;
+        // From the next build on, heights are measured after this notify.
+        self.notifies = notifies;
+        self.stale = false;
+        // A jump the list makes on its own (to the bottom on a new message,
+        // the jump button, an earlier page put back) comes with a notify of
+        // the window, so those frames build everything; a glide's steps are
+        // covered by `toward`.
+        if !allowed || !fresh {
+            return Plan::default();
+        }
+        let Some(first) = scroll.bounds_for_item(0) else { return Plan::default() };
+        let view_h = f32::from(view.size.height);
+        // Where the view's top is in the list's content (0 at the top).
+        let top = -f32::from(scroll.offset().y);
+        let margin = view_h.max(MARGIN);
+        // The items' tops in the content, from where the first one started
+        // last layout (under the list's top padding and the earlier-page
+        // row). gpui records children's bounds unscrolled.
+        let start = f32::from(first.bottom() - view.top());
+        let mut tops = Vec::with_capacity(self.keys.len());
+        let mut y = start;
+        for key in &self.keys {
+            let Some(&h) = self.heights.get(key) else { return Plan::default() };
+            tops.push((y, h));
+            y += h;
+        }
+        // Where a glide ends: the view there joins the range built.
+        let end = match toward {
+            Toward::Here => top,
+            Toward::Bottom => f32::from(scroll.max_offset().y),
+            Toward::Item(key) => match self.keys.iter().position(|k| *k == key) {
+                // Anywhere from the item at the view's bottom to its top.
+                Some(i) => {
+                    let (y, h) = tops[i];
+                    return self.spacers(&tops, top.min(y + h - view_h) - margin, top.max(y) + view_h + margin);
+                }
+                None => return Plan::default(),
+            },
+        };
+        self.spacers(&tops, top.min(end) - margin, top.max(end) + view_h + margin)
+    }
+
+    /// The items wholly outside `from..to` (content px), as spacers.
+    fn spacers(&self, tops: &[(f32, f32)], from: f32, to: f32) -> Plan {
+        let spacers = self
+            .keys
+            .iter()
+            .zip(tops)
+            .filter(|(_, (y, h))| y + h < from || *y > to)
+            .map(|(k, (_, h))| (k.clone(), *h))
+            .collect();
+        Plan { spacers }
+    }
+
+    /// The items this frame built (`full[i]` false for a spacer). A build
+    /// that didn't match the plan (its items differ from the last build's)
+    /// builds everything next frame; returns whether that frame is needed.
+    pub(super) fn built(&mut self, plan: &Plan, keys: Vec<String>, full: Vec<bool>, typing: bool) -> bool {
+        let off_plan = !plan.is_empty() && keys != self.keys;
+        self.keys = keys;
+        self.full = full;
+        self.typing = typing;
+        if off_plan {
+            self.stale = true;
+        }
+        off_plan
+    }
+}
+
+#[cfg(test)]
+impl Cull {
+    /// How many items the last build built in full, and how many it had.
+    pub(super) fn built_counts(&self) -> (usize, usize) {
+        (self.full.iter().filter(|f| **f).count(), self.full.len())
+    }
+
+    /// Items the last build drew as spacers that are in view now.
+    pub(super) fn spacers_in_view(&self, scroll: &ScrollHandle) -> usize {
+        let view = scroll.bounds();
+        let top = -f32::from(scroll.offset().y);
+        let bottom = top + f32::from(view.size.height);
+        (0..self.keys.len())
+            .filter(|&i| !self.full[i])
+            .filter_map(|i| scroll.bounds_for_item(i + 1))
+            .filter(|b| {
+                let y = f32::from(b.top() - view.top());
+                y + f32::from(b.size.height) > top && y < bottom
+            })
+            .count()
+    }
+}

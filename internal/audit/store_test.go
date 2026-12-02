@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -186,7 +187,7 @@ func TestQueryCacheMatchesFreshRead(t *testing.T) {
 		}
 	}
 	check := func(step string) {
-		for _, opts := range []QueryOptions{{Limit: 1}, {Limit: 100}, {Filter: "blocked", Limit: 1}} {
+		for _, opts := range []QueryOptions{{SummaryOnly: true}, {Limit: 1}, {Limit: 100}, {Filter: "blocked", Limit: 1}, {SummaryOnly: true}} {
 			got, err := warm.Query(opts)
 			if err != nil {
 				t.Fatal(err)
@@ -209,8 +210,61 @@ func TestQueryCacheMatchesFreshRead(t *testing.T) {
 	check("folding")
 	record(48*time.Hour, tool) // next day, within the repeat window of the last
 	check("fold across days")
+	// A line still being written isn't counted until it is whole.
+	today := filepath.Join(warm.Directory, "2026-11-15.jsonl")
+	line, _ := json.Marshal(Entry{ID: "half", Kind: "exec", Command: "late", TimestampMS: now.UnixMilli()})
+	appendRaw := func(b []byte) {
+		f, err := os.OpenFile(today, os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write(b)
+		f.Close()
+	}
+	appendRaw(line[:10])
+	check("half a line")
+	appendRaw(append(line[10:], '\n'))
+	check("the rest of the line")
 	if err := os.Remove(filepath.Join(warm.Directory, "2026-11-13.jsonl")); err != nil {
 		t.Fatal(err)
 	}
 	check("deleted day")
+}
+
+// FEN-468: the summary Settings asks for on every state poll reads only what
+// was appended to a day file since the last query.
+func TestSummaryReadsOnlyAppendedLines(t *testing.T) {
+	now := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
+	store := NewStore(t.TempDir())
+	store.Now = func() time.Time { return now }
+	record := func(command string) {
+		now = now.Add(time.Minute)
+		if err := store.Record(Entry{Kind: "exec", Command: command, TimestampMS: now.UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary := func() Summary {
+		res, err := store.Query(QueryOptions{SummaryOnly: true})
+		if err != nil || len(res.Entries) != 0 {
+			t.Fatalf("summary query: %v, %d entries", err, len(res.Entries))
+		}
+		return res.Summary
+	}
+	record("one")
+	record("two")
+	if got := summary(); got.Total7d != 2 || got.TodayCount != 2 {
+		t.Fatalf("two entries: %+v", got)
+	}
+	// Spoil the lines already counted, in place: a re-read would drop them.
+	day := filepath.Join(store.Directory, "2026-11-13.jsonl")
+	f, err := os.OpenFile(day, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteAt([]byte("xxxx"), 0)
+	f.Close()
+	record("three")
+	if got := summary(); got.Total7d != 3 || got.LatestMS != now.UnixMilli() {
+		t.Fatalf("after an append: %+v", got)
+	}
 }

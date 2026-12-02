@@ -37,6 +37,9 @@ impl FennecWindow {
                 previous = result["previous"].clone();
                 if this.update_in(cx, |this, _, cx| {
                     if result["retry"] == true { this.activity_input = Value::Null; }
+                    // FEN-392: the same result again changes nothing shown.
+                    if this.activity == result["terminals"] && !crate::bench::old_idle() { return; }
+                    crate::bench::cause("activity");
                     this.activity = result["terminals"].clone();
                     this.remember_programs();
                     this.apply_activity();
@@ -44,18 +47,21 @@ impl FennecWindow {
                 }).is_err() { break; }
             }
         }));
-        // Focus and window activation also change shared attention without a core event.
+        // Focus and window activation also change shared attention without a
+        // core event. FEN-392: activation is observed, and the window's
+        // render looks for a change of what is looked at (`note_looking`);
+        // this loop is only a fallback, once every 2 s instead of every
+        // 200 ms (each pass copied every terminal's record into JSON).
+        self._observe_activation = Some(cx.observe_window_activation(window, |this, window, _| {
+            this.queue_activity(window);
+        }));
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
+                let every = if crate::bench::old_idle() { Duration::from_millis(200) } else { Duration::from_secs(2) };
+                cx.background_executor().timer(every).await;
                 if this
-                    .update_in(cx, |this, window, cx| {
+                    .update_in(cx, |this, window, _cx| {
                         this.queue_activity(window);
-                        if this.expire_thread_notices() {
-                            cx.notify();
-                        }
                     })
                     .is_err()
                 {
@@ -65,25 +71,44 @@ impl FennecWindow {
         }));
     }
 
+    /// FEN-392: called by the window's render; asks for attention again
+    /// when what the person looks at changed since the last ask.
+    pub(super) fn note_looking(&mut self, window: &Window) {
+        if self.looking(window) != self.activity_input["looking"] && self.activity_send.is_some() {
+            self.queue_activity(window);
+        }
+    }
+
     pub(super) fn queue_activity(&mut self, window: &Window) {
-        self.window_active = window.is_window_active();
-        let looking = if window.is_window_active() {
-            match &self.route {
-                Some(Route::Session(a)) => {
+        let looking = self.looking(window);
+        self.queue_activity_for(looking);
+    }
+
+    /// The agent the person is looking at: the session modal's or the shown
+    /// session's terminal, while the window is active.
+    fn looking(&self, window: &Window) -> String {
+        if window.is_window_active() {
+            // FEN-316: a thread opens as its agent's screen in the session
+            // modal, which counts as looking at that agent, the same as its
+            // session's page: a finished agent goes done → idle.
+            match (&self.session_modal, &self.route) {
+                (Some(m), _) => m
+                    .address
+                    .as_deref()
+                    .unwrap_or_default()
+                    .trim_start_matches("local:")
+                    .to_owned(),
+                (None, Some(Route::Session(a))) => {
                     self.shown_tab(a).trim_start_matches("local:").to_owned()
                 }
-                // An open queue thread shows its agent's reply (and peek), so
-                // opening the thread counts as looking at that agent, the same
-                // as opening its session: a finished agent goes done → idle.
-                Some(Route::Project(_)) => self
-                    .thread_looking_session()
-                    .map(|a| self.shown_tab(&a).trim_start_matches("local:").to_owned())
-                    .unwrap_or_default(),
                 _ => String::new(),
             }
         } else {
             String::new()
-        };
+        }
+    }
+
+    fn queue_activity_for(&mut self, looking: String) {
         let Some(send) = &self.activity_send else {
             return;
         };
@@ -205,18 +230,9 @@ impl FennecWindow {
     fn activity_mark_for(&self, address: &str, role: &str) -> AnyElement {
         let word = self.activity[address][role].as_str().unwrap_or_default();
         if word == "working" {
-            return svg()
-                .path("programs/activity-spinner.svg")
-                .size(px(12.0))
-                .text_color(c("working"))
-                .with_animation(
-                    ElementId::Name(format!("working-{address}").into()),
-                    Animation::new(Duration::from_millis(900)).repeat(),
-                    // One shared phase: every running spinner turns in step,
-                    // however late its row appeared (THI-111).
-                    |icon, _| icon.with_transformation(Transformation::rotate(percentage(spinner_phase()))),
-                )
-                .into_any_element();
+            // FEN-392: painted by the motion layer (the session tab row is
+            // in the window's own, cached, view).
+            return super::motion_layer::spinner(SharedString::from(format!("working-{address}")));
         }
         div()
             .size(px(6.0))
@@ -224,167 +240,6 @@ impl FennecWindow {
             .when(word == "blocked" || word == "done", |d| d.bg(c(word)))
             .into_any_element()
     }
-
-    /// Queues a notice for each request of `project` whose status just
-    /// became Needs you, In review or Failed (FEN-137). These replace the
-    /// per-agent "Done" / "Needs you" toasts: the thread is what the person
-    /// acts on. `before` is the list as last fetched; nothing is said about
-    /// the first fetch, nor about the thread the person is looking at.
-    pub(super) fn notice_thread_changes(
-        &mut self,
-        project: &str,
-        before: Option<&[Request]>,
-        after: &[Request],
-        active: bool,
-    ) {
-        let Some(before) = before else { return };
-        let key = self
-            .projects
-            .iter()
-            .find(|p| p.id == project)
-            .map(|p| p.key.clone())
-            .unwrap_or_default();
-        let now = sessions::now_ms();
-        for r in thread_status_changes(before, after) {
-            let looking = active
-                && self.open == Some(r.number)
-                && self.project_id().as_deref() == Some(project);
-            if looking {
-                continue;
-            }
-            self.thread_notices
-                .retain(|n| !(n.project == project && n.number == r.number));
-            self.thread_notices.push(ThreadNotice {
-                project: project.to_owned(),
-                number: r.number,
-                reference: if key.is_empty() { format!("#{}", r.number) } else { format!("{key}-{}", r.number) },
-                title: r.title.clone(),
-                status: r.status.clone(),
-                created_ms: now,
-            });
-            if self.thread_notices.len() > 4 {
-                self.thread_notices.remove(0);
-            }
-            let status = r.status.clone();
-            std::thread::spawn(move || {
-                let _ = crate::control::call("desktop.notice.sound", json!({ "status": status }));
-            });
-        }
-    }
-
-    /// Drops notices shown long enough; true when one went.
-    pub(super) fn expire_thread_notices(&mut self) -> bool {
-        let now = sessions::now_ms();
-        let count = self.thread_notices.len();
-        self.thread_notices
-            .retain(|n| now.saturating_sub(n.created_ms) < n.lifetime_ms());
-        count != self.thread_notices.len()
-    }
-
-    pub(super) fn notification_stack(&self, cx: &Context<Self>) -> AnyElement {
-        v_flex()
-            .absolute()
-            .right(px(16.0))
-            .bottom(px(16.0))
-            .gap(px(6.0))
-            .children(self.thread_notices.iter().map(|notice| {
-                let project = notice.project.clone();
-                let number = notice.number;
-                let dismiss = (project.clone(), number);
-                h_flex()
-                    .id(SharedString::from(format!("thread-notice-{project}-{number}")))
-                    .occlude()
-                    .max_w(px(380.0))
-                    .px(px(12.0))
-                    .py(px(9.0))
-                    .gap(px(8.0))
-                    .rounded(px(8.0))
-                    .bg(c("popover"))
-                    .border_1()
-                    .border_color(c("border"))
-                    .text_size(px(12.0))
-                    .text_color(c("foreground"))
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.thread_notices
-                                .retain(|n| !(n.project == project && n.number == number));
-                            this.go_request(project.clone(), number, window, cx);
-                        }),
-                    )
-                    .child(ui::status_pill(&notice.status).flex_none())
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(c("f_muted"))
-                            .child(notice.reference.clone()),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(notice.title.clone()),
-                    )
-                    .child(
-                        ui::compact_icon_button(
-                            SharedString::from(format!("dismiss-{}-{}", dismiss.0, dismiss.1)),
-                            "close",
-                        )
-                        .flex_none()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.thread_notices
-                                .retain(|n| !(n.project == dismiss.0 && n.number == dismiss.1));
-                            cx.notify();
-                        })),
-                    )
-            }))
-            .into_any_element()
-    }
-}
-
-/// A queue thread that now needs the person, is in review, or failed (FEN-137).
-pub(super) struct ThreadNotice {
-    project: String,
-    number: u64,
-    /// "FEN-137".
-    reference: String,
-    title: String,
-    /// The request status: "you", "review" or "failed".
-    status: String,
-    created_ms: u64,
-}
-
-impl ThreadNotice {
-    fn lifetime_ms(&self) -> u64 {
-        if self.status == "review" { 6000 } else { 10000 }
-    }
-}
-
-/// The request statuses worth telling the person about.
-fn noticed(status: &str) -> bool {
-    matches!(status, "you" | "review" | "failed")
-}
-
-/// Requests of `after` that moved into a noticed status since `before`.
-/// A request new to the list counts only when it is not already there
-/// (it was just filed, or the list was cut short before).
-pub(super) fn thread_status_changes<'a>(before: &[Request], after: &'a [Request]) -> Vec<&'a Request> {
-    after
-        .iter()
-        .filter(|r| noticed(&r.status))
-        .filter(|r| {
-            before
-                .iter()
-                .find(|b| b.number == r.number)
-                .is_some_and(|b| b.status != r.status)
-        })
-        .collect()
 }
 
 pub(super) fn state(word: &str) -> State {
@@ -394,36 +249,5 @@ pub(super) fn state(word: &str) -> State {
         "working" => State::Working,
         "idle" => State::Idle,
         _ => State::Unknown,
-    }
-}
-
-/// Where every activity spinner is in its 900 ms turn, from one shared clock.
-fn spinner_phase() -> f32 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let elapsed = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
-    (elapsed % 900) as f32 / 900.0
-}
-
-#[cfg(test)]
-mod notice_tests {
-    use super::thread_status_changes;
-    use crate::board::Request;
-
-    fn req(n: u64, status: &str) -> Request {
-        Request { number: n, status: status.into(), ..Default::default() }
-    }
-
-    #[test]
-    fn only_moves_into_you_review_failed_are_noticed() {
-        let before = [req(1, "working"), req(2, "working"), req(3, "you"), req(4, "queued"), req(5, "working")];
-        let after = [req(1, "you"), req(2, "review"), req(3, "you"), req(4, "failed"), req(5, "resolved"), req(6, "you")];
-        let got: Vec<u64> = thread_status_changes(&before, &after).iter().map(|r| r.number).collect();
-        assert_eq!(got, vec![1, 2, 4]);
-    }
-
-    #[test]
-    fn review_to_needs_you_is_noticed_again() {
-        let after = [req(1, "you")];
-        assert_eq!(thread_status_changes(&[req(1, "review")], &after).len(), 1);
     }
 }

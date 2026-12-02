@@ -52,12 +52,16 @@ mod dispatch_env;
 mod fullscreen_log;
 mod i18n;
 mod inertia;
+mod knowledge_kept;
 mod local_time;
 mod mermaid;
+mod code_copy;
+mod code_highlight;
 mod panic_log;
 mod project_channels;
 mod project_settings;
 mod shot;
+mod scrollbar;
 mod sessions;
 mod ui;
 
@@ -70,6 +74,8 @@ pub(crate) fn test_tmp() -> std::path::PathBuf {
 
 fn main() {
     panic_log::install();
+    // FEN-368: frames/s and frame times, see bench.rs.
+    bench::start();
     // Before any thread or terminal core exists: shells opened here must hand
     // `claude`, `codex`, ... to the cloud computer like any other shell.
     dispatch_env::clear();
@@ -84,6 +90,8 @@ fn main() {
         .with_assets(ui::Assets)
         .run(move |cx| {
             gpui_base::init(cx);
+            code_copy::install(cx);
+            code_highlight::install(cx);
             settings::load_bundled_fonts(cx);
             keys::install_user(cx);
             let dark = matches!(
@@ -102,6 +110,16 @@ fn main() {
                 .primary_display()
                 .map(|display| display.visible_bounds())
                 .unwrap_or_else(|| Bounds::centered(None, size(px(1280.0), px(820.0)), cx));
+            // FEN-296: FENNEC_PREVIEW_SIZE=<w>x<h> opens the preview that size,
+            // to check narrow layouts.
+            let screen = std::env::var("FENNEC_PREVIEW_SIZE")
+                .ok()
+                .filter(|_| preview::active())
+                .and_then(|s| {
+                    let (w, h) = s.split_once('x')?;
+                    Some(Bounds::centered(None, size(px(w.parse().ok()?), px(h.parse().ok()?)), cx))
+                })
+                .unwrap_or(screen);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(screen)),
                 titlebar: Some(TitlebarOptions {
@@ -115,11 +133,20 @@ fn main() {
                 window_min_size: Some(size(px(900.0), px(560.0))),
                 // On macOS the window is shown by `show_after_first_frame`.
                 show: !cfg!(target_os = "macos"),
+                focus: !shot::background(),
                 ..Default::default()
             };
             let handle = cx
                 .open_window(options, |window, cx| {
-                    cx.new(|cx| app::FennecWindow::new(requests, window, cx))
+                    // FEN-362: draw text plain antialiased, as Grok Bot and Fennec's
+                    // own panel do (`-webkit-font-smoothing: antialiased`). CoreGraphics
+                    // smoothing thickened the near-white dark-theme text so much that
+                    // semibold (600) Markdown bold read as full bold. The terminal keeps
+                    // smoothing (`paint_grid`).
+                    window.set_font_smoothing(false);
+                    // FEN-392: the root view caches the window's own view.
+                    let app = cx.new(|cx| app::FennecWindow::new(requests, window, cx));
+                    cx.new(|_| app::root::Root::new(app))
                 })
                 .expect("cannot open the Fennec window");
             #[cfg(target_os = "macos")]
@@ -130,7 +157,9 @@ fn main() {
             show_after_first_frame(handle, cx);
             #[cfg(not(target_os = "macos"))]
             let _ = handle;
-            cx.activate(true);
+            if !shot::background() {
+                cx.activate(true);
+            }
             // The window is the program: closing it ends it (the menu bar app starts it again).
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
@@ -143,7 +172,7 @@ fn main() {
 
 /// The window's `NSWindow`, as an address.
 #[cfg(target_os = "macos")]
-fn ns_window(handle: WindowHandle<app::FennecWindow>, cx: &mut App) -> Option<usize> {
+fn ns_window(handle: WindowHandle<app::root::Root>, cx: &mut App) -> Option<usize> {
     use objc2::{msg_send, runtime::AnyObject};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let view = handle
@@ -164,7 +193,7 @@ fn ns_window(handle: WindowHandle<app::FennecWindow>, cx: &mut App) -> Option<us
 /// waits briefly for the board (`board_ready`, at most `BOARD_WAIT`), draws once
 /// so images start loading, then draws again and shows it.
 #[cfg(target_os = "macos")]
-fn show_after_first_frame(handle: WindowHandle<app::FennecWindow>, cx: &mut App) {
+fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
     use objc2::{msg_send, runtime::AnyObject};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::time::{Duration, Instant};
@@ -193,7 +222,7 @@ fn show_after_first_frame(handle: WindowHandle<app::FennecWindow>, cx: &mut App)
     let started = Instant::now();
     cx.spawn(async move |cx| {
         while started.elapsed() < BOARD_WAIT
-            && !handle.update(cx, |this, _, _| this.board_ready()).unwrap_or(true)
+            && !handle.update(cx, |root, _, cx| root.app().read(cx).board_ready()).unwrap_or(true)
         {
             cx.background_executor().timer(Duration::from_millis(8)).await;
         }
@@ -206,7 +235,11 @@ fn show_after_first_frame(handle: WindowHandle<app::FennecWindow>, cx: &mut App)
         draw();
         unsafe {
             let window: *mut AnyObject = msg_send![view as *mut AnyObject, window];
-            let _: () = msg_send![window, makeKeyAndOrderFront: std::ptr::null_mut::<AnyObject>()];
+            if shot::background() {
+                let _: () = msg_send![window, orderBack: std::ptr::null_mut::<AnyObject>()];
+            } else {
+                let _: () = msg_send![window, makeKeyAndOrderFront: std::ptr::null_mut::<AnyObject>()];
+            }
         }
     })
     .detach();

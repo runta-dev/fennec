@@ -1,46 +1,72 @@
 //! The window (docs/desktop-app.md): Projects and Sessions on the left; the
-//! open project (requests beside a thread) or session (herdr-app's terminal)
-//! on the right.
+//! open project (its owner agent's channel beside its Sessions) or session
+//! (herdr-app's terminal) on the right. A thread opens as its agent's
+//! terminal in the session modal (FEN-316).
 
 mod activity;
-mod agent_pick;
+mod agenda;
 mod card_preview;
 mod cloud;
 mod context_menu;
 mod glide;
-mod knowledge_links;
 mod local_state;
+use local_state::SideTab;
 mod main_channel;
-mod modal_enter;
-mod pending_reply;
-mod pending_request;
-mod ref_complete;
+mod leaving;
+pub(crate) mod motion;
+mod motion_layer;
+#[cfg(target_os = "macos")]
+mod native_motion;
+mod panes;
+pub(crate) mod root;
 mod row_motion;
-mod segment_slide;
-mod skill_complete;
 mod session_modal;
+pub(crate) mod skeleton;
+pub(crate) mod swap;
+mod mark_done;
+mod hover_fade;
 mod request_attachments;
 mod tab_close;
 mod tabs;
-mod thread_enter;
-mod thread_peek;
-mod thread_question;
-mod thread_links;
-mod thread_tags;
-mod thread_wait;
+mod thread_refs;
 mod rail;
+mod project_panel;
+mod usage_panel;
+mod segment_slide;
+pub(crate) mod screen_motion;
+mod summary_panel;
+mod request_list;
+mod ingestions;
+mod main_composer;
 mod nav_history;
 mod queue_resize;
-#[cfg(test)]
-mod reply_tests;
+mod rail_resize;
 #[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
+mod idle_redraw_tests;
+#[cfg(test)]
+mod thread_open_tests;
+#[cfg(test)]
 mod board_scope_tests;
+#[cfg(test)]
+mod channel_cache_tests;
+#[cfg(test)]
+mod typing_bubble_tests;
+#[cfg(test)]
+mod triggers_live_tests;
+#[cfg(test)]
+mod agenda_live_tests;
+#[cfg(test)]
+mod knowledge_load_tests;
 #[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
+mod queue_motion_tests;
+#[cfg(test)]
 mod queue_resize_tests;
+#[cfg(test)]
+mod rail_resize_tests;
 
 use crate::board::{self, Project, Request};
 use crate::hc::{Core, EventLines, Stream};
@@ -53,7 +79,7 @@ use gpui::*;
 use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState, TextareaState};
 use gpui_base::{Textarea, h_flex, v_flex};
 use gpui_shell::action::ShellAction;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -66,15 +92,6 @@ pub(crate) enum Route {
     Settings(String, crate::project_settings::Tab),
     /// A project's knowledge, opened from the book right of search (FEN-211).
     Knowledge(String),
-    /// The main channel (FEN-291): the person's line to the owner agent.
-    Main,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Menu {
-    RequestTag,
-    /// THI-133: check and uncheck the open thread's tags.
-    ThreadTags,
 }
 
 /// The New project dialog's fields.
@@ -82,31 +99,15 @@ enum Menu {
 /// set in the queue's settings, and the agent is picked per request.
 struct NewProject {
     name: Entity<InputState>,
-    /// Keys this opening's animation.
-    opened: u64,
     _enter: Subscription,
-}
-
-#[derive(Clone)]
-struct QueuedRequestDrag {
-    project: String,
-    number: u64,
-    title: String,
-}
-impl Render for QueuedRequestDrag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(12.0))
-            .py(px(8.0))
-            .bg(c("f_card"))
-            .text_color(c("f_text"))
-            .child(self.title.clone())
-    }
 }
 
 pub struct FennecWindow {
     /// The Main channel page (FEN-291).
-    main: main_channel::MainState,
+    pub(crate) main: main_channel::MainState,
+    /// FEN-368: the cached panes and the layer painting what moves over
+    /// them, made on the first frame.
+    panes: Option<panes::Panes>,
     activity_send: Option<async_channel::Sender<(serde_json::Value, Option<Arc<Core>>)>>,
     activity_input: serde_json::Value,
     activity: serde_json::Value,
@@ -114,10 +115,12 @@ pub struct FennecWindow {
     /// replaces `activity` whole, and one that briefly lacks a terminal would
     /// flash its icon back to the plain terminal glyph (FEN-161).
     programs_seen: HashMap<String, serde_json::Value>,
-    thread_notices: Vec<activity::ThreadNotice>,
-    /// Whether the window was active at the last activity tick (every 200 ms).
-    window_active: bool,
     cloud_listing: serde_json::Value,
+    _observe_activation: Option<Subscription>,
+    /// FEN-392: `terminals_shown` when the window was last notified of them.
+    terminals_shown: u64,
+    /// FEN-392: counts `update_terminals` calls (`start_layout` looks again only after one).
+    terminals_gen: u64,
     cloud_generation: u64,
     cloud_views: HashMap<String, String>,
     cloud_attach_pending: std::collections::HashSet<String>,
@@ -133,96 +136,65 @@ pub struct FennecWindow {
 	pub(crate) board_scope: Option<board::Scope>,
     deleted_projects: std::collections::HashSet<String>,
     pub(crate) requests: HashMap<String, Vec<Request>>,
-    /// Each queue's knowledge titles, for references in thread messages (THI-117).
-    knowledge_refs: knowledge_links::KnowledgeRefs,
-    thread: Option<Request>,
-    /// Threads already fetched, by (project, number): switching back to one
-    /// shows it at once while a refresh runs.
-    thread_cache: HashMap<(String, u64), Request>,
+    /// FEN-398: lists whose first read failed (`"requests:<project>"`,
+    /// `"ingestions:<project>"`, `"ingestion:<project>/<name>"`): they show
+    /// `skeleton::failed` instead of a skeleton until a read succeeds.
+    pub(crate) load_failed: std::collections::HashSet<String>,
+    /// FEN-472: what is left of the agents' subscriptions (`usage_panel`).
+    usage: Option<usage_panel::Usage>,
+    /// A usage read (with its retries) is under way.
+    usage_reading: bool,
+    /// Usages is redrawn once a minute while it is shown (#755).
+    side_ticking: bool,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
     /// once while the board write runs. Board fetches still report the old
     /// status until the write lands, so it is applied over them until a
     /// fetch agrees or the write fails.
     status_override: HashMap<(String, u64), String>,
-    /// A clicked request whose thread is still loading. The card is selected,
-    /// but the pane keeps the current thread (and its actions) until the new
-    /// one arrives, so the pane never blanks between threads.
-    opening: Option<u64>,
-    /// The open thread's message list, kept at its newest message.
-    thread_scroll: ScrollHandle,
-    /// Scroll the thread to its newest message once a sent reply shows up.
-    thread_follow: bool,
-    /// A jump to the newest message is queued for the next layout, so the
-    /// scroll offsets read during render are stale until the user scrolls.
-    thread_jump_pending: bool,
-    /// THI-103: the message a mention row jumped to, as (request, message
-    /// id). The thread scrolls to it and highlights it until another thread
-    /// opens.
-    thread_jump: Option<(u64, u64)>,
-    /// Frames left to keep scrolling to `thread_jump` while layout settles.
-    thread_jump_frames: std::cell::Cell<u8>,
-    /// The highlighted `#` suggestion in the New Request box (THI-209).
-    ref_pick: usize,
-    /// The `#` whose suggestions Esc hid.
-    ref_closed: Option<usize>,
-    /// FEN-260: the `$` skill list in the New Request box.
-    skills: skill_complete::SkillLists,
-    /// THI-93: sent replies the board hasn't confirmed yet, drawn at once.
-    pending_replies: Vec<pending_reply::PendingReply>,
-    /// Numbers the next pending reply.
-    reply_token: u64,
-    /// Keys of the open thread's messages that arrived while it was shown;
-    /// they ease in. Cleared when another thread opens.
-    fresh_messages: std::collections::HashSet<String>,
-    /// Keys of permission answers whose command is shown in full (THI-197).
-    open_permission_commands: std::collections::HashSet<String>,
-    /// Counts thread switches; each one eases the new thread in (THI-135).
-    thread_switches: u64,
-    /// The latest lines the open thread's working agent printed.
-    /// Each agent's last peek, by session address: a thread switched back to
-    /// shows it at once instead of growing when the first read lands.
-    thread_peek: HashMap<String, thread_peek::Peek>,
-    /// Peek reads in flight and when each agent's screen was last read.
-    peek_reads: thread_peek::Reads,
+    request_lists: HashMap<String, request_list::State>,
     pub(crate) route: Option<Route>,
-    open: Option<u64>,
-    resolved: bool,
-    tag: Option<String>,
     pub(crate) terms: HashMap<String, Entity<TerminalView>>,
     pub(crate) search: Entity<InputState>,
-    pub(crate) composer: Entity<TextareaState>,
     request_images: request_attachments::Drafts,
     image_viewer: Option<request_attachments::Viewer>,
     session_modal: Option<session_modal::SessionModal>,
-    /// FEN-133: new requests sent but not yet answered by the board.
-    pending_requests: Vec<pending_request::PendingRequest>,
-    /// Numbers the next pending request.
-    request_token: u64,
-    /// FEN-145: the agent, model and effort the next request asks for, and
-    /// the composer popover that picks them.
-    /// The pick made before FEN-285, one for every queue; now only the
-    /// fallback for a queue with no pick of its own.
-    agent_choice: board::Choice,
-    /// FEN-285: the agent, model and effort picked in each queue (project id).
-    agent_choices: std::collections::BTreeMap<String, board::Choice>,
-    agent_pick: agent_pick::AgentPick,
-    replying: bool,
-    /// THI-176: options picked on an asking thread's question card, by
-    /// "project:number:question id", and whether an answer is on its way.
-    question_picks: HashMap<String, Vec<Vec<usize>>>,
-    answering: bool,
-    pub(crate) reply: Entity<TextareaState>,
-    pub(crate) reply_drafts: HashMap<String, String>,
     /// The last-saved queue and drafts, kept across restarts (THI-121).
     local_state: local_state::Saved,
+    /// FEN-296: the tab shown in the column beside a channel (saved).
+    side_tab: local_state::SideTab,
+    /// FEN-334: each project's Ingestions feed, as last polled.
+    ingestion_feeds: HashMap<String, board::IngestionFeed>,
+    /// FEN-470: each project's agenda as last read.
+    agenda: HashMap<String, agenda::Agenda>,
+    /// FEN-482 (#786): per project, the agenda's top-level items opened to
+    /// show their sub-items (`agenda::fold_key`); saved.
+    agenda_open: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// FEN-334: an ingestion's modal (Overview / Events / Health).
+    ingestion_modal: Option<ingestions::IngestionModal>,
+    /// FEN-410: watchers that just acted ("<project>/<name>" → when): their
+    /// cards light up for `motion_layer::FLASH`.
+    watcher_flash: HashMap<String, std::time::Instant>,
+    /// FEN-334: when the Ingestions tab was picked (and whether its list was
+    /// already there), until the list is read: for the timing log.
+    ingestions_opened: Option<(std::time::Instant, bool)>,
+    /// FEN-318: the project details panel is closed (its × button).
+    side_hidden: bool,
+    /// FEN-318: the sidebar shows its search field (focused or holding a
+    /// query), as of the last frame.
+    search_shown: std::cell::Cell<bool>,
+    /// FEN-318: the Sessions card under the pointer and the full-summary
+    /// panel shown for it, left of the right column (summary_panel.rs).
+    summary: summary_panel::SummaryHover,
+    /// FEN-302: a Mark done from the Sessions list or the session modal,
+    /// held back a few seconds so Undo can take it back.
+    just_done: Option<mark_done::JustDone>,
+    done_generation: u64,
 	local_profiles: std::collections::BTreeMap<String, local_state::Saved>,
 	local_profiles_dirty: bool,
     /// The queue reopened from the last run, until the board confirms it exists.
     restored_queue: Option<String>,
     opening_thread_session: bool,
     notice: Option<String>,
-    /// The terminal the rail's terminal button goes back to.
-    last_terminal: Option<String>,
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
     rail_hover: rail::RailHover,
     rail_drag: rail::RailDrag,
@@ -230,12 +202,15 @@ pub struct FennecWindow {
     history: nav_history::History,
     /// Queue cards easing to a new place after their status moved them.
     queue_glide: glide::Shared,
-    /// The Active / Done highlight sliding between the tabs.
-    status_slide: segment_slide::Slide,
+    /// FEN-430: what each Sessions card and group label showed when last
+    /// rendered, so one that leaves can fade out as it was.
+    queue_ghosts: std::cell::RefCell<HashMap<String, QueueGhost>>,
     /// The queue's request list, scrolled back to its top by ⌘N (FEN-106).
     queue_scroll: ScrollHandle,
     pub(crate) queue_resize: queue_resize::State,
     queue_resize_from_auto: bool,
+    /// FEN-304: dragging the sidebar's right edge.
+    pub(crate) rail_resize: rail_resize::State,
     focus: FocusHandle,
     pending_focus: Option<String>,
     confirmed_session: Option<String>,
@@ -243,9 +218,9 @@ pub struct FennecWindow {
     close_others: Option<Vec<String>>,
     /// The signed-in person, as requests and replies are signed.
     pub(crate) me: String,
-    menu: Option<Menu>,
     context_menu: Option<context_menu::ContextMenu>,
-    menu_anchor: Point<Pixels>,
+    /// Dialogs and menus fading out after they closed (FEN-372).
+    leaving: Vec<leaving::Leaving>,
     new_project: Option<NewProject>,
     /// A session asked for and not yet listed: shown once it appears.
     starting: Option<String>,
@@ -288,18 +263,6 @@ impl FennecWindow {
                 .placeholder(t("search"))
                 .clean_on_escape()
         });
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(3, 12)
-                .submit_on_enter(true)
-                .placeholder(t("new_request"))
-        });
-        let reply = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(1, 8)
-                .submit_on_enter(true)
-                .placeholder(t("reply"))
-        });
         let main = main_channel::MainState::new(window, cx);
         let mut subs = vec![
             Self::main_subscription(&main.input, window, cx),
@@ -308,31 +271,6 @@ impl FennecWindow {
                     cx.notify();
                 }
             }),
-            cx.subscribe_in(
-                &composer,
-                window,
-                |this, _, ev: &InputEvent, window, cx| match ev {
-                    InputEvent::PressEnter { shift: false, .. } => this.post(window, cx),
-                    InputEvent::Change => {
-                        this.ref_pick = 0;
-                        this.skills_on_change(window, cx);
-                        cx.notify()
-                    }
-                    _ => {}
-                },
-            ),
-            cx.subscribe_in(
-                &reply,
-                window,
-                |this, _, ev: &InputEvent, window, cx| match ev {
-                    InputEvent::PressEnter { shift: false, .. } => this.send_reply(window, cx),
-                    InputEvent::Change => {
-                        this.skills_on_change(window, cx);
-                        cx.notify()
-                    }
-                    _ => {}
-                },
-            ),
         ];
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active()
@@ -341,7 +279,6 @@ impl FennecWindow {
                 && this.new_project.is_none()
                 && this.image_viewer.is_none()
                 && this.session_modal.is_none()
-                && this.menu.is_none()
                 && this.context_menu.is_none()
             {
                 if let Some(Route::Session(id)) = &this.route {
@@ -372,13 +309,15 @@ impl FennecWindow {
         // (over SSH from a Mac, a second or more), and sessions appear with it.
         let (core, core_error): (Option<Arc<Core>>, Option<String>) = (None, None);
         let mut this = FennecWindow {
+            panes: None,
             activity_send: None,
             activity_input: serde_json::Value::Null,
             activity: serde_json::Value::Null,
             programs_seen: HashMap::new(),
-            thread_notices: Vec::new(),
-            window_active: false,
             cloud_listing: serde_json::Value::Null,
+            _observe_activation: None,
+            terminals_shown: 0,
+            terminals_gen: 0,
             cloud_generation: 0,
             cloud_views: HashMap::new(),
             cloud_attach_pending: Default::default(),
@@ -393,61 +332,45 @@ impl FennecWindow {
 			board_scope: if connect && !crate::preview::active() { None } else { Some(board::Scope::default()) },
             deleted_projects: Default::default(),
             requests: HashMap::new(),
-            knowledge_refs: Default::default(),
-            thread: None,
-            thread_peek: HashMap::new(),
-            peek_reads: Default::default(),
+            request_lists: HashMap::new(),
+            load_failed: Default::default(),
+            usage: None,
+            usage_reading: false,
+            side_ticking: false,
             route: None,
-            open: None,
-            resolved: false,
-            tag: None,
             terms: HashMap::new(),
             search,
-            composer,
             request_images: Default::default(),
             image_viewer: None,
             session_modal: None,
-            pending_requests: Vec::new(),
-            request_token: 0,
-            agent_choice: Default::default(),
-            agent_choices: Default::default(),
-            agent_pick: Default::default(),
-            replying: false,
-            question_picks: HashMap::new(),
-            answering: false,
-            thread_scroll: ScrollHandle::new(),
-            thread_follow: false,
-            thread_jump_pending: false,
-            thread_jump: None,
-            thread_jump_frames: Default::default(),
-            ref_pick: 0,
-            ref_closed: None,
-            skills: Default::default(),
-            pending_replies: Vec::new(),
-            reply_token: 0,
-            fresh_messages: Default::default(),
-            open_permission_commands: Default::default(),
-            thread_switches: 0,
-            thread_cache: HashMap::new(),
             status_override: HashMap::new(),
-            opening: None,
-            reply,
-            reply_drafts: HashMap::new(),
             local_state: Default::default(),
+            side_tab: Default::default(),
+            ingestion_feeds: HashMap::new(),
+            agenda: HashMap::new(),
+            agenda_open: Default::default(),
+            ingestion_modal: None,
+            watcher_flash: HashMap::new(),
+            ingestions_opened: None,
+            side_hidden: false,
+            search_shown: Default::default(),
+            summary: Default::default(),
+            just_done: None,
+            done_generation: 0,
 			local_profiles: Default::default(),
 			local_profiles_dirty: false,
             restored_queue: None,
 		    opening_thread_session: false,
             notice: None,
-            last_terminal: None,
             rail_hover: Default::default(),
             rail_drag: Default::default(),
             history: Default::default(),
             queue_glide: Default::default(),
-            status_slide: Default::default(),
+            queue_ghosts: Default::default(),
             queue_scroll: ScrollHandle::new(),
             queue_resize: Default::default(),
             queue_resize_from_auto: false,
+            rail_resize: Default::default(),
             focus: cx.focus_handle(),
             pending_focus: None,
             confirmed_session: None,
@@ -455,9 +378,8 @@ impl FennecWindow {
             close_others: None,
             main,
             me: std::env::var("USER").unwrap_or_else(|_| "me".into()),
-            menu: None,
             context_menu: None,
-            menu_anchor: point(px(120.0), px(150.0)),
+            leaving: Vec::new(),
             new_project: None,
             starting: None,
             settings: Default::default(),
@@ -479,12 +401,15 @@ impl FennecWindow {
             this.restore_local_state(window, cx);
             this.start_local_state(window, cx);
             this.start_activity(window, cx);
+            this.follow_main_heads(window, cx);
+            this.follow_ingestions(window, cx);
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
         }
         if crate::preview::active() {
             this.app_preferences.billing = crate::preview::billing();
+            this.preview_profile(window, cx);
             this.app_preferences.dashboard_url = Some("https://dashboard.runta.com".into());
             this.request_images.by_queue=crate::preview::request_images();
             this.sessions = sessions::from_terminals(&crate::preview::terminals());
@@ -532,7 +457,7 @@ impl FennecWindow {
                     }
                     // Data the view loads (a thread, settings) arrives within a few frames.
                     cx.background_executor()
-                        .timer(Duration::from_millis(2500))
+                        .timer(Duration::from_millis(if crate::preview::active() && what.starts_with("click:") { 150 } else { 2500 }))
                         .await;
                     let handle = cx.window_handle();
                     if let Err(e) = crate::shot::save(handle, cx, &path) {
@@ -541,7 +466,7 @@ impl FennecWindow {
                 }
             }));
         }
-        if connect {this.follow_board(window, cx); this.follow_thread_peek(window, cx);}
+        if connect {this.follow_board(window, cx);}
         // What the menu bar app asks (commands.rs): Add my own agent (JAR-13).
         if let Some(commands) = connect.then(crate::commands::take).flatten() {
             this._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -576,19 +501,282 @@ impl FennecWindow {
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
-            (Some("menu"), Some(kind), _) if crate::preview::active() => {
-                if kind == "tags" {
-                    self.menu = Some(Menu::RequestTag);
-                    self.menu_anchor = point(px(498.0), px(158.0));
-                }
-            }
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
-            (Some("request"), Some(n), _) => {
-                if let Ok(n) = n.parse() {
-                    self.open_request(n, window, cx);
+            (Some(mode @ ("measure-list" | "measure-list-cold")), Some(id), _) => {
+                if let Err(error) = crate::shot::measure_list(id) {
+                    tracing::warn!("list measurement: {error}");
+                } else {
+                    if mode == "measure-list-cold" {
+                        self.request_lists.remove(id);
+                        self.requests.remove(id);
+                    }
+                    self.side_tab = SideTab::Sessions;
+                    let same_project = self.route.as_ref() == Some(&Route::Project(id.into()));
+                    self.go(Route::Project(id.into()), window, cx);
+                    if same_project { self.sessions_tab_opened(cx); }
                 }
             }
-            (Some("session"), Some(a), _) => self.go(Route::Session(a.into()), window, cx),
+            // FEN-294: a project's channel (FEN-298: the project page with no
+            // thread open). `main` alone is the home project's.
+            (Some("main"), id, _) => {
+                if let Some(route) = id.map(|id| Route::Project(id.into())).or_else(|| self.home_route()) {
+                    self.go(route, window, cx);
+                }
+                self.show_channel(window, cx);
+            }
+            // FEN-384: the channel waiting for its first read, or that read
+            // coming in. Preview only.
+            (Some("main-wait"), Some(which), _) if crate::preview::active() => self.preview_wait(which, cx),
+            // FEN-296: the right column's width, to check the title bar's tabs
+            // follow it. Preview only; nothing is saved.
+            (Some("column-width"), Some(w), _) if crate::preview::active() => {
+                if let Ok(w) = w.parse() {
+                    self.app_preferences.value.queue_width = w;
+                }
+            }
+            // FEN-304: the sidebar at a width (0 is the default). Preview
+            // only; nothing is saved.
+            (Some("rail-width"), Some(w), _) if crate::preview::active() => {
+                if let Ok(w) = w.parse() {
+                    self.app_preferences.value.rail_width = w;
+                }
+            }
+            // FEN-404: the channel scrolled `px` up from the bottom, so a shot
+            // shows the scroll-to-bottom button. Preview only.
+            (Some("scroll-up"), Some(up), _) if crate::preview::active() => {
+                if let Ok(up) = up.parse::<f32>() {
+                    let max = self.main.scroll.max_offset().y;
+                    self.main.scroll.set_offset(point(px(0.0), (-max + px(up)).min(px(0.0))));
+                    cx.notify();
+                }
+            }
+            // FEN-452: `secs` of trackpad-like scrolling over the channel, to
+            // measure scroll frames with the bench on (`main_channel::sweep`).
+            // Preview only.
+            (Some("scroll-sweep"), Some(secs), _) if crate::preview::active() => {
+                if let Ok(secs) = secs.parse::<f32>() {
+                    self._tasks.push(main_channel::sweep::run(self.main.scroll.clone(), secs, window, cx));
+                }
+            }
+            // FEN-428: the channel's draft set to `text` (`\n` starts a new
+            // line; empty clears it), to shoot the composer growing and
+            // shrinking. Preview only.
+            (Some("compose"), text, _) if crate::preview::active() => {
+                let text = text.unwrap_or("").replace("\\n", "\n");
+                self.main.input.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+            // FEN-428: the composer's last height ease held at `t` (0..1) of
+            // its way, `off` lets go. Preview only.
+            (Some("grow-at"), Some(at), _) if crate::preview::active() => {
+                main_channel::grow::PIN.with(|p| p.set(at.parse::<f32>().ok()));
+                cx.notify();
+            }
+            // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
+            // shot shows hover states. Preview only.
+            (Some("hover"), Some(xy), _) if crate::preview::active() || crate::shot::background() => {
+                if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                    self._tasks.push(cx.spawn_in(window, async move |_, cx| {
+                        let _ = cx.update(|window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::MouseMove(MouseMoveEvent {
+                                    position: point(px(x), px(y)),
+                                    pressed_button: None,
+                                    modifiers: Modifiers::default(),
+                                }),
+                                cx,
+                            );
+                            window.refresh();
+                        });
+                    }));
+                }
+            }
+            // FEN-402: the left button held down at (x, y) and not let go, so a
+            // shot shows press states (nothing is clicked). Preview only.
+            (Some(kind @ ("press" | "click")), Some(xy), _) if crate::preview::active() || crate::shot::background() => {
+                if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                    let release = kind == "click";
+                    self._tasks.push(cx.spawn_in(window, async move |_, cx| {
+                        let _ = cx.update(|window, cx| {
+                            let position = point(px(x), px(y));
+                            window.dispatch_event(
+                                PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
+                                cx,
+                            );
+                            window.dispatch_event(
+                                PlatformInput::MouseDown(MouseDownEvent {
+                                    button: MouseButton::Left,
+                                    position,
+                                    modifiers: Modifiers::default(),
+                                    click_count: 1,
+                                    first_mouse: false,
+                                }),
+                                cx,
+                            );
+                            if release {
+                                window.dispatch_event(
+                                    PlatformInput::MouseUp(MouseUpEvent {
+                                        button: MouseButton::Left,
+                                        position,
+                                        modifiers: Modifiers::default(),
+                                        click_count: 1,
+                                    }),
+                                    cx,
+                                );
+                            }
+                            window.refresh();
+                        });
+                    }));
+                }
+            }
+            // FEN-482 (#786): every agenda item of the shown project opened,
+            // for a shot of the whole tree. Preview only.
+            (Some("agenda-open"), _, _) if crate::preview::active() => {
+                if let Some(project) = self.project_id() {
+                    self.open_all_agenda_items(&project, cx);
+                }
+            }
+            // FEN-410: that watcher's card lights up as if it just acted.
+            (Some("watcher-flash"), Some(name), _) => {
+                if let Some(project) = self.project_id() {
+                    self.watcher_flash.insert(format!("{project}/{name}"), std::time::Instant::now());
+                    cx.notify();
+                }
+            }
+            // FEN-334: an ingestion's modal on a tab:
+            // ingestion:<name>[:events|events-all|health]. FEN-388: health is
+            // the Overview with Advanced open; events-all shows routine rows.
+            (Some("ingestion"), Some(name), tab) => {
+                if let Some(project) = self.project_id() {
+                    self.open_ingestion(project, name.into(), window, cx);
+                    if let Some(m) = self.ingestion_modal.as_mut() {
+                        m.tab = match tab {
+                            Some("events" | "events-all") => ingestions::IngestionTab::Events,
+                            _ => ingestions::IngestionTab::Overview,
+                        };
+                        m.advanced = tab == Some("health");
+                        m.show_all = tab == Some("events-all");
+                    }
+                }
+            }
+            // FEN-296: a tab of the column beside the channel.
+            (Some("side-tab"), Some(which), _) => {
+                self.side_tab = match which {
+                    "ingestions" => SideTab::Ingestions,
+                    "agenda" => SideTab::Agenda,
+                    "usage" => SideTab::Usage,
+                    _ => SideTab::Sessions,
+                };
+                match self.side_tab {
+                    SideTab::Ingestions => self.ingestions_tab_opened(cx),
+                    SideTab::Agenda => self.agenda_tab_opened(cx),
+                    SideTab::Usage => self.usage_tab_opened(cx),
+                    SideTab::Sessions => self.sessions_tab_opened(cx),
+                }
+            }
+            // FEN-418 (preview only): the segment's pill held at a position
+            // between the tabs (0 Sessions, 1 Agenda, 2 Triggers, 3 Usages); `side-slide:off` lets go.
+            (Some("side-slide"), Some(pos), _) if crate::preview::active() => {
+                segment_slide::SIDE_PIN.with(|p| p.set(pos.parse().ok()));
+            }
+            // FEN-430 (preview only): a Sessions card's status changed, as the
+            // board would (`queue-status:<n>:<status>`, kept across polls), and
+            // the list's clock held for frames of its motion
+            // (`queue-clock:freeze`, then `queue-clock:<seconds>`, `off`).
+            (Some("queue-status"), Some(n), Some(status)) if crate::preview::active() => {
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
+                    crate::preview::set_status(n, status);
+                    if let Some(r) = self.requests.get_mut(&project).and_then(|all| all.iter_mut().find(|r| r.number == n)) {
+                        r.status = status.to_owned();
+                    }
+                    cx.notify();
+                }
+            }
+            (Some("queue-clock"), Some(arg), _) if crate::preview::active() => {
+                glide::hold_clock(arg);
+                cx.notify();
+            }
+            // FEN-318: the project details panel open or closed.
+            (Some("side-panel"), Some(which), _) => {
+                let hidden = which == "closed";
+                if hidden != self.side_hidden {
+                    screen_motion::side_toggled(!hidden);
+                }
+                self.side_hidden = hidden;
+            }
+            // FEN-436 (preview only): transitions started from now on hold at
+            // progress <t> (0..=1); `motion-pin:off` lets them go.
+            (Some("motion-pin"), Some(t), _) if crate::preview::active() => {
+                screen_motion::pin(t.parse().ok());
+            }
+            // FEN-436 (preview only): the dark/light switch, as Settings makes it.
+            (Some("theme"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
+                crate::settings::set_dark(which == "dark");
+            }
+            // FEN-33: the Settings theme buttons, for live shots of a theme
+            // switch (the same change as clicking System / Light / Dark).
+            (Some("theme"), Some(which @ ("system" | "light" | "dark")), _) => {
+                self.change_desktop_preferences(serde_json::json!({"theme": which}), window, cx);
+            }
+            // FEN-302: Mark done on a card of the shown project (the Undo toast).
+            (Some("mark-done"), Some(n), _) => {
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {
+                    self.mark_done(project, n, window, cx);
+                }
+            }
+            // FEN-296: a click on a Sessions card beside the channel.
+            (Some("main-session"), Some(n), _) => {
+                if let Some(route) = self.home_route() {
+                    self.go(route, window, cx);
+                }
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {
+                    self.open_thread(project, n, window, cx);
+                }
+            }
+            // FEN-366: Reply on a channel message (its quote above the box),
+            // and its menu at (x, y): main-menu:<id>:<x>,<y>.
+            (Some("main-reply"), Some(id), _) => {
+                if let Ok(id) = id.parse() {
+                    self.start_reply(id, window, cx);
+                }
+            }
+            // FEN-432: a jump to channel message <id>, as a click on its quote.
+            (Some("main-jump"), Some(id), _) => {
+                if let Ok(id) = id.parse() {
+                    self.jump_to_quote(id, window, cx);
+                }
+            }
+            (Some("agenda-update"), Some(id), _) => {
+                if let (Some(project), Ok(id)) = (self.project_id(), id.parse()) {
+                    self.open_agenda_update(project, id, window, cx);
+                }
+            }
+            // FEN-432: the jump drawn <ms> after it was asked for (`off`:
+            // real time again), for shots of the glide and the fade.
+            (Some("seek-clock"), Some(ms), _) if crate::preview::active() => {
+                main_channel::set_seek_clock(ms.parse().ok().map(Duration::from_millis));
+                cx.notify();
+            }
+            (Some("main-menu"), Some(id), xy) => {
+                let at = xy
+                    .and_then(|xy| xy.split_once(','))
+                    .and_then(|(x, y)| Some(point(px(x.parse::<f32>().ok()?), px(y.parse::<f32>().ok()?))))
+                    .unwrap_or(point(px(400.0), px(300.0)));
+                if let Some(m) = id.parse().ok().and_then(|id: u64| self.main.channel.messages.iter().find(|m| m.id == id)) {
+                    let (id, text) = (m.id, m.body.clone());
+                    self.open_message_menu(id, text, at, window, cx);
+                }
+            }
+            // FEN-316: a thread opens in the session modal.
+            (Some("request"), Some(n), _) => {
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {
+                    self.open_thread(project, n, window, cx);
+                }
+            }
+            // A cloud session's address has a colon too: session:cloud:t7.
+            (Some("session"), Some(a), rest) => {
+                let address = rest.map_or_else(|| a.to_owned(), |rest| format!("{a}:{rest}"));
+                self.go(Route::Session(address), window, cx)
+            }
             (Some("knowledge"), Some(id), _) | (Some("settings"), Some(id), Some("knowledge")) => {
                 self.go(Route::Knowledge(id.into()), window, cx)
             }
@@ -602,7 +790,6 @@ impl FennecWindow {
             }
             (Some("settings"), Some(id), tab) => {
                 let tab = match tab.unwrap_or_default() {
-                    "queue" => Tab::Queue,
                     "channels" => Tab::Channels,
                     _ => Tab::General,
                 };
@@ -615,13 +802,21 @@ impl FennecWindow {
 
     pub(crate) fn say(&mut self, text: String, cx: &mut Context<Self>) {
         tracing::warn!("desktop action: {text}");
-        self.notice = Some(t("action_failed"));
+        self.inform(t("action_failed"), cx);
+    }
+
+    /// Shows `text` in the notice for 5 s (FEN-316: also for what isn't a
+    /// failure, such as a thread with no session to open yet).
+    pub(crate) fn inform(&mut self, text: String, cx: &mut Context<Self>) {
+        self.notice = Some(text.clone());
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let _ = this.update(cx, |this, cx| {
-                this.notice = None;
-                cx.notify();
+                if this.notice.as_ref() == Some(&text) {
+                    this.notice = None;
+                    cx.notify();
+                }
             });
         }));
     }
@@ -649,12 +844,14 @@ impl FennecWindow {
                         core.credit(channel, bytes.len());
                         // Preserve intermediate status transitions even within one transport frame.
                         for line in bytes.split_inclusive(|b| *b == b'\n') {
-                            if this
-                                .events
-                                .as_mut()
-                                .is_some_and(|events| events.push(line).terminals)
-                            {
-                                this.terminals_changed(window, cx);
+                            let pushed = this.events.as_mut().map(|events| events.push(line)).unwrap_or_default();
+                            if pushed.shown || (pushed.terminals && crate::bench::old_idle()) {
+                                crate::bench::cause("terminal_event");
+                                this.terminals_event(window, cx);
+                            } else if pushed.terminals {
+                                // FEN-392: a turn or a size: nothing shown
+                                // changed, only what attention reads.
+                                this.queue_activity(window);
                             }
                         }
                     }
@@ -672,8 +869,47 @@ impl FennecWindow {
     }
 
     fn terminals_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_terminals(true, window, cx);
+    }
+
+    /// FEN-392: `terminals_changed` for what arrives on its own (core
+    /// events, the cloud listing every 2 s): the window is notified only
+    /// when what it shows of the terminals changed. An agent at work sends
+    /// several of these a second, and each used to redraw the whole window.
+    pub(super) fn terminals_event(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_terminals(false, window, cx);
+    }
+
+    /// What the window shows of the terminals, as a hash: their records
+    /// without the turn count and the size.
+    fn terminals_shown(records: &[serde_json::Value]) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for t in records {
+            let mut t = t.clone();
+            if let Some(o) = t.as_object_mut() {
+                for key in ["turn", "cols", "rows"] {
+                    o.remove(key);
+                }
+            }
+            t.to_string().hash(&mut h);
+        }
+        h.finish()
+    }
+
+    fn update_terminals(&mut self, always: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let records = self.terminal_records();
+        let shown = Self::terminals_shown(&records);
+        // FEN-392: nothing shown changed (a 2 s cloud listing with only
+        // turn counts moved): what follows would rebuild the same sessions.
+        if !always && !crate::bench::old_idle() && shown == self.terminals_shown {
+            self.queue_activity(window);
+            return;
+        }
+        self.terminals_gen += 1;
+        let route_before = self.route.clone();
         let previously_shown = match &self.route {Some(Route::Session(root))=>Some(self.shown_tab(root)),_=>None};
-        let live = serde_json::json!({"terminals": self.terminal_records()});
+        let live = serde_json::json!({"terminals": records});
         if !crate::core_bin::cloud() {
             self.shells.clear();
         }
@@ -733,23 +969,44 @@ impl FennecWindow {
             self.pending_focus = Some(s.address.clone());
             self.route = Some(Route::Session(s.address.clone()));
         }
-        cx.notify();
+        if always || crate::bench::old_idle() || shown != self.terminals_shown || self.route != route_before {
+            self.terminals_shown = shown;
+            cx.notify();
+        }
     }
 
     /// Projects and the open project's requests, fetched again the moment the
-    /// board on this Mac changes (`board::wait_change`), and every 2 s anyway
-    /// for state that lives outside it. Agents answer on the cloud computer;
-    /// the daemon's sync brings their writes here as they happen (FEN-193).
+    /// board on this Mac changes (`board::wait_change`). Agents answer on the
+    /// cloud computer; the daemon's sync brings their writes here as they
+    /// happen (FEN-193). FEN-468: the wait's stamp covers the projects' sync
+    /// status too (it can turn offline with nothing written), so the loop
+    /// waits up to `BOARD_WAIT` instead of re-reading every 2 s.
+    ///
+    /// FEN-464: the requests are read only when the board's stamp moved
+    /// since they were last read: the list is made of nothing but board
+    /// files, and reading and decoding it (~0.5 MB for 460 requests) every
+    /// 2 s was most of the idle window's background CPU.
     fn follow_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        /// How long one `board.wait` may hold. An older daemon caps it at 5 s
+        /// and doesn't cover the sync status in its stamp; the window then
+        /// sees an offline badge up to 5 s late.
+        const BOARD_WAIT: Duration = Duration::from_secs(25);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let mut quick_refetches = 2;
             // 100 ms looks while the board has no projects yet, for 5 s at most
             // (signed out, the board stays empty).
             let mut empty_looks = 50;
+            // FEN-464: the board, project and stamp the requests were last read at.
+            let mut requests_read: Option<(board::Scope, String, String)> = None;
             loop {
-                let project = this.update(cx, |this, _| this.project_id()).ok().flatten();
-                let open = this.update(cx, |this, _| this.open).ok().flatten();
-				let selected_scope = this.update(cx, |this, _| this.board_scope.clone()).ok().flatten();
+                let Ok((project, selected_scope, have)) = this.update(cx, |this, _| {
+                    let project = this.project_id();
+                    let have = project.as_ref().is_some_and(|p| this.requests.contains_key(p));
+                    (project, this.board_scope.clone(), have)
+                }) else {
+                    break;
+                };
+                let read_at = requests_read.clone().filter(|_| have && !crate::bench::old_idle());
                 let fetched = cx
                     .background_spawn(async move {
 						let scope = board::Scope::current()?;
@@ -759,17 +1016,23 @@ impl FennecWindow {
                         // makes the wait below return at once.
                         let stamp = board::wait_change("", Duration::ZERO);
                         let projects = board::projects();
-                        let requests = project.as_ref().map(|p| (p.clone(), board::requests(p)));
-                        let thread = project
-                            .as_ref()
-                            .zip(open)
-                            .map(|(p, n)| board::request(p, n));
-                        (stamp, (projects, requests, thread))
+                        let unchanged = |p: &String| {
+                            matches!((&read_at, &stamp), (Some((s, at_p, at)), Some(now)) if *s == scope && at_p == p && at == now)
+                        };
+                        let requests = project.as_ref().filter(|p| !unchanged(p)).map(|p| (p.clone(), board::requests(p)));
+                        (stamp, (projects, requests))
 						});
 						Ok::<_,anyhow::Error>((scope, fetched))
                     })
                     .await;
                 let mut wait_from = None;
+                if let Ok((scope, (stamp, (_, requests)))) = &fetched {
+                    match (stamp, requests) {
+                        (Some(stamp), Some((p, Ok(_)))) => requests_read = Some((scope.clone(), p.clone(), stamp.clone())),
+                        (_, Some(_)) | (None, _) => requests_read = None,
+                        _ => {}
+                    }
+                }
                 let Ok(ready) = this.update_in(cx, |this, window, cx| {
                     if let Ok((scope, (stamp, fetched))) = fetched {
                         wait_from = stamp.map(|stamp| (scope.clone(), stamp));
@@ -800,7 +1063,7 @@ impl FennecWindow {
                 let waited = match wait_from {
                     Some((scope, stamp)) => cx
                         .background_spawn(async move {
-                            scope.run(|| board::wait_change(&stamp, Duration::from_secs(2)))
+                            scope.run(|| board::wait_change(&stamp, BOARD_WAIT))
                         })
                         .await
                         .is_some(),
@@ -816,63 +1079,62 @@ impl FennecWindow {
     #[allow(clippy::type_complexity)]
     fn board_loaded(
         &mut self,
-        (projects, requests, thread): (
+        (projects, requests): (
             anyhow::Result<Vec<Project>>,
             Option<(String, anyhow::Result<Vec<Request>>)>,
-            Option<anyhow::Result<Request>>,
         ),
         cx: &mut Context<Self>,
     ) {
+        // FEN-392: fetched every 2 s and on each board change; the window is
+        // notified only when what it shows changed.
+        let route = self.route.clone();
+        let mut changed = false;
+        let refresh_requests = requests.as_ref().map(|(id, _)| id.clone());
         match projects {
             Ok(p) => {
-                self.projects = p
+                let p: Vec<Project> = p
                     .into_iter()
                     .filter(|p| !self.deleted_projects.contains(&p.id))
                     .collect();
+                if p != self.projects {
+                    // FEN-464: kept, but drawn again only when it shows.
+                    changed |= !same_shown(&p, &self.projects);
+                    self.projects = p;
+                }
                 self.check_restored_queue();
             }
             Err(e) if self.projects.is_empty() => tracing::debug!("board unavailable: {e:#}"),
             Err(_) => {}
         }
-        let fetched_project = requests.as_ref().map(|(id, _)| id.clone());
-        if let Some((id, Ok(mut list))) = requests {
-            for r in &mut list {
-                self.apply_status_override(&id, r);
-            }
-            let before = self.requests.remove(&id);
-            self.notice_thread_changes(&id, before.as_deref(), &list, self.window_active);
-            self.requests.insert(id, list);
-            self.prefetch_peeks(cx);
-        }
-        let mut thread = thread.and_then(Result::ok);
-        if let (Some(project), Some(t)) = (&fetched_project, &mut thread) {
-            self.apply_status_override(project, t);
-        }
-        if let (Some(project), Some(t)) = (&fetched_project, &thread) {
-            self.thread_cache
-                .insert((project.clone(), t.number), t.clone());
-        }
-        if let Some(t) = thread
-            && Some(t.number) == self.open
-            && fetched_project == self.project_id()
-        {
-            // Follow new messages to the bottom when the thread was just opened,
-            // a reply was just sent, or the list was already at its newest
-            // message; leave it alone while reading older ones.
-            let grew = self.thread.as_ref().is_none_or(|old| {
-                old.number != t.number || t.messages.len() > old.messages.len()
-            });
-            if let Some(old) = &self.thread {
-                self.fresh_messages
-                    .extend(pending_reply::grown_keys(old, &t));
-            }
-            if grew {
-                if self.thread_follow || self.thread.is_none() || self.thread_at_bottom() {
-                    self.scroll_thread_to_bottom();
+        match requests {
+            Some((id, Ok(mut list))) => {
+                if let Some(state) = self.request_lists.get_mut(&id) {
+                    state.fallback = list.clone();
+                    if !state.legacy {
+                        if let Some(project) = refresh_requests { self.refresh_request_list(project, cx); }
+                        if changed { cx.notify(); }
+                        return;
+                    }
                 }
-                self.thread_follow = false;
+                for r in &mut list {
+                    self.apply_status_override(&id, r);
+                }
+                if self.load_failed.remove(&format!("requests:{id}")) {
+                    changed = true;
+                }
+                if self.requests.get(&id) != Some(&list) {
+                    self.requests.insert(id, list);
+                    changed = true;
+                }
             }
-            self.thread = Some(t);
+            // FEN-398: a first read that failed stops the skeleton.
+            Some((id, Err(e))) if !self.requests.contains_key(&id) => {
+                tracing::debug!("requests of {id}: {e:#}");
+                if self.load_failed.insert(format!("requests:{id}")) {
+                    changed = true;
+                }
+            }
+            _ => {}
         }
         if self.route.is_none() {
             self.route = self
@@ -880,25 +1142,11 @@ impl FennecWindow {
                 .first()
                 .map(|p| Route::Project(p.id.clone()));
         }
-        cx.notify();
-    }
-
-    /// Jumps the thread's message list to its newest message on the next layout.
-    pub(crate) fn scroll_thread_to_bottom(&mut self) {
-        self.thread_jump_pending = true;
-        self.thread_scroll.scroll_to_bottom();
-    }
-
-    /// Whether to offer the jump-to-newest button (THI-199): the user has
-    /// scrolled up away from the newest message.
-    fn show_thread_jump(&self) -> bool {
-        !self.thread_jump_pending && !self.thread_at_bottom()
-    }
-
-    /// Whether the thread's message list shows its newest message.
-    fn thread_at_bottom(&self) -> bool {
-        let max = self.thread_scroll.max_offset().y;
-        -self.thread_scroll.offset().y >= max - px(24.0)
+        if changed || self.route != route || crate::bench::old_idle() {
+            crate::bench::cause("board");
+            cx.notify();
+        }
+        if let Some(project) = refresh_requests { self.refresh_request_list(project, cx); }
     }
 
     pub(crate) fn visible_projects(&self) -> Vec<&Project> {
@@ -923,53 +1171,25 @@ impl FennecWindow {
     pub(crate) fn project_id(&self) -> Option<String> {
         match &self.route {
             Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) => Some(id.clone()),
-            // FEN-291: the Main page shows a project's thread list beside the channel.
-            Some(Route::Main) => self.main_project(),
             _ => None,
         }
-    }
-
-    /// The project whose threads the Main page lists: the one shown last,
-    /// else the first.
-    pub(crate) fn main_project(&self) -> Option<String> {
-        self.local_state
-            .last_queue
-            .clone()
-            .filter(|id| self.projects.iter().any(|p| &p.id == id))
-            .or_else(|| self.visible_projects().first().map(|p| p.id.clone()))
     }
 
     pub(crate) fn refresh_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(scope) = self.board_scope.clone() else { return; };
 		let worker_scope = scope.clone();
         let project = self.project_id();
-        let open = self.open;
-        // An open thread names knowledge entries by file; their titles come
-        // with the refresh, at most every 30 s per queue (THI-117).
-        let knowledge = project
-            .clone()
-            .filter(|p| open.is_some() && self.knowledge_refs.stale(p));
+        if let Some(project) = &project { self.refresh_request_list_now(project.clone(), cx); }
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let (fetched, knowledge) = cx
+            let fetched = cx
                 .background_spawn(async move { worker_scope.run(|| {
                     let projects = board::projects();
                     let requests = project.as_ref().map(|p| (p.clone(), board::requests(p)));
-                    let thread = project
-                        .as_ref()
-                        .zip(open)
-                        .map(|(p, n)| board::request(p, n));
-                    let knowledge = knowledge.map(|p| {
-                        let concepts = board::knowledge(&p);
-                        (p, concepts)
-                    });
-                    ((projects, requests, thread), knowledge)
+                    (projects, requests)
                 }) })
                 .await;
             let _ = this.update(cx, |this, cx| {
 				if this.board_scope.as_ref() != Some(&scope) { return; }
-                if let Some((p, Ok(concepts))) = knowledge {
-                    this.knowledge_refs.store(p, &concepts);
-                }
                 this.board_loaded(fetched, cx)
             });
         }));
@@ -977,6 +1197,7 @@ impl FennecWindow {
 
     pub(crate) fn go(&mut self, mut route: Route, window: &mut Window, cx: &mut Context<Self>) {
         self.close_session_modal(window, cx);
+        self.ingestion_modal = None;
         self.close_others = None;
         self.prefix = false;
         self.layout.intent += 1;
@@ -994,9 +1215,7 @@ impl FennecWindow {
             self.cloud_attach_failed.remove(address);
             self.pending_focus = Some(self.shown_tab(address));
         }
-        self.menu = None;
         if self.route.as_ref() != Some(&route) {
-            self.save_reply_draft(cx);
             // Only the session on screen streams: every attached terminal shares one
             // paced connection to the cloud computer, so a busy hidden agent would
             // delay the echo of what is typed here. Coming back attaches again
@@ -1010,108 +1229,19 @@ impl FennecWindow {
             if let Route::Settings(id, _) | Route::Knowledge(id) = &route {
                 self.open_settings(id.clone(), window, cx);
             }
-            if let Route::Project(_) | Route::Main = route {
-                self.open = None;
-                self.opening = None;
-                self.thread = None;
-                self.tag = None;
-            }
             if let Route::Session(address) = &route {
                 self.pending_focus = Some(self.shown_tab(address));
             }
-            let main = route == Route::Main;
-            self.route = Some(route);
-            if main {
-                self.open_main(window, cx);
-            }
-            self.refresh_now(window, cx);
-        }
-        cx.notify();
-    }
-
-    /// Open a request's thread. The pane swaps from the current thread to the
-    /// new one in a single frame: a thread fetched before shows at once (and
-    /// refreshes), otherwise the card is selected while the thread loads and
-    /// the pane changes when it arrives. Clearing the pane first would flash
-    /// the empty placeholder between the two threads.
-    pub(crate) fn open_request(&mut self, n: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.project_id() else {
-            return;
-        };
-        // FEN-291: a card in the Main page's list opens its thread in its project.
-        if self.route == Some(Route::Main) {
-            self.go(Route::Project(project.clone()), window, cx);
-        }
-        self.thread_jump = None;
-        // Opening a thread puts the cursor in its reply box (THI-99), except
-        // right after posting a new request, where the composer keeps focus.
-        // The box keeps its focus handle while the thread loads, so this holds
-        // for uncached threads too.
-        if !self.composer.read(cx).focus_handle(cx).is_focused(window) {
-            self.reply.read(cx).focus_handle(cx).focus(window, cx);
-        }
-        // Its agent's screen is read while the thread itself loads.
-        self.warm_peek(n, cx);
-        if let Some(t) = self.thread_cache.get(&(project.clone(), n)).cloned() {
-            self.opening = None;
-            self.show_thread(n, Some(t), window, cx);
-            self.refresh_now(window, cx);
-            return;
-        }
-        self.opening = Some(n);
-        cx.notify();
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let fetched = {
-                let project = project.clone();
-                cx.background_spawn(async move { worker_scope.run(|| { board::request(&project, n) }) })
-                    .await
+            // FEN-298: a project opens on its owner agent's channel.
+            let channel = match &route {
+                Route::Project(id) => Some(id.clone()),
+                _ => None,
             };
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                if let Ok(t) = &fetched {
-                    this.thread_cache.insert((project.clone(), n), t.clone());
-                }
-                // A later click, or leaving the queue, supersedes this one.
-                if this.opening != Some(n) || this.project_id().as_ref() != Some(&project) {
-                    return;
-                }
-                this.opening = None;
-                // On failure open it empty; the board refresh fills it in.
-                this.show_thread(n, fetched.ok(), window, cx);
-                this.refresh_now(window, cx);
-            });
-        }));
-    }
-
-    /// Make `n` the open thread, with `thread` (if loaded) on screen at its
-    /// newest message and its own reply draft in the reply box.
-    fn show_thread(
-        &mut self,
-        n: u64,
-        thread: Option<Request>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.open != Some(n) {
-            self.save_reply_draft(cx);
-            self.open = Some(n);
-            self.fresh_messages.clear();
-            let draft = self
-                .project_id()
-                .and_then(|p| self.reply_drafts.get(&format!("reply:{p}:{n}")).cloned())
-                .unwrap_or_default();
-            self.reply
-                .update(cx, |s, cx| s.set_value(draft, window, cx));
-        }
-        if let Some(t) = thread {
-            if self.thread.as_ref().is_none_or(|old| old.number != n) {
-                self.scroll_thread_to_bottom();
-                self.thread_switches += 1;
+            self.route = Some(route);
+            if let Some(project) = channel {
+                self.open_main(project, window, cx);
             }
-            self.thread = Some(t);
-        } else if self.thread.as_ref().is_some_and(|old| old.number != n) {
-            self.thread = None;
+            self.refresh_now(window, cx);
         }
         cx.notify();
     }
@@ -1139,139 +1269,23 @@ impl FennecWindow {
             })
     }
 
-    /// Show a request's thread on its project page.
-    pub(super) fn go_request(
+    /// Ask the board for a request's session (resuming it when it ended) and
+    /// show it in the modal, if its thread (or the Main page) is still shown.
+    /// Resumes (or finds) thread `number`'s session for the modal's Session
+    /// tab (FEN-330). False when nothing was started.
+    pub(super) fn open_request_session(
         &mut self,
         project: String,
-        n: u64,
+        number: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.go(Route::Project(project), window, cx);
-        self.open_request(n, window, cx);
-    }
-
-    fn save_reply_draft(&mut self, cx: &Context<Self>) {
-        if let (Some(project), Some(n)) = (self.project_id(), self.open) {
-            self.reply_drafts.insert(
-                format!("reply:{project}:{n}"),
-                self.reply.read(cx).value().to_string(),
-            );
-        }
-    }
-
-    /// Shows the Active (false) or Done (true) requests; the tab highlight
-    /// slides over when that changes.
-    fn set_resolved(&mut self, resolved: bool) {
-        if self.resolved != resolved {
-            self.status_slide.switch(usize::from(self.resolved));
-            self.resolved = resolved;
-        }
-    }
-
-    fn post(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .composer
-            .update(cx, |s, cx| s.marked_text_range(window, cx).is_some())
-        {
-            return;
-        }
-        let text = self.composer.read(cx).value().to_string();
-        let Some(project) = self.project_id() else {
-            return;
-        };
-        let images=self.request_images.by_queue.get(&project).cloned().unwrap_or_default();
-        // FEN-191: images still importing; post as soon as they're in.
-        if self.request_images.is_pending(&project) {
-            self.request_images.send_when_ready.insert(project);
-            cx.notify();
-            return;
-        }
-        if text.trim().is_empty()&&images.is_empty() {
-            return;
-        }
-        let Some(scope) = self.board_scope.clone() else { return; };
-        // FEN-133: the card shows and the box clears now; the board answers
-        // in the background (see pending_request).
-        self.request_token += 1;
-        let token = self.request_token;
-        self.pending_requests.push(pending_request::PendingRequest::new(
-            project.clone(),
-            token,
-            self.me.clone(),
-            text.clone(),
-            images.clone(),
-        ));
-        self.request_images.errors.remove(&project);
-        self.request_images.by_queue.remove(&project);
-        self.composer.update(cx, |s, cx| s.set_value("", window, cx));
-        self.set_resolved(false);
-        cx.notify();
-        let me = self.me.clone();
-        let choice = self.agent_choice();
-        self.agent_pick.open = false;
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let posted = cx
-                .background_spawn(async move { worker_scope.run(|| { board::post(&project, &text, &me, &images, &choice) }) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                let Some(i) = this.pending_requests.iter().position(|p| p.token == token) else { return; };
-                let pending = this.pending_requests.remove(i);
-                let submitted_project = pending.project;
-                match posted {
-                    Ok(r) => {
-                        if !r.messages.is_empty() {
-                            this.thread_cache
-                                .insert((submitted_project.clone(), r.number), r.clone());
-                        }
-                        // FEN-106: the new request shows as a card right under
-                        // the composer, which keeps focus for the next one.
-                        let list = this.requests.entry(submitted_project.clone()).or_default();
-                        if !list.iter().any(|old| old.number == r.number) {
-                            list.insert(0, r.clone());
-                        }
-                        // On the Main page the new card just shows in the list.
-                        if this.route != Some(Route::Main) && this.project_id().as_deref() == Some(&submitted_project) {
-                            // FEN-131: and it becomes the selected thread, shown
-                            // beside the list, instead of the one open before.
-                            // `open_request` leaves the composer focused.
-                            this.open_request(r.number, window, cx);
-                        }
-                    }
-                    Err(e) => {
-                        // Refused: what was sent goes back to the box, unless
-                        // something new was written there meanwhile.
-                        if this.composer.read(cx).value().trim().is_empty() {
-                            this.composer
-                                .update(cx, |s, cx| s.set_value(pending.text.clone(), window, cx));
-                        }
-                        let images = this.request_images.by_queue.entry(submitted_project).or_default();
-                        if images.is_empty() {
-                            *images = pending.images;
-                        }
-                        this.say(format!("{e:#}"), cx);
-                    }
-                }
-                cx.notify();
-            });
-        }));
-    }
-
-    fn send_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.submit_reply(window, cx);
-    }
-
-    fn open_thread_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    ) -> bool {
         if self.opening_thread_session {
-            return;
+            return false;
         }
-        let (Some(project), Some(number)) = (self.project_id(), self.open) else {
-            return;
-        };
+        let Some(scope) = self.board_scope.clone() else { return false; };
         self.opening_thread_session = true;
         let origin = project.clone();
-        let Some(scope) = self.board_scope.clone() else { return; };
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let result = cx
@@ -1284,6 +1298,7 @@ impl FennecWindow {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
                 this.opening_thread_session = false;
+                let mut opened = None;
                 match result {
                     Ok(result) => {
                         let mut record = result["terminal"].clone();
@@ -1296,196 +1311,32 @@ impl FennecWindow {
                                 };
                             record["address"] = serde_json::json!(address);
                             this.adopt_local_terminal(record, false, cx);
-                            if this.project_id().as_deref() == Some(&origin)
-                                && this.open == Some(number)
-                            {
-                                this.open_session_modal(address, window, cx);
-                            }
+                            opened = Some(address);
                             this.refresh_now(window, cx);
                         }
                     }
                     Err(e) => this.say(format!("{e:#}"), cx),
                 }
+                // FEN-316/330: into the modal, if it still shows the thread.
+                this.session_modal_resumed(&origin, number, opened, cx);
                 cx.notify();
             });
         }));
+        true
     }
 
-    fn submit_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.replying {
-            return;
-        }
-        let text = self.reply.read(cx).value().to_string();
-        let (Some(project), Some(n)) = (self.project_id(), self.open) else {
-            return;
-        };
-        let key = format!("reply:{project}:{n}");
-        let images = self
-            .request_images
-            .by_queue
-            .get(&key)
-            .cloned()
-            .unwrap_or_default();
-        // FEN-191: images still importing; send as soon as they're in.
-        if self.request_images.is_pending(&key) {
-            self.request_images.send_when_ready.insert(key);
-            cx.notify();
-            return;
-        }
-        if text.trim().is_empty() && images.is_empty() {
-            return;
-        }
-        // An agent waiting on a question gets the reply as its answer, in
-        // the same run (THI-176).
-        if images.is_empty() && self.reply_answers(&text, window, cx) {
-            return;
-        }
-        self.replying = true;
-        self.thread_follow = true;
-        self.scroll_thread_to_bottom();
-        let me = self.me.clone();
-        let submitted = text.clone();
-        let submitted_images: Vec<String> = images.iter().map(|image| image.id.clone()).collect();
-        let origin = project.clone();
-        // THI-93: show the reply now and clear the box, instead of after the
-        // board call and a full refresh (about a second).
-        self.reply_token += 1;
-        let token = self.reply_token;
-        let pending = pending_reply::PendingReply::new(
-            project.clone(),
-            self.thread.as_ref(),
-            &self.pending_replies,
-            n,
-            token,
-            me.clone(),
-            text.clone(),
-            images.clone(),
-        );
-        self.fresh_messages
-            .insert(pending_reply::message_key(n, pending.message.id));
-        self.pending_replies.push(pending);
-        if let Some(draft) = self.request_images.by_queue.get_mut(&key) {
-            draft.retain(|image| !submitted_images.contains(&image.id));
-        }
-        self.reply_drafts.remove(&key);
-        self.reply.update(cx, |s, cx| s.set_value("", window, cx));
-        cx.notify();
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let sent_images = images.clone();
-            let sent = cx
-                .background_spawn(async move { worker_scope.run(|| {
-                    board::continue_request(&project, n, &text, &me, &sent_images)
-                }) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                this.replying = false;
-                this.pending_replies.retain(|p| p.token != token);
-                let here = this.project_id().as_deref() == Some(&origin) && this.open == Some(n);
-                match sent {
-                    Ok(value) => {
-                        // The board answers with the updated request: show it
-                        // now; the refresh below catches up the list.
-                        if let Ok(mut updated) = serde_json::from_value::<Request>(value)
-                            && updated.number == n
-                            && !updated.messages.is_empty()
-                        {
-                            // The reply answer has no links (THI-103); keep the
-                            // thread's until the refresh brings them.
-                            if let Some(old) = this.thread_cache.get(&(origin.clone(), n)) {
-                                updated.related = old.related.clone();
-                            }
-                            if here {
-                                if let Some(old) = &this.thread {
-                                    this.fresh_messages
-                                        .extend(pending_reply::grown_keys(old, &updated));
-                                }
-                                this.scroll_thread_to_bottom();
-                                this.thread_follow = false;
-                                this.thread = Some(updated.clone());
-                            }
-                            this.thread_cache.insert((origin.clone(), n), updated);
-                        }
-                        if here {
-                            this.refresh_now(window, cx);
-                        }
-                    }
-                    Err(e) => {
-                        this.thread_follow = false;
-                        // Put the reply back where it was written, unless
-                        // something new was typed there meanwhile.
-                        if let Some(draft) = this.request_images.by_queue.get_mut(&key) {
-                            draft.retain(|image| !submitted_images.contains(&image.id));
-                            draft.splice(0..0, images);
-                        } else {
-                            this.request_images.by_queue.insert(key.clone(), images);
-                        }
-                        if here {
-                            if this.reply.read(cx).value().trim().is_empty() {
-                                this.reply
-                                    .update(cx, |s, cx| s.set_value(submitted.clone(), window, cx));
-                            }
-                        } else if this.reply_drafts.get(&key).is_none_or(|d| d.trim().is_empty()) {
-                            this.reply_drafts.insert(key.clone(), submitted.clone());
-                        }
-                        this.say(format!("{e:#}"), cx)
-                    }
-                }
-                cx.notify();
-            });
-        }));
-    }
-
-    /// FEN-11: the explicit retry of a failed or unconfirmed request.
-    fn retry_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(project), Some(n)) = (self.project_id(), self.open) else {
-            return;
-        };
-        let previous = self
-            .thread
-            .as_ref()
-            .filter(|t| t.number == n)
-            .map(|t| t.status.clone());
-        self.show_status(&project, n, "queued");
-        cx.notify();
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let changed = project.clone();
-            let done = cx
-                .background_spawn(async move { worker_scope.run(|| board::retry_request(&changed, n)) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.board_scope.as_ref() != Some(&scope) {
-                    return;
-                }
-                if let Err(e) = done {
-                    if let Some(previous) = previous {
-                        this.show_status(&project, n, &previous);
-                    }
-                    this.say(format!("{e:#}"), cx);
-                }
-                this.refresh_now(window, cx)
-            });
-        }));
-    }
-
-    fn set_status(&mut self, status: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(project), Some(n)) = (self.project_id(), self.open) else {
-            return;
-        };
-        // THI-101: show the new status right away; the board write and the
-        // refresh after it take a moment.
+    /// Writes a status already shown (`status_override`) to the board, and
+    /// puts `previous` back if the board refuses it.
+    pub(super) fn write_status(
+        &mut self,
+        project: String,
+        n: u64,
+        status: &'static str,
+        previous: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = (project.clone(), n);
-        let previous = self
-            .thread
-            .as_ref()
-            .filter(|t| t.number == n)
-            .map(|t| t.status.clone());
-        self.status_override.insert(key.clone(), status.to_owned());
-        self.show_status(&project, n, status);
-        cx.notify();
         let Some(scope) = self.board_scope.clone() else { return; };
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -1501,6 +1352,7 @@ impl FennecWindow {
                     this.refresh_now(window, cx)
                 }
                 Err(e) => {
+                    this.forget_just_done(&project, n);
                     if this.status_override.get(&key).map(String::as_str) == Some(status) {
                         this.status_override.remove(&key);
                         if let Some(previous) = previous {
@@ -1516,14 +1368,6 @@ impl FennecWindow {
 
     /// Sets request `n`'s status everywhere the window shows it.
     fn show_status(&mut self, project: &str, n: u64, status: &str) {
-        if self.project_id().as_deref() == Some(project)
-            && let Some(t) = self.thread.as_mut().filter(|t| t.number == n)
-        {
-            t.status = status.to_owned();
-        }
-        if let Some(t) = self.thread_cache.get_mut(&(project.to_owned(), n)) {
-            t.status = status.to_owned();
-        }
         if let Some(r) = self
             .requests
             .get_mut(project)
@@ -1559,27 +1403,6 @@ impl FennecWindow {
         }
     }
 
-    fn move_request(
-        &mut self,
-        project: String,
-        number: u64,
-        before: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(scope) = self.board_scope.clone() else { return; };
-        let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { worker_scope.run(|| { board::move_request(&project, number, before) }) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; } match result {
-                Ok(_) => this.refresh_now(window, cx),
-                Err(e) => this.say(format!("{e:#}"), cx),
-            } });
-        }));
-    }
-
     /// The terminal view of a cloud terminal, or of a local shell (`local:<address>`).
     fn terminal(
         &mut self,
@@ -1600,7 +1423,14 @@ impl FennecWindow {
             (self.core.clone()?, key.to_owned())
         };
         let addr = key.to_owned();
-        let view = cx.new(|cx| TerminalView::attach(core, address, (120, 40), cx));
+        let cloud = key.starts_with("cloud:");
+        let view = cx.new(|cx| {
+            let mut view = TerminalView::attach(core, address, (120, 40), cx);
+            if cloud {
+                view.relay_colors();
+            }
+            view
+        });
         let sub = cx.subscribe_in(
             &view,
             window,
@@ -2061,62 +1891,6 @@ impl FennecWindow {
 
     // ---------- organization, new project, new session ----------
 
-    fn menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.menu?;
-        if self.menu == Some(Menu::ThreadTags) {
-            return self.tag_menu(cx);
-        }
-        if self.menu == Some(Menu::RequestTag) {
-            let p = self
-                .project_id()
-                .and_then(|id| self.projects.iter().find(|p| p.id == id))?;
-            let options = std::iter::once((None, t("all_tags"))).chain(
-                p.tags
-                    .iter()
-                    .map(|tag| (Some(tag.id.clone()), tag.label.clone())),
-            );
-            return Some(
-                div()
-                    .absolute()
-                    .top(self.menu_anchor.y)
-                    .left(self.menu_anchor.x)
-                    .w(px(170.0))
-                    .p(px(5.0))
-                    .rounded(px(9.0))
-                    .bg(c("f_card"))
-                    .border_1()
-                    .border_color(c("f_field"))
-                    .shadow_lg()
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.menu = None;
-                        cx.notify();
-                    }))
-                    .occlude()
-                    .children(options.enumerate().map(|(i, (id, label))| {
-                        let selected = self.tag == id;
-                        h_flex()
-                            .id(SharedString::from(format!("tag-option-{i}")))
-                            .h(px(29.0))
-                            .px(px(9.0))
-                            .gap(px(8.0))
-                            .rounded(px(5.0))
-                            .hover(|s| s.bg(c("f_expanded")))
-                            .text_size(px(12.5))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.tag = id.clone();
-                                this.menu = None;
-                                cx.notify();
-                            }))
-                            .child(div().flex_1().child(label))
-                            .when(selected, |d| d.child(ui::icon("check", 13.0, c("orange"))))
-                    }))
-                    .into_any_element(),
-            );
-        }
-
-        None
-    }
-
     fn start_session(&mut self, agent: String, window: &mut Window, cx: &mut Context<Self>) {
         self.start_session_selection(agent, true, window, cx);
     }
@@ -2128,11 +1902,9 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) {
         if crate::preview::active() {
-            self.menu = None;
             cx.notify();
             return;
         }
-        self.menu = None;
         if !crate::core_bin::cloud() || agent.is_empty() {
             if self.creating_local {
                 return;
@@ -2197,10 +1969,8 @@ impl FennecWindow {
         });
         self.new_project = Some(NewProject {
             name,
-            opened: modal_enter::next_key(),
             _enter: enter,
         });
-        self.menu = None;
         cx.notify();
     }
 
@@ -2223,13 +1993,20 @@ impl FennecWindow {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; } match created {
                 Ok(p) => {
-                    this.new_project = None;
+                    this.close_new_project(cx);
                     this.projects.push(p.clone());
                     this.go(Route::Project(p.id), window, cx);
                 }
                 Err(_) => this.say(t("create_queue_failed"), cx),
             } });
         }));
+    }
+
+    /// FEN-372: the New project dialog fades out.
+    fn close_new_project(&mut self, cx: &mut Context<Self>) {
+        if let Some(np) = self.new_project.take() {
+            self.leave(leaving::Ghost::NewProject(np), cx);
+        }
     }
 
     fn new_project_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2273,10 +2050,7 @@ impl FennecWindow {
                     .justify_end()
                     .gap(px(8.0))
                     .child(secondary_button("np-cancel", t("cancel"), false).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.new_project = None;
-                            cx.notify();
-                        }),
+                        cx.listener(|this, _, _, cx| this.close_new_project(cx)),
                     ))
                     .child(
                         primary_button("np-create", t("create"))
@@ -2290,33 +2064,57 @@ impl FennecWindow {
             .id("scrim")
             .absolute()
             .inset_0()
-            .bg(hsla(0.0, 0.0, 0.0, 0.35))
             .flex()
             .items_center()
             .justify_center()
             .occlude()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.new_project = None;
-                cx.notify();
-            }))
-            .child(modal_enter::card(np.opened, WIDTH, card));
-        Some(modal_enter::scrim(np.opened, scrim))
+            .on_click(cx.listener(|this, _, _, cx| this.close_new_project(cx)))
+            // FEN-372: the scrim fades in; the card keeps its width and
+            // fades in rising 8 px (it used to spring its width, re-laying
+            // its text out every frame).
+            .child(motion::backdrop("np-scrim-in", div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.35))))
+            .child(motion::dialog("np-card-in", card));
+        Some(scrim.into_any_element())
     }
 
     // ---------- project ----------
 
     fn project(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // FEN-296: beside the channel this column is a plain "Sessions" list
+        // of the open threads. Threads are filed by the owner agent, so there
+        // is no New Request box, no Active/Done switch and no tag filter.
+        // FEN-316: there is no thread page any more, so the project page is
+        // always the channel and this list; a card opens its session modal.
+        let ingestions = self.side_tab == SideTab::Ingestions;
+        let agenda = self.side_tab == SideTab::Agenda;
+        let sessions = self.side_tab == SideTab::Sessions;
+        let usage = self.side_tab == SideTab::Usage;
+        // FEN-418: the segment's pill slides and the list fades up from
+        // half opacity; frames only while that runs.
+        let (slide, slide_in, sliding) =
+            segment_slide::side(project_panel::side_index(self.side_tab), std::time::Instant::now());
+        if sliding {
+            window.request_animation_frame();
+        }
+        // FEN-436: frames come from the window's render (`screen_motion::running`).
+        let project_in = screen_motion::project_opacity(std::time::Instant::now());
         let q = self.query(cx);
+        // FEN-398: before the project's first read, a skeleton of the list.
+        let unread = !self.requests.contains_key(&p.id);
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
-        // FEN-133: requests on their way to the board, newest first, on top.
-        for pending in self.pending_requests.iter().filter(|x| x.project == p.id) {
-            all.insert(0, pending.request.clone());
+        // FEN-338: a card just marked done stays where it was, as In review,
+        // for a moment (its "✓ Done" row), then leaves. FEN-342: no Undo.
+        for r in all.iter_mut().filter(|r| self.is_just_done(&p.id, r.number)) {
+            r.status = "review".to_owned();
         }
         let mut shown: Vec<&Request> = all
             .iter()
-            .filter(|r| r.resolved() == self.resolved)
-            .filter(|r| self.tag.as_ref().is_none_or(|t| r.has_tag(t)))
-            .filter(|r| q.is_empty() || r.title.to_lowercase().contains(&q))
+            .filter(|r| !r.resolved())
+            .filter(|r| {
+                q.is_empty()
+                    || r.title.to_lowercase().contains(&q)
+                    || r.snippet.to_lowercase().contains(&q)
+            })
             .collect();
         let group = |status: &str| match status {
             "you" => 0,
@@ -2324,277 +2122,117 @@ impl FennecWindow {
             "review" => 2,
             "unknown" => 3,
             "working" => 4,
-            "queued" => 5,
-            _ => 6,
+            _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));
-        let open_count = all.iter().filter(|r| !r.resolved()).count();
-        let resolved_count = all.len() - open_count;
-        let tag_label = |id: &str| {
-            p.tags
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| t.label.clone())
-                .unwrap_or_else(|| id.to_owned())
-        };
         let now = sessions::now_ms();
-        let image_status = self.request_image_status(&p.id);
-        let composer_box = self.composer_box(cx);
-        let ref_list = self.ref_list(window, cx);
-        let skill_list = self.skill_list(skill_complete::SkillBox::Composer, window, cx);
-        let agent_pill = self.agent_pill(cx);
-        let agent_popover = self.agent_popover(cx);
-        let composer_has = !self.composer.read(cx).value().trim().is_empty()
-            || self.request_images.has_images(&p.id);
-        // The chosen tab's background is the sliding highlight once the tabs
-        // were laid out; before that the tab draws it itself.
-        let slide_ready = self.status_slide.ready();
-        let segment = |label: String, count: usize, on: bool, resolved: bool| {
-            div()
-                .id(SharedString::from(format!("seg-{resolved}")))
-                .h(px(24.0))
-                .px(px(10.0))
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if on { c("f_text") } else { c("f_muted") })
-                .border_1()
-                .border_color(transparent_black())
-                .when(on && !slide_ready, |d| {
-                    d.bg(c("f_card")).border_color(c("f_field"))
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_resolved(resolved);
-                    cx.notify();
-                }))
-                .gap(px(6.0))
-                .child(label)
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(c("f_muted"))
-                        .child(count.to_string()),
-                )
-        };
-        let glide_scope = format!("{}|{}|{:?}|{q}", p.id, self.resolved, self.tag);
-        let frame_at = std::time::Instant::now();
+        let glide_scope = format!("{}|{q}", p.id);
+        let frame_at = glide::now();
+        // FEN-430: Reduce motion switches at once; a card changing group is
+        // lifted over the others unless something covers the list.
+        self.queue_glide
+            .borrow_mut()
+            .frame(ui::reduce_motion(), !self.covers_panes());
         let appear = |key: &str| self.queue_glide.borrow_mut().appear(&glide_scope, key, frame_at);
+        if crate::shot::measuring_list() {
+            let visible = sessions && !sliding && project_in >= 0.99
+                && shown.iter().take(3).all(|request| appear(&format!("req-{}", request.number)) >= 0.99);
+            crate::shot::measure_list_rows(&p.id, &shown, visible);
+        }
+        let mut live: HashSet<String> = HashSet::new();
+        let mut snapshots: HashMap<String, QueueGhost> = HashMap::new();
         let cards = shown.iter().enumerate().map(|(index, r)| {
-            let selected = self.opening.or(self.open) == Some(r.number);
             let n = r.number;
-            let standin = pending_request::is_standin(n);
-            let latest = r
-                .latest
-                .as_ref()
-                .map(|m| card_preview::preview(&m.body))
-                .unwrap_or_default();
-            // Why an open request is not progressing (stalled agent,
-            // unconfirmed delivery) says more than its last message.
-            let latest = match r.failure.as_str() {
-                _ if r.resolved() => latest,
-                "" => latest,
-                board::STALLED_FAILURE => card_preview::Preview::plain(t("stalled")),
-                board::ASKING_FAILURE => {
-                    card_preview::Preview::plain(thread_question::question_preview(r.asking()))
-                }
-                failure => card_preview::Preview::plain(failure.to_owned()),
-            };
-            let project = p.id.clone();
-            let drop_project = project.clone();
-            let next_project = project.clone();
-            let menu_project = project.clone();
             let card_key = format!("req-{n}");
+            let just_done = self.is_just_done(&p.id, n);
+            let card = self.session_card(p, r, appear(&card_key), just_done, true, now, cx);
+            // FEN-430: the hairline under a card travels with it.
+            let last = shown.get(index + 1).is_none_or(|next| next.status != r.status);
             let card = v_flex()
-                .id(SharedString::from(card_key.clone()))
-                .opacity(appear(&card_key) * if standin { 0.6 } else { 1.0 })
                 .w_full()
-                .px(px(13.0))
-                .py(px(11.0))
-                .mb(px(4.0))
-                .gap(px(4.0))
-                .rounded(px(10.0))
-                .border_1()
-                .border_color(if selected {
-                    c("f_field")
-                } else {
-                    transparent_black()
-                })
-                .when(selected, |d| d.bg(c("f_card")))
-                .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))))
-                .when(!standin, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| this.open_request(n, window, cx)))
-                })
-                // A pointer on its way to a card starts reading its agent.
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    if *hovered {
-                        this.warm_peek(n, cx);
-                    }
-                }))
-                .when(r.status == "queued" && !standin, |d| {
-                    d.on_drag(
-                        QueuedRequestDrag {
-                            project,
-                            number: n,
-                            title: r.title.clone(),
-                        },
-                        |drag, _, _, cx| cx.new(|_| drag.clone()),
-                    )
-                    .on_drop(cx.listener(
-                        move |this, drag: &QueuedRequestDrag, window, cx| {
-                            if drag.project == drop_project && drag.number != n {
-                                this.move_request(drop_project.clone(), drag.number, n, window, cx);
-                            }
-                        },
-                    ))
-                })
-                .child(
-                    h_flex()
-                        .items_start()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13.5))
-                                .line_height(relative(1.35))
-                                .font_weight(if r.resolved() {
-                                    FontWeight::MEDIUM
-                                } else {
-                                    FontWeight::MEDIUM
-                                })
-                                .text_color(if r.resolved() {
-                                    c("f_muted")
-                                } else {
-                                    c("f_text")
-                                })
-                                .child(r.title.clone()),
-                        )
-                        .child(ui::status_pill(&r.status)),
-                )
-                .when(!latest.text.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(c("f_muted"))
-                            .truncate()
-                            .child(latest.styled()),
-                    )
-                })
-                .child(
-                    // Wraps instead of overflowing: with several tags the row is wider
-                    // than the card, and the agent/replies/age used to spill past its
-                    // right edge into the thread column (THI-181).
-                    h_flex()
-                        .mt(px(5.0))
-                        .flex_wrap()
-                        .gap_x(px(10.0))
-                        .gap_y(px(5.0))
-                        .text_size(px(11.0))
-                        .text_color(c("f_muted"))
-                        .child(if standin {
-                            format!("{}-…", p.key)
-                        } else {
-                            format!("{}-{}", p.key, r.number)
-                        })
-                        .child(
-                            h_flex().min_w_0().flex_wrap().gap(px(4.0)).children(
-                                r.tag_list().iter().map(|id| ui::tag_chip(id, &tag_label(id))),
-                            ),
-                        )
-                        // FEN-197: agent, replies and age sit at the card's right edge.
-                        .child(
-                            h_flex()
-                                .ml_auto()
-                                .flex_none()
-                                .gap(px(10.0))
-                                .when(!r.agent.is_empty(), |d| {
-                                    d.child(ui::agent_icon(&r.agent, 14.0))
-                                })
-                                .child(
-                                    h_flex()
-                                        .gap(px(3.0))
-                                        .child(ui::icon("chat", 12.0, c("f_muted")))
-                                        .child(r.replies.to_string()),
-                                )
-                                .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
-                                .child(sessions::age(sessions::rfc3339_ms(&r.updated), now)),
-                        ),
-                )
-                // THI-176: a question the thread can answer.
-                .when(r.answerable().is_some(), |d| {
-                    d.child(
-                        h_flex().child(
-                            secondary_button(
-                                SharedString::from(format!("answer-{n}")),
-                                t("answer_question"),
-                                false,
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.open_request(n, window, cx);
-                            })),
-                        ),
-                    )
-                })
-                .when(r.status == "queued" && !standin, |d| {
-                    d.child(
-                        h_flex().child(
-                            secondary_button(
-                                SharedString::from(format!("next-{n}")),
-                                t("run_next"),
-                                false,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.move_request(next_project.clone(), n, 0, window, cx);
-                                },
-                            )),
-                        ),
-                    )
-                });
-            // FEN-5: right-click (or Control-click) a card to delete its request.
-            let card = if standin {
-                card.into_any_element()
-            } else {
-                self.context_row(
-                    card,
-                    context_menu::Target::Request { project: menu_project, number: n },
-                    cx,
+                .child(card)
+                .when(!last, |d| d.child(Self::card_hairline()));
+            live.insert(card_key.clone());
+            snapshots.insert(card_key.clone(), QueueGhost::Card { request: (*r).clone(), done: just_done });
+            let first = index == 0 || shown[index - 1].status != r.status;
+            let header = first.then(|| {
+                let header_key = format!("group-{}", r.status);
+                // FEN-422: the group's size after its label ("Running 9"),
+                // one step quieter than the label. Counted from `shown` in
+                // this render, so it follows threads starting and stopping
+                // with no state or redraw of its own. FEN-430: a new number
+                // rolls in over the old one.
+                let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
+                let roll = self.queue_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
+                live.insert(header_key.clone());
+                snapshots.insert(header_key.clone(), QueueGhost::Label { status: r.status.clone(), count });
+                glide::glided(
+                    &self.queue_glide,
+                    header_key.clone(),
+                    Self::group_label(&r.status, count, roll).opacity(appear(&header_key)),
                 )
                 .into_any_element()
-            };
-            v_flex()
-                .when(index == 0 || shown[index - 1].status != r.status, |d| {
-                    let header_key = format!("group-{}", r.status);
-                    d.child(glide::glided(
-                        &self.queue_glide,
-                        header_key.clone(),
-                        div()
-                            .opacity(appear(&header_key))
-                            .px(px(13.0))
-                            .pt(px(12.0))
-                            .pb(px(6.0))
-                            .text_size(px(11.5))
-                            .text_color(c("f_muted"))
-                            .child(t(match r.status.as_str() {
-                                "you" => "needs_you",
-                                "review" => "review",
-                                "working" => "working",
-                                "queued" => "queued",
-                                "failed" => "failed",
-                                "unknown" => "unknown",
-                                _ => "resolved",
-                            })),
-                    ))
-                })
-                .child(glide::glided(&self.queue_glide, card_key, card))
-                .into_any_element()
+            });
+            (header, glide::glided(&self.queue_glide, card_key, card).group(r.status.clone()).into_any_element())
         })
         .collect::<Vec<_>>();
+        // FEN-318: each group (Needs you, In review, Running, ...) is a block
+        // under its label, its threads set apart by hairlines. FEN-394: no
+        // card fill, in either theme: the rows sit on the pane's background
+        // (light always looked like this, `f_card` = background there; the
+        // user wanted dark to match). The 4 px inset keeps the rows' hover
+        // fill where it was.
+        let mut groups: Vec<AnyElement> = Vec::new();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let flush = |rows: &mut Vec<AnyElement>, groups: &mut Vec<AnyElement>| {
+            if rows.is_empty() {
+                return;
+            }
+            groups.push(v_flex().w_full().p(px(CARD_INSET)).children(rows.drain(..)).into_any_element());
+        };
+        for (header, card) in cards {
+            if let Some(header) = header {
+                flush(&mut rows, &mut groups);
+                groups.push(header);
+            }
+            rows.push(card);
+        }
+        flush(&mut rows, &mut groups);
+        let cards = groups;
+        // FEN-430: what left the list (a thread done or gone, a group
+        // emptied) fades out where it was, under the cards gliding into its
+        // slot.
+        let leaving = self.queue_glide.borrow_mut().leaving(&glide_scope, &live, frame_at);
+        let ghosts = {
+            let mut kept = self.queue_ghosts.borrow_mut();
+            let ghosts: Vec<AnyElement> = leaving
+                .iter()
+                .filter_map(|l| {
+                    let ghost = kept.get(&l.key)?;
+                    let inset = if matches!(ghost, QueueGhost::Card { .. }) { CARD_INSET } else { 0.0 };
+                    let content = match ghost {
+                        QueueGhost::Card { request, done: true } => self.done_row(&p.key, request).into_any_element(),
+                        QueueGhost::Card { request, done: false } => {
+                            self.session_card(p, request, 1.0, false, false, now, cx)
+                        }
+                        QueueGhost::Label { status, count } => Self::group_label(status, *count, None).into_any_element(),
+                    };
+                    Some(
+                        div()
+                            .absolute()
+                            .left(px(inset))
+                            .right(px(inset))
+                            .top(px(l.y - glide::LEAVE_RISE * l.progress))
+                            .opacity(1.0 - l.progress)
+                            .child(content)
+                            .into_any_element(),
+                    )
+                })
+                .collect();
+            kept.retain(|key, _| leaving.iter().any(|l| &l.key == key));
+            kept.extend(snapshots);
+            ghosts
+        };
         if self.queue_glide.borrow().fading() {
             window.request_animation_frame();
         }
@@ -2605,681 +2243,353 @@ impl FennecWindow {
             .min_w_0()
             .h_full()
             .flex_none()
+            // FEN-318: the project details pane. FEN-342: on the channel's
+            // background, like Grok bot's right panel (only the sidebar is
+            // darker). FEN-394: its lists have no cards on it.
             .bg(c("background"))
             .sep_l()
-            // FEN-149: no queue header. The rail already shows the queue's icon
-            // and name, and its right-click menu opens the queue's settings. The
-            // offline badge (FEN-75) is the only thing kept, on its own line.
-            .when(p.sync_status == "offline", |d| {
-                d.child(
-                    h_flex()
-                        .flex_none()
-                        .px(px(18.0))
-                        .pt(px(12.0))
-                        .child(offline_badge(&p.synced_at, now)),
-                )
-            })
-            // FEN-155: the New Request box and the Active/Done row stay put;
-            // only the request list below them scrolls.
-            .child(
-                v_flex()
-                    .flex_none()
-                    .px(px(14.0))
-                    .pt(px(14.0))
-                    .child(
-                        // New Request: one plain box; the first line is the title.
-                        v_flex()
-                            .flex_none()
-                            .w_full()
-                            .relative()
-                            .debug_selector(|| "new-request".into())
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, window, cx| {
-                                    this.composer.read(cx).focus_handle(cx).focus(window, cx)
-                                }),
-                            )
-                            .rounded(px(10.0))
-                            .bg(c("f_card"))
-                            .border_1()
-                            .border_color(
-                                if self.composer.read(cx).focus_handle(cx).is_focused(window) {
-                                    c("f_text").opacity(0.22)
-                                } else {
-                                    c("f_field")
-                                },
-                            )
-                            .px(px(13.0))
-                            .py(px(9.0))
-                            .pb(px(34.0))
-                            .min_h(px(84.0))
-                            .text_size(px(13.5))
-                            .line_height(relative(1.6))
-                            .child(composer_box)
-                            .children(ref_list)
-                            .children(skill_list)
-                            .children(agent_popover)
-                            .when_some(self.draft_images(&p.id,cx),|d,images|d.child(images))
-                            .when(image_status.is_none(), |d| d.child(agent_pill))
-                            .when_some(image_status, |d, key| d.child(div().absolute().left(px(13.0)).right(px(80.0)).bottom(px(8.0)).h(px(16.0)).truncate().text_size(px(11.0)).text_color(c("f_muted")).child(t(key))))
-                            .when(!composer_has && image_status.is_none(), |d| {
-                                d.child(send_newline_hints())
-                            })
-                            .when(composer_has, |d| {
-                                d.child(div().absolute().right(px(8.0)).bottom(px(8.0)).child(
-                                    primary_button("post", t("post")).on_click(
-                                        cx.listener(|this, _, window, cx| this.post(window, cx)),
-                                    ),
-                                ))
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .mt(px(12.0))
-                            .mb(px(10.0))
-                            .gap(px(8.0))
-                            .child(
-                                h_flex()
-                                    .relative()
-                                    .p(px(2.0))
-                                    .rounded(px(8.0))
-                                    .bg(c("f_line"))
-                                    .children(self.status_slide.highlight(
-                                        usize::from(self.resolved),
-                                        2.0,
-                                        |d| {
-                                            d.rounded(px(6.0))
-                                                .bg(c("f_card"))
-                                                .border_1()
-                                                .border_color(c("f_field"))
-                                        },
-                                    ))
-                                    .child(
-                                        self.status_slide.track(
-                                            h_flex()
-                                                .child(segment(
-                                                    t("active"),
-                                                    open_count,
-                                                    !self.resolved,
-                                                    false,
-                                                ))
-                                                .child(segment(
-                                                    t("resolved"),
-                                                    resolved_count,
-                                                    self.resolved,
-                                                    true,
-                                                )),
-                                        ),
-                                    ),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                h_flex()
-                                    .id("request-tag")
-                                    .h(px(28.0))
-                                    .px(px(9.0))
-                                    .gap(px(7.0))
-                                    .rounded(px(7.0))
-                                    .border_1()
-                                    .border_color(c("f_field"))
-                                    .bg(c("f_card"))
-                                    .text_size(px(12.0))
-                                    .text_color(c("f_text"))
-                                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                                        // FEN-289: the button sits at the window's
-                                        // right edge now; open the 170 pt menu leftwards.
-                                        this.menu_anchor = point(
-                                            event.position().x - px(150.0),
-                                            event.position().y + px(18.0),
-                                        );
-                                        this.menu = if this.menu == Some(Menu::RequestTag) {
-                                            None
-                                        } else {
-                                            Some(Menu::RequestTag)
-                                        };
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        self.tag
-                                            .as_ref()
-                                            .map(|id| tag_label(id))
-                                            .unwrap_or_else(|| t("all_tags")),
-                                    )
-                                    .child(ui::icon("chevron", 13.0, c("f_muted"))),
-                            ),
-                    ),
-            )
+            .child(self.side_top(p, cx))
+            // FEN-482 (#791): the tabs stay put; only what is under them
+            // scrolls (FEN-318 had them scroll with the list).
+            .child(div().w_full().flex_none().px(px(14.0)).child(self.side_head(p, now, slide, cx)))
             .child(
                 v_flex()
                     .id("requests")
+                    .debug_selector(|| "side-scroll".into())
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.queue_scroll)
                     .px(px(14.0))
                     .pb(px(14.0))
-                    .when(shown.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .py(px(40.0))
-                                .flex()
-                                .justify_center()
-                                .text_size(px(12.5))
-                                .text_color(c("f_muted"))
-                                .child(if self.resolved {
-                                    t("nothing_resolved")
-                                } else {
-                                    t("no_open_requests")
-                                }),
-                        )
-                    })
-                    .child(glide::origin(&self.queue_glide, glide_scope))
-                    .children(cards),
-            )
-            .child(self.queue_resize_handle(cx))
-    }
-
-    fn thread(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(r) = self.thread.as_ref().filter(|t| Some(t.number) == self.open) else {
-            // With no thread open, the strip where the thread header would be
-            // still moves the window and zooms it on double-click (THI-151).
-            return v_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .relative()
-                .bg(c("background"))
-                .items_center()
-                .justify_center()
-                .child(empty_thread())
-                .child(
-                    div()
-                        .id("thread-head-empty")
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(58.0))
-                        .on_mouse_down(MouseButton::Left, ui::drag_titlebar),
-                )
-                .into_any_element();
-        };
-        let tag_label = |id: &str| {
-            p.tags
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| t.label.clone())
-                .unwrap_or_else(|| id.to_owned())
-        };
-        // KEY-n in a message opens that request (THI-103).
-        let known: std::collections::HashSet<u64> = self
-            .requests
-            .get(&p.id)
-            .map(|list| list.iter().map(|r| r.number).collect())
-            .unwrap_or_default();
-        let knowledge = self.knowledge_refs.get(&p.id);
-        let window_handle = cx.weak_entity();
-        let mut jump_item = None;
-        let mut items = Vec::new();
-        // THI-93: replies on their way to the board follow the thread's own.
-        let pending = self
-            .pending_replies
-            .iter()
-            .filter(|reply| Some(&reply.project) == self.project_id().as_ref() && !reply.confirmed_in(r))
-            .map(|reply| &reply.message);
-        let all: Vec<&board::Message> = r.messages.iter().chain(pending).collect();
-        // THI-205: allowed permission prompts in a row show as one line.
-        let allowed = |m: &board::Message| m.permission.as_ref().is_some_and(|p| p.allow);
-        // FEN-222: in a thread with Feedback, the project's own people carry an
-        // Owner badge so they stand apart from the external authors.
-        let has_feedback = r.messages.iter().any(|m| m.external.is_some());
-        let mut skip = 0;
-        for (i, m) in all.iter().copied().enumerate() {
-            if skip > 0 {
-                skip -= 1;
-                if self.thread_jump == Some((r.number, m.id)) {
-                    jump_item = Some(items.len().saturating_sub(1));
-                }
-                continue;
-            }
-            let run = all[i..].iter().take_while(|m| allowed(m)).count();
-            if run > 1 {
-                skip = run - 1;
-                let group: Vec<_> = all[i..i + run]
-                    .iter()
-                    .filter_map(|m| {
-                        Some((m.permission.as_ref()?, crate::local_time::clock(&m.at)))
-                    })
-                    .collect();
-                let key = format!("group:{}", pending_reply::message_key(r.number, m.id));
-                if self.thread_jump == Some((r.number, m.id)) {
-                    jump_item = Some(items.len());
-                }
-                items.push(self.permission_group(&key, &group, cx).into_any_element());
-                continue;
-            }
-            let agent = !m.agent.is_empty();
-            let external = m.external.as_ref().filter(|_| !agent);
-            let owner = has_feedback && !agent && external.is_none();
-            let name = if agent {
-                sessions::agent_name(&m.agent).to_owned()
-            } else if let Some(e) = external {
-                e.name.clone()
-            } else {
-                m.author.clone()
-            };
-            let time = crate::local_time::clock(&m.at);
-            let key = pending_reply::message_key(r.number, m.id);
-            // THI-103: the message a mention row jumped to.
-            let jumped = self.thread_jump == Some((r.number, m.id)) && i < r.messages.len();
-            if jumped {
-                jump_item = Some(items.len());
-            }
-            let fresh = self.fresh_messages.contains(&key);
-            let item = if let Some(answer) = m.permission.as_ref() {
-                self.permission_answer(&key, &time, answer, cx)
-                    .when(jumped, |d| {
-                        d.bg(c("tint")).rounded(px(8.0)).mx(px(-8.0)).px(px(8.0))
-                    })
-            } else {
-                h_flex()
-                    .when(jumped, |d| {
-                        d.bg(c("tint")).rounded(px(8.0)).mx(px(-8.0)).px(px(8.0))
-                    })
-                    .items_start()
-                    .gap(px(12.0))
-                    .py(px(10.0))
-                    .when(i == 0, |d| {
-                        d.pb(px(16.0))
-                            .mb(px(6.0))
-                            .sep_b()
-                    })
-                    .child(if agent {
-                        div()
-                            .size(px(32.0))
-                            .flex_none()
-                            .rounded(px(9.0))
-                            .bg(c("f_expanded"))
-                            .border_1()
-                            .border_color(c("f_line"))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(ui::agent_icon(&m.agent, 19.0))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .size(px(32.0))
-                            .flex_none()
-                            .rounded(px(9.0))
-                            .map(|d| match external {
-                                // Outsiders get a neutral avatar; orange is the project's own.
-                                Some(_) => d
-                                    .bg(c("f_expanded"))
-                                    .border_1()
-                                    .border_color(c("f_line"))
-                                    .text_color(c("f_text")),
-                                None => d.bg(c("orange")).text_color(white()),
-                            })
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                name.chars()
-                                    .next()
-                                    .map(|ch| ch.to_uppercase().to_string())
-                                    .unwrap_or_default(),
-                            )
-                            .into_any_element()
-                    })
                     .child(
                         v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(3.0))
-                            .child(
-                                h_flex()
-                                    .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(c("f_text"))
-                                            .child(name),
-                                    )
-                                    .when_some(external, |d, e| {
-                                        d.child(ui::tag_chip(&e.channel, &e.channel_label()))
-                                    })
-                                    .when(owner, |d| d.child(owner_badge()))
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(c("f_muted"))
-                                            .child(time),
-                                    ),
-                            )
-                            .child(div().debug_selector({
-                                let id = m.id;
-                                move || format!("thread-message-{id}")
-                            }).child(
-                                gpui_base::text::TextView::markdown(
-                                    SharedString::from(key.clone()),
-                                    knowledge_links::link_knowledge(
-                                        &thread_links::link_refs(&m.body, &p.key, &known),
-                                        knowledge,
-                                    ),
-                                )
-                                .on_link_click({
-                                    let window_handle = window_handle.clone();
-                                    let project = p.id.clone();
-                                    move |url, _, window, cx| {
-                                        if let Some(n) = thread_links::request_link(url) {
-                                            let _ = window_handle.update(cx, |this, cx| {
-                                                this.open_request(n, window, cx)
-                                            });
-                                        } else if let Some(id) = knowledge_links::knowledge_link(url) {
-                                            let (project, id) = (project.clone(), id.to_owned());
-                                            let _ = window_handle.update(cx, |this, cx| {
-                                                this.open_concept(project, id, window, cx)
-                                            });
-                                        } else {
-                                            cx.open_url(url);
-                                        }
-                                    }
-                                })
-                                .plugin(crate::mermaid::MermaidPlugin)
-                                .style(ui::markdown_style())
-                                .text_size(px(13.5))
-                                .text_color(c("f_text")),
-                            ))
-                            .when(!m.attachments.is_empty(), |d| {
-                                d.child(self.stored_images(&m.attachments, m.id, cx))
+                            .w_full()
+                            // FEN-436: another project's list fades in too.
+                            .when(sliding || project_in < 1.0, |d| {
+                                let tab = if sliding {
+                                    segment_slide::CONTENT_FROM + (1.0 - segment_slide::CONTENT_FROM) * slide_in
+                                } else {
+                                    1.0
+                                };
+                                d.opacity(tab * project_in)
                             })
-                            // The setup the Feedback came from: "iPhone 11 · iOS 18.2 · 1.4.1".
-                            .when_some(
-                                external.map(|e| e.details()).filter(|d| !d.is_empty()),
-                                |d, details| {
+                    // FEN-334: ingestions' health and their feed.
+                    .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
+                    // FEN-470: the project's agenda.
+                    .when(agenda, |d| d.child(self.agenda_view(p, cx)))
+                    // FEN-472 (#699): the subscriptions' usage.
+                    .when(usage, |d| d.child(self.usage_view()))
+                    // FEN-434: the skeleton crossfades into the cards.
+                    .when(sessions, |d| {
+                        let content = (!unread).then(|| {
+                            v_flex()
+                                .w_full()
+                                .when(shown.is_empty(), |d| {
+                                    // FEN-414: one light line under a faint icon, like
+                                    // the channel's empty state.
                                     d.child(
-                                        div()
-                                            .text_size(px(11.5))
-                                            .text_color(c("f_muted"))
-                                            .child(details),
+                                        v_flex()
+                                            .id("no-sessions")
+                                            .debug_selector(|| "no-sessions".to_owned())
+                                            .py(px(40.0))
+                                            .items_center()
+                                            .gap(px(10.0))
+                                            .child(ui::icon("layers", 20.0, c("f_muted").opacity(0.6)))
+                                            .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("no_sessions"))),
                                     )
-                                },
-                            ),
-                    )
-            };
-            items.push(if fresh {
-                pending_reply::ease_in(&key, item)
+                                })
+                                // FEN-430: the fading copies are placed from
+                                // the list's top (the origin marker), under the cards.
+                                .child(
+                                    v_flex()
+                                        .relative()
+                                        .w_full()
+                                        .children(ghosts)
+                                        .child(glide::origin(&self.queue_glide, glide_scope))
+                                        .children(cards),
+                                )
+                                .into_any_element()
+                        });
+                        d.child(
+                            skeleton::reveal(
+                                format!("sessions-reveal-{}", p.id),
+                                content,
+                                self.load_failed.contains(&format!("requests:{}", p.id)),
+                                || skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element(),
+                                || skeleton::sessions().into_any_element(),
+                            )
+                            .w_full(),
+                        )
+                        .when(self.load_failed.contains(&format!("requests:{}", p.id)), |d| {
+                            d.child(secondary_button("request-list-retry", t("k_retry"), false)
+                                .debug_selector(|| "request-list-retry".into())
+                                .on_click(cx.listener(|this, _, _, cx| this.sessions_tab_opened(cx))))
+                        })
+                    }),
+                    ),
+            )
+            .child(self.queue_resize_handle(cx))
+            // FEN-318: the hovered card's whole summary, left of the column.
+            .when(sessions, |d| d.children(self.summary_panel(p, window)))
+    }
+
+    /// One Sessions card. `live: false` is the copy fading out after the
+    /// card left the list (FEN-430): the same look, but nothing to click,
+    /// hover or right-click, and no spinner (native spinners don't fade).
+    #[allow(clippy::too_many_arguments)]
+    fn session_card(
+        &self,
+        p: &Project,
+        r: &Request,
+        opacity: f32,
+        just_done: bool,
+        live: bool,
+        now: u64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let n = r.number;
+        if just_done {
+            // FEN-338: marked done → at once a one-line "✓ Done" row in its
+            // place (the cards under it glide up), then it leaves.
+            return self.done_card(&p.key, r);
+        }
+        let age = sessions::age(sessions::rfc3339_ms(&r.updated), now);
+        let state = ui::CardState::of(&r.status, &r.failure);
+        // FEN-444 (user: the right-hand column of spinner / blank / age read
+        // as sparse filler): the state is a mark in a fixed slot left of
+        // the title, aligned with its first line, Linear/Things style.
+        let (mark, age, action) = if live {
+            let steady = if state == ui::CardState::Running {
+                // FEN-352: the orange-yellow spinner, drawn by the motion
+                // layer (natively on macOS: no idle frames, still while the
+                // window is inactive and with Reduce motion).
+                div()
+                    .debug_selector(move || format!("session-card-running-{n}"))
+                    .child(motion_layer::spinner(SharedString::from(format!("card-spinner-{n}"))))
+                    .into_any_element()
             } else {
-                item.into_any_element()
-            });
-            // Linked requests sit under the opening message, as on GitHub (THI-103).
-            if i == 0 {
-                items.extend(self.thread_links(p, r, cx));
-            }
-        }
-        // FEN-220: an agent that closed the request says so, and why, last.
-        if let Some(closure) = r.closed.as_ref().filter(|_| r.resolved()) {
-            items.push(thread_closure(closure).into_any_element());
-        }
-        // Keep scrolling to a jumped-to message for a few frames: the open
-        // scrolls to the bottom first, and item bounds come from the last layout.
-        if let Some(ix) = jump_item
-            && self.thread_jump_frames.get() > 0
-        {
-            self.thread_jump_frames.set(self.thread_jump_frames.get() - 1);
-            self.thread_scroll.scroll_to_top_of_item(ix);
-            window.request_animation_frame();
-        }
-        let reply_key = format!("reply:{}:{}", p.id, r.number);
-        let reply_has = !self.replying
-            && !self.request_images.send_when_ready.contains(&reply_key)
-            && (!self.reply.read(cx).value().trim().is_empty()
-                || self.request_images.has_images(&reply_key));
-        let reply_idle = !self.replying
-            && self.reply.read(cx).value().is_empty()
-            && self.request_image_status(&reply_key).is_none()
-            && !self.request_images.has_images(&reply_key);
-        let resolved = r.resolved();
-        let session_route = r
-            .active_session(&self.sessions)
-            .map(|s| s.address.clone());
-        // THI-205: a permission prompt is answered at the bottom of the
-        // agent's live view, so it isn't also a card of its own.
-        let permission = r.asking().filter(|q| q.permission()).cloned();
-        let peek_session = self.peek_target();
-        let in_peek = peek_session.is_some() && permission.is_some();
-        let peek = peek_session
-            .map(|s| {
-                let bar = permission
-                    .as_ref()
-                    .map(|q| self.permission_bar(r, q, cx).into_any_element());
-                self.thread_peek_card(s, &r.status, bar, cx)
-            })
-            .or_else(|| self.thread_wait_card(p, r));
-        let can_resolve = resolved || matches!(r.status.as_str(), "you" | "review" | "failed" | "unknown");
-        // FEN-11: a failed or unconfirmed request is only started again on request.
-        let can_retry = matches!(r.status.as_str(), "failed" | "unknown");
-        let question = if in_peek { None } else { self.thread_question_card(r, cx) };
-        let answers = r.answerable().is_some();
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
+                Self::card_status_face(n, state.key())
+            };
+            let action = Self::can_mark_done(&r.status).then(|| self.card_mark_done(p.id.clone(), n, cx));
+            (
+                // FEN-434: a status change (Running → In review) fades the
+                // old mark out and the new one in.
+                swap::swap(format!("card-status-{n}"), state.key(), steady, move |key| {
+                    Self::card_status_face(n, key)
+                })
+                .enter_ghost()
+                .flex_none()
+                .into_any_element(),
+                // FEN-434: "5m" → "6m" swaps like a status (only when the
+                // words change, never per tick).
+                swap::swap_text(format!("card-age-{n}"), age, |d| d).end().flex_none().into_any_element(),
+                // In review's Mark done (FEN-302), at the title's right; it
+                // fades in and out with the status like the mark.
+                swap::swap(
+                    format!("card-action-{n}"),
+                    if action.is_some() { "mark-done" } else { "" },
+                    action.unwrap_or_else(|| div().into_any_element()),
+                    |key| match key {
+                        "mark-done" => Self::mark_done_face().into_any_element(),
+                        _ => div().into_any_element(),
+                    },
+                )
+                .end()
+                .flex_none()
+                .into_any_element(),
+            )
+        } else {
+            // The copy fading out (FEN-430): the still mark; a running
+            // card's slot stays empty (a native spinner wouldn't fade, a
+            // gpui one would ask for frames).
+            (
+                if state == ui::CardState::Running {
+                    div().size(px(ui::SPINNER_SIZE)).into_any_element()
+                } else {
+                    Self::card_status_face(n, state.key())
+                },
+                div().child(age).into_any_element(),
+                if Self::can_mark_done(&r.status) {
+                    Self::mark_done_face().into_any_element()
+                } else {
+                    div().into_any_element()
+                },
+            )
+        };
+        let body = h_flex()
+            .relative()
+            .debug_selector(move || format!("session-card-{n}"))
+            .opacity(opacity)
+            .w_full()
+            .items_start()
+            .px(px(11.0))
+            .py(px(7.0))
+            .gap(px(8.0))
+            .rounded(px(9.0))
+            .border_1()
+            .border_color(transparent_black())
+            // FEN-430: the pane's own color, so a card sliding to another
+            // group covers what it passes (looks the same at rest, FEN-394).
             .bg(c("background"))
+            // The status slot: as tall as the title's line, the mark centered.
             .child(
                 h_flex()
-                    .id("thread-head")
-                    .h(px(58.0))
+                    .debug_selector(move || format!("session-card-mark-{n}"))
                     .flex_none()
-                    .px(px(18.0))
-                    .gap(px(8.0))
-                    .sep_b()
-                    .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.0))
-                            .text_color(c("f_muted"))
-                            .child(format!("{}-{}", p.key, r.number)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(c("f_text"))
-                            .truncate()
-                            .child(r.title.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            .id("thread-tags")
-                            .flex_none()
-                            .gap(px(4.0))
-                            .p(px(2.0))
-                            .rounded(px(7.0))
-                            .hover(|s| s.bg(c("f_expanded")))
-                            .children(
-                                r.tag_list().iter().map(|id| ui::tag_chip(id, &tag_label(id))),
-                            )
-                            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                                this.toggle_tag_menu(event, cx)
-                            })),
-                    )
-                    .child(ui::status_pill(&r.status))
-                    .child(div().flex_1())
-                    .when(session_route.is_none() && !r.runs.is_empty(), |d| {
-                        d.child(
-                            secondary_button("resume-thread-session", t("view_session"), false)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_thread_session(window, cx)
-                                })),
-                        )
-                    })
-                    .when_some(session_route, |d, address| {
-                        d.child(
-                            secondary_button("request-session", t("view_session"), false).on_click(
-                                cx.listener(move |this, _, window, cx| {
-                                    this.open_session_modal(address.clone(), window, cx)
-                                }),
-                            ),
-                        )
-                    })
-                    .when(can_retry, |d| {
-                        d.child(
-                            secondary_button("retry-request", t("retry_request"), false).on_click(
-                                cx.listener(|this, _, window, cx| this.retry_request(window, cx)),
-                            ),
-                        )
-                    })
-                    // FEN-220: a done request's Reopen sits in the reply box.
-                    .when(can_resolve && !resolved, |d| {
-                        d.child(
-                            secondary_button("resolve", t("resolve"), true).on_click(cx.listener(
-                                |this, _, window, cx| this.set_status("resolved", window, cx),
-                            )),
-                        )
-                    }),
+                    .w(px(CARD_SLOT))
+                    .h(px(CARD_TITLE_LINE))
+                    .justify_center()
+                    .child(mark),
             )
             .child(
                 v_flex()
-                    .relative()
                     .flex_1()
-                    .min_h_0()
-                    .child(thread_enter::ease_in(
-                        self.thread_switches,
-                        v_flex()
-                            .id("thread")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.thread_scroll)
-                            .on_scroll_wheel(cx.listener(|this, _, _, _| {
-                                this.thread_jump_pending = false;
-                            }))
-                            .px(px(22.0))
-                            .py(px(14.0))
-                            .children(items)
-                            .when_some(question, |d, card| d.child(card))
-                            .when_some(peek, |d, card| d.child(card)),
-                    ))
-                    .when(self.show_thread_jump(), |d| d.child(self.thread_jump_button(cx))),
-            )
-            .child(
-                div().flex_none().px(px(18.0)).pb(px(16.0)).child(
-                    v_flex()
-                        .relative()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                this.reply.read(cx).focus_handle(cx).focus(window, cx)
-                            }),
-                        )
-                        .rounded(px(10.0))
-                        .bg(c("f_card"))
-                        .border_1()
-                        .border_color(if self.reply.read(cx).focus_handle(cx).is_focused(window) {
-                            c("f_text").opacity(0.22)
-                        } else {
-                            c("f_field")
-                        })
-                        .px(px(13.0))
-                        .py(px(9.0))
-                        .min_h(px(42.0))
-                        .text_size(px(13.5))
-                        .line_height(relative(1.6))
-                        .pb(px(38.0))
-                        // No min height here: the textarea's root is h_full and clips, so a
-                        // definite min height on this wrapper would cap it at one line.
-                        .child(self.reply_box(cx).debug_selector(|| "thread-reply-text".into()))
-                        .children(self.skill_list(skill_complete::SkillBox::Reply, window, cx))
-                        .when_some(self.draft_images(&reply_key, cx), |d, images| {
-                            d.child(images)
-                        })
-                        .when_some(self.request_image_status(&reply_key), |d, status| {
-                            d.child(
+                    .min_w_0()
+                    .gap(px(2.0))
+                    // FEN-318: the title leads, on one line. In review's
+                    // Mark done (FEN-302) sits at its right, in the card's
+                    // top-right corner (user trial, FEN-444); the title
+                    // truncates before it. Otherwise the title runs to the
+                    // card's right edge.
+                    .child(
+                        h_flex()
+                            .h(px(CARD_TITLE_LINE))
+                            .gap(px(8.0))
+                            .child(
                                 div()
-                                    .text_size(px(11.0))
-                                    .text_color(c("f_muted"))
-                                    .child(t(status)),
+                                    .debug_selector(move || format!("session-card-title-{n}"))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .line_height(px(CARD_TITLE_LINE))
+                                    .truncate()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c("f_text"))
+                                    .child(r.title.clone()),
                             )
-                        })
-                        // FEN-77: the same Send / New line hint as the New Request box.
-                        .when(reply_idle && !resolved, |d| d.child(send_newline_hints()))
-                        .child(
-                            h_flex()
-                                .absolute()
-                                .right(px(8.0))
-                                .bottom(px(8.0))
-                                .gap(px(8.0))
-                                .when(resolved && !reply_has, |d| {
-                                    d.child(secondary_button("reopen", t("reopen"), false).on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.set_status("you", window, cx)
-                                        }),
-                                    ))
-                                })
-                                .when(reply_has, |d| {
-                                    let label = if answers { t("answer_question") } else { t("send") };
-                                    d.child(primary_button("send", label).on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.send_reply(window, cx)
-                                        }),
-                                    ))
-                                }),
-                        ),
-                ),
-            )
+                            .child(action),
+                    )
+                    // FEN-330: one line of what was asked, in the person's
+                    // own words, so the card says what the thread is about.
+                    // Same right edge as the title.
+                    .when(!r.snippet.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .debug_selector(move || format!("session-card-snippet-{n}"))
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.0))
+                                .text_color(c("f_muted"))
+                                .child(r.snippet.clone()),
+                        )
+                    })
+                    // FEN-444: all the meta on one quiet line: the key and
+                    // the agent's icon at the left, the age at the card's
+                    // right edge, no separators (user: drop the dots, align
+                    // the time to the right). No tags (FEN-326), no reply
+                    // count.
+                    .child(
+                        h_flex()
+                            .debug_selector(move || format!("session-card-meta-{n}"))
+                            .h(px(CARD_META_LINE))
+                            .gap(px(5.0))
+                            .text_size(px(11.5))
+                            .text_color(c("f_muted"))
+                            .child(div().flex_none().child(format!("{}-{}", p.key, r.number)))
+                            .when(!r.agent.is_empty(), |d| d.child(ui::agent_icon(&r.agent, 13.0)))
+                            .when(r.votes > 0, |d| d.child(format!("+{}", r.votes)))
+                            .child(div().flex_1())
+                            .child(age),
+                    ),
+            );
+        if !live {
+            return body.into_any_element();
+        }
+        let open_project = p.id.clone();
+        let card = body
+            .id(SharedString::from(format!("req-{n}")))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.card_hover(n, *hovered, cx)))
+            .child(self.summary.tracker(n))
+            .hover(|s| s.bg(c("f_line")))
+            .active(|s| s.bg(ui::press_bg()))
+            .cursor_pointer()
+            // FEN-316: a card opens its thread's session in the modal.
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_thread(open_project.clone(), n, window, cx)
+            }));
+        // FEN-5: right-click (or Control-click) a card to delete its request.
+        self.context_row(card, context_menu::Target::Request { project: p.id.clone(), number: n }, cx)
             .into_any_element()
     }
 
-    /// THI-199: a round button over the bottom of the message list that jumps
-    /// back to the newest message, shown while the user reads older ones.
-    fn thread_jump_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .absolute()
-            .bottom(px(10.0))
-            .left_0()
-            .right_0()
-            .justify_center()
-            .child(
-                div()
-                    .id("thread-jump-bottom")
-                    .group("thread-jump")
-                    .size(px(32.0))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(c("f_card"))
-                    .border_1()
-                    .border_color(c("f_line"))
-                    .shadow(vec![BoxShadow {
-                        color: gpui::black().opacity(0.18),
-                        offset: point(px(0.0), px(2.0)),
-                        blur_radius: px(8.0),
-                        spread_radius: px(0.0),
-                        inset: false,
-                    }])
-                    .cursor_pointer()
-                    .hover(|s| s.bg(c("f_expanded")))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.scroll_thread_to_bottom();
-                        cx.notify();
-                    }))
+    /// The hairline under a Sessions card that has another under it.
+    fn card_hairline() -> AnyElement {
+        div().mx(px(11.0)).h(px(ui::HAIRLINE)).bg(c("f_sep")).into_any_element()
+    }
+
+    /// A Sessions group's label and its count ("Running 9", FEN-422). While
+    /// `roll` runs, the old number leaves upward (downward when the count
+    /// fell) as the new one comes in from the other side, both fading
+    /// (FEN-430). Only paint offsets and opacity move.
+    fn group_label(status: &str, count: usize, roll: Option<glide::Roll>) -> Div {
+        let header_key = format!("group-{status}");
+        let (head_sel, count_sel) = (format!("side-{header_key}"), format!("side-{header_key}-count"));
+        let number = div()
+            .relative()
+            .debug_selector(move || count_sel)
+            .text_color(c("f_muted").opacity(0.6));
+        let number = match roll {
+            None => number.child(count.to_string()),
+            Some(roll) => {
+                // Up when the count rose, as an odometer.
+                let dir = if count > roll.from { 1.0 } else { -1.0 };
+                let travel = glide::ROLL_TRAVEL * dir;
+                number
                     .child(
-                        svg()
-                            .path("icons/arrow-down.svg")
-                            .size(px(15.0))
-                            .text_color(c("f_muted"))
-                            .group_hover("thread-jump", |s| s.text_color(c("f_text"))),
-                    ),
-            )
+                        div()
+                            .relative()
+                            .top(px(travel * (1.0 - roll.progress)))
+                            .opacity(roll.progress)
+                            .child(count.to_string()),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(-travel * roll.progress))
+                            .opacity(1.0 - roll.progress)
+                            .child(roll.from.to_string()),
+                    )
+            }
+        };
+        h_flex()
+            .debug_selector(move || head_sel)
+            .gap(px(6.0))
+            .px(px(14.0))
+            .pt(px(SIDE_LIST_TOP))
+            .pb(px(7.0))
+            .text_size(px(12.0))
+            .text_color(c("f_muted"))
+            .child(t(match status {
+                "you" => "needs_you",
+                "review" => "review",
+                "working" => "working",
+                "failed" => "failed",
+                "unknown" => "unknown",
+                _ => "resolved",
+            }))
+            .child(number)
+    }
+
+    /// FEN-434: a card's status mark with nothing live in it (the spinner
+    /// turning in place, not in the motion layer), for the copy that fades
+    /// out or in when the status changes. `key` is a `ui::CardState` key.
+    fn card_status_face(n: u64, key: &str) -> AnyElement {
+        match ui::CardState::from_key(key) {
+            ui::CardState::Running => ui::activity_spinner(SharedString::from(format!("card-spinner-swap-{n}"))),
+            state => ui::card_state_mark(state).into_any_element(),
+        }
     }
 
     // ---------- session ----------
@@ -3330,14 +2640,25 @@ impl FennecWindow {
                     .child(div().flex_1())
                     .when_some(request_status, |d, status| {
                         d.child(
-                            ui::status_pill(&status)
-                                .debug_selector(|| "session-request-status".into()),
+                            // FEN-434: a status change fades across.
+                            swap::swap(
+                                "session-request-status",
+                                status.clone(),
+                                ui::status_pill(&status)
+                                    .debug_selector(|| "session-request-status".into()),
+                                |status| ui::status_pill(status).into_any_element(),
+                            )
+                            .end()
+                            .flex_none(),
                         )
                     })
+                    // FEN-316: the thread's title leads to its project's
+                    // channel, at what was said there about it.
                     .when_some(request, |d, (pid, n, title)| {
                         d.child(secondary_button("goto-request", title, false).on_click(
                             cx.listener(move |this, _, window, cx| {
-                                this.go_request(pid.clone(), n, window, cx)
+                                this.go(Route::Project(pid.clone()), window, cx);
+                                this.focus_channel_thread(n, cx);
                             }),
                         ))
                     }),
@@ -3369,7 +2690,6 @@ impl FennecWindow {
                             .justify_center()
                             .child(self.cloud_failure("retry-cloud-attach", shown.clone(), cx))
                     })
-                    .opacity(self.layout.content_opacity.max(0.85))
                     .when_some(view, |d, v| d.child(v)),
             )
     }
@@ -3387,6 +2707,9 @@ pub(crate) fn primary_button(id: &'static str, label: String) -> Stateful<Div> {
         .font_weight(FontWeight::MEDIUM)
         .flex()
         .items_center()
+        // FEN-370: the filled button lightens on hover and more on press.
+        .hover(|s| s.bg(c("f_text").opacity(0.9)))
+        .active(|s| s.bg(c("f_text").opacity(0.8)))
         .child(label)
 }
 
@@ -3408,7 +2731,8 @@ pub(crate) fn secondary_button(
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(c("f_text"))
-        .hover(|s| s.bg(c("f_expanded")))
+        .hover(|s| s.bg(ui::secondary_fill(1.0)))
+        .active(|s| s.bg(ui::secondary_press()))
         .when(check, |d| d.child(ui::icon("check", 13.0, c("f_text"))))
         .child(label.into())
 }
@@ -3427,9 +2751,9 @@ impl FennecWindow {
         };
         self.search
             .update(cx, |s, _| s.set_editor_style(style.clone()));
-        self.composer
-            .update(cx, |s, _| s.set_editor_style(style.clone()));
-        self.reply
+        // FEN-294: the main channel's box too, or its caret stays black.
+        self.main
+            .input
             .update(cx, |s, _| s.set_editor_style(style.clone()));
         self.settings.sync_input_styles(&style, cx);
         if let Some(project) = &self.new_project {
@@ -3440,41 +2764,110 @@ impl FennecWindow {
 
 impl Render for FennecWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // FEN-392: the root (`root.rs`) caches this view: it renders only
+        // when the window was notified, not for a spinner's frame.
+        let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
+        motion_layer::begin_frame();
+        // FEN-424: every `.hover()` background fades in and out over Grok
+        // Bot's 150 ms (gpui patch, `set_hover_fade`); Reduce motion
+        // switches at once. Frames run only while a fade moves.
+        // FENNEC_HOVER_FADE_MS (checks only) slows it, so a shot can catch
+        // a fade halfway.
+        static FADE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+        let fade = *FADE.get_or_init(|| {
+            std::env::var("FENNEC_HOVER_FADE_MS")
+                .ok()
+                .and_then(|ms| ms.parse().ok())
+                .map_or(hover_fade::DURATION, Duration::from_millis)
+        });
+        gpui::set_hover_fade(if ui::reduce_motion() { Duration::ZERO } else { fade });
+        // Spinners in the window's own tree (the session tab row) are
+        // painted by the motion layer too.
+        motion_layer::present(motion_layer::PaneId::Window);
+        motion_layer::building(panes::cached().then_some(motion_layer::PaneId::Window));
+        self.follow_cache_switch(window, cx);
+        // FEN-436: the pane's slide, a project's fade-in and the theme's
+        // blend redraw the window only while they run. The theme applied
+        // at launch (before this first draw) doesn't blend.
+        crate::settings::arm_theme_fade();
+        let screen_now = std::time::Instant::now();
+        if screen_motion::running(screen_now) {
+            window.request_animation_frame();
+        }
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);
         let route = self.route.clone();
-        if let Some(Route::Session(address)) = &route {
-            self.last_terminal = Some(address.clone());
-        }
         self.note_place();
-        if !matches!(route, Some(Route::Project(_) | Route::Main)) {
+        self.note_looking(window);
+        if let Some(Route::Project(id)) = &route {
+            if self.main.project.as_ref() != Some(id) || self.main.polling.as_ref() != Some(id) {
+                self.sync_main(id.clone(), window, cx);
+            }
+        }
+        if !matches!(route, Some(Route::Project(_))) {
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         }
         let main = match &route {
             Some(Route::AppSettings) => self.desktop_preferences_view(cx).into_any_element(),
-            // FEN-291: the channel in the middle, a project's threads on the right.
-            Some(Route::Main) => match self.project_id().and_then(|id| self.projects.iter().find(|p| p.id == id).cloned()) {
-                Some(p) => h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(self.main_page(window, cx))
-                    .child(self.project(&p, window, cx))
-                    .into_any_element(),
-                None => self.main_page(window, cx),
-            },
-            // FEN-289: the thread in the middle, the queue column on the right.
+            // FEN-298: the project's owner agent channel in the middle, its
+            // Sessions on the right. FEN-316: a thread opens in the session
+            // modal over them; there is no thread page. FEN-318: the right pane
+            // (project details) can be closed, and reopened from the
+            // channel's top right. The user had the project's label floating
+            // over the channel removed: nothing covers the messages.
             Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
-                Some(p) => h_flex()
+                Some(_) => {
+                // FEN-436: while the pane slides, the channel already has its
+                // final width (an opening pane's place is kept by a spacer in
+                // the channel's color) and the pane moves over it.
+                let slide = screen_motion::side(screen_now);
+                let queue_width = self.queue_width(window);
+                h_flex()
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.thread(&p, window, cx))
-                    .child(self.project(&p, window, cx))
-                    .into_any_element(),
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .child(self.main_page(window, cx))
+                            .when(self.side_hidden, |d| {
+                                d.child(div().absolute().top(px(9.0)).right(px(12.0)).child(self.side_open_button(cx)))
+                            }),
+                    )
+                    .when(!self.side_hidden && slide.is_none(), |d| {
+                        let style = StyleRefinement::default()
+                            .w(px(queue_width))
+                            .min_w_0()
+                            .h_full()
+                            .flex_none();
+                        d.child(self.pane(motion_layer::PaneId::Queue, style, cx))
+                    })
+                    .when_some(slide, |d, slide| {
+                        let out = slide.out(screen_now).unwrap_or(0.0);
+                        let style = StyleRefinement::default().size_full();
+                        d.when(slide.opening(), |d| {
+                            d.child(div().w(px(queue_width)).h_full().flex_none().bg(c("background")))
+                        })
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .w(px(queue_width))
+                                .right(px(-queue_width * out))
+                                .child(self.pane(motion_layer::PaneId::Queue, style, cx)),
+                        )
+                    })
+                    .into_any_element()
+                }
                 None => self.no_queue(window, cx),
             },
             Some(Route::Session(a)) => {
@@ -3497,13 +2890,18 @@ impl Render for FennecWindow {
             }
             None => self.no_queue(window, cx),
         };
-        let menu = self.menu(cx);
+        // FEN-392: menus and dialogs draw their spinners in place: the
+        // motion layer is painted under them.
+        motion_layer::building(None);
+        let motion_layer = self.motion_layer(cx);
         let context_menu = self.context_menu_view(window, cx);
         let dialog = self.new_project_dialog(cx);
-        let image_viewer = self.image_viewer_view(cx);
+        let image_viewer = self.image_viewer_view(window, cx);
         let session_modal = self.session_modal_view(window, cx);
+        let ingestion_modal = self.ingestion_modal_view(cx);
         let archive = self.archive_dialog(cx);
-        h_flex()
+        let leaving = self.leaving_views(window, cx);
+        let root = h_flex()
             .relative()
             .track_focus(&self.focus)
             .key_context("FennecWindow")
@@ -3534,12 +2932,14 @@ impl Render for FennecWindow {
             }))
             .on_drag_move::<queue_resize::QueueDrag>(cx.listener(Self::drag_queue))
             .on_drop(cx.listener(|this,_:&queue_resize::QueueDrag,window,cx|this.finish_queue_resize(window,cx)))
+            .on_drag_move::<rail_resize::RailResizeDrag>(cx.listener(Self::drag_rail))
+            .on_drop(cx.listener(|this,_:&rail_resize::RailResizeDrag,window,cx|this.finish_rail_resize(window,cx)))
             // FEN-281: a queue dragged off the rail goes back to its place.
             .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
-                if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);}
+                if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}
             }))
-            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,_,window,cx|this.finish_queue_resize(window,cx)))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,_,window,cx|{this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}))
             // ⌘K (Ctrl-K elsewhere) goes to search; Esc there clears it.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if this.image_viewer_key(&e.keystroke.key, cx) {
@@ -3551,6 +2951,7 @@ impl Render for FennecWindow {
                 let k = &e.keystroke;
                 if k.key == "escape" && cx.has_active_drag() {
                     this.cancel_queue_resize(window,cx);
+                    this.cancel_rail_resize(window,cx);
                     cx.stop_active_drag(window);
                     this.layout.hover = None;
                     cx.stop_propagation();
@@ -3577,14 +2978,12 @@ impl Render for FennecWindow {
                     cx.notify();
                     return;
                 }
-                if this.new_project.is_some() && k.key == "escape" {
-                    this.new_project = None;
-                    cx.notify();
+                if k.key == "escape" && this.close_ingestion_modal(cx) {
+                    cx.stop_propagation();
                     return;
                 }
-                if this.menu.is_some() && k.key == "escape" {
-                    this.menu = None;
-                    cx.notify();
+                if this.new_project.is_some() && k.key == "escape" {
+                    this.close_new_project(cx);
                     return;
                 }
                 if k.key == "k"
@@ -3595,40 +2994,33 @@ impl Render for FennecWindow {
                     cx.stop_propagation();
                 }
             }))
-            // FEN-106: a title bar across the window (traffic lights, search),
-            // then the rail and the queue column and thread beside it.
+            // FEN-318: three panes side by side (sidebar | channel | project
+            // details), each with its own top controls; no title bar runs
+            // across the window. The traffic lights sit in the sidebar's top row.
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
                     .bg(c("f_bg"))
-                    .child(self.titlebar(cx))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .child(self.rail(window, cx))
-            // FEN-125: the content sits in a rounded panel on the chrome that
-            // the title bar and the rail share, as in Slack.
+                    .child({
+                        let style = StyleRefinement::default().w(px(self.rail_width(window))).h_full().flex_none();
+                        self.pane(motion_layer::PaneId::Rail, style, cx)
+                    })
+            // FEN-308: the content is flush with the window, set off from the
+            // sidebar by one hairline (FEN-125's Slack-style rounded, inset
+            // panel is gone).
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .pr(px(rail::PANEL_INSET))
-                    .pb(px(rail::PANEL_INSET))
-                    .child(
                 div()
                     .id("main-panel")
                     .debug_selector(|| "main-panel".into())
                     .relative()
-                    .size_full()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
                     .flex()
                     .flex_col()
                     .bg(c("background"))
-                    .rounded(px(rail::PANEL_RADIUS))
                     .overflow_hidden()
                     .child(div().flex_1().min_h_0().flex().child(main))
                     .when_some(self.notice.clone(), |d, text| {
@@ -3641,14 +3033,18 @@ impl Render for FennecWindow {
                                 .text_color(c("f_muted"))
                                 .child(text),
                         )
-                    })
-                    .child(rail::panel_frame()),
-            ))))
-            .child(self.notification_stack(cx))
-            .when_some(menu, |d, m| d.child(m))
+                    }),
+            ))
+            // FEN-368: spinners and typing dots over the panes, under menus
+            // and dialogs. FEN-392: drawn here only while one of those is
+            // open; otherwise the root draws the layer (`root.rs`).
+            .when(!motion_layer::at_root(), |d| d.child(motion_layer))
+            // Under whatever is open now, over the rest.
+            .children(leaving)
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
+            .when_some(ingestion_modal, |d, m| d.child(m))
             .when_some(archive, |d, m| d.child(m))
             .when_some(image_viewer, |d, m| d.child(m))
             .when(self.prefix, |d| {
@@ -3665,11 +3061,36 @@ impl Render for FennecWindow {
                         .text_size(px(13.0))
                         .child(t("keyboard_prefix")),
                 )
-            })
+            });
+        motion_layer::building(None);
+        root
     }
 }
 
 /// The terminal view's tab row.
+/// FEN-386: gap between the Sessions / Ingestions tabs and the first thing
+/// under them (Sessions' first group label, Ingestions' first card), so
+/// switching tabs doesn't move the content.
+const SIDE_LIST_TOP: f32 = 18.0;
+
+/// FEN-444: a Sessions card's status slot (left of the title), the title's
+/// line, which the slot's mark is centered on, and the meta line's height
+/// (In review's 19 px Mark done fits it with no taller card).
+const CARD_SLOT: f32 = 16.0;
+const CARD_TITLE_LINE: f32 = 20.0;
+const CARD_META_LINE: f32 = 19.0;
+/// The Sessions group's inset around its cards (keeps their hover fill in place).
+const CARD_INSET: f32 = 4.0;
+
+/// FEN-430: a Sessions list item as last rendered, drawn fading out once it
+/// leaves the list.
+enum QueueGhost {
+    /// A card; `done` is the one-line "✓ Done" row (FEN-338).
+    Card { request: Request, done: bool },
+    /// A group's label and its count.
+    Label { status: String, count: usize },
+}
+
 const TAB_ROW_HEIGHT: f32 = 46.0;
 
 fn empty() -> AnyElement {
@@ -3680,57 +3101,25 @@ fn empty() -> AnyElement {
         .into_any_element()
 }
 
-/// The thread pane with no request open (FEN-189): only a quiet, aligned table
-/// of the window's shortcuts, labels on the left and keycaps on the right, the
-/// way Zed and VS Code fill an empty editor. Keys come from the active keymap,
-/// so a rebinding in desktop-keys.json shows here; an unbound action is left out.
-fn empty_thread() -> impl IntoElement {
-    let search = if cfg!(target_os = "macos") { "⌘K" } else { "⌃K" };
-    let rows: Vec<(String, String)> = [
-        (t("new_request"), crate::keys::shortcut("request.new")),
-        (t("search"), search.to_owned()),
-        (t("knowledge"), crate::keys::shortcut("app.knowledge")),
-        (t("empty_new_tab"), crate::keys::shortcut("tab.new")),
-        (t("settings"), crate::keys::shortcut("app.settings")),
-    ]
-    .into_iter()
-    .filter_map(|(label, keys)| {
-        // Several bindings for one action read "⌘N / ⌃N"; show the first.
-        let first = keys.split(" / ").next().unwrap_or_default().to_owned();
-        (!first.is_empty()).then_some((label, first))
-    })
-    .collect();
-    let row = || h_flex().h(px(30.0)).items_center();
-    h_flex()
-        .gap(px(14.0))
-        .text_size(px(12.5))
-        .text_color(c("f_muted"))
-        .child(v_flex().items_end().children(rows.iter().map(|(label, _)| row().child(label.clone()))))
-        .child(v_flex().children(rows.iter().map(|(_, keys)| row().child(ui::keycaps(keys)))))
-}
-
-/// Marks the project's own people next to Feedback authors (FEN-222): the
-/// tag chip's shape, in the orange of their avatar.
-fn owner_badge() -> Div {
-    let color = c("orange");
-    div()
-        .flex_none()
-        .h(px(19.0))
-        .px(px(7.0))
-        .rounded(px(5.0))
-        .text_size(px(11.0))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .bg(color.opacity(0.12))
-        .flex()
-        .items_center()
-        .child(t("owner_badge"))
-}
-
 /// The Mac shows its replica of the board. While the cloud is unreachable that
 /// replica is frozen, so "Running" may be hours out of date (THI-55). A quiet
 /// "Offline · 13m ago" in the header says so; FEN-75 replaced a full-width
 /// explanatory banner that read as noise.
+/// FEN-464: whether two project lists draw the same. `synced_at` moves
+/// with every sync (~4 s) but is drawn only while a project is offline
+/// (`offline_badge`); redrawing the whole window for it cost a frame every
+/// few seconds.
+fn same_shown(a: &[Project], b: &[Project]) -> bool {
+    let online = |p: &Project| p.sync_status != "offline";
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x == y
+                || online(x)
+                    && online(y)
+                    && Project { synced_at: String::new(), ..x.clone() } == Project { synced_at: String::new(), ..y.clone() }
+        })
+}
+
 fn offline_badge(synced_at: &str, now: u64) -> impl IntoElement {
     let since = sessions::rfc3339_ms(synced_at);
     let text = if since == 0 || now.saturating_sub(since) < 60_000 {
@@ -3756,87 +3145,4 @@ fn copy_selected_text(window: &mut Window, cx: &mut App) {
         cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
         cx.stop_propagation();
     }
-}
-
-/// "⏎ Send  ⇧⏎ New line" keycap hints shown in the bottom-right corner of an
-/// empty composer (New Request box and thread Reply box, FEN-77).
-/// FEN-220: "✓ claude closed this request · 10:42" over the agent's reason,
-/// at the end of a thread the agent closed itself.
-fn thread_closure(closure: &board::Closure) -> Div {
-    v_flex()
-        .mt(px(2.0))
-        .pt(px(14.0))
-        .sep_t()
-        .gap(px(8.0))
-        .child(
-            // FEN-245: same 32 px tile and 12 px gap as the message avatars above,
-            // so the check sits in the avatar column and the text in the text column.
-            h_flex()
-                .gap(px(12.0))
-                .text_size(px(13.0))
-                .text_color(c("f_muted"))
-                .child(
-                    div()
-                        .size(px(32.0))
-                        .flex_none()
-                        .rounded(px(9.0))
-                        .bg(c("f_expanded"))
-                        .border_1()
-                        .border_color(c("f_line"))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(ui::icon("check", 16.0, c("ok"))),
-                )
-                .child(
-                    h_flex()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(c("f_text"))
-                                .child(sessions::agent_name(&closure.by).to_owned()),
-                        )
-                        .child(t("closed_this_request"))
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(c("f_muted"))
-                                .child(crate::local_time::month_day_clock(&closure.at)),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .ml(px(44.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(px(8.0))
-                .bg(c("f_card"))
-                .border_1()
-                .border_color(c("f_line"))
-                .text_size(px(13.0))
-                .line_height(relative(1.6))
-                .text_color(c("f_text"))
-                .child(
-                    h_flex()
-                        .items_start()
-                        .child(div().flex_none().text_color(c("f_muted")).child(t("close_reason")))
-                        .child(div().flex_1().min_w_0().child(closure.reason.clone())),
-                ),
-        )
-}
-
-fn send_newline_hints() -> Div {
-    div()
-        .absolute()
-        .right(px(10.0))
-        .bottom(px(8.0))
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .text_size(px(11.0))
-        .text_color(c("f_muted"))
-        .child(ui::shortcut_hint(&["return"], t("send")))
-        .child(ui::shortcut_hint(&["shift", "return"], t("compose_newline")))
 }

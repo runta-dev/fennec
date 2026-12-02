@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -112,5 +113,61 @@ func TestDesktopWindowDefaultsToDarkWhileMenuBarFollowsSystem(t *testing.T) {
 	}
 	if got := newDesktopWindowSettings(home).get().Theme; got != "system" {
 		t.Fatal("saved choice was overridden", got)
+	}
+}
+
+func TestRailWidthPersistsAndZeroMeansDefault(t *testing.T) {
+	home := t.TempDir()
+	s := newDesktopWindowSettings(home)
+	if s.get().RailWidth != 0 {
+		t.Fatal(s.get())
+	}
+	if _, err := s.set(context.Background(), json.RawMessage(`{"rail_width":300}`)); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := newDesktopWindowSettings(home).get(); loaded.RailWidth != 300 || loaded.QueueWidth != 0 {
+		t.Fatal(loaded)
+	}
+	for _, body := range []string{`{"rail_width":239}`, `{"rail_width":401}`, `{"rail_width":-1}`} {
+		if _, err := s.set(context.Background(), json.RawMessage(body)); err == nil {
+			t.Fatal("invalid rail width accepted", body)
+		}
+	}
+	if _, err := s.set(context.Background(), json.RawMessage(`{"rail_width":0}`)); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := newDesktopWindowSettings(home).get(); loaded.RailWidth != 0 {
+		t.Fatal(loaded)
+	}
+}
+
+// FEN-378: a width dragged before the default became Grok Bot's 280 is
+// dropped once, even one now below the minimum, without resetting the rest;
+// one dragged since is kept.
+func TestRailWidthSavedAgainstOldDefaultIsDropped(t *testing.T) {
+	home := t.TempDir()
+	s := newDesktopWindowSettings(home)
+	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []string{
+		`{"theme":"light","queue_width":330,"rail_width":345}`,
+		`{"theme":"light","queue_width":330,"rail_width":200}`,
+		`{"theme":"light","queue_width":330,"rail_width":0,"rail_default":280}`,
+		`{"theme":"light","queue_width":330,"rail_width":300,"rail_default":280}`,
+	} {
+		if err := os.WriteFile(s.path, []byte(old), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded := newDesktopWindowSettings(home).get()
+		if loaded.RailWidth != 0 || loaded.RailDefault != desktopRailDefault || loaded.Theme != "light" || loaded.QueueWidth != 330 {
+			t.Fatal(old, loaded)
+		}
+	}
+	if _, err := newDesktopWindowSettings(home).set(context.Background(), json.RawMessage(`{"rail_width":345}`)); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := newDesktopWindowSettings(home).get(); loaded.RailWidth != 345 || loaded.Theme != "light" {
+		t.Fatal(loaded)
 	}
 }

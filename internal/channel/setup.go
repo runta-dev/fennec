@@ -216,8 +216,7 @@ func checkDiscord(ctx context.Context, spec *DiscordSpec) (*discord.Status, erro
 }
 
 // upsertProjectChannel keeps the project's row in Settings › Channels in
-// step with the config: a new channel gets the default tags and is on; an
-// existing one gets the new source. The board replicates this to the Macs;
+// step with the config: a new channel is on; an existing one gets the new source. The board replicates this to the Macs;
 // it holds no secret.
 func upsertProjectChannel(home string, spec ChannelSpec, source string) error {
 	s := board.Store{Home: home, Role: "cloud"}
@@ -226,7 +225,6 @@ func upsertProjectChannel(home string, spec ChannelSpec, source string) error {
 		return err
 	}
 	channels := append([]board.Channel(nil), p.Channels...)
-	tags := append([]board.Tag(nil), p.Tags...)
 	found := false
 	for i := range channels {
 		if channels[i].ID == spec.ID {
@@ -234,20 +232,9 @@ func upsertProjectChannel(home string, spec ChannelSpec, source string) error {
 		}
 	}
 	if !found {
-		ch := board.Channel{ID: spec.ID, Kind: spec.Kind, Source: source, On: true}
-		own := map[string]string{"discord": "Discord", "widget": "Widget"}[spec.Kind]
-		for _, want := range []board.Tag{{ID: "feedback", Label: "Feedback"}, {ID: spec.Kind, Label: own}} {
-			id := want.ID
-			if i := slices.IndexFunc(tags, func(t board.Tag) bool { return t.ID == want.ID || strings.EqualFold(t.Label, want.Label) }); i >= 0 {
-				id = tags[i].ID
-			} else {
-				tags = append(tags, want)
-			}
-			ch.Tags = append(ch.Tags, id)
-		}
-		channels = append(channels, ch)
+		channels = append(channels, board.Channel{ID: spec.ID, Kind: spec.Kind, Source: source, On: true})
 	}
-	change, err := json.Marshal(map[string]any{"channels": channels, "tags": tags})
+	change, err := json.Marshal(map[string]any{"channels": channels})
 	if err != nil {
 		return err
 	}

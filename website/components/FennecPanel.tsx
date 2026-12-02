@@ -13,6 +13,13 @@ export default function FennecPanel(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const [ready, setReady] = useState(false);
+  const [siteTheme, setSiteTheme] = useState<"light" | "dark">("light");
+  useEffect(() => {
+    const sync = () => setSiteTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+    sync();
+    window.addEventListener("fennec-theme-change", sync);
+    return () => window.removeEventListener("fennec-theme-change", sync);
+  }, []);
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== location.origin || event.data?.source !== "fennec-demo") return;
@@ -50,10 +57,10 @@ export default function FennecPanel(props: Props) {
       status: { state: sessionState(t, p.time).toLowerCase() },
       labels: { "fennec.session": t.session, "fennec.agent": t.command },
     }));
-    const activity = ["uname -s && /opt/homebrew/bin/go test -race ./...", "cat go.mod relay.go relay_test.go AGENTS.md", "/opt/homebrew/bin/go test ./... -run TestRetryDelayEdgeCases -count=1", "git diff --stat"].map((command, i) => ({
-      id: "demo-audit-" + i, kind: "exec", command, workdir: "/tmp/relay-mac-demo", decision: "auto_sandbox", blocked: false, timestamp_ms: Date.now() - (i + 1) * 8000,
+    const activity = ["uname -s && /opt/homebrew/bin/go test -race ./...", "cat go.mod hooks.go hooks_test.go AGENTS.md", "/opt/homebrew/bin/go test ./... -run TestRetryDelayEdgeCases -count=1", "git diff --stat"].map((command, i) => ({
+      id: "demo-audit-" + i, kind: "exec", command, workdir: "/tmp/fennec-go-demo", decision: "auto_sandbox", blocked: false, timestamp_ms: Date.now() - (i + 1) * 8000,
     }));
-    frame.current?.contentWindow?.postMessage({ source: "fennec-demo-host", panel: p.tab.toLowerCase(), sessions, activity }, location.origin);
-  }, [ready, tab, stateKey]);
+    frame.current?.contentWindow?.postMessage({ source: "fennec-demo-host", panel: p.tab.toLowerCase(), sessions, activity, theme: siteTheme }, location.origin);
+  }, [ready, tab, stateKey, siteTheme]);
   return <iframe ref={frame} className="native-panel" title="Fennec" src="/demo-native/index.html" sandbox="allow-scripts allow-same-origin" style={{ transformOrigin: "top left" }} />;
 }

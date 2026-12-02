@@ -20,7 +20,7 @@ func TestChangeStampMovesOnWritesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.CreateRequest(p.ID, "me", "Hello", "", "")
+	r, err := s.CreateRequest(p.ID, "me", "Hello", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestChangeStampMovesOnWritesOnly(t *testing.T) {
 func TestWaitChangeWakesOnWrite(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Work"})
-	r, _ := s.CreateRequest(p.ID, "me", "Hello", "", "")
+	r, _ := s.CreateRequest(p.ID, "me", "Hello", "")
 	stamp := s.ChangeStamp()
 
 	start := time.Now()
@@ -64,7 +64,12 @@ func TestWaitChangeWakesOnWrite(t *testing.T) {
 		t.Fatal("returned before the wait ran out")
 	}
 
+	written := make(chan struct{})
+	// The writer finishes (thread mirrors render as its lock is released,
+	// after the change is announced) before the test's directory goes.
+	defer func() { <-written }()
 	go func() {
+		defer close(written)
 		time.Sleep(100 * time.Millisecond)
 		if _, err := s.Reply(p.ID, r.Number, "me", "", "Done"); err != nil {
 			t.Error(err)
@@ -85,7 +90,7 @@ func TestSyncWaitAnswersOnChange(t *testing.T) {
 	cloud := testStore(t)
 	cloud.Role = "cloud"
 	p, _ := cloud.CreateProject(Project{Name: "Work"})
-	r, _ := cloud.CreateRequest(p.ID, "me", "Hello", "", "")
+	r, _ := cloud.CreateRequest(p.ID, "me", "Hello", "")
 	first, err := cloud.Sync(Exchange{Seen: map[string]uint64{}})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +155,7 @@ func TestWaitChangeWakesOnLocalWrite(t *testing.T) {
 		woke <- time.Now()
 	}()
 	time.Sleep(20 * time.Millisecond) // let the waiter start waiting
-	if _, err = s.CreateRequest(p.ID, "me", "Title", "", "body"); err != nil {
+	if _, err = s.CreateRequest(p.ID, "me", "Title", "body"); err != nil {
 		t.Fatal(err)
 	}
 	written := time.Now()

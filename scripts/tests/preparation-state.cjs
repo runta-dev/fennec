@@ -46,6 +46,22 @@ for (const [status,title] of [['server_unreachable','[[i18n:ui.cant_reach_your_s
 }
 console.log('PASS an unreachable computer reads like offline: named, no spinner, automatic reconnection');
 
+context.window.renderPreparation({stage:'setup_retrying',status:'runtime_preparation_failed'});
+assert.equal(panel.hidden,false);
+assert.equal(panel.children[0].children[0].textContent,'[[i18n:ui.retrying_setup]]');
+assert.equal(panel.children.filter(x=>x.tag==='button').length,0);
+context.window.renderPreparation({stage:'session_unavailable',status:'session_unavailable'});
+assert.equal(panel.children[0].children[0].textContent,'[[i18n:ui.sessions_connection_unavailable]]');
+assert.equal(panel.attrs['aria-busy'],'false');
+for (const stage of ['unreachable','offline','setup_retrying','session_unavailable']) {
+ context.window.renderPreparation({stage});
+ context.window.renderPreparation({stage:'agents_installed'});
+ assert.equal(panel.hidden,true,'recovery clears the previous banner');
+ assert.equal(panel.children.length,0,'recovery removes stale error contents');
+ context.window.renderPreparation({stage:'agents_installed'});
+ assert.equal(panel.hidden,true,'reapplying state after tab changes cannot restore an error');
+}
+
 for (const stage of ['waiting_credentials','credentials_required']) { context.window.renderPreparation({stage}); assert.equal(panel.hidden,true); assert.equal(panel.children.length,0); }
 
 for(const status of ['native_credentials_need_attention','model_routes_need_attention']){

@@ -27,6 +27,7 @@ Additional Agent SVGs copied from Magpie at revision
 `218b38c5962137e8384d078b7e5457fdfc33dc2c`:
 `pi.svg`, `kimi-color.svg`, `kimi-color-dark.svg`, `claude-color.svg`, `opencode.svg`, `devin.svg`,
 `xai.svg`, `geminicli-color.svg`, `cursor.svg`, `copilot-color.svg`, `antigravity.svg`.
+`zai.svg` (Z.ai's mark) is copied unchanged from Magpie's `internal/gui/assets/icons/`; the desktop's Usages tab uses the same file as `desktop/assets/agents/zai.svg`, and `devin.svg` (above) as `desktop/assets/agents/devin.svg`.
 Detection behavior references `internal/agent/agent.go` (Detected/binAt),
 `kimi.go`, `devin.go` and `grok.go`; Fennec uses its own metadata-only detector.
 Auto-updater background staging, non-`.app` payload staging, and quiet header pill interaction in `internal/updater/` and `native/macos/UI/updater.js` are adapted from Magpie's updater design under the MIT license.
@@ -140,6 +141,12 @@ in `third_party/github.com/srwiley/oksvg`, see its `FENNEC.md`),
 (BSD-3-Clause) and `golang.org/x/image` v0.47.0 (BSD-3-Clause).
 License texts: `docs/licenses/oksvg-BSD.txt`, `docs/licenses/rasterx-BSD.txt`
 and `docs/licenses/golang-x-image-BSD.txt`.
+
+## Code syntax highlighting
+
+Desktop Markdown code blocks use syntect 5.3.0
+(https://github.com/trishume/syntect), MIT. The license is reproduced in
+`docs/licenses/syntect-MIT.txt` and included in the app bundle.
 
 ## Mermaid diagrams
 

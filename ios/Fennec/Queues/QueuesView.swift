@@ -5,8 +5,8 @@ enum QueueRoute: Hashable {
     case done(String)
     case settings(String)
     case workers(String)
-    case tags(String)
     case knowledge(String)
+    case routines(String)
     case concept(String, String)
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
@@ -25,8 +25,8 @@ struct QueueDestinations: ViewModifier {
             case .done(let project): DoneView(projectID: project, path: $path)
             case .settings(let project): QueueSettingsView(projectID: project, path: $path)
             case .workers(let project): QueueWorkersView(projectID: project)
-            case .tags(let project): QueueTagsView(projectID: project)
             case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
+            case .routines(let project): RoutinesView(projectID: project)
             case let .concept(project, id): ConceptView(projectID: project, conceptID: id, path: $path)
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
@@ -51,7 +51,6 @@ struct QueuesView: View {
     /// FEN-285: the agent picked for each queue, as JSON `{project id: agent}`.
     /// Picking one in a queue leaves the other queues' picks alone.
     @AppStorage("newRequestAgentByQueue") private var newRequestAgentByQueue = ""
-    @State private var reordering = false
     @State private var creatingQueue = false
     @State private var linking: BoardRequest?
     @State private var refreshTick = 0
@@ -60,14 +59,25 @@ struct QueuesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if !queues.loaded { ListSkeleton() }
-                // FEN-231: the board always keeps a project (the starter, with
-                // Fennec's icon), so none yet means it hasn't arrived.
-                else if queues.projects.isEmpty { ListSkeleton() }
-                else if let project = queues.selected { list(project) }
+                switch queues.homeState {
+                case .failed, .empty: loadFailure
+                case .loading: ListSkeleton()
+                case .ready:
+                    if let project = queues.selected {
+                        if queues.requests[project.id] != nil { list(project) }
+                        else if queues.unavailable { loadFailure }
+                        else { ListSkeleton() }
+                    }
+                }
             }
             .pageBackground()
             .refreshable { await queues.refresh() }
+            .task(id: "\(refreshTick)/\(queues.selected?.id ?? "")") {
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                if queues.homeState == .loading || queues.selected.map({ queues.requests[$0.id] == nil }) == true {
+                    queues.unavailable = true
+                }
+            }
             .task(id: refreshTick) {
                 // FEN-60: the board pushes changes over one stream while the
                 // app is in front (QueueStore.startWatching). Polling is only
@@ -87,7 +97,7 @@ struct QueuesView: View {
                     while queues.watchPending, Date.now < deadline, !Task.isCancelled {
                         try? await Task.sleep(for: .milliseconds(100))
                     }
-                    if !queues.live { await queues.refresh() }
+                    if !queues.live || queues.selected.map({ queues.requests[$0.id] == nil }) == true { await queues.refresh() }
                     // The board can't be read: ask the cloud client why
                     // (signed out, computer stopped, no network), for the banner.
                     if queues.unavailable { await store.refresh(transcripts: false) }
@@ -110,8 +120,10 @@ struct QueuesView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { path.append(.account) } label: {
-                        Text(auth.profile?.initials.isEmpty == false ? auth.profile!.initials : L10n.text("ios.me"))
-                            .font(.system(size: 13, weight: .medium))
+                        AccountAvatar(core: auth.core, url: auth.profile?.avatarURL, size: 28) {
+                            Text(auth.profile?.initials.isEmpty == false ? auth.profile!.initials : L10n.text("ios.me"))
+                                .font(.system(size: 13, weight: .medium))
+                        }
                     }
                     .accessibilityLabel(L10n.text("ui.account"))
                 }
@@ -131,9 +143,6 @@ struct QueuesView: View {
                 path.removeAll { $0 == .thread(unsent.project, unsent.number) }
                 let agent = unsent.agent ?? queues.project(unsent.project)?.firstAgent ?? .codex
                 path.append(.newRequest(unsent.project, agent))
-            }
-            .sheet(isPresented: $reordering) {
-                if let project = queues.selected { ReorderView(project: project) }
             }
             .sheet(isPresented: $creatingQueue) { NewQueueSheet() }
             .sheet(isPresented: $searching) {
@@ -246,27 +255,15 @@ struct QueuesView: View {
                     Button { queues.selectedID = project.id; Task { await queues.refresh() } } label: {
                         if project.id == queues.selected?.id { Label(project.name, systemImage: "checkmark") }
                         else { Text(project.name) }
-                        Text(project.paused ? L10n.text("desktop.paused") : projectSummary(project))
+                        Text(projectSummary(project))
                     }
                 }
                 Button(L10n.text("desktop.new_project"), systemImage: "plus") { creatingQueue = true }
             }
             if let project = queues.selected {
                 Section {
-                    Picker(selection: Binding(get: { queues.tagFilter ?? "" }, set: { queues.tagFilter = $0.isEmpty ? nil : $0 })) {
-                        Text(L10n.text("desktop.all_tags")).tag("")
-                        ForEach(project.tags) { Text($0.label).tag($0.id) }
-                    } label: { Label(L10n.text("ios.tag"), systemImage: "tag") }
-                        .pickerStyle(.menu)
-                    Button(L10n.text("ios.reorder_queued"), systemImage: "arrow.up.arrow.down") { reordering = true }
-                        .disabled(queues.list(project.id).filter { $0.status_ == .queued }.count < 2)
-                }
-                Section {
-                    Button(project.paused ? L10n.text("desktop.resume_queue") : L10n.text("desktop.pause_queue"),
-                           systemImage: project.paused ? "play" : "pause") {
-                        Task { await queues.setPaused(project.id, !project.paused) }
-                    }
                     Button(L10n.text("desktop.knowledge"), systemImage: "book") { path.append(.knowledge(project.id)) }
+                    Button(L10n.text("desktop.ingestions"), systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { path.append(.routines(project.id)) }
                     Button(L10n.text("desktop.project_settings"), systemImage: "gearshape") { path.append(.settings(project.id)) }
                 }
             }
@@ -277,7 +274,7 @@ struct QueuesView: View {
                     Image(systemName: "chevron.down").regularIconWeight().font(.system(size: 10, weight: .semibold))
                 }
                 if let project = queues.selected {
-                    Text(project.paused ? L10n.text("desktop.paused") : projectSummary(project))
+                    Text(projectSummary(project))
                         .font(.system(size: 11)).foregroundStyle(Theme.fg3).monospacedDigit()
                 }
             }
@@ -289,30 +286,24 @@ struct QueuesView: View {
     private func projectSummary(_ project: BoardProject) -> String {
         let list = queues.list(project.id)
         let working = list.filter { $0.status_.running }.count
-        return L10n.text("desktop.queued_busy", values: ["working": String(min(working, project.queue)), "limit": String(project.queue)])
+        return L10n.text("desktop.in_progress", values: ["n": String(working)])
     }
 
-    // MARK: List (18, 20, 21)
+    // MARK: List (18, 21)
 
     private func list(_ project: BoardProject) -> some View {
-        let all = queues.list(project.id).filter { queues.tagFilter == nil || $0.tag == queues.tagFilter }
+        let all = queues.list(project.id)
         let needs = all.filter { $0.status_.needsYou }.sorted { $0.updatedDate > $1.updatedDate }
         let running = all.filter { $0.status_.running }.sorted { $0.updatedDate > $1.updatedDate }
-        let queued = all.filter { $0.status_ == .queued }
         let done = all.filter { $0.status_ == .resolved }
-        let full = queues.list(project.id)
         return List {
-            if project.paused { pausedBanner(project) }
-            if all.isEmpty || (needs.isEmpty && running.isEmpty && queued.isEmpty) {
+            if needs.isEmpty && running.isEmpty {
                 Text(L10n.text("desktop.queue_empty")).font(.rowBody).foregroundStyle(Theme.fg2)
                     .frame(maxWidth: .infinity).padding(.vertical, 40)
                     .listRowSeparator(.hidden).listRowBackground(Theme.bg)
             }
             section(L10n.text("desktop.needs_you"), needs, project) { r in r.latestLine }
             section(L10n.text("desktop.working"), running, project) { r in r.latestLine }
-            section(L10n.text("desktop.queued"), queued, project) { r in
-                QueueWait.of(full, number: r.number, limit: project.queue, paused: project.paused).text
-            }
             Button { path.append(.done(project.id)) } label: {
                 HStack(spacing: 6) {
                     Text(L10n.text("desktop.done")).foregroundStyle(Theme.fg2)
@@ -355,40 +346,31 @@ struct QueuesView: View {
         }
     }
 
-    private func pausedBanner(_ project: BoardProject) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "pause.fill").regularIconWeight().foregroundStyle(Theme.fg2)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.text("desktop.queued_paused")).font(.system(size: 14, weight: .medium))
-                Text(L10n.text("ios.queue_paused_hint")).font(.system(size: 12.5)).foregroundStyle(Theme.fg2)
-            }
-            Spacer()
-            Button(L10n.text("ios.resume")) { Task { await queues.setPaused(project.id, false) } }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.onPrimary)
-                .padding(.horizontal, 14).frame(height: 32)
-                .background(Theme.primary, in: Capsule())
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("queue-resume")
-        }
-        .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.horizontal, 16).padding(.vertical, 4)
-        .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
-    }
-
     // MARK: Banners (38)
 
     @ViewBuilder
     private var banners: some View {
-        if queues.unavailable, let issue = store.issue {
+        if queues.unavailable, !queues.projects.isEmpty, let issue = store.issue {
             ConnectionIssueBanner(issue: issue, onSignIn: { auth.signOut() })
                 .padding(.horizontal, 16).padding(.bottom, 4)
-        } else if queues.unavailable {
-            QueueBanner(icon: queues.lastSync == nil ? "icloud.slash" : "arrow.triangle.2.circlepath",
+        } else if queues.unavailable, let project = queues.selected, queues.requests[project.id] != nil {
+            HStack {
+                QueueBanner(icon: queues.lastSync == nil ? "icloud.slash" : "arrow.triangle.2.circlepath",
                         text: queues.lastSync.map { L10n.text("ios.queue_stale", values: ["age": age($0)]) }
                             ?? L10n.text("desktop.board_unavailable"))
+                Button(L10n.text("desktop.k_retry")) { Task { await queues.refresh() } }
+                    .padding(.trailing, 16)
+            }
         }
+    }
+
+    private var loadFailure: some View {
+        VStack(spacing: 12) {
+            Text(L10n.text("ios.list_load_failed")).foregroundStyle(Theme.fg2)
+            Button(L10n.text("desktop.k_retry")) { Task { await queues.refresh() } }
+                .accessibilityIdentifier("projects-retry")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func age(_ date: Date) -> String {
@@ -424,7 +406,7 @@ extension BoardRequest {
     }
 }
 
-/// One request: agent icon (or a clock while queued; no status dot once done), title and time, then reference and latest line.
+/// One request: agent icon (no status dot once done), title and time, then reference and latest line.
 struct RequestRow: View {
     var request: BoardRequest
     var project: BoardProject
@@ -461,26 +443,21 @@ struct RequestIcon: View {
     var size: CGFloat = 30
 
     var body: some View {
-        switch request.status_ {
-        case .queued:
-            tile(Image(systemName: "clock"), Theme.fg2)
-        default:
-            if let agent = request.agentKind ?? project.firstAgent {
-                // Status dot at the bottom-right, like the session list's StatusDot (FEN-66).
-                // A done request shows the plain agent icon: the Done page already
-                // says it is done, so a checkmark on every row repeats it (FEN-116).
-                AgentIcon(agent: agent, size: size)
-                    .overlay(alignment: .bottomTrailing) {
-                        if request.status_ != .resolved {
-                            Circle().fill(request.status_.color).frame(width: 7, height: 7)
-                                .background(Circle().stroke(Theme.bg, lineWidth: 4))
-                        }
+        if let agent = request.agentKind ?? project.firstAgent {
+            // Status dot at the bottom-right, like the session list's StatusDot (FEN-66).
+            // A done request shows the plain agent icon: the Done page already
+            // says it is done, so a checkmark on every row repeats it (FEN-116).
+            AgentIcon(agent: agent, size: size)
+                .overlay(alignment: .bottomTrailing) {
+                    if request.status_ != .resolved {
+                        Circle().fill(request.status_.color).frame(width: 7, height: 7)
+                            .background(Circle().stroke(Theme.bg, lineWidth: 4))
                     }
-            } else if request.status_ == .resolved {
-                tile(Image(systemName: "checkmark"), Theme.working)
-            } else {
-                tile(Image(systemName: "circle.fill"), request.status_.color)
-            }
+                }
+        } else if request.status_ == .resolved {
+            tile(Image(systemName: "checkmark"), Theme.working)
+        } else {
+            tile(Image(systemName: "circle.fill"), request.status_.color)
         }
     }
 
@@ -512,13 +489,6 @@ private struct RequestActions: ViewModifier {
                     }.tint(Theme.accent)
                 }
             }
-            .swipeActions(edge: .leading) {
-                if request.status_ == .queued {
-                    Button { Task { await queues.move(project.id, request.number, before: 0) } } label: {
-                        Label(L10n.text("desktop.run_next"), systemImage: "arrow.up")
-                    }.tint(Theme.accent)
-                }
-            }
             .contextMenu {
                 RequestMenuItems(request: request, project: project, link: link)
             }
@@ -533,18 +503,6 @@ struct RequestMenuItems: View {
     var link: () -> Void
 
     var body: some View {
-        if request.status_ == .queued {
-            Button(L10n.text("desktop.run_next"), systemImage: "arrow.up") {
-                Task { await queues.move(project.id, request.number, before: 0) }
-            }
-        }
-        Menu {
-            ForEach(project.tags) { tag in
-                Button { Task { await queues.setTag(project.id, request.number, tag.id) } } label: {
-                    if tag.id == request.tag { Label(tag.label, systemImage: "checkmark") } else { Text(tag.label) }
-                }
-            }
-        } label: { Label(L10n.text("ios.tag"), systemImage: "tag") }
         Button(L10n.text("ios.link_to_request"), systemImage: "link") { link() }
         Button(L10n.text("ios.copy_reference", values: ["ref": request.reference(project.key)]), systemImage: "doc.on.doc") {
             UIPasteboard.general.string = request.reference(project.key)
@@ -578,88 +536,20 @@ private struct QueueActionAlert: ViewModifier {
     }
 }
 
-// MARK: Reorder (22)
-
-struct ReorderView: View {
-    @Environment(QueueStore.self) private var queues
-    @Environment(\.dismiss) private var dismiss
-    var project: BoardProject
-    @State private var order: [BoardRequest] = []
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(order) { r in
-                        RequestRow(request: r, project: project, line: QueueWait.of(currentList, number: r.number, limit: project.queue, paused: project.paused).text)
-                            .listRowInsets(EdgeInsets()).listRowBackground(Theme.bg)
-                    }
-                    .onMove(perform: move)
-                } header: {
-                    Text(L10n.text("ios.reorder_hint")).font(.system(size: 12.5)).foregroundStyle(Theme.fg3).textCase(nil)
-                }
-            }
-            .listStyle(.plain)
-            .environment(\.editMode, .constant(.active))
-            .scrollContentBackground(.hidden)
-            .pageBackground()
-            .navigationTitle(L10n.text("ios.reorder"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(L10n.text("ui.done")) { dismiss() } }
-            }
-        }
-        .onAppear { order = queues.list(project.id).filter { $0.status_ == .queued } }
-    }
-
-    /// The list with this screen's order, for the place-in-line text.
-    private var currentList: [BoardRequest] {
-        let others = queues.list(project.id).filter { $0.status_ != .queued }
-        return others + order
-    }
-
-    private func move(_ from: IndexSet, _ to: Int) {
-        guard let index = from.first else { return }
-        let moved = order[index]
-        let before = order
-        order.move(fromOffsets: from, toOffset: to)
-        guard let at = order.firstIndex(of: moved) else { return }
-        Task {
-            if at + 1 < order.count {
-                // In front of the one that now follows it (or to the front).
-                await queues.move(project.id, moved.number, before: at == 0 ? 0 : order[at + 1].number)
-            } else {
-                // To the end: the ones that were behind it move in front of it.
-                let behind = before.drop { $0.number != moved.number }.dropFirst()
-                for r in behind { await queues.move(project.id, r.number, before: moved.number) }
-            }
-        }
-    }
-}
-
 // MARK: Done (23)
 
 struct DoneView: View {
     @Environment(QueueStore.self) private var queues
     var projectID: String
     @Binding var path: [QueueRoute]
-    @State private var tag: String?
     @State private var linking: BoardRequest?
 
     var body: some View {
         let project = queues.project(projectID)
-        let done = queues.list(projectID).filter { $0.status_ == .resolved && (tag == nil || $0.tag == tag) }
+        let done = queues.list(projectID).filter { $0.status_ == .resolved }
             .sorted { $0.updatedDate > $1.updatedDate }
         List {
             if let project {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        chip(L10n.text("desktop.all"), count: queues.list(projectID).filter { $0.status_ == .resolved }.count, on: tag == nil) { tag = nil }
-                        ForEach(project.tags) { t in chip(t.label, count: nil, on: tag == t.id) { tag = t.id } }
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 4)
-                }
-                .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
                 if done.isEmpty {
                     Text(L10n.text("desktop.nothing_resolved")).font(.rowBody).foregroundStyle(Theme.fg2)
                         .frame(maxWidth: .infinity).padding(.vertical, 40)
@@ -681,20 +571,6 @@ struct DoneView: View {
         .navigationTitle(L10n.text("desktop.done"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $linking) { r in if let project { LinkSheet(project: project, request: r) } }
-    }
-
-    private func chip(_ title: String, count: Int?, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                if let count { Text("\(count)").foregroundStyle(Theme.accent).monospacedDigit() }
-            }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(on ? Theme.bg : Theme.fg2)
-            .padding(.horizontal, 13).padding(.vertical, 7)
-            .background(on ? Theme.fg : Theme.surface, in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 

@@ -45,10 +45,6 @@ pub(super) struct Layout {
     pub frame: Option<std::time::Instant>,
     #[serde(skip)]
     pub displayed: String,
-    #[serde(skip)]
-    pub content_started: Option<std::time::Instant>,
-    #[serde(skip)]
-    pub content_opacity: f32,
 }
 #[derive(Clone, Serialize)]
 struct Descriptor {
@@ -299,6 +295,8 @@ impl FennecWindow {
     }
     pub(super) fn start_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            // FEN-392: the terminals as of the last snapshot taken here.
+            let mut seen = u64::MAX;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(100))
@@ -307,6 +305,19 @@ impl FennecWindow {
                     if this.layout.busy {
                         return None;
                     }
+                    // FEN-392: the snapshot (every terminal's record copied,
+                    // a session built from each) was taken 10 times a second
+                    // to find out nothing changed. It only depends on the
+                    // terminals, which change through `update_terminals`.
+                    if this.terminals_gen == seen
+                        && this.layout.pending.is_none()
+                        && this.layout.selection.is_none()
+                        && !this.layout.snapshot.is_null()
+                        && !crate::bench::old_idle()
+                    {
+                        return None;
+                    }
+                    seen = this.terminals_gen;
                     let snapshot = this.layout_snapshot();
                     if snapshot == this.layout.snapshot
                         && this.layout.pending.is_none()
@@ -542,6 +553,9 @@ impl FennecWindow {
                         })
                         .text_size(px(12.5))
                         .text_color(c("f_text"))
+                        .when(&active != key, |d| {
+                            d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg()))
+                        })
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
                     context_menu::Target::Terminal {
                         session: root.to_owned(),
@@ -562,15 +576,7 @@ impl FennecWindow {
                 .child(div().flex_1().min_w_0().truncate().child(title))
                 .child(self.activity_mark(key.strip_prefix("local:").unwrap_or(key)))
                 .child(
-                    div()
-                        .id(SharedString::from(format!("tab-close-{index}")))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_none()
-                        .size(px(15.0))
-                        .rounded(px(3.0))
-                        .hover(|s| s.bg(c("f_line")))
+                    ui::round_button(SharedString::from(format!("tab-close-{index}")), 15.0)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
@@ -613,18 +619,10 @@ impl FennecWindow {
             Some(Route::Session(root)) => self.shown_tab(root),
             _ => String::new(),
         };
+        // FEN-372: a tab switch is instant, like Grok Bot's panes (it used
+        // to fade the content in from 0.85 over 160 ms).
         if shown != self.layout.displayed {
             self.layout.displayed = shown;
-            self.layout.content_started = Some(now);
-        }
-        let progress = self
-            .layout
-            .content_started
-            .map(|start| (now.duration_since(start).as_secs_f32() / 0.16).min(1.0))
-            .unwrap_or(1.0);
-        self.layout.content_opacity = 0.85 + 0.15 * (1.0 - (1.0 - progress).powi(3));
-        if progress < 1.0 {
-            window.request_animation_frame();
         }
         if !cx.has_active_drag() {
             self.layout.hover = None;

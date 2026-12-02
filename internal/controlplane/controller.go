@@ -31,20 +31,18 @@ type Controller struct {
 	Connectivity       *connectivity.Monitor
 	Prepare            func(context.Context, account.Principal, io.Writer) error
 	Session            func(context.Context, account.Principal, string, string, SessionParams) (any, error)
-	// CloudUnreachable reports whether the prepared computer of an epoch has
-	// stayed unreachable while this Mac is online. Optional.
-	CloudUnreachable  func(epoch uint64) bool
-	mu                sync.Mutex
-	runtime           RuntimeState
-	runtimeAgain      bool
-	runtimeRetry      bool
-	runtimeGeneration uint64
-	runtimeCancel     context.CancelFunc
-	runtimeDone       chan struct{}
-	runtimeWake       chan struct{}
-	maintenance       bool
-	cloudPaused       bool
-	cloudPausedEpoch  uint64
+	CloudConnection    func(epoch uint64) string
+	mu                 sync.Mutex
+	runtime            RuntimeState
+	runtimeAgain       bool
+	runtimeRetry       bool
+	runtimeGeneration  uint64
+	runtimeCancel      context.CancelFunc
+	runtimeDone        chan struct{}
+	runtimeWake        chan struct{}
+	maintenance        bool
+	cloudPaused        bool
+	cloudPausedEpoch   uint64
 	// replacing holds off preparation while services bound to a cloud computer
 	// deleted outside Fennec are torn down (ReplaceDeletedRuntime).
 	replacing bool
@@ -79,6 +77,22 @@ func (c *Controller) Handlers() map[string]control.Handler {
 		},
 		"account.status":  func(context.Context, json.RawMessage) (any, error) { return c.Account.Snapshot(), nil },
 		"account.profile": func(ctx context.Context, _ json.RawMessage) (any, error) { return c.Account.Profile(ctx) },
+		"account.avatar": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var request struct {
+				URL    string `json:"url"`
+				Pixels int    `json:"pixels"`
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &request); err != nil {
+					return nil, err
+				}
+			}
+			path, err := c.Account.Avatar(ctx, request.URL, request.Pixels)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{"path": path}, nil
+		},
 		"account.billing": func(ctx context.Context, _ json.RawMessage) (any, error) { return c.Account.Billing(ctx) },
 		"account.login": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			for !c.authActions.TryLock() {

@@ -73,7 +73,7 @@ func FollowUp(home string, spec ChannelSpec, fb Feedback) (req board.Request, ok
 		return req, false, err
 	}
 	s := board.Store{Home: home, Role: "cloud"}
-	if _, on, err := channelTags(s, spec); err != nil || !on {
+	if on, err := channelOn(s, spec); err != nil || !on {
 		if err == nil {
 			err = ErrOff
 		}

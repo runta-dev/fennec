@@ -25,6 +25,11 @@ type CredentialMigrationReport struct {
 	Updated   int `json:"updated"`
 	Preserved int `json:"preserved"`
 	Ambiguous int `json:"ambiguous"`
+	// Revived counts revoked cloud copies replaced by the Mac's working
+	// sign-in, Removed accounts removed on the Mac and so from the cloud
+	// (FEN-472).
+	Revived int `json:"revived,omitempty"`
+	Removed int `json:"removed,omitempty"`
 }
 type credentialPair struct {
 	Source string `json:"source"`
@@ -255,6 +260,9 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 	}
 	sort.Strings(names)
 	writes := []credentialWrite{}
+	// Codex folders whose revoked sign-in is set aside once the stores are
+	// written (revokedCodexFolder).
+	var asideFolders []string
 	getLegacy := func(key string) string { var value string; json.Unmarshal(baseline[key], &value); return value }
 	setLegacy := func(key, value string) { baseline[key], _ = json.Marshal(value) }
 	for _, name := range names {
@@ -294,6 +302,14 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 			for _, value := range remote {
 				if _, ok := value.(map[string]any); !ok {
 					return report, fmt.Errorf("invalid remote subscription record")
+				}
+			}
+			// FEN-472: every account the Mac has, synced or not, to tell an
+			// account removed on the Mac from one it only keeps to itself.
+			onMac := map[string]bool{}
+			for _, value := range source {
+				if entry, ok := value.(map[string]any); ok {
+					onMac["login:"+credentialHash(legacyCredentialJSON([]any{credentialText(entry["agent"]), credentialText(entry["id"])}))] = true
 				}
 			}
 			for _, value := range source {
@@ -336,6 +352,27 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 					continue
 				}
 				existing := remote[matches[0]].(map[string]any)
+				if folder, ok := revokedCodexFolder(home, existing, entry); ok {
+					// FEN-472: the cloud's copy of this account sits in a Codex
+					// folder of its own that nothing keeps signed in (a copy left
+					// by an older layout), and ChatGPT revoked it: one refresh
+					// token on two computers, the Mac's refresh revoked the copy.
+					// Take the Mac's sign-in as an access-only copy (magpie never
+					// renews it, so it can't revoke the Mac's again; the Mac's
+					// refreshes reach the cloud with every change) and set the
+					// dead folder's sign-in aside, so magpie stops reading it.
+					existing["auth"] = entry["auth"]
+					existing["accessOnly"] = true
+					for _, k := range []string{"home", "lapsed", "refused", "renewed"} {
+						delete(existing, k)
+					}
+					asideFolders = append(asideFolders, folder)
+					sourceHash := normalizedCredentialHash(entry["auth"])
+					setLegacy(key, credentialHash(legacyCredentialJSON(entry["auth"])))
+					baseline["v2:"+key], _ = json.Marshal(credentialPair{Source: sourceHash, Remote: sourceHash})
+					report.Revived++
+					continue
+				}
 				if credentialTruth(existing["hidden"]) || credentialTruth(existing["home"]) || credentialTruth(existing["own"]) {
 					report.Preserved++
 					continue
@@ -379,9 +416,35 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				}
 				if sourceHash == currentHash {
 					setLegacy(key, credentialHash(legacyCredentialJSON(existing["auth"])))
+					if staleLapse(existing, entry) {
+						// FEN-472 (#929): the cloud's magpie marked this account
+						// signed out (Claude Code there switched to another
+						// account, which it took for a logout), while the Mac
+						// signs in with this very credential and keeps it
+						// renewed. The Mac's word holds: the mark goes.
+						delete(existing, "lapsed")
+						report.Revived++
+					}
 				}
 				baseline["v2:"+key], _ = json.Marshal(credentialPair{Source: sourceHash, Remote: currentHash})
 			}
+			// FEN-472: an account the Mac sent before (the baseline names it)
+			// and has no more was removed there: remove the cloud's copy too.
+			// Accounts the cloud signed in to itself have no baseline and stay.
+			kept := remote[:0]
+			for _, value := range remote {
+				existing := value.(map[string]any)
+				key := "login:" + credentialHash(legacyCredentialJSON([]any{credentialText(existing["agent"]), credentialText(existing["id"])}))
+				_, fromMac := baseline["v2:"+key]
+				if fromMac && !onMac[key] && !credentialTruth(existing["home"]) && !strings.HasPrefix(credentialText(existing["agent"]), "plugin:") {
+					delete(baseline, "v2:"+key)
+					delete(baseline, key)
+					report.Removed++
+					continue
+				}
+				kept = append(kept, value)
+			}
+			remote = kept
 			data, _ = json.Marshal(remote)
 		case "plugin-auth.json":
 			source, ok := parsed.(map[string]any)
@@ -417,11 +480,27 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 						continue
 					}
 					if currentHash != old {
-						return report, fmt.Errorf("plugin credentials changed on both devices; remote preserved")
+						// Changed on both computers: keep the cloud's, and go on
+						// with the rest (FEN-472: one conflict used to refuse
+						// the whole sync, every time).
+						report.Preserved++
+						continue
 					}
 				}
 				remote[key] = value
 				setLegacy("plugin:"+key, digest)
+			}
+			// FEN-472: a plugin sign-in the Mac sent before and has no more
+			// (the account was removed there) leaves the cloud too.
+			for key := range remote {
+				if _, sent := source[key]; sent {
+					continue
+				}
+				if _, fromMac := baseline["plugin:"+key]; fromMac {
+					delete(remote, key)
+					delete(baseline, "plugin:"+key)
+					report.Removed++
+				}
 			}
 			data, _ = json.Marshal(remote)
 		case "migrations.json":
@@ -528,8 +607,24 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 					continue
 				}
 				if current != getLegacy(name) {
-					return report, fmt.Errorf("provider credentials changed on both devices; remote preserved")
+					// Changed on both computers (the cloud's magpie edits its
+					// own providers.json). providers.json merges entry by
+					// entry (FEN-472 #866: a provider switched on on the Mac
+					// stayed off on the cloud while the whole file was kept);
+					// any other store keeps the cloud's and the sync goes on.
+					if name == "providers.json" {
+						if merged, ok := mergeProviderStore(parsed, previous, baseline); ok {
+							data = merged
+							setLegacy(name, digest)
+							break
+						}
+					}
+					report.Preserved++
+					continue
 				}
+			}
+			if name == "providers.json" {
+				recordProviderStore(parsed, baseline)
 			}
 			setLegacy(name, digest)
 		}
@@ -552,7 +647,42 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 	if err := atomicCredential(marker, state); err != nil {
 		return report, err
 	}
+	for _, folder := range asideFolders {
+		auth := filepath.Join(folder, "auth.json")
+		_ = os.Rename(auth, auth+".revoked")
+	}
 	return report, nil
+}
+
+// revokedCodexFolder says whether the cloud's record of a Codex account is a
+// revoked sign-in in a Codex folder Fennec doesn't run Codex with, while the
+// Mac sends a newer, working sign-in of the same ChatGPT account; and which
+// folder. Fennec's own Codex folder (~/.local/fennec/native/codex) is kept in
+// step by the native credential sync and is never set aside here.
+func revokedCodexFolder(home string, existing, entry map[string]any) (string, bool) {
+	if credentialText(existing["agent"]) != "codex" || credentialText(entry["agent"]) != "codex" {
+		return "", false
+	}
+	folder := credentialText(existing["home"])
+	if folder == "" || !filepath.IsAbs(folder) || credentialTruth(entry["home"]) {
+		return "", false
+	}
+	if !credentialTruth(existing["refused"]) && !strings.Contains(strings.ToLower(credentialText(existing["lapsed"])), "revoked") {
+		return "", false
+	}
+	if credentialTruth(entry["lapsed"]) || credentialTruth(entry["refused"]) {
+		return "", false
+	}
+	managed := filepath.Join(home, ".local/fennec/native/codex")
+	if filepath.Clean(folder) == filepath.Clean(managed) || filepath.Dir(filepath.Clean(folder)) != filepath.Clean(home) {
+		return "", false
+	}
+	localID, localIAT, _, localOK := subscriptionTokenMetadata(entry["auth"])
+	remoteID, remoteIAT, _, remoteOK := subscriptionTokenMetadata(existing["auth"])
+	if !localOK || !remoteOK || localID != remoteID || localIAT <= remoteIAT {
+		return "", false
+	}
+	return filepath.Clean(folder), true
 }
 func subscriptionTokenMetadata(value any) (string, int64, int64, bool) {
 	auth, ok := value.(map[string]any)
@@ -603,4 +733,121 @@ func newerSameSubscription(local, remote any) bool {
 	remoteID, remoteIAT, _, remoteOK := subscriptionTokenMetadata(remote)
 	now := time.Now().Unix()
 	return localOK && remoteOK && localID == remoteID && localIAT > remoteIAT && localIAT <= now+300 && localEXP > now
+}
+
+// providerEntryKey is the baseline key of one providers.json entry (by id)
+// or of one of its other top-level fields (groups, order).
+func providerEntryKey(kind, id string) string { return "providers:" + kind + ":" + id }
+
+// recordProviderStore notes what the Mac sent of each provider, so a later
+// merge tells an entry the Mac changed from one only the cloud changed.
+func recordProviderStore(mac any, baseline map[string]json.RawMessage) {
+	doc, ok := mac.(map[string]any)
+	if !ok {
+		return
+	}
+	for key, value := range doc {
+		if key == "providers" {
+			list, _ := value.([]any)
+			for _, item := range list {
+				if entry, ok := item.(map[string]any); ok && credentialText(entry["id"]) != "" {
+					baseline[providerEntryKey("entry", credentialText(entry["id"]))], _ = json.Marshal(credentialHash(legacyCredentialJSON(entry)))
+				}
+			}
+			continue
+		}
+		baseline[providerEntryKey("field", key)], _ = json.Marshal(credentialHash(legacyCredentialJSON(value)))
+	}
+}
+
+// mergeProviderStore merges the Mac's providers.json into the cloud's when
+// both changed (FEN-472 #866). Per provider (by id), and per other top-level
+// field: what the Mac changed since it last sent it (or never sent) is the
+// Mac's, as that is where the person edits Magpie; what only the cloud
+// changed stays; providers only the cloud has stay; one the Mac sent before
+// and has no more is removed. ok is false when either side isn't the
+// {"providers": [...]} shape, and the cloud's file is kept whole.
+func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMessage) ([]byte, bool) {
+	macDoc, ok := mac.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	value, err := parseCredentialJSON(previous)
+	if err != nil {
+		return nil, false
+	}
+	cloudDoc, ok := value.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	macList, ok1 := macDoc["providers"].([]any)
+	cloudList, ok2 := cloudDoc["providers"].([]any)
+	if !ok1 || !ok2 {
+		return nil, false
+	}
+	sent := func(key string) string {
+		var h string
+		json.Unmarshal(baseline[key], &h)
+		return h
+	}
+	hash := func(v any) string { return credentialHash(legacyCredentialJSON(v)) }
+	macByID := map[string]map[string]any{}
+	for _, item := range macList {
+		if entry, ok := item.(map[string]any); ok && credentialText(entry["id"]) != "" {
+			macByID[credentialText(entry["id"])] = entry
+		}
+	}
+	merged := []any{}
+	seen := map[string]bool{}
+	for _, item := range cloudList {
+		entry, ok := item.(map[string]any)
+		id := credentialText(entry["id"])
+		if !ok || id == "" {
+			merged = append(merged, item)
+			continue
+		}
+		seen[id] = true
+		key := providerEntryKey("entry", id)
+		m, onMac := macByID[id]
+		switch {
+		case !onMac && sent(key) != "":
+			continue // removed on the Mac
+		case !onMac:
+			merged = append(merged, entry) // the cloud's own
+		case sent(key) == "" || hash(m) != sent(key):
+			merged = append(merged, m) // changed on the Mac
+		default:
+			merged = append(merged, entry)
+		}
+	}
+	for _, item := range macList {
+		if entry, ok := item.(map[string]any); ok && !seen[credentialText(entry["id"])] {
+			merged = append(merged, entry) // new on the Mac
+		}
+	}
+	out := map[string]any{}
+	for k, v := range cloudDoc {
+		out[k] = v
+	}
+	for k, v := range macDoc {
+		if k == "providers" {
+			continue
+		}
+		if key := providerEntryKey("field", k); sent(key) == "" || hash(v) != sent(key) {
+			out[k] = v
+		}
+	}
+	out["providers"] = merged
+	recordProviderStore(mac, baseline)
+	data, err := json.MarshalIndent(out, "", "  ")
+	return data, err == nil
+}
+
+// staleLapse says the cloud's record of an account carries a sign-out mark
+// of its own (no vendor refusal of a credential: Refused empty) while the
+// Mac, holding the same credential, has none: the cloud's magpie inferred
+// it, and the Mac shows the credential works.
+func staleLapse(cloud, mac map[string]any) bool {
+	return credentialTruth(cloud["lapsed"]) && !credentialTruth(cloud["refused"]) &&
+		!credentialTruth(mac["lapsed"]) && !credentialTruth(mac["refused"])
 }

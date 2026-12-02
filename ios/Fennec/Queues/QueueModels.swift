@@ -3,11 +3,6 @@ import SwiftUI
 
 /// The queue board as the cloud computer reports it (internal/board, read
 /// through `fennec-terminal board-call`). Field names follow its JSON.
-struct BoardTag: Codable, Hashable, Identifiable {
-    var id: String
-    var label: String
-}
-
 struct BoardWorker: Codable, Hashable {
     var agent: String
     var model: String = ""
@@ -33,17 +28,21 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var description: String?
     var repository: String?
     var color: String?
-    var tags: [BoardTag]
-    var queue: Int
-    var paused: Bool
     var workers: [BoardWorker]
+    /// FEN-491: "single" sends every thread to `agent`; nil or "multiple"
+    /// picks by what is left of each plan.
+    var dispatch: String?
+    var agent: String?
+    /// #896: the agents "multiple" picks among; nil (projects from before)
+    /// picks among the turned-on workers.
+    var agents: [String]?
     var open: Int?
     var needs_you: Int?
     var sync_status: String?
     var synced_at: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, org, key, name, description, repository, color, tags, queue, paused, workers, open, needs_you, sync_status, synced_at
+        case id, org, key, name, description, repository, color, workers, dispatch, agent, agents, open, needs_you, sync_status, synced_at
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -54,23 +53,40 @@ struct BoardProject: Codable, Hashable, Identifiable {
         description = try c.decodeIfPresent(String.self, forKey: .description)
         repository = try c.decodeIfPresent(String.self, forKey: .repository)
         color = try c.decodeIfPresent(String.self, forKey: .color)
-        tags = try c.decodeIfPresent([BoardTag].self, forKey: .tags) ?? []
-        queue = try c.decodeIfPresent(Int.self, forKey: .queue) ?? 1
-        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         workers = try c.decodeIfPresent([BoardWorker].self, forKey: .workers) ?? []
+        dispatch = try c.decodeIfPresent(String.self, forKey: .dispatch)
+        agent = try c.decodeIfPresent(String.self, forKey: .agent)
+        agents = try c.decodeIfPresent([String].self, forKey: .agents)
         open = try c.decodeIfPresent(Int.self, forKey: .open)
         needs_you = try c.decodeIfPresent(Int.self, forKey: .needs_you)
         sync_status = try c.decodeIfPresent(String.self, forKey: .sync_status)
         synced_at = try c.decodeIfPresent(String.self, forKey: .synced_at)
     }
-    init(id: String, key: String, name: String, tags: [BoardTag], queue: Int = 3, paused: Bool = false, workers: [BoardWorker]) {
-        self.id = id; self.key = key; self.name = name; self.tags = tags; self.queue = queue
-        self.paused = paused; self.workers = workers
+    init(id: String, key: String, name: String, workers: [BoardWorker]) {
+        self.id = id; self.key = key; self.name = name; self.workers = workers
     }
 
     /// The agent that takes new requests: the first enabled worker.
     var firstAgent: AgentKind? { workers.first(where: \.on)?.kind }
-    func tagLabel(_ id: String) -> String { tags.first { $0.id == id }?.label ?? id }
+
+    /// The project's turned-on agents, in order, once each.
+    var agentsOn: [AgentKind] {
+        var out: [AgentKind] = []
+        for kind in workers.filter(\.on).compactMap(\.kind) where !out.contains(kind) { out.append(kind) }
+        return out
+    }
+
+    /// What "multiple" picks among: the chosen agents, else the turned-on ones.
+    var pool: [AgentKind] {
+        let chosen = (agents ?? []).compactMap { AgentKind(launcherID: $0) }
+        return chosen.isEmpty ? agentsOn : chosen
+    }
+
+    /// The one agent every thread goes to (FEN-491), nil when it picks by usage.
+    var singleAgent: AgentKind? {
+        guard dispatch == "single" else { return nil }
+        return agent.flatMap { AgentKind(launcherID: $0) } ?? firstAgent
+    }
 }
 
 struct BoardAttachment: Codable, Hashable, Identifiable {
@@ -175,8 +191,6 @@ struct BoardRelated: Codable, Hashable, Identifiable {
 struct BoardRequest: Codable, Hashable, Identifiable {
     var number: Int
     var title: String
-    var tag: String?
-    var tag_auto: Bool?
     var status: String
     var author: String?
     var created: String?
@@ -194,7 +208,7 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var closed: BoardClosure?
 
     var id: Int { number }
-    var status_: RequestStatus { RequestStatus(rawValue: status) ?? .unknown }
+    var status_: RequestStatus { RequestStatus(board: status) }
     var updatedDate: Date { updated.flatMap(boardDate) ?? created.flatMap(boardDate) ?? .distantPast }
     var agentKind: AgentKind? { agent.flatMap(AgentKind.init(launcherID:)) }
     /// The newest run's sessions first: the one to show live output from.
@@ -208,11 +222,18 @@ struct BoardRequest: Codable, Hashable, Identifiable {
 }
 
 enum RequestStatus: String, CaseIterable {
-    case queued, working, unknown, you, review, failed, resolved
+    case working, unknown, you, review, failed, resolved
+
+    /// The board's status word. There is no Queued status any more (FEN-332):
+    /// a request is working from the moment it is created, so a legacy
+    /// "queued" from an older board reads as working. Anything else unknown
+    /// reads as unknown.
+    init(board raw: String) {
+        self = raw == "queued" ? .working : RequestStatus(rawValue: raw) ?? .unknown
+    }
 
     var label: String {
         switch self {
-        case .queued: L10n.text("desktop.queued")
         case .working: L10n.text("desktop.working")
         case .unknown: L10n.text("desktop.unknown")
         case .you: L10n.text("desktop.needs_you")
@@ -223,7 +244,7 @@ enum RequestStatus: String, CaseIterable {
     }
     var color: Color {
         switch self {
-        case .queued, .resolved: Theme.fg3
+        case .resolved: Theme.fg3
         case .working, .unknown: Theme.working
         case .you, .review: Theme.accent
         case .failed: Theme.danger
@@ -247,34 +268,10 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var generated_by: String?
     var generated_at: String?
     var body: String?
-}
-
-/// Where a queued request stands, by the board's own start rule (Store.Claim
-/// in internal/board/store.go, and the desktop's thread_wait.rs queue_wait):
-/// the first queued request in list order starts once the queue isn't paused
-/// and fewer than `limit` requests are working (or unknown).
-enum QueueWait: Equatable {
-    case paused
-    case inLine(ahead: Int, working: Int, limit: Int)
-
-    static func of(_ list: [BoardRequest], number: Int, limit: Int, paused: Bool) -> QueueWait {
-        if paused { return .paused }
-        let working = list.filter { $0.status_.running }.count
-        let ahead = list.prefix { $0.number != number }.filter { $0.status_ == .queued }.count
-        return .inLine(ahead: ahead, working: working, limit: max(limit, 1))
-    }
-
-    /// "Next up · 3/3 agents busy", or "Project paused".
-    var text: String {
-        switch self {
-        case .paused: return L10n.text("desktop.queued_paused")
-        case let .inLine(ahead, working, limit):
-            let place = ahead == 0 ? L10n.text("desktop.queued_next")
-                : L10n.text("desktop.queued_ahead", values: ["n": String(ahead)])
-            let busy = L10n.text("desktop.queued_busy", values: ["working": String(min(working, limit)), "limit": String(limit)])
-            return "\(place) · \(busy)"
-        }
-    }
+    /// TASTE or GOAL, which every project has (FEN-449); listed first.
+    var fixed: Bool?
+    /// FEN-454: the person's TASTE shared by all projects, listed first.
+    var global: Bool?
 }
 
 /// RFC 3339 with or without fractional seconds (the board writes nanoseconds).

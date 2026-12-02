@@ -13,8 +13,8 @@ import (
 // so it is sent again every typingEvery while the request is still being
 // handled. It stops when the bot posts in the thread (the answer from
 // `channel reply`, seen over the Gateway), when the request is no longer
-// Queued or Working, or after typingMax.
-var (
+// Working, or after typingMax.
+const (
 	typingEvery = 8 * time.Second
 	typingMax   = 2 * time.Hour
 )
@@ -27,24 +27,30 @@ func (a *Adapter) typeOnce(ctx context.Context, channel string) {
 }
 
 // typingLoop is one thread's running indicator loop.
-type typingLoop struct{ cancel context.CancelFunc }
+type typingLoop struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
 
 // startTyping keeps the indicator on in thread while request is active,
 // replacing any loop already running there. It doesn't block.
 func (a *Adapter) startTyping(ctx context.Context, sink Sink, thread string, request int) {
 	tctx, cancel := context.WithTimeout(ctx, typingMax)
-	loop := &typingLoop{cancel}
+	loop := &typingLoop{cancel: cancel, done: make(chan struct{})}
 	a.mu.Lock()
 	if old := a.typing[thread]; old != nil {
 		old.cancel()
 	}
 	a.typing[thread] = loop
+	a.typingWG.Add(1)
 	a.mu.Unlock()
 	go func() {
+		defer a.typingWG.Done()
+		defer close(loop.done)
 		defer a.endTyping(thread, loop)
-		for sink.Active(tctx, request) {
+		for tctx.Err() == nil && sink.Active(tctx, request) {
 			a.typeOnce(tctx, thread)
-			if !sleep(tctx, typingEvery) {
+			if !sleep(tctx, a.typingEvery) {
 				return
 			}
 		}
@@ -57,8 +63,18 @@ func (a *Adapter) stopTyping(thread string) {
 	loop := a.typing[thread]
 	a.mu.Unlock()
 	if loop != nil {
-		a.endTyping(thread, loop)
+		loop.cancel()
+		<-loop.done
 	}
+}
+
+func (a *Adapter) stopAllTyping() {
+	a.mu.Lock()
+	for _, loop := range a.typing {
+		loop.cancel()
+	}
+	a.mu.Unlock()
+	a.typingWG.Wait()
 }
 
 // endTyping stops loop and forgets it, unless a newer loop replaced it.

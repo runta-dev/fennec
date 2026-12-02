@@ -1,0 +1,302 @@
+//! FEN-322: switching to another project and back shows the channel as it
+//! was left, at once: its messages, its draft and its scroll position. Only
+//! what is newer is read then, and merged in.
+
+use super::request_attachments::main_draft;
+use super::{FennecWindow, Route};
+use crate::board::{MainChannel, MainMessage, Project};
+use gpui::{point, px, size, Entity, TestAppContext, VisualTestContext};
+
+fn message(id: u64, agent: bool) -> MainMessage {
+    MainMessage {
+        id,
+        agent,
+        author: if agent { "owner agent" } else { "shiqimei" }.into(),
+        at: "2026-12-01T03:00:00Z".into(),
+        body: format!("Message {id}"),
+        ..Default::default()
+    }
+}
+
+fn channel(count: u64) -> MainChannel {
+    MainChannel {
+        messages: (1..=count).map(|id| message(id, id % 2 == 0)).collect(),
+        working: false,
+        next: count + 1,
+        ..Default::default()
+    }
+}
+
+fn project(id: &str, key: &str) -> Project {
+    Project { id: id.into(), name: id.into(), key: key.into(), ..Default::default() }
+}
+
+/// Alpha's channel is shown and loaded (40 messages, taller than the
+/// window); beta has never been shown. No board scope, so nothing polls and
+/// whatever shows comes from what the window kept.
+fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
+    cx.update(gpui_base::init);
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let (_, receive) = async_channel::unbounded();
+        let mut app = FennecWindow::build(receive, window, cx, false);
+        // Nothing reads a board: without this, `go` refreshes from the
+        // Fennec running on the test machine and replaces the projects.
+        app.board_scope = None;
+        app.projects = vec![project("alpha", "AL"), project("beta", "BE")];
+        app.route = Some(Route::Project("alpha".into()));
+        app.main.switch_channel(main_draft("alpha"), window, cx);
+        app.main.project = Some("alpha".into());
+        app.main.polling = Some("alpha".into());
+        app.main.loaded = true;
+        app.main.channel = channel(40);
+        app
+    });
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.run_until_parked();
+    (app, cx)
+}
+
+fn go(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, project: &str) {
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| app.go(Route::Project(project.into()), window, cx));
+    });
+}
+
+#[gpui::test]
+fn sidebar_preview_survives_switches_and_out_of_order_reads(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.show_main(channel(40), false, cx);
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 40"));
+            assert!(!app.update_main_preview("alpha", 39, "Old poll"));
+        });
+    });
+    for _ in 0..3 {
+        go(&app, cx, "beta");
+        app.read_with(cx, |app, _| assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 40")));
+        go(&app, cx, "alpha");
+        app.read_with(cx, |app, _| assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 40")));
+    }
+    go(&app, cx, "beta");
+    cx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            assert!(app.update_main_preview("alpha", 43, "Newest agent reply"));
+        });
+    });
+    go(&app, cx, "alpha");
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Newest agent reply"));
+            app.show_main(channel(41), true, cx);
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Newest agent reply"));
+            app.show_main(channel(43), true, cx);
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 43"));
+            assert!(!app.update_main_preview("alpha", 43, "Newest agent reply"));
+        });
+    });
+    go(&app, cx, "beta");
+    app.read_with(cx, |app, _| assert_eq!(app.main_preview("alpha").as_deref(), Some("Message 43")));
+}
+
+#[gpui::test]
+fn sidebar_preview_uses_the_same_rule_after_reload(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let body = format!("  {}  ", "é".repeat(250));
+    let expected = "é".repeat(200);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let head: crate::board::MainHead = serde_json::from_value(serde_json::json!({
+                "next": 44, "agent": 40, "preview": expected,
+            })).unwrap();
+            app.update_main_preview("alpha", head.next, &head.preview);
+            let mut latest = message(41, false);
+            latest.body = body;
+            let mut event = message(43, true);
+            event.system = true;
+            let mut blank = message(42, true);
+            blank.body = " \n ".into();
+            let read = MainChannel {
+                messages: vec![latest, event, message(40, true), blank],
+                next: 44,
+                ..Default::default()
+            };
+            app.show_main(read.clone(), false, cx);
+            assert_eq!(app.main_preview("alpha"), Some(expected.clone()));
+            app.main.reset_unread(Default::default());
+            app.show_main(read, false, cx);
+            assert_eq!(app.main_preview("alpha"), Some(expected.clone()));
+            assert!(!app.update_main_preview("alpha", head.next, &head.preview));
+            app.show_main(MainChannel {
+                messages: vec![MainMessage { id: 44, system: true, body: "Event".into(), ..Default::default() }],
+                next: 45,
+                ..Default::default()
+            }, false, cx);
+            assert_eq!(app.main_preview("alpha"), Some(expected));
+        });
+    });
+}
+
+#[gpui::test]
+fn switching_back_shows_the_channel_at_once(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("main-message-40").is_some(), "alpha's newest message shows");
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.main.input.update(cx, |input, cx| input.set_value("Half a thought", window, cx));
+        });
+    });
+
+    go(&app, cx, "beta");
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.main.project.as_deref(), Some("beta"));
+        assert!(app.main.channel.messages.is_empty(), "beta has its own channel");
+        assert!(app.main.input.read(cx).value().is_empty(), "beta has its own draft");
+        assert_eq!(app.main.kept["alpha"].channel.messages.len(), 40, "alpha is kept");
+    });
+    assert!(cx.debug_bounds("main-message-40").is_none());
+
+    go(&app, cx, "alpha");
+    // The first frame after switching back already has the history: no
+    // empty list waiting for a read.
+    app.read_with(cx, |app, cx| {
+        assert!(app.main.loaded, "shown from what was kept, not reloading");
+        assert_eq!(app.main.channel.messages.len(), 40);
+        assert_eq!(app.main.input.read(cx).value().as_ref(), "Half a thought");
+        assert!(!app.main.kept.contains_key("alpha"));
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-message-40").is_some(), "history shows again");
+}
+
+#[gpui::test]
+fn switching_back_keeps_the_scroll_position(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let scrolled = app.read_with(cx, |app, _| {
+        let max = app.main.scroll.max_offset().y;
+        assert!(max > px(200.0), "40 messages overflow the window");
+        let y = -(max - px(150.0));
+        app.main.scroll.set_offset(point(px(0.0), y));
+        y
+    });
+    cx.run_until_parked();
+    go(&app, cx, "beta");
+    cx.run_until_parked();
+    go(&app, cx, "alpha");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.main.scroll.offset().y, scrolled, "where it was left");
+    });
+
+    // Newer messages read on the way back are merged in, and the list
+    // stays where the person left it.
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let delta = MainChannel { messages: vec![message(41, true)], working: true, next: 42, ..Default::default() };
+            app.show_main(delta, true, cx);
+        });
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.main.channel.messages.len(), 41);
+        assert_eq!(app.main.channel.messages[0].id, 1, "the kept history is still there");
+        assert!(app.main.channel.working);
+        assert_eq!(app.main.scroll.offset().y, scrolled);
+    });
+}
+
+#[gpui::test]
+fn a_channel_left_at_the_bottom_comes_back_at_the_bottom(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let max = app.main.scroll.max_offset().y;
+        assert!(max > px(0.0));
+        assert_eq!(app.main.scroll.offset().y, -max, "left at the bottom");
+    });
+    go(&app, cx, "beta");
+    cx.run_until_parked();
+    go(&app, cx, "alpha");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let max = app.main.scroll.max_offset().y;
+        assert!(max > px(0.0));
+        assert_eq!(app.main.scroll.offset().y, -max);
+    });
+}
+
+#[test]
+fn merge_takes_a_delta_or_the_whole_channel() {
+    let mut kept = channel(3);
+    kept.merge(MainChannel { messages: vec![message(4, true)], working: true, next: 5, ..Default::default() });
+    assert_eq!(kept.messages.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert!(kept.working);
+    // A board without the delta routes sends everything: nothing twice.
+    kept.merge(channel(5));
+    assert_eq!(kept.messages.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
+    assert!(!kept.working);
+    assert_eq!(kept.next, 6);
+    assert_eq!(kept.last_id(), 5);
+}
+
+/// FEN-358: messages `from..=to`, with more history before them.
+fn page(from: u64, to: u64, older: bool) -> MainChannel {
+    MainChannel {
+        messages: (from..=to).map(|id| message(id, id % 2 == 0)).collect(),
+        next: to + 1,
+        older,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_earlier_page_goes_in_front_once() {
+    let mut shown = page(4, 6, true);
+    shown.prepend(page(1, 4, false));
+    assert_eq!(shown.messages.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+    assert!(!shown.older, "the board said nothing is left");
+    // A delta read after it keeps what the page said.
+    let mut later = page(40, 41, true);
+    later.merge(MainChannel { messages: vec![message(42, true)], next: 43, ..Default::default() });
+    assert!(later.older, "a delta doesn't say anything about history");
+}
+
+#[gpui::test]
+fn an_earlier_page_keeps_the_view_still(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.channel = page(41, 80, true);
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    // Scrolled up to near the top, where the earlier page is read.
+    app.read_with(cx, |app, _| app.main.scroll.set_offset(point(px(0.0), px(-130.0))));
+    cx.update(|_, cx| app.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let before = cx.debug_bounds("main-message-45").expect("message 45 shows").top();
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.put_older(page(11, 40, true));
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let after = cx.debug_bounds("main-message-45").expect("message 45 still shows").top();
+    assert!((after - before).abs() < px(1.0), "no jump: {before:?} → {after:?}");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.main.channel.messages.first().map(|m| m.id), Some(11));
+        assert!(app.main.channel.older);
+    });
+    assert!(cx.debug_bounds("main-message-40").is_some(), "the earlier page is in the list");
+}

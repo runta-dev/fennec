@@ -8,14 +8,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Every queue's threads are mirrored as markdown under
 // ~/.fen/board/projects/<id>/threads/ (THI-103), so agents can search past
 // requests with rg, grep or any other tool and link or merge what they find:
 //
-//	threads/INDEX.md   one line per request: reference, status, tag, title
-//	threads/THI-42.md  front matter (status, tag, links, backlinks), then the thread
+//	threads/INDEX.md   one line per request: reference, status, title
+//	threads/THI-42.md  front matter (status, links, backlinks), then the thread
 //
 // The request JSON stays the source of truth. The mirror is derived: it is
 // rewritten after board changes (materialize), files are written only when
@@ -46,13 +48,13 @@ func (s Store) MirrorThreads(project string) error {
 	}
 	keep := map[string]bool{"INDEX.md": true}
 	var index strings.Builder
-	fmt.Fprintf(&index, "# %s threads\n\nOne line per request, newest first: reference, status, tag, title. Each thread is in <reference>.md here.\n\n", p.Name)
+	fmt.Fprintf(&index, "# %s threads\n\nOne line per request, newest first: reference, status, title. Each thread is in <reference>.md here.\n\n", p.Name)
 	numbers := sortedNumbers(requests)
 	for i := len(numbers) - 1; i >= 0; i-- {
 		r := requests[numbers[i]]
 		name := fmt.Sprintf("%s-%d.md", p.Key, r.Number)
 		keep[name] = true
-		fmt.Fprintf(&index, "- %s-%d [%s] [%s] %s\n", p.Key, r.Number, r.Status, strings.Join(r.TagList(), ","), r.Title)
+		fmt.Fprintf(&index, "- %s-%d [%s] %s\n", p.Key, r.Number, r.Status, r.Title)
 		if err := writeIfChanged(filepath.Join(dir, name), []byte(threadMarkdown(p, r, relatedFor(r.Number, requests, all)))); err != nil {
 			return err
 		}
@@ -75,20 +77,22 @@ func (s Store) MirrorThreads(project string) error {
 // threadMarkdown is one request as a mirror file.
 func threadMarkdown(p Project, r Request, related []Related) string {
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
+	// FEN-473: times are in the person's time zone; the front matter keeps
+	// RFC 3339, with the zone's offset.
+	loc := p.Location()
+	at := func(t time.Time) string { return LocalTime(t, loc, "2006-01-02 15:04") }
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "id: %s\n", ref(r.Number))
 	fmt.Fprintf(&b, "queue: %s\n", p.ID)
 	fmt.Fprintf(&b, "title: %s\n", strconv.Quote(r.Title))
 	fmt.Fprintf(&b, "status: %s\n", r.Status)
-	fmt.Fprintf(&b, "tag: %s\n", r.Tag)
-	fmt.Fprintf(&b, "tags: [%s]\n", strings.Join(r.TagList(), ", "))
 	fmt.Fprintf(&b, "author: %s\n", strconv.Quote(r.Author))
 	if r.Agent != "" {
 		fmt.Fprintf(&b, "agent: %s\n", r.Agent)
 	}
-	fmt.Fprintf(&b, "created: %s\n", r.Created.UTC().Format("2006-01-02T15:04:05Z"))
-	fmt.Fprintf(&b, "updated: %s\n", r.Updated.UTC().Format("2006-01-02T15:04:05Z"))
+	fmt.Fprintf(&b, "created: %s\n", r.Created.In(loc).Format(time.RFC3339))
+	fmt.Fprintf(&b, "updated: %s\n", r.Updated.In(loc).Format(time.RFC3339))
 	if d := r.DuplicateOf(); d != 0 {
 		fmt.Fprintf(&b, "duplicate_of: %s\n", ref(d))
 	}
@@ -122,12 +126,12 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 				if m.Agent != "" {
 					who = m.Agent + " (agent)"
 				}
-				fmt.Fprintf(&b, "  - %s, %s: %s\n", who, m.At.UTC().Format("2006-01-02 15:04 UTC"), m.Excerpt)
+				fmt.Fprintf(&b, "  - %s, %s: %s\n", who, at(m.At), m.Excerpt)
 			}
 		}
 	}
 	for _, m := range r.Messages {
-		fmt.Fprintf(&b, "\n## %s, %s\n\n%s\n", m.Who(), m.At.UTC().Format("2006-01-02 15:04 UTC"), strings.TrimRight(m.Body, "\n"))
+		fmt.Fprintf(&b, "\n## %s, %s\n\n%s\n", m.Who(), at(m.At), strings.TrimRight(m.Body, "\n"))
 		for _, a := range m.Attachments {
 			fmt.Fprintf(&b, "\n[image: %s]\n", a.Name)
 		}
@@ -169,7 +173,52 @@ func (s Store) mirrorThreads(objects map[string]map[string]stampedField, changed
 			}
 		}
 	}
+	if len(changed) == 0 {
+		return
+	}
+	mirrorMu.Lock()
+	defer mirrorMu.Unlock()
+	pending := pendingMirrors[s.root()]
+	if pending.projects == nil {
+		pending = pendingMirror{store: s, projects: map[string]bool{}}
+	}
 	for project := range changed {
-		_ = s.MirrorThreads(project)
+		pending.projects[project] = true
+	}
+	pendingMirrors[s.root()] = pending
+}
+
+// pendingMirrors are the projects whose thread mirrors a board lock's writes
+// changed, per board root; the lock's release renders them (flushMirrors).
+var (
+	mirrorMu       sync.Mutex
+	pendingMirrors = map[string]pendingMirror{}
+)
+
+type pendingMirror struct {
+	store    Store
+	projects map[string]bool
+}
+
+func (s Store) flushMirrors() {
+	mirrorMu.Lock()
+	pending, ok := pendingMirrors[s.root()]
+	delete(pendingMirrors, s.root())
+	mirrorMu.Unlock()
+	if !ok {
+		return
+	}
+	// A write also rebuilds any project's missing mirror (the journal
+	// replay used to visit every project.json for that).
+	entries, _ := os.ReadDir(filepath.Join(s.root(), "projects"))
+	for _, entry := range entries {
+		if entry.IsDir() && projectID.MatchString(entry.Name()) {
+			if _, err := os.Stat(s.threadsDir(entry.Name())); errors.Is(err, os.ErrNotExist) {
+				pending.projects[entry.Name()] = true
+			}
+		}
+	}
+	for project := range pending.projects {
+		_ = pending.store.MirrorThreads(project)
 	}
 }

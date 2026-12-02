@@ -1,10 +1,8 @@
 name: BYOC image
 # Builds the self-hosted cloud image, verifies it with Fennec's real client
 # code (image tests, then the end-to-end flow with a daemon built from this
-# commit, without agent credentials), and publishes it to Docker Hub only for
-# byoc-v* tags. Publishing needs the
-# DOCKERHUB_USERNAME variable and DOCKERHUB_TOKEN secret (a Docker Hub access
-# token with read and write scope).
+# commit, without agent credentials), and publishes it to GHCR only for
+# byoc-v* tags.
 on:
   push:
     tags: ['byoc-v*']
@@ -36,7 +34,7 @@ on:
 permissions:
   contents: read
 env:
-  IMAGE: docker.io/${{ vars.DOCKERHUB_USERNAME }}/fennec-cloud
+  IMAGE: ghcr.io/${{ github.repository_owner }}/fennec-cloud
 jobs:
   verify:
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -74,6 +72,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      packages: write
       id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -81,9 +80,9 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          registry: docker.io
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:

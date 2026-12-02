@@ -76,12 +76,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         window.refreshSessions = { [weak self] in self?.loadRuntimes() }
         return window
     }()
-    // Fennec Terminal (the desktop window) is always on when the bundle carries
-    // it (FENNEC_BUILD_DESKTOP=1, every release); there is no setting (FEN-171).
-    private var fennecTerminalLaunchPending = true
-    private var fennecTerminalOn: Bool {
+    // Fennec Desktop (the desktop window) opens only when the bundle carries it
+    // (FENNEC_BUILD_DESKTOP=1, every release) and Settings › Fennec Desktop is on.
+    // It is off by default (FEN-320); off, nothing starts it and no menu offers it.
+    private var fennecDesktopLaunchPending = true
+    private var fennecDesktopEnabled = false
+    private var fennecDesktopAvailable: Bool {
         FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/fennec-desktop").path)
     }
+    private var fennecDesktopOn: Bool { fennecDesktopAvailable && fennecDesktopEnabled }
     private var desktopAccountName = ""
     private var lastDesktopSettings: [String:Any]?
     private var authorized = false
@@ -129,8 +132,20 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var foxAnimationTimer: Timer?
     private var foxMotionStarted: Double = 0
     // Magpie's decaying wing/bird rhythm; shared with SVG, no whole-body scaling.
-    // time, left ear, right ear, eye openness, body rotation in degrees.
-    private let foxMotionFrames: [[Double]] = [[0,0,0,1,0],[0.12,1,0,1,-2],[0.18,-0.3,0,1,-2],[0.26,0.25,0,1,-0.8],[0.32,0,0,1,0],[0.4,0,1,1,2],[0.46,0,-0.3,1,2],[0.56,0,0.25,1,0.6],[0.62,0,0,1,-0.5],[0.72,0,0,1,-0.2],[0.78,0,0,0.12,-0.1],[0.86,0,0,1,0],[1,0,0,1,0]]
+    // The fox's twitch (time, left ear, right ear, eye openness, body rotation
+    // in degrees) and its length: UI/fox-motion.json, the one definition the
+    // panel's title fox (sent to panel.js) and Fennec Terminal's channel
+    // waiting fox use too. Unreadable, the fox simply rests.
+    private lazy var foxMotion: (frames: [[Double]], duration: Double) = {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("UI/fox-motion.json"),
+              let data = try? Data(contentsOf: url),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let frames = json["frames"] as? [[Double]], frames.count >= 2,
+              let duration = json["duration_ms"] as? Double, duration > 0
+        else { return ([[0,0,0,1,0],[1,0,0,1,0]], 900) }
+        return (frames, duration)
+    }()
+    private var foxMotionFrames: [[Double]] { foxMotion.frames }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -151,7 +166,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        self.installationPending=false
 	        self.connectControl()
 	        self.stateTimer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true){[weak self] _ in guard let self else{return};if self.controlReady{if self.popup.isVisible || Date().timeIntervalSince(self.lastTimerStatePoll) >= 2.0 {self.lastTimerStatePoll = Date();self.pollState()}}else{self.connectControl()}}
-	        // With Fennec Terminal in the bundle, Fennec opens to its window once
+	        // With Fennec Desktop on (and in the bundle), Fennec opens to its window once
 	        // the saved settings are read (see the preferences in pollState).
 	    }
 	}
@@ -206,8 +221,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
 	    if installationPending{return false}
         // Opening Fennec again (Dock, Finder, Spotlight) shows its window when
-        // Fennec Terminal is on, otherwise the menu bar panel.
-        if fennecTerminalOn { openDesktop() } else { showPopupInForeground() }
+        // Fennec Desktop is on, otherwise the menu bar panel.
+        if fennecDesktopOn { openDesktop() } else { showPopupInForeground() }
         return false
     }
 
@@ -265,7 +280,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 menu.addItem(updateItem)
             }
             menu.addItem(.separator())
-            if fennecTerminalOn {
+            if fennecDesktopOn {
                 let open = NSMenuItem(title: L10n.text("ui.open_fennec_window", language: nativeLanguage), action: #selector(openDesktop), keyEquivalent: "")
                 open.target = self
                 menu.addItem(open)
@@ -342,7 +357,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let started = foxMotionStarted
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            let progress = max(0, (Date().timeIntervalSince1970 * 1000 - started) / 900)
+            let progress = max(0, (Date().timeIntervalSince1970 * 1000 - started) / self.foxMotion.duration)
             if progress >= 1 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 timer.invalidate(); self.item.button?.image = icon; self.foxAnimationTimer = nil; return
             }
@@ -944,10 +959,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        }
 	    }
 	    if let preferences=state["settings"] as? [String:Any],preferences["initialized"] as? Bool == true {
-	        if fennecTerminalLaunchPending {
-	            fennecTerminalLaunchPending = false
-	            if fennecTerminalOn { openDesktop() }
+	        // The switch's saved value decides whether the window runs: turning it
+	        // off closes a running window, turning it on opens one.
+	        let desktopWanted = preferences["fennec_desktop"] as? Bool == true
+	        if desktopWanted != fennecDesktopEnabled {
+	            fennecDesktopEnabled = desktopWanted
+	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { openDesktop() }
 	        }
+	        if fennecDesktopLaunchPending {
+	            fennecDesktopLaunchPending = false
+	            if fennecDesktopOn { openDesktop() }
+	        }
+	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
 	        let shared=["theme":preferences["theme"] ?? "system","language":preferences["language"] ?? nativeLanguage,"permission_mode":preferences["permission_mode"] ?? "ask"]
 	        if lastDesktopSettings.map({NSDictionary(dictionary:$0) != NSDictionary(dictionary:shared)}) ?? true {lastDesktopSettings=shared;desktop.update(["settings":shared])}
@@ -1005,25 +1028,22 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         let runtime = state["runtime"] as? [String:Any] ?? [:]
         let events = runtime["events"] as? [String:[String:String]] ?? [:]
-        preparationState = events["runtime_progress"] ?? [:]
+        preparationState = runtime["preparation"] as? [String:String] ?? events["runtime_progress"] ?? [:]
         if let id = runtime["runtime_id"] as? String { preparationState["runtime_id"] = id }
-        if runtime["stage"] as? String == "failed" {
+        if runtime["preparation"] == nil, runtime["stage"] as? String == "failed" {
             preparationState["stage"] = "failed"
             // Keep the specific reason the UI can act on (out of credits: add
             // credits); anything else is the generic preparation failure.
             if preparationState["status"] != "billing_restricted" { preparationState["status"] = "runtime_preparation_failed" }
-            // The daemon retries this failure on its own (FEN-97): show it
-            // reconnecting, like an unreachable computer, not a Retry prompt.
             if runtime["retrying"] as? Bool == true {
-                preparationState["stage"] = "unreachable"
-                preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
+                preparationState["stage"] = "setup_retrying"
             }
         }
         if runtime["stage"] as? String == "offline" || runtime["offline"] as? Bool == true || (!online && authorized && runtime["stage"] as? String != "disabled") {
             preparationState["stage"] = "offline"
             preparationState["status"] = "network_offline"
         }
-        if online, runtime["stage"] as? String == "unreachable" {
+        if online, preparationState["stage"] == "unreachable" || runtime["stage"] as? String == "unreachable" {
             preparationState["stage"] = "unreachable"
             preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
         }
@@ -1362,7 +1382,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         if action.hasPrefix("update-open-url:"),let data=String(action.dropFirst(16)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let text=params["url"] as? String,let url=URL(string:text),url.scheme=="https",(url.host=="github.com" || url.host=="runta.com" || url.host?.hasSuffix(".runta.com")==true || url.host=="runta.xyz" || url.host?.hasSuffix(".runta.xyz")==true) {NSWorkspace.shared.open(url);return}
-        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; renderRefreshActivity(); return }
+        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
         if action.hasPrefix("toggle-takeover:") { let agent = String(action.dropFirst(16)); mutate("takeover.set",["agent":agent,"enabled":!takeoverAgents.contains(agent)]); return }
         if action.hasPrefix("approve:") || action.hasPrefix("deny:") { let id = String(action.split(separator:":",maxSplits:1).last ?? ""); mutate("approvals.decide",["id":id,"allow":action.hasPrefix("approve:")]); return }
@@ -1484,7 +1504,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "fox-motion-ready":
             guard popup.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
             animateFoxIcon()
-            if let data = try? JSONSerialization.data(withJSONObject: ["started":foxMotionStarted,"duration":900,"frames":foxMotionFrames]) {
+            if let data = try? JSONSerialization.data(withJSONObject: ["started":foxMotionStarted,"duration":foxMotion.duration,"frames":foxMotionFrames]) {
                 web.evaluateJavaScript("window.animateFox?.(\(String(decoding:data,as:UTF8.self)))", completionHandler:nil)
             }
         case "ready","refresh": lastState = nil; pollState(); refreshAgents(); renderLoginItem()
@@ -1515,7 +1535,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         // JAR-13: Add my own agent opens the Fennec window's New Request box.
         case "add-own-agent":
-            if fennecTerminalOn {
+            if fennecDesktopOn {
                 popupPresentationID = nil
                 popup.orderOut(nil)
                 pushDesktopState()

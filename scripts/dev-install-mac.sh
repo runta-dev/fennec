@@ -23,11 +23,18 @@
 #
 # Steps: lock, fetch, checkout, build, codesign check, back up (keeping the
 # newest 5 backups), install, open, verify. Stopping the app drops the cloud agents' ssh relay, so start this
-# detached and poll the log; the last line is INSTALL_OK, SKIP or FAILED:
+# detached; the last line of its log is INSTALL_OK, SKIP or FAILED:
 #
 #   nohup scripts/dev-install-mac.sh --tag FEN-148 <sha> \
 #     > /tmp/fennec-dev-install-FEN-148.log 2>&1 < /dev/null &
+#
+# Wait for it with scripts/dev-install-wait.sh (one ssh call that returns when
+# the log is final), not by polling `tail` over ssh: every ssh command runs
+# through the Fennec daemon's relay (FEN-468).
 set -eu
+# A step that fails under set -e (a compile error, say) would end the log
+# without a result line, and dev-install-wait.sh would wait out its timeout.
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 
 main() {
   force=0
@@ -92,7 +99,7 @@ main() {
 }
 
 step() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
-fail() { echo "FAILED: $*" >&2; exit 1; }
+fail() { echo "FAILED: $*" >&2; trap - EXIT; exit 1; }
 
 acquire_lock() {
   lock="$state_dir/build.lock"

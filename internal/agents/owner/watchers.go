@@ -1,0 +1,441 @@
+package owner
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"fennec/internal/board"
+)
+
+// Watchers (FEN-441): the owner agent declares its own watchers. Creating
+// one needs no approval (#494): it starts at once and a restrained notice in
+// the channel tells the person, who can stop it from the Triggers tab (the
+// notice has no Stop button since FEN-456). Changing what one does,
+// its logic, or retiring it still posts a proposal card the person approves
+// or rejects with one click. Rejections and stops come back from
+// action=list and refuse a watcher like one the person turned down; the
+// person's feedback weighs watchers in the ledger (FEN-442).
+
+var watcherTool = map[string]any{
+	"name": "watcher",
+	"description": "Your own routines: small programs you write that run on the cloud computer without you, watch anything, and wake you when something you care about happens, so you can follow up on your own. People see these as Routines; use that name and the localized routine term in Chinese. Internal watcher and trigger identifiers remain compatible. " +
+		"A trigger is any process: a bash one-liner, a python or node script, a go or rust program; a check that runs and exits (run again later), or one that keeps running (tail -F a log, hold a websocket, watch files). The condition is yours, in the script: Fennec has no fixed parameters for it. " +
+		board.TriggerProtocol + " " +
+		"action=list shows this project's triggers (with how often each fired), proposals waiting, and the ones the person stopped or rejected, with their reasons: read it before creating one. action=show name=… gives one trigger's script, state and the last lines of its log, to debug or change it. " +
+		"action=create starts a new routine at once, no approval needed: a plain Markdown notice in the channel tells the person its ongoing purpose; they open its detail from Routines to see results or stop it. Do not promise it runs immediately: first, events, and script conditions determine when it acts. " +
+		"action=update changes an active trigger: a new script (run, files) or every posts a proposal card the person approves, and takes effect the moment they do; changing only title, what, icon, why, expect or note applies at once. " +
+		"action=retire proposes retiring an active trigger (needs name, why); a one-shot trigger retires itself with RETIRE. " +
+		"action=update with logic proposes a new version of how a built-in trigger judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
+		"action=reason saves the person's reason for rejecting a card or stopping a trigger (needs proposal: the card's or notice's message id, and text: their reason in their words), when they tell you why afterwards, e.g. in a reply quoting it; it goes to the project's knowledge so the idea isn't tried again. " +
+		"The notice or card is the message: don't also describe it in a post.",
+	"inputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"action":   map[string]any{"type": "string", "enum": []string{"list", "show", "create", "update", "retire", "reason"}},
+			"proposal": map[string]any{"type": "integer", "description": "reason: the rejected card's message id (#N)."},
+			"text":     map[string]any{"type": "string", "description": "reason: the person's reason, in their words."},
+			"name":     map[string]any{"type": "string", "description": "show, create, update, retire: the trigger's id, lowercase with dashes, e.g. ci-main or fen-12-recheck."},
+			"title":    map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
+			"what":     map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Triggers list shows it under the title."},
+			"icon":     map[string]any{"type": "string", "description": "create (update to redraw): the trigger's icon, an SVG you draw for it, shown beside its title. " + iconRules},
+			"run":      map[string]any{"type": "string", "description": "create, update: the command that starts it, run with sh -c in its folder (where files are), e.g. a bash one-liner, `python3 check.py`, `node watch.js`, or `test -x ./w || go build -o w main.go; exec ./w`. May be left out when files has one file with a #! line."},
+			"files": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"},
+				"description": "create, update: the script's source files, by name (e.g. {\"check.py\": \"#!/usr/bin/env python3\\n…\"}); at most 8 files, 32 KB in all. On update, the files given replace all of them."},
+			"every": map[string]any{"type": "string", "description": "create, update: optional, for a check that exits: start it again this long after it exits (e.g. 10m, 6h, at least 1m; default 10m; the script's own NEXT wins). Its runs are also cut off after half of it (1–5 min). Leave it out for a process that keeps running."},
+			"note":  map[string]any{"type": "string", "description": "create, update: what you want to do when it fires; it is given back to you with every fire."},
+			"why":   map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the notice or card shows it."},
+			"from":  map[string]any{"type": "string", "description": "create: the thread this trigger was learned from, when it makes a one-off request standing (the one-off request itself, e.g. the \"fix CI\" thread just filed; while it is open a fix trigger files nothing and takes over once it is done); the notice names it."},
+			"focus": map[string]any{"type": "string", "description": "create, update: the AGENDA.md milestone (its line in Now or Next) this trigger measures, copied from it (FEN-471): its script reads the milestone's number and fires when it changes."},
+			"fix": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title"},
+				"description": "create: make it a standing fix. When it fires, a thread to fix what it reported is filed at once (you are not woken), unless one of its threads already works on the same failure; a failure that comes back after its thread was done is filed again. Each fire's failures (or its summary) are the failures; its link and detail go into the thread, so put what the fixing agent needs there (the failing run's link, the failed jobs and log lines).",
+				"properties": map[string]any{
+					"title": map[string]any{"type": "string", "description": "the filed threads' title, in the person's language, e.g. \"Fix CI on main\"."},
+					"brief": map[string]any{"type": "string", "description": "what the fixing agent should do beyond the listed failures (how to verify, where to push)."},
+					"known": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "failures already known (e.g. agents reported them failing on main), one line each with where (FEN-450); its first thread includes them."},
+				}},
+			"expect": map[string]any{"type": "string", "description": "create, update: roughly how often you expect it to fire, in the person's language, e.g. \"about once, tomorrow\"."},
+			"logic": map[string]any{"type": "object",
+				"description": "update, name=board-patrol: its whole stuck logic, e.g. {\"stuck\": {\"after\": \"20m\", \"command_running\": \"longer\", \"command_after\": \"90m\", \"slow\": [{\"words\": [\"profil\", \"CPU\"], \"after\": \"1h\", \"why\": \"profiling runs are silent for long\"}]}}. after: no output this long means stuck; command_running: what a command still running changes (same, longer = stuck only after command_after, skip = never stuck while it runs); slow: kinds of threads, by words in their title, that may be silent longer."},
+		},
+		"required":             []string{"action"},
+		"additionalProperties": false,
+	},
+}
+
+type watcherInput struct {
+	Action, Name, Title, What, Icon, Every, Why, Expect, Text, From, Note, Focus string
+	Run                                                                          *string
+	Files                                                                        map[string]string
+	Fix                                                                          *board.FixRule
+	Proposal                                                                     int
+	Logic                                                                        json.RawMessage
+}
+
+func (t Tools) watcher(raw json.RawMessage) (string, error) {
+	var in watcherInput
+	if json.Unmarshal(raw, &in) != nil {
+		return "", errors.New("invalid arguments")
+	}
+	name := strings.TrimSpace(strings.ToLower(in.Name))
+	f, err := t.Store.Watchers(t.Project)
+	if err != nil {
+		return "", err
+	}
+	seen := 0
+	if t.Seen != nil {
+		seen = *t.Seen
+	}
+	switch in.Action {
+	case "list":
+		return listWatchers(f, t.zone()), nil
+	case "show":
+		cur := f.Find(name)
+		if cur == nil {
+			return "", fmt.Errorf("no trigger %q (action=list)", name)
+		}
+		return t.showWatcher(*cur), nil
+	case "create":
+		w := board.Watcher{Name: name}
+		if err := in.apply(&w); err != nil {
+			return "", err
+		}
+		drew := setIcon(&w, in.Icon)
+		if err := w.Normalize(); err != nil {
+			return "", err
+		}
+		if err := t.checkRef(w); err != nil {
+			return "", err
+		}
+		if r := f.RejectedLike(board.ProposeCreate, w); r != nil {
+			verb := "rejected"
+			if r.Stopped {
+				verb = "stopped"
+			}
+			return "", fmt.Errorf("the person %s a watcher like this on %s (%s): %s. Don't start it again unless they ask for it", verb, day(r.At, t.zone(), "2006-01-02"), r.Title, reasonOr(r.Reason))
+		}
+		if strings.TrimSpace(in.Why) == "" {
+			return "", errors.New("create needs why: the notice tells the person why you started it")
+		}
+		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeCreate, w, in.Why, seen)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Routine %s added (watcher action=show name=%s shows its log). Notice #%d tells the person; they manage it from Routines. Its first run follows its configured timing and conditions. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
+	case "update":
+		if len(in.Logic) > 0 && string(in.Logic) != "null" {
+			// FEN-442: a new version of a built-in watcher's logic.
+			if strings.TrimSpace(in.Why) == "" {
+				return "", errors.New("a logic change needs why, for the card: the outcomes it rests on")
+			}
+			m, err := t.Store.ProposeWatcherLogic(t.Project, name, in.Logic, in.Why, seen)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Proposal card #%d posted; %s keeps its current logic (v%d) until the person approves the change. Don't repeat it in a post.", m.ID, name, m.Proposal.Logic.From), nil
+		}
+		cur := f.Find(name)
+		if cur == nil || cur.State != board.WatcherActive {
+			return "", fmt.Errorf("no active watcher %q (action=list)", name)
+		}
+		next := *cur
+		if err := in.apply(&next); err != nil {
+			return "", err
+		}
+		drew := setIcon(&next, in.Icon)
+		if err := next.Normalize(); err != nil {
+			return "", err
+		}
+		if err := t.checkRef(next); err != nil {
+			return "", err
+		}
+		if !behaviourChanged(*cur, next) {
+			if _, err := t.Store.UpdateWatcher(t.Project, name, func(w *board.Watcher) { *w = next }); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Updated %s (its words, note or icon only; no approval needed).", name) + drew, nil
+		}
+		if strings.TrimSpace(in.Why) == "" {
+			return "", errors.New("update changes what it does: give why, for the card")
+		}
+		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeUpdate, next, in.Why, seen)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Proposal card #%d posted; %s keeps running as it is until the person approves the change, which then takes effect at once.", m.ID, name) + drew, nil
+	case "retire":
+		cur := f.Find(name)
+		if cur == nil || cur.State != board.WatcherActive {
+			return "", fmt.Errorf("no active watcher %q (action=list)", name)
+		}
+		if r := f.RejectedLike(board.ProposeRetire, *cur); r != nil && cur.Activated != nil && r.At.After(*cur.Activated) {
+			return "", fmt.Errorf("the person kept %s when you proposed retiring it on %s: %s", name, day(r.At, t.zone(), "2006-01-02"), reasonOr(r.Reason))
+		}
+		m, err := t.Store.ProposeWatcher(t.Project, board.ProposeRetire, board.Watcher{Name: name}, in.Why, seen)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Proposal card #%d posted; %s keeps running until the person approves.", m.ID, name), nil
+	case "reason":
+		text := strings.TrimSpace(in.Text)
+		if in.Proposal < 1 || text == "" {
+			return "", errors.New("reason needs proposal (the card's id) and text")
+		}
+		c, err := t.Store.Main(t.Project)
+		if err != nil {
+			return "", err
+		}
+		for _, m := range c.Messages {
+			if m.ID == in.Proposal && m.Proposal != nil && m.Proposal.State != board.ProposalRejected && m.Proposal.State != board.ProposalStopped {
+				return "", fmt.Errorf("#%d is %s, not rejected or stopped", m.ID, m.Proposal.State)
+			}
+		}
+		if _, err := t.Store.DecideWatcher(t.Project, in.Proposal, board.DecideReject, t.Author, text); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Saved the reason on card #%d and in the project's knowledge.", in.Proposal), nil
+	}
+	return "", errors.New("action is list, create, update, retire or reason")
+}
+
+// apply sets the fields given on w. A script (run, files) makes it a
+// script trigger (FEN-458); an older thread / timer / command watcher given
+// one becomes one, its fixed rules dropped.
+func (in watcherInput) apply(w *board.Watcher) error {
+	set := func(dst *string, v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			*dst = v
+		}
+	}
+	set(&w.Title, in.Title)
+	set(&w.What, in.What)
+	set(&w.Why, in.Why)
+	set(&w.Expect, in.Expect)
+	set(&w.From, in.From)
+	set(&w.Focus, in.Focus)
+	set(&w.Wake.Note, in.Note)
+	if in.Fix != nil {
+		fix := *in.Fix
+		w.Fix = &fix
+	}
+	if in.Run != nil || in.Files != nil {
+		src := board.WatchSource{Kind: board.WatchScript}
+		if w.Watch.Kind == board.WatchScript {
+			src = w.Watch
+		}
+		if in.Run != nil {
+			src.Run = strings.TrimSpace(*in.Run)
+		}
+		if in.Files != nil {
+			src.Files = in.Files
+		}
+		if w.Watch.Kind != board.WatchScript {
+			w.Every, w.First, w.Retire = 0, 0, board.RetireRule{}
+			w.Wake = board.WakeRule{On: board.WakeFire, Note: w.Wake.Note}
+		}
+		w.Watch = src
+	}
+	if strings.TrimSpace(in.Every) != "" {
+		d, err := board.ParseSpan(in.Every)
+		if err != nil {
+			return fmt.Errorf("every: %v", err)
+		}
+		w.Every = d
+	}
+	if w.Watch.Kind == "" {
+		return errors.New("create needs the script: run (a command) and/or files")
+	}
+	return nil
+}
+
+// checkRef refuses a thread watcher on a thread of another project.
+func (t Tools) checkRef(w board.Watcher) error {
+	if w.Watch.Kind != board.WatchThread {
+		return nil
+	}
+	_, _, err := t.find(w.Watch.Ref)
+	return err
+}
+
+// behaviourChanged: next watches, checks, wakes or retires differently.
+// iconRules is how the owner agent is told to draw a watcher's icon
+// (FEN-445): the desktop's own icon style.
+const iconRules = `One <svg viewBox="0 0 24 24"> of 1 to 6 simple shapes (path, circle, ellipse, rect, line, polyline, polygon) that says what it watches at a glance, e.g. a clock for a recheck later, a branch for CI, a document for a page. Line icon only, like Lucide: strokes with no fill (fill="none"), stroke="currentColor" or no stroke attribute, no colours, gradients, text, emoji, images, styles, scripts or links. Use the whole grid like the app's own icons: keep lines between about 1.5 and 22.5 (a round icon is a circle r=10.5 at 12,12; a square one about 19 wide), so it is as large as the icons beside it. The stroke width, caps and joins are set for you (1.85, i.e. 1.23 px at 16 px; round), so draw with clear gaps: nothing closer than 3 units. Under 4 KB.`
+
+// setIcon puts the icon the agent drew on w, rebuilt by the sanitizer, and
+// says what happened to it for the tool's answer: nothing when it passed
+// or none was given, else why it was refused (the default glyph shows).
+func setIcon(w *board.Watcher, raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	icon, err := board.SanitizeWatcherIcon(raw)
+	if err != nil {
+		return fmt.Sprintf(" The icon was refused (%v), so the default one shows; redraw it with action=update name=%s icon=….", err, w.Name)
+	}
+	w.Icon = icon
+	return ""
+}
+
+func behaviourChanged(cur, next board.Watcher) bool {
+	a, _ := json.Marshal([]any{cur.Watch, cur.Every, cur.First, cur.Wake.On, cur.Wake.Statuses, cur.Retire})
+	b, _ := json.Marshal([]any{next.Watch, next.Every, next.First, next.Wake.On, next.Wake.Statuses, next.Retire})
+	return string(a) != string(b)
+}
+
+func reasonOr(r string) string {
+	if r == "" {
+		return "no reason given"
+	}
+	return r
+}
+
+// listWatchers is action=list's answer.
+func listWatchers(f board.WatcherFile, loc *time.Location) string {
+	var b strings.Builder
+	var live, past []board.Watcher
+	for _, w := range f.Watchers {
+		if w.State == board.WatcherActive || w.State == board.WatcherProposed {
+			live = append(live, w)
+		} else {
+			past = append(past, w)
+		}
+	}
+	if len(live) == 0 {
+		b.WriteString("No watchers of yours are active or proposed. (The board patrol is built in; see the ingestion tool.)\n")
+	}
+	for _, w := range live {
+		fmt.Fprintf(&b, "## %s (%s): %s\n", w.Title, w.Name, w.State)
+		if w.State == board.WatcherProposed {
+			fmt.Fprintf(&b, "Waiting for the person (card #%d).\n", w.Proposal)
+		}
+		if w.Watch.Kind == board.WatchScript {
+			fmt.Fprintf(&b, "Runs %s (action=show for its script and log).\n", w.WatchLine())
+		} else {
+			fmt.Fprintf(&b, "Older fixed watcher: watches %s every %s; wakes on %s; retires %s. Give it a script (run/files) to make it a script trigger.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine(loc))
+		}
+		if w.Wake.Note != "" {
+			fmt.Fprintf(&b, "When woken: %s\n", w.Wake.Note)
+		}
+		if w.Fix != nil {
+			fmt.Fprintf(&b, "Standing fix: files \"%s\" threads (%d filed so far).\n", w.Fix.Title, fixThreads(w))
+		}
+		if w.From != "" {
+			fmt.Fprintf(&b, "Learned from %s.\n", w.From)
+		}
+		if w.Focus != "" {
+			fmt.Fprintf(&b, "Measures the milestone: %s\n", w.Focus)
+		}
+		if w.Activated != nil {
+			fmt.Fprintf(&b, "Active since %s; %d checks, %d wakes", stamp(*w.Activated, loc, "2006-01-02 15:04"), w.Stats.Checks, w.Stats.Wakes)
+			if w.Stats.LastWake != nil {
+				fmt.Fprintf(&b, ", last %s", stamp(*w.Stats.LastWake, loc, "2006-01-02 15:04"))
+			}
+			if w.Stats.Failures > 0 {
+				fmt.Fprintf(&b, ", %d failed checks", w.Stats.Failures)
+			}
+			b.WriteString(".\n")
+		}
+		if w.Auto {
+			b.WriteString("Created directly (low risk).\n")
+		}
+		b.WriteString("\n")
+	}
+	if len(past) > 0 {
+		b.WriteString("# Retired\n")
+		for _, w := range past[max(0, len(past)-10):] {
+			why := w.RetiredWhy
+			if w.State == board.WatcherRejected {
+				why = "rejected"
+			}
+			fmt.Fprintf(&b, "- %s (%s): %s\n", w.Title, w.Name, why)
+		}
+		b.WriteString("\n")
+	}
+	if len(f.Rejected) > 0 {
+		b.WriteString("# Watchers the person stopped and proposals they rejected (don't start or propose these or anything like them again unless asked)\n")
+		for i := len(f.Rejected) - 1; i >= 0 && i >= len(f.Rejected)-20; i-- {
+			r := f.Rejected[i]
+			action := "rejected " + r.Action
+			if r.Stopped {
+				action = "stopped"
+			}
+			fmt.Fprintf(&b, "- %s %s %s (%s, %s): %s\n", day(r.At, loc, "2006-01-02"), action, r.Title, r.Name, r.Watch, reasonOr(r.Reason))
+		}
+	}
+	return b.String()
+}
+
+func init() {
+	toolList = append(toolList, watcherTool)
+	ownerTools = append(ownerTools, map[string]any{"type": "function", "function": map[string]any{
+		"name": watcherTool["name"], "description": watcherTool["description"], "parameters": watcherTool["inputSchema"],
+	}})
+}
+
+// fixThreads counts the threads a fix watcher filed.
+func fixThreads(w board.Watcher) int {
+	seen := map[int]bool{}
+	for _, r := range w.Stats.Fixes {
+		seen[r.Number] = true
+	}
+	return len(seen)
+}
+
+// showWatcher is action=show's answer: one trigger as it is, its script and
+// the end of its log (FEN-458), so the owner agent can debug or change it.
+func (t Tools) showWatcher(w board.Watcher) string {
+	var b strings.Builder
+	loc := t.zone()
+	fmt.Fprintf(&b, "## %s (%s): %s\n", w.Title, w.Name, w.State)
+	if w.What != "" {
+		fmt.Fprintf(&b, "What: %s\n", w.What)
+	}
+	if w.Why != "" {
+		fmt.Fprintf(&b, "Why: %s\n", w.Why)
+	}
+	if w.Wake.Note != "" {
+		fmt.Fprintf(&b, "Note for when it fires: %s\n", w.Wake.Note)
+	}
+	if w.Fix != nil {
+		fmt.Fprintf(&b, "Standing fix: files \"%s\" threads (%d filed so far).\n", w.Fix.Title, fixThreads(w))
+	}
+	fmt.Fprintf(&b, "Checks/runs %d, fires %d, failed runs %d", w.Stats.Checks, w.Stats.Wakes, w.Stats.Failures)
+	if w.Stats.LastCheck != nil {
+		fmt.Fprintf(&b, ", last run ended %s", stamp(*w.Stats.LastCheck, loc, "2006-01-02 15:04"))
+	}
+	if w.Stats.LastWake != nil {
+		fmt.Fprintf(&b, ", last fire %s", stamp(*w.Stats.LastWake, loc, "2006-01-02 15:04"))
+	}
+	if w.Stats.Next != nil {
+		fmt.Fprintf(&b, ", next run %s", stamp(*w.Stats.Next, loc, "2006-01-02 15:04"))
+	}
+	b.WriteString(".\n")
+	if w.Watch.Kind != board.WatchScript {
+		fmt.Fprintf(&b, "Older fixed watcher: %s every %s, wakes on %s, retires %s.\n", w.WatchLine(), w.Every, w.Wake.On, w.RetireLine(loc))
+		return b.String()
+	}
+	dir := t.Store.TriggerDir(t.Project, w.Name)
+	fmt.Fprintf(&b, "Folder on the cloud computer: %s (src/ its files, state/ kept between runs)\n", dir)
+	if w.Watch.Run != "" {
+		fmt.Fprintf(&b, "run: %s\n", w.Watch.Run)
+	}
+	if w.Every > 0 {
+		fmt.Fprintf(&b, "every: %s\n", w.Every)
+	}
+	for _, n := range w.Watch.FileNames() {
+		fmt.Fprintf(&b, "\n### %s\n```\n%s\n```\n", n, strings.TrimRight(w.Watch.Files[n], "\n"))
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "output.log")); err == nil {
+		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+		lines = lines[max(0, len(lines)-40):]
+		fmt.Fprintf(&b, "\n### Last lines of its log (output.log; \"! \" is stderr)\n```\n%s\n```\n", strings.Join(lines, "\n"))
+	} else {
+		b.WriteString("\nNo log yet: it hasn't run.\n")
+	}
+	return b.String()
+}

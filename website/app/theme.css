@@ -1,0 +1,249 @@
+/* Light and dark theme tokens and overrides for all Fennec website pages. */
+:root {
+  --surface-subtle: #fafafa;
+  --surface-hover: rgba(0, 0, 0, 0.035);
+  --card: #ffffff;
+  --border-strong: #d4d4da;
+  --perm-danger: #9e420b;
+  --hl-card-bg: #ffffff;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.theme-toggle {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.theme-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.theme-toggle:active {
+  transform: scale(0.94);
+}
+
+/* Dark theme: applies when explicitly chosen OR when system prefers dark and user hasn't chosen light. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0f12;
+  --surface: #15171c;
+  --surface-subtle: #15171c;
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --card: #1b1d24;
+  --sidebar: #13151a;
+  --text: #eceef2;
+  --muted: #989ba6;
+  --faint: #676a75;
+  --border: #262932;
+  --border-strong: #383c48;
+  --primary: #f28629;
+  --primary-hover: #fa943a;
+  --primary-soft: #1f222b;
+  --green: #45c47c;
+  --perm-danger: #f59a5e;
+  --hl-card-bg: #1b1d24;
+}
+
+:root[data-theme="dark"] body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .site-header {
+  background: rgba(14, 15, 18, 0.78);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="dark"] .nav-download,
+:root[data-theme="dark"] .primary {
+  background: #f3f4f6;
+  color: #111216;
+}
+
+:root[data-theme="dark"] .secondary {
+  background: #1c1f27;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+:root[data-theme="dark"] .fennec-landing .button:hover {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="dark"] .hero h1 span,
+:root[data-theme="dark"] .landing-section-heading h2 > span,
+:root[data-theme="dark"] .intro-section h2 span,
+:root[data-theme="dark"] .cu-bench h2 span {
+  color: #8b8f9c;
+}
+
+:root[data-theme="dark"] .platform-note {
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .benefit-proof,
+:root[data-theme="dark"] .setup-costs,
+:root[data-theme="dark"] .mobile-stage,
+:root[data-theme="dark"] .cli-card,
+:root[data-theme="dark"] .cu-table-card {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .benefit-proof:hover,
+:root[data-theme="dark"] .setup-costs:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .resume-proof > code > span {
+  color: var(--primary);
+}
+
+:root[data-theme="dark"] .cu-steps li::before {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .cu-table th,
+:root[data-theme="dark"] .cu-table td {
+  border-top-color: var(--border);
+}
+
+:root[data-theme="dark"] .cu-bar {
+  background: #252832;
+}
+
+:root[data-theme="dark"] .fennec-window {
+  border-color: #2e3038;
+  background: #1c1d21;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+/* HeroLoop dark mode */
+:root[data-theme="dark"] .hero-loop .hl-bezel { fill: #181a20; stroke: #2c303a; }
+:root[data-theme="dark"] .hero-loop .hl-term { fill: #0e0f12; }
+:root[data-theme="dark"] .hero-loop .hl-dot { fill: #2c303a; }
+:root[data-theme="dark"] .hero-loop .hl-type-cover { fill: #0e0f12; }
+:root[data-theme="dark"] .hero-loop .hl-base { fill: #22252e; stroke: #303440; }
+:root[data-theme="dark"] .hero-loop .hl-notch { fill: #353945; }
+:root[data-theme="dark"] .hero-loop .hl-arc,
+:root[data-theme="dark"] .hero-loop .hl-phone-link,
+:root[data-theme="dark"] .hero-loop .hl-phone-arrow { stroke: #3f4350; }
+:root[data-theme="dark"] .hero-loop .hl-panel { fill: #15171c; stroke: #262932; }
+:root[data-theme="dark"] .hero-loop .hl-card { fill: #1b1d24; stroke: #2a2e38; }
+:root[data-theme="dark"] .hero-loop .hl-block:not(.hl-block-accent) { fill: #363a46; }
+:root[data-theme="dark"] .hero-loop .hl-tick { fill: #444855; }
+:root[data-theme="dark"] .hero-loop .hl-capsule rect { fill: #1b1d24; }
+
+/* WorkflowArchitecture dark mode */
+:root[data-theme="dark"] .workflow-architecture {
+  --diagram-surface: #15171c;
+  --diagram-card: #1b1d24;
+  --diagram-text: #eceef2;
+  --diagram-muted: #989ba6;
+  --diagram-line: #262932;
+  --diagram-accent: #f28629;
+}
+
+:root[data-theme="dark"] .architecture-side:hover {
+  border-color: #363a47;
+}
+
+:root[data-theme="dark"] .architecture-box:hover {
+  border-color: #3a3e4c;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .architecture-link {
+  color: #6f7380;
+}
+
+/* MagpieArchitecture dark mode */
+:root[data-theme="dark"] .magpie-architecture {
+  --magpie-hub-bg: #0b0c10;
+  --magpie-hub-border: #2e323d;
+  --magpie-hub-border-hover: #3f4454;
+  --magpie-hub-fg: #f3f3f5;
+  --magpie-hub-muted: #8f919b;
+  --magpie-hub-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
+  --magpie-hub-shadow-hover: 0 20px 44px rgba(0, 0, 0, 0.6);
+  --magpie-panel-bg: #15171c;
+  --magpie-fennec-line: #3a3e4a;
+  background: #15171c;
+  border-color: #262932;
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .magpie-agent-card,
+:root[data-theme="dark"] .magpie-provider-card {
+  background: #1b1d24;
+  border-color: #2a2e38;
+}
+
+:root[data-theme="dark"] .magpie-agent-card:hover,
+:root[data-theme="dark"] .magpie-provider-card:hover {
+  border-color: #3d4250;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .magpie-agent-more {
+  background: #181a20;
+}
+
+:root[data-theme="dark"] .magpie-dot {
+  border-color: #454956;
+  background: #1b1d24;
+}
+
+:root[data-theme="dark"] .magpie-wire-base {
+  stroke: #343844;
+}
+
+/* PermissionShowcase dark shadow adjustment */
+:root[data-theme="dark"] .perm-menu {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+/* Monochrome black brand SVGs invert cleanly in dark mode; Kimi swaps to dark variant keeping its blue dot. */
+:root[data-theme="dark"] img[src$="/pi.svg"],
+:root[data-theme="dark"] img[src$="/opencode.svg"],
+:root[data-theme="dark"] img[src$="/xai.svg"],
+:root[data-theme="dark"] img[src$="/cursor.svg"],
+:root[data-theme="dark"] img[src$="/chatgpt.svg"],
+:root[data-theme="dark"] img[src$="/tmux.svg"],
+:root[data-theme="dark"] img[src$="/zai.svg"],
+:root[data-theme="dark"] img[src$="/openrouter.svg"],
+:root[data-theme="dark"] img[src$="/copilot.svg"],
+:root[data-theme="dark"] img[src$="/ollama.svg"],
+:root[data-theme="dark"] img[src$="/lmstudio.svg"],
+:root[data-theme="dark"] img[src$="/magpie.svg"] {
+  filter: invert(1) brightness(0.92);
+}
+
+:root[data-theme="dark"] img[src$="/kimi-color.svg"] {
+  content: url("/icons/kimi-color-dark.svg");
+}
+
+@media (max-width: 360px) {
+  .theme-toggle {
+    width: 34px;
+    height: 34px;
+  }
+}

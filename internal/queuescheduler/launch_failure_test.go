@@ -28,14 +28,14 @@ func TestUnconfirmedRunWithoutASessionFails(t *testing.T) {
 		fmt.Errorf("%w: image upload was not confirmed", ErrInputUnconfirmed),
 	} {
 		store := board.Store{Home: t.TempDir(), Role: "cloud"}
-		p, err := store.CreateProject(board.Project{Name: "Work", Queue: 1, Workers: []board.Worker{{Agent: "claude", On: true}}})
+		p, err := store.CreateProject(board.Project{Name: "Work", Workers: []board.Worker{{Agent: "claude", On: true}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err = store.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}}); err != nil {
 			t.Fatal(err)
 		}
-		r, _ := store.CreateRequest(p.ID, "me", "Delete threads", "", "")
+		r, _ := store.CreateRequest(p.ID, "me", "Delete threads", "")
 		s := Scheduler{Store: store, Executor: failedLaunch{launchErr}}
 		step(t, s)
 		got, _ := store.Request(p.ID, r.Number)

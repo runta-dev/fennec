@@ -188,7 +188,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 		prefs := settings.snapshot().(desktopPreferences)
 		return effectiveSandboxPolicy(home, prefs)
 	}
-	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudUnreachable: services.cloudUnreachable}
+	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudConnection: services.cloudConnection}
 	controller.Additional = services.handlers(controller)
 	for method, handler := range services.tailnetHandlers() {
 		controller.Additional[method] = handler
@@ -224,11 +224,12 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installPreviewServer(ctx, services)
 	installPlanResize(ctx, services)
 	installBoard(ctx, services, controller)
+	installSessionsWait(services, controller)
 	installChannels(services, controller)
 	installDesktopWindowSettings(home, controller)
 	installLogExport(home, executable, controller)
 	controller.Settings = func() any {
-		auditRes, _ := auditStore.Query(audit.QueryOptions{Limit: 1})
+		auditRes, _ := auditStore.Query(audit.QueryOptions{SummaryOnly: true})
 		return desktopSettingsResponse(home, settings.snapshot().(desktopPreferences), auditRes.Summary)
 	}
 	controller.Additional["audit.list"] = func(_ context.Context, raw json.RawMessage) (any, error) {

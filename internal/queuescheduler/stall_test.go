@@ -12,14 +12,14 @@ import (
 func runningOnCloud(t *testing.T) (Scheduler, *executorFixture, board.Project, board.Request) {
 	t.Helper()
 	store := board.Store{Home: t.TempDir(), Role: "cloud"}
-	p, err := store.CreateProject(board.Project{Name: "Work", Queue: 1, Workers: []board.Worker{{Agent: "claude", On: true}}})
+	p, err := store.CreateProject(board.Project{Name: "Work", Workers: []board.Worker{{Agent: "claude", On: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = store.SetRouting(board.Routing{Locations: map[string]string{"claude": "cloud"}}); err != nil {
 		t.Fatal(err)
 	}
-	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "", "")
+	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "")
 	ex := &executorFixture{}
 	s := Scheduler{Store: store, Executor: ex}
 	step(t, s)
@@ -113,19 +113,17 @@ func TestStalledAgentThatResumesIsRunningAgain(t *testing.T) {
 	}
 }
 
-func TestStalledRunLetsTheNextRequestStart(t *testing.T) {
-	s, ex, p, r := runningOnCloud(t)
-	next, _ := s.Store.CreateRequest(p.ID, "me", "Next", "", "")
+// FEN-306: a new request starts beside a running one; there is no slot to
+// wait for.
+func TestNextRequestStartsBesideARunningOne(t *testing.T) {
+	s, _, p, r := runningOnCloud(t)
+	next, _ := s.Store.CreateRequest(p.ID, "me", "Next", "")
 	step(t, s)
-	if got, _ := s.Store.Request(p.ID, next.Number); got.Status != board.Queued {
-		t.Fatalf("queue limit ignored: %+v", got)
-	}
-	agentIs(ex, r, "done", time.Now().Add(time.Minute))
-	later(&s, StallAfter+2*time.Minute)
-	step(t, s) // stall
-	step(t, s) // dispatch into the freed slot
 	if got, _ := s.Store.Request(p.ID, next.Number); got.Status != board.Working {
-		t.Fatalf("phantom run still holds the slot: %+v", got)
+		t.Fatalf("next request held back: %+v", got)
+	}
+	if got, _ := s.Store.Request(p.ID, r.Number); got.Status != board.Working {
+		t.Fatalf("running request disturbed: %+v", got)
 	}
 }
 

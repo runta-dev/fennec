@@ -47,15 +47,9 @@ pub fn control_call(method: &str, mut params: Value) -> Result<Value> {
     crate::control::call(method, params)
 }
 
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-pub struct Tag {
-    pub id: String,
-    pub label: String,
-}
-
 /// Where outside messages become the project's requests (FEN-228): a
 /// Discord channel, the web widget, a Slack channel or X mentions. Each
-/// message is a new request with `tags`; `on` pauses the channel.
+/// message is a new request; `on` pauses the channel.
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Channel {
@@ -63,7 +57,6 @@ pub struct Channel {
     pub kind: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub source: String,
-    pub tags: Vec<String>,
     pub on: bool,
 }
 
@@ -75,10 +68,12 @@ pub struct Worker {
     pub on: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Project {
     pub icon: String,
+    /// The icon for dark appearance (FEN-474); empty uses `icon`.
+    pub icon_dark: String,
     pub id: String,
     pub org: String,
     pub key: String,
@@ -86,19 +81,50 @@ pub struct Project {
     pub description: String,
     pub repository: String,
     pub color: String,
-    pub tags: Vec<Tag>,
-    pub queue: usize,
-    pub paused: bool,
     pub sync_status: String,
     /// When this Mac's board replica last synced with the cloud (RFC 3339).
     pub synced_at: String,
     pub workers: Vec<Worker>,
+    /// How threads get their agent (FEN-491): "single" sends them all to
+    /// `agent`; empty or "multiple" picks by what is left of each plan.
+    pub dispatch: String,
+    pub agent: String,
+    /// The agents "multiple" picks among (#896); empty (projects from
+    /// before) picks among the turned-on workers.
+    pub agents: Vec<String>,
     pub channels: Vec<Channel>,
     pub open: usize,
     pub needs_you: usize,
 }
 
 impl Project {
+    /// The project's turned-on agents, in order.
+    pub fn agents_on(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for w in self.workers.iter().filter(|w| w.on) {
+            if !out.contains(&w.agent) {
+                out.push(w.agent.clone());
+            }
+        }
+        out
+    }
+
+    /// What "multiple" picks among: the chosen agents, else the turned-on
+    /// ones (#896, as the board's `Project.Pool`).
+    pub fn pool(&self) -> Vec<String> {
+        if self.agents.is_empty() { self.agents_on() } else { self.agents.clone() }
+    }
+
+    /// The agent every thread goes to when set to one (FEN-491): `agent`,
+    /// else the first turned-on one, as the board picks it.
+    pub fn single_agent(&self) -> Option<String> {
+        if self.dispatch != "single" {
+            return None;
+        }
+        let on = self.agents_on();
+        Some(if self.agent.is_empty() { on.first().cloned().unwrap_or_default() } else { self.agent.clone() })
+    }
+
     pub fn display_name(&self) -> String {
         self.display_copy("starter_queue_name", &self.name, crate::i18n::language())
     }
@@ -122,12 +148,9 @@ impl Project {
         }
     }
 
-    pub fn default_icon(&self, dark: bool) -> Option<&'static str> {
-        (self.is_starter() && self.icon.is_empty()).then_some(if dark {
-            "fennec-ios-dark.png"
-        } else {
-            "fennec-ios-light.png"
-        })
+    /// The flat fox (FEN-380) for a starter project without its own icon.
+    pub fn default_icon(&self) -> Option<&'static str> {
+        (self.is_starter() && self.icon.is_empty()).then_some("fennec-project.png")
     }
 }
 
@@ -146,15 +169,32 @@ pub struct Concept {
     pub status: String,
     pub generated_by: String,
     pub generated_at: String,
+    /// TASTE or AGENDA, which every project has (FEN-449, FEN-470): listed
+    /// first.
+    pub fixed: bool,
+    /// FEN-454: the person's TASTE shared by all their projects (id
+    /// GLOBAL_TASTE), listed before the project's own.
+    pub global: bool,
+    /// The newest logged edits, newest first, each with its reason.
+    pub changes: Vec<KnowledgeChange>,
+    /// FEN-483: the note's version, on a single note's read.
+    pub v: String,
+    /// FEN-492: when each item line of the agenda last changed (RFC 3339),
+    /// keyed by the item's words as `agenda::blocks` reads them; on the
+    /// agenda's read only.
+    pub line_times: std::collections::HashMap<String, String>,
 }
 
+/// One logged edit of a knowledge note (FEN-449).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-pub struct QueueProject {
-    pub project: String,
-    pub limit: usize,
-    pub working: usize,
-    pub queued: Vec<Request>,
+pub struct KnowledgeChange {
+    pub at: String,
+    pub by: String,
+    pub action: String,
+    pub section: String,
+    pub summary: String,
+    pub why: String,
 }
 
 /// The project colors new projects take in turn (the mockup's).
@@ -162,7 +202,7 @@ pub const COLORS: &[&str] = &[
     "#f38d25", "#d97b6f", "#c9a23d", "#5fb08a", "#4fa3b5", "#6f8fd9", "#9a7bd1", "#8a8f98",
 ];
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Message {
     pub id: u64,
@@ -186,33 +226,9 @@ pub struct Message {
 #[serde(default)]
 pub struct External {
     pub name: String,
-    /// discord, widget, slack or x; also the id of its tag.
+    /// discord, widget, slack or x.
     pub channel: String,
     pub context: Option<FeedbackContext>,
-}
-
-impl External {
-    /// The channel as its tag reads: Discord, Widget, Slack, X.
-    pub fn channel_label(&self) -> String {
-        match self.channel.as_str() {
-            "discord" => "Discord".into(),
-            "widget" => "Widget".into(),
-            "slack" => "Slack".into(),
-            "x" => "X".into(),
-            other => other.to_owned(),
-        }
-    }
-
-    /// "iPhone 11 · iOS 18.2 · 1.4.1", or empty.
-    pub fn details(&self) -> String {
-        let Some(c) = &self.context else { return String::new() };
-        [&c.device, &c.os, &c.version]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
@@ -223,7 +239,7 @@ pub struct FeedbackContext {
     pub os: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct PermissionAnswer {
     pub allow: bool,
@@ -253,15 +269,11 @@ pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
 /// (board.AskingFailure, THI-163); shown localized.
 pub const ASKING_FAILURE: &str = "The agent is asking a question in its session";
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Request {
     pub number: u64,
     pub title: String,
-    /// The first tag; `tags` has them all once there are several (THI-133).
-    /// Read them with `tag_list`.
-    pub tag: String,
-    pub tags: Vec<String>,
     pub status: String,
     pub author: String,
     pub created: String,
@@ -285,6 +297,23 @@ pub struct Request {
     /// Set when the agent closed the request itself with a reason
     /// (board.Closure, FEN-220); the thread ends with it while resolved.
     pub closed: Option<Closure>,
+    /// FEN-330: one line of what was asked, for the Sessions card (lists
+    /// only): the person's own words, else the first message.
+    pub snippet: String,
+    /// FEN-330: the person's own words from the project's channel, when the
+    /// owner agent filed the thread (single-request fetch only).
+    pub origin: Option<Origin>,
+}
+
+/// What the person said in the project's channel that a thread was filed
+/// from (board.Origin, FEN-330).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Origin {
+    pub author: String,
+    pub body: String,
+    pub attachments: Vec<Attachment>,
+    pub at: String,
 }
 
 /// An agent closing its request with a reason (board.Closure).
@@ -335,11 +364,6 @@ pub struct Answer {
 }
 
 impl Question {
-    /// The scheduler can type an answer into the session (board.Question.Answerable).
-    pub fn answerable(&self) -> bool {
-        self.app == "claude-code" && matches!(self.kind.as_str(), "question" | "permission")
-    }
-
     pub fn permission(&self) -> bool {
         self.kind == "permission"
     }
@@ -398,7 +422,7 @@ pub struct Mention {
     pub excerpt: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Run {
     pub id: String,
@@ -420,36 +444,6 @@ impl Request {
             .flatten()
     }
 
-    /// The asking question the thread can answer, unless already answered.
-    pub fn answerable(&self) -> Option<&Question> {
-        self.asking()
-            .filter(|q| q.answerable() && self.answer.as_ref().is_none_or(|a| a.question != q.id))
-    }
-
-    /// All of the request's tags, `tag` first (board.Request.TagList): just
-    /// `tag` when `tags` is empty or a build without it changed `tag` since.
-    pub fn tag_list(&self) -> Vec<String> {
-        if self.tags.first() == Some(&self.tag) {
-            self.tags.clone()
-        } else {
-            vec![self.tag.clone()]
-        }
-    }
-
-    pub fn has_tag(&self, id: &str) -> bool {
-        self.tag_list().iter().any(|t| t == id)
-    }
-
-    /// Stores `tags` (non-empty) the way the board does.
-    pub fn set_tags(&mut self, tags: &[String]) {
-        self.tag = tags[0].clone();
-        self.tags = if tags.len() > 1 {
-            tags.to_vec()
-        } else {
-            Vec::new()
-        };
-    }
-
     pub fn active_session<'a>(
         &self,
         sessions: &'a [crate::sessions::Session],
@@ -459,6 +453,26 @@ impl Request {
             .rev()
             .find_map(|run| sessions.iter().find(|s| s.name == run.session))
             .or_else(|| sessions.iter().find(|s| s.name == self.session))
+    }
+}
+
+/// What a window test's board answers (FEN-457), by path, so a test can
+/// drive the real reads; tests use their own project ids, so they don't
+/// see each other's answers.
+#[cfg(test)]
+pub(crate) mod test_board {
+    use serde_json::Value;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    static ANSWERS: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
+
+    pub(crate) fn set(path: &str, value: Value) {
+        ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(path.to_owned(), value);
+    }
+
+    pub(super) fn get(path: &str) -> Option<Value> {
+        ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(path).cloned()
     }
 }
 
@@ -502,19 +516,18 @@ mod thread_tests {
     }
 
     #[test]
-    fn starter_icon_uses_ios_artwork_unless_customized() {
+    fn starter_icon_is_the_flat_fox_unless_customized() {
         let mut project = super::Project { id: "starter".into(), ..Default::default() };
-        assert_eq!(project.default_icon(false), Some("fennec-ios-light.png"));
-        assert_eq!(project.default_icon(true), Some("fennec-ios-dark.png"));
+        assert_eq!(project.default_icon(), Some("fennec-project.png"));
         project.icon = "data:image/png;base64,custom".into();
-        assert!(project.default_icon(false).is_none());
+        assert!(project.default_icon().is_none());
         project.icon.clear();
         project.id = "starter-2".into();
-        assert_eq!(project.default_icon(false), Some("fennec-ios-light.png"));
+        assert_eq!(project.default_icon(), Some("fennec-project.png"));
         project.id = "starter-abc123".into();
-        assert!(project.default_icon(false).is_none());
+        assert!(project.default_icon().is_none());
         project.id = "custom-queue".into();
-        assert!(project.default_icon(false).is_none());
+        assert!(project.default_icon().is_none());
     }
 
     #[test]
@@ -536,18 +549,18 @@ mod thread_tests {
     }
 
     #[test]
-    fn tag_list_reads_old_and_new_requests() {
-        let old: super::Request = serde_json::from_value(serde_json::json!({"tag":"bug"})).unwrap();
-        assert_eq!(old.tag_list(), ["bug"]);
-        let mut r: super::Request =
-            serde_json::from_value(serde_json::json!({"tag":"bug","tags":["bug","desktop"]}))
-                .unwrap();
-        assert_eq!(r.tag_list(), ["bug", "desktop"]);
-        assert!(r.has_tag("desktop") && !r.has_tag("ios"));
-        r.tag = "ios".into(); // changed by a build without tags
-        assert_eq!(r.tag_list(), ["ios"]);
-        r.set_tags(&["feature".into()]);
-        assert!(r.tags.is_empty() && r.tag == "feature");
+    fn old_json_with_tags_still_reads() {
+        let r: super::Request = serde_json::from_value(
+            serde_json::json!({"number":7,"tag":"bug","tags":["bug","ios"],"tag_auto":true}),
+        )
+        .unwrap();
+        assert_eq!(r.number, 7);
+        let p: super::Project = serde_json::from_value(serde_json::json!({
+            "id":"fennec","tags":[{"id":"bug","label":"Bug"}],
+            "channels":[{"id":"discord-1","kind":"discord","tags":["discord"],"on":true}]
+        }))
+        .unwrap();
+        assert_eq!(p.channels[0].kind, "discord");
     }
 
     #[test]
@@ -573,6 +586,14 @@ fn command() -> Option<String> {
 pub fn call(method: &str, path: &str, body: Option<Value>) -> Result<Value> {
     if let Some(result) = crate::preview::call(method, path) {
         return result;
+    }
+    #[cfg(test)]
+    if let Some(value) = test_board::get(path) {
+        // A test's failing read (FEN-483): {"test_error": "<message>"}.
+        if let Some(message) = value.get("test_error").and_then(Value::as_str) {
+            bail!("{message}");
+        }
+        return Ok(value);
     }
     if crate::control::available() {
         return control_call(
@@ -645,14 +666,6 @@ pub fn requests(project: &str) -> Result<Vec<Request>> {
     )?)?)
 }
 
-pub fn request(project: &str, n: u64) -> Result<Request> {
-    Ok(serde_json::from_value(call(
-        "GET",
-        &format!("/v1/projects/{project}/requests/{n}"),
-        None,
-    )?)?)
-}
-
 /// A new request's placeholder title: its first line, or "Image request".
 pub fn title_for(text: &str) -> String {
     let first = text.trim().lines().next().unwrap_or_default().trim();
@@ -700,120 +713,21 @@ pub struct Choice {
     pub effort: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct ModelOption {
-    pub id: String,
-    pub name: String,
-    pub efforts: Vec<String>,
-}
 
-/// An agent the composer offers, as the cloud computer configured it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct AgentOption {
-    pub agent: String,
-    pub models: Vec<ModelOption>,
-}
 
-/// The agents ready on the cloud computer with their models and efforts.
-pub fn agents() -> Result<Vec<AgentOption>> {
-    #[derive(Deserialize)]
-    struct List {
-        agents: Vec<AgentOption>,
-    }
-    let list: List = serde_json::from_value(call("GET", "/v1/agents", None)?)?;
-    Ok(list.agents)
-}
-
-/// A skill the `$` list in the New Request box offers (FEN-260).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct SkillOption {
-    pub name: String,
-    pub description: String,
-    pub source: String,
-}
-
-/// The skills `agent` can load on the cloud computer, the project's own
-/// first. An older cloud computer without `GET /v1/skills` answers an error.
-pub fn skills(agent: &str, project: &str) -> Result<Vec<SkillOption>> {
-    #[derive(Deserialize)]
-    struct List {
-        skills: Vec<SkillOption>,
-    }
-    let safe = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !safe(agent) || !safe(project) {
-        bail!("invalid agent or project");
-    }
-    let list: List = serde_json::from_value(call(
-        "GET",
-        // No query string: the daemon forwards only plain paths (FEN-271).
-        &format!("/v1/projects/{project}/skills/{agent}"),
-        None,
-    )?)?;
-    Ok(list.skills)
-}
-
-pub fn continue_request(
-    project: &str,
-    n: u64,
-    text: &str,
-    author: &str,
-    images: &[Attachment],
-) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/continue"),
-        Some(json!({"body":text.trim(),"author":author,"attachments":images})),
-    )
-}
-
-/// THI-176: answers the question request `n`'s agent is asking in its
-/// session; `picks` holds the chosen option indexes per question, `allow`
-/// answers a permission prompt, `text` is typed. No new run starts.
-pub fn answer(
-    project: &str,
-    n: u64,
-    author: &str,
-    question: &str,
-    picks: &[Vec<usize>],
-    allow: Option<bool>,
-    text: &str,
-) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/answer"),
-        Some(json!({"author": author, "question": question, "picks": picks, "allow": allow, "text": text.trim()})),
-    )
-}
-
-pub fn move_request(project: &str, n: u64, before: u64) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/move"),
-        Some(json!({"before":before})),
-    )
-}
-
-/// THI-133: replaces all of request `n`'s tags.
-pub fn set_tags(project: &str, n: u64, tags: &[String]) -> Result<Value> {
-    call(
-        "PATCH",
-        &format!("/v1/projects/{project}/requests/{n}"),
-        Some(json!({"tags": tags})),
-    )
-}
 
 /// FEN-5: deletes request `n` from its queue on every device.
 pub fn delete_request(project: &str, n: u64) -> Result<Value> {
     call("DELETE", &format!("/v1/projects/{project}/requests/{n}"), None)
 }
 
-/// FEN-11: puts a failed or unconfirmed request `n` back in the queue; the
-/// scheduler starts it in a new session (Store.Retry).
-pub fn retry_request(project: &str, n: u64) -> Result<Value> {
-    call("POST", &format!("/v1/projects/{project}/requests/{n}/retry"), Some(json!({})))
+/// FEN-330: one request with its whole thread (the modal's overview).
+pub fn request(project: &str, n: u64) -> Result<Request> {
+    Ok(serde_json::from_value(call(
+        "GET",
+        &format!("/v1/projects/{project}/requests/{n}"),
+        None,
+    )?)?)
 }
 
 pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {
@@ -821,16 +735,6 @@ pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {
         "PATCH",
         &format!("/v1/projects/{project}/requests/{n}"),
         Some(json!({"status": status})),
-    )
-}
-
-/// THI-103: link request `n` to request `to` of the same queue as `kind`
-/// ("related" or "duplicate"), or remove that link (kind "").
-pub fn set_link(project: &str, n: u64, to: u64, kind: &str, author: &str) -> Result<Value> {
-    call(
-        "POST",
-        &format!("/v1/projects/{project}/requests/{n}/links"),
-        Some(json!({"number": to, "kind": kind, "author": author})),
     )
 }
 
@@ -873,8 +777,88 @@ pub fn knowledge(id: &str) -> Result<Vec<Concept>> {
     )?)?)
 }
 
-pub fn queue() -> Result<Vec<QueueProject>> {
-    Ok(serde_json::from_value(call("GET", "/v1/queue", None)?)?)
+/// FEN-483: one row of the Knowledge list (board.KnowledgeEntry): a note
+/// without its text or history. `v` changes whenever the note does.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct KnowledgeEntry {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub status: String,
+    pub generated_at: String,
+    pub sources: Vec<String>,
+    pub fixed: bool,
+    pub global: bool,
+    pub v: String,
+}
+
+/// FEN-483: a page of the Knowledge list (board.KnowledgePage). `at` is
+/// when the read started, for `knowledge_since`; `next` the next page's
+/// offset (0: the last page); `ids`, on a since read, every note there is.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct KnowledgePage {
+    pub at: i64,
+    pub total: usize,
+    pub deprecated: usize,
+    pub items: Vec<KnowledgeEntry>,
+    pub next: usize,
+    pub ids: Option<Vec<String>>,
+}
+
+/// FEN-483: the page of the Knowledge list from `offset`.
+pub fn knowledge_index(project: &str, offset: usize) -> Result<KnowledgePage> {
+    let path = match offset {
+        0 => format!("/v1/projects/{project}/knowledge/index"),
+        n => format!("/v1/projects/{project}/knowledge/index/{n}"),
+    };
+    Ok(serde_json::from_value(call("GET", &path, None)?)?)
+}
+
+/// FEN-483: what changed in the Knowledge list after the read stamped `at`.
+pub fn knowledge_since(project: &str, at: i64) -> Result<KnowledgePage> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/knowledge/since/{at}"), None)?)?)
+}
+
+/// FEN-483: one note with its text and newest edits.
+pub fn knowledge_note(project: &str, id: &str) -> Result<Concept> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/knowledge/doc/{id}"), None)?)?)
+}
+
+/// A board that predates the paged routes (FEN-483) says "Not found";
+/// the page then reads the whole list the old way.
+pub fn is_missing_route(e: &anyhow::Error) -> bool {
+    let m = e.to_string();
+    m == "Not found" || m.starts_with("No preview fixture")
+}
+
+/// FEN-470: the knowledge note the Agenda tab shows (board.AgendaDoc).
+pub const AGENDA_DOC: &str = "AGENDA";
+
+/// FEN-470: the project's agenda (AGENDA.md) with its newest edits, newest
+/// first.
+pub fn agenda(project: &str) -> Result<Concept> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/agenda"), None)?)?)
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AgendaUpdate {
+    pub available: bool,
+    pub before: String,
+    pub after: String,
+}
+
+pub fn agenda_update(project: &str, message: u64) -> Result<AgendaUpdate> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/agenda/updates/{message}"), None)?)?)
+}
+
+/// FEN-454: the person rewrites a knowledge note from the Knowledge page
+/// (the shared TASTE as GLOBAL_TASTE); logged with `by` and `why`.
+pub fn rewrite_knowledge(project: &str, id: &str, body: &str, by: &str, why: &str) -> Result<Concept> {
+    let payload = json!({"id": id, "action": "rewrite", "text": body, "by": by, "why": why});
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/knowledge/edit"), Some(payload))?)?)
 }
 
 // What the window asks the Mac daemon besides the board.
@@ -904,13 +888,10 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The agents a session or worker can run (internal/board Agents).
-pub const AGENTS: &[&str] = &[
-    "claude", "codex", "kimi", "opencode", "cursor", "grok", "pi", "agy", "inkwell",
-];
 
-/// One line of the main channel (FEN-291): the person's message, or the
-/// owner agent's answer (`agent`).
+/// One line of a project's main channel (FEN-291; one channel and owner
+/// agent per project since FEN-298): the person's message, or the owner
+/// agent's answer (`agent`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
@@ -918,7 +899,233 @@ pub struct MainMessage {
     pub author: String,
     pub agent: bool,
     pub body: String,
+    pub notice: String,
+    /// Images pasted with the message (FEN-294).
+    pub attachments: Vec<Attachment>,
     pub at: String,
+    /// FEN-312: a thread event ("FEN-302 → review · title"), neither the
+    /// person's nor the owner agent's.
+    pub system: bool,
+    pub event: Option<MainEvent>,
+    /// FEN-338: the threads an owner agent's reply asks the person to
+    /// accept (it reports their review event). Mark done shows for these
+    /// only, never for a thread the text merely names.
+    pub reviews: Vec<u64>,
+    /// FEN-338: some of `reviews` anchored inside `body`: each item of a
+    /// review list gets its Mark done right after it.
+    pub review_items: Vec<ReviewItem>,
+    /// FEN-366: the earlier message this one replies to (a quote reply),
+    /// as the board copied it when the reply was posted.
+    pub quote: Option<MainQuote>,
+    /// FEN-441: the owner agent's watcher proposal card; `body` says why.
+    pub proposal: Option<WatcherProposal>,
+}
+
+/// FEN-441: a watcher proposal card: what the owner agent wants to start,
+/// change or retire, and what the person decided.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherProposal {
+    /// create, update or retire.
+    pub action: String,
+    pub watcher: Watcher,
+    /// pending, approved, rejected or superseded for a card; started or
+    /// stopped for a new watcher's notice (#494); auto on old cards.
+    pub state: String,
+    pub by: String,
+    pub reason: String,
+    /// FEN-442: a logic proposal's change (action "logic").
+    pub logic: Option<LogicChange>,
+    /// FEN-451: a proposed thread (action "request"): its title, the
+    /// evidence it comes from, and the thread filed once approved.
+    pub demand: Option<DemandIdea>,
+    /// FEN-471: an agenda card (action "agenda"): what moved and what is
+    /// planned; the person approves it or answers it in a few words.
+    pub agenda: Option<AgendaWeek>,
+}
+
+/// FEN-471: an agenda card: the week's (kind "week") or one aligning the
+/// priorities when progress calls for it (kind "align"). The message body
+/// is its Markdown.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AgendaWeek {
+    pub kind: String,
+    /// FEN-475: "metrics" on an alignment card asking what the project is
+    /// measured by.
+    pub topic: String,
+    pub week: String,
+    pub done: Vec<String>,
+    pub plan: Vec<String>,
+}
+
+/// FEN-451: what a proposal card for a new thread carries; the message
+/// body is the one line of what the thread does.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DemandIdea {
+    pub title: String,
+    pub evidence: Vec<DemandEvidence>,
+    pub thread: u64,
+}
+
+/// FEN-451: a thread or channel message a proposal comes from.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DemandEvidence {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub text: String,
+}
+
+/// #546: a standing fix: the thread title it files when it fires.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FixRule {
+    pub title: String,
+}
+
+/// FEN-442: a new version of a watcher's logic, proposed on a card: the
+/// version it replaces, the logic, and the version it became once approved.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LogicChange {
+    pub from: u64,
+    pub version: u64,
+    pub logic: serde_json::Value,
+}
+
+/// FEN-441: one watcher's declaration, as far as the card shows it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Watcher {
+    pub name: String,
+    pub title: String,
+    /// What it watches, in the person's words.
+    pub what: String,
+    /// FEN-445: the icon the owner agent drew (sanitized SVG).
+    pub icon: String,
+    pub watch: WatchSource,
+    /// Spans like "30m", "1d12h".
+    pub every: String,
+    pub first: String,
+    pub wake: WatcherWake,
+    pub retire: WatcherRetire,
+    /// How often the owner agent expects it to wake it, in the person's words.
+    pub expect: String,
+    /// #546: the thread it was learned from ("FEN-257"), and its fix rule
+    /// when it files a thread to fix what it sees.
+    pub from: String,
+    pub fix: Option<FixRule>,
+    pub stats: WatcherStats,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatchSource {
+    /// thread, command or timer.
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub run: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherWake {
+    pub on: String,
+    pub statuses: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherRetire {
+    pub after: String,
+    pub until: Option<String>,
+    pub wakes: u32,
+    pub thread_done: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherStats {
+    pub checks: u64,
+    pub wakes: u64,
+}
+
+/// FEN-366: the message a quote reply answers: its id, author and start.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainQuote {
+    pub id: u64,
+    pub author: String,
+    pub agent: bool,
+    pub body: String,
+    /// How many images the quoted message carries.
+    pub images: usize,
+}
+
+impl MainQuote {
+    /// The quote of `m`, as the board makes it (for a reply still on its way).
+    pub fn of(m: &MainMessage) -> Self {
+        Self { id: m.id, author: m.author.clone(), agent: m.agent, body: m.body.trim().to_owned(), images: m.attachments.len() }
+    }
+}
+
+/// A review-list item: its thread and the byte offset in the body where
+/// the item ends (FEN-338).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ReviewItem {
+    pub number: u64,
+    pub end: usize,
+}
+
+/// The thread a system line is about (FEN-312).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainEvent {
+    pub number: u64,
+    /// The request status: review, resolved, you or failed.
+    pub status: String,
+    pub title: String,
+}
+
+/// A channel's newest state, cheap to poll: the id of the owner agent's
+/// newest message drives the sidebar's unread dot (FEN-312).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainHead {
+    pub next: u64,
+    pub agent: u64,
+    /// FEN-318: the start of the newest message from the person or the
+    /// owner agent, the sidebar row's second line.
+    pub preview: String,
+    pub notice: String,
+}
+
+pub fn main_head(project: &str) -> Result<MainHead> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/main/head"), None)?)?)
+}
+
+/// Every project's channel head and a stamp naming them (FEN-468).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MainHeads {
+    pub stamp: String,
+    pub heads: std::collections::HashMap<String, MainHead>,
+}
+
+/// Every project's channel head as soon as they differ from `since` (a
+/// stamp this returned; "" answers at once), or after `wait`. Blocking. An
+/// error from a cloud computer without it: read `main_head` per project.
+pub fn main_heads(since: &str, wait: std::time::Duration) -> Result<MainHeads> {
+    let path = format!("/v1/main/heads?since={since}&wait_ms={}", wait.as_millis());
+    let heads: MainHeads = serde_json::from_value(call("GET", &path, None)?)?;
+    if heads.stamp.is_empty() {
+        bail!("no channel heads");
+    }
+    Ok(heads)
 }
 
 /// The main channel as the cloud board keeps it; `working` while an owner
@@ -928,33 +1135,423 @@ pub struct MainMessage {
 pub struct MainChannel {
     pub messages: Vec<MainMessage>,
     pub working: bool,
+    /// FEN-336: the person's last message an owner agent was given; None
+    /// from a board that doesn't say.
+    pub handled: Option<u64>,
     pub next: u64,
+    /// FEN-358: there is history before the first message here, read a
+    /// page at a time as the person scrolls up (`main_page`).
+    pub older: bool,
 }
 
 impl MainChannel {
-    /// What the board's `/v1/main/wait/{stamp}` compares against.
+    /// What the board's `/v1/projects/{id}/main/wait/{stamp}` compares against.
     pub fn stamp(&self) -> String {
         format!("{}-{}", self.next.max(1), u8::from(self.working))
     }
-}
 
-/// Reads the main channel; with `since`, waits (up to 20 s) until it
-/// differs from that stamp.
-pub fn main_channel(since: Option<&str>) -> Result<MainChannel> {
-    let path = match since {
-        Some(stamp) if stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-') => {
-            format!("/v1/main/wait/{stamp}")
+    /// FEN-336: a message from the person that no owner agent has taken
+    /// yet (posted, but the runner hasn't started on it). The channel shows
+    /// the typing bubble for it too, so the bubble doesn't drop out between
+    /// the send and `working`.
+    pub fn awaiting_agent(&self) -> bool {
+        self.handled
+            .is_some_and(|handled| self.messages.iter().any(|m| !m.agent && !m.system && m.id > handled))
+    }
+
+    /// The newest message's id; 0 for an empty channel.
+    pub fn last_id(&self) -> u64 {
+        self.messages.last().map_or(0, |m| m.id)
+    }
+
+    /// FEN-358: puts an earlier page (`main_page` before the first message
+    /// here) in front; `older` becomes the page's.
+    pub fn prepend(&mut self, page: MainChannel) {
+        let first = self.messages.first().map_or(u64::MAX, |m| m.id);
+        let mut earlier: Vec<MainMessage> = page.messages.into_iter().filter(|m| m.id < first).collect();
+        earlier.extend(std::mem::take(&mut self.messages));
+        self.messages = earlier;
+        self.older = page.older;
+    }
+
+    /// FEN-322: folds a later read into this one. `later` may hold only the
+    /// messages after `last_id` (a delta) or the whole channel (a board
+    /// without the delta routes); either way each message goes in once, by
+    /// id, in order. Working, Handled and Next are the later read's.
+    pub fn merge(&mut self, later: MainChannel) {
+        self.working = later.working;
+        self.handled = later.handled;
+        self.next = later.next;
+        for m in later.messages {
+            match self.messages.binary_search_by_key(&m.id, |x| x.id) {
+                Ok(i) => self.messages[i] = m,
+                Err(i) => self.messages.insert(i, m),
+            }
         }
-        _ => "/v1/main".to_owned(),
-    };
-    Ok(serde_json::from_value(call("GET", &path, None)?)?)
+        // The board keeps 500 (`MainKeep`); so does the copy here.
+        let extra = self.messages.len().saturating_sub(MAIN_KEEP);
+        self.messages.drain(..extra);
+        // FEN-358: what was dropped is still on the board.
+        self.older |= extra > 0;
+    }
 }
 
-/// Posts the person's message to the main channel, which wakes an owner agent.
-pub fn post_main(author: &str, body: &str) -> Result<MainMessage> {
-    Ok(serde_json::from_value(call(
-        "POST",
-        "/v1/main/messages",
-        Some(json!({"author": author, "body": body.trim()})),
-    )?)?)
+/// How many messages a channel keeps (the board's `MainKeep`).
+const MAIN_KEEP: usize = 500;
+
+/// Reads a project's channel; with `since`, waits (up to 20 s) until it
+/// differs from that stamp. With `after` (FEN-322), only the messages newer
+/// than that id come back, for a copy already kept here; a board that
+/// doesn't know the delta routes yet gets the plain read.
+pub fn main_channel(project: &str, since: Option<&str>, after: u64) -> Result<MainChannel> {
+    let wait = since.filter(|stamp| stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
+    let rest = match wait {
+        Some(stamp) => format!("/wait/{stamp}"),
+        None => String::new(),
+    };
+    if after > 0 {
+        match main_read(project, &format!("{rest}/after/{after}")) {
+            Ok(c) => return Ok(c),
+            Err(e) => tracing::debug!("main channel delta: {e:#}"),
+        }
+    }
+    main_read(project, &rest)
+}
+
+/// FEN-376: when a cloud board last turned a bare read down as unknown (an
+/// older cloud computer), in Unix seconds; 0 when none did. Reads use the
+/// plain routes, with the thumbnails inline as before, for `BARE_RETRY`
+/// after that, then try bare again (the cloud computer may have updated).
+static BARE_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const BARE_RETRY: u64 = 600;
+
+/// FEN-376: `~/.config/fennec/channel-inline-thumbnails` (opt-in, for
+/// measuring) makes the channel read the plain routes, thumbnails inline,
+/// as before.
+fn inline_thumbnails_forced() -> bool {
+    std::env::var_os("HOME")
+        .is_some_and(|home| std::path::Path::new(&home).join(".config/fennec/channel-inline-thumbnails").exists())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// FEN-376: reads `/v1/projects/{project}/main{rest}`, bare: each image's
+/// ID and size without its thumbnail (most of a page's bytes, and the
+/// channel draws only a grid's tiles from them), which `main_thumbnails`
+/// reads for the messages in view. An older cloud board doesn't know the
+/// bare routes ("Not found" while the plain read works): the plain read's
+/// thumbnails are used as before.
+fn main_read(project: &str, rest: &str) -> Result<MainChannel> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let read = |path: &str| -> Result<MainChannel> {
+        let started = std::time::Instant::now();
+        let value = call("GET", path, None)?;
+        // The page a channel opens on: what it weighs, for FEN-376's numbers.
+        if rest.starts_with("/last/") {
+            let bytes = serde_json::to_vec(&value).map_or(0, |v| v.len());
+            tracing::info!("main channel page {path}: {bytes} bytes in {} ms", started.elapsed().as_millis());
+        }
+        Ok(serde_json::from_value(value)?)
+    };
+    let plain = format!("/v1/projects/{project}/main{rest}");
+    let refused = BARE_REFUSED.load(Relaxed);
+    if refused != 0 && unix_now().saturating_sub(refused) < BARE_RETRY || inline_thumbnails_forced() {
+        return read(&plain);
+    }
+    let bare = format!("/v1/projects/{project}/main/bare{rest}");
+    let error = match read(&bare) {
+        Ok(c) => return Ok(c),
+        Err(e) => format!("{e:#}"),
+    };
+    let channel = read(&plain)?;
+    if error.contains("Not found") {
+        tracing::info!("main channel: the cloud board has no bare reads; thumbnails come inline");
+        BARE_REFUSED.store(unix_now().max(1), Relaxed);
+    }
+    Ok(channel)
+}
+
+/// FEN-376: how many messages one thumbnail read names (the board's cap is
+/// 50; the daemon's board paths are at most ~200 characters).
+pub const MAIN_THUMBNAILS: usize = 16;
+
+/// FEN-376: the thumbnails (`data:image/jpeg;base64,` URLs) of the images of
+/// some of a channel's messages, by attachment ID.
+pub fn main_thumbnails(project: &str, ids: &[u64]) -> Result<std::collections::HashMap<String, String>> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Reply {
+        thumbnails: std::collections::HashMap<String, String>,
+    }
+    let list: Vec<String> = ids.iter().map(u64::to_string).collect();
+    let path = format!("/v1/projects/{project}/main/thumbnails/{}", list.join("."));
+    let reply: Reply = serde_json::from_value(call("GET", &path, None)?)?;
+    Ok(reply.thumbnails)
+}
+
+/// FEN-358: how many messages the channel shows on opening, and reads per
+/// page as the person scrolls up. The whole channel was ~800 KB (base64
+/// image thumbnails mostly) and took 5–6 s to reach the Mac.
+pub const MAIN_PAGE: u64 = 30;
+
+/// FEN-358: one page of a project's channel, the newest `limit` messages
+/// before message `before` (0: the newest of all); `older` says whether
+/// there is more before it. A board without the page routes (an older
+/// cloud) gets the whole channel for the first page and nothing more.
+pub fn main_page(project: &str, before: u64, limit: u64) -> Result<MainChannel> {
+    let rest = match before {
+        0 => format!("/last/{limit}"),
+        _ => format!("/before/{before}/last/{limit}"),
+    };
+    match main_read(project, &rest) {
+        Ok(c) => Ok(c),
+        Err(e) if before == 0 => {
+            tracing::debug!("main channel page: {e:#}");
+            main_read(project, "")
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Posts the person's message to a project's channel, which wakes its owner
+/// agent.
+/// Images go as their attachment records; the daemon uploads their files to
+/// the cloud computer before it forwards the post (FEN-294).
+/// FEN-366: `quote` is the id of the message it replies to (0 for none).
+pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64) -> Result<MainMessage> {
+    let mut payload = json!({"author": author, "body": body.trim(), "attachments": images});
+    if quote > 0 {
+        payload["quote"] = json!(quote);
+    }
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?)
+}
+
+/// FEN-441: approves or rejects a watcher proposal card (`decision`:
+/// approve or reject); the board answers with the updated card.
+pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, reason: &str) -> Result<MainMessage> {
+    let payload = json!({"decision": decision, "author": author, "reason": reason});
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/proposals/{id}"), Some(payload))?)?)
+}
+
+/// FEN-334: a project's ingestions, as the Ingestions tab lists them: each
+/// one's health and last run as the cloud's supervisor stored them (no
+/// logs, runs or events; those come with `IngestionDetail`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionFeed {
+    pub ingestions: Vec<IngestionStatus>,
+    /// FEN-388: each ingestion's latest finding and what was done about it,
+    /// by name (absent from older clouds and when nothing was found).
+    pub caught: std::collections::BTreeMap<String, IngestionCatch>,
+    /// FEN-442: each watcher's ledger, by name (absent from older clouds).
+    pub ledger: std::collections::BTreeMap<String, WatcherLedger>,
+    /// FEN-445: each declared watcher's description and the icon the owner
+    /// agent drew, by name (absent for built-in ones and older clouds).
+    pub faces: std::collections::BTreeMap<String, WatcherFace>,
+}
+
+/// FEN-445: a declared watcher's row: what it watches, its drawn icon
+/// (sanitized SVG on a 24 grid; empty: the default glyph).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherFace {
+    pub what: String,
+    pub icon: String,
+    /// FEN-456: the declaration's state (active, retired, …); the detail
+    /// page offers Stop only while it is active.
+    pub state: String,
+    /// FEN-456: what it runs (a command trigger's command; FEN-458's script
+    /// source), shown read-only under "View implementation".
+    pub script: String,
+}
+
+/// FEN-442: a watcher's counts: how often it woke Fennec, how often that
+/// led somewhere, and the person's answers to proposals about it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherLedger {
+    pub fired: u64,
+    pub acted: u64,
+    pub accepted: u64,
+    pub rejected: u64,
+    pub ignored: u64,
+    /// FEN-445: when it last woke Fennec (RFC 3339; empty: never).
+    pub last_fired: String,
+    /// The person's feedback sets its weight (1 = trusted) and level: "",
+    /// quiet, rare or paused; held wakes didn't reach Fennec.
+    pub weight: f64,
+    pub level: String,
+    pub held: u64,
+    pub positive: f64,
+    pub negative: f64,
+}
+
+/// FEN-442: one watcher review: when, how it ended (pending, silent,
+/// proposed, skipped) and what started it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WatcherReview {
+    pub at: String,
+    pub outcome: String,
+    pub triggers: Vec<String>,
+}
+
+/// FEN-442: a watcher's logic version in force and what its actions led to,
+/// per version.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LogicSummary {
+    pub active: u64,
+    pub tally: std::collections::BTreeMap<String, VersionTally>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct VersionTally {
+    pub positive: u64,
+    pub negative: u64,
+    pub unclear: u64,
+    pub pending: u64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionCatch {
+    pub finding: IngestionEvent,
+    pub action: Option<IngestionEvent>,
+}
+
+/// One ingestion for its modal: its status with logs and runs, and its
+/// events (patrol findings, what the owner agent did, health changes),
+/// oldest first; `more`: older events can be read with `before`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionDetail {
+    pub status: IngestionStatus,
+    pub events: Vec<IngestionEvent>,
+    pub more: bool,
+    /// FEN-442: its ledger; the watcher review's latest reviews, newest
+    /// first; its logic and outcomes.
+    pub ledger: Option<WatcherLedger>,
+    pub reviews: Vec<WatcherReview>,
+    pub logic: Option<LogicSummary>,
+}
+
+/// Go durations arrive as nanoseconds.
+const NS_PER_MS: u64 = 1_000_000;
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionStatus {
+    pub name: String,
+    pub title: String,
+    pub health: String,
+    pub reason: String,
+    pub since: String,
+    /// When the run in progress started (a zero time when idle).
+    pub running: String,
+    pub cadence: u64,
+    pub max_run: u64,
+    pub idle_after: u64,
+    pub last: Option<IngestionBeat>,
+    pub probe: Option<IngestionProbe>,
+    pub usual: f64,
+    pub logs: Vec<String>,
+    pub output: String,
+    pub kills: u64,
+    pub last_items: String,
+    /// The latest runs, oldest first.
+    pub runs: Vec<IngestionBeat>,
+    /// FEN-457: when its next check is due (a new trigger's first check
+    /// may be hours away); empty from an older cloud.
+    pub next: String,
+}
+
+impl IngestionStatus {
+    pub fn cadence_ms(&self) -> u64 {
+        self.cadence / NS_PER_MS
+    }
+}
+
+/// Go's zero time ("0001-01-01T00:00:00Z") means "never".
+pub fn is_set(at: &str) -> bool {
+    !at.is_empty() && !at.starts_with("0001-")
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionBeat {
+    pub started: String,
+    pub at: String,
+    pub ok: bool,
+    pub items: u64,
+    pub error: String,
+    pub duration: u64,
+    pub counts: std::collections::BTreeMap<String, u64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionProbe {
+    pub at: String,
+    pub ok: bool,
+    pub error: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IngestionEvent {
+    pub id: u64,
+    pub at: String,
+    pub ingestion: String,
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub text: String,
+    pub health: String,
+    pub from: String,
+    pub code: String,
+    pub minutes: u64,
+    pub count: u64,
+    pub other: String,
+    pub verb: String,
+    pub detail: String,
+    /// FEN-467: the end time a retired watcher reached, for `local_time`.
+    pub until: String,
+}
+
+pub fn ingestions(project: &str) -> Result<IngestionFeed> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions?include_retired=1"), None)?)?)
+}
+
+pub fn ingestion_detail(project: &str, name: &str, before: u64) -> Result<IngestionDetail> {
+    let query = if before > 0 { format!("?before={before}") } else { String::new() };
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions/{name}{query}"), None)?)?)
+}
+
+/// Asks the cloud's supervisor to restart an ingestion or probe its
+/// dependencies now (`action`: restart or probe).
+/// FEN-456: the person stops a trigger from its detail page (the channel
+/// notice has no Stop any more): it is retired at once.
+pub fn stop_watcher(project: &str, name: &str, author: &str) -> Result<()> {
+    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/stop"), Some(serde_json::json!({"author": author})))?;
+    Ok(())
+}
+
+pub fn ingestion_request(project: &str, name: &str, action: &str) -> Result<()> {
+    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/{action}"), Some(serde_json::json!({})))?;
+    Ok(())
+}
+
+/// The agents that can start on the cloud computer (`/v1/agents`, the
+/// composer's list, FEN-145), in the board's order: what a project can
+/// pick from (FEN-491).
+pub fn ready_agents() -> Result<Vec<String>> {
+    let value = call("GET", "/v1/agents", None)?;
+    Ok(value["agents"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x["agent"].as_str().map(str::to_owned)).collect())
+        .unwrap_or_default())
 }

@@ -2220,7 +2220,9 @@ impl CodeBlock {
             .w_full()
             .min_w_0()
             .px_4()
-            .pt(if lang_label.is_some() {
+            .pt(if node_cx.code_block_actions.is_some() {
+                px(44.)
+            } else if lang_label.is_some() {
                 px(28.)
             } else {
                 px(14.)
@@ -2260,8 +2262,6 @@ impl CodeBlock {
                 .absolute()
                 .top_2()
                 .right_2()
-                .bg(style.code_background())
-                .rounded(cx.theme().tokens.radius.md)
                 .child(actions(&self, window, cx))
         });
         // The id scopes the caller's action ids per code block, so plain ids

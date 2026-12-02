@@ -1192,6 +1192,7 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    pub(crate) font_smoothing: bool,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
@@ -2094,6 +2095,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            font_smoothing: true,
             requested_autoscroll: None,
             last_text_input_configuration: None,
             focused_text_input_active: false,
@@ -2324,7 +2326,10 @@ impl Window {
     }
 
     /// Mark the window as dirty, scheduling it to be redrawn on the next frame.
+    #[track_caller]
     pub fn refresh(&mut self) {
+        // HERDR (FEN-392): who redraws everything, while an app measures it.
+        frame_requests::note_as("refresh", std::panic::Location::caller());
         if self.invalidator.not_drawing() {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
@@ -2678,7 +2683,10 @@ impl Window {
     /// which automatically respects [`App::reduce_motion`]. When using this
     /// method directly for decorative motion, check [`App::reduce_motion`]
     /// and skip the frame request when it is set.
+    #[track_caller]
     pub fn request_animation_frame(&self) {
+        // HERDR (FEN-392): who asks for frames, for the app's bench line.
+        frame_requests::note_as("raf", std::panic::Location::caller());
         let entity = self.current_view();
         self.on_next_frame(move |_, cx| cx.notify(entity));
     }
@@ -4756,6 +4764,22 @@ impl Window {
         });
     }
 
+    /// Whether glyphs get the platform's stroke thickening ("font smoothing").
+    /// On macOS, CoreGraphics thickens light text on dark backgrounds by an
+    /// amount that grows with the text's luminance; with it off, text is drawn
+    /// plain antialiased, like `-webkit-font-smoothing: antialiased`. On by default.
+    pub fn set_font_smoothing(&mut self, on: bool) {
+        self.font_smoothing = on;
+    }
+
+    /// Runs `f` with font smoothing set to `on`, then restores the previous value.
+    pub fn with_font_smoothing<R>(&mut self, on: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+        let previous = std::mem::replace(&mut self.font_smoothing, on);
+        let result = f(self);
+        self.font_smoothing = previous;
+        result
+    }
+
     /// Paints a monochrome (non-emoji) glyph into the scene for the next frame at the current z-index.
     ///
     /// The y component of the origin is the baseline of the glyph.
@@ -4790,7 +4814,11 @@ impl Window {
         );
         let integer_origin = quantized_origin.map(|c| ScaledPixels(c.trunc()));
         let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size);
-        let dilation = self.text_system().glyph_dilation_for_color(color);
+        let dilation = if self.font_smoothing {
+            self.text_system().glyph_dilation_for_color(color)
+        } else {
+            0
+        };
         let params = RenderGlyphParams {
             font_id,
             glyph_id,
@@ -9727,5 +9755,46 @@ mod inspector_tests {
             }
         })
         .expect("closed inspector has no bookkeeping and no style overrides");
+    }
+}
+
+/// HERDR (FEN-392): counts `Window::request_animation_frame` calls by the
+/// source line that made them, so an app can tell what keeps asking for
+/// frames while nothing seems to move.
+pub mod frame_requests {
+    use std::collections::HashMap;
+    use std::panic::Location;
+    use std::sync::Mutex;
+
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    static COUNTS: Mutex<Option<HashMap<(&'static str, &'static Location<'static>), u64>>> = Mutex::new(None);
+    static ON: AtomicBool = AtomicBool::new(false);
+
+    /// Counting is off until an app turns it on (it costs a lock per call).
+    pub fn set_counting(on: bool) {
+        ON.store(on, Relaxed);
+    }
+
+    pub(crate) fn note_as(kind: &'static str, at: &'static Location<'static>) {
+        if !ON.load(Relaxed) {
+            return;
+        }
+        if let Ok(mut counts) = COUNTS.lock() {
+            *counts.get_or_insert_with(HashMap::new).entry((kind, at)).or_default() += 1;
+        }
+    }
+
+    /// The counts since the last call, as `file:line` and calls, most first.
+    pub fn take() -> Vec<(String, u64)> {
+        let Ok(mut counts) = COUNTS.lock() else { return Vec::new() };
+        let mut list: Vec<_> = counts
+            .take()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|((kind, at), n)| (format!("{kind} {}:{}", at.file().rsplit('/').next().unwrap_or(""), at.line()), n))
+            .collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1));
+        list
     }
 }

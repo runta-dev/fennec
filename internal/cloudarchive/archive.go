@@ -9,6 +9,7 @@
 //	board/journal.json                  every board mutation (projects, requests)
 //	board/attachments/<sha256>.<ext>    request images
 //	board/knowledge/<queue>/<path>      each queue's knowledge bundle
+//	board/knowledge/_global/<path>      the account's own knowledge (global TASTE.md)
 //	sessions/<id>/launch.json           ~/.local/fennec/launches/<id>.json
 //	sessions/<id>/workdir/<path>        ~/.fen/<id>, without build output
 //	sessions/<id>/conversations/<n>/bundle.json
@@ -104,3 +105,7 @@ var excludedDirectories = map[string]bool{
 
 // maxFile skips single files that would dominate the archive.
 const maxFile = 1 << 30
+
+// GlobalKnowledge names the account's own knowledge folder in an archive
+// (FEN-454); no project ID starts with "_".
+const GlobalKnowledge = "_global"

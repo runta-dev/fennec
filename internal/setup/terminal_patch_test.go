@@ -176,3 +176,31 @@ func archOf(t *testing.T, c *fakeCloud) string {
 	out, _ := exec.Command("uname", "-m").Output()
 	return map[string]string{"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[string(bytes.TrimSpace(out))]
 }
+
+// FEN-364: binaries are past 16 MB; the patch must still find the old one.
+// Random bytes don't compress, so only matches against the old binary make
+// the patch small.
+func TestTerminalPatchReachesTheWholeOldBinary(t *testing.T) {
+	old := make([]byte, 21<<20)
+	rand.Read(old)
+	new := bytes.Clone(old)
+	for _, at := range []int{1 << 10, 7 << 20, 15 << 20, 20 << 20} {
+		copy(new[at:], "a few bytes that changed")
+	}
+	patch, err := EncodeTerminalPatch(old, new)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(patch) > 64<<10 {
+		t.Fatalf("patch is %d bytes for a %d byte binary that barely changed", len(patch), len(new))
+	}
+	path := filepath.Join(t.TempDir(), "old")
+	os.WriteFile(path, old, 0o600)
+	var out bytes.Buffer
+	if err := ApplyTerminalPatch(path, bytes.NewReader(patch), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out.Bytes(), new) {
+		t.Fatal("patched binary differs")
+	}
+}

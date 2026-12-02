@@ -60,7 +60,13 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 			t.commandSockets.Add(-1)
 		}
 	}
-	early := target == SocketCommand && t.Supports(CapabilitySocketEarlyInput) && t.commandSockets.Load() <= earlyCommandSockets
+	// FEN-324: board requests (one HTTP exchange per socket) go early too:
+	// from a Mac every board call paid that extra round trip, ~0.3–0.5 s,
+	// e.g. on each message sent in a project's channel. A refused open
+	// shows up as a failed read, so the HTTP request fails without having
+	// reached the board, and the caller's retry is safe.
+	early := t.Supports(CapabilitySocketEarlyInput) &&
+		((target == SocketCommand && t.commandSockets.Load() <= earlyCommandSockets) || target == SocketBoard)
 	if !early {
 		frame, err := session.Next(ctx)
 		if err == nil {

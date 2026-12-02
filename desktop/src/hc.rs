@@ -51,6 +51,10 @@ pub struct Pushed {
     /// A layout document changed, or events were missed: read them again.
     pub docs: bool,
     pub terminals: bool,
+    /// FEN-392: a terminal changed in a way the window shows. A turn count
+    /// or a size alone doesn't (those come many times a second while an
+    /// agent writes); they only matter to attention (`queue_activity`).
+    pub shown: bool,
 }
 
 impl EventLines {
@@ -148,13 +152,15 @@ impl EventLines {
                     self.resynced = true;
                     pushed.docs = true;
                     pushed.terminals = true;
+                    pushed.shown = true;
                 }
                 Some("event") if p["seq"].as_u64().is_none_or(|s| s > self.seq) => {
                     self.seq = p["seq"].as_u64().unwrap_or(self.seq);
                     if p["type"] == "doc" {
                         pushed.docs = true;
-                    } else {
-                        pushed.terminals |= self.apply(p);
+                    } else if self.apply(p) {
+                        pushed.terminals = true;
+                        pushed.shown |= !matches!(p["type"].as_str(), Some("turn" | "size"));
                     }
                 }
                 _ => {}
@@ -612,6 +618,24 @@ pub fn offline() -> Arc<Core> {
         child: Mutex::new(child),
         lost,
     })
+}
+
+/// A core that keeps every frame it is sent: (channel, kind, payload).
+#[cfg(test)]
+pub fn recording() -> (Arc<Core>, mpsc::Receiver<(u32, u8, Vec<u8>)>) {
+    let (writer, frames) = mpsc::channel::<Vec<u8>>();
+    let (sent_tx, sent) = mpsc::channel();
+    std::thread::spawn(move || {
+        for f in frames {
+            let channel = u32::from_le_bytes(f[0..4].try_into().unwrap());
+            let _ = sent_tx.send((channel, f[4], f[HEADER..].to_vec()));
+        }
+    });
+    let (lost_tx, lost) = async_channel::bounded(1);
+    std::mem::forget(lost_tx);
+    let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let core = Arc::new(Core { hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())), next_id: AtomicU64::new(1), child: Mutex::new(child), lost });
+    (core, sent)
 }
 
 /// A core that answers every call at once: `terminal.run` with a new address,

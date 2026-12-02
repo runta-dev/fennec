@@ -1,6 +1,6 @@
 // Package board keeps projects, their requests and agent-written knowledge on
 // the cloud computer, under ~/.fen/board. People post requests from Fennec;
-// the Mac daemon hands queued requests to agents (see docs/desktop-app.md);
+// a request starts its agent as soon as it is filed (start.go, FEN-332);
 // agents answer with `fennec-terminal reply`.
 package board
 
@@ -11,9 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -21,7 +23,9 @@ import (
 
 // Request statuses.
 const (
-	Queued   = "queued"
+	// There is no queued status (FEN-332): a request is Working from the
+	// moment it is filed. Boards written by older builds may still hold
+	// "queued" requests; LegacyQueued names them for StartLeftovers.
 	Working  = "working"
 	NeedsYou = "you"
 	// Review: the agent reported its work finished. Only the user's mark
@@ -52,13 +56,64 @@ var (
 	ErrConflict = errors.New("conflict")
 )
 
+// Dispatch modes (Project.Dispatch, FEN-491).
+const (
+	DispatchSingle   = "single"
+	DispatchMultiple = "multiple"
+)
+
+// FixedAgent is the agent every thread goes to in Dispatch "single": Agent,
+// else the first turned-on worker. "" when the project picks by usage.
+func (p Project) FixedAgent() string {
+	if p.Dispatch != DispatchSingle {
+		return ""
+	}
+	if Agents[p.Agent] {
+		return p.Agent
+	}
+	return p.FirstWorker()
+}
+
+// Pool is what Dispatch "multiple" picks among: the chosen Agents, else
+// (projects from before #896) the turned-on workers.
+func (p Project) Pool() []string {
+	if len(p.Agents) > 0 {
+		return slices.Clone(p.Agents)
+	}
+	var out []string
+	for _, w := range p.Workers {
+		if w.On && Agents[w.Agent] && !slices.Contains(out, w.Agent) {
+			out = append(out, w.Agent)
+		}
+	}
+	return out
+}
+
+// DefaultAgent is the agent of a request that asked for none: the single
+// agent, else the first of the pool.
+func (p Project) DefaultAgent() string {
+	if fixed := p.FixedAgent(); fixed != "" {
+		return fixed
+	}
+	if pool := p.Pool(); len(pool) > 0 {
+		return pool[0]
+	}
+	return ""
+}
+
+// FirstWorker is the first turned-on worker, the agent of a request that
+// asked for none.
+func (p Project) FirstWorker() string {
+	for _, w := range p.Workers {
+		if w.On && Agents[w.Agent] {
+			return w.Agent
+		}
+	}
+	return ""
+}
+
 // Agents that can work on requests (the cloud runtime's launchable agents).
 var Agents = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
-
-type Tag struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
 
 type Worker struct {
 	Agent string `json:"agent"`
@@ -67,29 +122,48 @@ type Worker struct {
 }
 
 type Project struct {
-	Deleted     bool     `json:"deleted,omitempty"`
-	ID          string   `json:"id"`
-	Org         string   `json:"org,omitempty"`
-	Key         string   `json:"key"`
-	Next        int      `json:"next"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Repository  string   `json:"repository,omitempty"`
-	Color       string   `json:"color"`
-	Icon        string   `json:"icon,omitempty"`
-	Tags        []Tag    `json:"tags"`
-	Queue       int      `json:"queue"`
-	Paused      bool     `json:"paused"`
-	Order       []int    `json:"order,omitempty"`
-	Slots       []Slot   `json:"slots,omitempty"`
-	Workers     []Worker `json:"workers"`
+	Deleted     bool   `json:"deleted,omitempty"`
+	ID          string `json:"id"`
+	Org         string `json:"org,omitempty"`
+	Key         string `json:"key"`
+	Next        int    `json:"next"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Repository  string `json:"repository,omitempty"`
+	Color       string `json:"color"`
+	Icon        string `json:"icon,omitempty"`
+	// IconDark is the icon for dark appearance (FEN-474: an agent-drawn
+	// glyph comes in a light and a dark version); empty uses Icon.
+	IconDark string `json:"icon_dark,omitempty"`
+	// Tags are gone since FEN-326; DropTags removes the old "tags" key.
+	// Queue (the old concurrency limit) and Slots (its per-location shares)
+	// are gone since FEN-306, Paused and Order (holding and ordering queued
+	// requests) since FEN-332: a request starts when it is filed. Files that
+	// still carry these keys load as before; the keys are ignored and
+	// dropped on the next write.
+	Workers []Worker `json:"workers"`
+	// Dispatch is how the owner agent picks the agent of a thread it files
+	// (FEN-491): "single" sends every thread to Agent; "" or "multiple"
+	// (the default) picks among the turned-on workers by what is left of
+	// their subscriptions (owner.pickAgent).
+	Dispatch string `json:"dispatch,omitempty"`
+	// Agent is the single agent of Dispatch "single"; empty or not a
+	// launchable agent uses the first turned-on worker.
+	Agent string `json:"agent,omitempty"`
+	// Agents are the agents Dispatch "multiple" picks among, in the order
+	// the person chose them (FEN-491, #896): threads never go outside
+	// them. Empty (projects from before) picks among the turned-on workers.
+	Agents []string `json:"agents,omitempty"`
 	// Channels are where outside messages become this project's requests
 	// (FEN-228, Settings › Channels).
 	Channels []Channel `json:"channels,omitempty"`
 	// Position is where the project sits in the project list, from 1; 0 is
 	// unplaced, after the placed ones by creation time (FEN-281: dragged in
 	// the desktop rail).
-	Position int       `json:"position,omitempty"`
+	Position int `json:"position,omitempty"`
+	// TimeZone is the person's IANA time zone, as their clients last
+	// reported it (FEN-469, timezone.go); empty is UTC.
+	TimeZone string    `json:"time_zone,omitempty"`
 	Created  time.Time `json:"created"`
 }
 
@@ -135,22 +209,13 @@ type Request struct {
 	Deleted bool   `json:"deleted,omitempty"`
 	Number  int    `json:"number"`
 	Title   string `json:"title"`
-	// Tag is the request's first tag; builds before THI-133 know only it.
-	Tag string `json:"tag"`
-	// Tags are all of the request's tags, Tag first, in the project's tag
-	// order; empty while it has just Tag. Read them with TagList.
-	Tags []string `json:"tags,omitempty"`
-	// TagAuto marks a tag nobody chose: the project's first tag, given when
-	// the request was posted without one. The agent working on the request
-	// replaces it with the tag that fits (see AutoTag); a person's choice
-	// clears it and then stands.
-	TagAuto  bool      `json:"tag_auto,omitempty"`
-	Status   string    `json:"status"`
-	Author   string    `json:"author"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-	QueuedAt time.Time `json:"queued_at,omitempty"`
-	Failure  string    `json:"failure,omitempty"`
+	// Tags (tag, tags, tag_auto) are gone since FEN-326; DropTags removes
+	// the old keys.
+	Status  string    `json:"status"`
+	Author  string    `json:"author"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	Failure string    `json:"failure,omitempty"`
 	// The agent and session working on it, once a worker has taken it.
 	Agent string `json:"agent,omitempty"`
 	// Model and Effort are what the person picked in the composer with the
@@ -160,7 +225,6 @@ type Request struct {
 	Session     string `json:"session,omitempty"`
 	RunLocation string `json:"run_location,omitempty"`
 	Runs        []Run  `json:"runs,omitempty"`
-	Offer       *Offer `json:"offer,omitempty"`
 	Votes       int    `json:"votes,omitempty"`
 	// Links are this request's explicit links to other requests of its
 	// queue (see links.go); backlinks and mentions are derived.
@@ -178,6 +242,15 @@ type Request struct {
 	// Messages up to this ID have reached Session.
 	Delivered int       `json:"delivered,omitempty"`
 	Messages  []Message `json:"messages,omitempty"`
+	// Origin is the person's own words from the project's channel when the
+	// owner agent filed it (FEN-330); Messages[0] is what it wrote for the
+	// working agent.
+	Origin *Origin `json:"origin,omitempty"`
+	// Trigger names the trigger (watcher) that opened it (#570): a fix
+	// watcher, the demand review, or the owner agent acting on a trigger's
+	// wake. Empty: the person asked for it. The owner agent marks such a
+	// thread done itself when it is finished, without asking the person.
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // Summary is a request without its thread, for lists.
@@ -185,12 +258,18 @@ type Summary struct {
 	Request
 	Replies int      `json:"replies"`
 	Latest  *Message `json:"latest,omitempty"`
+	// Snippet is one line of what was asked (FEN-330): the origin's words,
+	// else the first message; empty when that is only the title.
+	Snippet string `json:"snippet,omitempty"`
 }
 
 type Store struct {
 	Home string
 	Now  func() time.Time
-	Role string
+	// RunID names each new run; nil means a random id. Tests set it (see
+	// RunIDs) to know the runs a request will get.
+	RunID func() string
+	Role  string
 	// Namespace isolates Mac replicas; cloud stores keep the legacy root.
 	Namespace string
 }
@@ -198,7 +277,7 @@ type Store struct {
 var (
 	projectID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	projectKey = regexp.MustCompile(`^[A-Z0-9]{1,6}$`)
-	tagID      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
+	channelID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
 	color      = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 	repository = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	iconData   = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$`)
@@ -212,9 +291,6 @@ const (
 	maxTitle  = 200
 	maxReason = 2000
 )
-
-// DefaultTags are a new project's tags.
-var DefaultTags = []Tag{{"bug", "Bug"}, {"feature", "Feature"}, {"discussion", "Discussion"}}
 
 func (s Store) root() string {
 	if s.Namespace != "" {
@@ -254,7 +330,14 @@ func (s Store) lock() (func(), error) {
 		file.Close()
 		return nil, err
 	}
-	return func() { syscall.Flock(int(file.Fd()), syscall.LOCK_UN); file.Close() }, nil
+	return func() {
+		// Thread mirrors of what this lock changed are rendered once, at
+		// the end, still under the lock (FEN-332: not between a request's
+		// write and its agent's start).
+		s.flushMirrors()
+		syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+		file.Close()
+	}, nil
 }
 
 func writeJSON(path string, value any) error {
@@ -262,6 +345,23 @@ func writeJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
+	return writeFile(path, data)
+}
+
+// writeCompactJSON is writeJSON without indentation, for the multi-megabyte
+// journal: indenting it took most of the ~36 ms every board write spent
+// saving it (FEN-332).
+func writeCompactJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return writeFile(path, data)
+}
+
+// writeFile replaces path with data durably (temp file, fsync, rename).
+func writeFile(path string, data []byte) error {
+	var err error
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -387,11 +487,44 @@ func (s Store) Project(id string) (Project, error) {
 	if !projectID.MatchString(id) {
 		return p, ErrNotFound
 	}
-	err := readJSON(filepath.Join(s.projectDir(id), "project.json"), &p)
+	p, err := s.projectFile(filepath.Join(s.projectDir(id), "project.json"))
 	if err == nil && p.Deleted {
 		return p, ErrNotFound
 	}
 	return p, err
+}
+
+type cachedProject struct {
+	key fileKey
+	p   Project
+}
+
+var projectFiles sync.Map // project.json path -> cachedProject
+
+// projectFile reads a project.json, parsing it only when the file changed
+// since the last read (FEN-468: the scheduler, sync and every request list
+// read each project's file several times a step). The caller gets its own
+// copy: Workers, Channels and Agents hold flat values, so cloning them is enough.
+func (s Store) projectFile(path string) (Project, error) {
+	key, err := statKey(path)
+	if err == nil {
+		if v, ok := projectFiles.Load(path); ok && v.(cachedProject).key == key {
+			p := v.(cachedProject).p
+			p.Workers, p.Channels, p.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
+			return p, nil
+		}
+	}
+	var p Project
+	if err := readJSON(path, &p); err != nil {
+		projectFiles.Delete(path)
+		return p, err
+	}
+	if key != (fileKey{}) {
+		c := p
+		c.Workers, c.Channels, c.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
+		projectFiles.Store(path, cachedProject{key: key, p: c})
+	}
+	return p, nil
 }
 
 // ErrLastProject refuses to delete the board's only project (FEN-231): Fennec
@@ -481,16 +614,17 @@ func validProject(p Project) error {
 		strings.TrimSpace(p.Name) != "" && utf8.RuneCountInString(p.Name) <= 80 && utf8.RuneCountInString(p.Description) <= 300 &&
 		(p.Repository == "" || repository.MatchString(p.Repository)) && color.MatchString(p.Color) &&
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
-		p.Queue >= 1 && p.Queue <= 10 && len(p.Tags) >= 1 && len(p.Tags) <= 12 && len(p.Workers) >= 1 && len(p.Workers) <= 12
+		(p.IconDark == "" || (p.Icon != "" && len(p.IconDark) <= maxIcon && iconData.MatchString(p.IconDark))) &&
+		len(p.Workers) >= 1 && len(p.Workers) <= 12 && (p.TimeZone == "" || ValidTimeZone(p.TimeZone)) &&
+		(p.Dispatch == "" || p.Dispatch == DispatchSingle || p.Dispatch == DispatchMultiple) && (p.Agent == "" || Agents[p.Agent]) &&
+		len(p.Agents) <= len(Agents)
 	if !ok {
 		return ErrInvalid
 	}
-	seen := map[string]bool{}
-	for _, t := range p.Tags {
-		if !tagID.MatchString(t.ID) || seen[t.ID] || strings.TrimSpace(t.Label) == "" || utf8.RuneCountInString(t.Label) > 24 {
+	for i, a := range p.Agents {
+		if !Agents[a] || slices.Contains(p.Agents[:i], a) {
 			return ErrInvalid
 		}
-		seen[t.ID] = true
 	}
 	on := 0
 	for _, w := range p.Workers {
@@ -504,11 +638,10 @@ func validProject(p Project) error {
 	if on == 0 {
 		return ErrInvalid
 	}
-	return validChannels(p.Channels, seen)
+	return validChannels(p.Channels)
 }
 
-// CreateProject adds a project with default tags, a queue of 3 and the given
-// worker. Its id comes from the name, made unique.
+// CreateProject adds a project with the given worker. Its id comes from the name, made unique.
 func (s Store) CreateProject(p Project) (Project, error) {
 	unlock, err := s.lock()
 	if err != nil {
@@ -528,6 +661,9 @@ func (s Store) CreateProject(p Project) (Project, error) {
 			break
 		}
 		p.ID = fmt.Sprintf("%s-%d", base, i)
+	}
+	if p.TimeZone == "" {
+		p.TimeZone = s.timeZone()
 	}
 	return s.addProject(p)
 }
@@ -598,21 +734,10 @@ func (s Store) addProject(p Project) (Project, error) {
 	if p.Color == "" {
 		p.Color = "#f38d25"
 	}
-	if len(p.Tags) == 0 {
-		p.Tags = append([]Tag(nil), DefaultTags...)
-	}
-	if p.Queue == 0 {
-		p.Queue = 3
-	}
 	if len(p.Workers) == 0 {
 		p.Workers = []Worker{{Agent: "claude", On: true}}
 	}
 	p.Next, p.Created = 1, s.now()
-	if s.Role != "" {
-		for i := 0; i < p.Queue; i++ {
-			p.Slots = append(p.Slots, Slot{ID: fmt.Sprintf("slot-%d", i), Index: i, Owner: s.Role})
-		}
-	}
 	if err := validProject(p); err != nil {
 		return p, err
 	}
@@ -635,16 +760,24 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	if err = json.Unmarshal(change, &next); err != nil {
 		return p, ErrInvalid
 	}
-	next.ID, next.Next, next.Created, next.Order = p.ID, p.Next, p.Created, p.Order
-	next.Position = p.Position // ReorderProjects owns it (FEN-281)
-	next.Slots = p.Slots
-	next.Deleted = p.Deleted
-	next.Channels = pruneChannelTags(next.Channels, next.Tags)
-	if s.Role != "" {
-		for i := len(next.Slots); i < next.Queue; i++ {
-			next.Slots = append(next.Slots, Slot{ID: fmt.Sprintf("slot-%d", i), Index: i, Owner: s.Role})
+	// A new icon without its own dark version (the owner's upload in
+	// Settings) shows in both appearances (FEN-474).
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(change, &keys) == nil {
+		// #896: the multiple agents can't be none; leaving the key out
+		// keeps them.
+		if raw, set := keys["agents"]; set && len(next.Agents) == 0 && string(raw) != "null" {
+			return p, ErrInvalid
+		}
+		if _, icon := keys["icon"]; icon {
+			if _, dark := keys["icon_dark"]; !dark {
+				next.IconDark = ""
+			}
 		}
 	}
+	next.ID, next.Next, next.Created = p.ID, p.Next, p.Created
+	next.Position = p.Position // ReorderProjects owns it (FEN-281)
+	next.Deleted = p.Deleted
 	if err = validProject(next); err != nil {
 		return p, err
 	}
@@ -676,13 +809,14 @@ func (s Store) Requests(project string) ([]Summary, error) {
 		}
 		list = append(list, sum)
 	}
-	p, _ := s.Project(project)
-	sortRequests(list, p.Order)
+	sortRequests(list)
 	return list, nil
 }
 
 func summarize(r Request) Summary {
-	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1)}
+	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r)}
+	// Lists carry the snippet; the whole origin comes with the request.
+	sum.Origin = nil
 	if len(r.Messages) > 0 {
 		latest := r.Messages[len(r.Messages)-1]
 		if utf8.RuneCountInString(latest.Body) > 240 {
@@ -710,26 +844,21 @@ func validText(text string, limit int) bool {
 	return strings.TrimSpace(text) != "" && len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
 
-// CreateRequest posts a request; it waits as Queued for a worker.
-func (s Store) CreateRequest(project, author, title, tag, body string) (Request, error) {
-	var tags []string
-	if tag != "" {
-		tags = []string{tag}
-	}
-	return s.CreateRequestWithAttachments(project, author, title, tags, body, nil)
+// CreateRequest posts a request; its agent starts at once (FEN-332).
+func (s Store) CreateRequest(project, author, title, body string) (Request, error) {
+	return s.CreateRequestWithAttachments(project, author, title, body, nil)
 }
 
-// CreateRequestWithAttachments posts a request with tags (ids or labels); no
-// tags leave a placeholder for the agent that takes it (TagAuto).
-func (s Store) CreateRequestWithAttachments(project, author, title string, tags []string, body string, images []Attachment) (Request, error) {
-	return s.CreateRequestForAgent(project, author, title, tags, body, images, "")
+// CreateRequestWithAttachments posts a request with images.
+func (s Store) CreateRequestWithAttachments(project, author, title string, body string, images []Attachment) (Request, error) {
+	return s.CreateRequestForAgent(project, author, title, body, images, "")
 }
 
 // CreateRequestForAgent posts a request that the given agent should take
 // (FEN-110: the iPhone picks the agent before writing the request). An empty
 // agent leaves the choice to the queue's workers.
-func (s Store) CreateRequestForAgent(project, author, title string, tags []string, body string, images []Attachment, agent string) (Request, error) {
-	return s.CreateRequestWith(project, author, title, tags, body, images, Choice{Agent: agent})
+func (s Store) CreateRequestForAgent(project, author, title string, body string, images []Attachment, agent string) (Request, error) {
+	return s.CreateRequestWith(project, author, title, body, images, Choice{Agent: agent})
 }
 
 // Choice is the agent, model and reasoning effort a request asks for
@@ -755,13 +884,19 @@ func (c Choice) Valid() bool {
 }
 
 // CreateRequestWith posts a request for the chosen agent, model and effort.
-func (s Store) CreateRequestWith(project, author, title string, tags []string, body string, images []Attachment, choice Choice) (Request, error) {
-	return s.createRequest(project, author, title, tags, body, images, choice, nil)
+func (s Store) CreateRequestWith(project, author, title string, body string, images []Attachment, choice Choice) (Request, error) {
+	return s.createRequest(project, author, title, body, images, choice, nil, nil)
+}
+
+// CreateRequestFrom is CreateRequestWith for a thread the owner agent files
+// from the channel, keeping the person's own words (FEN-330).
+func (s Store) CreateRequestFrom(project, author, title string, body string, images []Attachment, choice Choice, origin *Origin) (Request, error) {
+	return s.createRequest(project, author, title, body, images, choice, nil, origin)
 }
 
 // createRequest posts a request; from, when set, is the external author of
-// Feedback (FEN-222), and the request is tagged Feedback plus its channel.
-func (s Store) createRequest(project, author, title string, tags []string, body string, images []Attachment, choice Choice, from *External) (Request, error) {
+// Feedback (FEN-222).
+func (s Store) createRequest(project, author, title string, body string, images []Attachment, choice Choice, from *External, origin *Origin) (Request, error) {
 	agent := choice.Agent
 	if !choice.Valid() {
 		return Request{}, ErrInvalid
@@ -775,20 +910,25 @@ func (s Store) createRequest(project, author, title string, tags []string, body 
 	if err != nil {
 		return Request{}, err
 	}
+	if origin != nil {
+		o := *origin
+		if o.Attachments, err = s.validateAttachments(o.Attachments); err != nil {
+			return Request{}, err
+		}
+		if (o.Author != "" && !validText(o.Author, 80)) || (o.Body != "" && !validText(o.Body, maxBody)) {
+			return Request{}, ErrInvalid
+		}
+		if len(o.Attachments) == 0 {
+			o.Attachments = nil
+		}
+		origin = &o
+	}
 	p, err := s.Project(project)
 	if err != nil {
 		return Request{}, err
 	}
 	title = strings.TrimSpace(title)
-	if from != nil {
-		tags = append(ensureFeedbackTags(&p, from.Channel), tags...)
-	}
-	auto := len(tags) == 0
-	if auto {
-		tags = []string{p.Tags[0].ID}
-	}
-	tags, ok := TagsFor(p, tags)
-	if !ok || !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
+	if !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
 		!validText(author, 80) || (body != "" && !validText(body, maxBody)) {
 		return Request{}, ErrInvalid
 	}
@@ -806,21 +946,30 @@ func (s Store) createRequest(project, author, title string, tags []string, body 
 				p.Next = item.Number + 1
 			}
 		}
-		want := 1
-		if s.Role == "cloud" {
-			want = 0
-		}
-		if p.Next%2 != want {
+		// The cloud computer gives out every number (FEN-332: the Mac sends
+		// each write that creates a request there), so it counts on by one
+		// (FEN-438). A local replica that still files one, as an older Mac
+		// build offline could, keeps to odd numbers so it can't take the next
+		// one the cloud gives out before the two sync. From FEN-292 to FEN-438
+		// the cloud skipped every odd number for that split.
+		if s.Role == "local" && p.Next%2 == 0 {
 			p.Next++
 		}
 	}
-	r := Request{Number: p.Next, Title: title, TagAuto: auto, Status: Queued, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now, Updated: now, QueuedAt: now,
-		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}}
-	r.setTags(tags)
+	r := Request{Number: p.Next, Title: title, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now,
+		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}, Origin: origin}
+	s.begin(p, &r, now)
 	p.Next++
+	release := s.holdStart(r)
 	if err = s.commit(s.requestPath(project, r.Number), r); err != nil {
+		if release != nil {
+			release()
+		}
 		return r, err
 	}
+	// The agent starts now; the project's next number is saved while it
+	// does (a failed save is recovered from the request files).
+	s.launch(p, r, release)
 	return r, s.commit(filepath.Join(s.projectDir(project), "project.json"), p)
 }
 
@@ -864,33 +1013,22 @@ func (s Store) Reply(project string, n int, author, agent, body string) (Request
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// Change sets a request's tags (all of them, ids or labels; nil keeps them)
-// or status (resolve, reopen). Reopening returns it to Needs you; a reply puts
+// Change sets a request's status (resolve, reopen). Reopening returns it to Needs you; a reply puts
 // it back in the queue.
-func (s Store) Change(project string, n int, tags []string, status string) (Request, error) {
+func (s Store) Change(project string, n int, status string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
 	}
 	defer unlock()
-	p, err := s.Project(project)
-	if err != nil {
-		return Request{}, err
-	}
 	r, err := s.Request(project, n)
 	if err != nil {
 		return r, err
 	}
-	if tags != nil {
-		ids, ok := TagsFor(p, tags)
-		if !ok {
-			return r, ErrInvalid
-		}
-		r.setTags(ids)
-		r.TagAuto = false
-	}
 	switch status {
 	case "":
+		// Nothing to change: older clients still send tags here (FEN-326).
+		return r, nil
 	case Resolved:
 		// A person may close a request whose run could not be confirmed
 		// (unknown) too; reclaim then ends its session.
@@ -912,76 +1050,8 @@ func (s Store) Change(project string, n int, tags []string, status string) (Requ
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// Claim gives a queued request to a session. It fails if someone else took
-// it first, so two dispatchers never start two agents for one request.
-func (s Store) Claim(project string, n int, session, agent string) (Request, error) {
-	return s.ClaimAt(project, n, session, agent, "cloud")
-}
-
-func (s Store) ClaimAt(project string, n int, session, agent, location string) (Request, error) {
-	unlock, err := s.lock()
-	if err != nil {
-		return Request{}, err
-	}
-	defer unlock()
-	r, err := s.Request(project, n)
-	if err != nil {
-		return r, err
-	}
-	if !sessionRef.MatchString(session) || !Agents[agent] || (location != "local" && location != "cloud") {
-		return r, ErrInvalid
-	}
-	if r.Status != Queued {
-		return r, ErrConflict
-	}
-	if len(r.Messages) == 0 || !s.AttachmentsReady(r) {
-		return r, ErrConflict
-	}
-	p, err := s.Project(project)
-	if err != nil {
-		return r, err
-	}
-	list, err := s.Requests(project)
-	if err != nil {
-		return r, err
-	}
-	working, first := 0, 0
-	for _, item := range list {
-		if item.Status == Working || item.Status == Unknown {
-			working++
-		}
-		if item.Status == Queued && first == 0 {
-			candidate, readErr := s.Request(project, item.Number)
-			if readErr != nil {
-				return r, readErr
-			}
-			if len(candidate.Messages) > 0 && s.AttachmentsReady(candidate) {
-				first = item.Number
-			}
-		}
-	}
-	if p.Paused || working >= p.Queue || first != n {
-		return r, ErrConflict
-	}
-	if err = s.validateDispatch(p, list, n, agent, location, session); err != nil {
-		return r, err
-	}
-	r.Status, r.Session, r.Agent = Working, session, agent
-	r.RunLocation = location
-	inputs := []string{}
-	for _, m := range r.Messages {
-		inputs = append(inputs, m.UID)
-	}
-	r.Runs = append(r.Runs, Run{ID: session, Agent: agent, InputUIDs: inputs, InputAfter: r.Delivered, Session: session, Location: location, State: "starting", Started: s.now()})
-	if len(r.Messages) > 0 {
-		r.Delivered = r.Messages[len(r.Messages)-1].ID
-	}
-	r.Updated = s.now()
-	return r, s.commit(s.requestPath(project, n), r)
-}
-
-// Release returns a claimed request to the queue when its session could not
-// start (or has gone), so the next pass starts a new one.
+// Release gives up a run whose session could not start (or has gone): the
+// request fails, for the person to retry.
 func (s Store) Release(project string, n int, session string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
@@ -1003,24 +1073,23 @@ func (s Store) Release(project string, n int, session string) (Request, error) {
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// QueueProject is one project's slots and waiting requests, oldest first.
+// QueueProject is one project's running requests, for the scheduler that
+// watches their sessions.
 type QueueProject struct {
 	Project string    `json:"project"`
 	Key     string    `json:"key"`
-	Limit   int       `json:"limit"`
 	Working int       `json:"working"`
-	Paused  bool      `json:"paused"`
-	Workers []Worker  `json:"workers"`
-	Queued  []Request `json:"queued"`
 	Active  []Request `json:"active"`
 	// Stalled holds needs-you requests whose agent stopped without replying or
 	// is asking a question in its session (THI-163);
-	// they leave the running slots but resume if the agent works again.
+	// they stop counting as running but resume if the agent works again.
 	Stalled []Request `json:"stalled,omitempty"`
 }
 
-// Queue lists every project's waiting requests with their threads, for the
-// dispatcher.
+// Queue lists every project's running and stalled requests with their
+// threads, for the scheduler.
+// The requests in Queue's result are shared with a cache (FEN-468): callers
+// read them and must not modify them.
 func (s Store) Queue() ([]QueueProject, error) {
 	projects, err := s.Projects()
 	if err != nil {
@@ -1032,26 +1101,19 @@ func (s Store) Queue() ([]QueueProject, error) {
 		if err != nil {
 			continue
 		}
-		q := QueueProject{Project: p.ID, Key: p.Key, Limit: p.Queue, Paused: p.Paused, Workers: p.Workers, Queued: []Request{}}
+		q := QueueProject{Project: p.ID, Key: p.Key}
 		for _, sum := range list {
 			if sum.Status == Working || sum.Status == Unknown {
 				q.Working++
-				if active, err := s.Request(p.ID, sum.Number); err == nil {
+				if active, err := s.sharedRequest(p.ID, sum.Number); err == nil {
 					q.Active = append(q.Active, active)
 				}
 			}
 			// The summary carries the runs, so only stalled requests are
 			// read in full.
 			if sum.Status == NeedsYou && sum.Stalled() {
-				if r, err := s.Request(p.ID, sum.Number); err == nil && r.Stalled() {
+				if r, err := s.sharedRequest(p.ID, sum.Number); err == nil && r.Stalled() {
 					q.Stalled = append(q.Stalled, r)
-				}
-			}
-		}
-		for i := 0; i < len(list); i++ {
-			if list[i].Status == Queued {
-				if r, err := s.Request(p.ID, list[i].Number); err == nil {
-					q.Queued = append(q.Queued, r)
 				}
 			}
 		}
@@ -1080,4 +1142,23 @@ func (s Store) Find(ref string) (Project, int, error) {
 		}
 	}
 	return Project{}, 0, ErrNotFound
+}
+
+// SetRequestTrigger records which trigger opened a request (#570).
+func (s Store) SetRequestTrigger(project string, n int, trigger string) error {
+	trigger = strings.TrimSpace(trigger)
+	if trigger == "" || len(trigger) > 64 {
+		return ErrInvalid
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	r, err := s.Request(project, n)
+	if err != nil {
+		return err
+	}
+	r.Trigger = trigger
+	return s.commit(s.requestPath(project, n), r)
 }

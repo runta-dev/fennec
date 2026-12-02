@@ -1,0 +1,31 @@
+package owner
+
+import (
+	"context"
+	"log"
+)
+
+// Deps is what the queue service hands the owner agent (FEN-443): the
+// board's data and actions, and live control of the ingestions. Events
+// reach it through the board: the person's channel messages, thread
+// events (NoteMainEvents) and ingestion findings (board.Store.WakeOwner)
+// are channel messages it is woken for.
+type Deps struct {
+	Board Board
+	// Ingestions is the queue service's ingestion supervisor (FEN-334);
+	// nil leaves the ingestion tool to the stored feed.
+	Ingestions IngestionControl
+}
+
+// Start runs the projects' owner agents beside the queue service until ctx
+// ends, and returns at once. Its settings come from the environment
+// (FENNEC_OWNER_*, see ReuseConfigFromEnv; the watcher review's, see
+// WatchReviewConfigFromEnv).
+func Start(ctx context.Context, d Deps) {
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
+	go func() {
+		if err := r.Run(ctx); err != nil {
+			log.Printf("main channel: %v", err)
+		}
+	}()
+}

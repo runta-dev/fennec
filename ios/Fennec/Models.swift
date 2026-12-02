@@ -345,6 +345,26 @@ extension Session {
 struct Profile: Equatable {
     var displayName: String
     var email: String
+    /// FEN-447: Runta's `avatar_url` (the Google or GitHub picture from
+    /// sign-in); nil for email sign-in, where the initials stay.
+    var avatarURL: String? = nil
+
+    /// `account.profile` as the Go core returns it.
+    init(displayName: String, email: String, avatarURL: String? = nil) {
+        self.displayName = displayName
+        self.email = email
+        self.avatarURL = avatarURL
+    }
+
+    init(object: [String: Any]) {
+        let avatar = (object["avatar_url"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let url = URL(string: avatar)
+        self.init(
+            displayName: object["display_name"] as? String ?? "",
+            email: object["email"] as? String ?? "",
+            avatarURL: url?.scheme == "https" && !(url?.host ?? "").isEmpty ? avatar : nil
+        )
+    }
 
     var initials: String {
         let source = displayName.isEmpty ? email : displayName

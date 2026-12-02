@@ -196,7 +196,7 @@ func validName(name string) bool {
 	case len(parts) == 3 && parts[0] == "board" && parts[1] == "attachments":
 		return attachmentID.MatchString(parts[2])
 	case len(parts) >= 4 && parts[0] == "board" && parts[1] == "knowledge":
-		return board.ValidProjectID(parts[2])
+		return board.ValidProjectID(parts[2]) || parts[2] == GlobalKnowledge
 	case len(parts) >= 3 && parts[0] == "sessions" && sessionID.MatchString(parts[1]):
 		return parts[2] == "launch.json" && len(parts) == 3 || parts[2] == "workdir" && len(parts) >= 4 || parts[2] == "conversations" && len(parts) >= 5
 	}
@@ -246,10 +246,13 @@ func applyKnowledge(home, staging string, result *Result) error {
 		}
 		relative, _ := filepath.Rel(source, file)
 		parts := strings.SplitN(filepath.ToSlash(relative), "/", 2)
-		if len(parts) != 2 || !board.ValidProjectID(parts[0]) {
+		if len(parts) != 2 || !board.ValidProjectID(parts[0]) && parts[0] != GlobalKnowledge {
 			return nil
 		}
 		root := store.KnowledgePath(parts[0])
+		if parts[0] == GlobalKnowledge {
+			root = store.GlobalKnowledgePath()
+		}
 		destination := filepath.Join(root, filepath.FromSlash(parts[1]))
 		data, err := os.ReadFile(file)
 		if err != nil {

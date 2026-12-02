@@ -12,20 +12,24 @@ import (
 
 // Agents keep their project's description and icon (FEN-267): the run working
 // on a request fills them in when they are missing and updates them when the
-// person asks. The icon is an SVG the agent draws; RenderIcon turns it into
-// the PNG data URL every client shows.
+// person asks. The icon is a line glyph the agent draws (FEN-474,
+// project_icon.go); RenderIcon turns its light and dark versions into the PNG
+// data URLs the clients show.
 
-// RenderIcon renders an SVG file to a project icon data URL. fen and
+// RenderIcon renders an SVG to a project icon data URL. fen and
 // fennec-terminal set it (internal/projecticon); it is nil in the iPhone
 // framework, which never runs agent commands.
-var RenderIcon func(path string) (string, error)
+var RenderIcon func(svg []byte) (string, error)
 
 // maxDescription is the longest project description, in characters.
 const maxDescription = 300
 
-// IconStyle describes how a project icon should look: like Fennec's own (the
-// fox on a soft vertical gradient) and the projects that already have one.
-const IconStyle = `Icon style (match Fennec's existing icons): a square SVG with viewBox="0 0 256 256". Fill the whole square with a background <rect width="256" height="256"> (no rounded corners: the apps round them) painted with a soft top-to-bottom linearGradient (x1="0" y1="0" x2="0" y2="1") between two close, light tints of one hue. Fennec's own goes from #fffaf3 to #ffe9cc (cream to light peach); pick a hue that suits the project, for example near its color %s. On it, centre one simple, flat, geometric mark about 55%% of the width that stands for what the project is, built from a few solid shapes in two or three saturated tones (lighter and darker faces of one hue give it depth, like the fox's folded-paper faces), with small dark details only where needed. No letters or text, no outline-only line art, no shadows. Use only <path>, basic shapes, <g>, transforms and linear/radial gradients: <text>, <image>, <filter>, <mask> and <clipPath> don't render, and the command rejects them. It must still read at 20 px.`
+// iconStyle tells the agent how to draw a project icon (FEN-474): only a
+// line glyph on the 24 grid, and a palette colour; Fennec draws the rest.
+func iconStyle(p Project) string {
+	return fmt.Sprintf(`Icon style (a thin line glyph on a pale tint, like Fennec's other project icons): write only the glyph, as an SVG with viewBox="0 0 24 24" in the style of Lucide icons: strokes only, fill="none" and stroke="currentColor", with no fills, colours, stroke widths, text or transforms of your own. Fennec draws every line %s wide with round caps and joins, centres the glyph in the round icon and adds the tinted background, in a light and a dark version. Draw one simple object that stands for what the project is (a few shapes, nothing decorative, no letters), filling about 18 to 20 of the 24 units and centred on the grid, so it still reads at 20 px; draw a dot as a <circle> with r="0.25". Use only <path>, <circle>, <ellipse>, <rect>, <line>, <polyline> and <polygon>, at most %d of them. Pick the colour that suits the project by adding its name after the file: %s (without one it is %s).`,
+		ProjectIconStroke, watcherIconShapes, strings.Join(ProjectIconColorNames, ", "), DefaultIconColor(p.ID))
+}
 
 // ProjectInfo is what `queue project` prints: the project as people see it in
 // the project list, and whether it still lacks a description or an icon.
@@ -42,7 +46,7 @@ type ProjectInfo struct {
 
 func ProjectInfoFor(p Project) ProjectInfo {
 	return ProjectInfo{ID: p.ID, Key: p.Key, Name: p.Name, Description: p.Description, Repository: p.Repository,
-		Color: p.Color, HasIcon: p.Icon != "" || isStarter(p), IconStyle: fmt.Sprintf(IconStyle, p.Color)}
+		Color: p.Color, HasIcon: p.Icon != "" || isStarter(p), IconStyle: iconStyle(p)}
 }
 
 // isStarter matches the desktop's Project::is_starter: a starter project
@@ -51,10 +55,11 @@ func isStarter(p Project) bool {
 	return p.ID == StarterProjectID || strings.HasPrefix(p.ID, StarterProjectID+"-")
 }
 
-// SetProjectInfo sets the description and/or icon (a data URL) of the
-// project, for the run working on request n. A nil value is left as it is.
+// SetProjectInfo sets the description and/or icon (data URLs: the light
+// icon, and the dark one, which may be empty) of the project, for the run
+// working on request n. A nil value is left as it is.
 // The description can't be emptied: only its owner clears it, in Settings.
-func (s Store) SetProjectInfo(project string, n int, session, agent string, description, icon *string) (Project, error) {
+func (s Store) SetProjectInfo(project string, n int, session, agent string, description, icon, iconDark *string) (Project, error) {
 	if !Agents[agent] || (description == nil && icon == nil) {
 		return Project{}, ErrInvalid
 	}
@@ -83,12 +88,15 @@ func (s Store) SetProjectInfo(project string, n int, session, agent string, desc
 		next.Description = d
 	}
 	if icon != nil {
-		next.Icon = *icon
+		next.Icon, next.IconDark = *icon, ""
+		if iconDark != nil {
+			next.IconDark = *iconDark
+		}
 	}
 	if err := validProject(next); err != nil {
 		return p, err
 	}
-	if next.Description == p.Description && next.Icon == p.Icon {
+	if next.Description == p.Description && next.Icon == p.Icon && next.IconDark == p.IconDark {
 		return p, nil
 	}
 	return next, s.commit(filepath.Join(s.projectDir(project), "project.json"), next)
@@ -105,12 +113,12 @@ func projectInfoNote(p Project, r Request, command string) string {
 		missing = append(missing, "no icon")
 	}
 	describe := fmt.Sprintf("%s describe %s %d %s %s", command, p.ID, r.Number, r.Agent, r.Session)
-	icon := fmt.Sprintf("%s icon %s %d %s %s <file.svg>", command, p.ID, r.Number, r.Agent, r.Session)
+	icon := fmt.Sprintf("%s icon %s %d %s %s <file.svg> <colour>", command, p.ID, r.Number, r.Agent, r.Session)
 	if len(missing) == 0 {
 		return fmt.Sprintf("Project info: when the person asks you to change this project's description or icon, `%s project %s` shows them, the commands and the icon style.\n", command, p.ID)
 	}
-	return fmt.Sprintf("Project info: this project has %s yet. People see the description and icon in the project list, and agents get the description as the queue instructions above. Once you understand what the project is, fill in what is missing:\nDescription (one or two plain sentences on what the project is, at most %d characters, in the language its owner writes in), on stdin:\n%s\nIcon, from an SVG file you write:\n%s\n%s\nAfterwards change them only when the person asks or the project clearly changed, and never rewrite a description its owner wrote unless asked. `%s project %s` shows the current ones.\n",
-		strings.Join(missing, " and "), maxDescription, describe, icon, fmt.Sprintf(IconStyle, p.Color), command, p.ID)
+	return fmt.Sprintf("Project info: this project has %s yet. People see the description and icon in the project list, and agents get the description as the queue instructions above. Once you understand what the project is, fill in what is missing:\nDescription (one or two plain sentences on what the project is, at most %d characters, in the language its owner writes in), on stdin:\n%s\nIcon, from an SVG file you write and a colour name:\n%s\n%s\nAfterwards change them only when the person asks or the project clearly changed, and never rewrite a description its owner wrote unless asked. `%s project %s` shows the current ones.\n",
+		strings.Join(missing, " and "), maxDescription, describe, icon, iconStyle(p), command, p.ID)
 }
 
 // agentProjectCommand runs `queue project`, `queue describe` and
@@ -124,7 +132,7 @@ func agentProjectCommand(s Store, args []string, in io.Reader, w io.Writer) (boo
 			return true, err
 		}
 		return true, out(ProjectInfoFor(p))
-	case len(args) == 5 && args[0] == "describe", len(args) == 6 && args[0] == "icon":
+	case len(args) == 5 && args[0] == "describe", (len(args) == 6 || len(args) == 7) && args[0] == "icon":
 	default:
 		return false, nil
 	}
@@ -132,7 +140,7 @@ func agentProjectCommand(s Store, args []string, in io.Reader, w io.Writer) (boo
 	if err != nil {
 		return true, err
 	}
-	var description, icon *string
+	var description, icon, iconDark *string
 	if args[0] == "describe" {
 		b, err := io.ReadAll(io.LimitReader(in, maxBody+1))
 		if err != nil {
@@ -141,13 +149,17 @@ func agentProjectCommand(s Store, args []string, in io.Reader, w io.Writer) (boo
 		text := string(b)
 		description = &text
 	} else {
-		data, err := IconFromFile(args[5])
+		color := DefaultIconColor(args[1])
+		if len(args) == 7 {
+			color = args[6]
+		}
+		light, dark, err := IconFromFile(args[5], color)
 		if err != nil {
 			return true, err
 		}
-		icon = &data
+		icon, iconDark = &light, &dark
 	}
-	p, err := s.SetProjectInfo(args[1], n, args[4], args[3], description, icon)
+	p, err := s.SetProjectInfo(args[1], n, args[4], args[3], description, icon, iconDark)
 	if errors.Is(err, ErrConflict) {
 		return true, fmt.Errorf("this run no longer owns %s %d", args[1], n)
 	}
@@ -155,17 +167,6 @@ func agentProjectCommand(s Store, args []string, in io.Reader, w io.Writer) (boo
 		return true, err
 	}
 	return true, out(ProjectInfoFor(p))
-}
-
-// IconFromFile renders an agent's SVG icon file with RenderIcon.
-func IconFromFile(path string) (string, error) {
-	if !strings.EqualFold(strings.TrimSpace(path[max(0, len(path)-4):]), ".svg") {
-		return "", errors.New("the icon must be an .svg file")
-	}
-	if RenderIcon == nil {
-		return "", errors.New("this build of Fennec can't render icons")
-	}
-	return RenderIcon(path)
 }
 
 func requestNumber(arg string) (int, error) {

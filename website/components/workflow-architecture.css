@@ -1,0 +1,403 @@
+.workflow-architecture {
+  --diagram-surface: #fafafa;
+  --diagram-card: #ffffff;
+  --diagram-text: var(--text, #202020);
+  --diagram-muted: var(--muted, #6b6b6b);
+  --diagram-line: var(--border, #e5e5e5);
+  --diagram-accent: var(--primary, #f07818);
+  margin: 0;
+  color: var(--diagram-text);
+  min-width: 0;
+}
+
+.workflow-architecture figcaption {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.3px;
+  margin-bottom: 18px;
+}
+
+.architecture-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.architecture-side {
+  border: 1px solid var(--diagram-line);
+  border-radius: 14px;
+  padding: 20px 16px;
+  background: var(--diagram-surface);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: border-color 0.25s ease;
+}
+
+.architecture-side:hover {
+  border-color: #d5d5da;
+}
+
+.architecture-side h4 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.2px;
+  margin: 0 0 18px;
+}
+
+.architecture-side h4 svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.6;
+  color: var(--diagram-text);
+}
+
+.architecture-box {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 13px;
+  border: 1px solid var(--diagram-line);
+  border-radius: 10px;
+  background: var(--diagram-card);
+  min-width: 0;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.architecture-box:hover {
+  transform: translateY(-2px);
+  border-color: #d0d0d6;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.045);
+}
+
+.architecture-box svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.6;
+  color: var(--diagram-text);
+  flex-shrink: 0;
+}
+
+.architecture-box > div,
+.architecture-host > div {
+  min-width: 0;
+}
+
+.architecture-box strong,
+.architecture-host strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--diagram-text);
+}
+
+.architecture-box small,
+.architecture-host small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--diagram-muted);
+}
+
+.architecture-tools-box {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.architecture-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--diagram-text);
+}
+
+.architecture-tools span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.architecture-tools img {
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
+
+.architecture-sep {
+  font-style: normal;
+  color: var(--diagram-muted);
+}
+
+.architecture-fennec {
+  border-color: var(--diagram-accent);
+  background: color-mix(in srgb, var(--diagram-accent) 4%, var(--diagram-card));
+  animation: arch-fennec-glow 3.4s ease-in-out infinite;
+}
+
+.architecture-fennec:hover {
+  border-color: var(--diagram-accent);
+}
+
+.architecture-fennec strong {
+  font-size: 14px;
+  color: var(--diagram-text);
+}
+
+.architecture-fennec img {
+  flex-shrink: 0;
+  display: block;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.architecture-fennec:hover img {
+  transform: rotate(-7deg) scale(1.08);
+}
+
+.architecture-link {
+  position: relative;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8f8f96;
+}
+
+.architecture-v-arrow {
+  width: 14px;
+  height: 30px;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.architecture-v-pulse {
+  fill: var(--diagram-accent);
+  opacity: 0;
+  animation: arch-v-travel 2.6s ease-in-out infinite;
+}
+
+.architecture-link span {
+  position: absolute;
+  left: calc(50% + 14px);
+  font-size: 11px;
+  color: var(--diagram-muted);
+  white-space: nowrap;
+}
+
+.architecture-hosts {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 2px 6px 18px;
+}
+
+.architecture-host {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.architecture-host svg {
+  width: 19px;
+  height: 19px;
+  margin-top: 2px;
+  stroke-width: 1.6;
+  color: var(--diagram-text);
+  flex-shrink: 0;
+}
+
+.architecture-highlight {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  color: var(--diagram-accent) !important;
+  font-weight: 500;
+}
+
+.architecture-scale-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+}
+
+.architecture-scale-bars i {
+  display: block;
+  width: 2.5px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--diagram-accent);
+  transform-origin: bottom center;
+  animation: arch-scale-bar 1.9s ease-in-out infinite;
+}
+
+.architecture-scale-bars i:nth-child(2) {
+  animation-delay: 0.28s;
+}
+
+.architecture-scale-bars i:nth-child(3) {
+  animation-delay: 0.56s;
+}
+
+.architecture-handoff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 6px;
+  text-align: center;
+  color: var(--diagram-accent);
+}
+
+.architecture-handoff strong {
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--diagram-text);
+}
+
+.architecture-handoff span {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--diagram-muted);
+}
+
+.architecture-h-arrow {
+  width: 100%;
+  height: 18px;
+  overflow: visible;
+}
+
+.architecture-h-stream {
+  stroke: var(--diagram-accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 18 110;
+  opacity: 0.45;
+  animation: arch-h-dash 2.2s linear infinite;
+}
+
+.architecture-h-bead {
+  fill: var(--diagram-accent);
+  filter: drop-shadow(0 0 4px rgba(240, 120, 24, 0.55));
+}
+
+.architecture-h-bead.fwd {
+  animation: arch-bead-fwd 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.architecture-h-bead.rev {
+  animation: arch-bead-rev 2.4s cubic-bezier(0.4, 0, 0.2, 1) 1.2s infinite;
+  opacity: 0;
+}
+
+@keyframes arch-fennec-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(240, 120, 24, 0.14); }
+  50% { box-shadow: 0 0 0 5px rgba(240, 120, 24, 0.06); }
+}
+
+@keyframes arch-v-travel {
+  0% { transform: translateY(-10px); opacity: 0; }
+  20% { opacity: 0.9; }
+  50% { transform: translateY(10px); opacity: 0.9; }
+  70% { opacity: 0.9; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+
+@keyframes arch-h-dash {
+  from { stroke-dashoffset: 128; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes arch-bead-fwd {
+  0% { transform: translateX(0); opacity: 0; }
+  12% { opacity: 1; }
+  84% { opacity: 1; }
+  100% { transform: translateX(104px); opacity: 0; }
+}
+
+@keyframes arch-bead-rev {
+  0% { transform: translateX(0); opacity: 0; }
+  12% { opacity: 0.9; }
+  84% { opacity: 0.9; }
+  100% { transform: translateX(-104px); opacity: 0; }
+}
+
+@keyframes arch-scale-bar {
+  0%, 100% { transform: scaleY(0.38); opacity: 0.6; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+.benefit-row:has(.workflow-architecture) {
+  grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.75fr);
+  gap: 40px;
+}
+
+@media (max-width: 1100px) {
+  .benefit-row:has(.workflow-architecture) {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .architecture-layout {
+    grid-template-columns: minmax(0, 1fr) 156px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .architecture-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .architecture-side {
+    padding: 18px;
+  }
+  .architecture-side h4 {
+    margin-bottom: 14px;
+  }
+  .architecture-handoff {
+    display: grid;
+    grid-template-columns: 1fr 24px 1fr;
+    gap: 12px;
+    padding: 16px 0;
+  }
+  .architecture-h-arrow {
+    width: 48px;
+    height: 18px;
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .architecture-handoff strong {
+    text-align: right;
+  }
+  .architecture-handoff span {
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .architecture-fennec,
+  .architecture-v-pulse,
+  .architecture-h-stream,
+  .architecture-h-bead,
+  .architecture-scale-bars i {
+    animation: none !important;
+  }
+  .architecture-v-pulse,
+  .architecture-h-bead {
+    opacity: 0 !important;
+  }
+}

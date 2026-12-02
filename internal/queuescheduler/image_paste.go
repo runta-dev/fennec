@@ -64,7 +64,7 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	marker := filepath.Join(root, request.Session+".json")
+	marker := deliveryMarker(store, request.Session)
 	if data, err := os.ReadFile(marker); err == nil {
 		if string(data) == "done" {
 			return nil
@@ -88,7 +88,9 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		return err
 	}
 	text := strings.Join(paths, " ") + " \n\n" + prompt
+	mark(ctx, "deliver_prepare")
 	raw, err := sendWhenSettled(ctx, query, terminal, text)
+	mark(ctx, "send")
 	if err != nil {
 		if r.HerdrRefusalKind(err) != "" {
 			// Herdr typed nothing, so a later retry may send it again.
@@ -112,8 +114,40 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		} else if err = confirmSubmitted(ctx, query, terminal, *receipt.Turn); err != nil {
 			return err
 		}
+		mark(ctx, "confirm")
 	}
 	return os.WriteFile(marker, []byte("done"), 0600)
+}
+
+// deliveryMarker journals one run's input delivery: "pending" while it is
+// on its way, "done" once it arrived. A run's input is delivered once.
+func deliveryMarker(store board.Store, session string) string {
+	return filepath.Join(store.Home, ".fen/board/deliveries", session+".json")
+}
+
+// beginDelivery marks a run's input as on its way; it fails when the run
+// already has a delivery (pending or done).
+func beginDelivery(store board.Store, session string) error {
+	marker := deliveryMarker(store, session)
+	if err := os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err = file.WriteString("pending"); err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// finishDelivery marks a run's input as delivered.
+func finishDelivery(store board.Store, session string) error {
+	return os.WriteFile(deliveryMarker(store, session), []byte("done"), 0600)
 }
 
 // sendWhenSettled pastes the request once the agent has finished starting.
@@ -123,9 +157,10 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 // single attempt fails every new Codex thread.
 func sendWhenSettled(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal, text string) (json.RawMessage, error) {
 	deadline := time.Now().Add(settleWindow)
-	for {
+	for attempt := 1; ; attempt++ {
 		raw, err := query(ctx, "terminal.send", map[string]any{"terminal": terminal, "text": text, "force": false})
 		if err == nil || r.HerdrRefusalKind(err) != "unavailable" || time.Now().After(deadline) {
+			note(ctx, "send_attempts", fmt.Sprint(attempt))
 			return raw, err
 		}
 		select {
@@ -159,6 +194,7 @@ var (
 func confirmSubmitted(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string, turn uint64) error {
 	deadline := time.Now().Add(confirmWindow)
 	presses, reported := 0, false
+	defer func() { note(ctx, "confirm_presses", fmt.Sprint(presses)) }()
 	for {
 		raw, err := query(ctx, "terminal.get", map[string]any{"terminal": terminal})
 		if err != nil {

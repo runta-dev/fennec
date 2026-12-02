@@ -5,10 +5,10 @@
 .fennec-landing .supported-agents { margin-top:48px; margin-bottom:0; padding-bottom:62px; }
 .fennec-landing .supported-agents h2 { font-size:14px; margin-bottom:23px; }
 .fennec-landing .supported-agents p { font-size:12px; color:var(--muted); margin:23px 0 0; }
-.terminal-tools a { display:inline-flex; align-items:center; gap:5px; vertical-align:middle; color:var(--text); text-decoration:underline; text-decoration-color:#c7c7c7; text-underline-offset:3px; white-space:nowrap; }
-.terminal-tools a img { display:inline-block; flex-shrink:0; object-fit:contain; }
-.terminal-tools a:hover { text-decoration-color:currentColor; }
-.landing-benefits, .landing-setup, .computer-use-aside { max-width:1120px; margin:0 auto; }
+/* Tool names stay on the sentence's baseline; each icon is centered on the text. */
+.terminal-tools .terminal-tool { display:inline; margin:0 4px; color:var(--text); white-space:nowrap; }
+.terminal-tools .terminal-tool img { display:inline-block; vertical-align:middle; margin:-3px 5px 0 0; object-fit:contain; }
+.landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { max-width:1120px; margin:0 auto; }
 .landing-benefits { border-top:1px solid var(--border); padding-top:72px; }
 .landing-section-heading h2 { font-size:42px; font-weight:500; line-height:1.16; letter-spacing:-1.7px; margin:0; }
 .landing-section-heading h2 > span { color:#858585; }
@@ -21,12 +21,7 @@
 .benefit-copy code, .setup-steps code { font-size:.95em; color:var(--text); }
 .benefit-proof { margin:0; padding:26px; background:#fafafa; border:1px solid var(--border); border-radius:10px; }
 .proof-topline { display:flex; gap:8px; align-items:center; color:var(--muted); font-size:11px; }
-.cloud-proof-flow { display:flex; align-items:center; justify-content:space-between; gap:9px; margin:30px 0; }
-.cloud-proof-flow > span { display:flex; align-items:center; gap:6px; font-size:12px; }
-.cloud-proof-flow > svg { color:#aaa; }
-.cloud-proof-local { display:flex; gap:8px; align-items:center; border-top:1px dashed #d4d4d4; padding-top:20px; font-size:11px; }
-.cloud-proof-local > span:last-child { margin-left:auto; color:var(--muted); font-size:10px; }
-.resume-proof > code { display:block; font:14px var(--font-mono); margin:25px 0 20px; }
+.resume-proof > code { display:block; font:14px var(--font-mono); margin:0 0 20px; }
 .resume-proof > code > span { color:#b45107; }
 .resume-session { display:flex; align-items:center; gap:10px; padding:17px 0; border-block:1px solid var(--border); }
 .resume-session strong { display:block; font-size:12px; font-weight:500; margin-bottom:5px; }
@@ -50,6 +45,7 @@
 .setup-costs p { font-size:12px; color:var(--muted); margin-bottom:16px; }
 .setup-costs dl { margin:0; }
 .setup-costs dl > div { display:grid; grid-template-columns:100px 1fr; gap:16px; padding:17px 0; border-top:1px solid var(--border); font-size:12px; }
+.setup-costs dl > div:last-child { padding-bottom:20px; }
 .setup-costs dt { font-weight:500; }
 .setup-costs dd { margin:0; color:var(--muted); line-height:1.5; }
 .setup-costs .costs-note { font-size:11px; margin:3px 0 20px; }
@@ -58,10 +54,12 @@
 .computer-use-aside strong { font-size:14px; font-weight:500; }
 .computer-use-aside p { font-size:12px; color:var(--muted); margin:7px 0 0; }
 .computer-use-aside > a { flex-shrink:0; }
+.landing-routing { padding:72px 0 0; }
+.landing-routing .landing-section-heading { margin-bottom:32px; }
 .fennec-landing .faq-section { padding-block:80px; }
-.final-setup-link { display:inline-block; margin-top:12px; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
+.final-setup-link { display:block; width:fit-content; margin:14px auto 0; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:1200px) {
-  .landing-benefits, .landing-setup, .computer-use-aside { margin-inline:32px; }
+  .landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { margin-inline:32px; }
   .benefit-row, .setup-grid { gap:48px; }
 }
 @media(max-width:800px) {
@@ -73,19 +71,14 @@
   .fennec-landing .hero { padding-top:36px; padding-bottom:26px; }
   .fennec-landing .supported-agents { margin-top:32px; padding-bottom:40px; }
   .fennec-landing .supported-agents ul { gap:14px 20px; }
-  .landing-benefits, .landing-setup, .computer-use-aside { margin-inline:24px; }
+  .landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { margin-inline:24px; }
+  .landing-routing { padding-top:48px; }
   .landing-benefits { padding-top:42px; }
   .landing-section-heading h2 { font-size:31px; letter-spacing:-1px; }
   .benefit-row { padding-block:36px; }
   .benefit-copy h3 { font-size:25px; }
   .benefit-copy p { font-size:13px; }
   .benefit-proof { padding:20px; }
-  .cloud-proof-flow { gap:6px; }
-  .cloud-proof-flow > span { font-size:10px; gap:4px; }
-  .cloud-proof-flow > span img { width:16px; height:16px; }
-  .cloud-proof-flow > svg { width:12px; }
-  .cloud-proof-local { flex-wrap:wrap; }
-  .cloud-proof-local > span:last-child { width:100%; margin-left:24px; }
   .landing-setup { padding-block:45px; }
   .setup-grid { margin-top:28px; gap:30px; }
   .setup-costs { padding:22px; }
@@ -97,7 +90,7 @@
 }
 @media(max-width:360px) {
   .fennec-landing .hero-actions .button { padding-inline:13px; }
-  .landing-benefits, .landing-setup, .computer-use-aside { margin-inline:20px; }
+  .landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { margin-inline:20px; }
   .benefit-proof { padding:16px; }
   .resume-session strong { font-size:11px; }
 }
@@ -116,6 +109,197 @@
 .mobile-showcase { width:290px; max-width:100%; }
 @media(max-width:1200px) { .landing-mobile { margin-inline:32px; gap:48px; } }
 @media(max-width:800px) { .landing-mobile { grid-template-columns:1fr; gap:32px; } .mobile-stage { max-width:560px; width:100%; } }
-@media(max-width:760px) { .landing-mobile { margin-inline:24px; padding-block:45px; } .mobile-showcase { width:260px; } .mobile-stage { padding:28px 16px; } }
-@media(max-width:360px) { .landing-mobile { margin-inline:20px; } .mobile-showcase { width:230px; } }
-.hero .hero-self-hosted { display:inline-flex; align-items:center; gap:4px; margin-top:14px; font-size:14px; }
+@media(max-width:760px) { .landing-mobile { margin-inline:24px; padding-block:45px; } .mobile-showcase { width:228px; } .mobile-stage { padding:28px 16px; } }
+@media(max-width:360px) { .landing-mobile { margin-inline:20px; } .mobile-showcase { width:210px; } }
+
+/* Landing motion system: staggered entrance, scroll reveals, live proof choreography, tactile hover feedback. */
+@keyframes hero-rise {
+  from { opacity:0; transform:translateY(16px); }
+  to { opacity:1; transform:translateY(0); }
+}
+.hero-enter {
+  animation: hero-rise 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.hero-delay-1 { animation-delay: 0.08s; }
+.hero-delay-2 { animation-delay: 0.16s; }
+.hero-delay-3 { animation-delay: 0.22s; }
+.hero-delay-4 { animation-delay: 0.27s; }
+.hero-delay-5 { animation-delay: 0.32s; }
+
+/* Scroll-triggered reveals (gated behind html.motion-enabled so static/SSR content is always visible). */
+html.motion-enabled [data-reveal] {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.68s cubic-bezier(0.16, 1, 0.3, 1), transform 0.68s cubic-bezier(0.16, 1, 0.3, 1);
+}
+html.motion-enabled [data-reveal][data-revealed="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+html.motion-enabled .supported-agents[data-reveal] li {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 45ms),
+              transform 0.45s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 45ms);
+}
+html.motion-enabled .supported-agents[data-revealed="true"] li {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Tactile buttons, links, and agent pills. */
+.fennec-landing .button {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, opacity 0.2s ease, background-color 0.2s ease;
+}
+.fennec-landing .button:hover {
+  opacity: 1;
+  transform: translateY(-1.5px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+}
+.fennec-landing .button:active {
+  transform: translateY(0) scale(0.985);
+}
+.fennec-landing .button svg,
+.fennec-landing .text-link svg {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fennec-landing .button.primary:hover svg:first-child {
+  transform: translateY(1.5px);
+}
+.fennec-landing .text-link:hover svg {
+  transform: translate(2.5px, -2.5px);
+}
+.fennec-landing .supported-agents li {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fennec-landing .supported-agents li:hover {
+  transform: translateY(-2.5px);
+}
+.fennec-landing .supported-agents li img {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fennec-landing .supported-agents li:hover img {
+  transform: scale(1.1);
+}
+
+/* Proof cards: blinking terminal cursor, hover slide, and sequential approval wave. */
+.benefit-proof,
+.setup-costs,
+.mobile-stage {
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.26s ease, box-shadow 0.26s ease;
+}
+.benefit-proof:hover,
+.setup-costs:hover {
+  border-color: #d4d4da;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.04);
+}
+.terminal-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: var(--primary, #f07818);
+  animation: term-blink 1.05s steps(1, end) infinite;
+}
+@keyframes term-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.resume-session {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), padding-inline 0.22s ease;
+}
+.resume-proof:hover .resume-session > svg {
+  transform: translateX(4px);
+  color: var(--primary, #f07818);
+}
+.resume-session > svg {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.22s ease;
+}
+
+.permission-proof li {
+  padding: 6px 8px;
+  margin: -6px -8px;
+  border-radius: 8px;
+  animation: perm-step-wave 4.5s ease-in-out infinite;
+}
+.permission-proof li:nth-child(2) { animation-delay: 1.5s; }
+.permission-proof li:nth-child(3) { animation-delay: 3s; }
+.permission-proof li:nth-child(3) > svg {
+  animation: perm-check-pop 4.5s ease-in-out 3s infinite;
+}
+@keyframes perm-step-wave {
+  0%, 100% { background: transparent; }
+  12%, 28% { background: rgba(240, 120, 24, 0.065); }
+  40% { background: transparent; }
+}
+@keyframes perm-check-pop {
+  0%, 100% { transform: scale(1); }
+  16% { transform: scale(1.24); }
+  32% { transform: scale(1); }
+}
+
+/* Setup steps badge accent on hover. */
+.setup-steps li > span {
+  transition: border-color 0.22s ease, background-color 0.22s ease, color 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.setup-steps li:hover > span {
+  border-color: var(--primary, #f07818);
+  background: rgba(240, 120, 24, 0.08);
+  color: var(--primary, #f07818);
+  transform: scale(1.08);
+}
+
+/* FAQ accordion smooth icon spin + reveal. */
+.fennec-landing .faq-plus {
+  display: inline-block;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
+}
+.fennec-landing .faq-section details[open] .faq-plus {
+  transform: rotate(45deg);
+  color: var(--primary, #f07818);
+}
+.fennec-landing .faq-section details[open] > p {
+  animation: faq-open 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes faq-open {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Final CTA floating fox mascot. */
+.final-cta-fox {
+  animation: fox-float 3.8s ease-in-out infinite;
+  filter: drop-shadow(0 10px 18px rgba(240, 120, 24, 0.16));
+}
+@keyframes fox-float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-7px) rotate(-2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-enter,
+  .terminal-cursor,
+  .permission-proof li,
+  .permission-proof li > svg,
+  .final-cta-fox,
+  .fennec-landing .faq-section details[open] > p {
+    animation: none !important;
+  }
+  html.motion-enabled [data-reveal],
+  html.motion-enabled .supported-agents[data-reveal] li {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+/* Alternate text and visual sides on desktop: How it works row 1 text|visual,
+   row 2 visual|text, row 3 text|visual, then the iPhone section visual|text.
+   Below 801px every pair stacks with the text first. */
+@media(min-width:801px) {
+  .benefit-row:nth-of-type(even) { grid-template-columns:1.1fr 1fr; }
+  .benefit-row:nth-of-type(even) > .benefit-copy { order:2; }
+  .landing-mobile { grid-template-columns:1.1fr 1fr; }
+  .landing-mobile > .mobile-copy { order:2; }
+}

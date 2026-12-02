@@ -124,7 +124,7 @@ func (a *Adapter) call(ctx context.Context, method, path string, body, out any) 
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		req.Header.Set("User-Agent", "DiscordBot (https://fennec.dev, 1)")
+		req.Header.Set("User-Agent", "DiscordBot (https://runfennec.com, 1)")
 		resp, err := a.http.Do(req)
 		if err != nil {
 			lastErr = err

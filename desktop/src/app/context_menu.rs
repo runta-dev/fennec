@@ -10,6 +10,10 @@ pub(super) enum Target {
     Request { project: String, number: u64 },
     /// Right-click with text selected in a thread or knowledge page (THI-169).
     Text(String),
+    /// FEN-366: a channel message (right-click, or its tray's "…").
+    Message { id: u64, text: String },
+    /// FEN-491: Settings' Agent button: the agents to pick from.
+    Agents { project: String, current: String, agents: Vec<String> },
 }
 #[derive(Clone)]
 enum Action {
@@ -23,6 +27,10 @@ enum Action {
     CloseTab(String),
     SplitTab(String),
     CopyText(String),
+    /// FEN-366: quote-reply to a channel message.
+    Reply(u64),
+    /// FEN-491: the project's single agent, picked in Settings.
+    ProjectAgent(String, String),
 }
 impl Action {
     fn destructive(&self) -> bool {
@@ -42,7 +50,21 @@ pub(super) struct ContextMenu {
     position: Point<Pixels>,
     items: Vec<Item>,
     selected: Option<usize>,
+    /// Keys this opening's entrance (FEN-372), so a menu opened over
+    /// another one comes in afresh.
+    opened: u64,
+    /// FEN-366: the channel message it is for. Its menu is Grok Bot's
+    /// (rounder, roomier rows) and keeps the message's tray shown.
+    message: Option<u64>,
 }
+
+/// A fresh key per menu opened.
+fn next_menu_key() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static OPENED: AtomicU64 = AtomicU64::new(0);
+    OPENED.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 
 impl FennecWindow {
     pub(super) fn context_row(
@@ -85,6 +107,41 @@ impl FennecWindow {
         }
     }
 
+    /// FEN-366: the channel message whose menu is open.
+    pub(super) fn message_menu_open(&self) -> Option<u64> {
+        self.context_menu.as_ref().and_then(|m| m.message)
+    }
+
+    /// FEN-366: a channel message's menu, at `position`.
+    pub(super) fn open_message_menu(
+        &mut self,
+        id: u64,
+        text: String,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_context_menu(Target::Message { id, text }, position, window, cx);
+    }
+
+    /// FEN-366: what a right-click on a channel message does. Selected text
+    /// keeps the window's own Copy menu.
+    pub(super) fn message_menu_handler(
+        &self,
+        id: u64,
+        text: &str,
+        cx: &Context<Self>,
+    ) -> Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)> {
+        let text = text.to_owned();
+        Box::new(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            if !gpui_base::TextSelection::selected_text(window, cx).trim().is_empty() {
+                return;
+            }
+            cx.stop_propagation();
+            this.open_message_menu(id, text.clone(), event.position, window, cx);
+        }))
+    }
+
     fn open_context_menu(
         &mut self,
         target: Target,
@@ -92,7 +149,23 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let message = match &target {
+            Target::Message { id, .. } => Some(*id),
+            _ => None,
+        };
+        let selected = match &target {
+            Target::Agents { current, agents, .. } => agents.iter().position(|a| a == current),
+            _ => None,
+        };
         let items = match target {
+            Target::Agents { project, agents, .. } => agents
+                .into_iter()
+                .map(|a| Item { label: "", icon: "", action: Action::ProjectAgent(project.clone(), a) })
+                .collect(),
+            Target::Message { id, text } => vec![
+                Item { label: "main_reply", icon: "reply", action: Action::Reply(id) },
+                Item { label: "context_copy", icon: "copy", action: Action::CopyText(text) },
+            ],
             Target::Request { project, number } => vec![Item {
                 label: "delete_request",
                 icon: "trash",
@@ -167,19 +240,41 @@ impl FennecWindow {
                 items
             }
         };
-        self.menu = None;
         self.pending_focus = None;
+        // A menu still open fades out while this one comes in.
+        if let Some(old) = self.context_menu.take() {
+            self.leave(super::leaving::Ghost::Menu(old), cx);
+        }
         self.context_menu = Some(ContextMenu {
             position,
             items,
-            selected: None,
+            selected,
+            opened: next_menu_key(),
+            message,
         });
         self.focus.focus(window, cx);
         cx.notify();
     }
 
+    /// FEN-491: Settings' Agent button opens the agents to pick from, the
+    /// current one marked, under the pointer.
+    pub(crate) fn open_agent_menu(
+        &mut self,
+        project: String,
+        current: String,
+        agents: Vec<String>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_context_menu(Target::Agents { project, current, agents }, position, window, cx);
+    }
+
     fn dismiss_context_menu(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
-        self.context_menu = None;
+        // FEN-372: it fades out over 100 ms.
+        if let Some(menu) = self.context_menu.take() {
+            self.leave(super::leaving::Ghost::Menu(menu), cx);
+        }
         if restore_focus {
             if let Some(Route::Session(id)) = &self.route {
                 self.pending_focus = Some(self.shown_tab(id));
@@ -229,6 +324,12 @@ impl FennecWindow {
             Some(Action::CloseTab(key)) if !crate::preview::active() => {
                 self.close_tab_key(key, window, cx)
             }
+            Some(Action::Reply(id)) => self.start_reply(id, window, cx),
+            Some(Action::ProjectAgent(project, agent)) => {
+                if self.settings.project == project {
+                    self.patch_project(serde_json::json!({"dispatch": "single", "agent": agent}), window, cx);
+                }
+            }
             Some(Action::SplitTab(key)) => {
                 let drag=self.drag_tab(&key);
                 self.move_tab(&drag,String::new(),String::new(),cx);
@@ -267,9 +368,6 @@ impl FennecWindow {
                     this.requests.remove(&id);
                     if matches!(&this.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Knowledge(p)) if p == &id) {
                         this.route = this.home_route();
-                        this.open = None;
-                        this.opening = None;
-                        this.thread = None;
                         this.settings = Default::default();
                     }
                     this.refresh_now(window, cx);
@@ -317,14 +415,6 @@ impl FennecWindow {
                     if let Some(list) = this.requests.get_mut(&project) {
                         list.retain(|r| r.number != number);
                     }
-                    this.thread_cache.remove(&(project.clone(), number));
-                    if this.project_id().as_deref() == Some(project.as_str())
-                        && (this.open == Some(number) || this.opening == Some(number))
-                    {
-                        this.open = None;
-                        this.opening = None;
-                        this.thread = None;
-                    }
                     this.refresh_now(window, cx);
                     cx.notify();
                 }
@@ -366,6 +456,22 @@ impl FennecWindow {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.context_menu.as_ref()?;
+        Some(self.context_menu_element(menu, true, window, cx))
+    }
+
+    /// `menu` drawn where it was opened. A `live` one comes in (opacity
+    /// 0→1, rising 4 px, 200 ms ease-sharp, FEN-372) and takes clicks; one
+    /// that is leaving is only drawn.
+    pub(super) fn context_menu_element(
+        &self,
+        menu: &ContextMenu,
+        live: bool,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        if menu.message.is_some() {
+            return self.message_menu_element(menu, live, window, cx);
+        }
         let height = px(12.0
             + menu.items.len() as f32 * 31.0
             + if menu
@@ -387,8 +493,7 @@ impl FennecWindow {
                 .y
                 .min((viewport.height - height - px(8.0)).max(px(8.0))),
         );
-        Some(
-            v_flex()
+        let element = v_flex()
                 .id("sidebar-context-menu")
                 .absolute()
                 .left(position.x)
@@ -399,10 +504,11 @@ impl FennecWindow {
                 .bg(c("popover"))
                 .border_1()
                 .border_color(c("border"))
-                .occlude()
-                .on_mouse_down_out(
-                    cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
-                )
+                .when(live, |d| {
+                    d.occlude().on_mouse_down_out(
+                        cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
+                    )
+                })
                 .children(menu.items.iter().enumerate().map(|(index, item)| {
                     v_flex()
                         .when(
@@ -424,27 +530,106 @@ impl FennecWindow {
                                     "foreground"
                                 }))
                                 .when(menu.selected == Some(index), |d| d.bg(c("selected")))
-                                .hover(|s| s.bg(c("hover")))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.choose_context_item(index, window, cx);
-                                    }),
-                                )
-                                .child(ui::icon(
-                                    item.icon,
-                                    14.0,
-                                    c(if item.action.destructive() {
-                                        "blocked"
-                                    } else {
-                                        "muted"
-                                    }),
-                                ))
-                                .child(t(item.label)),
+                                .when(live, |d| {
+                                    d.hover(|s| s.bg(c("hover")))
+                                        .active(|s| s.bg(c("selected")))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, _, window, cx| {
+                                                cx.stop_propagation();
+                                                this.choose_context_item(index, window, cx);
+                                            }),
+                                        )
+                                })
+                                .map(|d| match &item.action {
+                                    // FEN-491: an agent shows its own icon and name.
+                                    Action::ProjectAgent(_, agent) => d
+                                        .child(ui::agent_icon(agent, 14.0))
+                                        .child(crate::sessions::agent_name(agent).to_string()),
+                                    _ => d
+                                        .child(ui::icon(
+                                            item.icon,
+                                            14.0,
+                                            c(if item.action.destructive() { "blocked" } else { "muted" }),
+                                        ))
+                                        .child(t(item.label)),
+                                }),
                         )
-                }))
-                .into_any_element(),
+                }));
+        if !live {
+            return element.into_any_element();
+        }
+        super::motion::enter(
+            ElementId::NamedInteger("context-menu-in".into(), menu.opened),
+            super::motion::POPOVER,
+            element,
+            move |menu, dy| menu.top(position.y + dy),
+        )
+    }
+
+    /// FEN-366: a channel message's menu, Grok Bot's (`--sand-menu-*`):
+    /// 16 px corners, 6 px inside, 32 px rows with 10 px corners, 14 px text,
+    /// 16 px icons in the secondary color. It comes and goes like every
+    /// menu (FEN-372's `motion::POPOVER` and the leaving fade).
+    fn message_menu_element(&self, menu: &ContextMenu, live: bool, window: &Window, cx: &Context<Self>) -> AnyElement {
+        const WIDTH: f32 = 200.0;
+        const ROW: f32 = 32.0;
+        let height = px(12.0 + menu.items.len() as f32 * ROW);
+        let viewport = window.viewport_size();
+        let position = point(
+            menu.position.x.min((viewport.width - px(WIDTH + 8.0)).max(px(8.0))),
+            menu.position.y.min((viewport.height - height - px(8.0)).max(px(8.0))),
+        );
+        let element = v_flex()
+            .id("message-context-menu")
+            .debug_selector(|| "message-context-menu".into())
+            .absolute()
+            .left(position.x)
+            .top(position.y)
+            .w(px(WIDTH))
+            .p(px(6.0))
+            .rounded(px(16.0))
+            .bg(c("popover"))
+            .border_1()
+            .border_color(c("f_text").opacity(0.08))
+            .shadow_lg()
+            .when(live, |d| {
+                d.occlude().on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)))
+            })
+            .children(menu.items.iter().enumerate().map(|(index, item)| {
+                h_flex()
+                    .id(SharedString::from(format!("context-item-{index}")))
+                    .debug_selector(move || format!("message-menu-item-{index}"))
+                    .h(px(ROW))
+                    .px(px(8.0))
+                    .gap(px(8.0))
+                    .rounded(px(10.0))
+                    .text_size(px(14.0))
+                    .line_height(px(20.0))
+                    .text_color(c("f_text"))
+                    .when(menu.selected == Some(index), |d| d.bg(c("f_text").opacity(0.06)))
+                    .when(live, |d| {
+                        d.hover(|s| s.bg(c("f_text").opacity(0.06)))
+                            .active(|s| s.bg(c("f_text").opacity(0.10)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.choose_context_item(index, window, cx);
+                                }),
+                            )
+                    })
+                    .child(ui::icon(item.icon, 16.0, c("f_text").opacity(0.62)))
+                    .child(t(item.label))
+            }));
+        if !live {
+            return element.into_any_element();
+        }
+        super::motion::enter(
+            ElementId::NamedInteger("context-menu-in".into(), menu.opened),
+            super::motion::POPOVER,
+            element,
+            move |menu, dy| menu.top(position.y + dy),
         )
     }
 }

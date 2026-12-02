@@ -1,9 +1,18 @@
 //! Queue cards glide to their new place when a request's status moves them
-//! (queued → working → needs you / in review, ...), instead of jumping there,
+//! (working → needs you / in review, ...), instead of jumping there,
 //! and newly listed cards fade in.
 //!
-//! Cards differ in height (titles wrap, a reply line or the Run next button
-//! comes and goes), so their places can't be predicted the way the sidebar's
+//! FEN-430: 240 ms on Grok Bot's strong ease-out `(.23,1,.32,1)`, as the
+//! segment pill (FEN-418) and the channel's rise (FEN-344). A card whose
+//! group changed is *lifted* while it slides (drawn after the rest, over
+//! them, see [`Glided`]), so it never shows through the cards it passes; the
+//! cards around it glide too, which closes its old slot and opens the new
+//! one. A card or group label that leaves the list fades out where it was
+//! ([`Glide::leaving`]) while the slot closes, and a group's count rolls to
+//! its new number ([`Glide::count`]). Reduce motion: everything at once.
+//! Frames are asked for only while something moves (FEN-392).
+//!
+//! Cards differ in height (titles wrap, a reply line comes and goes), so their places can't be predicted the way the sidebar's
 //! fixed rows are. Each card instead goes through a [`Glided`] element that,
 //! once layout is done, reports where the card actually sits; a card whose
 //! place changed is drawn at its old place in that same frame and eases into
@@ -14,17 +23,55 @@ use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
     LayoutId, Pixels, Styled as _, Window, point, px,
 };
-use std::cell::RefCell;
-use std::collections::HashMap;
+use super::motion::Bezier;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// How long a move takes (as the sidebar's rows).
-pub const SECONDS: f32 = 0.28;
-/// How long a new card takes to fade in.
-pub const FADE_SECONDS: f32 = 0.2;
+/// How long a move takes.
+pub const SECONDS: f32 = 0.24;
+/// How long a new card takes to fade in (its slot opens meanwhile).
+pub const FADE_SECONDS: f32 = 0.24;
+/// How long a card or label that left takes to fade out (its slot closes
+/// meanwhile).
+pub const LEAVE_SECONDS: f32 = 0.24;
+/// How long a group's count takes to roll to its new number.
+pub const ROLL_SECONDS: f32 = 0.24;
+/// Grok Bot's strong ease-out, as FEN-344 / FEN-418.
+pub const CURVE: Bezier = Bezier(0.23, 1.0, 0.32, 1.0);
+/// How far a leaving card rises while it fades (Grok's row exit: −4 px).
+pub const LEAVE_RISE: f32 = 4.0;
+/// How far the old and new count travel while they cross-fade.
+pub const ROLL_TRAVEL: f32 = 6.0;
 
 pub type Shared = Rc<RefCell<Glide>>;
+
+thread_local! {
+    /// Preview only (shot hook `queue-clock:…`): the list's clock held still
+    /// at an instant plus some seconds, to shoot frames of its motion.
+    static CLOCK: Cell<Option<(Instant, f32)>> = const { Cell::new(None) };
+}
+
+/// The instant the list is drawn at: now, unless a shot holds the clock.
+pub fn now() -> Instant {
+    CLOCK
+        .with(Cell::get)
+        .map_or_else(Instant::now, |(at, seconds)| at + Duration::from_secs_f32(seconds))
+}
+
+/// Preview only: `freeze` holds the clock now, `<seconds>` moves the held
+/// clock that far past the instant it was frozen at, `off` lets it run.
+pub fn hold_clock(arg: &str) {
+    CLOCK.with(|c| {
+        let at = c.get().map_or_else(Instant::now, |(at, _)| at);
+        c.set(match arg {
+            "off" => None,
+            "freeze" => Some((Instant::now(), 0.0)),
+            seconds => seconds.parse().ok().map(|s: f32| (at, s.max(0.0))),
+        });
+    });
+}
 
 #[derive(Default)]
 pub struct Glide {
@@ -46,6 +93,42 @@ pub struct Glide {
     moves: HashMap<String, (f32, Instant)>,
     /// Running fade-ins: when the item first appeared.
     appeared: HashMap<String, Instant>,
+    /// FEN-430: Reduce motion (or a test): no moves, fades or rolls.
+    instant: bool,
+    /// Whether a moving card may be lifted over the others in this frame:
+    /// a lifted card is drawn after the whole window, so not while a dialog
+    /// or menu covers the list.
+    may_lift: bool,
+    /// Each item's group in the last drawn frame, and in this one.
+    groups: HashMap<String, String>,
+    current_groups: HashMap<String, String>,
+    /// Moving items whose group changed: drawn over the others while they move.
+    lifted: HashSet<String>,
+    /// Items gone from the list, fading out where they were last drawn:
+    /// their place from the list's top, and since when.
+    leaving: HashMap<String, (f32, Instant)>,
+    /// Each label's count as last rendered, and running rolls (the number
+    /// rolled from, since when).
+    counts: HashMap<String, usize>,
+    rolls: HashMap<String, (usize, Instant)>,
+}
+
+/// An item that left the list, drawn fading out where it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Leaving {
+    pub key: String,
+    /// Its place from the list's top (where it was drawn when it left).
+    pub y: f32,
+    /// How far the fade is, 0..1 (already eased).
+    pub progress: f32,
+}
+
+/// A group count's roll: the number it rolls from and how far it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Roll {
+    pub from: usize,
+    /// 0..1, already eased.
+    pub progress: f32,
 }
 
 impl Glide {
@@ -58,7 +141,8 @@ impl Glide {
     /// While rendering: how opaque `key` is drawn. An item that was not in the
     /// last drawn frame of the same list fades in.
     pub fn appear(&mut self, scope: &str, key: &str, now: Instant) -> f32 {
-        let known = scope != self.scope
+        let known = self.instant
+            || scope != self.scope
             || self.current.is_empty()
             || self.current.contains_key(key);
         if !known {
@@ -72,12 +156,94 @@ impl Glide {
             self.appeared.remove(key);
             return 1.0;
         }
-        ease_out(t)
+        ease(t)
     }
 
-    /// Whether any fade-in is still running.
+    /// While rendering, before anything else of the list: whether this frame
+    /// switches at once (Reduce motion) and whether a moving card may be
+    /// drawn over the others. Turning `instant` on stops what is running.
+    pub fn frame(&mut self, instant: bool, may_lift: bool) {
+        self.instant = instant;
+        self.may_lift = may_lift;
+        if instant {
+            self.moves.clear();
+            self.lifted.clear();
+            self.appeared.clear();
+            self.leaving.clear();
+            self.rolls.clear();
+        }
+    }
+
+    /// Whether a fade-in, fade-out or roll is still running (moves ask for
+    /// their own frames while they are drawn).
     pub fn fading(&self) -> bool {
-        !self.appeared.is_empty()
+        !self.appeared.is_empty() || !self.leaving.is_empty() || !self.rolls.is_empty()
+    }
+
+    /// While rendering, once the list's items are known (`live` holds their
+    /// keys): what left the list since the last drawn frame, each fading out
+    /// where it was drawn. A key back in the list stops fading at once.
+    pub fn leaving(&mut self, scope: &str, live: &HashSet<String>, now: Instant) -> Vec<Leaving> {
+        if scope != self.scope {
+            // Another list: nothing of the old one fades over it.
+            self.leaving.clear();
+            return Vec::new();
+        }
+        self.leaving.retain(|key, _| !live.contains(key));
+        if !self.instant {
+            let gone: Vec<(String, f32)> = self
+                .current
+                .iter()
+                .filter(|(key, _)| !live.contains(*key) && !self.leaving.contains_key(*key))
+                .map(|(key, &y)| (key.clone(), y + self.offset(key, now)))
+                .collect();
+            for (key, y) in gone {
+                self.leaving.insert(key, (y, now));
+            }
+        }
+        for key in self.current.keys().filter(|key| !live.contains(*key)) {
+            self.counts.remove(key);
+            self.rolls.remove(key);
+        }
+        let mut out: Vec<Leaving> = Vec::new();
+        self.leaving.retain(|key, &mut (y, start)| {
+            let t = now.duration_since(start).as_secs_f32() / LEAVE_SECONDS;
+            if t >= 1.0 {
+                return false;
+            }
+            out.push(Leaving { key: key.clone(), y, progress: ease(t) });
+            true
+        });
+        out.sort_by(|a, b| a.y.total_cmp(&b.y));
+        out
+    }
+
+    /// While rendering a group label: its count `n`, and the roll from the
+    /// number it showed before when that changed.
+    pub fn count(&mut self, scope: &str, key: &str, n: usize, now: Instant) -> Option<Roll> {
+        if scope != self.scope {
+            // Another list (or its first frame): shown as it is.
+            return None;
+        }
+        let before = self.counts.insert(key.to_owned(), n);
+        if !self.instant
+            && let Some(before) = before
+            && before != n
+        {
+            self.rolls.insert(key.to_owned(), (before, now));
+        }
+        let &(from, start) = self.rolls.get(key)?;
+        let t = now.duration_since(start).as_secs_f32() / ROLL_SECONDS;
+        if t >= 1.0 || from == n {
+            self.rolls.remove(key);
+            return None;
+        }
+        Some(Roll { from, progress: ease(t) })
+    }
+
+    /// Whether `key` is drawn over the rest in this frame.
+    fn is_lifted(&self, key: &str) -> bool {
+        self.may_lift && self.lifted.contains(key)
     }
 
     /// Starts a drawn frame of the list showing `scope`, whose top is at `origin`.
@@ -89,30 +255,49 @@ impl Glide {
             self.current.clear();
             self.moves.clear();
             self.appeared.clear();
+            self.groups.clear();
+            self.current_groups.clear();
+            self.lifted.clear();
+            self.leaving.clear();
+            self.counts.clear();
+            self.rolls.clear();
         } else {
             self.placed = std::mem::take(&mut self.current);
+            self.groups = std::mem::take(&mut self.current_groups);
         }
         self.origin = origin;
         self.now = Some(now);
         self.requested = false;
     }
 
-    /// Records that `key` is laid out at window y `y` in this frame, starting a
-    /// move if its place changed, and returns how far from there it is drawn.
-    fn place(&mut self, key: &str, y: f32) -> f32 {
+    /// Records that `key` (in `group`, if it is a card) is laid out at
+    /// window y `y` in this frame, starting a move if its place changed, and
+    /// returns how far from there it is drawn. A card that moved because its
+    /// group changed is lifted until it lands.
+    fn place(&mut self, key: &str, group: Option<&str>, y: f32) -> f32 {
         let now = self.now.unwrap_or_else(Instant::now);
         let y = y - self.origin;
         if let Some(&before) = self.placed.get(key)
             && (before - y).abs() > 0.5
+            && !self.instant
         {
             // Continue from where it is drawn, even if a move was under way.
             let from = before + self.offset(key, now) - y;
             self.moves.insert(key.to_owned(), (from, now));
+            if let (Some(group), Some(was)) = (group, self.groups.get(key))
+                && group != was
+            {
+                self.lifted.insert(key.to_owned());
+            }
         }
         self.current.insert(key.to_owned(), y);
+        if let Some(group) = group {
+            self.current_groups.insert(key.to_owned(), group.to_owned());
+        }
         let offset = self.offset(key, now);
         if offset == 0.0 {
             self.moves.remove(key);
+            self.lifted.remove(key);
         }
         offset
     }
@@ -126,13 +311,13 @@ impl Glide {
         if elapsed >= Duration::from_secs_f32(SECONDS) {
             return 0.0;
         }
-        from * (1.0 - ease_out(elapsed.as_secs_f32() / SECONDS))
+        from * (1.0 - ease(elapsed.as_secs_f32() / SECONDS))
     }
 }
 
-/// Ease out (cubic): quick to respond, gentle to land.
-fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+/// Grok's strong ease-out: most of the way at once, a long soft landing.
+fn ease(t: f32) -> f32 {
+    CURVE.at(t.clamp(0.0, 1.0))
 }
 
 /// The marker at the top of the list: place it before the glided items.
@@ -149,7 +334,17 @@ pub fn glided(glide: &Shared, key: String, child: impl IntoElement) -> Glided {
     Glided {
         glide: glide.clone(),
         key,
-        child: child.into_any_element(),
+        group: None,
+        child: Some(child.into_any_element()),
+    }
+}
+
+impl Glided {
+    /// The card's group (its status): a move that changes it lifts the card
+    /// over the others until it lands.
+    pub fn group(mut self, group: impl Into<String>) -> Self {
+        self.group = Some(group.into());
+        self
     }
 }
 
@@ -162,7 +357,9 @@ pub struct Origin {
 pub struct Glided {
     glide: Shared,
     key: String,
-    child: AnyElement,
+    group: Option<String>,
+    /// Taken when the card is lifted (handed to a deferred draw).
+    child: Option<AnyElement>,
 }
 
 impl Element for Origin {
@@ -201,7 +398,7 @@ impl Element for Origin {
             &self.scope,
             f32::from(bounds.size.width).round(),
             f32::from(bounds.origin.y),
-            Instant::now(),
+            now(),
         );
         self.child.prepaint(window, cx);
     }
@@ -239,7 +436,8 @@ impl Element for Glided {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        (self.child.request_layout(window, cx), ())
+        let child = self.child.as_mut().expect("laid out once");
+        (child.request_layout(window, cx), ())
     }
 
     fn prepaint(
@@ -251,17 +449,27 @@ impl Element for Glided {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let dy = {
+        let (dy, lifted) = {
             let mut glide = self.glide.borrow_mut();
-            let dy = glide.place(&self.key, f32::from(bounds.origin.y));
+            let dy = glide.place(&self.key, self.group.as_deref(), f32::from(bounds.origin.y));
             if dy != 0.0 && !glide.requested {
                 glide.requested = true;
                 window.request_animation_frame();
             }
-            dy
+            (dy, dy != 0.0 && glide.is_lifted(&self.key))
         };
+        if lifted {
+            // FEN-430: a card changing group passes over the others: drawn
+            // after them (still clipped to the list), with its own fill.
+            let child = self.child.take().expect("prepainted once");
+            let offset = window.element_offset() + point(px(0.0), px(dy));
+            let mask = window.content_mask();
+            window.defer_draw(child, offset, 1, Some(mask));
+            return;
+        }
+        let child = self.child.as_mut().expect("prepainted once");
         window.with_element_offset(point(px(0.0), px(dy)), |window| {
-            self.child.prepaint(window, cx);
+            child.prepaint(window, cx);
         });
     }
 
@@ -275,7 +483,9 @@ impl Element for Glided {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        if let Some(child) = self.child.as_mut() {
+            child.paint(window, cx);
+        }
     }
 }
 
@@ -305,7 +515,17 @@ mod tests {
 
     fn frame(g: &mut Glide, now: Instant, origin: f32, items: &[(&str, f32)]) -> Vec<f32> {
         g.begin("p", 300.0, origin, now);
-        items.iter().map(|(k, y)| g.place(k, origin + y)).collect()
+        items.iter().map(|(k, y)| g.place(k, None, origin + y)).collect()
+    }
+
+    /// A frame of cards in groups: `(key, group, y)`.
+    fn grouped(g: &mut Glide, now: Instant, items: &[(&str, &str, f32)]) -> Vec<f32> {
+        g.begin("p", 300.0, 0.0, now);
+        items.iter().map(|(k, group, y)| g.place(k, Some(group), *y)).collect()
+    }
+
+    fn live(keys: &[&str]) -> HashSet<String> {
+        keys.iter().map(|k| (*k).to_owned()).collect()
     }
 
     #[test]
@@ -358,8 +578,8 @@ mod tests {
         // Rendering comes before the list's frame begins.
         assert_eq!(g.appear("q", "c", t0), 1.0);
         g.begin("q", 300.0, 0.0, t0);
-        assert_eq!(g.place("b", 0.0), 0.0);
-        assert_eq!(g.place("c", 80.0), 0.0);
+        assert_eq!(g.place("b", None, 0.0), 0.0);
+        assert_eq!(g.place("c", None, 80.0), 0.0);
     }
 
     #[test]
@@ -368,7 +588,7 @@ mod tests {
         let t0 = Instant::now();
         frame(&mut g, t0, 0.0, &[("a", 0.0), ("b", 80.0)]);
         g.begin("p", 200.0, 0.0, t0);
-        assert_eq!(g.place("b", 100.0), 0.0);
+        assert_eq!(g.place("b", None, 100.0), 0.0);
     }
 
     #[test]
@@ -384,6 +604,126 @@ mod tests {
         let half = g.appear("p", "b", at(t0, FADE_SECONDS / 2.0));
         assert!(half > 0.5 && half < 1.0, "{half}");
         assert_eq!(g.appear("p", "b", at(t0, FADE_SECONDS)), 1.0);
+        assert!(!g.fading());
+    }
+
+    #[test]
+    fn moves_use_groks_curve_for_240_ms() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        frame(&mut g, t0, 0.0, &[("a", 0.0)]);
+        assert_eq!(frame(&mut g, t0, 0.0, &[("a", 100.0)]), [-100.0]);
+        // (.23,1,.32,1) is ~78% of the way by a quarter of the time.
+        let quarter = frame(&mut g, at(t0, SECONDS / 4.0), 0.0, &[("a", 100.0)])[0];
+        assert!(quarter > -25.0 && quarter < -20.0, "{quarter}");
+        assert_eq!(frame(&mut g, at(t0, 0.24), 0.0, &[("a", 100.0)]), [0.0]);
+    }
+
+    #[test]
+    fn a_card_changing_group_is_lifted_until_it_lands() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        g.frame(false, true);
+        grouped(&mut g, t0, &[("a", "working", 0.0), ("b", "working", 60.0)]);
+        // b goes to review (sorted first); a only shifts down.
+        grouped(&mut g, t0, &[("b", "review", 0.0), ("a", "working", 60.0)]);
+        assert!(g.is_lifted("b"));
+        assert!(!g.is_lifted("a"));
+        grouped(&mut g, at(t0, SECONDS), &[("b", "review", 0.0), ("a", "working", 60.0)]);
+        assert!(!g.is_lifted("b"));
+    }
+
+    #[test]
+    fn nothing_is_lifted_while_something_covers_the_list() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        g.frame(false, false);
+        grouped(&mut g, t0, &[("a", "working", 0.0), ("b", "working", 60.0)]);
+        let moved = grouped(&mut g, t0, &[("b", "review", 0.0), ("a", "working", 60.0)]);
+        assert_eq!(moved, [60.0, -60.0], "it still glides");
+        assert!(!g.is_lifted("b"));
+    }
+
+    #[test]
+    fn a_card_that_left_fades_out_where_it_was_drawn() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        frame(&mut g, t0, 0.0, &[("a", 0.0), ("b", 60.0), ("c", 120.0)]);
+        // b is done: it leaves the list.
+        let gone = g.leaving("p", &live(&["a", "c"]), t0);
+        assert_eq!(gone, [Leaving { key: "b".into(), y: 60.0, progress: 0.0 }]);
+        assert!(g.fading());
+        // c glides up into b's slot meanwhile.
+        assert_eq!(frame(&mut g, t0, 0.0, &[("a", 0.0), ("c", 60.0)]), [0.0, 60.0]);
+        let half = g.leaving("p", &live(&["a", "c"]), at(t0, LEAVE_SECONDS / 2.0));
+        assert_eq!(half.len(), 1);
+        assert!(half[0].progress > 0.5 && half[0].progress < 1.0, "{half:?}");
+        frame(&mut g, at(t0, LEAVE_SECONDS / 2.0), 0.0, &[("a", 0.0), ("c", 60.0)]);
+        assert!(g.leaving("p", &live(&["a", "c"]), at(t0, LEAVE_SECONDS)).is_empty());
+        assert!(!g.fading(), "no frames once it is gone");
+    }
+
+    #[test]
+    fn a_card_back_in_the_list_stops_fading_out() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        frame(&mut g, t0, 0.0, &[("a", 0.0), ("b", 60.0)]);
+        assert_eq!(g.leaving("p", &live(&["a"]), t0).len(), 1);
+        frame(&mut g, t0, 0.0, &[("a", 0.0)]);
+        assert!(g.leaving("p", &live(&["a", "b"]), t0).is_empty());
+    }
+
+    #[test]
+    fn another_list_leaves_nothing_behind() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        frame(&mut g, t0, 0.0, &[("a", 0.0)]);
+        assert!(g.leaving("q", &live(&["x"]), t0).is_empty());
+    }
+
+    #[test]
+    fn a_count_rolls_when_it_changes_and_rests_after() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        frame(&mut g, t0, 0.0, &[]);
+        assert_eq!(g.count("p", "group-working", 9, t0), None);
+        assert_eq!(g.count("p", "group-working", 9, t0), None, "same number: still");
+        assert_eq!(
+            g.count("p", "group-working", 8, t0),
+            Some(Roll { from: 9, progress: 0.0 })
+        );
+        assert!(g.fading());
+        let half = g.count("p", "group-working", 8, at(t0, ROLL_SECONDS / 2.0)).unwrap();
+        assert_eq!(half.from, 9);
+        assert!(half.progress > 0.5 && half.progress < 1.0);
+        assert_eq!(g.count("p", "group-working", 8, at(t0, ROLL_SECONDS)), None);
+        assert!(!g.fading());
+    }
+
+    #[test]
+    fn a_label_that_came_back_does_not_roll_from_its_old_count() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        frame(&mut g, t0, 0.0, &[]);
+        g.count("p", "group-you", 2, t0);
+        frame(&mut g, t0, 0.0, &[("group-you", 0.0)]);
+        g.leaving("p", &live(&[]), t0);
+        frame(&mut g, at(t0, 1.0), 0.0, &[]);
+        assert_eq!(g.count("p", "group-you", 1, at(t0, 1.0)), None);
+    }
+
+    #[test]
+    fn reduce_motion_switches_everything_at_once() {
+        let mut g = Glide::default();
+        let t0 = Instant::now();
+        g.frame(true, true);
+        grouped(&mut g, t0, &[("a", "working", 0.0), ("b", "working", 60.0)]);
+        g.count("p", "group-working", 2, t0);
+        assert_eq!(g.appear("p", "c", t0), 1.0);
+        assert_eq!(grouped(&mut g, t0, &[("b", "review", 0.0), ("a", "working", 60.0)]), [0.0, 0.0]);
+        assert!(!g.is_lifted("b"));
+        assert!(g.leaving("p", &live(&["a"]), t0).is_empty());
+        assert_eq!(g.count("p", "group-working", 1, t0), None);
         assert!(!g.fading());
     }
 }

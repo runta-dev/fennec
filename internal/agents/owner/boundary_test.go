@@ -1,0 +1,91 @@
+package owner
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The owner agent is its own module (FEN-443). It knows the queue service
+// only through Board and IngestionControl: of Fennec's packages it imports
+// the board (its data types and Board's implementation) and the ingestion
+// types, never the scheduler, executors or runtimes.
+func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
+	allowed := map[string]bool{"fennec/internal/board": true, "fennec/internal/ingestion": true}
+	files, _ := filepath.Glob("*.go")
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range f.Imports {
+			path, _ := strconv.Unquote(spec.Path.Value)
+			if strings.HasPrefix(path, "fennec/") && !allowed[path] {
+				t.Errorf("%s imports %s; the owner agent reaches the queue service only through Deps", file, path)
+			}
+		}
+	}
+}
+
+// Only the queue service's entry point starts the owner agent; the queue
+// service's packages (board, queuescheduler, ingestion, …) never import it.
+func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
+	const self = "fennec/internal/agents/owner"
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
+		t.Fatalf("repository root not found at %s: %v", root, err)
+	}
+	importers := map[string]bool{}
+	for _, top := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if name := d.Name(); name == "testdata" || name == "vendor" || name == "node_modules" || strings.HasPrefix(name, ".") {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			dir, _ := filepath.Rel(root, filepath.Dir(path))
+			if dir == filepath.FromSlash("internal/agents/owner") {
+				return nil
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				return nil // not ours to check
+			}
+			for _, spec := range f.Imports {
+				if p, _ := strconv.Unquote(spec.Path.Value); p == self {
+					importers[filepath.ToSlash(dir)] = true
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dir := range importers {
+		if dir != "cmd/fennec-terminal" {
+			t.Errorf("%s imports the owner agent; hand it what it needs through owner.Deps in cmd/fennec-terminal instead", dir)
+		}
+	}
+	if !importers["cmd/fennec-terminal"] {
+		t.Error("cmd/fennec-terminal no longer starts the owner agent")
+	}
+}

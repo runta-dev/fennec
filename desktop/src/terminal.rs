@@ -122,6 +122,9 @@ struct Grid {
     vt_cell: (u32, u32),
     /// The colors and device-pixel cell size the core was last told.
     told_display: Option<DisplayFacts>,
+    /// For a cloud session's `fen attach` view: the colors last sent through to
+    /// the cloud (see `relay_colors`).
+    relayed_colors: Option<Option<(Rgb, Rgb, Rgb)>>,
     /// Top-left of the cell grid in window coordinates, from the last paint.
     origin: Point<Pixels>,
     buttons_down: Vec<MouseButton>,
@@ -200,11 +203,22 @@ thread_local! {
     static OUTPUT_CLOCK: RefCell<Vec<WeakEntity<TerminalView>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The window's frame number, counted where the window renders.
-static FRAME: AtomicU64 = AtomicU64::new(0);
+thread_local! {
+    /// The window's frame number, counted where the window renders. Per
+    /// thread, like `OUTPUT_CLOCK`: the app renders on one thread, and each
+    /// gpui test runs its windows on its own, so a test's frames can't make
+    /// another test's terminal look off screen (FEN-455: that stalled the
+    /// find bar's search in `find_bar_chevrons_step_older_up_and_newer_down`
+    /// when tests ran in parallel).
+    static FRAME: Cell<u64> = const { Cell::new(0) };
+}
 
 pub fn next_frame() {
-    FRAME.fetch_add(1, Ordering::Relaxed);
+    FRAME.with(|f| f.set(f.get() + 1));
+}
+
+fn frame() -> u64 {
+    FRAME.with(Cell::get)
 }
 
 pub fn flush_output_clock(cx: &mut gpui::App) {
@@ -235,6 +249,12 @@ fn display_update(told: &mut Option<DisplayFacts>, theme: &vt::Theme, cell: (u32
     Some(json!({"fg": hex(facts.fg), "bg": hex(facts.bg), "cursor": hex(facts.cursor), "cell": [cell.0, cell.1]}))
 }
 
+/// OSC 10/11/12 replies with these colors, as a terminal answers a query.
+fn color_replies((fg, bg, cursor): (Rgb, Rgb, Rgb)) -> Vec<u8> {
+    let rgb = |c: Rgb| format!("rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}", c.0, c.1, c.2);
+    format!("\x1b]10;{}\x1b\\\x1b]11;{}\x1b\\\x1b]12;{}\x1b\\", rgb(fg), rgb(bg), rgb(cursor)).into_bytes()
+}
+
 pub fn initial_display(window: &Window) -> serde_json::Value {
     display_update(&mut None, &vt::theme(), device_cell(cell_size(window), window.scale_factor())).unwrap()
 }
@@ -253,6 +273,13 @@ impl Grid {
             && let Some(facts) = display_update(&mut self.told_display, theme, cell)
         {
             self.core.facts(chan, &facts);
+        }
+        let colors = (theme.fg, theme.bg, theme.cursor);
+        if let (Some(chan), Some(relayed)) = (self.channel, self.relayed_colors.as_mut())
+            && *relayed != Some(colors)
+        {
+            *relayed = Some(colors);
+            self.core.automatic_input(chan, &color_replies(colors));
         }
     }
 
@@ -329,6 +356,7 @@ impl TerminalView {
                 scale: 1.0,
                 vt_cell: (9, 18),
                 told_display: None,
+                relayed_colors: None,
                 origin: Point::default(),
                 buttons_down: Vec::new(),
                 images: HashMap::new(),
@@ -393,6 +421,9 @@ impl TerminalView {
             }
             g.vt_cell = cell;
             g.told_display = None;
+            if g.relayed_colors.is_some() {
+                g.relayed_colors = Some(None);
+            }
             g.core = core.clone();
             g.channel = None;
             if g.attach_ready {
@@ -501,6 +532,20 @@ impl TerminalView {
                 self.ended = Some(format!("{e:#}"));
                 None
             }
+        }
+    }
+
+    /// This view runs `fen attach` for a cloud session. The cloud's `hc attach`
+    /// learns the user's colors only from replies to its own display inquiry
+    /// (at attach and focus-in); a theme report (CSI ? 997 n) it passes on
+    /// to the agent as is. So when the colors change, they are sent through
+    /// as OSC 10/11/12 replies: the cloud core then answers color queries with
+    /// them, tells subscribed programs the theme changed, and the next queue
+    /// launch starts in it (FEN-33).
+    pub fn relay_colors(&mut self) {
+        let mut g = self.grid.borrow_mut();
+        if g.relayed_colors.is_none() {
+            g.relayed_colors = Some(None);
         }
     }
 
@@ -614,7 +659,7 @@ impl TerminalView {
             self._render_hold = deadline.map(|deadline| (deadline, cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(deadline.saturating_duration_since(Instant::now())).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.shown_in.get() == FRAME.load(Ordering::Relaxed) {
+                    if this.shown_in.get() == frame() {
                         cx.notify();
                     }
                 });
@@ -624,7 +669,7 @@ impl TerminalView {
         // Output in a terminal nobody sees doesn't redraw the window; it's
         // drawn fresh when shown again. Nor does output that changed nothing
         // on screen (an agent spinning its title).
-        if self.shown_in.get() == FRAME.load(Ordering::Relaxed) && self.grid.borrow_mut().vt.shows_change() {
+        if self.shown_in.get() == frame() && self.grid.borrow_mut().vt.shows_change() {
             self.redraw_soon(cx);
         }
         open
@@ -656,7 +701,7 @@ impl TerminalView {
 
     /// The window puts this terminal on screen in the frame it's building.
     pub fn mark_shown(&self) {
-        self.shown_in.set(FRAME.load(Ordering::Relaxed));
+        self.shown_in.set(frame());
     }
 
     /// A hidden pane cannot render its focus loss.
@@ -676,7 +721,7 @@ impl TerminalView {
     }
 
     pub fn on_screen_this_frame(&self) -> bool {
-        self.shown_in.get() == FRAME.load(Ordering::Relaxed)
+        self.shown_in.get() == frame()
     }
 
     fn send(&self, bytes: &[u8]) {
@@ -998,7 +1043,7 @@ impl TerminalView {
                 if !this.search_open {
                     return None;
                 }
-                if this.shown_in.get() != FRAME.load(Ordering::Relaxed) {
+                if this.shown_in.get() != frame() {
                     return Some(Duration::from_millis(250));
                 }
                 if this.search_query.is_empty() {
@@ -1200,7 +1245,7 @@ impl TerminalView {
                 cx.background_executor().timer(Duration::from_millis(50)).await;
                 let keep = this.update(cx, |this, cx| {
                     if !this.selecting { return false; }
-                    if this.shown_in.get() != FRAME.load(Ordering::Relaxed) {
+                    if this.shown_in.get() != frame() {
                         this.finish_selection(None, cx);
                         return false;
                     }
@@ -2371,13 +2416,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
             && let Some((top, len)) = scrollbar_thumb(sb.total, sb.offset, sb.len, track, f32::from(cell.height))
         {
             let lane = scrollbar_lane(bounds, origin, cell.width * f32::from(g.vt.cols), px(track));
-            let w = px(4.0);
-            let x = lane.origin.x + lane.size.width - w - px(2.0);
-            let color = crate::settings::color("muted");
-            let rail = Bounds::new(point(x + w / 2.0 - px(0.5), origin.y), size(px(1.0), px(track)));
-            window.paint_quad(fill(snap_box(rail), color.opacity(0.35)));
-            let thumb = Bounds::new(point(x, origin.y + px(top)), size(w, px(len)));
-            window.paint_quad(fill(snap_box(thumb), color).corner_radii(w / 2.0));
+            let thumb = crate::scrollbar::paint(window, lane.origin.x + lane.size.width, origin.y, (top, len), false, &snap_box);
             g.thumb = Some(Bounds::new(point(lane.origin.x, thumb.origin.y), size(lane.size.width, thumb.size.height)));
             g.track = Some(lane);
         }
@@ -2630,7 +2669,8 @@ impl Render for TerminalView {
                         grid.borrow_mut().fit(cols, rows, cell, window.scale_factor());
                     },
                     move |bounds, _, window, cx| {
-                        paint_grid(bounds, &grid_paint, focused, window, cx);
+                        // The terminal keeps CoreGraphics font smoothing; the rest of the window is drawn without it (FEN-362).
+                        window.with_font_smoothing(true, |window| paint_grid(bounds, &grid_paint, focused, window, cx));
                         let view = selection_view.clone();
                         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture {
@@ -2727,8 +2767,9 @@ impl Render for TerminalView {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_sm()
+                                .rounded_full()
                                 .hover(|d| d.bg(crate::settings::color("hover")))
+                                .active(|d| d.bg(crate::settings::color("selected")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.queue_search_navigation(false, cx);
@@ -2745,8 +2786,9 @@ impl Render for TerminalView {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_sm()
+                                .rounded_full()
                                 .hover(|d| d.bg(crate::settings::color("hover")))
+                                .active(|d| d.bg(crate::settings::color("selected")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.queue_search_navigation(true, cx);
@@ -2762,8 +2804,9 @@ impl Render for TerminalView {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_sm()
+                                .rounded_full()
                                 .hover(|d| d.bg(crate::settings::color("hover")))
+                                .active(|d| d.bg(crate::settings::color("selected")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)))
                                 .child("×"),
@@ -2811,6 +2854,48 @@ impl Focusable for TerminalView {
 
 #[cfg(test)]
 mod tests {
+    /// A cloud session's view sends each new theme through to the cloud at
+    /// once (FEN-33), only when the colors change; a local shell never does.
+    #[gpui::test]
+    fn a_cloud_view_sends_theme_switches_through_at_once(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        let light = { let mut t = super::vt::theme(); t.fg = super::Rgb(0x25, 0x27, 0x2c); t.bg = super::Rgb(0xff, 0xff, 0xff); t };
+        let dark = { let mut t = super::vt::theme(); t.fg = super::Rgb(0xcd, 0xd6, 0xe4); t.bg = super::Rgb(0x11, 0x11, 0x11); t };
+        for cloud in [true, false] {
+            let (core, sent) = crate::hc::recording();
+            let view = cx.new(|cx| super::TerminalView::attach(core, "t1".into(), (40, 8), cx));
+            view.update(cx, |view, _| {
+                if cloud {
+                    view.relay_colors();
+                }
+                view.grid.borrow_mut().channel = Some(7);
+            });
+            let mut replies = Vec::new();
+            for theme in [&light, &light, &dark, &light] {
+                view.update(cx, |view, _| view.grid.borrow_mut().refresh_theme(theme, (16, 34)));
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                let colors: Vec<Vec<u8>> = sent.try_iter().filter(|(ch, kind, _)| *ch == 7 && (*kind == crate::hc::DATA || *kind == crate::hc::AUTOMATIC_INPUT)).map(|f| f.2).collect();
+                replies.push(colors);
+            }
+            if cloud {
+                let reply = |t: &super::vt::Theme| vec![super::color_replies((t.fg, t.bg, t.cursor))];
+                assert_eq!(replies, vec![reply(&light), vec![], reply(&dark), reply(&light)], "each change goes out at once, once");
+            } else {
+                assert!(replies.iter().all(Vec::is_empty), "a local shell gets no color replies typed in");
+            }
+        }
+    }
+
+    #[test]
+    fn color_replies_read_like_a_terminals_answers() {
+        let replies = super::color_replies((super::Rgb(0x25, 0x27, 0x2c), super::Rgb(0xff, 0xff, 0xff), super::Rgb(0, 0x80, 0xff)));
+        assert_eq!(
+            replies,
+            b"\x1b]10;rgb:2525/2727/2c2c\x1b\\\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b]12;rgb:0000/8080/ffff\x1b\\".to_vec()
+        );
+    }
+
     use super::{ScrollTarget, pages_to_lines, scroll_target, scroll_state_changed};
     use serde_json::{Value, json};
 

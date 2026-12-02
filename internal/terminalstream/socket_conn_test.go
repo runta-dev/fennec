@@ -208,8 +208,14 @@ func TestDeviceRelayRejectsUnscopedTargets(t *testing.T) {
 
 // FEN-248: a command socket doesn't wait for the receipt. DialSocket returns
 // while the target is still opening, the request written at once reaches it
-// when it opens, and the answer comes back.
+// when it opens, and the answer comes back. FEN-324: a board socket too.
 func TestCommandSocketSendsBeforeTheReceipt(t *testing.T) {
+	socketSendsBeforeTheReceipt(t, SocketCommand)
+}
+
+func TestBoardSocketSendsBeforeTheReceipt(t *testing.T) { socketSendsBeforeTheReceipt(t, SocketBoard) }
+
+func socketSendsBeforeTheReceipt(t *testing.T, target string) {
 	release := make(chan struct{})
 	opened := make(chan net.Conn, 1)
 	transport := socketTransport(t, func(ctx context.Context, target string) (net.Conn, error) {
@@ -228,7 +234,7 @@ func TestCommandSocketSendsBeforeTheReceipt(t *testing.T) {
 	}
 	dialed := make(chan net.Conn, 1)
 	go func() {
-		conn, err := transport.DialSocket(ctx, SocketCommand, "")
+		conn, err := transport.DialSocket(ctx, target, "")
 		if err != nil {
 			t.Error(err)
 		}
@@ -260,14 +266,22 @@ func TestCommandSocketSendsBeforeTheReceipt(t *testing.T) {
 	}
 }
 
-// A refused command socket ends the connection instead of hanging.
+// A refused command (or board) socket ends the connection instead of hanging.
 func TestCommandSocketRefusedAfterEarlyInputEnds(t *testing.T) {
+	refusedAfterEarlyInputEnds(t, SocketCommand)
+}
+
+func TestBoardSocketRefusedAfterEarlyInputEnds(t *testing.T) {
+	refusedAfterEarlyInputEnds(t, SocketBoard)
+}
+
+func refusedAfterEarlyInputEnds(t *testing.T, target string) {
 	transport := socketTransport(t, func(context.Context, string) (net.Conn, error) {
 		return nil, io.ErrUnexpectedEOF
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, err := transport.DialSocket(ctx, SocketCommand, "")
+	conn, err := transport.DialSocket(ctx, target, "")
 	if err != nil {
 		t.Fatal(err)
 	}

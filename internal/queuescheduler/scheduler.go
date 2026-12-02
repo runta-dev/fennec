@@ -1,17 +1,18 @@
-// Package queuescheduler is shared by the cloud-primary service and the Mac
-// backup. It chooses work; the executor always uses herdr-core sessions.
+// Package queuescheduler is shared by the cloud computer's queue service and
+// the Mac. It watches the sessions requests run in (herdr-core terminals).
+// It does not hand out work: a request's run is given out in the write that
+// files it and started by the process that made that write (board.Launcher,
+// StartRun; FEN-332).
 package queuescheduler
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fennec/internal/board"
-	r "fennec/internal/runtime"
 	"fmt"
+	"log"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 )
@@ -169,26 +170,49 @@ func (s Scheduler) report(err error) {
 	}
 }
 
-func (s Scheduler) startFailed(project string, number int, session string, err error) error {
-	if errors.Is(err, ErrInputUnconfirmed) {
-		_, err = s.Store.FailInput(project, number, session)
-		return err
-	}
-	if errors.Is(err, r.ErrAgentExecutableMissing) {
-		_, err = s.Store.Reconcile(project, number, session, "not_started")
-		return err
-	}
-	_, err = s.Store.Fail(project, number, session)
-	return err
-}
 func (s Scheduler) Run(ctx context.Context) {
+	// Tags are gone (FEN-326): drop the keys older builds left on the board,
+	// in the background, since each file is a journal write of its own.
+	go func() {
+		if n, err := s.Store.DropTags(); err != nil {
+			s.report(fmt.Errorf("dropping old tags: %w", err))
+		} else if n > 0 {
+			log.Printf("queue execution: dropped old tags from %d board files", n)
+		}
+	}()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	var stamp string
+	var stepped time.Time
+	quiet := false
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		s.report(s.Step(ctx))
+		// FEN-468: on a Mac with nothing running here, a step reads the
+		// queue and lists this Mac's terminals every 2 s to find nothing
+		// changed. Skip it until the board changes (WaitChange below wakes
+		// at once) or QuietStep has passed.
+		current := s.Store.ChangeStamp()
+		// Most board changes are the cloud's own work (replies, titles, run
+		// states): while quiet, a change only needs a step if it routed a
+		// request here. The queue is cached, so that check costs no listing.
+		if quiet && current != "" && current != stamp && time.Since(stepped) < QuietStep && !s.routedHere() {
+			stamp = current
+			s.Store.WaitChange(ctx, stamp, max(time.Second, QuietStep-time.Since(stepped)))
+			continue
+		}
+		if !quiet || current == "" || current != stamp || time.Since(stepped) >= QuietStep {
+			var err error
+			quiet, err = s.step(ctx)
+			quiet = quiet && err == nil && s.Store.Role == "local"
+			s.report(err)
+			stamp, stepped = current, time.Now()
+		}
+		if quiet {
+			s.Store.WaitChange(ctx, stamp, max(time.Second, QuietStep-time.Since(stepped)))
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -196,30 +220,63 @@ func (s Scheduler) Run(ctx context.Context) {
 		}
 	}
 }
-func (s Scheduler) Step(ctx context.Context) error {
-	if err := s.Store.Recover(); err != nil {
-		return err
-	}
-	if err := s.Store.QueuePendingFollowUps(); err != nil {
-		return err
-	}
+
+// routedHere reports whether the queue has a request running, starting or
+// stalled on this computer (or can't tell).
+func (s Scheduler) routedHere() bool {
 	queues, err := s.Store.Queue()
 	if err != nil {
-		return err
+		return true
 	}
-	hasFollowUp := func(q board.QueueProject) bool {
-		for _, r := range q.Queued {
-			if len(r.Runs) > 0 {
+	for _, q := range queues {
+		for _, r := range q.Active {
+			if r.RunLocation == s.Store.Role {
 				return true
 			}
 		}
-		return false
+		for _, r := range q.Stalled {
+			if r.RunLocation == s.Store.Role {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// QuietStep is how often a quiet Mac's scheduler steps without a board
+// change, as a safety net.
+var QuietStep = time.Minute
+
+func (s Scheduler) Step(ctx context.Context) error {
+	_, err := s.step(ctx)
+	return err
+}
+
+// step is Step reporting whether it found nothing for this computer to look
+// after: no request running or stalled here and no live session terminal
+// here. Until the board changes, another step would then do nothing.
+func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
+	if err := s.Store.Recover(); err != nil {
+		return false, err
+	}
+	// Requests from older builds that still need a run get it now. Only
+	// the cloud computer gives out runs; a Mac's replica would race it.
+	if s.Store.Role != "local" {
+		if n, err := s.Store.StartLeftovers(); err != nil {
+			return false, err
+		} else if n > 0 {
+			log.Printf("queue execution: started %d requests left waiting by an older build", n)
+		}
+	}
+	queues, err := s.Store.Queue()
+	if err != nil {
+		return false, err
 	}
 	var states map[string]string
 	// A failed listing is never treated as an empty authoritative snapshot.
 	listed, err := s.Executor.List(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	now := time.Now()
 	if s.Now != nil {
@@ -229,10 +286,9 @@ func (s Scheduler) Step(ctx context.Context) error {
 	// the request back to running) before this pass looks at the queue.
 	if s.mirrorTyped(listed, now) {
 		if queues, err = s.Store.Queue(); err != nil {
-			return err
+			return false, err
 		}
 	}
-	sort.SliceStable(queues, func(i, j int) bool { return hasFollowUp(queues[i]) && !hasFollowUp(queues[j]) })
 	states, titles, agents := map[string]string{}, map[string]string{}, map[string]string{}
 	since := map[string]time.Time{}
 	apps := map[string]string{}
@@ -250,8 +306,21 @@ func (s Scheduler) Step(ctx context.Context) error {
 		apps[v.ID] = v.App
 		sessions[v.ID] = v
 	}
-	s.reclaim(ctx, listed)
-	routing := s.Store.Routing()
+	// A live session terminal here keeps this computer busy only if the
+	// scheduler could act on it: typed into (mirrorTyped, when this
+	// scheduler mirrors typing) or ended (reclaim: runs on this computer).
+	// The Mac's views of cloud sessions are neither.
+	local := false
+	if s.Typed != nil {
+		for _, v := range listed {
+			if v.State == "live" && v.ID != "" {
+				local = true
+			}
+		}
+	}
+	if s.reclaim(ctx, listed) {
+		local = true
+	}
 	control := s.Store.LocalControl()
 	for _, q := range queues {
 		// A stalled run's agent that starts working again (its background job
@@ -262,6 +331,7 @@ func (s Scheduler) Step(ctx context.Context) error {
 			if r.RunLocation != s.Store.Role {
 				continue
 			}
+			local = true
 			// An asking run whose terminal ended (or is gone from a listing
 			// that includes finished terminals) has no question left (THI-176).
 			if state := states[r.ExecutionSession()]; state != "live" {
@@ -284,8 +354,15 @@ func (s Scheduler) Step(ctx context.Context) error {
 		}
 		for _, r := range q.Active {
 			if r.RunLocation != s.Store.Role {
+				// A run routed to the Mac that the Mac never started (it
+				// is offline) fails instead of waiting for it.
+				if s.Store.Role == "cloud" && r.Starting() && now.Sub(r.Runs[len(r.Runs)-1].Started) >= StartWithin {
+					_, err := s.Store.Reconcile(q.Project, r.Number, r.Session, "not_started")
+					s.report(err)
+				}
 				continue
 			}
+			local = true
 			state := states[r.ExecutionSession()]
 			if state == "live" {
 				// The thread takes the name the agent gives its session.
@@ -315,7 +392,7 @@ func (s Scheduler) Step(ctx context.Context) error {
 			if r.Status == board.Working && state == "live" && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running" && r.HasPendingFollowUp() {
 				p, e := s.Store.Project(q.Project)
 				if e != nil {
-					return e
+					return false, e
 				}
 				s.report(s.steer(ctx, p, r, sessions[r.ExecutionSession()].Address))
 				continue
@@ -335,21 +412,8 @@ func (s Scheduler) Step(ctx context.Context) error {
 				}
 				continue
 			}
-			if r.Status == board.Working && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "starting" {
-				p, e := s.Store.Project(q.Project)
-				if e != nil {
-					return e
-				}
-				attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				e = s.Executor.Start(attempt, p, r, board.RunPrompts(p, r, s.Command))
-				cancel()
-				if e != nil {
-					s.report(e)
-					e = s.startFailed(p.ID, r.Number, r.Session, e)
-				} else {
-					_, e = s.Store.Reconcile(p.ID, r.Number, r.Session, "live")
-				}
-				s.report(e)
+			if r.Starting() {
+				s.report(s.pickUp(ctx, q.Project, r, state, control))
 				continue
 			}
 			// A running request whose session ended, or that no longer exists at
@@ -372,102 +436,6 @@ func (s Scheduler) Step(ctx context.Context) error {
 				s.report(err)
 			}
 		}
-		if q.Paused {
-			continue
-		}
-		p, err := s.Store.Project(q.Project)
-		if err != nil {
-			return err
-		}
-		var worker board.Worker
-		for _, w := range q.Workers {
-			if w.On {
-				worker = w
-				break
-			}
-		}
-		if worker.Agent == "" {
-			continue
-		}
-		target := routing.Locations[worker.Agent]
-		if target == "" {
-			target = "local"
-		}
-		// Only a connected Mac returns idle local slots to the cloud; offline backup
-		// keeps its allocation. The cloud can give idle slots to the Mac at any time.
-		if target != s.Store.Role && (s.Store.Role == "cloud" || control.Primary) {
-			s.report(s.Store.TransferIdle(p.ID, target))
-		}
-		for _, request := range q.Queued {
-			worker := worker
-			chosen := false
-			for _, w := range q.Workers {
-				if w.On && w.Agent == request.Agent {
-					worker, chosen = w, true
-					break
-				}
-			}
-			// A request posted for an agent that isn't one of the queue's
-			// turned-on workers (FEN-110: the iPhone's + menu picks any agent
-			// ready on the cloud computer; FEN-145: so does the desktop
-			// composer) still goes to that agent, follow-ups included, since
-			// queues no longer have an Agents setting to pick workers with.
-			if !chosen && request.Agent != "" && board.Agents[request.Agent] {
-				worker = board.Worker{Agent: request.Agent, On: true}
-			}
-			target := routing.Locations[worker.Agent]
-			if target == "" {
-				target = "local"
-			}
-			if target != s.Store.Role && (s.Store.Role == "cloud" || control.Primary) {
-				s.report(s.Store.TransferIdle(p.ID, target))
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if target != s.Store.Role {
-				if s.Store.Role == "cloud" && target == "local" && control.Primary {
-					s.report(s.Store.Propose(p.ID, request.Number, worker.Agent, control.Epoch))
-				}
-				continue
-			}
-			if !s.Store.AttachmentsReady(request) {
-				continue
-			}
-			id := newRunID()
-			if s.Store.Role == "local" && control.Primary {
-				if request.Offer == nil || request.Offer.Epoch != control.Epoch || request.Offer.Agent != worker.Agent {
-					continue
-				}
-				id = request.Offer.ID
-			}
-			claimed, err := s.Store.ClaimAt(p.ID, request.Number, id, worker.Agent, target)
-			if errors.Is(err, board.ErrConflict) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			prompt := board.RunPrompts(p, claimed, s.Command)
-			attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			err = s.Executor.Start(attempt, p, claimed, prompt)
-			cancel()
-			if err != nil {
-				s.report(err)
-				err = s.startFailed(p.ID, claimed.Number, id, err)
-				s.report(err)
-				continue
-			}
-			_, err = s.Store.Reconcile(p.ID, claimed.Number, id, "live")
-			s.report(err)
-		}
 	}
-	return nil
-}
-func newRunID() string {
-	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		panic(err)
-	}
-	return fmt.Sprintf("%x", id[:])
+	return !local, nil
 }

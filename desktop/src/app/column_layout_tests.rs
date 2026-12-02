@@ -1,8 +1,11 @@
-//! FEN-106: a title bar (traffic lights, search) over a narrow rail
-//! (terminal, queues, settings) that replaces the sidebar; the queue column
-//! and the thread beside it fill the rest.
+//! FEN-318: three panes side by side, each with its own top controls and no
+//! title bar across the window: the sidebar (traffic lights, search, New
+//! project; the projects; who is signed in and Settings), the project's
+//! channel, and the project's details (Sessions / Ingestions), which can be
+//! closed. FEN-106 started the rail; FEN-298/316 put the channel and its
+//! Sessions beside it.
 
-use super::{FennecWindow, Route, rail::{PANEL_INSET, RAIL_WIDTH}};
+use super::{FennecWindow, Route, rail::RAIL_WIDTH};
 use crate::board::{Project, Request};
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext, px, size};
 
@@ -11,6 +14,9 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     let (app, cx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
+        // FEN-489: the pane opens on Sessions (the default, as on a first
+        // launch); these look at it.
+        app.side_tab = Default::default();
         app.projects = ["fennec", "website"]
             .map(|id| Project { id: id.into(), name: id.into(), key: "FEN".into(), needs_you: 2, ..Default::default() })
             .to_vec();
@@ -25,42 +31,112 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
 }
 
 fn request(number: u64) -> Request {
-    Request { number, title: format!("Request {number}"), status: "queued".into(), ..Default::default() }
+    Request {
+        number,
+        title: format!("Request {number}"),
+        status: "working".into(),
+        latest: Some(crate::board::Message { body: format!("Latest on {number}"), ..Default::default() }),
+        ..Default::default()
+    }
 }
 
 #[gpui::test]
-fn rail_holds_terminal_queues_and_settings(cx: &mut TestAppContext) {
+fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx);
+    assert!(cx.debug_bounds("titlebar").is_none(), "no title bar across the window");
     let rail = cx.debug_bounds("rail").expect("rail");
     assert_eq!(rail.left(), px(0.0));
+    assert_eq!(rail.top(), px(0.0));
     assert_eq!(rail.size.width, px(RAIL_WIDTH));
-    let terminal = cx.debug_bounds("rail-terminal").expect("terminal button");
-    let fennec = cx.debug_bounds("rail-queue-fennec").expect("queue icon");
-    let website = cx.debug_bounds("rail-queue-website").expect("queue icon");
+    // FEN-304: no Terminal row; ⌘T still opens a shell. FEN-318: New
+    // project is the + in the top row, no longer a row in the list.
+    assert!(cx.debug_bounds("rail-terminal").is_none());
+    assert!(cx.debug_bounds("rail-new-queue").is_none());
+    let top = cx.debug_bounds("rail-top").expect("sidebar top row");
+    let search = cx.debug_bounds("rail-search").expect("search button");
+    let plus = cx.debug_bounds("rail-new-project").expect("new project button");
+    assert_eq!(top.top(), px(0.0));
+    assert!(search.left() > px(80.0), "right of the traffic lights");
+    assert!(search.right() <= plus.left() && plus.right() <= rail.right());
+    let fennec = cx.debug_bounds("rail-queue-fennec").expect("project row");
+    let website = cx.debug_bounds("rail-queue-website").expect("project row");
+    assert!(fennec.top() >= top.bottom() && fennec.bottom() <= website.top());
+    // Who is signed in at the foot, Settings at its right.
+    let footer = cx.debug_bounds("rail-footer").expect("sidebar foot");
     let settings = cx.debug_bounds("rail-settings").expect("settings button");
-    let title = cx.debug_bounds("titlebar").expect("title bar");
-    assert_eq!(title.left(), px(0.0));
-    assert_eq!(title.size.width, px(1200.0));
-    assert!(rail.top() >= title.bottom(), "the rail starts under the title bar");
-    let search = cx.debug_bounds("titlebar-search").expect("search in the title bar");
-    // FEN-287: centred over the content right of the sidebar, not the window.
-    let content_center = (RAIL_WIDTH + 12.0 + 1200.0 - 12.0) / 2.0;
-    assert!((search.center().x - px(content_center)).abs() < px(1.0), "search is centered");
-    assert!(terminal.bottom() <= fennec.top() && fennec.bottom() <= website.top());
-    assert!(settings.bottom() > px(700.0), "settings sits at the bottom");
-    let column = cx.debug_bounds("queue-column").expect("queue column");
-    // FEN-289: the thread is in the middle and the queue column on the right.
-    assert_eq!(column.right(), px(1200.0 - PANEL_INSET));
-    assert!(column.left() > px(RAIL_WIDTH));
-    assert!(column.top() >= title.bottom());
-    assert!(cx.debug_bounds("new-request").is_some());
-    // FEN-125: the content is a panel inset from the window's right and
-    // bottom edges, on the chrome the title bar and rail share.
+    assert_eq!(footer.bottom(), px(800.0));
+    assert!(settings.right() <= rail.right() && settings.top() >= footer.top());
+    // The channel in the middle, flush with the window from the very top.
     let panel = cx.debug_bounds("main-panel").expect("content panel");
     assert_eq!(panel.left(), px(RAIL_WIDTH));
-    assert_eq!(panel.top(), title.bottom());
-    assert_eq!(panel.right(), px(1200.0 - PANEL_INSET));
-    assert_eq!(panel.bottom(), px(800.0 - PANEL_INSET));
+    assert_eq!(panel.top(), px(0.0));
+    assert_eq!(panel.right(), px(1200.0));
+    assert_eq!(panel.bottom(), px(800.0));
+    let column = cx.debug_bounds("queue-column").expect("details pane");
+    // Nothing floats over the channel's messages (the user removed the
+    // project's label).
+    assert!(cx.debug_bounds("channel-label").is_none());
+    // The details pane on the right, from the top, with its own controls
+    // and the Sessions / Ingestions segment (no longer in a title bar).
+    assert_eq!(column.right(), px(1200.0));
+    assert_eq!(column.top(), px(0.0));
+    for id in ["side-close", "side-settings", "side-knowledge"] {
+        let button = cx.debug_bounds(id).expect(id);
+        assert!(button.left() >= column.left() && button.top() < px(46.0), "{id} in the pane's top row");
+    }
+    // The pane starts with the tabs, right under its top row: no large
+    // icon or name (the channel's label names the project).
+    let tab = cx.debug_bounds("tab-sessions").expect("Sessions tab");
+    assert!(tab.top() >= px(46.0) && tab.top() < px(60.0), "tabs right under the top row");
+    assert!(tab.right() <= column.right());
+    // The channel's box: + at its left, send at its right.
+    let attach = cx.debug_bounds("main-attach").expect("attach button");
+    let send = cx.debug_bounds("main-send").expect("send button");
+    let input = cx.debug_bounds("main-input").expect("message box");
+    assert!(attach.right() <= input.left() && input.right() <= send.left());
+    assert!(cx.debug_bounds("new-request").is_none());
+}
+
+/// FEN-318: × closes the details pane, giving the channel the width; the
+/// button at the channel's top right brings it back.
+#[gpui::test]
+fn the_details_pane_closes_and_opens(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("side-open").is_none());
+    let close = cx.debug_bounds("side-close").unwrap();
+    cx.simulate_click(close.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("queue-column").is_none());
+    app.read_with(cx, |app, _| assert!(app.side_hidden));
+    let open = cx.debug_bounds("side-open").expect("reopen button");
+    assert!(open.right() <= px(1200.0) && open.top() < px(46.0));
+    cx.simulate_click(open.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("queue-column").is_some());
+    app.read_with(cx, |app, _| assert!(!app.side_hidden));
+}
+
+/// FEN-318: search is a button in the sidebar's top row; it (and ⌘K) shows
+/// the field with the cursor in it, and a query filters the projects.
+#[gpui::test]
+fn sidebar_search_shows_its_field_and_filters_projects(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("rail-search-field").is_none());
+    let search = cx.debug_bounds("rail-search").unwrap();
+    cx.simulate_click(search.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-search-field").is_some());
+    cx.update(|window, cx| {
+        let app = app.read(cx);
+        assert!(app.search.read(cx).focus_handle(cx).is_focused(window));
+    });
+    cx.update(|window, cx| {
+        let search = app.read(cx).search.clone();
+        search.update(cx, |s, cx| s.set_value("webs", window, cx));
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-queue-website").is_some());
+    assert!(cx.debug_bounds("rail-queue-fennec").is_none());
 }
 
 #[gpui::test]
@@ -72,22 +148,158 @@ fn clicking_a_rail_queue_switches_to_it(cx: &mut TestAppContext) {
     app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("website".into()))));
 }
 
+/// FEN-316: the owner agent files threads, so ⌘N lands in its channel's box.
 #[gpui::test]
-fn cmd_n_focuses_the_composer_and_keeps_the_thread_open(cx: &mut TestAppContext) {
+fn cmd_n_focuses_the_channel_box(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    cx.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.open = Some(1);
-            app.thread = Some(request(1));
-            cx.notify();
-        })
-    });
-    cx.run_until_parked();
     cx.update(|window, cx| app.update(cx, |app, cx| app.focus_new_request(window, cx)));
     cx.run_until_parked();
     cx.update(|window, cx| {
         let app = app.read(cx);
-        assert_eq!(app.open, Some(1), "the thread beside the list stays open");
-        assert!(app.composer.read(cx).focus_handle(cx).is_focused(window));
+        assert!(app.main.input.read(cx).focus_handle(cx).is_focused(window));
     });
+}
+
+/// FEN-318: while the owner agent works, a typing bubble (three dots) sits
+/// on its side under the last message; it goes once the reply is in.
+#[gpui::test]
+fn a_typing_bubble_shows_while_the_owner_agent_works(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("main-typing").is_none());
+    app.update(cx, |app, cx| {
+        app.main.channel.working = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let typing = cx.debug_bounds("main-typing").expect("typing bubble");
+    let input = cx.debug_bounds("main-input").unwrap();
+    assert!(typing.left() < px(RAIL_WIDTH + 40.0), "on the owner agent's side");
+    assert!(typing.bottom() <= input.top());
+    app.update(cx, |app, cx| {
+        app.main.channel.working = false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-typing").is_none());
+}
+
+/// FEN-318: hovering a Sessions card shows its whole latest message in a
+/// panel left of the right column. FEN-400: it goes in the same frame the
+/// pointer leaves the card, with no close delay, even onto the panel.
+#[gpui::test]
+fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppContext) {
+    let (_app, cx) = window(cx);
+    assert!(cx.debug_bounds("session-card-summary").is_none());
+    let card = cx.debug_bounds("session-card-1").expect("card");
+    let column = cx.debug_bounds("queue-column").unwrap();
+    cx.simulate_mouse_move(card.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    let panel = cx.debug_bounds("session-card-summary").expect("summary panel");
+    assert!(panel.right() <= column.left(), "nothing of the column is covered");
+    assert!(panel.left() >= px(RAIL_WIDTH), "inside the channel area");
+    assert!(panel.top() <= card.center().y && card.center().y <= panel.bottom());
+    // Off the card (here onto the panel): gone at once, no clock advanced.
+    cx.simulate_mouse_move(panel.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_none(), "hidden as soon as the pointer leaves the card");
+    // Back on the card: shown again.
+    cx.simulate_mouse_move(card.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_some());
+    cx.simulate_mouse_move(gpui::point(px(RAIL_WIDTH + 20.0), px(780.0)), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_none());
+}
+
+/// FEN-472 (#699): what is left of the subscriptions is a tab of its own,
+/// Usages, after Triggers: bars until its first read, then a row per
+/// readable account; the other tabs don't show it.
+#[gpui::test]
+fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
+    use super::usage_panel::{ProviderUsage, Usage, UsageWindow};
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("usage").is_none(), "not under Sessions");
+    let triggers = cx.debug_bounds("tab-ingestions").expect("Triggers tab");
+    let tab = cx.debug_bounds("tab-usage").expect("Usages tab");
+    assert!(triggers.right() <= tab.left() && (triggers.top() - tab.top()).abs() < px(1.0), "after Triggers, in the same row");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Usage));
+    // Bars until the first read; this test's board has no /v1/usage, so
+    // the read fails and says so instead of keeping the bars.
+    assert!(cx.debug_bounds("usage").is_some());
+    assert!(cx.debug_bounds("usage-skeleton").is_some() || cx.debug_bounds("load-failed").is_some());
+    let usage = Usage {
+        providers: vec![
+            ProviderUsage {
+                provider: "claude".into(),
+                name: "Claude Code".into(),
+                windows: vec![UsageWindow { name: "7 days".into(), used: 83.0, left: 17.0, resets_at: "2026-12-03T10:00:00Z".into(), span_secs: 604_800 }],
+                ..Default::default()
+            },
+            ProviderUsage {
+                provider: "codex".into(),
+                name: "Codex".into(),
+                windows: vec![UsageWindow { name: "7 days".into(), used: 0.0, left: 100.0, resets_at: "2026-12-08T03:05:53Z".into(), span_secs: 604_800 }],
+                ..Default::default()
+            },
+            ProviderUsage { provider: "grok".into(), name: "Grok".into(), error: "signed out".into(), ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    app.update(cx, |app, cx| {
+        app.usage = Some(usage);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let head = cx.debug_bounds("side-head").expect("tabs");
+    let first = cx.debug_bounds("usage-row-0").expect("Claude's row");
+    let second = cx.debug_bounds("usage-row-1").expect("Codex's row");
+    assert!(head.bottom() <= first.top() && first.bottom() <= second.top(), "rows under the tabs");
+    // #719: a signed-out account is a row of its own, after the others.
+    let grok = cx.debug_bounds("usage-row-2").expect("Grok's row");
+    assert!(second.bottom() <= grok.top());
+    assert!(cx.debug_bounds("usage-row-3").is_none());
+    assert!(cx.debug_bounds("usage-skeleton").is_none());
+    assert!(cx.debug_bounds("usage-footer").is_none(), "no block pinned under the tabs");
+
+    app.update(cx, |app, cx| {
+        app.usage = Some(Usage::default());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("no-usage").is_some(), "one line when nothing reads");
+
+    // Back on Triggers it is gone.
+    cx.simulate_click(triggers.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("usage").is_none());
+}
+
+/// FEN-489: the tabs read Sessions, Agenda, Triggers, Usages, in one row,
+/// and the pane opens on Sessions.
+#[gpui::test]
+fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Sessions));
+    assert!(cx.debug_bounds("session-card-1").is_some(), "the Sessions list shows");
+    assert!(cx.debug_bounds("agenda").is_none(), "not the agenda");
+    let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
+    for pair in tabs.windows(2) {
+        assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
+    }
+}
+
+/// FEN-489: the pick is kept under a new key, so a window saved while
+/// Agenda was the default (`side_view`) opens on Sessions once; after that
+/// the person's pick is remembered.
+#[test]
+fn a_saved_pick_from_before_opens_on_sessions_once() {
+    use super::local_state::Saved;
+    use super::SideTab;
+    let old: Saved = serde_json::from_str(r#"{"side_view": "agenda"}"#).unwrap();
+    assert_eq!(old.side_tab, SideTab::Sessions);
+    let picked = Saved { side_tab: SideTab::Agenda, ..Default::default() };
+    let again: Saved = serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
+    assert_eq!(again.side_tab, SideTab::Agenda);
 }

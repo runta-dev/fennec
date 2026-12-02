@@ -13,17 +13,34 @@ import (
 )
 
 type desktopWindowPreferences struct {
-	NotificationSounds bool   `json:"notification_sounds"`
-	Revision           uint64 `json:"revision"`
-	Theme              string `json:"theme"`
-	Language           string `json:"language"`
-	FontSize           int    `json:"font_size"`
-	PaddingX           int    `json:"padding_x"`
-	PaddingY           int    `json:"padding_y"`
-	SidebarWidth       int    `json:"sidebar_width"`
+	Revision     uint64 `json:"revision"`
+	Theme        string `json:"theme"`
+	Language     string `json:"language"`
+	FontSize     int    `json:"font_size"`
+	PaddingX     int    `json:"padding_x"`
+	PaddingY     int    `json:"padding_y"`
+	SidebarWidth int    `json:"sidebar_width"`
 	// QueueWidth is the queue request list; 0 means automatic.
 	QueueWidth int `json:"queue_width"`
+	// RailWidth is the sidebar dragged wider or narrower (FEN-304); 0 means
+	// the default width.
+	RailWidth int `json:"rail_width"`
+	// RailDefault is the default sidebar width RailWidth was dragged from.
+	// When the default changes (FEN-378: 232 → Grok Bot's 280 → 320), a width
+	// saved against an older one is dropped once, so the new default shows.
+	RailDefault int `json:"rail_default"`
 }
+
+// desktopRailDefault is the desktop's default sidebar width (rail.rs
+// RAIL_WIDTH); desktopRailMin and desktopRailMax bound a dragged one
+// (rail_resize.rs). FEN-378: Grok Bot's 240–400; the default was Grok's
+// 280, then 320 at the user's request.
+const (
+	desktopRailDefault = 320
+	desktopRailMin     = 240
+	desktopRailMax     = 400
+)
+
 type desktopWindowSettings struct {
 	mu    sync.Mutex
 	path  string
@@ -31,15 +48,21 @@ type desktopWindowSettings struct {
 }
 
 func newDesktopWindowSettings(home string) *desktopWindowSettings {
-	s := &desktopWindowSettings{path: filepath.Join(home, ".config/fennec/desktop-settings.json"), value: desktopWindowPreferences{NotificationSounds: true, Theme: "dark", Language: "system", FontSize: 14, PaddingX: 0, PaddingY: 0, SidebarWidth: 252}}
+	s := &desktopWindowSettings{path: filepath.Join(home, ".config/fennec/desktop-settings.json"), value: desktopWindowPreferences{Theme: "dark", Language: "system", FontSize: 14, PaddingX: 0, PaddingY: 0, SidebarWidth: 252, RailDefault: desktopRailDefault}}
 	saved := s.value
-	if data, err := os.ReadFile(s.path); err == nil && json.Unmarshal(data, &saved) == nil && validDesktopWindowPreferences(saved) {
-		s.value = saved
+	saved.RailDefault = 0
+	if data, err := os.ReadFile(s.path); err == nil && json.Unmarshal(data, &saved) == nil {
+		if saved.RailDefault != desktopRailDefault {
+			saved.RailWidth, saved.RailDefault = 0, desktopRailDefault
+		}
+		if validDesktopWindowPreferences(saved) {
+			s.value = saved
+		}
 	}
 	return s
 }
 func validDesktopWindowPreferences(p desktopWindowPreferences) bool {
-	return (p.Theme == "system" || p.Theme == "light" || p.Theme == "dark") && (p.Language == "system" || p.Language == "en-US" || p.Language == "zh-CN") && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.QueueWidth == 0 || p.QueueWidth >= 240 && p.QueueWidth <= 720)
+	return (p.Theme == "system" || p.Theme == "light" || p.Theme == "dark") && (p.Language == "system" || p.Language == "en-US" || p.Language == "zh-CN") && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.QueueWidth == 0 || p.QueueWidth >= 240 && p.QueueWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
 }
 func (s *desktopWindowSettings) get() desktopWindowPreferences {
 	s.mu.Lock()
@@ -48,15 +71,15 @@ func (s *desktopWindowSettings) get() desktopWindowPreferences {
 }
 func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p struct {
-		NotificationSounds *bool   `json:"notification_sounds"`
-		ExpectedRevision   *uint64 `json:"expected_revision"`
-		Theme              *string `json:"theme"`
-		Language           *string `json:"language"`
-		FontSize           *int    `json:"font_size"`
-		PaddingX           *int    `json:"padding_x"`
-		PaddingY           *int    `json:"padding_y"`
-		SidebarWidth       *int    `json:"sidebar_width"`
-		QueueWidth         *int    `json:"queue_width"`
+		ExpectedRevision *uint64 `json:"expected_revision"`
+		Theme            *string `json:"theme"`
+		Language         *string `json:"language"`
+		FontSize         *int    `json:"font_size"`
+		PaddingX         *int    `json:"padding_x"`
+		PaddingY         *int    `json:"padding_y"`
+		SidebarWidth     *int    `json:"sidebar_width"`
+		QueueWidth       *int    `json:"queue_width"`
+		RailWidth        *int    `json:"rail_width"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -72,9 +95,6 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 		return nil, err
 	}
 	next := s.value
-	if p.NotificationSounds != nil {
-		next.NotificationSounds = *p.NotificationSounds
-	}
 	if p.Theme != nil {
 		next.Theme = *p.Theme
 	}
@@ -95,6 +115,9 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 	}
 	if p.QueueWidth != nil {
 		next.QueueWidth = *p.QueueWidth
+	}
+	if p.RailWidth != nil {
+		next.RailWidth = *p.RailWidth
 	}
 	if !validDesktopWindowPreferences(next) {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Check the settings"}

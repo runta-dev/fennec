@@ -21,20 +21,29 @@ func RestoreCodexIdentity(ctx context.Context, client *ssh.Client) error {
 	defer session.Close()
 	stop := context.AfterFunc(ctx, func() { session.Close() })
 	defer stop()
+	stderr := &boundedBuffer{limit: 64 << 10}
+	session.Stderr = stderr
 	if err := session.Run(`"$HOME/.local/fennec/bin/fennec-terminal" restore-model-identity`); err != nil {
-		return fmt.Errorf("model account restoration failed")
+		return remoteStepFailure("model account restoration failed", err, stderr.Bytes())
 	}
 	return nil
 }
 
 func RestoreLocalCodexIdentity(ctx context.Context, home string) error {
-	return restoreLocalCodexIdentity(ctx, home, func(ctx context.Context, args ...string) error {
-		return exec.CommandContext(ctx, "magpie", args...).Run()
+	return restoreLocalCodexIdentity(ctx, home, func(ctx context.Context, args ...string) ([]byte, error) {
+		stderr := &boundedBuffer{limit: 64 << 10}
+		command := exec.CommandContext(ctx, "magpie", args...)
+		command.Stderr = stderr
+		err := command.Run()
+		return stderr.Bytes(), err
 	})
 }
 
 // Existing identities and ambiguous migrated accounts remain untouched.
-func restoreLocalCodexIdentity(ctx context.Context, home string, run func(context.Context, ...string) error) error {
+// Accounts kept access token only are not candidates: magpie serves its own
+// requests with them but refuses to sign Codex in to them, as Codex would
+// renew the sign-in, so picking one failed every preparation (FEN-502).
+func restoreLocalCodexIdentity(ctx context.Context, home string, run func(context.Context, ...string) ([]byte, error)) error {
 	auth := filepath.Join(home, ".codex/auth.json")
 	if _, err := os.Lstat(auth); err == nil {
 		return nil
@@ -56,7 +65,7 @@ func restoreLocalCodexIdentity(ctx context.Context, home string, run func(contex
 	}
 	var users []string
 	for _, entry := range entries {
-		if entry["agent"] != "codex" || entry["on"] != true || identityTruthy(entry["hidden"]) || identityTruthy(entry["home"]) || !identityTruthy(entry["auth"]) || !identityTruthy(entry["user"]) {
+		if entry["agent"] != "codex" || entry["on"] != true || identityTruthy(entry["hidden"]) || identityTruthy(entry["home"]) || identityTruthy(entry["accessOnly"]) || !identityTruthy(entry["auth"]) || !identityTruthy(entry["user"]) {
 			continue
 		}
 		user, ok := entry["user"].(string)
@@ -70,13 +79,27 @@ func restoreLocalCodexIdentity(ctx context.Context, home string, run func(contex
 	}
 	step, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := run(step, "accounts", "switch", "codex", users[0]); err != nil {
-		return fmt.Errorf("model account restoration failed")
+	if stderr, err := run(step, "accounts", "switch", "codex", users[0]); err != nil {
+		reason := failureReason(stderr, users[0])
+		if reason == "" {
+			reason = err.Error()
+		}
+		return fmt.Errorf("model account restoration failed: magpie accounts switch: %s", reason)
 	}
 	if info, err := os.Stat(auth); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("model account restoration did not create guest identity")
 	}
 	return nil
+}
+
+// remoteStepFailure keeps summary as the error's start, so existing log
+// searches still match, and adds why the remote step failed.
+func remoteStepFailure(summary string, err error, stderr []byte) error {
+	reason := failureReason(stderr)
+	if reason == "" {
+		reason = err.Error()
+	}
+	return fmt.Errorf("%s: %s", summary, reason)
 }
 
 func identityTruthy(value any) bool {

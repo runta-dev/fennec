@@ -33,8 +33,9 @@ func TestCredentialMigrationPreservesRemoteChanges(t *testing.T) {
 	if err := run(`{"fake":"two"}`); err != nil {
 		t.Fatal(err)
 	}
-	if run(`{"fake":"three"}`) == nil {
-		t.Fatal("overwrote remote refresh")
+	// Changed on both computers: the cloud's stays, and the sync goes on.
+	if err := run(`{"fake":"three"}`); err != nil {
+		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, "providers.json"))
 	if string(data) != `{"remote":"refreshed"}` {

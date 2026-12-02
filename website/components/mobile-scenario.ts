@@ -15,7 +15,7 @@ export type MobileScript = {
   items: MobileItem[];
 };
 
-const mac = "ssh Alexs-Mac.local 'cd /tmp/relay-mac-demo && ";
+const mac = "ssh Alexs-Mac.local 'cd /tmp/fennec-go-demo && ";
 
 export const scripts: Record<Task["command"], MobileScript> = {
   codex: {
@@ -26,22 +26,22 @@ export const scripts: Record<Task["command"], MobileScript> = {
       { at: 4500, kind: "tool", text: mac + "for f in AGENTS.md go.mod *.go; do …'" },
       { at: 8600, kind: "agent", text: "The delivery handler increments the count every time it receives an event, even when that event ID was already processed. I’ll add a duplicate check under the existing mutex and test both repeated and concurrent deliveries." },
       { at: 9000, kind: "tool", text: mac + "/usr/bin/perl -0pi -e …'" },
-      { at: 13500, kind: "tool", text: "ssh Alexs-Mac.local 'uname -s && cd /tmp/relay-mac-demo && /opt/homebrew/bin/go test -race ./...'" },
-      { at: 14700, kind: "agent", text: "Fixed duplicate webhook deliveries in `/tmp/relay-mac-demo` on your Mac. Repeated event IDs are now ignored under the existing mutex. Added tests for repeated and concurrent deliveries.\n\nAll tests passed with `go test -race ./...`; `uname -s` confirmed `Darwin`." },
+      { at: 13500, kind: "tool", text: "ssh Alexs-Mac.local 'uname -s && cd /tmp/fennec-go-demo && /opt/homebrew/bin/go test -race ./...'" },
+      { at: 14700, kind: "agent", text: "Fixed duplicate webhook deliveries in `/tmp/fennec-go-demo` on your Mac. Repeated event IDs are now ignored under the existing mutex. Added tests for repeated and concurrent deliveries.\n\nAll tests passed with `go test -race ./...`; `uname -s` confirmed `Darwin`." },
     ],
   },
   claude: {
     prompt: "Review authorization in my Mac project. Fix any cross-workspace access bug and verify it with tests on my Mac.", promptAt: 1200, worked: 45,
     activity: [[7400, "Fixing Authorize and adding tests"]],
     items: [
-      { at: 3500, kind: "agent", text: "I'll start by listing the fixture's files in `/tmp/relay-mac-demo` on your Mac over SSH." },
+      { at: 3500, kind: "agent", text: "I'll start by listing the fixture's files in `/tmp/fennec-go-demo` on your Mac over SSH." },
       { at: 3600, kind: "tool", text: mac + "find . -type f -not -path \"./.git/*\" | head -50'" },
-      { at: 4966, kind: "tool", text: mac + "cat go.mod relay.go relay_test.go AGENTS.md'" },
-      { at: 6500, kind: "agent", text: "`Authorize` in `relay.go` only checks revocation and never compares workspaces, so a key from workspace A passes in workspace B. I'm fixing that and adding tests for the cross-workspace and revoked cases." },
-      { at: 7500, kind: "tool", text: mac + "/usr/bin/perl -0pi -e \"s/func Authorize…\" relay.go'" },
+      { at: 4966, kind: "tool", text: mac + "cat go.mod hooks.go hooks_test.go AGENTS.md'" },
+      { at: 6500, kind: "agent", text: "`Authorize` in `hooks.go` only checks revocation and never compares workspaces, so a key from workspace A passes in workspace B. I'm fixing that and adding tests for the cross-workspace and revoked cases." },
+      { at: 7500, kind: "tool", text: mac + "/usr/bin/perl -0pi -e \"s/func Authorize…\" hooks.go'" },
       { at: 10400, kind: "agent", text: "The edit is in and gofmt reports no formatting problems. Now I'll run the tests on the Mac, with the race detector on:" },
       { at: 11000, kind: "tool", text: mac + "uname -s && /opt/homebrew/bin/go test -race -v ./... 2>&1 | tail -20'" },
-      { at: 14500, kind: "agent", text: "I fixed a cross-workspace access bug in your Mac project at `/tmp/relay-mac-demo`. All tests pass, and `uname -s` printed `Darwin`.\n\n**The bug:** `Authorize(key, workspace)` in `relay.go` only checked that the key wasn't revoked, so a valid key from `acme` was accepted in `globex`.\n\n**The fix:** a key must not be revoked and must belong to the workspace being requested.\n\nNothing was committed." },
+      { at: 14500, kind: "agent", text: "I fixed a cross-workspace access bug in your Mac project at `/tmp/fennec-go-demo`. All tests pass, and `uname -s` printed `Darwin`.\n\n**The bug:** `Authorize(key, workspace)` in `hooks.go` only checked that the key wasn't revoked, so a valid key from `acme` was accepted in `globex`.\n\n**The fix:** a key must not be revoked and must belong to the workspace being requested.\n\nNothing was committed." },
     ],
   },
   pi: {
@@ -50,14 +50,14 @@ export const scripts: Record<Task["command"], MobileScript> = {
     items: [
       { at: 1950, kind: "agent", text: "I’ll inspect the retry code and existing tests on your Mac, add coverage for edge cases, and fix any failures they reveal." },
       { at: 2184, kind: "tool", text: mac + "pwd && rg --files'" },
-      { at: 3030, kind: "tool", text: "ssh -o ConnectTimeout=10 -o BatchMode=yes Alexs-Mac.local 'cd /tmp/relay-mac-demo && /usr/bin/find . -type f -maxdepth 3 -print'" },
+      { at: 3030, kind: "tool", text: "ssh -o ConnectTimeout=10 -o BatchMode=yes Alexs-Mac.local 'cd /tmp/fennec-go-demo && /usr/bin/find . -type f -maxdepth 3 -print'" },
       { at: 3801, kind: "agent", text: "The SSH connection to your Mac has timed out twice. I’ll try once more; I haven’t been able to read or change any files yet." },
-      { at: 4000, kind: "tool", text: "ssh -o ConnectTimeout=10 -o ConnectionAttempts=1 -o BatchMode=yes Alexs-Mac.local 'cd /tmp/relay-mac-demo && /usr/bin/sed -n \"1,160p\" go.mod'" },
-      { at: 4414, kind: "tool", text: mac + "/usr/bin/sed -n \"1,180p\" AGENTS.md relay.go relay_test.go'" },
+      { at: 4000, kind: "tool", text: "ssh -o ConnectTimeout=10 -o ConnectionAttempts=1 -o BatchMode=yes Alexs-Mac.local 'cd /tmp/fennec-go-demo && /usr/bin/sed -n \"1,160p\" go.mod'" },
+      { at: 4414, kind: "tool", text: mac + "/usr/bin/sed -n \"1,180p\" AGENTS.md hooks.go hooks_test.go'" },
       { at: 7847, kind: "agent", text: "`RetryDelay` caps large attempts at 32 seconds, but negative attempts cause a shift panic. I’ll add tests for the backoff sequence, cap boundaries, and extreme integers, then make negative attempts use the initial one-second delay." },
-      { at: 7900, kind: "tool", text: mac + "/bin/cat >> relay_test.go <<'EOF' …'" },
-      { at: 10641, kind: "tool", text: mac + "/opt/homebrew/bin/gofmt -w relay.go && uname -s && /opt/homebrew/bin/go test -race ./... -count=1'" },
-      { at: 11886, kind: "agent", text: "Completed directly on your Mac in `/tmp/relay-mac-demo`.\n\n- Added 10 retry test cases covering negative attempts, the exponential sequence, cap boundaries, and minimum/maximum integers.\n- Confirmed negative attempts caused a panic, then fixed `RetryDelay` to return the initial one-second delay for them.\n- Ran the full suite with the race detector.\n\nVerification printed `Darwin`, and all tests passed: `ok relay`. No commit was created." },
+      { at: 7900, kind: "tool", text: mac + "/bin/cat >> hooks_test.go <<'EOF' …'" },
+      { at: 10641, kind: "tool", text: mac + "/opt/homebrew/bin/gofmt -w hooks.go && uname -s && /opt/homebrew/bin/go test -race ./... -count=1'" },
+      { at: 11886, kind: "agent", text: "Completed directly on your Mac in `/tmp/fennec-go-demo`.\n\n- Added 10 retry test cases covering negative attempts, the exponential sequence, cap boundaries, and minimum/maximum integers.\n- Confirmed negative attempts caused a panic, then fixed `RetryDelay` to return the initial one-second delay for them.\n- Ran the full suite with the race detector.\n\nVerification printed `Darwin`, and all tests passed: `ok hooks`. No commit was created." },
     ],
   },
 };

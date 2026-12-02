@@ -3576,6 +3576,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.blink_cursor.update(cx, |cursor, cx| {
             cursor.stop(cx);
         });
+        // A caret the host draws goes now, not at the next paint.
+        crate::input::native_caret::forget(cx.entity_id());
         self.clamp_number_value(window, cx);
         cx.emit(InputEvent::Blur);
         cx.notify();

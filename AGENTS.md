@@ -2,7 +2,7 @@
 
 ## Commit and push workflow
 
-- Fennec Terminal, the desktop window in `desktop/` (formerly developed on `feat/fennec-desktop`), is part of `main`; develop it there like everything else. It is always on in builds that carry it; there is no setting or Settings row (FEN-171 removed the `fennec_terminal` switch). Its native build needs Rust, Zig 0.16 and the `desktop/vendor` submodules. Release builds always carry it (`scripts/package-release-macos.sh` sets `FENNEC_BUILD_DESKTOP=1` and fails without it), so every user gets it; local builds opt in with `FENNEC_BUILD_DESKTOP=1`, and CI's checks still omit it.
+- Fennec Terminal, the desktop window in `desktop/` (formerly developed on `feat/fennec-desktop`), is part of `main`; develop it there like everything else. In builds that carry it, Settings › Fennec Desktop (`fennec_desktop`) turns it on; it is off by default (FEN-320, which brought back the switch FEN-171 had removed, under a new key). Its native build needs Rust, Zig 0.16 and the `desktop/vendor` submodules. Release builds always carry it (`scripts/package-release-macos.sh` sets `FENNEC_BUILD_DESKTOP=1` and fails without it), so every user gets it; local builds opt in with `FENNEC_BUILD_DESKTOP=1`, and CI's checks still omit it.
 
 - The user's standing preference is to commit and push task changes promptly after appropriate validation, at meaningful milestones and before reporting completion. Do not wait for a separate request to push completed work.
 - During the current rapid-development cycle, make all changes directly on `main` and push to `origin/main` by default. Do not create a feature branch or wait for a separate merge/push request unless the user explicitly asks for a different workflow.

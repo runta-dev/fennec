@@ -1,19 +1,19 @@
 //! Settings › Channels (FEN-228, design FEN-217 hd.html `?s=set`): the places
-//! whose messages become the project's requests, with the tags each one
-//! gives them and a switch, then the kinds still to connect. There is no
+//! whose messages become the project's requests, each with a switch, then
+//! the kinds still to connect. There is no
 //! triage agent and no rate limit: each message is a new request.
 //!
 //! Connecting is real: the form takes the user's own bot token / site keys,
 //! the daemon pipes them over SSH to `fennec-terminal channel setup` on the
 //! cloud computer (`internal/channel/setup.go`), which checks them with
 //! Discord or Cloudflare, keeps them in its 0600 config and adds the
-//! project's non-secret row (kind, source, tags, on). For Discord the token is
+//! project's non-secret row (kind, source, on). For Discord the token is
 //! all a person gives: saving files a request, and the project's agent
 //! finishes the setup with `fennec-terminal channel discord ...` (invite,
 //! forum, intake service) and checks a message really arrives.
 
 use crate::app::{FennecWindow, primary_button, secondary_button};
-use crate::board::{Channel, Project, Tag};
+use crate::board::{Channel, Project};
 use crate::i18n::{t, tf};
 use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
@@ -77,33 +77,6 @@ fn logo(kind: &str) -> (&'static str, Hsla) {
     }
 }
 
-/// The tags a new channel of `kind` gives its requests: outside people's
-/// messages are Feedback plus the channel; Slack is the team's own, so only
-/// Slack (FEN-217 round 5).
-fn default_tags(kind: &str) -> Vec<Tag> {
-    let own = Tag {
-        id: kind.to_owned(),
-        label: match kind {
-            "discord" => "Discord",
-            "widget" => "Widget",
-            "slack" => "Slack",
-            _ => "X",
-        }
-        .to_owned(),
-    };
-    if kind == "slack" {
-        vec![own]
-    } else {
-        vec![
-            Tag {
-                id: "feedback".into(),
-                label: "Feedback".into(),
-            },
-            own,
-        ]
-    }
-}
-
 /// A fresh channel id. The cloud config is shared by every project, so the
 /// id carries a random part, not just the kind.
 fn new_id(kind: &str, channels: &[Channel]) -> String {
@@ -120,31 +93,14 @@ fn new_id(kind: &str, channels: &[Channel]) -> String {
     }
 }
 
-/// A new channel row of `kind` and the project tags it needs, added to
-/// `tags` where missing.
-pub(crate) fn connect(kind: &str, id: String, channels: &[Channel], tags: &[Tag]) -> (Channel, Vec<Tag>) {
-    let _ = channels;
-    let mut tags = tags.to_vec();
-    let mut ids = Vec::new();
-    for tag in default_tags(kind) {
-        if let Some(have) = tags
-            .iter()
-            .find(|t| t.id == tag.id || t.label.eq_ignore_ascii_case(&tag.label))
-        {
-            ids.push(have.id.clone());
-        } else {
-            ids.push(tag.id.clone());
-            tags.push(tag);
-        }
-    }
-    let channel = Channel {
+/// A new channel row of `kind`, switched on.
+pub(crate) fn connect(kind: &str, id: String) -> Channel {
+    Channel {
         id,
         kind: kind.to_owned(),
         source: String::new(),
-        tags: ids,
         on: true,
-    };
-    (channel, tags)
+    }
 }
 
 /// Splits a list typed into one field: commas, spaces or new lines.
@@ -191,16 +147,10 @@ impl FennecWindow {
     fn save_channels(
         &mut self,
         channels: Vec<Channel>,
-        tags: Option<Vec<Tag>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut change = json!({ "channels": channels });
-        if let Some(tags) = tags {
-            // General's tag list saves from this state, so keep it current.
-            self.settings.tags = tags.clone();
-            change["tags"] = json!(tags);
-        }
+        let change = json!({ "channels": channels });
         // Show the change now; the saved project replaces it.
         let id = self.settings.project.clone();
         if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
@@ -321,10 +271,9 @@ impl FennecWindow {
                     if let Some(ch) = p.channels.iter_mut().find(|ch| ch.id == id) {
                         ch.source = source;
                     } else if new {
-                        let (mut ch, tags) = connect(kind, id.clone(), &p.channels, &p.tags);
+                        let mut ch = connect(kind, id.clone());
                         ch.source = source;
                         p.channels.push(ch);
-                        p.tags = tags;
                     }
                 }
                 this.refresh_now(window, cx);
@@ -361,8 +310,9 @@ impl FennecWindow {
                         if !list.iter().any(|old| old.number == r.number) {
                             list.insert(0, r.clone());
                         }
+                        // FEN-316: the project, where its card shows in
+                        // Sessions; it has no session to open until it starts.
                         this.go(crate::app::Route::Project(project.clone()), window, cx);
-                        this.open_request(r.number, window, cx);
                     }
                     Err(e) => this.say(format!("{e:#}"), cx),
                 }
@@ -381,7 +331,7 @@ impl FennecWindow {
         if self.settings.channel_form.as_ref().is_some_and(|f| f.id == gone.id) {
             self.settings.channel_form = None;
         }
-        self.save_channels(channels, None, window, cx);
+        self.save_channels(channels, window, cx);
         if crate::preview::active() {
             return;
         }
@@ -427,14 +377,7 @@ impl FennecWindow {
                         &[("name", &t(&format!("channel_{kind}")))],
                     )))
                     .child(
-                        div()
-                            .id("channel-form-close")
-                            .size(px(24.0))
-                            .rounded(px(6.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(c("f_line")))
+                        ui::round_button("channel-form-close", 24.0)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.settings.channel_form = None;
                                 cx.notify();
@@ -454,6 +397,8 @@ impl FennecWindow {
                     .text_size(px(12.0))
                     .text_color(c("accent_text"))
                     .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .active(|s| s.opacity(ui::PRESS_OPACITY))
                     .on_click(move |_, _, cx| cx.open_url(url))
                     .child(t(&format!("channel_{kind}_portal"))),
             )
@@ -566,12 +511,6 @@ impl FennecWindow {
         let form_el = std::cell::RefCell::new(form.map(|f| self.channel_form_view(f, cx).into_any_element()));
 
         let connected = p.channels.iter().enumerate().map(|(i, ch)| {
-            let label = |id: &String| {
-                p.tags
-                    .iter()
-                    .find(|t| &t.id == id)
-                    .map_or_else(|| id.clone(), |t| t.label.clone())
-            };
             let ready = READY.contains(&ch.kind.as_str());
             let (detail, waiting) = if ch.source.is_empty() {
                 (t(if ready { "channel_not_set_up" } else { "channel_soon" }), true)
@@ -587,34 +526,26 @@ impl FennecWindow {
                 .flex_none()
                 .rounded_full()
                 .p(px(2.0))
-                .bg(if on { c("ok") } else { c("f_field") })
+                .bg(if on { c("accent") } else { c("f_field") })
                 .flex()
                 .when(on, |d| d.justify_end())
                 .child(div().size(px(15.0)).rounded_full().bg(rgb(0xffffff)))
                 // Without verified credentials there is nothing to switch on.
                 .when(waiting, |d| d.opacity(0.4))
                 .when(!waiting, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
+                    d.hover(|s| s.opacity(0.92)).active(|s| s.opacity(ui::PRESS_OPACITY)).on_click(cx.listener(move |this, _, window, cx| {
                         let Some(p) = this.projects.iter().find(|p| p.id == pid) else { return };
                         let mut channels = p.channels.clone();
                         if let Some(ch) = channels.get_mut(i) {
                             ch.on = !ch.on;
                         }
-                        this.save_channels(channels, None, window, cx);
+                        this.save_channels(channels, window, cx);
                     }))
                 });
             let pid = p.id.clone();
-            let remove = div()
-                .id(SharedString::from(format!("channel-remove-{}", ch.id)))
-                .size(px(24.0))
-                .flex_none()
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .justify_center()
+            let remove = ui::round_button(SharedString::from(format!("channel-remove-{}", ch.id)), 24.0)
                 .opacity(0.0)
                 .group_hover("channel-row", |s| s.opacity(1.0))
-                .hover(|s| s.bg(c("f_line")))
                 .on_click(cx.listener(move |this, _, window, cx| this.remove_channel(&pid, i, window, cx)))
                 .child(ui::icon("trash", 14.0, c("f_muted")));
             let kind: &'static str = READY.iter().copied().find(|k| *k == ch.kind).unwrap_or("widget");
@@ -636,15 +567,6 @@ impl FennecWindow {
                         .when(!on, |d| d.opacity(0.65))
                         .child(tile(&ch.kind))
                         .child(text(t(&format!("channel_{}", ch.kind)), detail, waiting))
-                        .child(
-                            h_flex()
-                                .flex_none()
-                                .gap(px(5.0))
-                                .when(!ch.tags.is_empty(), |d| {
-                                    d.child(ui::icon("arrow-right", 12.0, c("f_muted")))
-                                })
-                                .children(ch.tags.iter().map(|id| ui::tag_chip(id, &label(id)))),
-                        )
                         .when(ready && !editing_this, |d| d.child(edit))
                         .child(remove)
                         .child(switch),
@@ -661,6 +583,7 @@ impl FennecWindow {
             .text_size(px(12.5))
             .text_color(c("f_muted"))
             .hover(|s| s.bg(c("f_line").opacity(0.5)))
+            .active(|s| s.bg(c("f_line")))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.settings.adding_channel = !this.settings.adding_channel;
                 cx.notify();
@@ -748,25 +671,13 @@ impl FennecWindow {
 #[cfg(test)]
 mod channel_tests {
     use super::{connect, list, new_id, setup_request};
-    use crate::board::{Channel, Tag};
-
-    fn tag(id: &str, label: &str) -> Tag {
-        Tag { id: id.into(), label: label.into() }
-    }
+    use crate::board::Channel;
 
     #[test]
-    fn discord_gets_feedback_and_discord() {
-        let (ch, tags) = connect("discord", "discord-1a2b".into(), &[], &[tag("bug", "Bug")]);
-        assert_eq!(ch.tags, ["feedback", "discord"]);
-        assert_eq!(tags.len(), 3);
-    }
-
-    #[test]
-    fn slack_only_slack_and_reuses_existing_tags() {
-        let existing = [tag("bug", "Bug"), tag("team-slack", "Slack")];
-        let (ch, tags) = connect("slack", "slack-1".into(), &[], &existing);
-        assert_eq!(ch.tags, ["team-slack"]);
-        assert_eq!(tags, existing);
+    fn connect_makes_a_switched_on_row() {
+        let ch = connect("discord", "discord-1a2b".into());
+        assert_eq!((ch.id.as_str(), ch.kind.as_str(), ch.on), ("discord-1a2b", "discord", true));
+        assert!(ch.source.is_empty());
     }
 
     #[test]

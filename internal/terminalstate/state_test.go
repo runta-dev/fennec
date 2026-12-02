@@ -44,7 +44,7 @@ func TestRestoreDisablesReportingBeforeEchoAndDiscardsQueuedReports(t *testing.T
 				t.Fatal(err)
 			}
 			raw, _ := term.GetState(int(slave.Fd()))
-			_, err = master.Write([]byte("\x1b[<35;29;36M"))
+			_, err = master.Write([]byte("\x1b[<35;29;36M\x1b[112;1:3u\x1b[105;1:3u"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,6 +62,7 @@ func TestRestoreDisablesReportingBeforeEchoAndDiscardsQueuedReports(t *testing.T
 				t.Fatal("termios not restored", e)
 			}
 			if !fail {
+				assertKeyboardReset(t, output.String())
 				for _, mode := range []string{"9", "1000", "1001", "1002", "1003", "1004", "1005", "1006", "1015", "1016"} {
 					if !strings.Contains(output.String(), "\x1b[?"+mode+"l") {
 						t.Fatalf("mode %s left enabled", mode)
@@ -76,9 +77,24 @@ func TestRestoreDisablesReportingBeforeEchoAndDiscardsQueuedReports(t *testing.T
 			defer term.Restore(int(slave.Fd()), again)
 			poll[0].Revents = 0
 			if n, e := unix.Poll(poll, 0); e != nil || n != 0 {
-				t.Fatal("stale mouse input survived", n, e)
+				t.Fatal("stale terminal input survived", n, e)
 			}
 		})
+	}
+}
+
+func assertKeyboardReset(t *testing.T, output string) {
+	t.Helper()
+	before, after, found := strings.Cut(output, "\x1b[?1049l")
+	if !found {
+		t.Fatal("alternate screen was not exited")
+	}
+	for _, screen := range []string{before, after} {
+		pop := strings.Index(screen, "\x1b[<65535u")
+		reset := strings.Index(screen, "\x1b[=0;1u")
+		if pop < 0 || reset < pop || !strings.Contains(screen, "\x1b[>4;0m") {
+			t.Fatalf("keyboard stack or flags survived on a screen: %q", screen)
+		}
 	}
 }
 func (w *checkingWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }

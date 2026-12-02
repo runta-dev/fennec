@@ -1,0 +1,90 @@
+r0 cursor/grok-4.7@256k     cold  plain  reply 9.75s final 9.75s run 11.12s model 11.08s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 17.8ms out 655ch 
+r0 cursor/grok-4.7@256k     warm  tool   reply 12.50s final 12.50s run 14.99s model 14.94s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.7ms out 1736ch 
+r0 cursor/grok-4.7@256k     warm  lookup reply 16.26s final 52.60s run 66.40s model 66.36s ttft 0.00/0.00s calls 6 tools 5 posts 4 reused true overhead 6.5ms out 2971ch 
+r0 cursor/grok-4.7@256k     ping  ping   reply 0.00s final 0.00s run 2.42s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r0 cursor/grok-4.7@256k     ttft  first request reply 0.00s final 0.00s run 9.76s model 0.00s ttft 2.90/8.73s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r0 codex/gpt-6-astra        cold  plain  reply 4.85s final 4.85s run 6.84s model 6.81s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 18.8ms out 100ch 
+r0 codex/gpt-6-astra        warm  tool   reply 10.86s final 10.86s run 15.40s model 15.36s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.7ms out 649ch 
+r0 codex/gpt-6-astra        warm  lookup reply 7.17s final 7.17s run 10.48s model 10.47s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.4ms out 191ch 
+r0 codex/gpt-6-astra        ping  ping   reply 0.00s final 0.00s run 1.23s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r0 codex/gpt-6-astra        ttft  first request reply 0.00s final 0.00s run 3.14s model 0.00s ttft 2.92/2.92s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r0 claude/claude-opus-5-5   cold  plain  reply 5.14s final 5.14s run 7.18s model 7.15s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 14.9ms out 435ch 
+r0 claude/claude-opus-5-5   warm  tool   reply 7.05s final 7.05s run 9.16s model 9.12s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.5ms out 1116ch 
+r0 claude/claude-opus-5-5   warm  lookup reply 5.82s final 5.82s run 9.11s model 9.10s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 2.8ms out 1440ch 
+r0 claude/claude-opus-5-5   ping  ping   reply 0.00s final 0.00s run 1.54s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r0 claude/claude-opus-5-5   ttft  first request reply 0.00s final 0.00s run 3.32s model 0.00s ttft 3.30/3.30s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r1 codex/gpt-6-astra        cold  tool   reply 13.25s final 13.25s run 17.45s model 17.39s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused false overhead 16.0ms out 568ch 
+r1 codex/gpt-6-astra        warm  lookup reply 8.01s final 8.01s run 20.05s model 20.04s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 2.9ms out 125ch 
+r1 codex/gpt-6-astra        warm  plain  reply 7.96s final 7.96s run 12.09s model 12.08s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.6ms out 88ch 
+r1 codex/gpt-6-astra        ping  ping   reply 0.00s final 0.00s run 1.38s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r1 codex/gpt-6-astra        ttft  first request reply 0.00s final 0.00s run 2.63s model 0.00s ttft 2.36/2.36s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r1 claude/claude-opus-5-5   cold  tool   reply 11.01s final 11.01s run 13.96s model 13.80s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused false overhead 19.9ms out 1692ch 
+r1 claude/claude-opus-5-5   warm  lookup reply 6.07s final 6.07s run 8.94s model 8.92s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 4.6ms out 1511ch 
+r1 claude/claude-opus-5-5   warm  plain  reply 4.41s final 4.41s run 6.98s model 6.97s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.8ms out 898ch 
+r1 claude/claude-opus-5-5   ping  ping   reply 0.00s final 0.00s run 2.81s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r1 claude/claude-opus-5-5   ttft  first request reply 0.00s final 0.00s run 3.25s model 0.00s ttft 3.24/3.24s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r1 cursor/grok-4.7@256k     cold  tool   reply 14.40s final 14.40s run 16.23s model 16.17s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused false overhead 16.4ms out 1775ch 
+r1 cursor/grok-4.7@256k     warm  lookup reply 21.07s final 21.07s run 22.90s model 22.89s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.2ms out 1402ch 
+r1 cursor/grok-4.7@256k     warm  plain  reply 8.32s final 8.32s run 10.02s model 10.01s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.6ms out 535ch 
+r1 cursor/grok-4.7@256k     ping  ping   reply 0.00s final 0.00s run 16.03s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r1 cursor/grok-4.7@256k     ttft  first request reply 0.00s final 0.00s run 5.24s model 0.00s ttft 1.86/4.24s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r2 claude/claude-opus-5-5   cold  lookup reply 9.44s final 9.44s run 12.85s model 12.82s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 15.5ms out 1472ch 
+r2 claude/claude-opus-5-5   warm  plain  reply 3.67s final 3.67s run 5.29s model 5.26s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.7ms out 317ch 
+r2 claude/claude-opus-5-5   warm  tool   reply 8.57s final 8.57s run 11.13s model 11.08s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.6ms out 1529ch 
+r2 claude/claude-opus-5-5   ping  ping   reply 0.00s final 0.00s run 1.80s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r2 claude/claude-opus-5-5   ttft  first request reply 0.00s final 0.00s run 3.89s model 0.00s ttft 3.87/3.87s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r2 cursor/grok-4.7@256k     cold  lookup reply 14.71s final 14.71s run 17.77s model 17.74s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 26.8ms out 1094ch 
+r2 cursor/grok-4.7@256k     warm  plain  reply 11.59s final 11.59s run 13.19s model 13.17s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 1.1ms out 560ch 
+r2 cursor/grok-4.7@256k     warm  tool   reply 14.01s final 14.01s run 16.05s model 16.01s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.6ms out 1496ch 
+r2 cursor/grok-4.7@256k     ping  ping   reply 0.00s final 0.00s run 1.97s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r2 cursor/grok-4.7@256k     ttft  first request reply 0.00s final 0.00s run 3.97s model 0.00s ttft 1.80/3.97s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r2 codex/gpt-6-astra        cold  lookup reply 9.55s final 9.55s run 11.75s model 11.72s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 15.7ms out 257ch 
+r2 codex/gpt-6-astra        warm  plain  reply 7.13s final 7.13s run 10.16s model 10.14s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.7ms out 100ch 
+r2 codex/gpt-6-astra        warm  tool   reply 12.82s final 12.82s run 14.58s model 14.54s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.6ms out 574ch 
+r2 codex/gpt-6-astra        ping  ping   reply 0.00s final 0.00s run 2.34s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r2 codex/gpt-6-astra        ttft  first request reply 0.00s final 0.00s run 2.68s model 0.00s ttft 2.06/2.06s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r3 cursor/grok-4.7@256k     cold  plain  reply 12.91s final 12.91s run 14.84s model 14.81s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 15.8ms out 721ch 
+r3 cursor/grok-4.7@256k     warm  tool   reply 15.52s final 15.52s run 17.13s model 17.09s ttft 0.00/0.00s calls 4 tools 4 posts 1 reused true overhead 0.6ms out 1975ch 
+r3 cursor/grok-4.7@256k     warm  lookup reply 20.71s final 20.71s run 25.64s model 25.62s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.3ms out 1228ch 
+r3 cursor/grok-4.7@256k     ping  ping   reply 0.00s final 0.00s run 5.52s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r3 cursor/grok-4.7@256k     ttft  first request reply 0.00s final 0.00s run 4.19s model 0.00s ttft 1.44/3.19s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r3 codex/gpt-6-astra        cold  plain  reply 6.93s final 6.93s run 9.02s model 8.99s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 16.4ms out 100ch 
+r3 codex/gpt-6-astra        warm  tool   reply 10.97s final 10.97s run 13.25s model 13.21s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.6ms out 604ch 
+r3 codex/gpt-6-astra        warm  lookup reply 5.58s final 5.58s run 7.85s model 7.84s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.0ms out 166ch 
+r3 codex/gpt-6-astra        ping  ping   reply 0.00s final 0.00s run 1.41s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r3 codex/gpt-6-astra        ttft  first request reply 0.00s final 0.00s run 3.48s model 0.00s ttft 3.16/3.16s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r3 claude/claude-opus-5-5   cold  plain  reply 6.08s final 6.08s run 7.90s model 7.85s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 36.2ms out 448ch 
+r3 claude/claude-opus-5-5   warm  tool   reply 8.47s final 8.47s run 10.88s model 10.84s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.7ms out 1368ch 
+r3 claude/claude-opus-5-5   warm  lookup reply 7.59s final 7.59s run 10.36s model 10.35s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.0ms out 1148ch 
+r3 claude/claude-opus-5-5   ping  ping   reply 0.00s final 0.00s run 2.28s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r3 claude/claude-opus-5-5   ttft  first request reply 0.00s final 0.00s run 4.60s model 0.00s ttft 4.41/4.41s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r4 codex/gpt-6-astra        cold  tool   reply 18.07s final 18.07s run 21.68s model 21.61s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused false overhead 18.4ms out 651ch 
+r4 codex/gpt-6-astra        warm  lookup reply 6.11s final 6.11s run 8.89s model 8.70s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.4ms out 181ch 
+r4 codex/gpt-6-astra        warm  plain  reply 6.77s final 6.77s run 8.28s model 8.27s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.6ms out 126ch 
+r4 codex/gpt-6-astra        ping  ping   reply 0.00s final 0.00s run 1.62s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r4 codex/gpt-6-astra        ttft  first request reply 0.00s final 0.00s run 2.46s model 0.00s ttft 1.71/1.71s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r4 claude/claude-opus-5-5   cold  tool   reply 12.76s final 12.76s run 15.79s model 15.71s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused false overhead 24.5ms out 1857ch 
+r4 claude/claude-opus-5-5   warm  lookup reply 7.21s final 7.21s run 9.60s model 9.58s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.4ms out 1350ch 
+r4 claude/claude-opus-5-5   warm  plain  reply 5.71s final 5.71s run 7.93s model 7.92s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.6ms out 822ch 
+r4 claude/claude-opus-5-5   ping  ping   reply 0.00s final 0.00s run 2.92s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r4 claude/claude-opus-5-5   ttft  first request reply 0.00s final 0.00s run 5.63s model 0.00s ttft 5.43/5.43s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r4 cursor/grok-4.7@256k     cold  tool   reply 18.86s final 18.86s run 21.44s model 21.38s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused false overhead 17.4ms out 2041ch 
+r4 cursor/grok-4.7@256k     warm  lookup reply 23.63s final 23.63s run 26.43s model 26.39s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 3.1ms out 1068ch 
+r4 cursor/grok-4.7@256k     warm  plain  reply 11.75s final 11.75s run 14.31s model 14.30s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.7ms out 705ch 
+r4 cursor/grok-4.7@256k     ping  ping   reply 0.00s final 0.00s run 13.12s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r4 cursor/grok-4.7@256k     ttft  first request reply 0.00s final 0.00s run 7.13s model 0.00s ttft 3.68/5.57s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r5 claude/claude-opus-5-5   cold  lookup reply 11.24s final 11.24s run 15.81s model 15.79s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 17.0ms out 1928ch 
+r5 claude/claude-opus-5-5   warm  plain  reply 5.45s final 5.45s run 9.23s model 9.21s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.6ms out 951ch 
+r5 claude/claude-opus-5-5   warm  tool   reply 9.79s final 9.79s run 13.30s model 13.25s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.7ms out 1676ch 
+r5 claude/claude-opus-5-5   ping  ping   reply 0.00s final 0.00s run 4.39s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r5 claude/claude-opus-5-5   ttft  first request reply 0.00s final 0.00s run 6.62s model 0.00s ttft 6.44/6.44s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r5 cursor/grok-4.7@256k     cold  lookup reply 28.02s final 28.02s run 31.71s model 31.69s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 18.4ms out 1264ch 
+r5 cursor/grok-4.7@256k     warm  plain  reply 10.26s final 10.26s run 12.58s model 12.57s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.6ms out 556ch 
+r5 cursor/grok-4.7@256k     warm  tool   reply 17.43s final 17.43s run 21.15s model 21.11s ttft 0.00/0.00s calls 4 tools 4 posts 1 reused true overhead 0.7ms out 1499ch 
+r5 cursor/grok-4.7@256k     ping  ping   reply 0.00s final 0.00s run 3.24s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r5 cursor/grok-4.7@256k     ttft  first request reply 0.00s final 0.00s run 5.32s model 0.00s ttft 3.85/4.16s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r5 codex/gpt-6-astra        cold  lookup reply 7.36s final 7.36s run 10.60s model 10.57s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused false overhead 16.6ms out 230ch 
+r5 codex/gpt-6-astra        warm  plain  reply 9.17s final 9.17s run 14.80s model 14.79s ttft 0.00/0.00s calls 3 tools 2 posts 1 reused true overhead 0.6ms out 100ch 
+r5 codex/gpt-6-astra        warm  tool   reply 14.94s final 14.94s run 18.58s model 18.54s ttft 0.00/0.00s calls 4 tools 3 posts 1 reused true overhead 0.6ms out 629ch 
+r5 codex/gpt-6-astra        ping  ping   reply 0.00s final 0.00s run 2.60s model 0.00s ttft 0.00/0.00s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 
+r5 codex/gpt-6-astra        ttft  first request reply 0.00s final 0.00s run 4.08s model 0.00s ttft 3.74/3.74s calls 0 tools 0 posts 0 reused false overhead 0.0ms out 0ch 

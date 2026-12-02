@@ -51,19 +51,25 @@ starts a session on the cloud computer and shows it.
 Rows are flat: selected = card fill with a hairline; hover = a faint fill; 1 px
 between rows. Typography is medium weight (500) throughout.
 
-### Queue
+### Project
 
-- Header: project icon, name, description, settings (gear).
-- *New Request* composer (rich text; first line is the title).
-- Filters: a segmented **Open / Resolved** control with counts, and a **tag**
-  dropdown (*All tags*, then the project's tags). Resolved requests are never
-  pushed below an unbounded list of open ones.
-- Request cards: title, status (*Needs you*, *Working*, *Queued*,
-  *Resolved*), the latest message (text only, no author prefix), then
-  `KEY-n`, tag, assigned agent icon, reply count, +1 count, age.
-- Thread: `KEY-n`, title, tag, status, *Resolve*/*Reopen*; messages from
-  people and agents; agent switches shown as a divider; reply box at the
-  bottom. Comment preserves execution state; Continue explicitly enqueues another run.
+- Middle: the project's channel with its owner agent (FEN-291/298). The
+  person writes there; the owner agent files, steers and closes threads, and
+  every thread status change shows as a centred event line
+  (`FEN-n → review`, FEN-312) followed by the owner agent's reply.
+- Right: **Sessions**, the open threads grouped *Needs you*, *Failed*,
+  *In review*, *Working* (there is no Queued, FEN-332). Cards: title, status, the latest message
+  (on hover), then `KEY-n`, agent icon, age. There is no New Request box and
+  no Open/Resolved switch (FEN-296). Fennec has no tags (FEN-326).
+- **There is no thread page (FEN-316).** Opening a thread (a card, an event
+  line, a `KEY-n` in an owner-agent reply)
+  shows its agent's terminal in the session modal over the channel; a thread
+  whose session ended is resumed first, one that never started says so.
+- *Mark done* (In review threads only): on the Sessions card in place of the
+  status badge, in the session modal's header, and under the owner agent's
+  reply on the thread's newest `→ review` event (one "Mark done FEN-n" per
+  thread the reply covers), which turns into *Done FEN-n* once the thread is
+  done. The event line itself only opens the thread. It is held back 5 s behind an *Undo* toast (FEN-302).
 
 ### Request numbers
 
@@ -77,13 +83,13 @@ prefix changes.
 Tabs across the top: the agent's tab (attached to the cloud session), then any
 local shells. `+` opens a new tab running the user's login shell on the Mac in
 the home folder. Tabs close with `×`; the agent tab cannot be closed. If the
-session came from a request, a button on the right opens that request.
+session came from a request, a button on the right (its title) goes to that
+project's channel at what was said about it.
 
 ### Queue settings
 
 - **General**: icon (8 colors, or *Upload image…*; *Remove* returns to the
-  initial), name, key, description, repository (`owner/repo`), tags (default
-  Bug, Feature, Discussion; at least one).
+  initial), name, key, description, repository (`owner/repo`).
 - **Knowledge**: what agents learned in this project, stored as an
   [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
   bundle. Shown by section (Architecture, Runbooks, Decisions, Glossary, or the
@@ -94,14 +100,12 @@ session came from a request, a button on the right opens that request.
   *Deprecate*/*Restore*.
 - **Execution**: *Requests worked on at once* (1–10, default 3), and *Now*: the
   requests holding a slot (with their agent) then the waiting ones in order,
-  "*n* of *limit* in progress · *m* waiting". Rows open the request.
-- There is no Agents tab (FEN-145). The New Request box picks the agent,
-  model and reasoning effort: a pill in its bottom-left corner opens a popover
-  with the agents ready on the cloud computer (`GET /v1/agents`), the agent's
-  models and the model's efforts. The request carries them (`agent`, `model`,
-  `effort`); Claude Code gets `--model`/`--effort`, Codex `--model` and
-  `-c model_reasoning_effort=…`. A project's stored `workers` remain as the
-  fallback for requests posted without an agent.
+  "*n* of *limit* in progress · *m* waiting". Rows open the thread's session
+  modal.
+- There is no Agents tab (FEN-145), and since FEN-316 no agent picker on the
+  desktop: threads are filed by the owner agent. A request still carries
+  `agent`, `model` and `effort` when its creator sets them; a project's stored
+  `workers` remain the fallback for requests posted without an agent.
 
 Controls are drawn by the page (dropdowns, switches, steppers) and match the
 panel: 28 px icon buttons with radius 6, `--line` hover fill, `.choice-menu`
@@ -126,7 +130,7 @@ execution endpoint, so cloud results do not require the Mac to be online.
 
 ```
 ~/.fen/board/
-  projects/<project-id>/project.json      settings (name, key, org, icon, tags, queue, workers)
+  projects/<project-id>/project.json      settings (name, key, org, icon, workers, channels)
   projects/<project-id>/requests/<n>.json one request and its messages
   projects/<project-id>/knowledge/**.md   OKF concepts (YAML front matter + markdown)
   projects/<project-id>/threads/*.md      derived markdown mirror of every thread (INDEX.md, KEY-n.md)
@@ -148,27 +152,27 @@ The Mac daemon exposes it to the app as the control method `board.call`
 | `POST /v1/projects` | Create a project |
 | `PATCH /v1/projects/{id}` | Change settings |
 | `GET /v1/projects/{id}/requests` | Requests without message bodies (cards show the latest message) |
-| `POST /v1/projects/{id}/requests` | New request (queued) |
+| `POST /v1/projects/{id}/requests` | New request; its agent starts in this call (FEN-332) |
 | `GET /v1/projects/{id}/requests/{n}` | One request with its messages |
-| `POST /v1/projects/{id}/requests/{n}/messages` | Reply; from a person it re-queues the request |
-| `PATCH /v1/projects/{id}/requests/{n}` | Tag, resolve, reopen |
+| `POST /v1/projects/{id}/requests/{n}/messages` | Agent or person comment (no new run) |
+| `POST /v1/projects/{id}/requests/{n}/continue` | A person's follow-up: typed into the running session, or starts a new run at once |
+| `PATCH /v1/projects/{id}/requests/{n}` | Resolve, reopen (`status`) |
 | `GET /v1/projects/{id}/knowledge` | Knowledge concepts |
-| `GET /v1/queue` | Requests ready to start, with each project's limit and workers |
+| `GET /v1/queue` | Running and stalled requests, for the scheduler |
 | `GET /v1/agents` | Agents ready on this computer, with their models and reasoning efforts (FEN-145) |
-| `POST /v1/projects/{id}/requests/{n}/claim` | Assign a queued request to a session (fails if already taken) |
-| `POST /v1/projects/{id}/requests/{n}/release` | Return a claimed request to the queue when its session did not start |
+| `POST /v1/projects/{id}/requests/{n}/release` | Fail a run whose session did not start |
 | `POST /v1/projects/{id}/requests/{n}/retry` | Explicitly retry an unknown, failed or needs-you request in a new session |
 
 ## Queue operations
 
-The list groups Needs you, Failed, Running and Queued, with Done available
-separately. Waiting requests support drag ordering and Run next. Pause prevents
-new assignments but leaves current runs intact. Comment only appends a message;
-Continue or Retry explicitly creates another run with a new session identity.
+The list groups Needs you, Failed, In review and Running, with Done available
+separately. Nothing waits (FEN-332): no Queued, ordering or pause. Comment only
+appends a message; Continue or Retry starts another run at once, with a new
+session identity.
 The request keeps its prior runs and can open any still-live session.
 
 The existing project API retains its paths. Requests additionally expose
-`continue`, `move`, `complete` and `reconcile` operations. Completion carries
+`continue`, `complete` and `reconcile` operations. Completion carries
 an agent and exact run/session identity, preventing late results from completing
 a newer attempt. `POST /v1/sync` exchanges bounded operation batches and durable
 cursors. Request numbers may have gaps because local and cloud writers allocate
@@ -182,17 +186,16 @@ Any agent can also look after a queue for the person. `queue list <queue>`
 prints every request with its status, failure, agent and session, so a stuck
 request is visible. `queue retry <queue> <n>` is the explicit retry an
 unknown ("Execution could not be confirmed"), failed or needs-you request
-waits for, as Fennec never relaunches those by itself: the request goes back
-to the queue unchanged and the scheduler starts it in a new session, and a late
-reply from the old session is refused. Queued, running, review and done
-requests are left alone. On the Mac these are `fen queue list|retry`
+waits for, as Fennec never relaunches those by itself: the request starts a
+new session at once, unchanged, and a late reply from the old session is
+refused. Running, review and done requests are left alone. On the Mac these are `fen queue list|retry`
 (`POST …/requests/{n}/retry`).
 
 ### Thread mirror and links
 
 Every board change rewrites the changed files of
 `projects/<id>/threads/`: `INDEX.md` (one line per request) and `KEY-n.md`
-(front matter with status, tag, links and backlinks, then the thread). Agents
+(front matter with status, links and backlinks, then the thread). Agents
 search it with `rg`/`grep` to find earlier requests. The request JSON stays the
 source of truth; the mirror is never read back and can be deleted.
 
@@ -269,7 +272,7 @@ request column, 188 px settings navigation, medium headings, flat row
 selection, and original SVG paths. Later user decisions take precedence:
 
 - Selected request cards have a visible 1 px neutral border and no shadow
-- Status labels use the same 19 px height and 5 px corner radius as tags
+- Status labels are 19 px high with a 5 px corner radius
 - New/Reply editor focus uses a neutral 22% text-color border, not orange
 - New Request starts at three lines; Enter sends and Shift+Enter inserts a
   newline, using the input component's submit behavior and IME marked-range

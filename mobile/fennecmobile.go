@@ -192,9 +192,19 @@ func revokeToken(ctx context.Context, endpoint, token string) {
 	}
 }
 
+// Avatar returns the path of a square PNG of the account's picture at
+// `url`, `pixels` wide, kept in the app's caches; "" for an unusable URL.
+// Only the first call for a URL reads the network (FEN-447).
+func (a *Auth) Avatar(url string, pixels int) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return a.manager.Avatar(ctx, url, pixels)
+}
+
 func (a *Auth) DashboardURL() string { return a.manager.DashboardURL() }
 
-// Profile returns {"user_id","display_name","email"}.
+// Profile returns {"user_id","display_name","email"} and "avatar_url" when
+// the account has a picture (FEN-447).
 func (a *Auth) Profile() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -594,6 +604,10 @@ type commandSession interface {
 func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []byte, plain bool) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	return s.runOnContext(ctx, script, stdin, plain)
+}
+
+func (s *Sessions) runOnContext(ctx context.Context, script func(runtimeID string) (string, error), stdin []byte, plain bool) ([]byte, string, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		s.mu.Lock()
@@ -622,6 +636,7 @@ func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []
 		var session commandSession
 		if plain {
 			var channel *ssh.Session
+			stopOpening := context.AfterFunc(ctx, func() { s.drop(client) })
 			if channel, err = client.NewSession(); err == nil {
 				channel.Stderr = &stderr
 				if stdin != nil {
@@ -629,6 +644,7 @@ func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []
 				}
 				session = channel
 			}
+			stopOpening()
 		} else {
 			var resident *commandstream.Session
 			if resident, err = commandstream.NewSession(ctx, client); err == nil {

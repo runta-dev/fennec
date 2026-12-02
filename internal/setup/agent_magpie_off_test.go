@@ -2,6 +2,31 @@ package setup
 
 import "testing"
 
+func TestGrokUsesSyncedAccountWithoutGatewayRoute(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("GROK_HOME", "")
+	if err := ConfigureAgentMode(home, false); err != nil {
+		t.Fatal(err)
+	}
+	if NativeAgent(home, "grok") {
+		t.Fatal("missing account must not select native mode")
+	}
+	nativeFixture(t, home, ".local/fennec/native/grok/auth.json", `{"xai::api_key":{"key":"fixture","auth_mode":"api_key"}}`)
+	if !CloudAgents(home)["grok"].Ready || !NativeAgent(home, "grok") {
+		t.Fatal("a ready synced account must be used when no gateway route exists")
+	}
+	nativeFixture(t, home, ".grok/config.toml", "[models]\ndefault='magpie/provider/model'\n[model.'magpie/provider/model']\nmodel='provider/model'\nbase_url='http://127.0.0.1:3425/v1'\napi_key='fixture'\n")
+	if NativeAgent(home, "grok") {
+		t.Fatal("an explicit gateway route must take precedence over the synced account")
+	}
+	if err := ConfigureAgentMode(home, false, "grok"); err != nil {
+		t.Fatal(err)
+	}
+	if !NativeAgent(home, "grok") {
+		t.Fatal("the user's native selection must take precedence over a saved route")
+	}
+}
+
 func TestMagpieTurnedOffForOneAgentLeavesOthersOnGateway(t *testing.T) {
 	home := t.TempDir()
 	if err := ConfigureAgentMode(home, false, "kimi", "kimi"); err != nil {

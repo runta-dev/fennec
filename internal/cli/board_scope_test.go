@@ -61,7 +61,8 @@ func TestQueueReplicasAreIsolatedAndSwitchBackRestoresOriginal(t *testing.T) {
 	s.config.RuntimeID = "machine-a"
 	restored := s.localBoard()
 	requests, err = restored.Requests(board.StarterProjectID)
-	if err != nil || len(requests) != 2 || requests[0].Title != "Only A" {
+	// Both are working (no queue order since FEN-332): newest first.
+	if err != nil || len(requests) != 2 || requests[0].Title != "Late A result" || requests[1].Title != "Only A" {
 		t.Fatalf("switch back lost A: %v %v", requests, err)
 	}
 	var before, after board.ReplicaState

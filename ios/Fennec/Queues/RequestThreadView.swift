@@ -86,8 +86,13 @@ struct RequestThreadView: View {
                         .presentationDetents([.medium])
                 }
                 .sheet(isPresented: $linking) { LinkSheet(project: project, request: request) }
+            } else if queues.threadLoadFailed.contains("\(projectID)/\(queues.boardNumber(projectID, number))") {
+                // FEN-398: no skeleton forever; the page keeps reading it.
+                Text(L10n.text("desktop.load_failed"))
+                    .font(.system(size: 14)).foregroundStyle(Theme.fg2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ThreadSkeleton()
             }
         }
         .pageBackground()
@@ -127,7 +132,7 @@ struct RequestThreadView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: The card at the end (25, 25b, 26, 27)
+    // MARK: The card at the end (26, 27)
 
     /// The session showing this request's live output, if the phone sees it.
     private func liveSession(_ request: BoardRequest) -> Session? {
@@ -146,14 +151,7 @@ struct RequestThreadView: View {
             let starting = request.runs?.last?.state == "starting"
             WaitCard(icon: AnyView(AgentIcon(agent: request.agentKind ?? project.firstAgent ?? .claudeCode, size: 20)),
                      title: (request.agentKind ?? project.firstAgent)?.displayName ?? "",
-                     dot: Theme.working, detail: starting ? L10n.text("desktop.queued_starting") : request.status_.label,
-                     hint: nil, hintAgent: nil, inline: true)
-        } else if request.status_ == .queued {
-            let wait = QueueWait.of(queues.list(projectID), number: request.number, limit: project.queue, paused: project.paused)
-            WaitCard(icon: AnyView(Image(systemName: "clock").regularIconWeight().font(.system(size: 16)).foregroundStyle(Theme.fg2)),
-                     title: L10n.text("desktop.queued_wait"), dot: Theme.fg3, detail: wait.text,
-                     hint: L10n.text(wait == .paused ? "desktop.queued_hint_paused" : "desktop.queued_hint"),
-                     hintAgent: project.firstAgent, inline: false)
+                     dot: Theme.working, detail: starting ? L10n.text("desktop.queued_starting") : request.status_.label)
         }
     }
 
@@ -312,17 +310,13 @@ struct RequestThreadView: View {
     }
 }
 
-/// The desktop's thread_wait card (THI-95): a tile, a title with a dot, a
-/// detail line, and a hint with the agent that will take it.
+/// The desktop's thread_wait card (THI-95) for a run the phone can't show
+/// live: the agent's tile, its name with a dot, and Starting… or the status.
 struct WaitCard: View {
     var icon: AnyView
     var title: String
     var dot: Color
     var detail: String
-    var hint: String?
-    var hintAgent: AgentKind?
-    /// Starting: the detail sits on the title line.
-    var inline: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -330,20 +324,10 @@ struct WaitCard: View {
                 .frame(width: 34, height: 34)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(title).font(.system(size: 14.5, weight: .medium))
-                    Circle().fill(dot).frame(width: 6, height: 6)
-                    if inline { Text(detail).font(.system(size: 13)).foregroundStyle(Theme.fg2) }
-                }
-                if !inline { Text(detail).font(.system(size: 13)).foregroundStyle(Theme.fg2).monospacedDigit() }
-                if let hint {
-                    HStack(alignment: .top, spacing: 7) {
-                        if let hintAgent { AgentIcon(agent: hintAgent, size: 14).padding(.top, 2) }
-                        Text(hint).font(.system(size: 13)).foregroundStyle(Theme.fg3)
-                    }
-                    .padding(.top, 4)
-                }
+            HStack(spacing: 6) {
+                Text(title).font(.system(size: 14.5, weight: .medium))
+                Circle().fill(dot).frame(width: 6, height: 6)
+                Text(detail).font(.system(size: 13)).foregroundStyle(Theme.fg2)
             }
             Spacer(minLength: 0)
         }
@@ -600,7 +584,7 @@ struct LinkedRequestsCard: View {
                         Text("\(project.key)-\(r.number)").font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.fg3)
                         Text(r.title).font(.system(size: 13.5)).lineLimit(1)
                         Spacer(minLength: 4)
-                        let status = RequestStatus(rawValue: r.status) ?? .unknown
+                        let status = RequestStatus(board: r.status)
                         Text(status.label).font(.system(size: 11)).foregroundStyle(status.color)
                             .padding(.horizontal, 7).padding(.vertical, 1)
                             .background(Theme.surface2, in: Capsule())
@@ -648,23 +632,6 @@ struct RequestMenuSheet: View {
                     }
                 }
                 ListCard {
-                    Menu {
-                        ForEach(project.tags) { tag in
-                            Button { Task { await queues.setTag(project.id, request.number, tag.id) } } label: {
-                                if tag.id == request.tag { Label(tag.label, systemImage: "checkmark") } else { Text(tag.label) }
-                            }
-                        }
-                    } label: {
-                        ListRow(icon: "tag", title: L10n.text("ios.tag")) {
-                            Text(request.tag.map(project.tagLabel) ?? "").foregroundStyle(Theme.fg3)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    if request.status_ == .queued {
-                        row("arrow.up", L10n.text("desktop.run_next")) {
-                            Task { await queues.move(project.id, request.number, before: 0) }; dismiss()
-                        }
-                    }
                     row("link", L10n.text("ios.link_to_request")) { link() }
                     row("doc.on.doc", L10n.text("ios.copy_reference", values: ["ref": request.reference(project.key)])) {
                         UIPasteboard.general.string = request.reference(project.key); dismiss()

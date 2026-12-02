@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // FEN-275: the Mac daemon spent most of its CPU re-parsing the whole board.
@@ -106,7 +107,7 @@ func (s Store) replica() (ReplicaState, error) {
 // next lock does not parse what this process just wrote.
 func (s Store) saveReplica(state ReplicaState) error {
 	path := s.replicaPath()
-	if err := writeJSON(path, state); err != nil {
+	if err := writeCompactJSON(path, state); err != nil {
 		replicas.Delete(path)
 		return err
 	}
@@ -199,18 +200,50 @@ func (s Store) summary(project string, n int) (Summary, bool, error) {
 	return sum, c.followUp, nil
 }
 
-// requestEntries lists a project's live requests' cached entries, in no
-// particular order. Read only.
+// FEN-468: the Mac daemon's scheduler, follow-up check and sync each listed
+// every project's requests every 2 s, and each listing stat()ed every request
+// file (~300) just to find nothing had changed. A project's list is kept while
+// its requests directory is unchanged: every write renames a temp file into
+// that directory (writeFile), which moves the directory's modification time,
+// as requestCounts and ProjectStamp rely on.
+
+type cachedList struct {
+	key     fileKey
+	entries []cachedSummary // in list order (requestBefore)
+	sums    []Summary       // entries' summaries, same order
+}
+
+var requestLists sync.Map // requests dir -> cachedList
+
+// requestEntries lists a project's live requests' cached entries in list
+// order. Read only.
 func (s Store) requestEntries(project string) ([]cachedSummary, error) {
+	list, err := s.requestList(project)
+	return list.entries, err
+}
+
+func (s Store) requestList(project string) (cachedList, error) {
 	if _, err := s.Project(project); err != nil {
-		return nil, err
+		return cachedList{}, err
 	}
-	entries, err := os.ReadDir(filepath.Join(s.projectDir(project), "requests"))
+	dir := filepath.Join(s.projectDir(project), "requests")
+	key, err := statKey(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		requestLists.Delete(dir)
+		return cachedList{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return cachedList{}, err
+	}
+	if v, ok := requestLists.Load(dir); ok && v.(cachedList).key == key {
+		return v.(cachedList), nil
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return cachedList{}, nil
+	}
+	if err != nil {
+		return cachedList{}, err
 	}
 	out := make([]cachedSummary, 0, len(entries))
 	for _, entry := range entries {
@@ -222,24 +255,123 @@ func (s Store) requestEntries(project string) ([]cachedSummary, error) {
 			out = append(out, c)
 		}
 	}
-	return out, nil
+	slices.SortStableFunc(out, func(a, b cachedSummary) int {
+		if requestBefore(a.sum, b.sum) {
+			return -1
+		}
+		if requestBefore(b.sum, a.sum) {
+			return 1
+		}
+		return 0
+	})
+	list := cachedList{key: key, entries: slices.Clip(out), sums: make([]Summary, len(out))}
+	for i, c := range out {
+		list.sums[i] = c.sum
+	}
+	list.sums = slices.Clip(list.sums)
+	// A write within the file system's time granularity of the read could
+	// leave the directory's time unchanged (Linux keeps coarse times), so a
+	// directory changed in the last second isn't trusted yet.
+	if time.Since(time.Unix(0, key.mtime)) > time.Second {
+		requestLists.Store(dir, list)
+	}
+	return list, nil
 }
 
 // sharedRequests is Requests for read-only code in this package: the same
 // list in the same order, without copying each summary (FEN-275: the
 // scheduler lists every project several times a step).
 func (s Store) sharedRequests(project string) ([]Summary, error) {
-	entries, err := s.requestEntries(project)
+	list, err := s.requestList(project)
+	return list.sums, err
+}
+
+// RequestsReadOnly is Requests without the copies, for callers that only
+// read the summaries (the scheduler's reclaim pass, every 2 s). The
+// summaries, and the slices and maps in them, are shared with the cache:
+// never modify them.
+func (s Store) RequestsReadOnly(project string) ([]Summary, error) {
+	list, err := s.requestList(project)
 	if err != nil {
 		return nil, err
 	}
-	list := make([]Summary, 0, len(entries))
-	for _, c := range entries {
-		list = append(list, c.sum)
+	if list.sums == nil {
+		return []Summary{}, nil
 	}
-	p, _ := s.Project(project)
-	sortRequests(list, p.Order)
-	return list, nil
+	return list.sums, nil
+}
+
+// FEN-465: the desktop polls GET /v1/projects every 2 s, and each call
+// listed every project's requests (a copy of every summary) only to count
+// them. The counts are kept per project while its requests directory is
+// unchanged: every write renames a file into it (writeFile), which moves the
+// directory's modification time, as ProjectStamp relies on.
+
+type cachedCounts struct {
+	key            fileKey
+	open, needsYou int
+}
+
+var counts sync.Map // requests dir -> cachedCounts
+
+// requestCounts returns how many of a project's requests are open (not
+// resolved) and how many need the person (needs you or review).
+func (s Store) requestCounts(project string) (open, needsYou int, err error) {
+	dir := filepath.Join(s.projectDir(project), "requests")
+	key, err := statKey(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	if countsOff() {
+		return requestCountsUncached(s, project)
+	}
+	if v, ok := counts.Load(dir); ok && v.(cachedCounts).key == key {
+		c := v.(cachedCounts)
+		return c.open, c.needsYou, nil
+	}
+	entries, err := s.requestEntries(project)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, c := range entries {
+		if c.sum.Status != Resolved {
+			open++
+		}
+		if c.sum.Status == NeedsYou || c.sum.Status == Review {
+			needsYou++
+		}
+	}
+	// A write within the file system's time granularity of the read could
+	// leave the directory's time unchanged (Linux keeps coarse times), so a
+	// directory changed in the last second isn't trusted yet.
+	if time.Since(time.Unix(0, key.mtime)) > time.Second {
+		counts.Store(dir, cachedCounts{key: key, open: open, needsYou: needsYou})
+	}
+	return open, needsYou, nil
+}
+
+// countsOff: while /tmp/fen-daemon-fen465-off exists, the counts are made
+// the old way (every summary copied on every call), so the daemon's idle CPU
+// can be compared in the same running build (FEN-465).
+func countsOff() bool {
+	_, err := os.Stat("/tmp/fen-daemon-fen465-off")
+	return err == nil
+}
+
+func requestCountsUncached(s Store, project string) (open, needsYou int, err error) {
+	list, err := s.Requests(project)
+	for _, sum := range list {
+		if sum.Status != Resolved {
+			open++
+		}
+		if sum.Status == NeedsYou || sum.Status == Review {
+			needsYou++
+		}
+	}
+	return open, needsYou, err
 }
 
 type cachedAttachment struct {
@@ -339,4 +471,46 @@ func (s Store) related(project string, n int) ([]Related, error) {
 		own[i] = e
 	}
 	return relatedFor(n, graph.requests, own), nil
+}
+
+type cachedRequest struct {
+	key fileKey
+	r   Request
+}
+
+var fullRequests sync.Map // request path -> cachedRequest
+
+// sharedRequest is Request for read-only callers, parsing the file only when
+// it changed (FEN-468: the scheduler's Queue read every working request in
+// full every 2 s). The value shares its slices with the cache: never modify
+// it.
+func (s Store) sharedRequest(project string, n int) (Request, error) {
+	if !projectID.MatchString(project) || n < 1 {
+		return Request{}, ErrNotFound
+	}
+	path := s.requestPath(project, n)
+	key, err := statKey(path)
+	if err != nil {
+		fullRequests.Delete(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return Request{}, ErrNotFound
+		}
+		return Request{}, err
+	}
+	if v, ok := fullRequests.Load(path); ok && v.(cachedRequest).key == key {
+		r := v.(cachedRequest).r
+		if r.Deleted {
+			return Request{}, ErrNotFound
+		}
+		return r, nil
+	}
+	var r Request
+	if err := readJSON(path, &r); err != nil {
+		return Request{}, err
+	}
+	fullRequests.Store(path, cachedRequest{key: key, r: r})
+	if r.Deleted {
+		return Request{}, ErrNotFound
+	}
+	return r, nil
 }

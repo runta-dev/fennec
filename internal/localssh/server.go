@@ -513,21 +513,65 @@ func authorizedKey(path string, key ssh.PublicKey) bool {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 {
 		return false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	keys, ok := authorizedKeysOf(path, info)
+	if !ok {
 		return false
 	}
+	for _, pub := range keys {
+		if ssh.KeysEqual(pub, key) {
+			return true
+		}
+	}
+	return false
+}
+
+type parsedAuthorizedKeys struct {
+	size, mtime int64
+	inode       uint64
+	keys        []ssh.PublicKey
+	ok          bool
+}
+
+var authorizedKeysCache sync.Map // path -> parsedAuthorizedKeys
+
+// authorizedKeysOf parses path's keys (those without options) once per
+// version of the file; every ssh command from the cloud authenticates
+// (FEN-468: each re-read and re-parsed the file). ok is false for a file
+// that doesn't parse, which then authorizes nothing, as before.
+func authorizedKeysOf(path string, info os.FileInfo) ([]ssh.PublicKey, bool) {
+	version := parsedAuthorizedKeys{size: info.Size(), mtime: info.ModTime().UnixNano()}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		version.inode = uint64(st.Ino)
+	}
+	if v, ok := authorizedKeysCache.Load(path); ok {
+		c := v.(parsedAuthorizedKeys)
+		if c.size == version.size && c.mtime == version.mtime && c.inode == version.inode {
+			return c.keys, c.ok
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	// An earlier parse stopped at the first bad entry: keys before it still
+	// matched. Keep that.
+	version.ok = true
 	for len(data) > 0 {
 		pub, _, options, rest, err := crypto.ParseAuthorizedKey(data)
 		if err != nil {
-			return false
+			break
 		}
-		if len(options) == 0 && ssh.KeysEqual(pub, key) {
-			return true
+		if len(options) == 0 {
+			version.keys = append(version.keys, pub)
 		}
 		data = rest
 	}
-	return false
+	// A file changed within the clock's granularity could change again
+	// without a new time: don't keep it yet.
+	if time.Since(info.ModTime()) > time.Second {
+		authorizedKeysCache.Store(path, version)
+	}
+	return version.keys, version.ok
 }
 
 func (b *Broker) trusted(fingerprint string) bool {

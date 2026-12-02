@@ -1,0 +1,647 @@
+// Package owner answers the projects' main channels (FEN-291; one per
+// project since FEN-298). A channel is not an agent session: every message the person posts (or burst of them)
+// starts a fresh owner agent run, a goroutine of the queue service that
+// calls the model through Magpie, and only Magpie (FEN-314). Its tools are
+// `post`, its message in the channel, `thread`, which files a Fennec thread,
+// changes a thread's status or sends a follow-up to the agent working on a
+// thread, the read-only thread lookup tools (FEN-350) and the read-only
+// history tools. Messages the person posts while
+// it works interrupt it and are handed to it.
+package owner
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"fennec/internal/board"
+)
+
+// Tools is what the owner agent can do; Author is the person it acts for:
+// threads it files and follow-ups it sends are theirs. Project is the one
+// the agent owns (FEN-298): it posts in that project's channel and acts
+// on that project's threads only.
+type Tools struct {
+	Store   Board
+	Author  string
+	Project string
+	// Given are the IDs of the person's channel messages handed to this run
+	// so far: a thread it files keeps them as its origin, the person's own
+	// words (FEN-330), unless it names others in request_messages.
+	Given *[]int
+	// Seen is the id of the newest channel message handed to this run; a
+	// post passes it on, so the channel stops showing the agent working
+	// once it has answered everything it was given (FEN-346).
+	Seen *int
+	// Reviews are the review events handed to this run (FEN-338): a
+	// post's Mark done can only be for these threads.
+	Reviews *Reviews
+	// Findings are the ingestion findings this run was woken for, by thread
+	// number (FEN-334): what it does about those threads is recorded in the
+	// Ingestions feed.
+	Findings map[int]board.OwnerWake
+	// Watchers are the ingestions whose findings woke this run, while
+	// nothing else (the person, a finished thread) did: its posts are
+	// tagged with them (FEN-410). Empty once anything else is handed over.
+	Watchers *[]string
+	// Ingestions is the supervisor, for the ingestion tool; nil outside the
+	// queue service.
+	Ingestions IngestionControl
+	// Credit records which watchers' wakes this run did something about,
+	// for the watcher ledger (FEN-442); nil records nothing.
+	Credit *Credit
+	// Model is the model the run is on (FEN-485): its posts record it.
+	Model *string
+	// Usage reads the subscriptions' room (Runner.Usage), for the agent of
+	// a thread it files (dispatch.go, FEN-491); nil leaves it as asked.
+	Usage func() *Usage
+}
+
+// Reviews tracks the "→ review" events handed to one run and which of
+// them a post already reports.
+type Reviews struct {
+	Events []board.MainMessage
+	// Person: the run was also given a message from the person, so a post
+	// covers review events only when it names them.
+	Person  bool
+	claimed map[int]bool
+}
+
+// Add records messages handed to the run.
+func (r *Reviews) Add(messages []board.MainMessage) {
+	for _, m := range messages {
+		if board.IsReviewEvent(m) {
+			r.Events = append(r.Events, m)
+		} else if !m.Agent && !m.System {
+			r.Person = true
+		}
+	}
+}
+
+// claim picks the review events a post reports: those of refs (thread
+// references, e.g. FEN-12), or with refs nil, all not yet reported when
+// the run was started for events only. A thread no longer in review gets
+// no button, unless it is done (FEN-412: the person may accept it before
+// the post is made; it is stored and shows "✓ Done"). It returns the
+// thread numbers, the event ids and what it refused, for the tool's answer.
+func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
+	r := t.Reviews
+	if r == nil {
+		return nil, nil, refs
+	}
+	if r.claimed == nil {
+		r.claimed = map[int]bool{}
+	}
+	key := ""
+	if p, err := t.Store.Project(t.Project); err == nil {
+		key = p.Key
+	}
+	inReview := func(n int) bool { return t.acceptable(n) }
+	// The newest event of each thread.
+	newest := map[int]board.MainMessage{}
+	var order []int
+	for _, e := range r.Events {
+		if _, ok := newest[e.Event.Number]; !ok {
+			order = append(order, e.Event.Number)
+		}
+		newest[e.Event.Number] = e
+	}
+	take := func(n int) bool {
+		e, ok := newest[n]
+		if !ok || !inReview(n) || slices.Contains(numbers, n) {
+			return false
+		}
+		r.claimed[n] = true
+		numbers = append(numbers, n)
+		events = append(events, e.ID)
+		return true
+	}
+	if refs == nil {
+		if !r.Person {
+			for _, n := range order {
+				if !r.claimed[n] {
+					take(n)
+				}
+			}
+		}
+		return
+	}
+	for _, ref := range refs {
+		n, ok := refNumber(ref, key)
+		if !ok || !take(n) {
+			refused = append(refused, ref)
+		}
+	}
+	return
+}
+
+// acceptable reports whether thread n of this project can be stored as a
+// post's review: in review now, or already done (FEN-412: a list that
+// names a thread the person accepted earlier keeps its item, shown as
+// "✓ Done", instead of dropping it). A thread back at work is refused.
+func (t Tools) acceptable(n int) bool {
+	q, err := t.Store.Request(t.Project, n)
+	return err == nil && (q.Status == board.Review || q.Status == board.Resolved)
+}
+
+// isDone reports whether thread n of this project is done.
+func (t Tools) isDone(n int) bool {
+	q, err := t.Store.Request(t.Project, n)
+	return err == nil && q.Status == board.Resolved
+}
+
+// claimItem accepts a review-list item's thread: any thread of this
+// project in review now or already done (a list asks the person to accept
+// each item, events or not). It returns the number (0 if refused) and the
+// thread's review event handed to this run, if one was.
+func (t Tools) claimItem(ref string) (number, event int, ok bool) {
+	key := ""
+	if p, err := t.Store.Project(t.Project); err == nil {
+		key = p.Key
+	}
+	n, ok := refNumber(ref, key)
+	if !ok {
+		return 0, 0, false
+	}
+	if !t.acceptable(n) {
+		return 0, 0, false
+	}
+	if r := t.Reviews; r != nil {
+		if r.claimed == nil {
+			r.claimed = map[int]bool{}
+		}
+		r.claimed[n] = true
+		for _, e := range r.Events {
+			if e.Event.Number == n {
+				event = e.ID
+			}
+		}
+	}
+	return n, event, true
+}
+
+// doneRefs names the threads of numbers that are done already.
+func (t Tools) doneRefs(numbers []int) []string {
+	key := ""
+	if p, err := t.Store.Project(t.Project); err == nil {
+		key = p.Key
+	}
+	var out []string
+	for _, n := range numbers {
+		if t.isDone(n) {
+			if key == "" {
+				out = append(out, fmt.Sprintf("#%d", n))
+			} else {
+				out = append(out, fmt.Sprintf("%s-%d", key, n))
+			}
+		}
+	}
+	return out
+}
+
+// postAnswer is the post tool's answer: which threads show "✓ Done"
+// instead of a button (FEN-412: so the agent doesn't take a missing
+// button for a fault), and which got nothing.
+func postAnswer(done, refused []string) string {
+	out := "Posted to the channel."
+	if len(done) > 0 {
+		out += fmt.Sprintf(" %s already done: shown as \"✓ Done\" where its Mark done would be; nothing for the person to do.", strings.Join(done, ", "))
+	}
+	if len(refused) > 0 {
+		out += fmt.Sprintf(" No Mark done for %s: not a thread of this project in review or done (review also needs its review event to have been given to you).", strings.Join(refused, ", "))
+	}
+	return out
+}
+
+// refNumber reads "FEN-12" (or "#12", "12") as 12.
+func refNumber(ref, key string) (int, bool) {
+	ref = strings.TrimSpace(ref)
+	if key != "" && len(ref) > len(key)+1 && strings.EqualFold(ref[:len(key)+1], key+"-") {
+		ref = ref[len(key)+1:]
+	}
+	ref = strings.TrimPrefix(ref, "#")
+	n, err := strconv.Atoi(ref)
+	return n, err == nil && n > 0
+}
+
+// personIDs lists the IDs of the person's messages among messages.
+func personIDs(messages []board.MainMessage) []int {
+	var out []int
+	for _, m := range messages {
+		if !m.Agent && !m.System {
+			out = append(out, m.ID)
+		}
+	}
+	return out
+}
+
+var toolList = []map[string]any{
+	{
+		"name":        "post",
+		"description": "Post a message to the project's channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
+				"items": map[string]any{"type": "array",
+					"description": "A list of threads in review for the person to accept, one item per thread, shown after text, each with its own Mark done button right after the item. Use it whenever one message asks the person to accept more than one thread (e.g. a list of everything awaiting review). Any thread of this project that is in review now, or already done (its item shows \"✓ Done\", not a button).",
+					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
+						"properties": map[string]any{
+							"ref":  map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
+							"text": map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it."},
+						}}},
+				"after":  map[string]any{"type": "string", "description": "Text after the items, if any."},
+				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images to show with it: from the channel, or from a thread's original request (e.g. its screenshots in a review message)."},
+			},
+			"required":             []string{},
+			"additionalProperties": false,
+		},
+	},
+	{
+		"name": "thread",
+		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent). " +
+			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = start a failed or needs-you thread again at once). " +
+			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
+			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying).",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action":  map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer"}},
+				"answers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer: per question of the agent's question, in order: the chosen option's label (several labels joined with \" + \" for a multi-select), or the person's own words."},
+				"allow":   map[string]any{"type": "boolean", "description": "answer, permission prompt: true allows it, false denies it."},
+				"title":   map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
+				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
+					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
+				"body":   map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
+				"agent":  map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
+				"ref":    map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
+				"status": map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
+				"text":   map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
+				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the channel, to give the thread's agent."},
+			},
+			"required":             []string{"action"},
+			"additionalProperties": false,
+		},
+	},
+}
+
+// Call runs one tool and returns its text result.
+func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
+	switch name {
+	case "post":
+		var in struct {
+			Text, After string
+			Review      []string
+			Items       []struct{ Ref, Text string }
+			Images      []string
+		}
+		if json.Unmarshal(raw, &in) != nil {
+			return "", errors.New("invalid arguments")
+		}
+		hasItems := false
+		for _, it := range in.Items {
+			hasItems = hasItems || strings.TrimSpace(it.Text) != ""
+		}
+		if strings.TrimSpace(in.Text) == "" && !hasItems {
+			return "", errors.New("post needs text")
+		}
+		// An explicit [] means none; a missing review is nil. A list of
+		// items names its threads itself: nothing else by default.
+		var probe struct{ Review *[]string }
+		json.Unmarshal(raw, &probe)
+		refs := in.Review
+		if (probe.Review != nil || len(in.Items) > 0) && refs == nil {
+			refs = []string{}
+		}
+		var images []board.Attachment
+		for _, id := range in.Images {
+			a, err := t.image(strings.TrimSpace(id))
+			if err != nil {
+				return "", err
+			}
+			images = append(images, a)
+		}
+		if len(images) > board.MaxAttachments {
+			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+		}
+		numbers, events, refused := t.claim(refs)
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
+		if t.Model != nil {
+			reply.Model = *t.Model
+		}
+		if t.Seen != nil {
+			reply.Seen = *t.Seen
+		}
+		if t.Watchers != nil && len(*t.Watchers) > 0 {
+			reply.Watchers = slices.Clone(*t.Watchers)
+		}
+		for _, it := range in.Items {
+			n, event, ok := t.claimItem(it.Ref)
+			if !ok {
+				refused = append(refused, it.Ref)
+			} else if event > 0 && !slices.Contains(reply.ReplyTo, event) {
+				reply.ReplyTo = append(reply.ReplyTo, event)
+			}
+			reply.Items = append(reply.Items, board.MainReplyItem{Number: n, Text: it.Text})
+		}
+		m, err := t.Store.PostMainReply(t.Project, reply)
+		if err != nil {
+			return "", err
+		}
+		if len(images) > 0 {
+			if err := t.Store.AttachMain(t.Project, m.ID, images); err != nil {
+				return "", err
+			}
+		}
+		return postAnswer(t.doneRefs(m.Reviews), refused), nil
+	case "ingestion":
+		return t.ingestion(raw)
+	case "watcher":
+		return t.watcher(raw)
+	case "demand":
+		return t.demand(raw)
+	case "agenda":
+		return t.agenda(raw)
+	case "knowledge":
+		return t.knowledge(raw)
+	case "thread":
+		var in struct {
+			Action, Title, Body, Agent, Ref, Status, Text string
+			// Project is not in the schema; an agent that still names
+			// another project is told it can't file there.
+			Project         string
+			Images, Answers []string
+			Allow           *bool
+			RequestMessages []int `json:"request_messages"`
+		}
+		if json.Unmarshal(raw, &in) != nil {
+			return "", errors.New("invalid arguments")
+		}
+		if in.Action == "answer" {
+			return t.answer(in.Ref, in.Answers, in.Allow, in.Text)
+		}
+		if name := strings.TrimSpace(in.Project); name != "" {
+			if p, err := t.Store.Project(t.Project); err != nil || (name != p.ID && !strings.EqualFold(name, p.Key) && !strings.EqualFold(name, p.Name)) {
+				return "", fmt.Errorf("you can only act on this project's threads; %q has its own owner agent", name)
+			}
+		}
+		var images []board.Attachment
+		for _, id := range in.Images {
+			a, err := t.Store.MainAttachment(t.Project, strings.TrimSpace(id))
+			if err != nil {
+				return "", fmt.Errorf("no image %q in the channel", id)
+			}
+			images = append(images, a)
+		}
+		if len(images) > board.MaxAttachments {
+			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+		}
+		var origin *board.Origin
+		if in.Action == "create" {
+			ids := in.RequestMessages
+			if len(ids) == 0 && t.Given != nil {
+				ids = *t.Given
+			}
+			if len(ids) > 0 {
+				o, err := t.Store.MainOrigin(t.Project, ids)
+				if err != nil {
+					if len(in.RequestMessages) > 0 {
+						return "", fmt.Errorf("request_messages: %w", err)
+					}
+				} else {
+					origin = o
+				}
+			}
+		}
+		return t.thread(in.Action, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, images, origin)
+	}
+	return "", fmt.Errorf("unknown tool %q", name)
+}
+
+func (t Tools) thread(action, title, body, agent, ref, status, text string, images []board.Attachment, origin *board.Origin) (string, error) {
+	switch action {
+	case "create":
+		p, err := t.Store.Project(t.Project)
+		if err != nil {
+			return "", fmt.Errorf("no project %q", t.Project)
+		}
+		title, body = strings.TrimSpace(title), strings.TrimSpace(body)
+		if title == "" || body == "" {
+			return "", errors.New("create needs a title and a body")
+		}
+		if agent != "" && !board.Agents[agent] {
+			return "", fmt.Errorf("unknown agent %q", agent)
+		}
+		var usage *Usage
+		if t.Usage != nil {
+			usage = t.Usage()
+		}
+		agent = pickAgent(p, agent, usage, time.Now())
+		r, err := t.Store.CreateRequestFrom(p.ID, t.Author, title, body, images, board.Choice{Agent: agent}, origin)
+		if err != nil {
+			return "", fmt.Errorf("could not file the thread: %w", err)
+		}
+		// #570: a thread filed while acting on triggers alone is the
+		// trigger's, not the person's: closed without their acceptance.
+		if t.Watchers != nil && len(*t.Watchers) > 0 {
+			if err := t.Store.SetRequestTrigger(p.ID, r.Number, (*t.Watchers)[0]); err == nil {
+				return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s. Opened by the trigger %s: when it is finished, mark it done yourself.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status, (*t.Watchers)[0]), nil
+			}
+		}
+		return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status), nil
+	case "status":
+		p, n, err := t.find(ref)
+		if err != nil {
+			return "", err
+		}
+		var r board.Request
+		switch status {
+		case "done":
+			r, err = t.Store.Change(p.ID, n, board.Resolved)
+		case "reopen":
+			r, err = t.Store.Change(p.ID, n, board.NeedsYou)
+		case "retry":
+			r, err = t.Store.Retry(p.ID, n)
+		default:
+			return "", errors.New("status is done, reopen or retry")
+		}
+		if errors.Is(err, board.ErrConflict) {
+			return "", fmt.Errorf("%s-%d is %s; %s does not apply to it", p.Key, n, r.Status, status)
+		}
+		if err != nil {
+			return "", err
+		}
+		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), map[string]string{"done": "marked done", "reopen": "reopened", "retry": "retried"}[status], status, "")
+		if r.Trigger != "" && status == "done" {
+			// #572: a trigger's thread closes in its activity, not the channel.
+			ref := fmt.Sprintf("%s-%d", p.Key, n)
+			t.Store.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: r.Trigger, Kind: board.IngestionAction, Ref: ref, Number: n,
+				Text: ref + " done: " + oneLine(r.Title, 120), Code: "closed", Verb: "done", Detail: oneLine(r.Title, 160)})
+		}
+		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
+	case "follow_up":
+		p, n, err := t.find(ref)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(text) == "" {
+			return "", errors.New("follow_up needs text")
+		}
+		r, err := t.Store.FollowUp(p.ID, n, t.Author, strings.TrimSpace(text), images)
+		if err != nil {
+			return "", err
+		}
+		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
+		return fmt.Sprintf("Sent to %s-%d (%s).", p.Key, n, r.Status), nil
+	}
+	return "", errors.New("action is create, status, follow_up or answer")
+}
+
+// answer answers the question a thread's agent waits on in its session
+// (FEN-312): option labels become picks, anything else is the typed answer.
+// The scheduler types it into the session, as a person's answer would be.
+func (t Tools) answer(ref string, answers []string, allow *bool, text string) (string, error) {
+	p, n, err := t.find(ref)
+	if err != nil {
+		return "", err
+	}
+	r, err := t.Store.Request(p.ID, n)
+	if err != nil {
+		return "", err
+	}
+	q := r.Question
+	if !r.Asking() || !q.Answerable() {
+		return "", fmt.Errorf("%s-%d is not waiting on a question in its session (it is %s); use follow_up", p.Key, n, r.Status)
+	}
+	a := board.Answer{Question: q.ID, Author: t.Author}
+	if q.Kind == "permission" {
+		if allow == nil {
+			return "", errors.New("answer to a permission prompt needs allow")
+		}
+		a.Allow, a.Text = allow, strings.TrimSpace(text)
+	} else {
+		if len(answers) == 0 {
+			return "", errors.New("answer needs answers, one per question")
+		}
+		var typed []string
+		for i, item := range q.Items {
+			if i >= len(answers) {
+				break
+			}
+			picks, free := pickOptions(item, answers[i])
+			a.Picks = append(a.Picks, picks)
+			if free != "" {
+				typed = append(typed, free)
+			}
+		}
+		if len(q.Items) == 0 {
+			typed = answers
+		}
+		a.Text = strings.Join(typed, "\n")
+	}
+	if _, err := t.Store.Answer(p.ID, n, a); err != nil {
+		if errors.Is(err, board.ErrInvalid) {
+			return "", errors.New("that answer doesn't fit the question: give an option label or words for every question")
+		}
+		if errors.Is(err, board.ErrConflict) {
+			return "", fmt.Errorf("%s-%d's question changed or was already answered", p.Key, n)
+		}
+		return "", err
+	}
+	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "answered its prompt", "answer", "")
+	return fmt.Sprintf("Answered %s-%d; it goes into the agent's session.", p.Key, n), nil
+}
+
+// pickOptions maps an answer to option indexes when it names options (one,
+// or several joined with " + " for a multi-select); otherwise it is free text.
+func pickOptions(item board.QuestionItem, answer string) ([]int, string) {
+	answer = strings.TrimSpace(answer)
+	parts := []string{answer}
+	if item.MultiSelect {
+		parts = strings.Split(answer, " + ")
+	}
+	var picks []int
+	for _, part := range parts {
+		found := -1
+		for k, o := range item.Options {
+			if sameLabel(part, o.Label) {
+				found = k
+				break
+			}
+		}
+		if found < 0 {
+			return nil, answer
+		}
+		picks = append(picks, found)
+	}
+	return picks, ""
+}
+
+// find resolves a reference to one of the project's threads; another
+// project's threads belong to its own owner agent.
+func (t Tools) find(ref string) (board.Project, int, error) {
+	p, n, err := t.Store.Find(strings.TrimSpace(ref))
+	if err != nil {
+		return p, n, fmt.Errorf("no thread %q", ref)
+	}
+	if p.ID != t.Project {
+		return p, n, fmt.Errorf("%s is in project %s, which has its own owner agent; ask there", strings.TrimSpace(ref), p.Name)
+	}
+	return p, n, nil
+}
+
+// sameLabel compares an answer with an option label, ignoring case and a
+// trailing note in parentheses ("1 (Recommended)" matches "1").
+func sameLabel(answer, label string) bool {
+	answer, label = strings.TrimSpace(answer), strings.TrimSpace(label)
+	if strings.EqualFold(answer, label) {
+		return true
+	}
+	if i := strings.LastIndex(label, " ("); i > 0 && strings.HasSuffix(label, ")") {
+		return strings.EqualFold(answer, strings.TrimSpace(label[:i]))
+	}
+	return false
+}
+
+// image finds an image the agent may show: one posted in the channel, or
+// one on a message or the origin of this project's threads.
+func (t Tools) image(id string) (board.Attachment, error) {
+	if a, err := t.Store.MainAttachment(t.Project, id); err == nil {
+		return a, nil
+	}
+	if list, err := t.Store.Requests(t.Project); err == nil {
+		for _, s := range list {
+			r, err := t.Store.Request(t.Project, s.Number)
+			if err != nil {
+				continue
+			}
+			all := []board.Attachment{}
+			if r.Origin != nil {
+				all = append(all, r.Origin.Attachments...)
+			}
+			for _, m := range r.Messages {
+				all = append(all, m.Attachments...)
+			}
+			for _, a := range all {
+				if a.ID == id && t.Store.HasAttachment(a) {
+					return a, nil
+				}
+			}
+		}
+	}
+	return board.Attachment{}, fmt.Errorf("no image %q in the channel or this project's threads", id)
+}
+
+// takenBy names the agent a filed thread went to, for the tool's answer.
+func takenBy(r board.Request) string {
+	if r.Agent == "" {
+		return ""
+	}
+	return " for " + r.Agent
+}

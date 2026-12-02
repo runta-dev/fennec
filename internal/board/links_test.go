@@ -22,9 +22,9 @@ func TestMentionsMatchOnlyWholeReferences(t *testing.T) {
 func TestLinksShowOnBothThreadsAndInTheMirror(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
-	a, _ := s.CreateRequest(p.ID, "me", "Sync stalls after restart", "bug", "")
-	b, _ := s.CreateRequest(p.ID, "me", "Queue list freezes", "bug", "Looks like DEL-1 again")
-	c, _ := s.CreateRequest(p.ID, "me", "Sync stall, again", "bug", "")
+	a, _ := s.CreateRequest(p.ID, "me", "Sync stalls after restart", "")
+	b, _ := s.CreateRequest(p.ID, "me", "Queue list freezes", "Looks like DEL-1 again")
+	c, _ := s.CreateRequest(p.ID, "me", "Sync stall, again", "")
 
 	// A mention is a link: DEL-2 mentions DEL-1, DEL-1 shows the backlink.
 	related, err := s.Related(p.ID, a.Number)
@@ -64,13 +64,13 @@ func TestLinksShowOnBothThreadsAndInTheMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"id: DEL-2\n", "status: queued\n", "backlinks: [DEL-3 (duplicate)]\n", "- has duplicate DEL-3 [queued] Sync stall, again\n", "Looks like DEL-1 again"} {
+	for _, want := range []string{"id: DEL-2\n", "status: working\n", "backlinks: [DEL-3 (duplicate)]\n", "- has duplicate DEL-3 [working] Sync stall, again\n", "Looks like DEL-1 again"} {
 		if !strings.Contains(string(thread), want) {
 			t.Fatalf("DEL-2.md lacks %q:\n%s", want, thread)
 		}
 	}
 	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
-	if !strings.Contains(string(index), "- DEL-3 [queued] [bug] Sync stall, again\n") {
+	if !strings.Contains(string(index), "- DEL-3 [working] Sync stall, again\n") {
 		t.Fatal(string(index))
 	}
 
@@ -94,11 +94,11 @@ func TestLinksShowOnBothThreadsAndInTheMirror(t *testing.T) {
 func TestMirrorIsRebuiltWhenMissing(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
-	s.CreateRequest(p.ID, "me", "First", "bug", "")
+	s.CreateRequest(p.ID, "me", "First", "")
 	os.RemoveAll(s.ThreadsPath(p.ID))
 	// A write to another project still rebuilds this one's missing mirror.
 	q, _ := s.CreateProject(Project{Name: "Other"})
-	s.CreateRequest(q.ID, "me", "Elsewhere", "bug", "")
+	s.CreateRequest(q.ID, "me", "Elsewhere", "")
 	if _, err := os.Stat(filepath.Join(s.ThreadsPath(p.ID), "DEL-1.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +107,9 @@ func TestMirrorIsRebuiltWhenMissing(t *testing.T) {
 func TestAgentLinksAndMergesItsRequest(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
-	r, _ := s.CreateRequest(p.ID, "me", "Sync stalls again", "bug", "")
-	old, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "bug", "")
-	if _, err := s.Claim(p.ID, r.Number, "calm-fox", "codex"); err != nil {
-		t.Fatal(err)
-	}
+	s.RunID = RunIDs("calm-fox")
+	r, _ := s.CreateRequestForAgent(p.ID, "me", "Sync stalls again", "", nil, "codex")
+	old, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "")
 	claimed, _ := s.Request(p.ID, r.Number)
 	prompt := RunPrompt(p, claimed, "fennec-terminal queue")
 	if !strings.Contains(prompt, "projects/"+p.ID+"/threads/") || !strings.Contains(prompt, "fennec-terminal queue merge "+p.ID+" 1 codex calm-fox DEL-<n>") {
@@ -148,8 +146,8 @@ func TestAgentLinksAndMergesItsRequest(t *testing.T) {
 func TestThreadAPICarriesRelatedAndSetsLinks(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
-	s.CreateRequest(p.ID, "me", "One", "bug", "")
-	s.CreateRequest(p.ID, "me", "Two", "bug", "")
+	s.CreateRequest(p.ID, "me", "One", "")
+	s.CreateRequest(p.ID, "me", "Two", "")
 	h := s.Handler()
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -206,8 +204,8 @@ func TestExcerptShowsTheLineAroundAMention(t *testing.T) {
 func TestMentionsShowWhereTheyWereWritten(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
-	a, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "bug", "")
-	b, _ := s.CreateRequest(p.ID, "me", "Queue freezes", "bug", "Looks like DEL-1")
+	a, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "")
+	b, _ := s.CreateRequest(p.ID, "me", "Queue freezes", "Looks like DEL-1")
 	s.Reply(p.ID, b.Number, "me", "", "Notes\n- waiting on DEL-1 still")
 	// DEL-1 lists DEL-2 once, with both places it was mentioned.
 	related, _ := s.Related(p.ID, a.Number)
@@ -219,7 +217,7 @@ func TestMentionsShowWhereTheyWereWritten(t *testing.T) {
 		t.Fatalf("%+v", related)
 	}
 	thread, _ := os.ReadFile(filepath.Join(s.ThreadsPath(p.ID), "DEL-1.md"))
-	if !strings.Contains(string(thread), "- mentioned by DEL-2 [queued] Queue freezes\n  - me, ") || !strings.Contains(string(thread), ": waiting on DEL-1 still\n") {
+	if !strings.Contains(string(thread), "- mentioned by DEL-2 [working] Queue freezes\n  - me, ") || !strings.Contains(string(thread), ": waiting on DEL-1 still\n") {
 		t.Fatal(string(thread))
 	}
 }
@@ -274,9 +272,9 @@ func TestMentionsReadLists(t *testing.T) {
 func TestALinkAndAMentionOfTheSameRequestAreOneRow(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
-	a, _ := s.CreateRequest(p.ID, "me", "Public beta", "feature", "")
-	b, _ := s.CreateRequest(p.ID, "me", "Privacy page", "feature", "From DEL-1: needed for review")
-	c, _ := s.CreateRequest(p.ID, "me", "Old beta plan", "feature", "Same as DEL-1")
+	a, _ := s.CreateRequest(p.ID, "me", "Public beta", "")
+	b, _ := s.CreateRequest(p.ID, "me", "Privacy page", "From DEL-1: needed for review")
+	c, _ := s.CreateRequest(p.ID, "me", "Old beta plan", "Same as DEL-1")
 	if _, err := s.SetLink(p.ID, a.Number, b.Number, LinkRelated, "me", "", ""); err != nil {
 		t.Fatal(err)
 	}

@@ -9,20 +9,31 @@ import (
 	"encoding/hex"
 	"fennec/internal/commandstream"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
 
-func InstallTerminalBinary(ctx context.Context, client *ssh.Client, artifacts string) error {
+func InstallTerminalBinary(ctx context.Context, client *ssh.Client, artifacts string) (err error) {
+	// FEN-364: an upgrade's upload decides how long the cloud computer stays
+	// unready after a restart (the channel page is blank until then).
+	started, mode, sent, resident := time.Now(), "check", 0, false
+	defer func() {
+		log.Printf("terminal service install: %s, %d bytes sent (resident stream %t) in %d ms, err=%v", mode, sent, resident, time.Since(started).Milliseconds(), err)
+	}()
 	run := func(command string, stdin []byte) ([]byte, error) {
 		session, err := commandstream.NewSession(ctx, client)
 		if err != nil {
 			return nil, err
 		}
 		defer session.Close()
+		if len(stdin) > 0 {
+			sent, resident = len(stdin), session.Resident()
+		}
 		stop := context.AfterFunc(ctx, func() { session.Close() })
 		defer stop()
 		if stdin != nil {
@@ -64,6 +75,7 @@ fi
 `, version, version)
 	chk, chkErr := run(checkScript, nil)
 	if chkErr == nil && strings.Contains(string(chk), "already_installed") {
+		mode = "already installed"
 		if cachedTerminalBinary(arch, version) == nil {
 			rememberTerminalBinary(arch, data)
 		}
@@ -87,6 +99,7 @@ fi
 	}
 	if old := cachedTerminalBinary(arch, current); old != nil && current != version {
 		if patch, err := EncodeTerminalPatch(old, data); err == nil && len(patch) < len(data)/2 {
+			mode = "patch"
 			previous := fmt.Sprintf(`"$HOME/.local/fennec/terminal/%s/fennec-terminal"`, current)
 			if _, err := run(installScript(previous+" apply-patch "+previous), patch); err == nil {
 				rememberTerminalBinary(arch, data)
@@ -95,6 +108,7 @@ fi
 			// An older cloud binary without apply-patch, or a damaged one: send it whole.
 		}
 	}
+	mode = "whole"
 	var compressed bytes.Buffer
 	gz, _ := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
 	if _, err := gz.Write(data); err != nil {

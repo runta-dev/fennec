@@ -89,8 +89,10 @@ func fenParseSessions(data []byte, runtimeID string) ([]fenSession, error) {
 		if !launcher.Supported[agent] {
 			continue
 		}
-		if _, err := launcher.AttachArgs(runtimeID, terminal.Address, id, "/validation"); err != nil {
-			return nil, err
+		// Every 5 s per session: check the identities only (FEN-468: building
+		// the full ssh command here read the cloud target's settings each time).
+		if !launcher.ValidAttachIdentity(runtimeID, terminal.Address, id) {
+			return nil, fmt.Errorf("invalid runtime or session identity")
 		}
 		title := fenSessionTitle(terminal.Title, id, agent)
 		if title == "" {

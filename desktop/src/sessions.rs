@@ -170,8 +170,16 @@ pub fn agent_name(agent: &str) -> &str {
 }
 
 /// "3m", "2h", "5d": the age shown beside a row.
+///
+/// FEN-462: counted in whole clock minutes (`12:00:50` → `12:01:10` is
+/// 1 min), so every age on screen changes at the same minute boundary.
+/// Counted from each row's own second, the Sessions cards' ages changed one
+/// after another (one every few seconds with many cards), and each change is
+/// a 300 ms swap (FEN-434) whose frames redraw the Queue pane; now all of
+/// them swap together, once a minute. An age is still never more than a
+/// minute off, as before.
 pub fn age(ms: u64, now_ms: u64) -> String {
-    let s = now_ms.saturating_sub(ms) / 1000;
+    let s = (now_ms / 60_000).saturating_sub(ms / 60_000) * 60;
     let n = |key: &str, v: u64| crate::i18n::tf(key, &[("n", &v.to_string())]);
     match s {
         0..60 => crate::i18n::t("now"),
@@ -188,9 +196,14 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Board timestamps (RFC 3339) as ms since the epoch, for `age`.
+/// Board timestamps (RFC 3339) as ms since the epoch, for `age`. FEN-467:
+/// an offset (`+08:00`) is honored, so a time written in another zone
+/// isn't hours off.
 pub fn rfc3339_ms(s: &str) -> u64 {
-    // YYYY-MM-DDTHH:MM:SS(.fff...)Z, UTC: enough for ages.
+    if let Ok(t) = chrono::DateTime::parse_from_rfc3339(s) {
+        return t.timestamp_millis().max(0) as u64;
+    }
+    // Without a zone: read as UTC, to the second.
     let n = |r: std::ops::Range<usize>| s.get(r).and_then(|v| v.parse::<i64>().ok());
     let (Some(y), Some(mo), Some(d), Some(h), Some(mi), Some(se)) =
         (n(0..4), n(5..7), n(8..10), n(11..13), n(14..16), n(17..19))
@@ -327,5 +340,38 @@ mod mark_done_tests {
         assert_eq!(s.activity, "Wait for THI-150");
         t["records"] = json!({"bnye50fsb": {"state": "done"}});
         assert_eq!(from_terminals(&[t])[0].state, State::Idle);
+    }
+}
+
+#[cfg(test)]
+mod age_tests {
+    use super::age;
+
+    #[test]
+    fn ages_change_together_at_the_minute() {
+        let minute = 60_000;
+        let t0 = 1_000 * minute;
+        // Two rows updated 40 s apart within one minute read the same until
+        // the next minute boundary, then change at the same instant.
+        let (a, b) = (t0 + 5_000, t0 + 45_000);
+        for now in [t0 + 50_000, t0 + 59_999] {
+            assert_eq!(age(a, now), age(b, now));
+        }
+        let next = t0 + minute;
+        assert_eq!(age(a, next), age(b, next));
+        assert_ne!(age(a, next - 1), age(a, next));
+        // Never more than a minute off the real age, and never negative.
+        assert_eq!(age(t0 + 59_000, t0 + 61_000), age(t0, t0 + minute));
+        assert_eq!(age(t0 + 5_000, t0), age(t0, t0));
+    }
+
+    #[test]
+    fn board_times_honor_their_offset() {
+        use super::rfc3339_ms;
+        let utc = rfc3339_ms("2026-12-01T06:00:00Z");
+        assert_eq!(rfc3339_ms("2026-12-01T14:00:00+08:00"), utc);
+        assert_eq!(rfc3339_ms("2026-12-01T06:00:00.250Z"), utc + 250);
+        assert_eq!(rfc3339_ms("2026-12-01T06:00:00"), utc);
+        assert_eq!(rfc3339_ms(""), 0);
     }
 }

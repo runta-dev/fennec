@@ -45,7 +45,7 @@ func (f *fixture) addDiscord(t *testing.T) (discordSink, func() []map[string]any
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := ChannelSpec{ID: "dc", Kind: KindDiscord, Project: f.project.ID, Tags: []string{"Feedback", "Discord"},
+	spec := ChannelSpec{ID: "dc", Kind: KindDiscord, Project: f.project.ID,
 		Discord: &DiscordSpec{BotToken: "tok", Forums: []string{"777"}}}
 	cfg.Channels = append(cfg.Channels, spec)
 	if err := WriteConfig(f.home, cfg); err != nil {
@@ -73,10 +73,6 @@ func TestDiscordThreadIsOneRequest(t *testing.T) {
 	req, err := s.Request(f.project.ID, n)
 	if err != nil {
 		t.Fatal(err)
-	}
-	tags := strings.Join(req.Tags, ",")
-	if !strings.Contains(tags, "feedback") || !strings.Contains(tags, "discord") {
-		t.Errorf("tags = %v", req.Tags)
 	}
 	first := req.Messages[0]
 	if first.External == nil || first.External.Name != "Edward" || first.External.Channel != "discord" || first.External.ReplyRef != "" {
@@ -147,14 +143,14 @@ func TestDiscordForumPostTitleAndMergedFollowUp(t *testing.T) {
 		t.Errorf("FollowUp after merge = %d, %v, %v; want request %d", got, ok, err, main)
 	}
 
-	// The bot keeps typing while the open request is Queued or Working
+	// The bot keeps typing while the open request is Working
 	// (FEN-242), following the merge.
 	if !sink.Active(ctx, main) || !sink.Active(ctx, post) || sink.Active(ctx, 999) {
 		t.Errorf("Active = %v %v %v, want true true false", sink.Active(ctx, main), sink.Active(ctx, post), sink.Active(ctx, 999))
 	}
 }
 
-func TestDiscordActiveWhileQueuedOrWorking(t *testing.T) {
+func TestDiscordActiveWhileWorking(t *testing.T) {
 	f := newFixture(t)
 	sink, _ := f.addDiscord(t)
 	ctx := context.Background()
@@ -163,11 +159,16 @@ func TestDiscordActiveWhileQueuedOrWorking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const run = "0123456789abcdef0123456789abcdef"
-	if !sink.Active(ctx, n) {
-		t.Error("not Active while Queued")
+	// A filed request is Working at once, its run starting (FEN-332).
+	r, err := s.Request(f.project.ID, n)
+	if err != nil || !r.Starting() {
+		t.Fatal(r, err)
 	}
-	if _, err := s.Claim(f.project.ID, n, run, "claude"); err != nil {
+	run := r.Session
+	if !sink.Active(ctx, n) {
+		t.Error("not Active while starting")
+	}
+	if _, err := s.Reconcile(f.project.ID, n, run, "live"); err != nil {
 		t.Fatal(err)
 	}
 	if !sink.Active(ctx, n) {

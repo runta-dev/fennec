@@ -1,0 +1,8 @@
+{
+  "about": "The Fennec fox's twitch, one definition for every animated fox: the menu bar icon and the panel's title fox (Fennec.swift reads it from the app's UI folder and hands it to panel.js) and Fennec Terminal's channel waiting fox (desktop/src/app/main_channel/waiting.rs embeds it). frames: [at 0..1, left ear, right ear, eye openness, body tilt in degrees]; ears move their tip by ear_tip (64-unit mark, x mirrored for the right ear) per unit; eased between frames on cubic-bezier(ease); body tilts about tilt_origin.",
+  "duration_ms": 900,
+  "ease": [0.3, 0, 0.3, 1],
+  "ear_tip": [4.27, 4.98],
+  "tilt_origin": [32, 48],
+  "frames": [[0,0,0,1,0],[0.12,1,0,1,-2],[0.18,-0.3,0,1,-2],[0.26,0.25,0,1,-0.8],[0.32,0,0,1,0],[0.4,0,1,1,2],[0.46,0,-0.3,1,2],[0.56,0,0.25,1,0.6],[0.62,0,0,1,-0.5],[0.72,0,0,1,-0.2],[0.78,0,0,0.12,-0.1],[0.86,0,0,1,0],[1,0,0,1,0]]
+}

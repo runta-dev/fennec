@@ -20,6 +20,13 @@ pub(super) struct Drafts {
     /// The local preview of an imported image, by attachment ID: the tile
     /// keeps showing it instead of swapping to the board's thumbnail.
     previews: HashMap<String, Arc<Image>>,
+    /// FEN-348: each channel image's file on disk, by attachment ID, once
+    /// the daemon has resolved it; the channel draws the image whole from it.
+    pub files: HashMap<String, PathBuf>,
+    /// Attachment IDs whose file is being resolved (or waits to retry).
+    pub resolving: HashSet<String>,
+    /// FEN-376: channel grids' thumbnails, read apart from the messages.
+    pub thumbs: super::main_channel::thumbs::Thumbs,
     next_token: u64,
 }
 
@@ -106,6 +113,27 @@ impl PasteSource {
     }
 }
 
+/// The draft key of a project's channel box (FEN-294, `MainState::key`; one
+/// per project since FEN-298). Project drafts are keyed by project ID and
+/// replies by `reply:<project>:<n>`; project IDs never hold a colon, so the
+/// keys can't clash.
+pub(super) fn main_draft(project: &str) -> String {
+    format!("main:{project}")
+}
+
+/// The board-wide channel's draft key of before FEN-298; a saved draft under
+/// it moves to the first project shown.
+pub(super) const MAIN_DRAFT: &str = "main:";
+
+fn is_image_path(path: &std::path::Path) -> bool {
+    path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+        matches!(
+            s.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp"
+        )
+    })
+}
+
 /// The side of the local preview: draft tiles are 80 pt squares on 2x displays.
 const PREVIEW_SIDE: u32 = 160;
 
@@ -178,13 +206,18 @@ fn import_image(mut bytes: Vec<u8>) -> anyhow::Result<board::Attachment> {
     result
 }
 
-fn thumbnail(image: &board::Attachment, width: f32, height: f32) -> AnyElement {
-    if let Some(data) = image
+/// The board's square JPEG thumbnail of `image`, when it has one.
+pub(super) fn thumbnail_image(image: &board::Attachment) -> Option<Arc<Image>> {
+    image
         .thumbnail
         .strip_prefix("data:image/jpeg;base64,")
         .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
-    {
-        return img(Arc::new(Image::from_bytes(ImageFormat::Jpeg, data)))
+        .map(|data| Arc::new(Image::from_bytes(ImageFormat::Jpeg, data)))
+}
+
+fn thumbnail(image: &board::Attachment, width: f32, height: f32) -> AnyElement {
+    if let Some(data) = thumbnail_image(image) {
+        return img(data)
             .w(px(width))
             .h(px(height))
             .object_fit(ObjectFit::Cover)
@@ -216,19 +249,11 @@ impl FennecWindow {
         if crate::preview::active() {
             return false;
         }
-        let reply = self.reply.read(cx).focus_handle(cx).is_focused(window);
-        if !reply && !self.composer.read(cx).focus_handle(cx).is_focused(window) {
+        // FEN-316: the channel's box is the only message box left.
+        if !self.main.input.read(cx).focus_handle(cx).is_focused(window) {
             return false;
         }
-        let Some(mut project) = self.project_id() else {
-            return false;
-        };
-        if reply {
-            let Some(number) = self.open else {
-                return false;
-            };
-            project = format!("reply:{project}:{number}");
-        }
+        let key = self.main.key.clone();
         let Some(clipboard) = cx.read_from_clipboard() else {
             return false;
         };
@@ -240,15 +265,7 @@ impl FennecWindow {
                     break;
                 }
                 ClipboardEntry::ExternalPaths(files)
-                    if !files.paths().is_empty()
-                        && files.paths().iter().all(|p| {
-                            p.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-                                matches!(
-                                    s.to_ascii_lowercase().as_str(),
-                                    "png" | "jpg" | "jpeg" | "webp" | "tif" | "tiff" | "bmp"
-                                )
-                            })
-                        }) =>
+                    if !files.paths().is_empty() && files.paths().iter().all(|p| is_image_path(p)) =>
                 {
                     sources = files
                         .paths()
@@ -263,17 +280,77 @@ impl FennecWindow {
         if sources.is_empty() {
             return false;
         }
+        self.add_draft_images(key, sources, window, cx);
+        true
+    }
+
+    /// Image files dropped on a message box (FEN-294) join its draft, as if
+    /// pasted. Other files are left out.
+    pub(super) fn drop_draft_images(
+        &mut self,
+        key: String,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if crate::preview::active() {
+            return;
+        }
+        let sources: Vec<PasteSource> = paths
+            .paths()
+            .iter()
+            .filter(|p| is_image_path(p))
+            .cloned()
+            .map(PasteSource::File)
+            .collect();
+        if !sources.is_empty() {
+            self.add_draft_images(key, sources, window, cx);
+        }
+    }
+
+    /// FEN-318: the channel box's + button: pick images in a file panel;
+    /// they join the draft as if dropped on the box.
+    pub(super) fn pick_draft_images(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::preview::active() {
+            return;
+        }
+        let selected = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t("attach_images").into()),
+        });
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selected.await else {
+                return;
+            };
+            let sources: Vec<PasteSource> =
+                paths.into_iter().filter(|p| is_image_path(p)).map(PasteSource::File).collect();
+            if sources.is_empty() {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| this.add_draft_images(key, sources, window, cx));
+        }));
+    }
+
+    fn add_draft_images(
+        &mut self,
+        project: String,
+        sources: Vec<PasteSource>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let drafts = &mut self.request_images;
         let held = drafts.by_queue.get(&project).map_or(0, Vec::len)
             + drafts.pending.get(&project).map_or(0, Vec::len);
         if held + sources.len() > 8 {
             drafts.errors.insert(project, "request_image_limit");
             cx.notify();
-            return true;
+            return;
         }
         drafts.errors.remove(&project);
         let Some(scope) = self.board_scope.clone() else {
-            return true;
+            return;
         };
         // FEN-191: every image shows as a tile now; reading, previewing and
         // the daemon's import (WebP encode, thumbnail) run in the background.
@@ -327,7 +404,6 @@ impl FennecWindow {
             }));
         }
         cx.notify();
-        true
     }
 
     /// Moves an imported image from pending into the draft, and sends the
@@ -369,17 +445,11 @@ impl FennecWindow {
         if drafts.is_pending(&key) || !drafts.send_when_ready.remove(&key) {
             return;
         }
-        let here = self.project_id();
-        if key.starts_with("reply:") {
-            let open = match (here, self.open) {
-                (Some(project), Some(n)) => format!("reply:{project}:{n}"),
-                _ => return,
-            };
-            if open == key {
-                self.submit_reply(window, cx);
-            }
-        } else if here.as_deref() == Some(key.as_str()) {
-            self.post(window, cx);
+        if key == self.main.key
+            && self.main.project.is_some()
+            && self.channel_project() == self.main.project.as_deref()
+        {
+            self.send_main(window, cx);
         }
     }
 
@@ -424,6 +494,8 @@ impl FennecWindow {
                             .rounded(px(10.0))
                             .border_1()
                             .border_color(c("f_line"))
+                            .hover(|s| s.border_color(c("f_field")))
+                            .active(|s| s.opacity(ui::PRESS_OPACITY))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_request_image(ids.clone(), index, window, cx)
                             }))
@@ -459,6 +531,8 @@ impl FennecWindow {
                                         .group_hover("request-attachment", |s| s.visible())
                                         .rounded_full()
                                         .bg(c("f_text"))
+                                        .hover(|s| s.bg(c("f_text").opacity(0.9)))
+                                        .active(|s| s.bg(c("f_text").opacity(0.8)))
                                         .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                             cx.stop_propagation()
                                         })
@@ -517,6 +591,8 @@ impl FennecWindow {
                                     .group_hover("request-attachment", |s| s.visible())
                                     .rounded_full()
                                     .bg(c("f_text"))
+                                    .hover(|s| s.bg(c("f_text").opacity(0.9)))
+                                    .active(|s| s.bg(c("f_text").opacity(0.8)))
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
@@ -540,42 +616,8 @@ impl FennecWindow {
         )
     }
 
-    pub(super) fn stored_images(
-        &self,
-        images: &[board::Attachment],
-        key: u64,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        h_flex()
-            .gap(px(8.0))
-            .flex_wrap()
-            .mt(px(6.0))
-            .children(images.iter().enumerate().map(|(index, image)| {
-                let id = image.id.clone();
-                let ids: Vec<(String, (u32, u32))> = images
-                    .iter()
-                    .map(|a| (a.id.clone(), (a.width, a.height)))
-                    .collect();
-                let (width, height) = (96.0, 96.0);
-                div()
-                    .id(SharedString::from(format!("request-image-{key}-{id}")))
-                    .w(px(width))
-                    .h(px(height))
-                    .flex_none()
-                    .rounded(px(10.0))
-                    .border_1()
-                    .border_color(c("f_line"))
-                    .overflow_hidden()
-                    .child(thumbnail(image, width, height))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_request_image(ids.clone(), index, window, cx)
-                    }))
-            }))
-            .into_any_element()
-    }
-
     /// Opens `ids[index]` in the window's own image viewer, never in another app.
-    fn open_request_image(
+    pub(super) fn open_request_image(
         &mut self,
         images: Vec<(String, (u32, u32))>,
         index: usize,
@@ -633,8 +675,8 @@ impl FennecWindow {
     }
 
     pub(super) fn close_image_viewer(&mut self, cx: &mut Context<Self>) {
-        if self.image_viewer.take().is_some() {
-            cx.notify();
+        if let Some(viewer) = self.image_viewer.take() {
+            self.leave(super::leaving::Ghost::Image(viewer), cx);
         }
     }
 
@@ -668,7 +710,7 @@ impl FennecWindow {
         true
     }
 
-    pub(super) fn image_viewer_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn image_viewer_view(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let viewer = self.image_viewer.as_ref()?;
         let count = viewer.ids.len();
         let (index, path, failed) = (viewer.index, viewer.path.clone(), viewer.failed);
@@ -688,10 +730,12 @@ impl FennecWindow {
                 .rounded_full()
                 .bg(hsla(0.0, 0.0, 1.0, 0.12))
                 .hover(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.22)))
+                .active(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.32)))
                 .child(ui::icon(icon, 16.0, on_dark))
         };
         let body = match path {
-            Some(path) => img(path)
+            // FEN-372: fades in when it finishes loading.
+            Some(path) => super::motion::image_file(&format!("viewer:{}", path.display()), path, window, cx)
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .with_fallback(|| {
@@ -712,10 +756,17 @@ impl FennecWindow {
                 .id("image-viewer")
                 .absolute()
                 .inset_0()
-                .bg(hsla(0.0, 0.0, 0.0, 0.86))
                 .occlude()
                 .on_click(cx.listener(|this, _, _, cx| this.close_image_viewer(cx)))
-                .child(
+                // FEN-372: the dark backdrop fades in; the stage fades in
+                // rising 8 px (top and bottom move together: same size).
+                .child(super::motion::backdrop(
+                    "image-viewer-backdrop-in",
+                    div().absolute().inset_0().bg(hsla(0.0, 0.0, 0.0, 0.86)),
+                ))
+                .child(super::motion::enter(
+                    "image-viewer-stage-in",
+                    super::motion::DIALOG,
                     div()
                         .id("image-viewer-stage")
                         .absolute()
@@ -739,7 +790,8 @@ impl FennecWindow {
                                 .size_full(),
                         )
                         .child(body),
-                )
+                    |stage, dy| stage.top(px(56.0) + dy).bottom(px(56.0) - dy),
+                ))
                 .child(
                     h_flex()
                         .absolute()
@@ -805,7 +857,7 @@ impl FennecWindow {
 }
 
 /// The local path of a `file://` URL as the daemon writes it (percent-encoded).
-fn file_url_path(url: &str) -> Option<PathBuf> {
+pub(super) fn file_url_path(url: &str) -> Option<PathBuf> {
     let encoded = url.strip_prefix("file://")?;
     if !encoded.starts_with('/') {
         return None;

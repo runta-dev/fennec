@@ -4,20 +4,21 @@
 //! has its own page (FEN-211), opened from the book right of the title bar's
 //! search; its state still lives here.
 
-use crate::app::{FennecWindow, Route, secondary_button};
-use crate::board::{self, Concept, Project, QueueProject, Tag};
+use crate::app::{FennecWindow, Route, primary_button, secondary_button};
+use crate::board::{self, KnowledgeEntry, Project};
+use crate::knowledge_kept::{Kept, Note};
+use std::collections::HashMap;
 use crate::i18n::{t, tf};
 use crate::ui::{self, Hairline as _, c};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState};
-use gpui_base::{h_flex, v_flex};
+use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState, TextareaState};
+use gpui_base::{Textarea, h_flex, v_flex};
 use serde_json::json;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     General,
-    Queue,
     Channels,
 }
 
@@ -35,34 +36,41 @@ pub struct State {
     key: Option<Entity<InputState>>,
     description: Option<Entity<InputState>>,
     repository: Option<Entity<InputState>>,
-    new_tag: Option<Entity<InputState>>,
-    pub(crate) tags: Vec<Tag>,
-    knowledge: Vec<Concept>,
-    /// The first load finished; until then the page shows a skeleton.
-    knowledge_loaded: bool,
+    /// FEN-483: each project's knowledge read this app session (the list,
+    /// and the notes opened), kept across project switches.
+    pub(crate) kept: HashMap<String, Kept>,
     filter: KnowledgeFilter,
-    concept: String,
-    queue: Option<QueueProject>,
+    pub(crate) concept: String,
+    /// FEN-454: the fixed note the person is editing on the Knowledge page.
+    editing: Option<Editing>,
     /// Settings › Channels: the kind picker under "Add channel" is open.
     pub(crate) adding_channel: bool,
     /// Settings › Channels: the connect / edit form that is open.
     pub(crate) channel_form: Option<crate::project_channels::ChannelForm>,
+    /// FEN-491: the agents that can start on the cloud computer, read when
+    /// Settings opens; None until read (the project's own agents show).
+    pub(crate) ready_agents: Option<Vec<String>>,
 }
 
-const DEFAULT_TAGS: &[(&str, &str)] = &[
-    ("bug", "Bug"),
-    ("feature", "Feature"),
-    ("discussion", "Discussion"),
-];
+/// A fixed note (the shared TASTE, the project's TASTE or AGENDA) open for
+/// editing: its whole text in a box, saved as one logged rewrite.
+pub(crate) struct Editing {
+    id: String,
+    input: Entity<TextareaState>,
+    saving: bool,
+    failed: bool,
+}
 
 impl State {
     pub(crate) fn sync_input_styles(&self, style: &InputEditorStyle, cx: &mut App) {
+        if let Some(e) = &self.editing {
+            e.input.update(cx, |s, _| s.set_editor_style(style.clone()));
+        }
         for input in [
             &self.name,
             &self.key,
             &self.description,
             &self.repository,
-            &self.new_tag,
         ]
         .into_iter()
         .flatten()
@@ -72,14 +80,6 @@ impl State {
         for input in self.channel_form.iter().flat_map(|f| f.inputs()) {
             input.update(cx, |s, _| s.set_editor_style(style.clone()));
         }
-    }
-}
-
-impl State {
-    /// Selects a knowledge entry, as a link to it in a thread does (THI-117).
-    pub(crate) fn show_concept(&mut self, id: String) {
-        self.filter = KnowledgeFilter::All;
-        self.concept = id;
     }
 }
 
@@ -110,36 +110,16 @@ impl FennecWindow {
                     s
                 })
             };
-            let new_tag = cx.new(|cx| InputState::new(window, cx).placeholder(t("add_tag")));
-            self._subs.push(cx.subscribe_in(
-                &new_tag,
-                window,
-                |this, input, ev: &InputEvent, window, cx| {
-                    if let InputEvent::PressEnter { .. } = ev {
-                        let label = input.read(cx).value().trim().to_owned();
-                        if !label.is_empty() {
-                            let id = label
-                                .to_lowercase()
-                                .chars()
-                                .map(|c| if c.is_alphanumeric() { c } else { '-' })
-                                .collect::<String>();
-                            if !this.settings.tags.iter().any(|t| t.id == id) {
-                                this.settings.tags.push(Tag { id, label });
-                            }
-                            input.update(cx, |s, cx| s.set_value("", window, cx));
-                            this.save_general(window, cx);
-                        }
-                    }
-                },
-            ));
+            let kept = std::mem::take(&mut self.settings.kept);
+            let ready_agents = self.settings.ready_agents.take();
             self.settings = State {
                 project: id.clone(),
+                kept,
+                ready_agents,
                 name: Some(input(&p.display_name(), window, cx)),
                 key: Some(input(&p.key, window, cx)),
                 description: Some(input(&p.display_description(), window, cx)),
                 repository: Some(input(&p.repository, window, cx)),
-                new_tag: Some(new_tag),
-                tags: p.tags.clone(),
                 ..Default::default()
             };
             for input in [
@@ -162,22 +142,155 @@ impl FennecWindow {
                 ));
             }
         }
-        let Some(scope) = self.board_scope.clone() else { return; };
+        self.load_knowledge(window, cx);
+        self.load_ready_agents(window, cx);
+    }
+
+    /// FEN-491: which agents a project can schedule (`/v1/agents`). Read
+    /// each time Settings opens; a failed read keeps the last list.
+    fn load_ready_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let (knowledge, queue) = cx
-                .background_spawn(async move { worker_scope.run(|| { (board::knowledge(&id), board::queue()) }) })
-                .await;
-            let _ = this.update(cx, |this, cx| { if this.board_scope.as_ref() != Some(&scope) { return; }
-                if let Ok(k) = knowledge {
-                    this.settings.knowledge = k;
+            let read = cx.background_spawn(async move { worker_scope.run(board::ready_agents) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
                 }
-                this.settings.knowledge_loaded = true;
-                if let Ok(q) = queue {
-                    this.settings.queue =
-                        q.into_iter().find(|q| q.project == this.settings.project);
+                if let Ok(agents) = read {
+                    this.settings.ready_agents = Some(agents);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+
+    /// FEN-483: brings the open project's knowledge list up to date. A list
+    /// read in full before shows at once and asks only for what changed;
+    /// otherwise it reads the first page (the page leaves its skeleton) and
+    /// the rest after it. Runs when the page opens; nothing polls.
+    pub(crate) fn load_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let project = self.settings.project.clone();
+        let kept = self.settings.kept.entry(project.clone()).or_default();
+        if kept.busy {
+            return;
+        }
+        if !kept.complete() {
+            return self.load_knowledge_page(0, window, cx);
+        }
+        let Some(scope) = self.board_scope.clone() else { return };
+        kept.busy = true;
+        let at = kept.at;
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_spawn({
+                    let project = project.clone();
+                    async move { worker_scope.run(|| board::knowledge_since(&project, at)) }
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                let Some(kept) = this.settings.kept.get_mut(&project) else { return };
+                kept.busy = false;
+                match read.map(|page| kept.since(page)) {
+                    Ok(true) => {}
+                    // Something it can't place, or an older board: read it all.
+                    Ok(false) => return this.load_knowledge_page(0, window, cx),
+                    Err(e) if board::is_missing_route(&e) => return this.load_knowledge_page(0, window, cx),
+                    // Keep showing what was read; the next open tries again.
+                    Err(_) => {}
+                }
+                this.open_current_note(window, cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Reads the list's page from `offset`, then the next one, until the
+    /// last. A board without pages gets the whole list the old way.
+    fn load_knowledge_page(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let project = self.settings.project.clone();
+        let Some(kept) = self.settings.kept.get_mut(&project) else { return };
+        kept.busy = true;
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_spawn({
+                    let project = project.clone();
+                    async move {
+                        worker_scope.run(|| match board::knowledge_index(&project, offset) {
+                            Err(e) if offset == 0 && board::is_missing_route(&e) => {
+                                board::knowledge(&project).map(Err)
+                            }
+                            other => other.map(Ok),
+                        })
+                    }
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                let Some(kept) = this.settings.kept.get_mut(&project) else { return };
+                kept.busy = false;
+                match read {
+                    Ok(Ok(page)) => {
+                        let next = page.next;
+                        kept.page(offset, page);
+                        if next != 0 {
+                            this.load_knowledge_page(next, window, cx);
+                        }
+                    }
+                    Ok(Err(list)) => kept.whole(list),
+                    // The list stays as far as it got; with nothing to show,
+                    // the page says so instead of a skeleton.
+                    Err(_) => kept.failed = !kept.listed,
+                }
+                if offset == 0 {
+                    this.open_current_note(window, cx);
                 }
                 cx.notify();
+            });
+        }));
+    }
+
+    /// Reads the note the reader shows, unless it is kept or on its way.
+    pub(crate) fn open_current_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let s = &self.settings;
+        let Some(kept) = s.kept.get(&s.project) else { return };
+        let Some(id) = current_note(kept, s.filter, &s.concept) else { return };
+        if kept.wants(&id) {
+            self.open_note(id, window, cx);
+        }
+    }
+
+    /// Reads one note's text and history; a failure stays with that note.
+    fn open_note(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let project = self.settings.project.clone();
+        let Some(kept) = self.settings.kept.get_mut(&project) else { return };
+        kept.notes.insert(id.clone(), Note::Loading);
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_spawn({
+                    let (project, id) = (project.clone(), id.clone());
+                    async move { worker_scope.run(|| board::knowledge_note(&project, &id)) }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                if let Some(kept) = this.settings.kept.get_mut(&project) {
+                    kept.notes.insert(id, read.map_or(Note::Failed, Note::Ready));
+                    cx.notify();
+                }
             });
         }));
     }
@@ -234,7 +347,6 @@ impl FennecWindow {
             "key": value(&s.key).to_uppercase(),
             "description": description,
             "repository": value(&s.repository),
-            "tags": s.tags,
         });
         self.patch_project(change, window, cx);
     }
@@ -248,7 +360,6 @@ impl FennecWindow {
     ) -> impl IntoElement {
         let tabs = [
             (Tab::General, "general", "sliders"),
-            (Tab::Queue, "queue", "layers"),
             (Tab::Channels, "channels", "plug"),
         ]
         .map(|(which, label, icon)| {
@@ -268,7 +379,7 @@ impl FennecWindow {
                     d.bg(c("f_card")).shadow(ui::selection_shadow())
                 })
                 .when(which != tab, |d| {
-                    d.hover(|s| s.bg(c("f_line").opacity(0.5)))
+                    d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line")))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.go(Route::Settings(id.clone(), which), window, cx)
@@ -278,12 +389,10 @@ impl FennecWindow {
         });
         let body = match tab {
             Tab::General => self.general(p, cx).into_any_element(),
-            Tab::Queue => self.queue_tab(p, cx).into_any_element(),
             Tab::Channels => self.channels_tab(p, cx).into_any_element(),
         };
         let heading = match tab {
             Tab::General => "general",
-            Tab::Queue => "queue",
             Tab::Channels => "channels",
         };
         v_flex()
@@ -333,6 +442,70 @@ impl FennecWindow {
             )
     }
 
+    /// FEN-454: opens a fixed note's text for editing.
+    fn edit_knowledge(&mut self, id: String, body: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let body = body.trim_end().to_owned();
+        let input = cx.new(|cx| {
+            let mut s = TextareaState::new(window, cx).auto_grow(12, 400);
+            s.set_value(body, window, cx);
+            s
+        });
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        self.settings.editing = Some(Editing { id, input, saving: false, failed: false });
+        cx.notify();
+    }
+
+    /// Saves the note being edited, then reads it and what changed.
+    fn save_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let project = self.settings.project.clone();
+        let by = format!("human:{}", self.me);
+        let Some(e) = self.settings.editing.as_mut() else { return };
+        if e.saving {
+            return;
+        }
+        let unchanged = matches!(
+            self.settings.kept.get(&project).and_then(|k| k.notes.get(&e.id)),
+            Some(Note::Ready(k)) if k.body.trim_end() == e.input.read(cx).value().trim_end()
+        );
+        if unchanged {
+            self.settings.editing = None;
+            cx.notify();
+            return;
+        }
+        e.saving = true;
+        e.failed = false;
+        let (id, body) = (e.id.clone(), e.input.read(cx).value().to_string());
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let saved = cx
+                .background_spawn(async move {
+                    scope.run(|| board::rewrite_knowledge(&project, &id, &body, &by, &t("k_edited_why")))?;
+                    scope.run(|| board::knowledge_note(&project, &id))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match saved {
+                    Ok(note) => {
+                        let project = this.settings.project.clone();
+                        if let Some(kept) = this.settings.kept.get_mut(&project) {
+                            kept.notes.insert(note.id.clone(), Note::Ready(note));
+                        }
+                        this.settings.editing = None;
+                        this.load_knowledge(window, cx);
+                    }
+                    Err(_) => {
+                        if let Some(e) = this.settings.editing.as_mut() {
+                            e.saving = false;
+                            e.failed = true;
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
     /// A project's knowledge on a page of its own (FEN-211): a list beside a
     /// reader, each scrolling on its own, under the same head as Settings.
     pub(crate) fn knowledge_page(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
@@ -368,19 +541,9 @@ impl FennecWindow {
         .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
         .pl(px(18.0))
         .child(
-            div()
-                .id("settings-back")
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .size(px(28.0))
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(|s| s.bg(c("f_line")))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go(Route::Project(back.clone()), window, cx)
-                }))
-                .child(ui::icon("back", 17.0, c("f_muted"))),
+            ui::icon_button("settings-back", "back").on_click(cx.listener(move |this, _, window, cx| {
+                this.go(Route::Project(back.clone()), window, cx)
+            })),
         )
         .child(ui::project_icon(p, 30.0))
         .child(
@@ -517,40 +680,11 @@ impl FennecWindow {
                     .border_2()
                     .border_color(c("f_card"))
                 })
+                .when(!on, |d| d.hover(|s| s.opacity(0.85)))
+                .active(|s| s.opacity(0.7))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.patch_project(json!({"color":value,"icon":""}), window, cx)
                 }))
-        });
-        let tags = s.tags.iter().map(|tag| {
-            let id = tag.id.clone();
-            let color = ui::tag_color(&tag.id);
-            h_flex()
-                .h(px(24.0))
-                .pl(px(9.0))
-                .pr(px(4.0))
-                .gap(px(3.0))
-                .rounded(px(5.0))
-                .bg(color.opacity(0.12))
-                .text_color(color)
-                .text_size(px(12.0))
-                .child(tag.label.clone())
-                .when(s.tags.len() > 1, |d| {
-                    d.child(
-                        div()
-                            .id(SharedString::from(format!("rm-tag-{}", tag.id)))
-                            .size(px(16.0))
-                            .rounded(px(4.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(c("f_line")))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.settings.tags.retain(|t| t.id != id);
-                                this.save_general(window, cx);
-                            }))
-                            .child(ui::icon("close", 10.0, color.opacity(0.6))),
-                    )
-                })
         });
         let key = s
             .key
@@ -605,78 +739,179 @@ impl FennecWindow {
             .child(
                 div()
                     .mt(px(22.0))
-                    .mb(px(4.0))
+                    .mb(px(10.0))
                     .text_size(px(13.0))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(t("tags")),
+                    .child(t("queue")),
             )
-            .child(
-                div()
-                    .mb(px(10.0))
-                    .text_size(px(12.0))
-                    .text_color(c("f_muted"))
-                    .child(t("tags_hint")),
-            )
-            .child(
-                card()
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .py(px(12.0))
-                            .gap(px(7.0))
-                            .children(tags)
-                            .when_some(s.new_tag.as_ref(), |d, i| {
-                                d.child(
-                                    div()
-                                        .h(px(26.0))
-                                        .flex_1()
-                                        .min_w(px(150.0))
-                                        .px(px(9.0))
-                                        .rounded(px(7.0))
-                                        .border_1()
-                                        .border_color(c("f_field"))
-                                        .flex()
-                                        .items_center()
-                                        .text_size(px(13.0))
-                                        .child(Input::new(i)),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("reset-tags")
-                            .py(px(10.0))
-                            .sep_t()
-                            .text_size(px(12.0))
-                            .text_color(c("f_muted"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.settings.tags = DEFAULT_TAGS
-                                    .iter()
-                                    .map(|(id, label)| Tag {
-                                        id: (*id).into(),
-                                        label: (*label).into(),
-                                    })
-                                    .collect();
-                                this.save_general(window, cx);
-                            }))
-                            .child(t("reset_tags")),
-                    ),
-            )
+            .child(self.dispatch_card(p, cx))
+    }
+
+    /// FEN-491: one agent for every thread, or several picked by what is
+    /// left of each plan, among the ones the person ticks (#896). The
+    /// choices are every agent that can start on the cloud computer.
+    fn dispatch_card(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
+        let choice = |id: SharedString, label: String, on: bool, change: serde_json::Value| {
+            div()
+                .id(id)
+                .h(px(28.0))
+                .px(px(10.0))
+                .rounded(px(6.0))
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .text_color(if on { c("f_text") } else { c("f_muted") })
+                .when(on, |d| d.bg(c("f_card")).shadow(ui::selection_ring()))
+                .when(!on, |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if !on {
+                        this.patch_project(change.clone(), window, cx)
+                    }
+                }))
+                .child(label)
+        };
+        let row = |label: AnyElement, control: AnyElement| {
+            h_flex()
+                .min_h(px(48.0))
+                .gap(px(10.0))
+                .child(h_flex().flex_1().min_w_0().gap(px(10.0)).text_size(px(13.0)).child(label))
+                .child(control)
+        };
+        let single = p.single_agent();
+        let pool = p.pool();
+        // Every agent that can start, then any saved one that no longer can.
+        let mut agents = self.settings.ready_agents.clone().unwrap_or_else(|| p.agents_on());
+        for a in pool.iter().chain(single.iter()) {
+            if !a.is_empty() && !agents.contains(a) {
+                agents.push(a.clone());
+            }
+        }
+        let mut rows = vec![row(
+            t("dispatch").into_any_element(),
+            h_flex()
+                .p(px(2.0))
+                .gap(px(2.0))
+                .rounded(px(8.0))
+                .bg(c("f_line"))
+                .child(choice("dispatch-single".into(), t("dispatch_single"), single.is_some(), json!({"dispatch": "single"})))
+                .child(choice("dispatch-multiple".into(), t("dispatch_multiple"), single.is_none(), json!({"dispatch": "multiple"})))
+                .into_any_element(),
+        )];
+        if let Some(picked) = single {
+            let project = p.id.clone();
+            let menu_agents = agents.clone();
+            let current = picked.clone();
+            let picker = h_flex()
+                .id("dispatch-agent")
+                .h(px(28.0))
+                .pl(px(9.0))
+                .pr(px(7.0))
+                .gap(px(7.0))
+                .rounded(px(7.0))
+                .border_1()
+                .border_color(c("f_field"))
+                .bg(c("f_card"))
+                .text_size(px(12.5))
+                .text_color(c("f_text"))
+                .hover(|s| s.bg(ui::secondary_fill(1.0)))
+                .active(|s| s.bg(ui::secondary_press()))
+                .child(ui::agent_icon(&picked, 14.0))
+                .child(crate::sessions::agent_name(&picked).to_string())
+                .child(ui::icon("chevron", 13.0, c("f_muted")))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_agent_menu(project.clone(), current.clone(), menu_agents.clone(), event.position, window, cx);
+                    }),
+                );
+            rows.push(row(t("agent").into_any_element(), picker.into_any_element()));
+        } else {
+            for agent in agents {
+                let on = pool.contains(&agent);
+                // #896: never none; the last ticked one stays.
+                let locked = on && pool.len() == 1;
+                let change = {
+                    let mut next: Vec<String> = pool.iter().filter(|a| **a != agent).cloned().collect();
+                    if !on {
+                        next.push(agent.clone());
+                    }
+                    json!({"dispatch": "multiple", "agents": next})
+                };
+                let mark = div()
+                    .size(px(15.0))
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(if on { c("orange") } else { c("f_field") })
+                    .when(on, |d| d.bg(c("orange")))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(on, |d| d.child(ui::icon("check", 11.0, gpui::white())));
+                let toggle = div()
+                    .id(SharedString::from(format!("dispatch-pool-{agent}")))
+                    .p(px(6.0))
+                    .rounded_full()
+                    .opacity(if locked { 0.45 } else { 1.0 })
+                    .when(!locked, |d| {
+                        d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())).on_click(cx.listener(
+                            move |this, _, window, cx| this.patch_project(change.clone(), window, cx),
+                        ))
+                    })
+                    .child(mark);
+                rows.push(row(
+                    h_flex()
+                        .gap(px(9.0))
+                        .child(ui::agent_icon(&agent, 16.0))
+                        .child(crate::sessions::agent_name(&agent).to_string())
+                        .into_any_element(),
+                    toggle.into_any_element(),
+                ));
+            }
+        }
+        v_flex()
+            .bg(c("f_card"))
+            .border_1()
+            .border_color(c("f_line"))
+            .rounded(px(11.0))
+            .px(px(14.0))
+            .py(px(4.0))
+            .children(rows.into_iter().enumerate().map(|(i, r)| r.when(i > 0, |r| r.sep_t())))
     }
 
     fn knowledge(&self, cx: &mut Context<Self>) -> AnyElement {
+        // FEN-434: the skeleton crossfades into the page when it loads.
+        // FEN-483: it leaves the skeleton with the list's first page, or
+        // when the list can't be read.
+        let shown = self.settings.kept.get(&self.settings.project).is_some_and(|k| k.listed || k.failed);
+        let content = shown.then(|| self.knowledge_page_content(cx));
+        crate::app::skeleton::reveal(
+            "knowledge-reveal",
+            content,
+            false,
+            || knowledge_skeleton().into_any_element(),
+            || knowledge_bars().into_any_element(),
+        )
+        .flex_1()
+        .min_h_0()
+        .into_any_element()
+    }
+
+    fn knowledge_page_content(&self, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.settings;
-        if !s.knowledge_loaded {
-            return knowledge_skeleton().into_any_element();
+        let empty = Kept::default();
+        let kept = s.kept.get(&s.project).unwrap_or(&empty);
+        if kept.failed && kept.entries.is_empty() {
+            return load_failed("knowledge-list-retry", t("k_list_failed"), cx, |this, window, cx| {
+                this.load_knowledge(window, cx);
+                cx.notify();
+            });
         }
-        let show = |k: &Concept| match s.filter {
-            KnowledgeFilter::All => true,
-            KnowledgeFilter::Deprecated => k.status == "deprecated",
-        };
-        let deprecated = s.knowledge.iter().filter(|k| k.status == "deprecated").count();
+        let has_global = kept.entries.iter().any(|k| k.global);
+        // FEN-483: the counts are the whole list's, while later pages load.
         let filters = [
-            (KnowledgeFilter::All, t("all"), s.knowledge.len()),
-            (KnowledgeFilter::Deprecated, t("k_deprecated"), deprecated),
+            (KnowledgeFilter::All, t("all"), kept.total.max(kept.entries.len())),
+            (KnowledgeFilter::Deprecated, t("k_deprecated"), kept.deprecated),
         ]
         .map(|(f, label, count)| {
             let on = s.filter == f;
@@ -690,35 +925,21 @@ impl FennecWindow {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if on { c("f_text") } else { c("f_muted") })
                 .when(on, |d| d.bg(c("f_line")))
-                .when(!on, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .when(!on, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.settings.filter = f;
+                    this.open_current_note(window, cx);
                     cx.notify();
                 }))
                 .child(label)
                 .child(div().text_color(c("f_muted")).child(count.to_string()))
         });
-        // Known folders first in a fixed order, the rest by name; newest
-        // entries first inside a folder.
-        let mut sections: Vec<(String, Vec<&Concept>)> = Vec::new();
-        for k in s.knowledge.iter().filter(|k| show(k)) {
-            let folder = k.id.split('/').next().unwrap_or_default().to_owned();
-            match sections.iter_mut().find(|(f, _)| *f == folder) {
-                Some((_, list)) => list.push(k),
-                None => sections.push((folder, vec![k])),
-            }
-        }
-        const ORDER: [&str; 4] = ["architecture", "decisions", "runbooks", "glossary"];
-        let rank = |f: &str| ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len());
-        sections.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
-        for (_, list) in &mut sections {
-            list.sort_by(|a, b| {
-                b.generated_at
-                    .cmp(&a.generated_at)
-                    .then_with(|| a.title.cmp(&b.title))
-            });
-        }
+        let sections = knowledge_sections(&kept.entries, s.filter);
         let section_name = |folder: &str| match folder {
+            // FEN-454: the shared taste above, then this project's own.
+            GLOBAL_SECTION => t("k_global"),
+            FIXED_SECTION if has_global => t("k_project_fixed"),
+            FIXED_SECTION => t("k_fixed"),
             "architecture" | "runbooks" | "decisions" | "glossary" => {
                 t(&format!("section_{folder}"))
             }
@@ -731,13 +952,8 @@ impl FennecWindow {
                     .unwrap_or_default()
             }
         };
-        let visible: Vec<&Concept> = sections.iter().flat_map(|(_, l)| l.iter().copied()).collect();
-        let current = visible
-            .iter()
-            .copied()
-            .find(|k| k.id == s.concept)
-            .or_else(|| visible.first().copied());
-        let row = |k: &Concept| {
+        let current = current_entry(&sections, &s.concept);
+        let row = |k: &KnowledgeEntry| {
             let id = k.id.clone();
             let selected = current.is_some_and(|c| c.id == k.id);
             let gone = k.status == "deprecated";
@@ -748,16 +964,26 @@ impl FennecWindow {
                 .join(" · ");
             v_flex()
                 .id(SharedString::from(format!("concept-{}", k.id)))
-                .px(px(10.0))
-                .py(px(7.0))
+                .min_w_0()
+                .px(px(9.0))
+                .py(px(6.0))
                 .gap(px(2.0))
                 .rounded(px(8.0))
-                .when(selected, |d| d.bg(c("f_card")).shadow(ui::selection_shadow()))
-                .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .overflow_hidden()
+                .when(selected, |d| d.bg(c("f_card")).border_color(c("f_line")))
+                .when(!selected, |d| d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line"))))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.settings.concept != id {
+                        this.settings.editing = None;
+                    }
                     this.settings.concept = id.clone();
+                    this.open_current_note(window, cx);
                     cx.notify();
                 }))
+                // FEN-463: two lines ending in "…" when too long; `line_clamp`
+                // alone clipped the second line mid-glyph with no ellipsis.
                 .child(
                     div()
                         .text_size(px(13.0))
@@ -765,7 +991,8 @@ impl FennecWindow {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if gone { c("f_muted") } else { c("f_text") })
                         .line_clamp(2)
-                        .child(k.title.clone()),
+                        .text_ellipsis()
+                        .child(k.title.split_whitespace().collect::<Vec<_>>().join(" ")),
                 )
                 .when(!meta.is_empty(), |d| {
                     d.child(
@@ -777,66 +1004,105 @@ impl FennecWindow {
                     )
                 })
         };
-        let concept = |k: &Concept| {
+        let editing = s.editing.as_ref();
+        let concept = |k: &KnowledgeEntry| {
+            let edit = editing.filter(|e| e.id == k.id);
+            let note = match kept.notes.get(&k.id) {
+                Some(Note::Ready(n)) => Some(Ok(n)),
+                Some(Note::Failed) => Some(Err(())),
+                _ => None,
+            };
+            // FEN-454: say where a taste note applies, in plain words,
+            // instead of its stored description.
+            let description = if k.global {
+                t("k_global_note").to_string()
+            } else if k.fixed && k.id == "TASTE" && has_global {
+                t("k_project_taste_note").to_string()
+            } else {
+                k.description.clone()
+            };
             // Agents keep the status and there is no review step, so only a
             // retired entry is marked; everything else is simply live.
             let gone = k.status == "deprecated";
-            let written = [sessions_actor(&k.generated_by), crate::local_time::stamp(&k.generated_at)]
+            let head = v_flex()
+                .gap(px(6.0))
+                .child(
+                    h_flex()
+                        .gap(px(10.0))
+                        .items_start()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(18.0))
+                                .line_height(px(25.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(k.title.clone()),
+                        )
+                        // FEN-470 (#669): the agenda is the agent's to keep.
+                        .when_some(
+                            note.and_then(Result::ok).filter(|_| k.fixed && k.id != board::AGENDA_DOC && edit.is_none()),
+                            |d, n| {
+                                let (id, body) = (n.id.clone(), n.body.clone());
+                                d.child(secondary_button("knowledge-edit", t("k_edit"), false).flex_none().on_click(
+                                    cx.listener(move |this, _, window, cx| this.edit_knowledge(id.clone(), &body, window, cx)),
+                                ))
+                            },
+                        )
+                        .when(gone, |d| {
+                            d.child(
+                                div()
+                                    .mt(px(3.0))
+                                    .px(px(8.0))
+                                    .py(px(2.0))
+                                    .rounded(px(10.0))
+                                    .bg(c("f_line"))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c("f_muted"))
+                                    .child(t("k_deprecated")),
+                            )
+                        }),
+                )
+                .when(!description.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(13.0))
+                            .line_height(px(19.0))
+                            .text_color(c("f_muted"))
+                            .child(description),
+                    )
+                });
+            let page = v_flex().w_full().max_w(px(760.0)).gap(px(14.0)).child(head);
+            // FEN-483: the text and history come when the note is opened;
+            // until then bars where they will be, and a note that can't be
+            // read says so here alone.
+            let n = match note {
+                None => return page.child(note_skeleton()),
+                Some(Err(())) => {
+                    let id = k.id.clone();
+                    return page.child(load_failed("knowledge-note-retry", t("k_open_failed"), cx, move |this, window, cx| {
+                        let project = this.settings.project.clone();
+                        if let Some(kept) = this.settings.kept.get_mut(&project) {
+                            kept.notes.remove(&id);
+                        }
+                        this.open_note(id.clone(), window, cx);
+                        cx.notify();
+                    }));
+                }
+                Some(Ok(n)) => n,
+            };
+            let written = [sessions_actor(&n.generated_by), crate::local_time::stamp(&n.generated_at)]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
             let facts = [
                 (t("written_by"), written),
-                (t("based_on"), k.sources.join(" · ")),
-                (t("tags"), k.tags.join(" · ")),
+                (t("based_on"), n.sources.join(" · ")),
+                (t("tags"), n.tags.join(" · ")),
             ];
-            v_flex()
-                .w_full()
-                .max_w(px(760.0))
-                .gap(px(14.0))
-                .child(
-                    v_flex()
-                        .gap(px(6.0))
-                        .child(
-                            h_flex()
-                                .gap(px(10.0))
-                                .items_start()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(18.0))
-                                        .line_height(px(25.0))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(k.title.clone()),
-                                )
-                                .when(gone, |d| {
-                                    d.child(
-                                        div()
-                                            .mt(px(3.0))
-                                            .px(px(8.0))
-                                            .py(px(2.0))
-                                            .rounded(px(10.0))
-                                            .bg(c("f_line"))
-                                            .text_size(px(11.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(c("f_muted"))
-                                            .child(t("k_deprecated")),
-                                    )
-                                }),
-                        )
-                        .when(!k.description.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .line_height(px(19.0))
-                                    .text_color(c("f_muted"))
-                                    .child(k.description.clone()),
-                            )
-                        }),
-                )
-                .child(
+            page.child(
                     v_flex()
                         .pb(px(14.0))
                         .gap(px(6.0))
@@ -858,11 +1124,46 @@ impl FennecWindow {
                             },
                         )),
                 )
-                .when(!k.body.is_empty(), |d| {
+                .when_some(edit, |d, e| {
+                    d.child(
+                        v_flex()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .px(px(10.0))
+                                    .py(px(8.0))
+                                    .rounded(px(8.0))
+                                    .border_1()
+                                    .border_color(c("f_field"))
+                                    .bg(c("background"))
+                                    .text_size(px(13.0))
+                                    .child(Textarea::new(&e.input)),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap(px(8.0))
+                                    .child(
+                                        primary_button("knowledge-save", t("save_changes").to_string())
+                                            .when(e.saving, |d| d.opacity(0.6))
+                                            .on_click(cx.listener(|this, _, window, cx| this.save_knowledge(window, cx))),
+                                    )
+                                    .child(secondary_button("knowledge-cancel", t("cancel"), false).on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.settings.editing = None;
+                                            cx.notify();
+                                        },
+                                    )))
+                                    .when(e.failed, |d| {
+                                        d.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t("k_save_failed")))
+                                    }),
+                            ),
+                    )
+                })
+                .when(edit.is_none() && !n.body.is_empty(), |d| {
                     d.child(
                         gpui_base::text::TextView::markdown(
-                            SharedString::from(format!("knowledge-{}", k.id)),
-                            k.body.clone(),
+                            SharedString::from(format!("knowledge-{}", n.id)),
+                            n.body.clone(),
                         )
                         .plugin(crate::mermaid::MermaidPlugin)
                         .style(ui::markdown_style())
@@ -870,6 +1171,7 @@ impl FennecWindow {
                         .text_color(c("f_text")),
                     )
                 })
+                .when(!n.changes.is_empty(), |d| d.child(knowledge_changes(&n.changes)))
         };
         v_flex()
             .flex_1()
@@ -899,6 +1201,7 @@ impl FennecWindow {
                         .child(
                             div()
                                 .id("knowledge-list")
+                                .debug_selector(|| "knowledge-list".into())
                                 .w(px(300.0))
                                 .flex_none()
                                 .h_full()
@@ -940,206 +1243,138 @@ impl FennecWindow {
             })
             .into_any_element()
     }
+}
 
-    fn queue_tab(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
-        let limit = p.queue.max(1);
-        let paused = p.paused;
-        let working: Vec<board::Request> = self
-            .requests
-            .get(&p.id)
-            .map(|l| {
-                l.iter()
-                    .filter(|r| r.status == "working")
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        let waiting: Vec<board::Request> = self
-            .settings
-            .queue
-            .as_ref()
-            .map(|q| q.queued.clone())
-            .unwrap_or_default();
-        let step = |id: &'static str, label: &'static str, to: usize, enabled: bool| {
-            div()
-                .id(id)
-                .size(px(28.0))
-                .rounded(px(7.0))
-                .border_1()
-                .border_color(c("f_field"))
-                .bg(c("f_card"))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(14.0))
-                .text_color(if enabled {
-                    c("f_text")
-                } else {
-                    c("f_muted").opacity(0.5)
-                })
-                .when(enabled, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
-                        this.patch_project(json!({"queue": to}), window, cx)
-                    }))
-                })
-                .child(label)
+/// The list as the page shows it (FEN-449): the shared TASTE, the project's
+/// fixed notes, the known folders in a fixed order, the rest by name;
+/// newest first inside a folder. The board pages it in the same order.
+fn knowledge_sections(entries: &[KnowledgeEntry], filter: KnowledgeFilter) -> Vec<(String, Vec<&KnowledgeEntry>)> {
+    let mut sections: Vec<(String, Vec<&KnowledgeEntry>)> = Vec::new();
+    let show = |k: &KnowledgeEntry| match filter {
+        KnowledgeFilter::All => true,
+        KnowledgeFilter::Deprecated => k.status == "deprecated",
+    };
+    for k in entries.iter().filter(|k| show(k)) {
+        let folder = if k.global {
+            GLOBAL_SECTION.to_owned()
+        } else if k.fixed {
+            FIXED_SECTION.to_owned()
+        } else {
+            k.id.split('/').next().unwrap_or_default().to_owned()
         };
-        let row = |r: &board::Request, waiting: bool| {
-            let (pid, n) = (p.id.clone(), r.number);
-            h_flex()
-                .id(SharedString::from(format!("q-{}", r.number)))
-                .h(px(40.0))
-                .px(px(8.0))
-                .gap(px(10.0))
-                .rounded(px(7.0))
-                .hover(|s| s.bg(c("f_line").opacity(0.6)))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go(Route::Project(pid.clone()), window, cx);
-                    this.open_request(n, window, cx);
-                }))
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(c("f_muted"))
-                        .child(format!("{}-{}", p.key, r.number)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(13.0))
-                        .child(r.title.clone()),
-                )
-                .when(!r.agent.is_empty(), |d| {
-                    d.child(ui::agent_icon(&r.agent, 15.0))
-                })
-                .child(ui::status_pill(if waiting { "queued" } else { "working" }))
-        };
-        v_flex()
-            .gap(px(18.0))
-            .child(
-                h_flex()
-                    .gap(px(12.0))
-                    .child(
-                        secondary_button(
-                            "queue-pause",
-                            if paused {
-                                t("resume_queue")
-                            } else {
-                                t("pause_queue")
-                            },
-                            false,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.patch_project(json!({"paused": !paused}), window, cx)
-                            },
-                        )),
-                    )
-                    .child(div().text_size(px(11.5)).text_color(c("f_muted")).child(
-                        match p.sync_status.as_str() {
-                            "offline" => t("queue_offline"),
-                            "pending" => t("queue_pending"),
-                            _ => String::new(),
-                        },
-                    )),
-            )
-            .child(
-                h_flex()
-                    .bg(c("f_card"))
-                    .border_1()
-                    .border_color(c("f_line"))
-                    .rounded(px(11.0))
-                    .px(px(14.0))
-                    .py(px(12.0))
-                    .gap(px(12.0))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .gap(px(3.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(t("at_once")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(c("f_muted"))
-                                    .child(t("at_once_hint")),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .border_1()
-                            .border_color(c("f_field"))
-                            .rounded(px(8.0))
-                            .overflow_hidden()
-                            .child(step("q-less", "−", limit.saturating_sub(1), limit > 1))
-                            .child(
-                                div()
-                                    .w(px(24.0))
-                                    .flex()
-                                    .justify_center()
-                                    .text_size(px(14.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(limit.to_string()),
-                            )
-                            .child(step("q-more", "+", limit + 1, limit < 10)),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(t("now_heading")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(format!(
-                                "{} · {}",
-                                tf(
-                                    "in_progress",
-                                    &[
-                                        ("n", &working.len().to_string()),
-                                        ("limit", &limit.to_string())
-                                    ]
-                                ),
-                                tf("waiting", &[("n", &waiting.len().to_string())])
-                            )),
-                    )
-                    .child(
-                        v_flex()
-                            .bg(c("f_card"))
-                            .border_1()
-                            .border_color(c("f_line"))
-                            .rounded(px(11.0))
-                            .px(px(6.0))
-                            .py(px(4.0))
-                            .when(working.is_empty() && waiting.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .py(px(20.0))
-                                        .text_size(px(12.5))
-                                        .text_color(c("f_muted"))
-                                        .child(t("queue_empty")),
-                                )
-                            })
-                            .children(working.iter().map(|r| row(r, false)))
-                            .children(waiting.iter().map(|r| row(r, true))),
-                    ),
-            )
+        match sections.iter_mut().find(|(f, _)| *f == folder) {
+            Some((_, list)) => list.push(k),
+            None => sections.push((folder, vec![k])),
+        }
     }
+    const ORDER: [&str; 4] = ["architecture", "decisions", "runbooks", "glossary"];
+    let rank = |f: &str| {
+        if f == GLOBAL_SECTION {
+            0
+        } else if f == FIXED_SECTION {
+            1
+        } else {
+            2 + ORDER.iter().position(|o| *o == f).unwrap_or(ORDER.len())
+        }
+    };
+    sections.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    // The fixed notes keep the board's order: TASTE, then AGENDA.
+    for (_, list) in sections.iter_mut().filter(|(f, _)| f != FIXED_SECTION && f != GLOBAL_SECTION) {
+        list.sort_by(|a, b| b.generated_at.cmp(&a.generated_at).then_with(|| a.title.cmp(&b.title)));
+    }
+    sections
+}
+
+/// The note the reader shows: the one picked, else the first listed.
+fn current_entry<'a>(sections: &[(String, Vec<&'a KnowledgeEntry>)], picked: &str) -> Option<&'a KnowledgeEntry> {
+    let mut visible = sections.iter().flat_map(|(_, l)| l.iter().copied());
+    visible.clone().find(|k| k.id == picked).or_else(|| visible.next())
+}
+
+fn current_note(kept: &Kept, filter: KnowledgeFilter, picked: &str) -> Option<String> {
+    current_entry(&knowledge_sections(&kept.entries, filter), picked).map(|k| k.id.clone())
+}
+
+/// FEN-483: a short muted line and a Retry, where something couldn't be
+/// read (the whole list, or one note in the reader).
+fn load_failed(
+    id: &'static str,
+    text: String,
+    cx: &Context<FennecWindow>,
+    retry: impl Fn(&mut FennecWindow, &mut Window, &mut Context<FennecWindow>) + 'static,
+) -> AnyElement {
+    h_flex()
+        .debug_selector(move || id.into())
+        .py(px(18.0))
+        .gap(px(10.0))
+        .text_size(px(12.5))
+        .text_color(c("f_muted"))
+        .child(text)
+        .child(secondary_button(id, t("k_retry"), false).on_click(cx.listener(move |this, _, window, cx| retry(this, window, cx))))
+        .into_any_element()
+}
+
+/// FEN-483: where an opened note's facts and text will be, breathing until
+/// they arrive (the same bars as the page's skeleton reader).
+fn note_skeleton() -> impl IntoElement {
+    use crate::app::skeleton;
+    crate::app::skeleton::pulse(
+        "knowledge-note-skeleton",
+        "background",
+        v_flex()
+            .gap(px(12.0))
+            .pt(px(4.0))
+            .child(skeleton::bar(px(260.0), 10.0))
+            .child(div().h(px(6.0)))
+            .children([0.92, 0.86, 0.95, 0.7, 0.88, 0.5].map(|w| div().w_full().child(skeleton::bar(relative(w), 10.0)))),
+    )
+}
+
+/// The section the fixed notes (TASTE, AGENDA) are listed under.
+const FIXED_SECTION: &str = "\u{0}fixed";
+/// FEN-454: the section of the taste shared by all projects, above them.
+const GLOBAL_SECTION: &str = "\u{0}global";
+
+/// A note's logged edits under its text (FEN-449): when, what changed and
+/// why, newest first, in the muted small type of the facts above.
+fn knowledge_changes(changes: &[board::KnowledgeChange]) -> impl IntoElement {
+    v_flex()
+        .pt(px(14.0))
+        .gap(px(8.0))
+        .sep_t()
+        .child(
+            div()
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c("f_muted"))
+                .child(t("k_changes")),
+        )
+        .children(changes.iter().map(|ch| {
+            let head = [
+                crate::local_time::stamp(&ch.at),
+                sessions_actor(&ch.by),
+                ch.section.clone(),
+            ]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+            v_flex()
+                .gap(px(2.0))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .child(div().text_color(c("f_muted")).child(head))
+                .child(div().text_color(c("f_text")).child(ch.summary.clone()))
+                .when(!ch.why.is_empty(), |d| {
+                    d.child(div().text_color(c("f_muted")).child(ch.why.clone()))
+                })
+        }))
 }
 
 fn sessions_actor(value: &str) -> String {
+    if value == "owner agent" {
+        return t("main_owner_agent").to_string();
+    }
     if let Some(person) = value.strip_prefix("human:") {
         return person.to_owned();
     }
@@ -1148,11 +1383,20 @@ fn sessions_actor(value: &str) -> String {
 
 
 /// What the Knowledge page shows until its first load finishes: the filters,
-/// the list and the reader in the same places as the real page, breathing.
+/// the list and the reader in the same places as the real page, breathing
+/// (FEN-398: the shared `skeleton` pulse, ~30 fps, not a per-frame
+/// animation of the whole window).
 fn knowledge_skeleton() -> impl IntoElement {
-    let bar = |w: DefiniteLength, h: f32| div().w(w).h(px(h)).flex_none().rounded(px(h / 2.0)).bg(c("f_line"));
+    crate::app::skeleton::pulse("knowledge-skeleton", "background", knowledge_bars()).flex_1().min_h_0()
+}
+
+/// The Knowledge page's bars, laid out as the page (`knowledge_skeleton`
+/// makes them breathe).
+fn knowledge_bars() -> Div {
+    use crate::app::skeleton;
+    let bar = |w: DefiniteLength, h: f32| skeleton::bar(w, h);
     const TITLES: [f32; 6] = [0.78, 0.62, 0.86, 0.54, 0.7, 0.6];
-    v_flex()
+    let page = v_flex()
         .flex_1()
         .min_h_0()
         .gap(px(12.0))
@@ -1199,12 +1443,6 @@ fn knowledge_skeleton() -> impl IntoElement {
                             div().w_full().max_w(px(760.0)).child(bar(relative(w), 10.0))
                         })),
                 ),
-        )
-        .with_animation(
-            "knowledge-skeleton",
-            Animation::new(std::time::Duration::from_millis(1600))
-                .repeat()
-                .with_easing(pulsating_between(0.45, 1.0)),
-            |el, delta| el.opacity(delta),
-        )
+        );
+    page
 }

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -45,7 +46,7 @@ func (s Store) Handler() http.Handler {
 		json.NewEncoder(w).Encode(out)
 	})
 	decode := func(w http.ResponseWriter, r *http.Request, value any) bool {
-		r.Body = http.MaxBytesReader(w, r.Body, maxIcon+maxBody+(16<<10))
+		r.Body = http.MaxBytesReader(w, r.Body, 2*maxIcon+maxBody+(16<<10))
 		if err := json.NewDecoder(r.Body).Decode(value); err != nil {
 			writeError(w, ErrInvalid)
 			return false
@@ -80,19 +81,11 @@ func (s Store) Handler() http.Handler {
 		rows := []row{}
 		status, synced := s.SyncStatus(), s.SyncedAt()
 		for _, p := range projects {
-			list, _ := s.Requests(p.ID)
 			item := row{Project: p, SyncStatus: status}
 			if !synced.IsZero() {
 				item.SyncedAt = &synced
 			}
-			for _, sum := range list {
-				if sum.Status != Resolved {
-					item.Open++
-				}
-				if sum.Status == NeedsYou || sum.Status == Review {
-					item.NeedsYou++
-				}
-			}
+			item.Open, item.NeedsYou, _ = s.requestCounts(p.ID)
 			rows = append(rows, item)
 		}
 		reply(w, rows, err)
@@ -129,8 +122,28 @@ func (s Store) Handler() http.Handler {
 			reply(w, p, err)
 		}
 	})
+	// FEN-469: a client reports the system time zone (an IANA name); every
+	// project takes it, for the owner agent's times.
+	mux.HandleFunc("POST /v1/time_zone", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			TimeZone string `json:"time_zone"`
+		}
+		if decode(w, r, &body) {
+			changed, err := s.SetTimeZone(body.TimeZone)
+			reply(w, map[string]int{"changed": changed}, err)
+		}
+	})
 	// FEN-145: the agents the composer offers, with their models and
 	// reasoning efforts, as this computer's agent configuration lists them.
+	// FEN-472: what is left of each subscription the agents run on.
+	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.SubscriptionUsage(r.Context()), nil)
+	})
+	// FEN-472 (#839): the same once an account is added or removed in
+	// Magpie, or after 20 s (the desktop asks again while Usages shows).
+	mux.HandleFunc("GET /v1/usage/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.WaitSubscriptionUsage(r.Context(), r.PathValue("stamp"), 20*time.Second), nil)
+	})
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		if AgentModels == nil {
 			writeError(w, ErrNotFound)
@@ -184,11 +197,33 @@ func (s Store) Handler() http.Handler {
 		list, err := s.Requests(r.PathValue("id"))
 		reply(w, list, err)
 	})
+	mux.HandleFunc("GET /v1/projects/{id}/requests/index", func(w http.ResponseWriter, r *http.Request) {
+		page, err := s.RequestIndex(r.PathValue("id"), 0, "", 0)
+		reply(w, page, err)
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/requests/index/{offset}/{revision}", func(w http.ResponseWriter, r *http.Request) {
+		offset, err := strconv.Atoi(r.PathValue("offset"))
+		if err != nil {
+			writeError(w, ErrInvalid)
+			return
+		}
+		page, err := s.RequestIndex(r.PathValue("id"), offset, r.PathValue("revision"), 0)
+		reply(w, page, err)
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/requests/changes/{at}", func(w http.ResponseWriter, r *http.Request) {
+		at, err := strconv.ParseInt(r.PathValue("at"), 10, 64)
+		if err != nil || at <= 0 {
+			writeError(w, ErrInvalid)
+			return
+		}
+		page, err := s.RequestIndex(r.PathValue("id"), 0, "", at)
+		reply(w, page, err)
+	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Author, Title, Tag, Body string
-			Tags                     []string     `json:"tags"`
-			Attachments              []Attachment `json:"attachments"`
+			// Older clients still send "tag"/"tags"; they are ignored (FEN-326).
+			Author, Title, Body string
+			Attachments         []Attachment `json:"attachments"`
 			// Agent is the agent that should take the request (FEN-110),
 			// with the model and effort picked in the composer (FEN-145).
 			Agent  string `json:"agent"`
@@ -196,10 +231,7 @@ func (s Store) Handler() http.Handler {
 			Effort string `json:"effort"`
 		}
 		if decode(w, r, &body) {
-			if len(body.Tags) == 0 && body.Tag != "" {
-				body.Tags = []string{body.Tag}
-			}
-			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Tags, body.Body, body.Attachments, Choice{Agent: body.Agent, Model: body.Model, Effort: body.Effort})
+			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Body, body.Attachments, Choice{Agent: body.Agent, Model: body.Model, Effort: body.Effort})
 			reply(w, req, err)
 		}
 	})
@@ -243,17 +275,11 @@ func (s Store) Handler() http.Handler {
 		}
 	})
 	mux.HandleFunc("PATCH /v1/projects/{id}/requests/{n}", func(w http.ResponseWriter, r *http.Request) {
-		// "tags" replaces all of the request's tags (THI-133); "tag", from
-		// builds before it, replaces them with that one.
-		var body struct {
-			Tag, Status string
-			Tags        []string `json:"tags"`
-		}
+		// Only "status" is read; older clients' "tag"/"tags" are ignored
+		// (FEN-326).
+		var body struct{ Status string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			if body.Tags == nil && body.Tag != "" {
-				body.Tags = []string{body.Tag}
-			}
-			req, err := s.Change(r.PathValue("id"), n, body.Tags, body.Status)
+			req, err := s.Change(r.PathValue("id"), n, body.Status)
 			reply(w, req, err)
 		}
 	})
@@ -290,9 +316,9 @@ func (s Store) Handler() http.Handler {
 	// The run working on request n files a new request for its person
 	// (`queue new`); see Store.FileRequest.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/file", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Tag, Text string }
+		var body struct{ Session, Agent, Text string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			req, err := s.FileRequest(r.PathValue("id"), n, body.Session, body.Agent, body.Tag, body.Text)
+			req, err := s.FileRequest(r.PathValue("id"), n, body.Session, body.Agent, body.Text)
 			reply(w, req, err)
 		}
 	})
@@ -302,20 +328,11 @@ func (s Store) Handler() http.Handler {
 		var body struct {
 			Session, Agent    string
 			Description, Icon *string
+			IconDark          *string `json:"icon_dark"`
 		}
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			p, err := s.SetProjectInfo(r.PathValue("id"), n, body.Session, body.Agent, body.Description, body.Icon)
+			p, err := s.SetProjectInfo(r.PathValue("id"), n, body.Session, body.Agent, body.Description, body.Icon, body.IconDark)
 			reply(w, p, err)
-		}
-	})
-	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/claim", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Location string }
-		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			if body.Location == "" {
-				body.Location = "cloud"
-			}
-			req, err := s.ClaimAt(r.PathValue("id"), n, body.Session, body.Agent, body.Location)
-			reply(w, req, err)
 		}
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/continue", func(w http.ResponseWriter, r *http.Request) {
@@ -325,13 +342,6 @@ func (s Store) Handler() http.Handler {
 		}
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
 			value, err := s.FollowUp(r.PathValue("id"), n, body.Author, body.Body, body.Attachments)
-			reply(w, value, err)
-		}
-	})
-	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/move", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Before int }
-		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			value, err := s.Move(r.PathValue("id"), n, body.Before)
 			reply(w, value, err)
 		}
 	})
@@ -388,29 +398,292 @@ func (s Store) Handler() http.Handler {
 		list, err := s.Knowledge(r.PathValue("id"))
 		reply(w, list, err)
 	})
-	// FEN-291: the main channel. GET reads it; /wait/{stamp} answers once
-	// it differs from that stamp (or after 20 s); POST adds the person's
-	// message, which wakes an owner agent.
-	mux.HandleFunc("GET /v1/main", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.Main()
+	// FEN-483: the Knowledge page reads in pieces. /index[/{offset}] is a
+	// page of light entries; /since/{at} only what changed after a read
+	// that started at {at}; /doc/{doc...} one note's text and history.
+	// Path segments, not a query: the daemon's boardPath refuses "?".
+	index := func(w http.ResponseWriter, r *http.Request, offset string) {
+		n, err := strconv.Atoi(offset)
+		if err != nil || n < 0 {
+			reply(w, nil, ErrInvalid)
+			return
+		}
+		page, err := s.KnowledgeIndex(r.PathValue("id"), n, KnowledgePageSize)
+		reply(w, page, err)
+	}
+	mux.HandleFunc("GET /v1/projects/{id}/knowledge/index", func(w http.ResponseWriter, r *http.Request) {
+		index(w, r, "0")
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/knowledge/index/{offset}", func(w http.ResponseWriter, r *http.Request) {
+		index(w, r, r.PathValue("offset"))
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/knowledge/since/{at}", func(w http.ResponseWriter, r *http.Request) {
+		at, err := strconv.ParseInt(r.PathValue("at"), 10, 64)
+		if err != nil {
+			reply(w, nil, ErrInvalid)
+			return
+		}
+		page, err := s.KnowledgeSince(r.PathValue("id"), at)
+		reply(w, page, err)
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/knowledge/doc/{doc...}", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.KnowledgeNote(r.PathValue("id"), r.PathValue("doc"))
 		reply(w, c, err)
 	})
-	mux.HandleFunc("GET /v1/main/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.WaitMain(r.Context(), r.PathValue("stamp"), 20*time.Second)
+	// FEN-470: the project's agenda (AGENDA.md) and its newest edits, for
+	// the Agenda tab beside the channel.
+	mux.HandleFunc("GET /v1/projects/{id}/agenda", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.Agenda(r.PathValue("id"))
 		reply(w, c, err)
 	})
-	mux.HandleFunc("POST /v1/main/messages", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Author, Body string }
+	// FEN-454: the person edits a knowledge note from the Knowledge page,
+	// the global TASTE (id GLOBAL_TASTE) included. The edit is logged like
+	// an agent's, with its author and reason.
+	mux.HandleFunc("POST /v1/projects/{id}/knowledge/edit", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ ID, Action, Section, Text, Old, Why, By string }
 		if decode(w, r, &body) {
-			m, err := s.PostMain(body.Author, body.Body, false)
+			c, _, err := s.EditKnowledge(r.PathValue("id"), KnowledgeEdit{ID: body.ID, Action: body.Action, Section: body.Section,
+				Text: body.Text, Old: body.Old, Why: body.Why, By: body.By})
+			reply(w, c, err)
+		}
+	})
+	// FEN-291: the main channel, one per project since FEN-298. GET reads
+	// it; /wait/{stamp} answers once it differs from that stamp (or after
+	// 20 s); POST adds the person's message, which wakes the project's owner
+	// agent.
+	// FEN-376: each read also comes bare, under /main/bare/..., without
+	// the images' thumbnails (MainChannel.Bare); a client reads those
+	// separately from /main/thumbnails/{ids}. The plain routes still carry
+	// them, for clients that predate it.
+	mux.HandleFunc("GET /v1/projects/{id}/agenda/updates/{message}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("message"))
+		if err != nil {
+			reply(w, nil, ErrInvalid)
+			return
+		}
+		update, err := s.MainAgendaUpdate(r.PathValue("id"), id)
+		reply(w, update, err)
+	})
+	for _, prefix := range []string{"/v1/projects/{id}/main", "/v1/projects/{id}/main/bare"} {
+		bare := strings.HasSuffix(prefix, "/bare")
+		send := func(w http.ResponseWriter, c MainChannel, err error) {
+			if bare && err == nil {
+				c = c.Bare()
+			} else if err == nil {
+				c = s.MainForUI(c)
+			}
+			reply(w, c, err)
+		}
+		mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {
+			c, err := s.Main(r.PathValue("id"))
+			send(w, c.Visible(), err)
+		})
+		// FEN-322: only the messages newer than {after}, for a client that
+		// keeps the channel it read (switching projects shows it at once).
+		mux.HandleFunc("GET "+prefix+"/after/{after}", func(w http.ResponseWriter, r *http.Request) {
+			after, err := strconv.Atoi(r.PathValue("after"))
+			if err != nil {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			c, err := s.Main(r.PathValue("id"))
+			send(w, c.Visible().After(after), err)
+		})
+		// FEN-358: one page of the channel, the newest {limit} messages
+		// (before message {before}, for the page above the one shown);
+		// "older" says whether there is more history before it.
+		mainPage := func(w http.ResponseWriter, r *http.Request, before string) {
+			limit, err := strconv.Atoi(r.PathValue("limit"))
+			b, berr := strconv.Atoi(before)
+			if err != nil || berr != nil || limit < 1 || b < 0 {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			c, err := s.Main(r.PathValue("id"))
+			send(w, c.Visible().Page(b, limit), err)
+		}
+		mux.HandleFunc("GET "+prefix+"/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
+			mainPage(w, r, "0")
+		})
+		mux.HandleFunc("GET "+prefix+"/before/{before}/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
+			mainPage(w, r, r.PathValue("before"))
+		})
+		mux.HandleFunc("GET "+prefix+"/wait/{stamp}/after/{after}", func(w http.ResponseWriter, r *http.Request) {
+			after, err := strconv.Atoi(r.PathValue("after"))
+			if err != nil {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
+			send(w, c.Visible().After(after), err)
+		})
+		mux.HandleFunc("GET "+prefix+"/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
+			c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
+			send(w, c.Visible(), err)
+		})
+	}
+	// FEN-376: the thumbnails of some messages' images, by attachment ID.
+	// {ids} are message ids joined by "." (the daemon's board paths allow
+	// no "," or "?").
+	mux.HandleFunc("GET /v1/projects/{id}/main/thumbnails/{ids}", func(w http.ResponseWriter, r *http.Request) {
+		var ids []int
+		for _, part := range strings.Split(r.PathValue("ids"), ".") {
+			id, err := strconv.Atoi(part)
+			if err != nil || id < 1 {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			ids = append(ids, id)
+		}
+		thumbnails, err := s.MainThumbnails(r.PathValue("id"), ids)
+		reply(w, map[string]any{"thumbnails": thumbnails}, err)
+	})
+	// FEN-468: every project's channel head at once, held until one
+	// changes (since: the stamp the caller has; wait_ms: at most
+	// MaxHeadsWait). The desktop read each project's head every 10 s.
+	mux.HandleFunc("GET /v1/main/heads", func(w http.ResponseWriter, r *http.Request) {
+		wait, _ := strconv.Atoi(r.URL.Query().Get("wait_ms"))
+		heads, err := s.WaitMainHeads(r.Context(), r.URL.Query().Get("since"), min(time.Duration(max(wait, 0))*time.Millisecond, MaxHeadsWait))
+		reply(w, heads, err)
+	})
+	mux.HandleFunc("GET /v1/projects/{id}/main/head", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		c, err := s.Main(project)
+		reply(w, c.Head(), err)
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/main/messages", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Author, Body string
+			Attachments  []Attachment
+			// FEN-366: the id of the message this one quotes.
+			Quote int
+		}
+		if decode(w, r, &body) {
+			project := r.PathValue("id")
+			if _, err := s.Project(project); err != nil {
+				reply(w, nil, err)
+				return
+			}
+			m, err := s.PostMainQuoting(project, body.Author, body.Body, false, body.Attachments, body.Quote)
 			reply(w, m, err)
 		}
+	})
+	// FEN-441: the person approves or rejects a watcher proposal card, or
+	// (older clients) stops a watcher from its "started" notice ({msg} is its message id;
+	// decision approve, reject or stop). A rejected card may get its reason later:
+	// reject it again with the reason.
+	mux.HandleFunc("POST /v1/projects/{id}/main/proposals/{msg}", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Decision, Reason, Author string }
+		if decode(w, r, &body) {
+			project := r.PathValue("id")
+			if _, err := s.Project(project); err != nil {
+				reply(w, nil, err)
+				return
+			}
+			id, err := strconv.Atoi(r.PathValue("msg"))
+			if err != nil || id < 1 {
+				reply(w, nil, ErrInvalid)
+				return
+			}
+			m, err := s.DecideWatcher(project, id, body.Decision, body.Author, body.Reason)
+			reply(w, m, err)
+		}
+	})
+	// FEN-441: a project's watchers (declarations, stats, rejections).
+	mux.HandleFunc("GET /v1/projects/{id}/main/watchers", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		f, err := s.Watchers(project)
+		reply(w, f, err)
+	})
+	// FEN-334: a project's ingestions, their health and their events.
+	mux.HandleFunc("GET /v1/projects/{id}/ingestions", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		f, err := s.Ingestions(project)
+		wf, werr := s.Watchers(project)
+		if werr == nil {
+			stored := f
+			f = f.Declared(project, wf)
+			if r.URL.Query().Get("include_retired") == "1" {
+				f = f.WithRetired(project, wf, stored)
+			}
+		}
+		list := f.List()
+		if b, e := s.WatcherBook(project); e == nil {
+			list = list.WithLedger(b)
+		}
+		if werr == nil {
+			list = list.WithFaces(wf)
+		}
+		reply(w, list, err)
+	})
+	// One ingestion, for its modal: its status with logs and runs, and its
+	// events, newest page first (?before=<id>&limit=<n> for older ones).
+	mux.HandleFunc("GET /v1/projects/{id}/ingestions/{name}", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		before, _ := strconv.Atoi(r.URL.Query().Get("before"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		f, err := s.Ingestions(project)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		if wf, e := s.Watchers(project); e == nil {
+			f = f.Declared(project, wf).WithRetired(project, wf, f)
+		}
+		d, err := f.Detail(r.PathValue("name"), before, limit)
+		if b, e := s.WatcherBook(project); e == nil && err == nil {
+			d = d.WithLedger(b)
+		}
+		if l, e := s.WatcherLogic(project); e == nil && err == nil {
+			d = d.WithLogic(l)
+		}
+		reply(w, d, err)
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/ingestions/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		// FEN-456: Stop, from a trigger's detail page, retires it at once.
+		if r.PathValue("action") == "stop" {
+			var body struct{ Author string }
+			if decode(w, r, &body) {
+				err := s.StopWatcher(project, r.PathValue("name"), body.Author)
+				reply(w, map[string]bool{"stopped": err == nil}, err)
+			}
+			return
+		}
+		err := s.RequestIngestion(project, r.PathValue("name"), r.PathValue("action"))
+		reply(w, map[string]bool{"queued": err == nil}, err)
 	})
 	mux.HandleFunc("GET /v1/queue", func(w http.ResponseWriter, r *http.Request) {
 		queue, err := s.Queue()
 		reply(w, queue, err)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if r.Method != http.MethodHead && acceptsGzip(r.Header) {
+			compressed := &compressedResponse{ResponseWriter: w}
+			defer compressed.close()
+			w = compressed
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		// Only the resident socket's in-memory client calls this; refuse

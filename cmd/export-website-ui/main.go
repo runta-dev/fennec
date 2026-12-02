@@ -91,6 +91,10 @@ func export(root string) error {
 			return err
 		}
 	}
+	// The site's menu bar fox twitches with the app's own motion definition.
+	if err = copyFile(filepath.Join(source, "fox-motion.json"), filepath.Join(dest, "fox-motion.json")); err != nil {
+		return err
+	}
 	for _, name := range []string{"xterm-LICENSE", "addon-fit-LICENSE"} {
 		if err = copyFile(filepath.Join(source, "vendor", name), filepath.Join(dest, "vendor", name)); err != nil {
 			return err

@@ -1,7 +1,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync('native/macos/UI/panel.js','utf8');
-const swift=fs.readFileSync('native/macos/Fennec.swift','utf8');
-const frames=JSON.parse(swift.match(/foxMotionFrames: \[\[Double\]\] = (\[.*\])/)[1]);
+// Fennec.swift hands panel.js the frames from the shared definition.
+const motion=JSON.parse(fs.readFileSync('native/macos/UI/fox-motion.json','utf8'));
+const frames=motion.frames;
 let now=1000,id=0;const queued=new Map(),sent=[],listeners={};
 const node=()=>({attrs:{},style:{},setAttribute(key,value){this.attrs[key]=value;}});
 const base=node(),left=node(),right=node(),eyes=[node(),node()];
@@ -12,7 +13,7 @@ vm.runInContext(source.slice(source.indexOf('let foxMotionFrame =')),context);
 const frame=()=>{const callbacks=[...queued.values()];queued.clear();callbacks.forEach(fn=>fn());};
 context.window.requestFoxMotion();assert.equal(queued.size,0);assert.equal(sent.length,0);
 document.hidden=false;listeners.visibilitychange();frame();assert.equal(sent.length,0);frame();assert.deepEqual(sent,['fox-motion-ready']);
-context.window.animateFox({started:1000,duration:900,frames});const restLeft=left.attrs.d,restRight=right.attrs.d;
+context.window.animateFox({started:1000,duration:motion.duration_ms,frames});const restLeft=left.attrs.d,restRight=right.attrs.d;
 now=1108;frame();assert.notEqual(left.attrs.d,restLeft);assert.equal(right.attrs.d,restRight);assert.equal(fox.style.transform,'rotate(-2deg)');
 now=1360;frame();assert.equal(left.attrs.d,restLeft);assert.notEqual(right.attrs.d,restRight);assert.equal(fox.style.transform,'rotate(2deg)');
 now=1702;frame();assert.match(eyes[0].style.transform,/scaleY\(0\.1/);

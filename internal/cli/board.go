@@ -71,12 +71,15 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 	return transport.DialSocket(ctx, terminalstream.SocketBoard, "")
 }
 
-var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}$`)
+var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1|before=[0-9]{1,20}))?$`)
 
-// knowledgePath matches a project's knowledge endpoints. The bundle is files
-// agents write on the cloud computer; replication does not carry it, so the
-// Mac's local board never has it. It is always read in the cloud.
-var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/knowledge(?:/|$)`)
+// knowledgePath matches a project's knowledge endpoints, the Agenda tab's
+// read (FEN-470) included. The bundle is files agents write on the cloud
+// computer; replication does not carry it, so the Mac's local board never
+// has it. It is always read in the cloud. FEN-482: /agenda was left out, so
+// the Mac answered it from its own blank AGENDA.md and the tab said "No
+// agenda yet" while the cloud's had Direction, Dirty work and Not now.
+var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/(?:knowledge(?:/|$)|agenda(?:/|$))`)
 
 // agentsPath is the composer's agent list (FEN-145): the agents ready on the
 // cloud computer, where requests run. Answered by the Mac's local board, it
@@ -84,14 +87,35 @@ var knowledgePath = regexp.MustCompile(`^/v1/projects/[^/]+/knowledge(?:/|$)`)
 // computer has (inkwell, or Cursor signed in there) could not be picked (JAR-9).
 const agentsPath = "/v1/agents"
 
-// mainPath is the main channel (FEN-291): it lives on the cloud computer,
-// where its owner agents run, and is not replicated.
-var mainPath = regexp.MustCompile(`^/v1/main(?:/|$)`)
+// usagePath is what is left of the agents' subscriptions (FEN-472), as the
+// cloud computer's Magpie reads them: the owner agent and the requests run
+// there, on its accounts.
+const usagePath = "/v1/usage"
 
-// forPath sends knowledge, agent-list and main channel requests to the cloud board even from
-// a local client.
-func (b boardClient) forPath(path string) boardClient {
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || mainPath.MatchString(path)) {
+// mainPath is a project's main channel (FEN-291, per project since
+// FEN-298): it lives on the cloud computer, where its owner agents run, and
+// is not replicated. So does its Ingestions feed (FEN-334).
+var mainPath = regexp.MustCompile(`^(?:/v1/projects/[^/]+/(?:main|ingestions)(?:/|$)|/v1/main/heads(?:\?|$))`)
+
+// mainPostPath is a post to a project's main channel.
+var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
+
+// startPath is a write that gives a request a run: a new request (also one
+// an agent files with `queue new`, so only the cloud numbers requests,
+// FEN-438), a follow-up, a retry. Its agent starts in that write, on the cloud computer
+// where the board gives out runs (FEN-332), so the Mac sends it there rather
+// than into its replica, which would reach the cloud only by replication.
+var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file))?$`)
+var requestIndexPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/(?:index|changes)(?:/|$)`)
+
+// forCall sends knowledge, agent-list and main channel requests, and writes
+// that start work, to the cloud board even from a local client.
+func (b boardClient) forCall(method, path string) boardClient {
+	path, _, _ = strings.Cut(path, "?")
+	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
+		b.local = false
+	}
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
 		b.local = false
 	}
 	return b
@@ -130,8 +154,9 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
-		DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return b.dial(ctx) },
-		DisableKeepAlives: true,
+		DialContext:        func(ctx context.Context, _, _ string) (net.Conn, error) { return b.dial(ctx) },
+		DisableKeepAlives:  true,
+		DisableCompression: b.local,
 	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	request, err := http.NewRequestWithContext(ctx, method, "http://board.fennec"+path, payload)
 	if err != nil {
@@ -204,11 +229,29 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		if err != nil {
 			return nil, err
 		}
-		wait := min(time.Duration(params.WaitMS)*time.Millisecond, board.MaxSyncWait)
+		// The stamp covers the sync status too, so the window can wait long
+		// and still see the offline badge on time (FEN-468: it re-read the
+		// board every 2 s to catch that).
+		wait := min(time.Duration(params.WaitMS)*time.Millisecond, board.MaxViewWait)
 		if params.Since == "" {
 			wait = 0
 		}
-		return map[string]string{"stamp": store.WaitChange(ctx, params.Since, wait)}, nil
+		// A long wait ends when the board it watches may be replaced (the
+		// account or the daemon's services change), so the window switches
+		// boards without waiting it out.
+		held, release := s.boardLifetime(ctx)
+		defer release()
+		if s.account != nil {
+			changed := s.account.Changes()
+			go func() {
+				select {
+				case <-changed:
+					release()
+				case <-held.Done():
+				}
+			}()
+		}
+		return map[string]string{"stamp": store.WaitView(held, params.Since, wait)}, nil
 	}
 	c.Additional["board.threads"] = func(_ context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
@@ -330,7 +373,24 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 					return nil, board.ErrInvalid
 				}
 			}
-			return service.forPath(params.Path).call(ctx, params.Method, params.Path, body)
+			// A Mac agent's own writes stay in its scoped board.
+			callMethod := params.Method
+			if method == "board.agent.call" {
+				callMethod = ""
+			}
+			remote := service.forCall(callMethod, params.Path)
+			// FEN-294: images pasted into the main channel were imported
+			// into this Mac's board; the channel and its owner agent are on
+			// the cloud computer, so send the files there first. The same
+			// goes for a new request or follow-up (FEN-332).
+			if params.Method == "POST" && (mainPostPath.MatchString(params.Path) || startPath.MatchString(params.Path)) && !remote.local && body != nil {
+				if local, err := s.scopedBoard(params.Scope); err == nil {
+					if err := pushMainAttachments(ctx, remote, local, params.Body); err != nil {
+						return nil, err
+					}
+				}
+			}
+			return remote.call(ctx, params.Method, params.Path, body)
 		}
 	}
 	c.Additional["account.organizations"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
@@ -431,7 +491,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			if p.Repository != "" {
 				intro += fmt.Sprintf(" (github.com/%s; use a checkout under ~/repos/%s, cloning it if missing)", p.Repository, p.Repository)
 			}
-			intro += fmt.Sprintf(". What earlier agents learned about it is in ~/.fen/board/projects/%s/knowledge/.", p.ID)
+			intro += fmt.Sprintf(". What earlier agents learned about it is in ~/.fen/board/projects/%s/knowledge/; its TASTE.md (how the person likes things) and AGENDA.md (what the project is for and what is being worked on) apply to all work, as does ~/.fen/board/knowledge/TASTE.md (the person's taste in all projects; the project's TASTE.md wins where they differ).", p.ID)
 			if message == "" {
 				message = intro + " Wait for instructions."
 			} else {

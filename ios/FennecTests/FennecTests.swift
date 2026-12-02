@@ -1,8 +1,41 @@
+import UIKit
 import XCTest
 @testable import Fennec
 
 @MainActor
 final class FennecTests: XCTestCase {
+    func testProjectHomeEndsLoadingOnEmptyAndFailure() {
+        let queues = QueueStore(core: nil)
+        XCTAssertEqual(queues.homeState, .loading)
+        queues.loaded = true
+        XCTAssertEqual(queues.homeState, .empty)
+        queues.unavailable = true
+        XCTAssertEqual(queues.homeState, .failed)
+        queues.projects = [BoardProject(id: "example", key: "EX", name: "Example", workers: [])]
+        XCTAssertEqual(queues.homeState, .ready)
+        queues.unavailable = false
+        XCTAssertEqual(queues.homeState, .ready)
+    }
+    func testProfileReadsAnHTTPSAvatarURLOnly() {
+        let url = "https://lh3.googleusercontent.com/a/x=s96-c"
+        let google = Profile(object: ["display_name": "Shiqi Mei", "email": "s@x.com", "avatar_url": url])
+        XCTAssertEqual(google.avatarURL, url)
+        XCTAssertEqual(google.initials, "SM")
+        for avatar: Any in [NSNull(), "", "http://x/a.png", "https://", 7] {
+            XCTAssertNil(Profile(object: ["email": "s@x.com", "avatar_url": avatar]).avatarURL, "\(avatar)")
+        }
+        XCTAssertNil(Profile(object: ["email": "s@x.com"]).avatarURL)
+    }
+
+    func testAvatarFallsBackToInitialsUntilThePictureLoads() {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { _ in }
+        XCTAssertNil(AvatarImages.shown(url: nil, pixels: 150, loaded: picture), "no avatar_url: initials")
+        XCTAssertNil(AvatarImages.shown(url: "https://a/never-loaded.png", pixels: 150, loaded: nil), "loading or failed: initials")
+        XCTAssertNotNil(AvatarImages.shown(url: "https://a/1.png", pixels: 150, loaded: picture))
+        XCTAssertEqual(AvatarImages.pixels(size: 50, scale: 3), 150)
+        XCTAssertEqual(AvatarImages.pixels(size: 28, scale: 2), 56)
+    }
+
     func testNewSessionStartsWithoutAnInitialPrompt() async throws {
         let store = SessionStore.demo()
         let id = try await store.launch(agent: .codex)

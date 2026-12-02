@@ -47,6 +47,10 @@ type desktopPreferences struct {
 	// The Agents view's Get started card: hidden by the user, or finished.
 	GetStartedHidden bool `json:"get_started_hidden,omitempty"`
 	GetStartedDone   bool `json:"get_started_done,omitempty"`
+	// FennecDesktop starts the Fennec Desktop window (Contents/MacOS/fennec-desktop)
+	// when the bundle carries it. Off unless the user turns it on (FEN-320); a
+	// stale fennec_terminal field from before FEN-171 does not count.
+	FennecDesktop bool `json:"fennec_desktop,omitempty"`
 }
 
 // magpieFor reports whether Magpie serves agent: on in Settings, not turned off
@@ -232,6 +236,7 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			PredictiveEcho   *string         `json:"predictive_echo"`
 			GetStartedHidden *bool           `json:"get_started_hidden"`
 			GetStartedDone   *bool           `json:"get_started_done"`
+			FennecDesktop    *bool           `json:"fennec_desktop"`
 		}
 		if json.Unmarshal(raw, &request) != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid settings"}
@@ -292,6 +297,9 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		if request.GetStartedDone != nil && !importing {
 			// Completion records a successful first use, not current cloud readiness.
 			next.GetStartedDone = next.GetStartedDone || *request.GetStartedDone
+		}
+		if request.FennecDesktop != nil && !importing {
+			next.FennecDesktop = *request.FennecDesktop
 		}
 		if request.SSHNoDelay != nil && !importing {
 			next.NoSSHNoDelay = !*request.SSHNoDelay

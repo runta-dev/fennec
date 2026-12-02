@@ -3,6 +3,7 @@ import SwiftUI
 /// 34 Queue settings: the desktop's settings as a grouped list.
 struct QueueSettingsView: View {
     @Environment(QueueStore.self) private var queues
+    @Environment(SessionStore.self) private var sessions
     @Environment(\.dismiss) private var dismiss
     var projectID: String
     @Binding var path: [QueueRoute]
@@ -28,23 +29,10 @@ struct QueueSettingsView: View {
                     }
                     GroupHeader(title: L10n.text("desktop.queue")).padding(.horizontal, -18)
                     ListCard {
-                        ListRow(title: L10n.text("desktop.at_once"), subtitle: L10n.text("desktop.at_once_hint")) {
-                            Stepper(value: Binding(get: { project.queue }, set: { v in save(project, ["queue": v]) }), in: 1...10) {
-                                Text("\(project.queue)").monospacedDigit()
-                            }
-                            .fixedSize()
-                            .accessibilityIdentifier("queue-limit")
-                        }
-                        ListRow(title: L10n.text("desktop.paused"), subtitle: L10n.text("desktop.pause_hint")) {
-                            Toggle("", isOn: Binding(get: { project.paused }, set: { v in Task { await queues.setPaused(project.id, v) } }))
-                                .labelsHidden().tint(Theme.accent)
-                        }
                         Button { path.append(.workers(project.id)) } label: {
                             ListRow(title: L10n.text("desktop.agents")) { trailing(project.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
                         }.buttonStyle(.plain)
-                        Button { path.append(.tags(project.id)) } label: {
-                            ListRow(title: L10n.text("desktop.tags"), showDivider: false) { trailing("\(project.tags.count)") }
-                        }.buttonStyle(.plain)
+                        dispatchRows(project)
                     }
                     ListCard {
                         Button { path.append(.knowledge(project.id)) } label: {
@@ -66,6 +54,7 @@ struct QueueSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .onAppear { name = project.name; summary = project.description ?? ""; repository = project.repository ?? "" }
+            .task { await sessions.loadCloudAgentsIfStale() }
             .alert(L10n.text("desktop.delete_queue_title", values: ["name": project.name]), isPresented: $confirmDelete) {
                 Button(L10n.text("desktop.delete_queue"), role: .destructive) {
                     Task { if await queues.delete(project.id) { path.removeAll() } }
@@ -73,6 +62,50 @@ struct QueueSettingsView: View {
                 Button(L10n.text("desktop.cancel"), role: .cancel) {}
             } message: { Text(L10n.text("desktop.delete_queue_detail")) }
             .queueActionAlert()
+        }
+    }
+
+    /// FEN-491: one agent for every thread, or several picked by what is
+    /// left of each plan among the ones turned on here (#896). The choices
+    /// are every agent that can start on the cloud computer.
+    @ViewBuilder private func dispatchRows(_ project: BoardProject) -> some View {
+        let single = project.singleAgent
+        let pool = project.pool
+        let agents = sessions.readyAgents + (pool + [single].compactMap { $0 }).filter { !sessions.readyAgents.contains($0) }
+        ListRow(title: L10n.text("desktop.dispatch")) {
+            Picker("", selection: Binding(
+                get: { single != nil },
+                set: { one in save(project, ["dispatch": one ? "single" : "multiple"]) }
+            )) {
+                Text(L10n.text("desktop.dispatch_single")).tag(true)
+                Text(L10n.text("desktop.dispatch_multiple")).tag(false)
+            }.labelsHidden().tint(Theme.fg2)
+        }
+        if let single {
+            ListRow(title: L10n.text("desktop.agent"), showDivider: false) {
+                Picker("", selection: Binding(
+                    get: { single },
+                    set: { kind in save(project, ["dispatch": "single", "agent": kind.launcherID]) }
+                )) {
+                    ForEach(agents) { Text($0.displayName).tag($0) }
+                }.labelsHidden().tint(Theme.fg2)
+            }
+        } else {
+            ForEach(Array(agents.enumerated()), id: \.element) { index, kind in
+                let on = pool.contains(kind)
+                ListRow(title: kind.displayName, showDivider: index < agents.count - 1) {
+                    Toggle("", isOn: Binding(
+                        get: { on },
+                        set: { now in
+                            let next = now ? pool + [kind] : pool.filter { $0 != kind }
+                            guard !next.isEmpty else { return }
+                            save(project, ["dispatch": "multiple", "agents": next.map(\.launcherID)])
+                        }
+                    )).labelsHidden().tint(Theme.accent)
+                    // #896: never none; the last one stays on.
+                    .disabled(on && pool.count == 1)
+                }
+            }
         }
     }
 
@@ -166,90 +199,6 @@ struct QueueWorkersView: View {
             .toolbar(.hidden, for: .tabBar)
             .queueActionAlert()
         }
-    }
-}
-
-/// 35b Tags: add, rename, delete, reorder.
-struct QueueTagsView: View {
-    @Environment(QueueStore.self) private var queues
-    var projectID: String
-    @State private var adding = ""
-    @State private var renaming: BoardTag?
-    @State private var newLabel = ""
-
-    var body: some View {
-        if let project = queues.project(projectID) {
-            List {
-                Section {
-                    ForEach(project.tags) { tag in
-                        Button { renaming = tag; newLabel = tag.label } label: { Text(tag.label).foregroundStyle(Theme.fg) }
-                            .listRowBackground(Theme.surface)
-                    }
-                    .onMove { from, to in
-                        var tags = project.tags; tags.move(fromOffsets: from, toOffset: to)
-                        Task { await queues.setTags(project.id, tags) }
-                    }
-                    .onDelete { offsets in
-                        var tags = project.tags; tags.remove(atOffsets: offsets)
-                        guard !tags.isEmpty else { return }
-                        Task { await queues.setTags(project.id, tags) }
-                    }
-                    HStack {
-                        Image(systemName: "plus").regularIconWeight().foregroundStyle(Theme.fg3)
-                        TextField(L10n.text("ios.add_tag"), text: $adding).submitLabel(.done).onSubmit { add(project) }
-                    }
-                    .listRowBackground(Theme.surface)
-                    .disabled(project.tags.count >= 12)
-                } footer: {
-                    Text(L10n.text("desktop.tags_hint")).font(.system(size: 12.5)).foregroundStyle(Theme.fg3)
-                }
-                Section {
-                    Button(L10n.text("desktop.reset_tags")) {
-                        Task { await queues.setTags(project.id, [BoardTag(id: "bug", label: L10n.text("desktop.tag_bug")),
-                                                                 BoardTag(id: "feature", label: L10n.text("desktop.tag_feature")),
-                                                                 BoardTag(id: "discussion", label: L10n.text("desktop.tag_discussion"))]) }
-                    }
-                    .foregroundStyle(Theme.accent)
-                    .listRowBackground(Theme.surface)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .pageBackground()
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle(L10n.text("desktop.tags"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .alert(L10n.text("ios.rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("", text: $newLabel)
-                Button(L10n.text("ios.save")) {
-                    guard let renaming, !newLabel.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                    let tags = project.tags.map { $0.id == renaming.id ? BoardTag(id: $0.id, label: String(newLabel.prefix(24))) : $0 }
-                    Task { await queues.setTags(project.id, tags) }
-                }
-                Button(L10n.text("desktop.cancel"), role: .cancel) {}
-            }
-            .queueActionAlert()
-        }
-    }
-
-    private func add(_ project: BoardProject) {
-        let label = String(adding.trimmingCharacters(in: .whitespaces).prefix(24))
-        guard !label.isEmpty else { return }
-        let id = Self.tagID(label, taken: Set(project.tags.map(\.id)))
-        adding = ""
-        Task { await queues.setTags(project.id, project.tags + [BoardTag(id: id, label: label)]) }
-    }
-
-    /// A board tag id (`^[a-z0-9][a-z0-9-]{0,23}$`) from a label.
-    static func tagID(_ label: String, taken: Set<String>) -> String {
-        var base = label.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? String($0) : "-" }.joined()
-        base = base.split(separator: "-").joined(separator: "-")
-        if base.isEmpty { base = "tag" }
-        base = String(base.prefix(20))
-        var id = base
-        var i = 2
-        while taken.contains(id) { id = "\(base)-\(i)"; i += 1 }
-        return id
     }
 }
 
@@ -351,13 +300,39 @@ struct KnowledgeView: View {
         let concepts = (queues.knowledge[projectID] ?? []).filter {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || ($0.body ?? "").localizedCaseInsensitiveContains(query)
         }
-        let groups = Dictionary(grouping: concepts) { $0.type ?? "" }
+        // FEN-449: TASTE and GOAL first, in the board's order, under their own header.
+        // FEN-454: the taste shared by all projects above them, under its own header.
+        let global = concepts.filter { $0.global == true }
+        let fixed = concepts.filter { $0.fixed == true && $0.global != true }
+        let groups = Dictionary(grouping: concepts.filter { $0.fixed != true }) { $0.type ?? "" }
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if queues.knowledge[projectID] == nil {
                     ListSkeleton().padding(.horizontal, -16)
                 } else if concepts.isEmpty {
                     Text(L10n.text("desktop.nothing_here")).font(.rowBody).foregroundStyle(Theme.fg2).padding(.top, 30)
+                }
+                if !global.isEmpty {
+                    GroupHeader(title: L10n.text("desktop.k_global"), count: global.count).padding(.horizontal, -18)
+                    ListCard {
+                        ForEach(Array(global.enumerated()), id: \.element.id) { index, concept in
+                            Button { path.append(.concept(projectID, concept.id)) } label: {
+                                ListRow(title: concept.title, subtitle: L10n.text("desktop.k_global_note"), showDivider: index < global.count - 1)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if !fixed.isEmpty {
+                    GroupHeader(title: L10n.text(global.isEmpty ? "desktop.k_fixed" : "desktop.k_project_fixed"), count: fixed.count).padding(.horizontal, -18)
+                    ListCard {
+                        ForEach(Array(fixed.enumerated()), id: \.element.id) { index, concept in
+                            Button { path.append(.concept(projectID, concept.id)) } label: {
+                                ListRow(title: concept.title, subtitle: concept.description, showDivider: index < fixed.count - 1)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
                 ForEach(groups.keys.sorted { (Self.order.firstIndex(of: $0) ?? 9, $0) < (Self.order.firstIndex(of: $1) ?? 9, $1) }, id: \.self) { type in
                     let items = (groups[type] ?? []).sorted { ($0.status == "deprecated" ? 1 : 0, $0.title) < ($1.status == "deprecated" ? 1 : 0, $1.title) }

@@ -1,7 +1,6 @@
 package channel
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,13 +14,13 @@ import (
 var ErrOff = errors.New("channel is off")
 
 // Deliver files feedback as a new request in the channel's project: an
-// ordinary request whose first message has an external author (FEN-222),
-// tagged Feedback, the channel's kind and the channel's own tags. The reply
+// ordinary request whose first message has an external author (FEN-222).
+// The reply
 // ref stays in the channel store on the cloud computer: the board replicates
 // to Macs, and an email address has no business there.
 func Deliver(home string, spec ChannelSpec, fb Feedback) (board.Request, error) {
 	s := board.Store{Home: home, Role: "cloud"}
-	tags, on, err := channelTags(s, spec)
+	on, err := channelOn(s, spec)
 	if err != nil {
 		return board.Request{}, err
 	}
@@ -33,7 +32,7 @@ func Deliver(home string, spec ChannelSpec, fb Feedback) (board.Request, error) 
 	if fb.Title != "" {
 		title = Title(fb.Title)
 	}
-	req, err := s.PostFeedbackTagged(spec.Project, from, title, Body(spec, fb), tags)
+	req, err := s.PostFeedback(spec.Project, from, title, Body(spec, fb))
 	if err != nil {
 		return req, err
 	}
@@ -46,71 +45,20 @@ func Deliver(home string, spec ChannelSpec, fb Feedback) (board.Request, error) 
 	return req, err
 }
 
-// channelTags is what Settings › Channels (FEN-228) says about the channel:
-// the board project's channel with the same id gives its tags and its on/off
-// switch. Without one, the config's tags are used (added to the project if
-// it lacks them) and the channel is on unless the config disables it.
-func channelTags(s board.Store, spec ChannelSpec) ([]string, bool, error) {
+// channelOn is what Settings › Channels (FEN-228) says about the channel:
+// the board project's channel with the same id gives its on/off switch.
+// Without one, the channel is on unless the config disables it.
+func channelOn(s board.Store, spec ChannelSpec) (bool, error) {
 	p, err := s.Project(spec.Project)
 	if err != nil {
-		return nil, false, fmt.Errorf("project %s: %w", spec.Project, err)
+		return false, fmt.Errorf("project %s: %w", spec.Project, err)
 	}
 	for _, ch := range p.Channels {
 		if ch.ID == spec.ID {
-			return ch.Tags, ch.On && !spec.Disabled, nil
+			return ch.On && !spec.Disabled, nil
 		}
 	}
-	if spec.Disabled {
-		return nil, false, nil
-	}
-	return spec.Tags, true, ensureTags(s, spec.Project, spec.Tags)
-}
-
-// ensureTags adds the channel's tags the project lacks ("Feedback" gets the
-// id "feedback"), so TagsFor accepts them.
-func ensureTags(s board.Store, project string, names []string) error {
-	p, err := s.Project(project)
-	if err != nil {
-		return fmt.Errorf("project %s: %w", project, err)
-	}
-	added := false
-	for _, name := range names {
-		if _, ok := board.TagFor(p, name); ok {
-			continue
-		}
-		label := strings.TrimSpace(name)
-		id := tagID(label)
-		if id == "" {
-			return fmt.Errorf("tag %q: can't make an id from it", name)
-		}
-		p.Tags = append(p.Tags, board.Tag{ID: id, Label: label})
-		added = true
-	}
-	if !added {
-		return nil
-	}
-	change, _ := json.Marshal(map[string]any{"tags": p.Tags})
-	_, err = s.UpdateProject(project, change)
-	return err
-}
-
-func tagID(label string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(label) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case r == ' ' || r == '-' || r == '_':
-			if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
-				b.WriteByte('-')
-			}
-		}
-	}
-	id := b.String()
-	if len(id) > 24 {
-		id = id[:24]
-	}
-	return strings.Trim(id, "-")
+	return !spec.Disabled, nil
 }
 
 // Title is the request title: the feedback's first non-empty line, cut short.

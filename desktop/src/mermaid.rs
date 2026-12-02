@@ -22,6 +22,10 @@ const NAME: &str = "mermaid";
 /// sharp on Retina screens; they are drawn at their layout size.
 const RASTER_SCALE: f32 = 2.0;
 
+/// The smallest a diagram is drawn at, as a multiple of its natural size
+/// (labels are 14 px there, so about 10.5 px at this scale).
+const MIN_SCALE: f32 = 0.75;
+
 pub struct MermaidPlugin;
 
 /// One theme's rendering of a fence.
@@ -156,17 +160,25 @@ impl MarkdownPlugin for MermaidPlugin {
         } else {
             &diagram.light
         };
-        // Natural size, shrunk to the column when wider (keeping its shape).
+        // Natural size, shrunk to the column when wider (keeping its shape),
+        // but no smaller than MIN_SCALE: a long `flowchart LR` in a chat
+        // bubble would otherwise get 5 px labels (FEN-396). Past that it
+        // scrolls sideways; vertical wheel moves still scroll the page.
+        let at = node.source_range().map_or(0, |r| r.start);
         div()
+            .id(("mermaid", at))
             .my_1()
             .p_2()
             .w_full()
             .rounded_md()
             .border_1()
             .border_color(c("f_line"))
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
             .child(
                 img(ImageSource::Image(drawn.image.clone()))
                     .w_full()
+                    .min_w(px(drawn.width * MIN_SCALE))
                     .max_w(px(drawn.width))
                     .aspect_ratio(drawn.width / drawn.height)
                     .object_fit(ObjectFit::Contain),
@@ -226,6 +238,19 @@ mod tests {
         let dark = std::str::from_utf8(d.dark.image.bytes()).unwrap();
         let first = &dark[dark.find("<rect ").unwrap()..];
         assert!(first[..first.find("/>").unwrap()].contains("fill=\"none\""));
+    }
+
+    /// FEN-396: the two diagrams the owner agent posted in the channel.
+    #[test]
+    fn the_channel_test_diagrams_draw_with_chinese_labels() {
+        let flow = "flowchart LR\n    A[你在频道发消息] --> B[owner agent]\n    B --> C{是要做的事吗?}\n    C -->|是| D[开 thread]\n    D --> E[coding agent 干活]\n    E --> F[待验收]\n    F --> G[你点 Mark done]\n    C -->|否| H[直接回复你]";
+        let seq = "sequenceDiagram\n    participant 你\n    participant Owner as owner agent\n    participant Agent as coding agent\n    你->>Owner: 提需求\n    Owner->>Agent: 开 FEN-N\n    Agent-->>Owner: 进入 review\n    Owner-->>你: 背景 / 结果 / 怎么验收";
+        let pie = "pie title FEN-264 时间分布\n    \"实现\" : 35\n    \"测试\" : 25";
+        for (source, label) in [(flow, "你在频道发消息"), (seq, "提需求"), (pie, "实现")] {
+            let d = diagram(source).unwrap_or_else(|| panic!("{source}"));
+            let svg = std::str::from_utf8(d.light.image.bytes()).unwrap();
+            assert!(svg.contains(label), "{label}");
+        }
     }
 
     #[test]

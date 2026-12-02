@@ -2,9 +2,14 @@ package board
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,7 +22,10 @@ import (
 // agent on the cloud computer; messages posted while it works interrupt it
 // and are handed to it, and it answers in the channel. The channel lives on
 // the cloud computer only (like knowledge): it is not replicated, and the
-// Mac's daemon forwards /v1/main to the cloud board.
+// Mac's daemon forwards /v1/projects/{id}/main to the cloud board.
+//
+// Since FEN-298 every project has its own channel and owner agent, with its
+// own history, and the agent sees only its project's threads.
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
@@ -25,9 +33,86 @@ type MainMessage struct {
 	Author string `json:"author"`
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
-	Agent bool      `json:"agent,omitempty"`
-	Body  string    `json:"body"`
-	At    time.Time `json:"at"`
+	Agent bool `json:"agent,omitempty"`
+	// Model is the model an owner agent's message was written on, a
+	// Magpie id such as codex/gpt-6-astra (FEN-485).
+	Model  string `json:"model,omitempty"`
+	Notice string `json:"notice,omitempty"`
+	// System marks a thread event (FEN-312, see main_events.go): neither the
+	// person's nor the owner agent's. Like a person's message it starts an
+	// owner agent; Event says what happened.
+	System bool       `json:"system,omitempty"`
+	Event  *MainEvent `json:"event,omitempty"`
+	// Quiet marks an ingestion's wake-up of the owner agent (FEN-334, see
+	// ingestions.go): System too, it starts a run, but clients never see
+	// it (Visible); Wake says what it is about.
+	Quiet bool       `json:"quiet,omitempty"`
+	Wake  *OwnerWake `json:"wake,omitempty"`
+	Body  string     `json:"body"`
+	// Attachments are the images the person pasted with the message
+	// (FEN-294). Their files are on the cloud computer before the message
+	// is: the Mac's daemon uploads them first.
+	Attachments []Attachment `json:"attachments,omitempty"`
+	At          time.Time    `json:"at"`
+	// Reviews are the threads (request numbers) an owner agent's reply asks
+	// the person to accept: it reports their "→ review" event (FEN-338).
+	// Clients show Mark done for these only, never for a thread the text
+	// merely names.
+	Reviews []int `json:"reviews,omitempty"`
+	// ReplyTo are the ids of the thread events an owner agent's reply
+	// answers (FEN-338).
+	ReplyTo []int `json:"reply_to,omitempty"`
+	// ReviewItems anchor some of Reviews inside Body (FEN-338): a list of
+	// threads to accept, one item each, gets each item's Mark done right
+	// after that item instead of under the message.
+	ReviewItems []ReviewItem `json:"review_items,omitempty"`
+	// Quote is the earlier message the person replied to (FEN-366, a
+	// quote reply like Grok Bot's): its id and a copy of its start, taken
+	// when the reply was posted, so clients can draw the quote and the
+	// owner agent can read it even when the original is not loaded.
+	Quote *MainQuote `json:"quote,omitempty"`
+	// Watchers name the ingestions whose findings alone woke the run that
+	// posted this owner agent reply (FEN-410), e.g. ["board-patrol"]:
+	// retained for trigger history and feedback attribution.
+	Watchers []string `json:"watchers,omitempty"`
+	// Proposal makes an owner agent's message a watcher proposal card
+	// (FEN-441): Body says why; the person approves or rejects it.
+	Proposal *WatcherProposal `json:"proposal,omitempty"`
+}
+
+// MainQuote is the message a reply quotes (FEN-366).
+type MainQuote struct {
+	ID     int    `json:"id"`
+	Author string `json:"author"`
+	// Agent: the quoted message is the owner agent's.
+	Agent bool `json:"agent,omitempty"`
+	// Body is the start of the quoted message, at most MainQuoteRunes.
+	Body string `json:"body"`
+	// Images is how many images the quoted message carries.
+	Images int `json:"images,omitempty"`
+}
+
+// MainQuoteRunes caps the copy of a quoted message kept with the reply:
+// enough for the owner agent to know what is being answered (the whole
+// message is in the channel's history), small for clients.
+const MainQuoteRunes = 1000
+
+// quoteOf copies the start of m for a reply that quotes it.
+func quoteOf(m MainMessage) *MainQuote {
+	body := strings.TrimSpace(m.Body)
+	if r := []rune(body); len(r) > MainQuoteRunes {
+		body = strings.TrimSpace(string(r[:MainQuoteRunes])) + "…"
+	}
+	return &MainQuote{ID: m.ID, Author: m.Author, Agent: m.Agent, Body: body, Images: len(m.Attachments)}
+}
+
+// ReviewItem is one item of a review list in an owner agent's reply: its
+// thread, and the byte offset in Body where the item's text ends (the
+// button goes there). Items are in Body order; a client that doesn't know
+// them shows the whole Body and Reviews under it.
+type ReviewItem struct {
+	Number int `json:"number"`
+	End    int `json:"end"`
 }
 
 // MainChannel is the channel as clients read it.
@@ -36,9 +121,24 @@ type MainChannel struct {
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
-	Handled int `json:"handled"`
+	Handled  int  `json:"handled"`
+	InFlight *int `json:"in_flight,omitempty"`
 	// Next numbers the next message.
 	Next int `json:"next"`
+	// Ends is where each thread's latest run ended when events were last
+	// noted (request number → runEnd), so each end is posted once (FEN-312).
+	// Null until the first look; an empty map after it (so no omitempty).
+	Ends map[string]string `json:"ends"`
+	// ReviewsLinked: the replies posted before FEN-338 have been linked to
+	// the review events they answer (LinkMainReviews), once.
+	ReviewsLinked bool `json:"reviews_linked,omitempty"`
+	// ItemsAnchored: review-list items dropped before FEN-412 (their thread
+	// was already done when the list was posted) have been anchored
+	// (AnchorMainItems), once.
+	ItemsAnchored bool `json:"items_anchored,omitempty"`
+	// Older is set only on a page read (FEN-358, Page): the channel has
+	// messages before the first one returned. Never stored.
+	Older bool `json:"older,omitempty"`
 }
 
 // MainKeep is how many messages the channel keeps.
@@ -47,13 +147,31 @@ const MainKeep = 500
 // MainMaxBody caps one message.
 const MainMaxBody = 16000
 
-func (s Store) mainPath() string { return filepath.Join(s.root(), "main", "channel.json") }
+// MainDir is where a project's channel and its owner agents' working
+// directory live.
+func (s Store) MainDir(project string) string {
+	return filepath.Join(s.root(), "main", "projects", project)
+}
 
-// mainLock serializes channel writers: the board API, the runner and the
-// owner agent's tool. It is separate from the board lock, so a busy board
-// never delays the channel.
-func (s Store) mainLock() (func(), error) {
-	dir := filepath.Dir(s.mainPath())
+func (s Store) mainPath(project string) string {
+	return filepath.Join(s.MainDir(project), "channel.json")
+}
+
+// legacyMainPath is the one channel of the whole board before FEN-298.
+func (s Store) legacyMainPath() string { return filepath.Join(s.root(), "main", "channel.json") }
+
+func checkMainProject(project string) error {
+	if !projectID.MatchString(project) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// mainLock serializes a channel's writers: the board API, the runner and
+// the owner agent's tool. It is separate from the board lock, so a busy
+// board never delays the channel.
+func (s Store) mainLock(project string) (func(), error) {
+	dir := s.MainDir(project)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -68,10 +186,28 @@ func (s Store) mainLock() (func(), error) {
 	return func() { syscall.Flock(int(file.Fd()), syscall.LOCK_UN); file.Close() }, nil
 }
 
-// Main reads the main channel; an empty one before the first message.
-func (s Store) Main() (MainChannel, error) {
+// Main reads a project's channel; an empty one before the first message.
+func (s Store) Main(project string) (MainChannel, error) {
+	c, err := s.readMain(project)
+	if err != nil {
+		return c, err
+	}
+	for _, message := range c.Messages {
+		for _, attachment := range message.Attachments {
+			if attachment.Thumbnail != "" {
+				return s.changeMain(project, func(*MainChannel) error { return nil })
+			}
+		}
+	}
+	return c, nil
+}
+
+func (s Store) readMain(project string) (MainChannel, error) {
 	var c MainChannel
-	err := readJSON(s.mainPath(), &c)
+	if err := checkMainProject(project); err != nil {
+		return c, err
+	}
+	err := readJSON(s.mainPath(project), &c)
 	if errors.Is(err, ErrNotFound) {
 		err = nil
 	}
@@ -84,36 +220,102 @@ func (s Store) Main() (MainChannel, error) {
 	return c, err
 }
 
-func (s Store) changeMain(change func(*MainChannel) error) (MainChannel, error) {
-	unlock, err := s.mainLock()
+func (s Store) changeMain(project string, change func(*MainChannel) error) (MainChannel, error) {
+	if err := checkMainProject(project); err != nil {
+		return MainChannel{}, err
+	}
+	unlock, err := s.mainLock(project)
 	if err != nil {
 		return MainChannel{}, err
 	}
 	defer unlock()
-	c, err := s.Main()
+	c, err := s.readMain(project)
 	if err != nil {
 		return c, err
 	}
 	if err = change(&c); err != nil {
 		return c, err
 	}
+	all := c.Messages
 	if len(c.Messages) > MainKeep {
 		c.Messages = append([]MainMessage(nil), c.Messages[len(c.Messages)-MainKeep:]...)
 	}
-	if err = writeJSON(s.mainPath(), c); err != nil {
+	if err = s.writeMain(project, &c); err != nil {
 		return c, err
 	}
+	// Every message also goes into its day's record (FEN-310), which keeps
+	// what channel.json drops. A failure there never loses the post: the
+	// next change, or the runner's start, stores what is missing.
+	logArchive(project, s.archiveMessages(project, all))
 	notifyChanged()
 	return c, nil
 }
 
-// PostMain adds a message to the main channel: the person's (agent false),
-// which wakes an owner agent, or the owner agent's answer.
-func (s Store) PostMain(author, body string, agent bool) (MainMessage, error) {
+func (s Store) writeMain(project string, channel *MainChannel) error {
+	for _, message := range channel.Messages {
+		for _, attachment := range message.Attachments {
+			if attachment.Thumbnail == "" {
+				continue
+			}
+			if !attachmentID.MatchString(attachment.ID) {
+				return ErrInvalid
+			}
+			if err := writeJSON(s.thumbnailPath(attachment.ID), attachment.Thumbnail); err != nil {
+				return err
+			}
+		}
+	}
+	bare := channel.Bare()
+	if err := writeJSON(s.mainPath(project), bare); err != nil {
+		return err
+	}
+	*channel = bare
+	return nil
+}
+
+func (s Store) MainForUI(channel MainChannel) MainChannel {
+	channel = channel.Bare()
+	for index := range channel.Messages {
+		for image := range channel.Messages[index].Attachments {
+			attachment := &channel.Messages[index].Attachments[image]
+			attachment.Thumbnail = s.RefreshThumbnail(*attachment)
+		}
+	}
+	return channel
+}
+
+// PostMain adds a message to a project's channel: the person's (agent
+// false), which wakes its owner agent, or the owner agent's answer.
+func (s Store) PostMain(project, author, body string, agent bool) (MainMessage, error) {
+	return s.PostMainWith(project, author, body, agent, nil)
+}
+
+// PostMainWith is PostMain with images (FEN-294). Each must already be on
+// this computer; a message may be only images.
+func (s Store) PostMainWith(project, author, body string, agent bool, images []Attachment) (MainMessage, error) {
+	return s.PostMainQuoting(project, author, body, agent, images, 0)
+}
+
+// PostMainQuoting is PostMainWith for a reply that quotes message quote
+// (FEN-366; 0 quotes nothing). The quoted message must be in the channel
+// and be the person's or the owner agent's, not a thread event or a quiet
+// wake-up.
+func (s Store) PostMainQuoting(project, author, body string, agent bool, images []Attachment, quote int) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
-	if body == "" || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 {
+	if err := checkMainProject(project); err != nil {
+		return MainMessage{}, err
+	}
+	if (body == "" && len(images) == 0) || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 {
 		return MainMessage{}, ErrInvalid
+	}
+	var attachments []Attachment
+	if len(images) > 0 {
+		valid, err := s.validateAttachments(images)
+		if err != nil {
+			return MainMessage{}, err
+		}
+		attachments = valid
 	}
 	if author == "" {
 		author = "you"
@@ -122,8 +324,15 @@ func (s Store) PostMain(author, body string, agent bool) (MainMessage, error) {
 		}
 	}
 	var m MainMessage
-	_, err := s.changeMain(func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, At: s.now()}
+	_, err := s.changeMain(project, func(c *MainChannel) error {
+		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
+		if quote > 0 {
+			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
+			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].System || c.Messages[i].Quiet {
+				return ErrInvalid
+			}
+			m.Quote = quoteOf(c.Messages[i])
+		}
 		c.Next++
 		c.Messages = append(c.Messages, m)
 		return nil
@@ -131,7 +340,71 @@ func (s Store) PostMain(author, body string, agent bool) (MainMessage, error) {
 	return m, err
 }
 
-// MainPending lists the person's messages no owner agent was given yet.
+// MainHead is what clients poll to tell that a channel has news without
+// reading all of it (FEN-312: the desktop's unread dot).
+type MainHead struct {
+	Next    int  `json:"next"`
+	Working bool `json:"working"`
+	// Agent is the id of the owner agent's newest message; 0 before one.
+	Agent int `json:"agent"`
+	// Preview is the start of the newest message from the person or the
+	// owner agent (not a thread event), markdown as written, for the desktop
+	// sidebar's second line (FEN-318), which shows its first line; empty
+	// before one.
+	Preview string `json:"preview,omitempty"`
+	Notice  string `json:"notice,omitempty"`
+}
+
+// headPreviewRunes caps Head's Preview: the sidebar shows one line of it.
+const headPreviewRunes = 200
+
+// Head summarizes a channel for MainHead.
+func (c MainChannel) Head() MainHead {
+	c = c.Visible()
+	h := MainHead{Next: c.Next, Working: c.Working}
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		if c.Messages[i].Agent {
+			h.Agent = c.Messages[i].ID
+			break
+		}
+	}
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		m := c.Messages[i]
+		if m.System || strings.TrimSpace(m.Body) == "" {
+			continue
+		}
+		body := []rune(strings.TrimSpace(m.Body))
+		if len(body) > headPreviewRunes {
+			body = body[:headPreviewRunes]
+		}
+		h.Preview = string(body)
+		if m.Agent && m.Author == "owner" {
+			h.Notice = m.Notice
+		}
+		break
+	}
+	return h
+}
+
+// MainAttachment finds an image posted in a project's channel, for its
+// owner agent to pass on to a thread.
+func (s Store) MainAttachment(project, id string) (Attachment, error) {
+	c, err := s.Main(project)
+	if err != nil {
+		return Attachment{}, err
+	}
+	for _, m := range c.Messages {
+		for _, a := range m.Attachments {
+			if a.ID == id && s.HasAttachment(a) {
+				return a, nil
+			}
+		}
+	}
+	return Attachment{}, ErrNotFound
+}
+
+// MainPending lists the messages no owner agent was given yet: the
+// person's, and thread events.
 func (c MainChannel) MainPending() []MainMessage {
 	var out []MainMessage
 	for _, m := range c.Messages {
@@ -142,11 +415,69 @@ func (c MainChannel) MainPending() []MainMessage {
 	return out
 }
 
-// TakeMain hands the person's pending messages to the owner agent: they
-// count as handled, and the channel shows it working.
-func (s Store) TakeMain() ([]MainMessage, error) {
+// HasPersonMessage reports whether any of messages is the person's (not a
+// thread event).
+func HasPersonMessage(messages []MainMessage) bool {
+	for _, m := range messages {
+		if !m.Agent && !m.System {
+			return true
+		}
+	}
+	return false
+}
+
+// TakeMainThrough is TakeMain for the messages up to and including id: the
+// owner agent's runner already read them (FEN-314) and starts on them
+// while this write runs; anything posted since stays pending. working
+// turns Working on when something is taken; false leaves it as it is
+// (FEN-346: thread events handed to a run that already replied).
+func (s Store) TakeMainThrough(project string, id int, working bool) ([]MainMessage, error) {
 	var taken []MainMessage
-	_, err := s.changeMain(func(c *MainChannel) error {
+	_, err := s.changeMain(project, func(c *MainChannel) error {
+		for _, m := range c.MainPending() {
+			if m.ID <= id {
+				taken = append(taken, m)
+			}
+		}
+		if len(taken) > 0 {
+			if c.InFlight == nil {
+				previous := c.Handled
+				c.InFlight = &previous
+			}
+			c.Handled = taken[len(taken)-1].ID
+			c.Working = c.Working || working
+		}
+		return nil
+	})
+	return taken, err
+}
+
+// ReleaseMain gives back messages an owner agent couldn't start on (its
+// model gateway was unavailable, FEN-314): the ones after handled, up to
+// through, are pending again, unless something was handled since.
+func (s Store) ReleaseMain(project string, handled, through int) error {
+	_, err := s.changeMain(project, func(c *MainChannel) error {
+		if c.Handled == through {
+			c.Handled = handled
+			c.InFlight = nil
+		}
+		c.Working = false
+		return nil
+	})
+	return err
+}
+
+// MainProjectsDir holds every project's channel directory.
+func (s Store) MainProjectsDir() string { return filepath.Join(s.root(), "main", "projects") }
+
+// MainChannelFile is the name of a project's channel file in its MainDir.
+const MainChannelFile = "channel.json"
+
+// TakeMain hands the pending messages to the owner agent: they
+// count as handled, and the channel shows it working.
+func (s Store) TakeMain(project string) ([]MainMessage, error) {
+	var taken []MainMessage
+	_, err := s.changeMain(project, func(c *MainChannel) error {
 		taken = c.MainPending()
 		if len(taken) > 0 {
 			c.Handled = taken[len(taken)-1].ID
@@ -158,29 +489,36 @@ func (s Store) TakeMain() ([]MainMessage, error) {
 }
 
 // SetMainWorking records whether an owner agent is running.
-func (s Store) SetMainWorking(working bool) error {
-	c, err := s.Main()
-	if err == nil && c.Working == working {
+func (s Store) SetMainWorking(project string, working bool) error {
+	c, err := s.Main(project)
+	if err == nil && c.Working == working && (working || c.InFlight == nil) {
 		return nil
 	}
-	_, err = s.changeMain(func(c *MainChannel) error {
+	_, err = s.changeMain(project, func(c *MainChannel) error {
 		c.Working = working
+		if !working {
+			c.InFlight = nil
+		}
 		return nil
 	})
 	return err
 }
 
+// mainPoll is how often WaitMain re-reads the channel for another process's
+// write, which needn't touch replica-applied.json (WaitChange's watch).
+const mainPoll = 250 * time.Millisecond
+
 // WaitMain returns the channel once it differs from what since names (its
 // Next and Working, as MainStamp prints them), or after wait.
-func (s Store) WaitMain(ctx context.Context, since string, wait time.Duration) (MainChannel, error) {
+func (s Store) WaitMain(ctx context.Context, project, since string, wait time.Duration) (MainChannel, error) {
 	deadline := time.Now().Add(wait)
 	for {
 		signal := changedSignal()
-		c, err := s.Main()
+		c, err := s.Main(project)
 		if err != nil || c.Stamp() != since || !time.Now().Before(deadline) {
 			return c, err
 		}
-		timer := time.NewTimer(min(ChangePoll, time.Until(deadline)))
+		timer := time.NewTimer(min(mainPoll, time.Until(deadline)))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -192,6 +530,96 @@ func (s Store) WaitMain(ctx context.Context, since string, wait time.Duration) (
 	}
 }
 
+// After keeps only the messages newer than id (FEN-322): a client that
+// already has the channel up to id asks for the rest. Working and Next stay,
+// so the stamp is the whole channel's.
+func (c MainChannel) After(id int) MainChannel {
+	if id <= 0 {
+		return c
+	}
+	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
+	c.Messages = append([]MainMessage{}, c.Messages[i:]...)
+	c.Ends = nil
+	return c
+}
+
+// Bare is c without its images' thumbnails (FEN-376): each attachment keeps
+// its ID and size, so a client reserves the image's place, and reads the
+// thumbnails it draws separately (MainThumbnails). Inline, they were most
+// of a page's bytes (~500 KB of an 864 KB channel), while the desktop draws
+// only a grid's tiles from them; a lone image comes from its file.
+func (c MainChannel) Bare() MainChannel {
+	messages := make([]MainMessage, len(c.Messages))
+	copy(messages, c.Messages)
+	for i := range messages {
+		if len(messages[i].Attachments) == 0 {
+			continue
+		}
+		list := make([]Attachment, len(messages[i].Attachments))
+		copy(list, messages[i].Attachments)
+		for j := range list {
+			list[j].Thumbnail = ""
+		}
+		messages[i].Attachments = list
+	}
+	c.Messages = messages
+	return c
+}
+
+// MainThumbnailsMax caps how many messages one thumbnail read names.
+const MainThumbnailsMax = 50
+
+// MainThumbnails returns the thumbnails of the images of the channel's
+// messages ids, by attachment ID (FEN-376), brought up to date like a
+// thread's (RefreshThumbnail). Ids the channel no longer has are skipped.
+func (s Store) MainThumbnails(project string, ids []int) (map[string]string, error) {
+	if len(ids) == 0 || len(ids) > MainThumbnailsMax {
+		return nil, ErrInvalid
+	}
+	c, err := s.Main(project)
+	if err != nil {
+		return nil, err
+	}
+	want := map[int]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	out := map[string]string{}
+	for _, m := range c.Messages {
+		if !want[m.ID] {
+			continue
+		}
+		for _, a := range m.Attachments {
+			if _, done := out[a.ID]; !done {
+				out[a.ID] = s.RefreshThumbnail(a)
+			}
+		}
+	}
+	return out, nil
+}
+
+// MainPageMax caps a page read (FEN-358).
+const MainPageMax = 200
+
+// Page keeps only the newest limit messages older than before (FEN-358):
+// a client opening the channel reads the last page (before 0), then each
+// earlier page as the person scrolls up, instead of the whole history.
+// Older says whether anything is left before the page. Working, Handled
+// and Next stay, so the stamp is the whole channel's and the client's
+// delta reads (After) go on from the page's newest message.
+func (c MainChannel) Page(before, limit int) MainChannel {
+	limit = max(1, min(limit, MainPageMax))
+	end := len(c.Messages)
+	if before > 0 {
+		end = sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= before })
+	}
+	start := max(0, end-limit)
+	c.Messages = append([]MainMessage{}, c.Messages[start:end]...)
+	c.Older = start > 0
+	c.Ends = nil
+	return c
+}
+
 // Stamp names the channel's state for WaitMain.
 func (c MainChannel) Stamp() string {
 	w := "0"
@@ -200,3 +628,122 @@ func (c MainChannel) Stamp() string {
 	}
 	return strconv.Itoa(c.Next) + "-" + w
 }
+
+// MainProjects lists the projects that have a channel.
+func (s Store) MainProjects() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root(), "main", "projects"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() && projectID.MatchString(e.Name()) {
+			if _, err := os.Stat(s.mainPath(e.Name())); err == nil {
+				out = append(out, e.Name())
+			}
+		}
+	}
+	return out, err
+}
+
+// MainChanged is closed by the next change this process makes to the board
+// or a channel. Writes from other processes are not signalled; poll too.
+func MainChanged() <-chan struct{} { return changedSignal() }
+
+// MigrateMain moves the board-wide channel of before FEN-298 into the
+// project it talked about most (by thread references), else the first one,
+// unless that project already has a channel. It reports the project.
+func (s Store) MigrateMain() (string, error) {
+	var c MainChannel
+	if err := readJSON(s.legacyMainPath(), &c); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			err = nil
+		}
+		return "", err
+	}
+	projects, err := s.Projects()
+	if err != nil || len(projects) == 0 {
+		return "", err
+	}
+	best, most := projects[0], -1
+	for _, p := range projects {
+		n := 0
+		for _, m := range c.Messages {
+			n += strings.Count(m.Body, p.Key+"-")
+		}
+		if n > most {
+			best, most = p, n
+		}
+	}
+	unlock, err := s.mainLock(best.ID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if _, err := os.Stat(s.mainPath(best.ID)); err == nil {
+		return "", nil
+	}
+	c.Working = false
+	if err := s.writeMain(best.ID, &c); err != nil {
+		return "", err
+	}
+	if err := os.Rename(s.legacyMainPath(), s.legacyMainPath()+".migrated"); err != nil {
+		return "", err
+	}
+	notifyChanged()
+	return best.ID, nil
+}
+
+// MaxHeadsWait caps how long WaitMainHeads holds its answer.
+const MaxHeadsWait = 20 * time.Second
+
+// MainHeads is every project's channel head, and a stamp naming them.
+type MainHeads struct {
+	Stamp string              `json:"stamp"`
+	Heads map[string]MainHead `json:"heads"`
+}
+
+// WaitMainHeads returns every project's channel head as soon as they differ
+// from since (a stamp it returned), or after wait. It looks at the channel
+// files' identities every headsPoll and reads them only when one changed.
+func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Duration) (MainHeads, error) {
+	deadline := time.Now().Add(wait)
+	files := ""
+	var heads MainHeads
+	for {
+		projects, err := s.Projects()
+		if err != nil {
+			return MainHeads{}, err
+		}
+		var b strings.Builder
+		for _, p := range projects {
+			key, _ := statKey(s.mainPath(p.ID))
+			fmt.Fprintf(&b, "%s:%d:%d:%d;", p.ID, key.size, key.mtime, key.inode)
+		}
+		if b.String() != files || heads.Heads == nil {
+			files = b.String()
+			heads = MainHeads{Heads: map[string]MainHead{}}
+			for _, p := range projects {
+				if c, err := s.Main(p.ID); err == nil {
+					heads.Heads[p.ID] = c.Head()
+				}
+			}
+			data, _ := json.Marshal(heads.Heads)
+			sum := sha256.Sum256(data)
+			heads.Stamp = hex.EncodeToString(sum[:12])
+		}
+		if heads.Stamp != since || !time.Now().Before(deadline) {
+			return heads, nil
+		}
+		select {
+		case <-ctx.Done():
+			return heads, nil
+		case <-changedSignal():
+		case <-time.After(min(headsPoll, time.Until(deadline))):
+		}
+	}
+}
+
+// headsPoll is how often a held WaitMainHeads looks for another process's
+// channel write.
+const headsPoll = 500 * time.Millisecond

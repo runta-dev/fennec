@@ -100,7 +100,7 @@ func TestArchiveMovesToAnotherComputer(t *testing.T) {
 	if err := json.Unmarshal([]byte(boardCall(old, "POST", "/v1/projects", `{"name":"Moving","org":"e2e","workers":[{"agent":"claude","on":true}]}`)), &project); err != nil || project.ID == "" {
 		t.Fatalf("create queue: %v", err)
 	}
-	boardCall(old, "POST", "/v1/projects/"+project.ID+"/requests", `{"author":"e2e","title":"Made on the old computer","tag":"bug","body":"first"}`)
+	boardCall(old, "POST", "/v1/projects/"+project.ID+"/requests", `{"author":"e2e","title":"Made on the old computer","body":"first"}`)
 	on(old, `set -e
 k="$HOME/.fen/board/projects/`+project.ID+`/knowledge/architecture"; mkdir -p "$k"; echo "remember this" > "$k/fact.md"
 w="$HOME/.fen/brave-otter"; mkdir -p "$w/report" "$w/node_modules"; echo notes > "$w/report/notes.md"; echo x > "$w/node_modules/dep.js"

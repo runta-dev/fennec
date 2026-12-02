@@ -9,8 +9,9 @@
 use crate::vt::Rgb;
 use gpui::{Hsla, Rgba};
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -151,18 +152,27 @@ fn fennec_colors(dark: bool) -> BTreeMap<String, String> {
             ("tint", "#392c21"),
             ("accent_text", "#f6aa5c"),
             ("bug", "#ee5b51"),
-            ("feature", "#86a5ea"),
-            ("discussion", "#b596e8"),
             ("ok", "#5fc081"),
-            ("f_bg", "#1b1c20"),
-            ("f_card", "#25262c"),
-            ("f_expanded", "#212227"),
-            ("f_text", "#eeeef0"),
-            ("f_muted", "#9c9ca6"),
-            ("f_line", "#ffffff12"),
-            // FEN-273: hairline separators (ui::Hairline), as faint as WeChat's.
-            ("f_sep", "#ffffff0b"),
-            ("f_field", "#ffffff1f"),
+            // FEN-342: the dark chrome is Grok bot's palette, sampled from
+            // the user's 2x screenshot of its desktop window (no source to
+            // take tokens from). `theme_for` copies these roles onto the
+            // f_* aliases, so set them here, not on f_*.
+            ("chrome", "#0e0e0e"),     // f_bg: sidebar
+            ("background", "#111111"), // channel, Sessions pane, terminals
+            ("surface", "#111111"),
+            ("raised", "#1f1f1f"),     // f_card: cards, composer, pills
+            ("popover", "#1c1c1c"),    // f_expanded: its message bubble surface
+            ("foreground", "#fafafa"), // f_text
+            ("muted", "#adadad"),      // f_muted: subtitles, section labels
+            // f_line / f_field: #1f1f1f over the sidebar (its round buttons
+            // and selected row); as a card outline on #1f1f1f, its #2d2d2d
+            // edge. Translucent so hovers still show on cards.
+            ("border", "#ffffff12"),
+            ("input", "#ffffff12"),
+            ("accent", "#116dd2"), // its blue toggles
+            // FEN-273: hairline separators (ui::Hairline). FEN-342: #1d1d1d
+            // over #111111, Grok bot's pane divider.
+            ("f_sep", "#ffffff0d"),
         ]
     } else {
         &[
@@ -170,8 +180,6 @@ fn fennec_colors(dark: bool) -> BTreeMap<String, String> {
             ("tint", "#fff2e5"),
             ("accent_text", "#b06014"),
             ("bug", "#d6413a"),
-            ("feature", "#4a73c9"),
-            ("discussion", "#8a62c9"),
             ("ok", "#2f9a58"),
             ("f_bg", "#f2f2f5"),
             ("f_card", "#ffffff"),
@@ -306,11 +314,73 @@ pub fn theme() -> Rc<Theme> {
 }
 
 /// A theme color as GPUI paint (magenta if missing, so mistakes show).
+/// FEN-436: while the theme switches, a blend of the old and new color.
 pub fn color(name: &str) -> Hsla {
-    theme()
-        .get(name)
-        .and_then(|v| parse_hex(v))
-        .unwrap_or(gpui::hsla(0.83, 1.0, 0.5, 1.0))
+    let to = theme().get(name).and_then(|v| parse_hex(v));
+    if let (Some(to), Some((from, k))) = (to, fade()) {
+        if let Some(from) = from.get(name).and_then(|v| parse_hex(v)) {
+            return blend(from, to, k);
+        }
+    }
+    to.unwrap_or(gpui::hsla(0.83, 1.0, 0.5, 1.0))
+}
+
+/// FEN-436: how long the dark/light switch blends the colors.
+pub const THEME_FADE: Duration = Duration::from_millis(200);
+
+thread_local! {
+    /// The colors being left, and when the switch happened.
+    static FADE: RefCell<Option<(Rc<Theme>, Instant)>> = const { RefCell::new(None) };
+    /// Off until the window has drawn: the theme applied at launch shows at once.
+    static FADE_ARMED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The window has drawn: later theme switches blend.
+pub fn arm_theme_fade() {
+    FADE_ARMED.with(|a| a.set(true));
+}
+
+/// The colors being left and the switch's eased progress, while it runs.
+fn fade() -> Option<(Rc<Theme>, f32)> {
+    FADE.with(|f| {
+        let mut f = f.borrow_mut();
+        let (from, since) = f.as_ref()?;
+        match crate::app::screen_motion::progress(*since, THEME_FADE, Instant::now()) {
+            Some(k) => Some((from.clone(), k)),
+            None => {
+                *f = None;
+                None
+            }
+        }
+    })
+}
+
+/// Whether the theme switch still needs frames.
+pub fn theme_fading() -> bool {
+    fade().is_some()
+}
+
+/// `a` → `b` at `k`, in sRGB (as CSS transitions blend colors).
+fn blend(a: Hsla, b: Hsla, k: f32) -> Hsla {
+    let (a, b) = (a.to_rgb(), b.to_rgb());
+    let l = |x: f32, y: f32| x + (y - x) * k;
+    Rgba { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: l(a.a, b.a) }.into()
+}
+
+/// The colors on screen now, as a theme (a blend while switching).
+fn shown_theme() -> Rc<Theme> {
+    let Some((from, _)) = fade() else { return theme() };
+    let to = theme();
+    let hex = |h: Hsla| {
+        let c = h.to_rgb();
+        let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u32;
+        format!("#{:02x}{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b), b(c.a))
+    };
+    Rc::new(
+        to.keys()
+            .filter_map(|name| from.contains_key(name).then(|| (name.clone(), hex(color(name)))))
+            .collect(),
+    )
 }
 
 /// Installs new settings; returns whether anything changed.
@@ -323,6 +393,12 @@ pub fn set(s: Settings) -> bool {
         OptionAsAlt::Left => Some(gpui_macos::OptionAsAlt::Left),
         OptionAsAlt::Right => Some(gpui_macos::OptionAsAlt::Right),
     });
+    // FEN-436: a dark/light switch after launch blends from what is shown.
+    let switching = get().dark != s.dark
+        && FADE_ARMED.with(Cell::get)
+        && !crate::ui::reduce_motion()
+        && !cfg!(test);
+    let from = switching.then(shown_theme);
     CURRENT.with(|c| {
         let theme = theme_for(s.dark);
         if *c.borrow().0 == s && *c.borrow().1 == theme {
@@ -331,6 +407,12 @@ pub fn set(s: Settings) -> bool {
         *c.borrow_mut() = (Rc::new(s), Rc::new(theme));
         true
     })
+    .then(|| {
+        if let Some(from) = from {
+            FADE.with(|f| *f.borrow_mut() = Some((from, Instant::now())));
+        }
+    })
+    .is_some()
 }
 
 /// Follows the system's light or dark appearance; true when it changed.
@@ -405,3 +487,28 @@ pub const DEFAULT_FONT: &str = "JetBrains Mono";
 pub const UI_FONT: &str = ".SystemUIFont";
 #[cfg(not(target_os = "macos"))]
 pub const UI_FONT: &str = "Geist";
+
+#[cfg(test)]
+mod tests {
+    use super::theme_for;
+
+    /// FEN-342: the dark theme is Grok bot's palette, sampled from its window.
+    #[test]
+    fn dark_theme_is_grok_bots_palette() {
+        let t = theme_for(true);
+        for (name, want) in [
+            ("f_bg", "#0e0e0e"),
+            ("background", "#111111"),
+            ("f_card", "#1f1f1f"),
+            ("f_expanded", "#1c1c1c"),
+            ("f_text", "#fafafa"),
+            ("f_muted", "#adadad"),
+            ("f_line", "#ffffff12"),
+            ("f_field", "#ffffff12"),
+            ("f_sep", "#ffffff0d"),
+            ("accent", "#116dd2"),
+        ] {
+            assert_eq!(t[name], want, "{name}");
+        }
+    }
+}

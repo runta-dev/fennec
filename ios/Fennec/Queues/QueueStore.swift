@@ -17,6 +17,9 @@ final class QueueStore {
     var requests: [String: [BoardRequest]] = [:]
     /// Full threads (messages, links), by "project/number".
     var threads: [String: BoardRequest] = [:]
+    /// Threads whose first read failed (FEN-398): their page says so instead
+    /// of showing its skeleton until a read succeeds.
+    var threadLoadFailed: Set<String> = []
     var knowledge: [String: [KnowledgeConcept]] = [:]
     var loaded = false
     /// The last read failed; the list shows what it had (38, 38b).
@@ -37,7 +40,6 @@ final class QueueStore {
             sendFollow()
         }
     }
-    var tagFilter: String?
 
     init(core: FennecmobileSessions?) {
         self.core = core
@@ -47,7 +49,18 @@ final class QueueStore {
     var selected: BoardProject? {
         projects.first { $0.id == selectedID } ?? projects.first
     }
+    enum HomeState { case loading, failed, empty, ready }
+    var homeState: HomeState {
+        if !projects.isEmpty { return .ready }
+        if unavailable { return .failed }
+        return loaded ? .empty : .loading
+    }
     func project(_ id: String) -> BoardProject? { projects.first { $0.id == id } }
+    private func applyProjects(_ list: [BoardProject]) {
+        let previous = selected?.id
+        projects = list
+        if selected?.id != previous { sendFollow() }
+    }
     func list(_ project: String) -> [BoardRequest] { requests[project] ?? [] }
     func thread(_ project: String, _ number: Int) -> BoardRequest? {
         let number = boardNumber(project, number)
@@ -74,6 +87,42 @@ final class QueueStore {
         try JSONDecoder().decode(T.self, from: try await call("GET", path))
     }
 
+    func routines(_ project: String) async throws -> RoutineFeed {
+        if core == nil { return RoutineDemo.feed }
+        return try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)
+    }
+
+    func routine(_ project: String, name: String, before: Int? = nil) async throws -> RoutineDetail {
+        if core == nil, let status = RoutineDemo.feed.ingestions?.first(where: { $0.name == name }) {
+            return RoutineDetail(status: status, events: [], more: false)
+        }
+        let query = before.map { "?before=\($0)" } ?? ""
+        return try await get("/v1/projects/\(project)/ingestions/\(name)\(query)", as: RoutineDetail.self)
+    }
+
+    func stopRoutine(_ project: String, name: String) async throws {
+        _ = try await call("POST", "/v1/projects/\(project)/ingestions/\(name)/stop", ["author": author])
+    }
+
+    func routineChannel(_ project: String, before: Int? = nil) async throws -> RoutineChannel {
+        if core == nil { return RoutineChannel(messages: [], working: false) }
+        let page = before.map { "/before/\($0)/last/80" } ?? "/last/80"
+        return try await get("/v1/projects/\(project)/main/bare\(page)", as: RoutineChannel.self)
+    }
+
+    func sendRoutineMessage(_ project: String, text: String) async throws {
+        _ = try await call("POST", "/v1/projects/\(project)/main/messages", ["author": author, "body": text])
+    }
+
+    func channelThumbnails(_ project: String, message: Int) async throws -> [String: String] {
+        struct Response: Decodable { var thumbnails: [String: String] }
+        return try await get("/v1/projects/\(project)/main/thumbnails/\(message)", as: Response.self).thumbnails
+    }
+
+    func decideRoutine(_ project: String, message: Int, decision: String) async throws {
+        _ = try await call("POST", "/v1/projects/\(project)/main/proposals/\(message)", ["author": author, "decision": decision])
+    }
+
     /// One refresh of the open queue: projects and its requests, read at
     /// the same time (FEN-60). A refresh asked for while one is running
     /// waits for that one instead of starting a second.
@@ -93,6 +142,7 @@ final class QueueStore {
 
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private var refreshingFor: String?
+    @ObservationIgnored private var reportingTimeZone = false
 
     private func readRequests(_ project: String?) async throws -> [BoardRequest]? {
         guard let project else { return nil }
@@ -106,7 +156,8 @@ final class QueueStore {
             let guess = selected?.id ?? selectedID
             async let projectList = get("/v1/projects", as: [BoardProject].self)
             async let early = readRequests(guess)
-            projects = try await projectList
+            applyProjects(try await projectList)
+            loaded = true
             let rows = try await early
             if let id = selected?.id {
                 if id == guess, let rows { applyRequests(id, rows) } else { try await loadRequests(id) }
@@ -114,10 +165,26 @@ final class QueueStore {
             unavailable = false
             lastSync = .now
             saveCache()
+            Task { await reportTimeZone() }
         } catch {
             unavailable = true
         }
         loaded = true
+    }
+
+    /// Tells the board the phone's time zone, so the agent on the cloud
+    /// computer writes times in the person's own (FEN-469). Sent only when it
+    /// differs from what this phone sent last: a Mac at home and the phone
+    /// abroad don't take turns overwriting each other's.
+    private func reportTimeZone() async {
+        let zone = TimeZone.autoupdatingCurrent.identifier
+        let key = "queues.timeZone"
+        guard !reportingTimeZone, !zone.isEmpty, defaults.string(forKey: key) != zone else { return }
+        reportingTimeZone = true
+        defer { reportingTimeZone = false }
+        if (try? await call("POST", "/v1/time_zone", ["time_zone": zone])) != nil {
+            defaults.set(zone, forKey: key)
+        }
     }
 
     func loadRequests(_ project: String) async throws {
@@ -132,7 +199,7 @@ final class QueueStore {
         }
         for i in list.indices {
             guard let pending = pendingReplies["\(project)/\(list[i].number)"]?.filter({ !$0.sent }), !pending.isEmpty else { continue }
-            list[i].status = "queued"
+            list[i].status = "working"
             list[i].failure = nil
             if let last = pending.last?.message { list[i].latest = last }
         }
@@ -166,11 +233,13 @@ final class QueueStore {
     /// The current stream's receiver; events from an older one are dropped.
     @ObservationIgnored private var sink: BoardSink?
     /// True while changes arrive by push; the views then poll rarely.
-    var live: Bool { watch != nil && lastPush.map { Date.now.timeIntervalSince($0) < 45 } == true }
+    var live: Bool { !projects.isEmpty && loaded && !unavailable && watch != nil && lastPush.map { Date.now.timeIntervalSince($0) < 45 } == true }
     /// A stream is opening and hasn't said anything yet. Its first events
     /// are the projects and the whole list, so reading them as well would
     /// fetch the list twice over the same slow link (FEN-248).
-    var watchPending: Bool { watchStarting || (watch != nil && lastPush == nil) }
+    var watchPending: Bool {
+        watchStarting || (watch != nil && (lastPush == nil || selected.map({ requests[$0.id] == nil }) == true))
+    }
 
     /// Opens the stream if it isn't open. Safe to call often.
     func startWatching() {
@@ -254,14 +323,13 @@ final class QueueStore {
 
     fileprivate func pushed(_ text: String, from sink: BoardSink) {
         guard sink === self.sink else { return }
-        lastPush = .now
         let data = Data(text.utf8)
         let decoder = JSONDecoder()
         guard let kind = try? decoder.decode(PushKind.self, from: data) else { return }
         switch kind.type {
         case "projects":
             guard let event = try? decoder.decode(ProjectsPush.self, from: data) else { return }
-            projects = event.projects
+            applyProjects(event.projects)
             markSynced()
         case "requests":
             guard let event = try? decoder.decode(RequestsPush.self, from: data) else { return }
@@ -280,10 +348,11 @@ final class QueueStore {
             applyThread(event.project, event.number, thread)
         default: break // ping
         }
+        lastPush = .now
     }
 
     private func markSynced() {
-        unavailable = false
+        if selected.map({ requests[$0.id] != nil }) ?? true { unavailable = false }
         lastSync = .now
         loaded = true
         saveCache()
@@ -322,9 +391,9 @@ final class QueueStore {
     }
 
     private func saveCache() {
-        guard let cache, let id = selected?.id else { return }
+        guard let cache, let id = selected?.id, let rows = requests[id] else { return }
         // Only what the board said: no stand-ins for requests still being sent.
-        let current = Cached(projects: projects, project: id, requests: list(id).filter { $0.number > 0 })
+        let current = Cached(projects: projects, project: id, requests: rows.filter { $0.number > 0 })
         guard current != saved, let data = try? JSONEncoder().encode(current) else { return }
         saved = current
         Task.detached(priority: .utility) { try? data.write(to: cache, options: .atomic) }
@@ -333,8 +402,12 @@ final class QueueStore {
     func loadThread(_ project: String, _ number: Int) async {
         let number = boardNumber(project, number)
         guard core != nil, number > 0 else { return }
+        let key = "\(project)/\(number)"
         if let request = try? await get("/v1/projects/\(project)/requests/\(number)", as: BoardRequest.self) {
+            threadLoadFailed.remove(key)
             applyThread(project, number, request)
+        } else if threads[key] == nil {
+            threadLoadFailed.insert(key)
         }
     }
 
@@ -346,7 +419,6 @@ final class QueueStore {
         if var list = requests[project], let i = list.firstIndex(where: { $0.number == number }) {
             list[i].status = request.status
             list[i].title = request.title
-            list[i].tag = request.tag
             requests[project] = list
         }
     }
@@ -411,13 +483,13 @@ final class QueueStore {
     }
 
     /// Sends a new request without waiting for the board, like Mark done
-    /// (FEN-22): it shows as Queued in the list and its thread at once,
+    /// (FEN-22): it shows as Running in the list and its thread at once,
     /// with a success tap, and the board's number takes over when the POST
     /// answers. Returns the number to open its thread with. A refused
     /// request is removed again and comes back in `unsent`.
     /// `agent` is the agent picked in the + menu; the board runs the request
     /// with it (FEN-110).
-    func send(_ project: String, text: String, tag: String? = nil, images: [BoardAttachment], agent: AgentKind? = nil) -> Int {
+    func send(_ project: String, text: String, images: [BoardAttachment], agent: AgentKind? = nil) -> Int {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let first = trimmed.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
         let title = first.isEmpty ? L10n.text("desktop.image_request") : String(first.prefix(200))
@@ -428,7 +500,7 @@ final class QueueStore {
         nextLocalNumber -= 1
         let key = "\(project)/\(number)"
         let at = ISO8601DateFormatter().string(from: .now)
-        var local = BoardRequest(number: number, title: title, tag: tag, status: "queued", author: author, created: at, updated: at)
+        var local = BoardRequest(number: number, title: title, status: "working", author: author, created: at, updated: at)
         local.agent = agent?.launcherID
         local.messages = [BoardMessage(id: 1, author: author, body: trimmed, at: at, attachments: images.isEmpty ? nil : images)]
         local.latest = local.messages?.first
@@ -436,7 +508,6 @@ final class QueueStore {
         withAnimation(.smooth(duration: 0.3)) { requests[project, default: []].append(local) }
 
         var body: [String: Any] = ["title": title, "body": trimmed, "author": author, "attachments": attachmentsJSON(images)]
-        if let tag { body["tag"] = tag }
         if let agent { body["agent"] = agent.launcherID }
         Task {
             do {
@@ -454,7 +525,7 @@ final class QueueStore {
                 localRequests[key] = nil
                 withAnimation(.smooth(duration: 0.3)) { requests[project]?.removeAll { $0.number == number } }
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
-                unsent = UnsentRequest(project: project, number: number, text: text, tag: tag, images: images, agent: agent, error: error.localizedDescription)
+                unsent = UnsentRequest(project: project, number: number, text: text, images: images, agent: agent, error: error.localizedDescription)
             }
         }
         return number
@@ -474,7 +545,7 @@ final class QueueStore {
     @ObservationIgnored private var nextLocalMessage = -1
 
     /// Puts replies the board doesn't list yet at the end of `request`, and
-    /// forgets the ones it has. Unsent ones keep the thread Queued.
+    /// forgets the ones it has. Unsent ones keep the thread Running.
     private func mergePendingReplies(_ project: String, _ number: Int, into request: inout BoardRequest) {
         let key = "\(project)/\(number)"
         guard var pending = pendingReplies[key] else { return }
@@ -487,16 +558,17 @@ final class QueueStore {
             request.latest = waiting.last?.message
         }
         if pending.contains(where: { !$0.sent }) {
-            request.status = "queued"
+            request.status = "working"
             request.failure = nil
         }
     }
 
-    /// A reply; it sends the request back to the queue (the desktop's
-    /// continue_request). An empty reply is Retry.
+    /// A reply; it sends the request back to work at once (the desktop's
+    /// continue_request; there is no Queued status, FEN-332). An empty reply
+    /// is Retry.
     ///
     /// Like Mark done (FEN-22), it doesn't wait for the board (FEN-58): the
-    /// message shows in the thread at once and the request turns Queued.
+    /// message shows in the thread at once and the request turns Running.
     /// Replies to one thread reach the board in order. A failed one is
     /// taken out again, with an error tap; the thread puts its text back.
     func reply(_ project: String, _ number: Int, text: String, images: [BoardAttachment] = []) async -> Bool {
@@ -523,7 +595,7 @@ final class QueueStore {
                     r.messages = (r.messages ?? []) + [message]
                     r.latest = message
                 }
-                r.status = "queued"
+                r.status = "working"
                 r.failure = nil
             }
         }
@@ -604,19 +676,6 @@ final class QueueStore {
         }
     }
 
-    func setTag(_ project: String, _ number: Int, _ tag: String) async {
-        if core == nil { demoUpdate(project, number) { $0.tag = tag }; return }
-        guard let number = await onBoard(project, number) else { return }
-        await change(project, number: number) { _ = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)", ["tag": tag]) }
-    }
-
-    /// Moves a queued request in front of `before` (0: to the front).
-    func move(_ project: String, _ number: Int, before: Int) async {
-        if core == nil { demoMove(project, number, before: before); return }
-        guard let number = await onBoard(project, number) else { return }
-        await change(project) { _ = try await call("POST", "/v1/projects/\(project)/requests/\(number)/move", ["before": before]) }
-    }
-
     /// Links `number` to `to` as "related" or "duplicate"; "" removes the link.
     func link(_ project: String, _ number: Int, to: Int, kind: String) async {
         if core == nil { demoLink(project, number, to: to, kind: kind); return }
@@ -638,28 +697,12 @@ final class QueueStore {
         }
     }
 
-    func setPaused(_ project: String, _ paused: Bool) async {
-        if let i = projects.firstIndex(where: { $0.id == project }) { projects[i].paused = paused }
-        if !(await update(project, ["paused": paused])), let i = projects.firstIndex(where: { $0.id == project }) {
-            projects[i].paused = !paused
-        }
-    }
-
     func setWorkers(_ project: String, _ workers: [BoardWorker]) async {
         let previous = self.project(project)?.workers
         if let i = projects.firstIndex(where: { $0.id == project }) { projects[i].workers = workers }
         let body = workers.map { ["agent": $0.agent, "model": $0.model, "on": $0.on] as [String: Any] }
         if !(await update(project, ["workers": body])), let previous, let i = projects.firstIndex(where: { $0.id == project }) {
             projects[i].workers = previous
-        }
-    }
-
-    func setTags(_ project: String, _ tags: [BoardTag]) async {
-        let previous = self.project(project)?.tags
-        if let i = projects.firstIndex(where: { $0.id == project }) { projects[i].tags = tags }
-        if !(await update(project, ["tags": tags.map { ["id": $0.id, "label": $0.label] }])),
-           let previous, let i = projects.firstIndex(where: { $0.id == project }) {
-            projects[i].tags = previous
         }
     }
 
@@ -724,7 +767,6 @@ struct UnsentRequest: Equatable {
     var project: String
     var number: Int
     var text: String
-    var tag: String?
     var images: [BoardAttachment]
     var agent: AgentKind?
     var error: String
@@ -750,17 +792,15 @@ extension QueueStore {
 
     static func demo() -> QueueStore {
         let store = QueueStore(core: nil)
-        let tags = [BoardTag(id: "bug", label: "Bug"), BoardTag(id: "feature", label: "Feature"),
-                    BoardTag(id: "discussion", label: "Discussion"), BoardTag(id: "ios", label: "iOS")]
         store.projects = [
-            BoardProject(id: "fennec", key: "THI", name: "Fennec", tags: tags, queue: 3,
+            BoardProject(id: "fennec", key: "THI", name: "Fennec",
                          workers: [BoardWorker(agent: "claude"), BoardWorker(agent: "codex")]),
-            BoardProject(id: "errand", key: "ERR", name: "Errand", tags: tags, queue: 2, workers: [BoardWorker(agent: "codex")]),
+            BoardProject(id: "errand", key: "ERR", name: "Errand", workers: [BoardWorker(agent: "codex")]),
         ]
         store.selectedID = store.selectedID.flatMap { id in store.projects.contains { $0.id == id } ? id : nil } ?? "fennec"
-        func request(_ n: Int, _ title: String, _ status: String, _ tag: String, agent: String? = nil, minutes: Double, latest: String) -> BoardRequest {
+        func request(_ n: Int, _ title: String, _ status: String, agent: String? = nil, minutes: Double, latest: String) -> BoardRequest {
             let at = ISO8601DateFormatter().string(from: .now.addingTimeInterval(-minutes * 60))
-            var r = BoardRequest(number: n, title: title, tag: tag, status: status, author: "you", created: at, updated: at)
+            var r = BoardRequest(number: n, title: title, status: status, author: "you", created: at, updated: at)
             r.agent = agent
             r.latest = BoardMessage(id: 1, author: agent == nil ? "you" : nil, agent: agent, body: latest, at: at)
             r.messages = [BoardMessage(id: 1, author: "you", body: title, at: at)]
@@ -770,16 +810,14 @@ extension QueueStore {
             return r
         }
         store.requests["fennec"] = [
-            request(117, "Recognize linked requests", "review", "bug", agent: "claude", minutes: 12, latest: "References now show by title."),
+            request(117, "Recognize linked requests", "review", agent: "claude", minutes: 12, latest: "References now show by title."),
             { () -> BoardRequest in
-              var r = request(121, "Reopen the last project and keep drafts", "working", "feature", agent: "claude", minutes: 16, latest: "Reopening the last project on launch…")
+              var r = request(121, "Reopen the last project and keep drafts", "working", agent: "claude", minutes: 16, latest: "Reopening the last project on launch…")
               r.session = "s3"  // the sample session that is working: its live card
               return r }(),
-            request(119, "Show times in the local time zone", "working", "bug", agent: "claude", minutes: 18, latest: "Running go test ./internal/board…"),
-            request(125, "Menu bar session count", "working", "bug", agent: "codex", minutes: 20, latest: "Reading Panel.swift…"),
-            request(124, "Waiting card on the iPhone thread", "queued", "ios", minutes: 2, latest: "Show the same waiting card as the desktop."),
-            request(126, "Website changelog page", "queued", "feature", minutes: 1, latest: "Group the changelog by version."),
-            request(115, "Open session in a modal", "resolved", "feature", agent: "claude", minutes: 600, latest: "Session opens in a modal over the thread."),
+            request(119, "Show times in the local time zone", "working", agent: "claude", minutes: 18, latest: "Running go test ./internal/board…"),
+            request(125, "Menu bar session count", "working", agent: "codex", minutes: 20, latest: "Reading Panel.swift…"),
+            request(115, "Open session in a modal", "resolved", agent: "claude", minutes: 600, latest: "Session opens in a modal over the thread."),
         ]
         store.requests["errand"] = []
         store.knowledge["fennec"] = [
@@ -790,13 +828,21 @@ extension QueueStore {
         store.me = "you"
         store.loaded = true
         store.lastSync = .now
+#if DEBUG
+        if let state = UserDefaults.standard.string(forKey: "PreviewProjectsState") {
+            store.projects = []
+            store.requests = [:]
+            store.loaded = state != "loading"
+            store.unavailable = state == "failed"
+        }
+#endif
         return store
     }
 
     fileprivate func demoPost(_ project: String, title: String, text: String, agent: AgentKind? = nil) -> BoardRequest {
         let n = (list(project).map(\.number).max() ?? 0) + 1
         let at = ISO8601DateFormatter().string(from: .now)
-        var r = BoardRequest(number: n, title: title, tag: self.project(project)?.tags.first?.id, status: "queued", author: author, created: at, updated: at)
+        var r = BoardRequest(number: n, title: title, status: "working", author: author, created: at, updated: at)
         r.agent = agent?.launcherID
         r.messages = [BoardMessage(id: 1, author: author, body: text, at: at)]
         requests[project, default: []].append(r)
@@ -819,8 +865,8 @@ extension QueueStore {
         }
     }
 
-    /// A reply in the demo goes back to the queue, as on the board; then an
-    /// agent picks it up and answers, like the sample sessions do.
+    /// A reply in the demo goes straight back to work, as on the board; then
+    /// the agent answers, like the sample sessions do.
     fileprivate func demoReply(_ project: String, _ number: Int, text: String, images: [BoardAttachment]) {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let agent = self.project(project)?.workers.first(where: \.on)?.agent ?? "claude"
@@ -836,11 +882,9 @@ extension QueueStore {
         if !body.isEmpty || !images.isEmpty {
             append { BoardMessage(id: $0, author: author, body: body, at: at(), attachments: images.isEmpty ? nil : images) }
         }
-        demoUpdate(project, number) { $0.status = "queued"; $0.failure = nil }
+        demoUpdate(project, number) { $0.status = "working"; $0.failure = nil; $0.agent = agent }
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            self?.demoUpdate(project, number) { $0.status = "working"; $0.agent = agent }
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(4.5))
             guard let self, self.thread(project, number)?.status == "working" else { return }
             append { BoardMessage(id: $0, agent: agent, body: "Done. I made the change you asked for and ran the tests; they pass. Ready for your review.", at: at()) }
             self.demoUpdate(project, number) { $0.status = "review" }
@@ -877,15 +921,6 @@ extension QueueStore {
     }
 
     private static func isPNG(_ data: Data) -> Bool { data.starts(with: [0x89, 0x50, 0x4E, 0x47]) }
-
-    fileprivate func demoMove(_ project: String, _ number: Int, before: Int) {
-        guard var list = requests[project], let from = list.firstIndex(where: { $0.number == number }) else { return }
-        let moved = list.remove(at: from)
-        let to = before == 0 ? list.firstIndex { $0.status_ == .queued } ?? list.count
-            : list.firstIndex { $0.number == before } ?? list.count
-        list.insert(moved, at: to)
-        requests[project] = list
-    }
 }
 
 // MARK: Pushed events (FEN-60; internal/board/watch.go)

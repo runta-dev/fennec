@@ -83,13 +83,16 @@ func Thread(p Project, r Request) string {
 	if p.Repository != "" {
 		fmt.Fprintf(&b, " (github.com/%s)", p.Repository)
 	}
-	label := "Tag"
-	if len(r.TagList()) > 1 {
-		label = "Tags"
-	}
-	fmt.Fprintf(&b, "\n%s: %s\nStatus: %s\n", label, TagLabels(p, r), r.Status)
-	for _, m := range r.Messages {
-		fmt.Fprintf(&b, "\n--- %s, %s\n%s\n", m.Who(), m.At.Format("2006-01-02 15:04 UTC"), m.Body)
+	fmt.Fprintf(&b, "\nStatus: %s\n", r.Status)
+	// FEN-473: times are in the person's time zone, with the offset, like
+	// the owner agent's ("2026-12-01 22:30 (UTC+8)").
+	loc := p.Location()
+	for i, m := range r.Messages {
+		fmt.Fprintf(&b, "\n--- %s, %s\n%s\n", m.Who(), LocalTime(m.At, loc, "2006-01-02 15:04"), m.Body)
+		if i == 0 && r.Origin != nil && strings.TrimSpace(r.Origin.Body) != "" {
+			// FEN-330: what the person said in the channel, in their words.
+			fmt.Fprintf(&b, "\n--- %s in the project's channel (their own words), %s\n%s\n", r.Origin.Author, LocalTime(r.Origin.At, loc, "2006-01-02 15:04"), r.Origin.Body)
+		}
 	}
 	return b.String()
 }

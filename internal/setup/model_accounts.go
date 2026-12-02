@@ -100,9 +100,11 @@ func SyncModelAccountsRequest(ctx context.Context, client *ssh.Client, request M
 	stop := context.AfterFunc(ctx, func() { session.Close() })
 	defer stop()
 	session.Stdin = bytes.NewReader(payload)
+	stderr := &boundedBuffer{limit: 64 << 10}
+	session.Stderr = stderr
 	data, err := session.Output(`"$HOME/.local/fennec/bin/fennec-terminal" sync-model-accounts`)
 	if err != nil {
-		return result, fmt.Errorf("model account synchronization not confirmed")
+		return result, remoteStepFailure("model account synchronization not confirmed", err, stderr.Bytes())
 	}
 	return DecodeModelAccountsResult(data, len(request.Files))
 }

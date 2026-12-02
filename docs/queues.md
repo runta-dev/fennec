@@ -40,7 +40,7 @@ their requests. Reattachment is not a new run. Retry creates a new run; it never
 silently retries an ambiguous launch. A continuation is an explicit new run,
 with the preceding discussion as context.
 
-The scheduler selects work and allocates execution slots. herdr-core owns actual
+The scheduler selects work and starts it. herdr-core owns actual
 processes, PTYs, attachment and termination. Do not add another process manager
 or spawn agents outside herdr-core. The execution location is fixed when a run
 is assigned. Changing an agent preference affects future assignments only.
@@ -53,7 +53,7 @@ and cloud runs. The Mac daemon maintains a complete replica and a standby
 scheduler. Closing the UI does not stop either scheduler or existing sessions.
 
 The backup is scoped: when the cloud is unreachable it can schedule only local
-work for which the Mac owns an execution slot. It cannot infer that a cloud run
+work. It cannot infer that a cloud run
 stopped or take cloud execution ownership based on a timeout. The cloud may
 still be running on the other side of a network partition.
 
@@ -62,14 +62,29 @@ execution fences old cloud dispatches on the Mac. Reconnecting first merges
 records and reconciles executions, then acknowledges a new generation before
 the cloud resumes dispatching local work. No timeout grants global leadership.
 
-## Capacity
+## Starting work (FEN-332)
 
-The configured queue limit is global. Its durable slot allocations have local
-or cloud owners; their total never exceeds that limit. Normal cloud scheduling
-can transfer idle slots only through an acknowledged handoff. A disconnected
-Mac uses only its already-owned slots. The cloud cannot reuse a local slot
-because its Mac went offline. An uncertain run continues occupying its slot.
-When no safe local slot is available, requests remain queued.
+There is no Queued status, no pause and no queue order. Every write that asks
+an agent for work (a new request, a person's reply to a finished one, a retry)
+gives the request its run in that same write: status `working`, run state
+`starting`, agent and location chosen then (`board/start.go`). The process
+that made the write starts the session right after it (`board.Launcher`, set
+by `fennec-terminal` on the cloud computer; `queuescheduler.StartRun`). The
+Mac sends these writes to the cloud board rather than into its replica.
+
+One request never starts twice: the starter holds the run's start lock
+(`~/.fen/board/starting/<run>`, a flock taken before the run is committed).
+The scheduler no longer hands out work; it only watches sessions, and picks up
+a `starting` run whose lock is free (its starter died) — a live session is
+confirmed, otherwise it starts it. A run routed to the Mac is started by the
+Mac when the run reaches its replica; if it is still `starting` after two
+minutes the cloud fails it, so the person can retry instead of waiting for an
+offline Mac. With no agent to pick the request fails at once.
+
+Older boards may still hold `queued` requests, and an older Mac may write a
+reply into its replica; the cloud scheduler starts those on its next pass
+(`StartLeftovers`). Retired project keys (`queue`, `slots`, `paused`, `order`)
+are ignored and dropped on the next write.
 
 ## Replication
 
@@ -95,22 +110,19 @@ the request's latest session. Keep concurrent edits and completed-run history.
 | Cloud run unreachable | Keep its last observation and timestamp; never mark it failed just for loss of contact |
 | Launch receipt lost | Query herdr-core by run identity; do not allocate a replacement run |
 | Process exits without a result | Record a failed run after an authoritative observation; offer explicit retry |
-| Connection restored | Exchange missing records, reconcile runs and slots, apply pending intent, acknowledge dispatch handoff |
+| Connection restored | Exchange missing records, reconcile runs, apply pending intent, acknowledge dispatch handoff |
 
-Recovery precedes new dispatch. Match run IDs to authoritative herdr-core
+Match run IDs to authoritative herdr-core
 sessions: live sessions reattach, completed results merge, confirmed exits fail,
 and absent/ambiguous receipts remain unknown. Existing runs retain their
 execution location. UI content remains available while its freshness is unknown.
 
 ## Interaction
 
-The queue shows Needs you, Running and Queued groups, plus Failed and Done.
-Waiting requests support drag ordering and Run next. Pause/resume and concurrency
-controls live only in Queue settings > Execution, not on the request-list page.
-Queue pause prevents new
-assignments, not current execution; stopping a run remains a separate session
-operation. Comment appends without scheduling. Continue explicitly enqueues
-another run. Needs you releases a slot but preserves the old session and result.
+The queue shows Needs you, Running, Failed and In review, plus Done. There
+is no Queued group, ordering or pause (FEN-332). Stopping a run is a session
+operation. Comment appends without starting anything. Continue starts another
+run at once. Needs you stops the run but preserves the old session and result.
 The former Queue settings tab becomes Execution. Knowledge is shared queue
 context. Creation asks for purpose, default agent and optional repository.
 

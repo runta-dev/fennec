@@ -61,7 +61,7 @@ type threadSink struct {
 	submits   []Feedback
 	followUps []Feedback
 	fail      bool
-	closed    map[int]bool // requests no longer Queued or Working
+	closed    map[int]bool // requests no longer Working
 }
 
 func (s *threadSink) Submit(_ context.Context, f Feedback) (int, error) {
@@ -301,14 +301,52 @@ func TestGatewayStopsOnDisallowedIntents(t *testing.T) {
 	if !errors.Is(err, ErrFatalGateway) || !strings.Contains(err.Error(), "Message Content") {
 		t.Errorf("Run = %v, want a fatal intents error", err)
 	}
+	if ctx.Err() != nil {
+		t.Fatalf("Run waited for the parent context after a fatal gateway error: %v", ctx.Err())
+	}
+}
+
+func TestFixtureStopsAllTypingLoops(t *testing.T) {
+	var loops []*typingLoop
+	t.Run("fixture", func(t *testing.T) {
+		api, _ := discordAPI(t, 200)
+		f := newFixture(t, func(c *Config) { c.APIBase = api.URL })
+		sink := &threadSink{}
+		for _, thread := range []string{"1001", "1001", "1002"} {
+			f.a.startTyping(context.Background(), sink, thread, 1)
+			f.a.mu.Lock()
+			loops = append(loops, f.a.typing[thread])
+			f.a.mu.Unlock()
+		}
+	})
+	for index, loop := range loops {
+		select {
+		case <-loop.done:
+		default:
+			t.Errorf("typing loop %d survived fixture cleanup", index)
+		}
+	}
+}
+
+func TestStopTypingWaitsForExit(t *testing.T) {
+	api, _ := discordAPI(t, 200)
+	f := newFixture(t, func(c *Config) { c.APIBase = api.URL })
+	f.a.startTyping(context.Background(), &threadSink{}, "1001", 1)
+	f.a.mu.Lock()
+	loop := f.a.typing["1001"]
+	f.a.mu.Unlock()
+	f.a.stopTyping("1001")
+	select {
+	case <-loop.done:
+	default:
+		t.Fatal("stopTyping returned before the loop exited")
+	}
 }
 
 func TestTypingUntilTheBotAnswersOrTheRequestCloses(t *testing.T) {
-	every := typingEvery
-	typingEvery = 5 * time.Millisecond
-	t.Cleanup(func() { typingEvery = every })
 	api, calls := discordAPI(t, 200)
 	f := newFixture(t, func(c *Config) { c.APIBase = api.URL })
+	f.a.typingEvery = 5 * time.Millisecond
 	f.a.botID = "900"
 	sink := &threadSink{tracked: map[string]int{}}
 	ctx, cancel := context.WithCancel(context.Background())

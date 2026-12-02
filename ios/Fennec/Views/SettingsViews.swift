@@ -79,11 +79,13 @@ struct AccountView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    Text(auth.profile?.initials ?? "")
-                        .font(.system(size: 16, weight: .medium))
-                        .frame(width: 50, height: 50)
-                        .background(Theme.surface2, in: Circle())
-                        .environmentSwitchGesture()
+                    AccountAvatar(core: auth.core, url: auth.profile?.avatarURL, size: 50) {
+                        Text(auth.profile?.initials ?? "")
+                            .font(.system(size: 16, weight: .medium))
+                            .frame(width: 50, height: 50)
+                            .background(Theme.surface2, in: Circle())
+                    }
+                    .environmentSwitchGesture()
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 8) {
                             Text(auth.profile?.displayName ?? L10n.text("ios.runta_account")).font(.system(size: 16, weight: .medium))

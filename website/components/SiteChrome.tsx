@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUpRight } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, ShieldCheck } from 'lucide-react';
+import ThemeToggle from './ThemeToggle';
 export const runta = 'https://runta.com/';
 export const repo = 'https://github.com/runta-dev/fennec';
 
@@ -17,9 +18,9 @@ function Wordmark({ brand, size }: { brand: Brand; size: number }) {
 }
 
 export function SiteHeader({ brand = fennecBrand, cta = { label: 'Get started', href: repo + '#get-started' } }: { brand?: Brand; cta?: { label: string; href: string } }) {
-  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><Wordmark brand={brand} size={34}/><nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav><div className="header-actions"><a className="nav-download" href={cta.href}>{cta.label} <ArrowDown size={14}/></a></div></header>;
+  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><Wordmark brand={brand} size={34}/><nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav><div className="header-actions"><ThemeToggle/><a className="nav-download" href={cta.href}>{cta.label} <ArrowDown size={14}/></a></div></header>;
 }
 
-export function SiteFooter({ brand = fennecBrand, tagline = 'Cloud agents. Local tools.' }: { brand?: Brand; tagline?: string }) {
-  return <footer><Wordmark brand={brand} size={28}/><div>{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub</a><a href={runta}>Runta</a><a href="/privacy/">Privacy</a></div><small>© {new Date().getFullYear()} Runta</small><p className="footer-attribution">{tagline} Built by <a href={runta}>Runta</a>.</p></footer>;
+export function SiteFooter({ brand = fennecBrand, tagline = 'Any agent, long-horizon.' }: { brand?: Brand; tagline?: string }) {
+  return <footer><Wordmark brand={brand} size={28}/><p className="footer-attribution">{tagline} Built by <a href={runta}>Runta</a>.</p><div>{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub</a><a href={runta}>Runta</a><a href="/privacy/">Privacy</a><a className="hipaa-link" href="https://trust.runta.com/"><ShieldCheck size={12}/>HIPAA compliant</a></div><small>© {new Date().getFullYear()} Runta</small></footer>;
 }

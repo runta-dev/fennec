@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -71,7 +72,7 @@ func testStreamTerminalCleanup(t *testing.T, disconnect bool) {
 		conn.CloseRead()
 		encoder := json.NewEncoder(conn)
 		encoder.Encode(terminalstream.Frame{Type: "receipt", ID: id, Terminal: &cloudruntime.LocalTerminal{ID: id, Agent: "codex", Address: "t1", State: "live"}})
-		encoder.Encode(terminalstream.Frame{Type: "data", ID: id, Data: []byte("\x1b[?1003h\x1b[?1006hTAIL")})
+		encoder.Encode(terminalstream.Frame{Type: "data", ID: id, Data: []byte("\x1b[>3u\x1b[>5u\x1b[?1049h\x1b[>3u\x1b[=3;1u\x1b[>4;2m\x1b[?1003h\x1b[?1006hTAIL")})
 		if !disconnect {
 			encoder.Encode(terminalstream.Frame{Type: "exit", ID: id, Code: 0})
 		}
@@ -101,6 +102,17 @@ func testStreamTerminalCleanup(t *testing.T, disconnect bool) {
 	}
 }
 func TestCtrlCDetachPrintsAttachNoticeAfterAltScreenExit(t *testing.T) {
+	for _, interrupt := range []os.Signal{nil, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		name := "keyboard"
+		if interrupt != nil {
+			name = interrupt.String()
+		}
+		t.Run(name, func(t *testing.T) { testTerminalDetach(t, interrupt) })
+	}
+}
+
+func testTerminalDetach(t *testing.T, interrupt os.Signal) {
+	t.Helper()
 	home, err := os.MkdirTemp("/tmp", "fn-stream-detach-")
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +141,7 @@ func TestCtrlCDetachPrintsAttachNoticeAfterAltScreenExit(t *testing.T) {
 			return
 		}
 		_ = enc.Encode(terminalstream.Frame{Type: "receipt", ID: id, Terminal: &cloudruntime.LocalTerminal{ID: id, Agent: "codex", Address: "t1", State: "live"}})
-		_ = enc.Encode(terminalstream.Frame{Type: "data", ID: id, Data: []byte("\x1b[?1049hALT_TUI")})
+		_ = enc.Encode(terminalstream.Frame{Type: "data", ID: id, Data: []byte("\x1b[>3u\x1b[?1049h\x1b[>3u\x1b[>5uALT_TUI")})
 		for {
 			var frame terminalstream.Frame
 			if dec.Decode(&frame) != nil {
@@ -165,7 +177,11 @@ func TestCtrlCDetachPrintsAttachNoticeAfterAltScreenExit(t *testing.T) {
 			collected.Write(buf[:n])
 			if !sentCtrlC && strings.Contains(collected.String(), "ALT_TUI") {
 				sentCtrlC = true
-				_, _ = terminal.Write([]byte{3}) // Ctrl+C
+				if interrupt == nil {
+					_, _ = terminal.Write([]byte{3})
+				} else if err := command.Process.Signal(interrupt); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		if readErr != nil {
@@ -176,7 +192,7 @@ func TestCtrlCDetachPrintsAttachNoticeAfterAltScreenExit(t *testing.T) {
 		t.Fatalf("expected exit 0 on Ctrl+C detach, got %v (%q)", err, collected.String())
 	}
 	text := collected.String()
-	resetIdx := strings.Index(text, "\x1b[?1049l")
+	resetIdx := strings.Index(text, terminalstate.Reset)
 	noticeIdx := strings.Index(text, "fen attach "+id)
 	if resetIdx < 0 || noticeIdx < 0 || noticeIdx < resetIdx {
 		t.Fatalf("expected attach notice AFTER ?1049l alt-screen exit, got: %q", text)

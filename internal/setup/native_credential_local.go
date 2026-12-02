@@ -179,8 +179,7 @@ func (st NativeCredentialStore) Modified(ctx context.Context, location NativeCre
 		}
 	}
 	if location.File != "" {
-		signature := statSignature(location.File)
-		fmt.Fprintf(&stamp, "|%t:%d:%d:%d:%d", signature.exists, signature.inode, signature.size, signature.modified, signature.chg)
+		fmt.Fprintf(&stamp, "|%s", statSignature(location.File))
 	}
 	return stamp.String()
 }

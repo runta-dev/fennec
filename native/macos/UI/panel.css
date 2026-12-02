@@ -779,3 +779,5 @@ nav button{padding:3px 7px}
 .agent-add-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .agent-add .agent-name{color:var(--muted)}
 .agent-add .agent-head:hover .agent-name,.agent-add .agent-head:hover .agent-add-icon{color:var(--text)}
+/* FEN-424: icon-only buttons hover and press as a circle, like Fennec Desktop's ui::round_button. Text and segmented controls stay pills. */
+#settings,#bell,.icon.active,.session-actions button,#session-back,.developer-close{border-radius:50%}

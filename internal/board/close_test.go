@@ -10,8 +10,8 @@ import (
 
 func workingRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
-	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Close", Queue: 1})
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf")}
+	p, err := store.CreateProject(Project{Name: "Close"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,32 +20,36 @@ func workingRun(t *testing.T) (Store, Project, Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
-		t.Fatal(err)
+	if r.Session != "calm-fox" || !r.Starting() {
+		t.Fatal(r)
 	}
 	return store, p, r
 }
 
 func ownerRun(t *testing.T) (Store, Project, Request) {
 	t.Helper()
-	store := Store{Home: t.TempDir()}
-	p, err := store.CreateProject(Project{Name: "Close", Queue: 1, Tags: append(append([]Tag{}, DefaultTags...), FeedbackTag)})
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox", "green-leaf")}
+	p, err := store.CreateProject(Project{Name: "Close"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := store.CreateRequestWith(p.ID, "me", "Why is the sky blue?", []string{"feedback"}, "Just curious", nil, Choice{})
-	if err != nil || !r.IsFeedback() {
-		t.Fatal("owner request tagged Feedback", err)
-	}
-	if r, err = store.Claim(p.ID, r.Number, "calm-fox", "claude"); err != nil {
+	r, err := store.CreateRequestWith(p.ID, "me", "Why is the sky blue?", "Just curious", nil, Choice{})
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Feedback joins the owner's request: it is Feedback, but still the owner's.
+	if r, err = store.AddFeedback(p.ID, r.Number, External{Name: "Edward", Channel: "discord"}, "Same question"); err != nil || !r.IsFeedback() || r.FromChannel() {
+		t.Fatal("owner request with Feedback", err)
+	}
+	if r.Session != "calm-fox" || !r.Starting() {
+		t.Fatal(r)
 	}
 	return store, p, r
 }
 
 // FEN-255: a request the owner posted (Desktop, iOS) is never closed by its
-// agent, even when it needed no code change and even if it is tagged
-// Feedback; the agent reports resolved and the owner marks it done.
+// agent, even when it needed no code change and even if Feedback joined
+// it; the agent reports resolved and the owner marks it done.
 func TestAgentCannotCloseOwnerRequest(t *testing.T) {
 	store, p, r := ownerRun(t)
 	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "Rayleigh scattering.", "Discussion, answered"); !errors.Is(err, ErrOwnerRequest) {
@@ -71,12 +75,11 @@ func TestAgentCannotCloseOwnerRequest(t *testing.T) {
 	}
 }
 
-// An untagged owner request that needed no code change goes to review.
+// An owner request without Feedback that needed no code change goes to review.
 func TestOwnerRequestWithoutCodeGoesToReview(t *testing.T) {
-	store := Store{Home: t.TempDir()}
-	p, _ := store.CreateProject(Project{Name: "Close", Queue: 1})
-	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "", "Discuss")
-	r, _ = store.Claim(p.ID, r.Number, "calm-fox", "claude")
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox")}
+	p, _ := store.CreateProject(Project{Name: "Close"})
+	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "Discuss")
 	if _, err := store.Close(p.ID, r.Number, "calm-fox", "claude", "", "Answered"); !errors.Is(err, ErrOwnerRequest) {
 		t.Fatal(err)
 	}
@@ -120,7 +123,7 @@ func TestAgentClosesWithReason(t *testing.T) {
 		t.Fatal("repeat close", err, len(again.Messages))
 	}
 	// Reopening clears it.
-	reopened, err := store.Change(p.ID, r.Number, nil, NeedsYou)
+	reopened, err := store.Change(p.ID, r.Number, NeedsYou)
 	if err != nil || reopened.Closed != nil || reopened.Status != NeedsYou {
 		t.Fatalf("reopen: %+v %v", reopened.Closed, err)
 	}
@@ -136,9 +139,9 @@ func TestAgentCloseWithoutMessage(t *testing.T) {
 	if len(got.Messages) != before || got.Closed == nil || got.Closed.Reason != "Spam" {
 		t.Fatalf("messages %d, closure %+v", len(got.Messages), got.Closed)
 	}
-	// The person writing again puts it back in the queue, unclosed.
+	// The person writing again starts a new run at once, unclosed.
 	got, err = store.FollowUp(p.ID, r.Number, "me", "It still happens on 1.4.2", nil)
-	if err != nil || got.Status != Queued || got.Closed != nil {
+	if err != nil || got.Status != Working || got.Session != "green-leaf" || !got.Starting() || got.Closed != nil || got.Reclaim {
 		t.Fatalf("follow-up: %s %+v %v", got.Status, got.Closed, err)
 	}
 }
@@ -154,7 +157,7 @@ func TestAgentCloseWithPendingFollowUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != Queued || got.Closed != nil || got.Messages[len(got.Messages)-1].Body != "Already fixed" {
+	if got.Status != Working || got.Session != "green-leaf" || !got.Starting() || got.Closed != nil || got.Reclaim || got.Messages[len(got.Messages)-1].Body != "Already fixed" {
 		t.Fatalf("closed over a pending message: %s %+v", got.Status, got.Closed)
 	}
 }

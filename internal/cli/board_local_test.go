@@ -56,22 +56,88 @@ func TestQueueBackupKeepsSavedCloudLocation(t *testing.T) {
 	}
 }
 
+func TestLocalRoutineListIncludesRetiredQuery(t *testing.T) {
+	home := t.TempDir()
+	client := boardClient{s: &daemonServices{home: home}, local: true}
+	raw, err := client.call(context.Background(), http.MethodPost, "/v1/projects", map[string]string{"name": "Routines"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var project struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &project); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = client.call(context.Background(), http.MethodGet, "/v1/projects/"+project.ID+"/ingestions?include_retired=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list board.IngestionList
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatal(err)
+	}
+	if !boardPath.MatchString("/v1/projects/example/ingestions/patrol?before=123") {
+		t.Fatal("history pagination rejected")
+	}
+	for _, path := range []string{"/v1/projects/example/ingestions?include_retired=1;echo", "/v1/projects/example/ingestions?include_retired=1&other=x", "/v1/projects/example/ingestions?before=-1"} {
+		if boardPath.MatchString(path) {
+			t.Fatalf("accepted unsupported query %s", path)
+		}
+	}
+}
+
 func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
+	for _, path := range []string{"/v1/projects/example/requests/index", "/v1/projects/example/requests/index/20/abcdef", "/v1/projects/example/requests/changes/123"} {
+		if !boardPath.MatchString(path) || (boardClient{local: true}).forCall("GET", path).local {
+			t.Fatalf("request index must reach the cloud: %s", path)
+		}
+	}
 	local := boardClient{local: true}
 	for path, wantLocal := range map[string]bool{
-		"/v1/projects/this/knowledge":   false,
-		"/v1/projects/this/knowledge/x": false,
-		"/v1/projects/this":             true,
-		"/v1/projects/this/requests":    true,
-		"/v1/projects/knowledge":        true,
-		"/v1/agents":                    false,
-		"/v1/agents/x":                  true,
+		"/v1/projects/this/knowledge":                    false,
+		"/v1/projects/this/knowledge/x":                  false,
+		"/v1/projects/this/agenda":                       false, // FEN-482
+		"/v1/projects/this/agenda/updates/924":           false,
+		"/v1/projects/this/ingestions":                   false,
+		"/v1/projects/this/ingestions?include_retired=1": false,
+		"/v1/projects/this/ingestions/patrol?before=123": false,
+		"/v1/projects/this/agendas":                      true,
+		"/v1/projects/this":                              true,
+		"/v1/projects/this/requests":                     true,
+		"/v1/projects/knowledge":                         true,
+		"/v1/agents":                                     false,
+		"/v1/agents/x":                                   true,
+		"/v1/usage":                                      false,
+		"/v1/usage/wait/0123abcd":                        false,
 	} {
-		if got := local.forPath(path).local; got != wantLocal {
+		if got := local.forCall("GET", path).local; got != wantLocal {
 			t.Errorf("%s: local = %v, want %v", path, got, wantLocal)
 		}
 	}
-	if (boardClient{}).forPath("/v1/projects/this").local {
+	if (boardClient{}).forCall("GET", "/v1/projects/this").local {
 		t.Error("a cloud client became local")
+	}
+}
+
+// FEN-332: writes that start an agent go to the cloud, where runs are given
+// out and started in the same write; reads of them stay local.
+func TestLocalBoardSendsStartingWritesToTheCloud(t *testing.T) {
+	local := boardClient{local: true}
+	for _, c := range []struct {
+		method, path string
+		wantLocal    bool
+	}{
+		{"POST", "/v1/projects/this/requests", false},
+		{"POST", "/v1/projects/this/requests/12/continue", false},
+		{"POST", "/v1/projects/this/requests/12/retry", false},
+		{"GET", "/v1/projects/this/requests", true},
+		{"PATCH", "/v1/projects/this/requests/12", true},
+		{"POST", "/v1/projects/this/requests/12/links", true},
+		{"", "/v1/projects/this/requests", true},
+	} {
+		if got := local.forCall(c.method, c.path).local; got != c.wantLocal {
+			t.Errorf("%s %s: local = %v, want %v", c.method, c.path, got, c.wantLocal)
+		}
 	}
 }

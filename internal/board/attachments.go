@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fennec/internal/pasteimage"
+	"fmt"
 	"image"
 	pixelcolor "image/color"
 	"image/jpeg"
@@ -16,7 +17,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 )
 
 // Match herdr-core terminal.put, the existing terminal image-paste transport.
@@ -293,7 +296,17 @@ func currentThumbnail(a Attachment) bool {
 // RefreshThumbnail returns a's thumbnail, remade from the original when it was
 // stored by an older version. The remade one is saved with the attachment's
 // metadata; request files keep their copy so replication is unaffected.
+func (s Store) thumbnailPath(id string) string {
+	return filepath.Join(s.attachmentDir(), id+".thumbnail.json")
+}
+
 func (s Store) RefreshThumbnail(a Attachment) string {
+	if !attachmentID.MatchString(a.ID) {
+		return a.Thumbnail
+	}
+	if a.Thumbnail == "" {
+		_ = readJSON(s.thumbnailPath(a.ID), &a.Thumbnail)
+	}
 	if currentThumbnail(a) {
 		return a.Thumbnail
 	}
@@ -303,6 +316,9 @@ func (s Store) RefreshThumbnail(a Attachment) string {
 	}
 	if currentThumbnail(saved) {
 		return saved.Thumbnail
+	}
+	if a.Thumbnail == "" {
+		a.Thumbnail = saved.Thumbnail
 	}
 	data, err := os.ReadFile(s.AttachmentPath(saved))
 	if err != nil {
@@ -328,6 +344,14 @@ func (s Store) RequestForUI(r Request) Request {
 			a := &r.Messages[i].Attachments[j]
 			a.Thumbnail = s.RefreshThumbnail(*a)
 		}
+	}
+	if r.Origin != nil {
+		o := *r.Origin
+		o.Attachments = append([]Attachment(nil), o.Attachments...)
+		for j := range o.Attachments {
+			o.Attachments[j].Thumbnail = s.RefreshThumbnail(o.Attachments[j])
+		}
+		r.Origin = &o
 	}
 	return r
 }
@@ -373,13 +397,20 @@ func (s Store) validateAttachments(images []Attachment) ([]Attachment, error) {
 func RequestAttachments(r Request) []Attachment {
 	out := []Attachment{}
 	seen := map[string]bool{}
-	for _, m := range r.Messages {
-		for _, a := range m.Attachments {
+	add := func(list []Attachment) {
+		for _, a := range list {
 			if !seen[a.ID] {
 				out = append(out, a)
 				seen[a.ID] = true
 			}
 		}
+	}
+	for _, m := range r.Messages {
+		add(m.Attachments)
+	}
+	// FEN-330: the person's images in the thread's origin replicate too.
+	if r.Origin != nil {
+		add(r.Origin.Attachments)
 	}
 	return out
 }
@@ -393,6 +424,14 @@ func RequestForAgent(r Request) Request {
 		for j := range r.Messages[i].Attachments {
 			r.Messages[i].Attachments[j].Thumbnail = ""
 		}
+	}
+	if r.Origin != nil {
+		o := *r.Origin
+		o.Attachments = append([]Attachment(nil), o.Attachments...)
+		for j := range o.Attachments {
+			o.Attachments[j].Thumbnail = ""
+		}
+		r.Origin = &o
 	}
 	return r
 }
@@ -408,15 +447,25 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	out := []MissingAttachment{}
 	seen := map[string]bool{}
 	projects, _ := s.Projects()
+	// FEN-468: every sync exchange asked, and the answer is almost always
+	// "none". Nothing can go missing while the attachments directory and
+	// every request list are unchanged (files are renamed in or removed), so
+	// an empty answer is kept for that state. A non-empty one isn't: a
+	// download's .part grows in place.
+	settled, state := s.attachmentState(projects)
+	if v, ok := noMissingAttachments.Load(s.attachmentDir()); ok && settled && v.(string) == state {
+		return out
+	}
+	defer func() {
+		if settled && len(out) == 0 {
+			noMissingAttachments.Store(s.attachmentDir(), state)
+		}
+	}()
 	for _, p := range projects {
 		// Cached per request file; present attachments are remembered
 		// (FEN-275: this ran on every sync exchange over every request).
-		list, _ := s.sharedRequests(p.ID)
-		for _, sum := range list {
-			c, err := s.summaryEntry(p.ID, sum.Number)
-			if err != nil {
-				continue
-			}
+		list, _ := s.requestEntries(p.ID)
+		for _, c := range list {
 			for _, a := range c.attachments {
 				if !validAttachment(a) || seen[a.ID] || s.hasAttachmentCached(a) {
 					continue
@@ -435,6 +484,33 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	}
 	return out
 }
+
+var noMissingAttachments sync.Map // attachments dir -> attachmentState with none missing
+
+// attachmentState names the attachments directory's and every listed
+// project's requests directory's versions; settled is false while any of
+// them changed within the last second (coarse file times).
+func (s Store) attachmentState(projects []Project) (settled bool, state string) {
+	var b strings.Builder
+	settled = true
+	add := func(dir string) {
+		key, err := statKey(dir)
+		if err != nil {
+			fmt.Fprintf(&b, "%s:-;", dir)
+			return
+		}
+		if time.Since(time.Unix(0, key.mtime)) <= time.Second {
+			settled = false
+		}
+		fmt.Fprintf(&b, "%s:%d:%d:%d;", dir, key.size, key.mtime, key.inode)
+	}
+	add(s.attachmentDir())
+	for _, p := range projects {
+		add(filepath.Join(s.projectDir(p.ID), "requests"))
+	}
+	return settled, b.String()
+}
+
 func (s Store) ReadAttachmentChunk(id string, offset int64) (AttachmentChunk, error) {
 	return s.ReadAttachmentChunkSize(id, offset, AttachmentChunkBytes)
 }

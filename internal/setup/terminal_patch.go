@@ -18,9 +18,16 @@ import (
 // dictionary: roughly 0.4 MB instead of 4 MB. The installed result is always
 // verified against the new binary's SHA-256 before it replaces anything.
 
+// The window must reach from any byte of the new binary back to the same
+// place in the old one, which the frame puts in front of it: about the old
+// binary's size. At 16 MB, a 21 MB fennec-terminal found nothing of the old
+// one, and every upgrade sent ~8.4 MB (36 s from the user's Mac, while the
+// cloud computer stayed unready; FEN-364). Binaries over 32 MB are refused.
+// A cloud binary built with the 16 MB limit refuses such a patch once; the
+// upgrade then goes whole, as for a binary without apply-patch.
 const (
 	terminalPatchMaxOutput = 64 << 20
-	terminalPatchWindow    = 16 << 20
+	terminalPatchWindow    = 32 << 20
 )
 
 var terminalVersionPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)

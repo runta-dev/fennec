@@ -1,10 +1,36 @@
 import XCTest
 
-/// Queues (THI-124) in the demo: home is the queue (FEN-108), with a queued
-/// thread's waiting card and a reviewed request.
+/// Queues (THI-124) in the demo: home is the queue (FEN-108), a new request
+/// that starts Running at once (FEN-332) and a reviewed request.
 /// Screenshots go to /tmp/fennec-queues for review.
 final class QueuesUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
+
+    func testProjectFailureShowsRetry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
+        shot(app, "projects-failed")
+    }
+
+    func testEmptyProjectsEndsLoading() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "empty", "-appLanguage", "en-US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
+        shot(app, "projects-empty")
+    }
+
+    func testStalledProjectsStopsShowingSkeleton() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 15))
+        shot(app, "projects-timeout")
+    }
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
@@ -45,32 +71,43 @@ final class QueuesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["request-menu"].waitForExistence(timeout: 5))
     }
 
-    func testQueuedThreadShowsItsPlaceInLine() {
+    /// FEN-332: there is no Queued status. The list has no Queued group and
+    /// a new request opens Running, with no Run next in its menu.
+    func testNewRequestStartsRunning() {
         let app = launch()
-        let queued = app.descendants(matching: .any)["request-124"].firstMatch
-        XCTAssertTrue(queued.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Next up · 3/3 agents busy"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["request-117"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Queued"].exists, "the list shows a Queued group")
         shot(app, "18-queues-tab")
 
-        app.buttons["queue-menu"].tap()
-        XCTAssertTrue(app.buttons["Pause project"].waitForExistence(timeout: 3))
-        shot(app, "19-queue-menu")
-        app.buttons["Pause project"].tap()
-        XCTAssertTrue(app.buttons["queue-resume"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Project paused"].exists)
-        shot(app, "20-queue-paused")
-        app.buttons["queue-resume"].tap()
-
-        queued.tap()
-        let wait = app.descendants(matching: .any)["thread-wait"].firstMatch
-        XCTAssertTrue(wait.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Waiting for an agent"].exists)
-        XCTAssertTrue(app.staticTexts["Next up · 3/3 agents busy"].exists)
-        shot(app, "25-thread-queued")
+        app.buttons["new-request"].tap()
+        let text = app.textViews["new-request-text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("Fix the settings layout")
+        app.buttons["send-request"].tap()
+        let card = app.descendants(matching: .any)["thread-wait"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("Running"), "a new request isn't Running: \(card.label)")
+        XCTAssertFalse(app.staticTexts["Queued"].exists, "a new request shows Queued")
+        shot(app, "25-thread-running")
         app.buttons["request-menu"].tap()
-        XCTAssertTrue(app.buttons["Run next"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["Mark done"].exists, "a queued request offers Mark done")
+        let linkRow = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Link to request")).firstMatch
+        XCTAssertTrue(linkRow.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Run next"].exists, "a request offers Run next")
+        XCTAssertFalse(app.buttons["Mark done"].exists, "a running request offers Mark done")
         shot(app, "30-thread-menu")
+    }
+
+    /// The project menu has no Pause project or Reorder queued (FEN-332).
+    func testQueueMenuHasNoQueueControls() {
+        let app = launch()
+        XCTAssertTrue(app.descendants(matching: .any)["request-117"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["queue-menu"].tap()
+        XCTAssertTrue(app.buttons["Knowledge"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Pause project"].exists)
+        XCTAssertFalse(app.buttons["Resume project"].exists)
+        XCTAssertFalse(app.buttons["Reorder queued"].exists)
+        shot(app, "19-queue-menu")
     }
 
     /// FEN-236: with the keyboard up, its rounded top corners show Fennec's

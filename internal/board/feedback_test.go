@@ -3,12 +3,11 @@ package board
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 )
 
-func TestFeedbackOpensATaggedRequestAndJoinsThreads(t *testing.T) {
+func TestFeedbackOpensARequestAndJoinsThreads(t *testing.T) {
 	s := testStore(t)
 	if _, err := s.CreateProject(Project{Name: "Nebula"}); err != nil {
 		t.Fatal(err)
@@ -19,7 +18,7 @@ func TestFeedbackOpensATaggedRequestAndJoinsThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != Queued || r.TagAuto || !slices.Equal(r.TagList(), []string{"feedback", "discord"}) || r.Author != "Edward" {
+	if r.Status != Working || !r.Starting() || r.Agent != "claude" || !r.IsFeedback() || !r.FromChannel() || r.Author != "Edward" {
 		t.Fatalf("%+v", r)
 	}
 	m := r.Messages[0]
@@ -27,24 +26,15 @@ func TestFeedbackOpensATaggedRequestAndJoinsThreads(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	p, _ := s.Project("nebula")
-	if _, ok := TagFor(p, "Feedback"); !ok {
-		t.Fatal(p.Tags)
-	}
 
-	// A person tags it a bug; a widget user's Feedback joins the thread.
-	if _, err = s.Change("nebula", r.Number, []string{"bug", "feedback", "discord"}, ""); err != nil {
-		t.Fatal(err)
-	}
+	// A widget user's Feedback joins the thread.
 	anon := External{Name: "Anonymous #a91f", Channel: "widget", Context: &FeedbackContext{Version: "1.4.1", Device: "iPhone SE 2"}}
 	r, err = s.AddFeedback("nebula", r.Number, anon, "Game crashes at boss phase 2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.TagList(), []string{"bug", "feedback", "discord", "widget"}) || r.Status != Queued || len(r.Messages) != 2 {
+	if r.Status != Working || len(r.Messages) != 2 {
 		t.Fatalf("%+v", r)
-	}
-	if p, _ = s.Project("nebula"); len(p.Tags) != 6 {
-		t.Fatal(p.Tags)
 	}
 
 	// Agents see who is external, never the reply handle.
@@ -80,9 +70,6 @@ func TestFeedbackRejectsUnknownChannelsAndBadNames(t *testing.T) {
 		if _, err := s.PostFeedback("nebula", from, "Title", "body"); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%+v: %v", from, err)
 		}
-	}
-	if p, _ := s.Project("nebula"); len(p.Tags) != len(DefaultTags) {
-		t.Fatal("rejected Feedback added tags", p.Tags)
 	}
 }
 

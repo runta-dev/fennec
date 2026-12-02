@@ -51,11 +51,11 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	}
 	// fen queue project|describe|icon: the project's description and icon
 	// (FEN-267).
-	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || len(args) == 6 && args[0] == "icon" {
+	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
 		return fenQueueProject(method, scope, args, output)
 	}
 	if len(args) != 3 && len(args) != 6 && len(args) != 7 {
-		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> <tag>[,<tag>...]|auto (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> | threads <queue> | list <queue> | retry <queue> <number>")
+		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {
@@ -83,7 +83,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		body = reply
 		verb = "POST"
 		path += "/complete"
-	} else if args[0] == "new" && len(args) == 6 {
+	} else if args[0] == "new" && (len(args) == 5 || len(args) == 6) { // a sixth (tags, FEN-326) is ignored
 		if !board.Agents[args[3]] {
 			return fmt.Errorf("invalid agent")
 		}
@@ -91,7 +91,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		body = map[string]string{"agent": args[3], "session": args[4], "tag": args[5], "text": string(text)}
+		body = map[string]string{"agent": args[3], "session": args[4], "text": string(text)}
 		verb = "POST"
 		path += "/file"
 	} else if (args[0] == "link" && len(args) >= 6) || (args[0] == "merge" && len(args) == 6) {
@@ -214,11 +214,15 @@ func fenQueueProject(method, scope string, args []string, output io.Writer) erro
 			}
 			body["description"] = string(text)
 		} else {
-			icon, err := board.IconFromFile(args[5])
+			color := board.DefaultIconColor(args[1])
+			if len(args) == 7 {
+				color = args[6]
+			}
+			light, dark, err := board.IconFromFile(args[5], color)
 			if err != nil {
 				return err
 			}
-			body["icon"] = icon
+			body["icon"], body["icon_dark"] = light, dark
 		}
 	}
 	socket, err := controlSocket()

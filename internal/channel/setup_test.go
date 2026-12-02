@@ -95,9 +95,9 @@ func TestSetupDiscordWithOnlyTheToken(t *testing.T) {
 	if st.Mode().Perm() != 0o600 {
 		t.Fatal("config mode", st.Mode())
 	}
-	// The project got its row, tags included, and no secret.
+	// The project got its row and no secret.
 	p, _ := board.Store{Home: home, Role: "cloud"}.Project(project)
-	if len(p.Channels) != 1 || p.Channels[0].Source != res.Source || !p.Channels[0].On || strings.Join(p.Channels[0].Tags, ",") != "feedback,discord" {
+	if len(p.Channels) != 1 || p.Channels[0].Source != res.Source || !p.Channels[0].On {
 		t.Fatalf("%+v", p.Channels)
 	}
 	if raw, _ := json.Marshal(p); strings.Contains(string(raw), "good-token") {
