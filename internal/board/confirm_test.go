@@ -71,3 +71,22 @@ func TestLaunchFailureOnImageThreadIsNotUnconfirmedInput(t *testing.T) {
 		t.Fatalf("launch failure awaits input confirmation: %q", state)
 	}
 }
+
+func TestFailWithShowsTheReasonAndStaysUnknown(t *testing.T) {
+	s := testStore(t)
+	p, _ := s.CreateProject(Project{Name: "Reason"})
+	s.RunID = RunIDs("calm-fox")
+	r, err := s.CreateRequest(p.ID, "me", "Build", "")
+	if err != nil || r.Session != "calm-fox" {
+		t.Fatal(r, err)
+	}
+	if r, err = s.FailWith(p.ID, r.Number, "calm-fox", "The session could not start: boom"); err != nil || r.Status != Unknown {
+		t.Fatal(r.Status, err)
+	}
+	if r.Failure != "The session could not start: boom" || r.Runs[len(r.Runs)-1].State != Unknown {
+		t.Fatal(r.Failure, r.Runs[len(r.Runs)-1].State)
+	}
+	if _, err = s.Continue(p.ID, r.Number, "me", ""); !errors.Is(err, ErrConflict) {
+		t.Fatal("retried an uncertain run", err)
+	}
+}
