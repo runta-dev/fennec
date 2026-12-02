@@ -206,6 +206,19 @@ type highlight struct {
 	Emoji             template.HTML
 }
 
+// highlightHeadline keeps the rendered highlight figure concise so every
+// highlight stays on one line across the 3-column grid; the unit word sits
+// in the playful line beneath it (except durations like "4h 15m" / "45 min").
+func highlightHeadline(id, display string) string {
+	if id == "longest_focus" {
+		return display
+	}
+	if head, _, ok := strings.Cut(display, " "); ok && head != "" {
+		return head
+	}
+	return display
+}
+
 // highlightEmoji pairs each highlight ID with one small ASCII-encoded emoji.
 var highlightEmoji = map[string]template.HTML{
 	"total_tokens":           "&#x26A1;",
@@ -576,7 +589,7 @@ func build(r wrapped.Report) view {
 					if h.Display == "" || h.Line == "" {
 						continue
 					}
-					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: h.Display, Line: h.Line, Emoji: highlightEmoji[h.ID]})
+					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, Emoji: highlightEmoji[h.ID]})
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])

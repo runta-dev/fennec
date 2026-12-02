@@ -527,7 +527,7 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	for _, want := range []string{
 		".c5 .hl{", ".c5 .hh{", ".c5 .hlist{", ".c5 .hi{", ".c5 .hv{",
 		".c5 .he{", ".c5 .hn{font-family:var(--persona-font);", "color:var(--primary)",
-		".c5 .ht{", "color:#202020",
+		"white-space:nowrap", ".c5 .ht{", "color:#202020",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("style.css lacks %q", want)
@@ -535,6 +535,20 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	}
 	if PersonaLabel != "Your title" {
 		t.Fatalf("PersonaLabel = %q, want %q", PersonaLabel, "Your title")
+	}
+	for _, tc := range []struct{ id, in, want string }{
+		{"total_tokens", "420M tokens", "420M"},
+		{"total_tokens", "1.2B tokens", "1.2B"},
+		{"longest_focus", "12h 45m", "12h 45m"},
+		{"longest_focus", "45 min", "45 min"},
+		{"messages", "260 messages", "260"},
+		{"longest_back_and_forth", "18 turns", "18"},
+		{"longest_streak", "14 days", "14"},
+		{"active_days", "29 days", "29"},
+	} {
+		if got := highlightHeadline(tc.id, tc.in); got != tc.want {
+			t.Errorf("highlightHeadline(%q, %q) = %q, want %q", tc.id, tc.in, got, tc.want)
+		}
 	}
 	for id := range wrapped.HighlightLines {
 		if highlightEmoji[id] == "" {
@@ -559,9 +573,9 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	page := string(p)
 	for _, want := range []string{
 		`<div class="hl"><div class="hh">Highlights</div><div class="hlist">`,
-		`<div class="hi" data-highlight="total_tokens"><div class="hv"><span class="he" aria-hidden="true">&#x26A1;</span><span class="hn">420M tokens</span></div><div class="ht">` + wrapped.HighlightLines["total_tokens"] + `</div></div>`,
+		`<div class="hi" data-highlight="total_tokens"><div class="hv"><span class="he" aria-hidden="true">&#x26A1;</span><span class="hn">420M</span></div><div class="ht">` + wrapped.HighlightLines["total_tokens"] + `</div></div>`,
 		`<div class="hi" data-highlight="longest_focus"><div class="hv"><span class="he" aria-hidden="true">&#x23F1;&#xFE0F;</span><span class="hn">4h 15m</span></div><div class="ht">` + wrapped.HighlightLines["longest_focus"] + `</div></div>`,
-		`<div class="hi" data-highlight="longest_streak"><div class="hv"><span class="he" aria-hidden="true">&#x1F525;</span><span class="hn">14 days</span></div><div class="ht">` + wrapped.HighlightLines["longest_streak"] + `</div></div>`,
+		`<div class="hi" data-highlight="longest_streak"><div class="hv"><span class="he" aria-hidden="true">&#x1F525;</span><span class="hn">14</span></div><div class="ht">` + wrapped.HighlightLines["longest_streak"] + `</div></div>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("persona card lacks %q", want)
