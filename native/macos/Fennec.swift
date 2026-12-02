@@ -1034,7 +1034,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             // The pairing is local, so a self-hosted computer's details load offline too.
             if authorized, online || selfHosted { loadProfile() }
             if authorized, online { loadMetrics() }
-            loadCloudComputers()
             if authorized, pendingInteractiveLogin {
                 pendingInteractiveLogin = false
                 showPopupInForeground()
@@ -1058,14 +1057,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 openedLoginURL = link; NSWorkspace.shared.open(url)
             }
         }
-        let prevRuntimeStage = preparationState["stage"]
         let runtime = state["runtime"] as? [String:Any] ?? [:]
         let events = runtime["events"] as? [String:[String:String]] ?? [:]
         preparationState = runtime["preparation"] as? [String:String] ?? events["runtime_progress"] ?? [:]
         if let id = runtime["runtime_id"] as? String { preparationState["runtime_id"] = id }
-        if visibleRefreshTab == "computers" && prevRuntimeStage != "ready" && (runtime["stage"] as? String == "ready" || preparationState["stage"] == "agents_installed") {
-            loadCloudComputers()
-        }
         if runtime["preparation"] == nil, runtime["stage"] as? String == "failed" {
             preparationState["stage"] = "failed"
             // Keep the specific reason the UI can act on (out of credits: add
@@ -1210,21 +1205,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func loadHostMetrics() {
         lastHostPoll = Date()
         render("renderHostMetrics", [hostMetrics.sample()])
-    }
-    private func loadCloudComputers() {
-        guard authorized, !selfHosted else {
-            render("renderCloudComputers", [["hidden": true]])
-            return
-        }
-        guard isOnline else { return }
-        let epoch = accountEpoch
-        control.call("cloud.computers.list") { [weak self] result in
-            guard let self, self.accountEpoch == epoch else { return }
-            switch result {
-            case .success(let value): self.render("renderCloudComputers", [value])
-            case .failure(let error): self.render("renderCloudComputers", [["error": self.tailnetErrorCode(error)]])
-            }
-        }
     }
     // Settings › Tailscale and the Computers tailnet card read this; with
     // probe, the cloud computer also refreshes added computers' metrics.
@@ -1435,51 +1415,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         if action.hasPrefix("update-open-url:"),let data=String(action.dropFirst(16)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let text=params["url"] as? String,let url=URL(string:text),url.scheme=="https",(url.host=="github.com" || url.host=="runta.com" || url.host?.hasSuffix(".runta.com")==true || url.host=="runta.xyz" || url.host?.hasSuffix(".runta.xyz")==true) {NSWorkspace.shared.open(url);return}
-        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadCloudComputers(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
-        if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadCloudComputers(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
-        if action == "cloud-computers-list" { loadCloudComputers(); return }
-        if action.hasPrefix("cloud-computers-create:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
-            let epoch = accountEpoch
-            control.call("cloud.computers.create", params) { [weak self] result in
-                guard let self, self.accountEpoch == epoch else { return }
-                switch result {
-                case .success(let value):
-                    self.render("renderCloudComputerCreated", [value])
-                    self.lastState = nil; self.pollState(); self.loadMetrics(); self.loadCloudComputers(); self.loadRuntimes()
-                case .failure(let error):
-                    self.render("renderCloudComputerCreated", [["error": self.tailnetErrorCode(error)]])
-                }
-            }
-            return
-        }
-        if action.hasPrefix("cloud-computers-select:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
-            let epoch = accountEpoch
-            control.call("cloud.computers.select", params) { [weak self] result in
-                guard let self, self.accountEpoch == epoch else { return }
-                switch result {
-                case .success(let value):
-                    self.render("renderCloudComputerSelected", [value])
-                    self.lastState = nil; self.pollState(); self.loadMetrics(); self.loadCloudComputers(); self.loadRuntimes()
-                case .failure(let error):
-                    self.render("renderCloudComputerSelected", [["error": self.tailnetErrorCode(error)]])
-                }
-            }
-            return
-        }
-        if action.hasPrefix("cloud-computers-remove:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
-            let epoch = accountEpoch
-            control.call("cloud.computers.delete", params) { [weak self] result in
-                guard let self, self.accountEpoch == epoch else { return }
-                switch result {
-                case .success(let value):
-                    self.render("renderCloudComputerRemoved", [value])
-                    self.lastState = nil; self.pollState(); self.loadMetrics(); self.loadCloudComputers(); self.loadRuntimes()
-                case .failure(let error):
-                    self.render("renderCloudComputerRemoved", [["error": self.tailnetErrorCode(error)]])
-                }
-            }
-            return
-        }
+        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
+        if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
         if action.hasPrefix("toggle-takeover:") { let agent = String(action.dropFirst(16)); mutate("takeover.set",["agent":agent,"enabled":!takeoverAgents.contains(agent)]); return }
         if action.hasPrefix("approve:") || action.hasPrefix("deny:") { let id = String(action.split(separator:":",maxSplits:1).last ?? ""); mutate("approvals.decide",["id":id,"allow":action.hasPrefix("approve:")]); return }
         for prefix in ["send-session:","read-session:","stop-session:","copy-attach:","browser-attach:","launch-agent:","select-model:","get-model:","get-agent-account:","get-local-model:","start-agent-login:","finish-agent-login:","cancel-agent-login:"] where action.hasPrefix(prefix) {
