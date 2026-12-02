@@ -97,13 +97,20 @@ mod tests {
     /// with it (FEN-265: `t("desktop.owner_badge")`) showed the raw key.
     #[test]
     fn literal_keys_exist() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let mut missing = Vec::new();
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
+        fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    collect_rs(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
             }
+        }
+        let mut files = Vec::new();
+        collect_rs(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &mut files);
+        let mut missing = Vec::new();
+        for path in files {
             let source = std::fs::read_to_string(&path).unwrap();
             for call in ["t(\"", "tf(\""] {
                 for (at, _) in source.match_indices(call) {

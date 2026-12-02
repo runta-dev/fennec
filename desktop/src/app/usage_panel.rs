@@ -12,7 +12,7 @@
 //! removed). While the tab is shown this holds `GET /v1/usage/wait/{stamp}`,
 //! which the board answers when the accounts change (#839) or after 20 s;
 //! nothing is read while the tab isn't shown, and no frames are drawn. Until the first read the rows are skeleton bars; an account that
-//! can't be read (signed out) shows "Can't read" in its own row.
+//! can't be read (signed out) shows "Unavailable" in its own row.
 use super::*;
 use crate::ui::{self, c};
 use chrono::DateTime;
@@ -134,18 +134,33 @@ pub(crate) fn window_label(name: &str) -> String {
 
 fn window_label_in(name: &str, language: &str) -> String {
     let text = |key: &str| crate::i18n::text_in(key, language);
+    let period = |part: &str| match part {
+        "Day" => Some(text("usage_period_day")),
+        "Week" => Some(text("usage_period_week")),
+        "Month" => Some(text("usage_period_month")),
+        _ => None,
+    };
     let (head, tail) = match name.split_once(" · ") {
-        Some((h, t)) => (h, format!(" · {t}")),
+        Some((h, t)) => {
+            let localized_tail = period(t).unwrap_or_else(|| t.to_owned());
+            (h, format!(" · {localized_tail}"))
+        }
         None => (name, String::new()),
     };
     let head = match head.split_once(' ') {
-        Some((n, "hours")) if n.parse::<u32>().is_ok() => text("usage_hours").replace("{n}", n),
-        Some((n, "days")) if n.parse::<u32>().is_ok() => text("usage_days").replace("{n}", n),
+        Some((n, unit)) if n.parse::<u32>().is_ok() => match unit {
+            "minute" | "minutes" => text(if n == "1" { "usage_minute" } else { "usage_minutes" }).replace("{n}", n),
+            "hour" | "hours" => text(if n == "1" { "usage_hour" } else { "usage_hours" }).replace("{n}", n),
+            "day" | "days" => text(if n == "1" { "usage_day" } else { "usage_days" }).replace("{n}", n),
+            "week" | "weeks" => text(if n == "1" { "usage_week" } else { "usage_weeks" }).replace("{n}", n),
+            "month" | "months" => text(if n == "1" { "usage_month" } else { "usage_months" }).replace("{n}", n),
+            _ => head.to_owned(),
+        },
         _ => match head {
             "Total" => text("usage_total"),
             "Cursor Models" => text("usage_cursor_models"),
             "Other Models" => text("usage_other_models"),
-            _ => head.to_owned(),
+            _ => period(head).unwrap_or_else(|| head.to_owned()),
         },
     };
     head + &tail
@@ -529,7 +544,16 @@ fn account_view(i: usize, a: &Account, controls: Option<AnyElement>) -> AnyEleme
             d.child(div().min_w_0().truncate().text_size(px(WINDOW_SIZE)).text_color(c("f_muted")).child(a.plan.clone()))
         })
         .child(div().flex_1())
-        .when(muted, |d| d.child(div().flex_none().text_size(px(WINDOW_SIZE)).text_color(c("f_muted")).child(t("usage_unreadable"))));
+        .when(muted, |d| {
+            d.child(
+                div()
+                    .debug_selector(move || format!("usage-unavailable-{i}"))
+                    .flex_none()
+                    .text_size(px(WINDOW_SIZE))
+                    .text_color(c("f_muted"))
+                    .child(t("usage_unreadable")),
+            )
+        });
     let mut controls = controls;
     v_flex()
         .debug_selector(move || format!("usage-row-{i}"))
@@ -694,13 +718,80 @@ mod tests {
 
     #[test]
     fn window_names_in_the_persons_language() {
+        assert_eq!(window_label_in("1 day", "en-US"), "1 day");
         assert_eq!(window_label_in("5 hours", "en-US"), "5 hours");
         assert_eq!(window_label_in("7 days · Fable", "en-US"), "7 days · Fable");
+        assert_eq!(window_label_in("MCP · Month", "en-US"), "MCP · Month");
         let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
+        assert_eq!(window_label_in("1 day", "zh-CN"), zh("usage_day").replace("{n}", "1"));
         assert_eq!(window_label_in("5 hours", "zh-CN"), zh("usage_hours").replace("{n}", "5"));
         assert_eq!(window_label_in("7 days · Fable", "zh-CN"), zh("usage_days").replace("{n}", "7") + " · Fable");
+        assert_eq!(window_label_in("1 week", "zh-CN"), zh("usage_week").replace("{n}", "1"));
+        assert_eq!(window_label_in("30 minutes", "zh-CN"), zh("usage_minutes").replace("{n}", "30"));
+        assert_eq!(window_label_in("1 month", "zh-CN"), zh("usage_month").replace("{n}", "1"));
+        assert_eq!(window_label_in("Total", "zh-CN"), zh("usage_total"));
+        assert_eq!(window_label_in("Cursor Models", "zh-CN"), zh("usage_cursor_models"));
         assert_eq!(window_label_in("Other Models", "zh-CN"), zh("usage_other_models"));
-        assert_eq!(window_label_in("MCP · Month", "zh-CN"), "MCP · Month");
+        assert_eq!(window_label_in("MCP · Month", "zh-CN"), format!("MCP · {}", zh("usage_period_month")));
+    }
+
+    #[test]
+    fn usage_copy_is_localized_in_en_and_zh_and_uses_unavailable() {
+        let en = |key: &str| crate::i18n::text_in(key, "en-US");
+        let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
+        assert_eq!(en("usages"), "Usages");
+        assert_eq!(en("usage_unreadable"), "Unavailable");
+        assert_ne!(en("usage_unreadable"), "Can't read");
+        assert_ne!(zh("usages"), "Usages");
+        assert_ne!(zh("usage_unreadable"), "Unavailable");
+        let keys = [
+            "usages",
+            "no_usage",
+            "usage_unreadable",
+            "usage_left",
+            "usage_not_started",
+            "usage_resets_soon",
+            "usage_resets_in_m",
+            "usage_resets_in_h",
+            "usage_resets_in_hm",
+            "usage_resets_in_d",
+            "usage_reset",
+            "usage_reset_one",
+            "usage_reset_count",
+            "usage_reset_confirm",
+            "usage_reset_pending",
+            "usage_reset_done",
+            "usage_reset_unused",
+            "usage_reset_unavailable",
+            "usage_reset_busy",
+            "usage_reset_unknown",
+            "usage_reset_refreshing",
+            "usage_minute",
+            "usage_minutes",
+            "usage_hour",
+            "usage_hours",
+            "usage_day",
+            "usage_days",
+            "usage_week",
+            "usage_weeks",
+            "usage_month",
+            "usage_months",
+            "usage_period_day",
+            "usage_period_week",
+            "usage_period_month",
+            "usage_total",
+            "usage_cursor_models",
+            "usage_other_models",
+        ];
+        for key in keys {
+            let e = en(key);
+            let z = zh(key);
+            assert_ne!(e, key, "missing en-US for {key}");
+            assert_ne!(z, key, "missing zh-CN for {key}");
+            assert_ne!(z, e, "zh-CN for {key} was left in English: {z}");
+            assert!(z.chars().any(|c| !c.is_ascii()), "zh-CN for {key} has no localized characters: {z}");
+            assert!(!z.to_ascii_lowercase().contains("reset"), "zh-CN for {key} still contains English reset: {z}");
+        }
     }
 
     /// #751: every provider Magpie reports today has a logo (an agent icon

@@ -176,7 +176,24 @@ var referencePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`text\("(installation\.[a-zA-Z0-9_.]+)"\)`),
 }
 
+var desktopReferencePattern = regexp.MustCompile(`(?:^|[^a-zA-Z0-9_.:])(?:t|tf)\("([a-zA-Z][a-zA-Z0-9_.]*)"`)
+
 func references(path string, data []byte, c localization.Catalog) error {
+	if strings.HasPrefix(path, "desktop/src/") && strings.HasSuffix(path, ".rs") {
+		for _, line := range strings.Split(string(data), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "//") {
+				continue
+			}
+			for _, m := range desktopReferencePattern.FindAllStringSubmatch(line, -1) {
+				key := "desktop." + m[1]
+				if _, ok := c.Messages[key]; !ok {
+					return fmt.Errorf("%s: unknown localization key %s", path, key)
+				}
+			}
+		}
+		return nil
+	}
 	if !strings.HasPrefix(path, "native/macos/") && !strings.HasPrefix(path, "ios/Fennec/") {
 		return nil
 	}
@@ -198,6 +215,25 @@ func references(path string, data []byte, c localization.Catalog) error {
 	}
 	return nil
 }
+func usageTranslations(c localization.Catalog) error {
+	for key, row := range c.Messages {
+		if key != "desktop.usages" && key != "desktop.no_usage" && !strings.HasPrefix(key, "desktop.usage_") {
+			continue
+		}
+		en := strings.TrimSpace(row["en-US"])
+		zh := strings.TrimSpace(row["zh-CN"])
+		if en == "" {
+			return fmt.Errorf("native/macos/UI/translations.json: %s missing en-US translation", key)
+		}
+		if zh == "" {
+			return fmt.Errorf("native/macos/UI/translations.json: %s missing zh-CN translation", key)
+		}
+		if strings.IndexFunc(zh, localization.IsCJK) < 0 {
+			return fmt.Errorf("native/macos/UI/translations.json: %s zh-CN translation %q is not localized", key, zh)
+		}
+	}
+	return nil
+}
 func run() error {
 	raw, err := os.ReadFile("native/macos/UI/translations.json")
 	if err != nil {
@@ -205,6 +241,9 @@ func run() error {
 	}
 	catalog, err := localization.Decode(raw)
 	if err != nil {
+		return err
+	}
+	if err := usageTranslations(catalog); err != nil {
 		return err
 	}
 	files, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()

@@ -292,7 +292,7 @@ impl FennecWindow {
                                     .opacity(if archiving { 0.4 } else { 1.0 })
                                     .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
                                     .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
-                                    .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("desktop.agenda_archive_failed"))))
+                                    .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("agenda_archive_failed"))))
                             }))
                         .into_any_element()
                     }
@@ -446,7 +446,7 @@ struct ArchiveTip;
 
 impl Render for ArchiveTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px(px(8.0)).py(px(4.0)).bg(c("f_card")).text_size(px(12.0)).child(t("desktop.agenda_archive"))
+        div().px(px(8.0)).py(px(4.0)).bg(c("f_card")).text_size(px(12.0)).child(t("agenda_archive"))
     }
 }
 

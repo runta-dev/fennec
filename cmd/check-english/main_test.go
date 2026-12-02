@@ -34,6 +34,37 @@ func TestUnknownMessageReferenceFails(t *testing.T) {
 	if err := references("native/macos/UI/index.html", []byte(`<button data-i18n="ui.retry">Retry</button>`), c); err != nil {
 		t.Fatal(err)
 	}
+	desktopCatalog := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usages": {"en-US": "Usages", "zh-CN": "用量"},
+	}}
+	if references("desktop/src/app/usage_panel.rs", []byte(`.child(t("usage_missing"))`), desktopCatalog) == nil {
+		t.Fatal("missing desktop key accepted")
+	}
+	if err := references("desktop/src/app/usage_panel.rs", []byte(`.child(t("usages"))`), desktopCatalog); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUsageTranslationsCompleteness(t *testing.T) {
+	good := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usages":           {"en-US": "Usages", "zh-CN": "用量"},
+		"desktop.usage_unreadable": {"en-US": "Unavailable", "zh-CN": "不可用"},
+	}}
+	if err := usageTranslations(good); err != nil {
+		t.Fatal(err)
+	}
+	unlocalized := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usages": {"en-US": "Usages", "zh-CN": "Usages"},
+	}}
+	if usageTranslations(unlocalized) == nil {
+		t.Fatal("unlocalized zh-CN usage copy accepted")
+	}
+	missing := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.usage_unreadable": {"en-US": "Unavailable"},
+	}}
+	if usageTranslations(missing) == nil {
+		t.Fatal("missing zh-CN usage copy accepted")
+	}
 }
 
 func TestLocalizedReadmeDoesNotExemptOtherDocumentation(t *testing.T) {

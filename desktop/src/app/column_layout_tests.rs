@@ -363,6 +363,8 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     // #719: a signed-out account is a row of its own, after the others.
     let grok = cx.debug_bounds("usage-row-2").expect("Grok's row");
     assert!(second.bottom() <= grok.top());
+    assert!(cx.debug_bounds("usage-unavailable-2").is_some(), "unavailable label shown for unreadable provider");
+    assert!(cx.debug_bounds("usage-unavailable-0").is_none());
     assert!(cx.debug_bounds("usage-row-3").is_none());
     assert!(cx.debug_bounds("usage-skeleton").is_none());
     assert!(cx.debug_bounds("usage-footer").is_none(), "no block pinned under the tabs");
