@@ -2,6 +2,7 @@ package board
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/mail"
 	"net/url"
@@ -41,13 +42,14 @@ type FormResponse struct {
 }
 
 type MessageForm struct {
-	Kind     string        `json:"kind"`
-	Fields   []FormField   `json:"fields,omitempty"`
-	Stepwise bool          `json:"stepwise,omitempty"`
-	Number   int           `json:"number,omitempty"`
-	Session  string        `json:"session,omitempty"`
-	State    string        `json:"state"`
-	Response *FormResponse `json:"response,omitempty"`
+	Kind      string        `json:"kind"`
+	Fields    []FormField   `json:"fields,omitempty"`
+	Stepwise  bool          `json:"stepwise,omitempty"`
+	Number    int           `json:"number,omitempty"`
+	Session   string        `json:"session,omitempty"`
+	State     string        `json:"state"`
+	Response  *FormResponse `json:"response,omitempty"`
+	Delivered bool          `json:"delivered,omitempty"`
 }
 
 type FormSubmission struct {
@@ -114,6 +116,15 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 	if err := form.validate(); err != nil {
 		return MainMessage{}, err
 	}
+	definition, _ := json.Marshal(form.Fields)
+	if len(definition) > 6000 {
+		return MainMessage{}, ErrInvalid
+	}
+	for _, field := range form.Fields {
+		if field.Kind == "password" && s.FormSecrets == nil {
+			return MainMessage{}, fmt.Errorf("%w: secure input is unavailable", ErrInvalid)
+		}
+	}
 	if form.Number != 0 {
 		request, err := s.Request(project, form.Number)
 		if err != nil {
@@ -124,7 +135,7 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 		}
 		form.Session = request.Session
 	}
-	form.State, form.Response = "pending", nil
+	form.State, form.Response, form.Delivered = "pending", nil, false
 	var out MainMessage
 	_, err := s.changeMain(project, func(channel *MainChannel) error {
 		out = MainMessage{ID: channel.Next, Author: "owner", Agent: true, Body: strings.TrimSpace(question), At: s.now(), Form: &form}
@@ -253,6 +264,10 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 			if err != nil {
 				return err
 			}
+			encoded, _ := json.Marshal(values)
+			if len(encoded) > 6000 {
+				return ErrInvalid
+			}
 			if form.Number != 0 {
 				request, err := s.Request(project, form.Number)
 				if err != nil {
@@ -290,7 +305,7 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 				body += "\nThe person cannot complete this action. Ask what is blocking them and help resolve it."
 			}
 			if form.Number != 0 {
-				body += "\nDeliver this structured response to the requesting thread using thread answer or follow_up. Secret references are opaque; never ask for or print their plaintext."
+				body += "\nThe board delivers this structured response to the requesting thread. Do not send it a second time. Secret references are opaque; never ask for or print their plaintext."
 			}
 			channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor, System: true, Quiet: true, At: s.now(), Body: body,
 				Wake: &OwnerWake{Ingestion: "board-patrol", Kind: "form-response", Number: form.Number, Finding: "form " + strconv.Itoa(id) + " answered"}})
@@ -299,5 +314,99 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 		}
 		return ErrNotFound
 	})
+	if err == nil && out.Form != nil && out.Form.Number != 0 {
+		if deliveryErr := s.deliverFormResponse(project, out); deliveryErr != nil {
+			return out, deliveryErr
+		}
+	}
 	return out, err
+}
+
+func (s Store) deliverFormResponse(project string, message MainMessage) error {
+	form := message.Form
+	if form == nil || form.Response == nil || form.Number == 0 || form.Delivered {
+		return nil
+	}
+	if err := s.appendFormResponse(project, message); err != nil {
+		return err
+	}
+	_, err := s.changeMain(project, func(channel *MainChannel) error {
+		for index := range channel.Messages {
+			if channel.Messages[index].ID == message.ID && channel.Messages[index].Form != nil {
+				channel.Messages[index].Form.Delivered = true
+				return nil
+			}
+		}
+		return ErrNotFound
+	})
+	return err
+}
+
+func (s Store) appendFormResponse(project string, message MainMessage) error {
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	form := message.Form
+	request, err := s.Request(project, form.Number)
+	if err != nil {
+		return err
+	}
+	uid := fmt.Sprintf("form-%s-%d", project, message.ID)
+	for _, existing := range request.Messages {
+		if existing.UID == uid {
+			return nil
+		}
+	}
+	if request.Session != form.Session || request.Status == Done {
+		return ErrConflict
+	}
+	payload, err := json.Marshal(form.Response)
+	if err != nil {
+		return err
+	}
+	request.Messages = append(request.Messages, Message{UID: uid, ID: len(request.Messages) + 1, Author: form.Response.By,
+		Body: "Form response: " + string(payload), FollowUp: true, At: s.now()})
+	request.Updated = s.now()
+	if request.Status == Working || request.Status == Unknown {
+		return s.commit(s.requestPath(project, form.Number), request)
+	}
+	proj, err := s.Project(project)
+	if err != nil {
+		return err
+	}
+	_, err = s.commitBegun(proj, request)
+	return err
+}
+
+func (s Store) retryFormResponses(project string) error {
+	channel, err := s.readMain(project)
+	if err != nil {
+		return err
+	}
+	for _, message := range channel.Messages {
+		if message.Form == nil || message.Form.State != "submitted" || message.Form.Delivered || message.Form.Number == 0 {
+			continue
+		}
+		if err := s.deliverFormResponse(project, message); err != nil {
+			if errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
+				_, closeErr := s.changeMain(project, func(channel *MainChannel) error {
+					for index := range channel.Messages {
+						if channel.Messages[index].ID == message.ID && channel.Messages[index].Form != nil {
+							channel.Messages[index].Form.State = "closed"
+							channel.Messages[index].Form.Delivered = true
+						}
+					}
+					return nil
+				})
+				if closeErr != nil {
+					return closeErr
+				}
+				continue
+			}
+			return err
+		}
+	}
+	return nil
 }

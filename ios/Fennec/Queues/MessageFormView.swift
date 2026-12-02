@@ -149,6 +149,7 @@ struct MessageFormView: View {
     }
 
     private var settledLabel: String {
+        if form.state == "closed" { return L10n.text("desktop.decision_closed") }
         let action = form.response?.action
         if action == "done" { return L10n.text("desktop.form_done") }
         if action == "cannot" { return L10n.text("desktop.form_cannot") }

@@ -199,6 +199,7 @@ fn form_values(draft: &FormDraft, fields: &[board::FormField], cx: &App) -> Opti
 }
 
 fn form_label(form: &board::MessageForm) -> String {
+    if form.state == "closed" { return t("decision_closed"); }
     if let Some(response) = &form.response {
         match response.action.as_str() {
             "done" => return t("form_done"), "cannot" => return t("form_cannot"),

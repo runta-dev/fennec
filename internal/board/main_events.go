@@ -122,6 +122,9 @@ func eventStatus(status string) bool {
 // for a project only records where its threads are, so a new install does
 // not flood the channel with old news.
 func (s Store) NoteMainEvents(project string) (int, error) {
+	if err := s.retryFormResponses(project); err != nil {
+		return 0, err
+	}
 	return s.noteMainThreadEvents(project)
 }
 

@@ -270,8 +270,9 @@ type Summary struct {
 }
 
 type Store struct {
-	Home string
-	Now  func() time.Time
+	FormSecrets FormSecretStore
+	Home        string
+	Now         func() time.Time
 	// RunID names each new run; nil means a random id. Tests set it (see
 	// RunIDs) to know the runs a request will get.
 	RunID func() string

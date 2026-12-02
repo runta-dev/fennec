@@ -38,6 +38,7 @@ func TestFormSubmissionValidation(t *testing.T) {
 
 func TestFormSecretsNeverEnterChannelOrWake(t *testing.T) {
 	store := testStore(t)
+	store.FormSecrets = testFormSecretSink{}
 	project, err := store.CreateProject(Project{Name: "Forms"})
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +88,56 @@ func TestFormSecretsNeverEnterChannelOrWake(t *testing.T) {
 	last := channel.Messages[len(channel.Messages)-1]
 	if last.Wake == nil || last.Wake.Kind != "form-response" || !strings.Contains(last.Body, "secret:") {
 		t.Fatalf("missing structured wake: %+v", last)
+	}
+}
+
+type testFormSecretSink struct{}
+
+func (testFormSecretSink) StoreFormSecret(project string, message int, field, reference string, plaintext []byte) error {
+	return nil
+}
+
+func TestPasswordFormsFailClosedWithoutSecureStorage(t *testing.T) {
+	store := testStore(t)
+	project, err := store.CreateProject(Project{Name: "Forms"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.PostForm(project.ID, "Enter token", MessageForm{Kind: "form", Fields: []FormField{{ID: "token", Label: "Token", Kind: "password"}}})
+	if err == nil {
+		t.Fatal("created a password form without secure storage")
+	}
+}
+
+func TestThreadFormResponseIsDeliveredOnce(t *testing.T) {
+	store := testStore(t)
+	project, request := needsYouRequest(t, store, "Which region?")
+	message, err := store.PostForm(project.ID, "Which region?", MessageForm{Kind: "form", Number: request.Number, Fields: []FormField{{ID: "region", Label: "Region", Kind: "text", Required: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Values: map[string]FormValue{"region": {Text: "Singapore"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.deliverFormResponse(project.ID, out); err != nil {
+		t.Fatal(err)
+	}
+	request, err = store.Request(project.ID, request.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, message := range request.Messages {
+		if strings.HasPrefix(message.Body, "Form response:") {
+			count++
+			if !strings.Contains(message.Body, `"region":{"text":"Singapore"}`) {
+				t.Fatal("not structured")
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("delivered %d times", count)
 	}
 }
 
