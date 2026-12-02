@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fennec/internal/cpusched"
 	"fmt"
+	"golang.org/x/crypto/ssh"
 	"io"
 	"net"
 	"os"
@@ -161,3 +162,19 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("remote command exited with status %d", e.Code)
 }
 func (e *ExitError) ExitStatus() int { return e.Code }
+
+// RemoteExitStatus reports the status of a remote command that ran and exited
+// non-zero, whether it ran on a resident stream (*ExitError) or on its own SSH
+// session (*ssh.ExitError). Any other error (transport, cancellation) is not a
+// command outcome.
+func RemoteExitStatus(err error) (int, bool) {
+	var stream *ExitError
+	if errors.As(err, &stream) {
+		return stream.Code, true
+	}
+	var session *ssh.ExitError
+	if errors.As(err, &session) {
+		return session.ExitStatus(), true
+	}
+	return 0, false
+}

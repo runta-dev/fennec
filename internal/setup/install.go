@@ -222,8 +222,7 @@ func installAgentSet(ctx context.Context, agents []Agent, emit func(string), exe
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			var exit *ssh.ExitError
-			if !errors.As(err, &exit) {
+			if _, exited := commandstream.RemoteExitStatus(err); !exited {
 				return fmt.Errorf("agent installation transport failed: %w", err)
 			}
 			failures.Agents[agent.ID] = err
