@@ -81,7 +81,7 @@ func (s Store) needsRequests(project string) (Project, []Request, error) {
 	if err != nil {
 		return proj, nil, err
 	}
-	list, err := s.Requests(project)
+	list, err := s.sharedRequests(project)
 	if err != nil {
 		return proj, nil, err
 	}
