@@ -371,19 +371,26 @@ impl FennecWindow {
         self.side_ticking = true;
         self._tasks.push(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
-            let go_on = this.update(cx, |this, cx| {
-                let shown = matches!(this.side_tab, SideTab::Usage | SideTab::Agenda) && !this.side_hidden;
-                if shown {
-                    cx.notify();
-                } else {
-                    this.side_ticking = false;
-                }
-                shown
-            });
+            let go_on = this.update(cx, |this, cx| this.side_tick_once(cx));
             if !matches!(go_on, Ok(true)) {
                 break;
             }
         }));
+    }
+
+    /// One tick: draws the side panel again while Usages or Roadmap is
+    /// shown, and says whether to keep ticking. FEN-658: only the Queue
+    /// pane, where the side panel is; notifying the window built the
+    /// channel's list and every message's text (~300 on a real account)
+    /// once a minute while the window sat idle.
+    pub(super) fn side_tick_once(&mut self, cx: &mut Context<Self>) -> bool {
+        let shown = matches!(self.side_tab, SideTab::Usage | SideTab::Agenda) && !self.side_hidden;
+        if shown {
+            self.notify_queue_pane(cx);
+        } else {
+            self.side_ticking = false;
+        }
+        shown
     }
 
     /// The Usages tab.

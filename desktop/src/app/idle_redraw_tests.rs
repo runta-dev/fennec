@@ -134,6 +134,29 @@ fn a_status_swap_in_the_queue_pane_leaves_the_list_alone(cx: &mut TestAppContext
     assert_eq!(list_builds() - before, 1, "the list's own frame draws it");
 }
 
+/// FEN-658: while Usages or Roadmap is shown, their relative times are
+/// drawn again once a minute. That tick redraws the side panel only: when
+/// it notified the window, the idle window built the channel's list and
+/// every message's text again (~300 text views on a real account).
+#[gpui::test]
+fn the_side_panels_minute_tick_leaves_the_list_alone(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Agenda] {
+        app.update(cx, |app, _| {
+            app.side_tab = tab;
+            app.side_hidden = false;
+        });
+        cx.run_until_parked();
+        let before = list_builds();
+        for _ in 0..4 {
+            let go_on = cx.update(|_, cx| app.update(cx, |app, cx| app.side_tick_once(cx)));
+            assert!(go_on, "the tick keeps going while {tab:?} is shown");
+            cx.run_until_parked();
+        }
+        assert_eq!(list_builds() - before, 0, "the {tab:?} minute tick builds the message list again");
+    }
+}
+
 /// FEN-464: on macOS a focused composer's caret is a native layer: its
 /// blink notifies nothing, so the window draws no frames for it. Typing
 /// restarts the blink with one notify, and nothing after it.
