@@ -15,6 +15,7 @@ func TestOwnerFormToolHTTPResponseWakesAsStructuredReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest("POST", "/v1/projects/"+project.ID+"/main/forms/1", strings.NewReader(`{"author":"person","values":{"region":{"picks":["jp"]}}}`))
+	request.Host = "board.fennec"
 	response := httptest.NewRecorder()
 	store.Handler().ServeHTTP(response, request)
 	if response.Code != 200 {
