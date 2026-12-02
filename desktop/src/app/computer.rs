@@ -694,7 +694,8 @@ mod tests {
         let rows = &file["messages"];
         let closed = &rows["desktop.computer_closed"];
         assert_eq!(closed["en-US"], "Browser closed");
-        assert_eq!(closed["zh-CN"], "浏览器已关闭");
+        // "Browser closed" in Chinese, escaped to keep source English.
+        assert_eq!(closed["zh-CN"], "\u{6d4f}\u{89c8}\u{5668}\u{5df2}\u{5173}\u{95ed}");
         assert!(rows.get("desktop.computer_unavailable").is_none());
         // Distinct from the temporary state, which reconnects by itself.
         assert_ne!(closed["en-US"], rows["desktop.computer_reconnecting"]["en-US"]);
