@@ -375,7 +375,14 @@ impl MainState {
     /// the top of the view kept there (the next frame scrolls by what was
     /// added). Child 0 is the spinner row, so the anchor is a message's.
     pub(super) fn put_older(&mut self, page: board::MainChannel) {
-        let ix = self.scroll.top_item().max(1);
+        // FEN-620: child 1 is usually the first message's time divider (the
+        // first row has one). A page close in time takes it away, and an
+        // anchor on it lands one item too far up: the view dropped by about
+        // a message. Child 2 (the first message, or what follows it) stays.
+        let mut ix = self.scroll.top_item().max(1);
+        if ix == 1 && self.scroll.bounds_for_item(2).is_some() {
+            ix = 2;
+        }
         if let Some(b) = self.scroll.bounds_for_item(ix) {
             let from_top = b.top() + self.scroll.offset().y - self.scroll.bounds().top();
             self.older_anchor.set(Some((ix, from_top)));
