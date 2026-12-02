@@ -1666,7 +1666,8 @@ impl FennecWindow {
                 key,
                 agent: false,
                 at,
-                body: p.body.clone().into(),
+                // FEN-675: the lines as typed, like the board's copy.
+                body: bubbles::keep_typed_lines(&p.body).into(),
                 images,
                 pending,
                 note: None,
