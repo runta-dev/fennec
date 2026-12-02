@@ -26,6 +26,7 @@ func desktop(args []string) error {
 	out := fs.String("out", "", "results JSON to write")
 	source := fs.String("source", "", "Desktop source commit")
 	count := fs.Int("count", 10, "samples per operation")
+	inputReady := fs.String("input-ready", "", "VM-only: prepare system-input measurement and wait for this path plus .done")
 	only := fs.String("only", "", "comma-separated operations to run (cold_start,open,open_cold,switch,send,tabs,settings,form,thread,scroll,idle); default all")
 	asUser := fs.Bool("as-console-user", false, "start Desktop through launchctl asuser (needs root); by default it starts directly, which works over ssh as the console user")
 	fs.Parse(args)
@@ -60,6 +61,17 @@ func desktop(args []string) error {
 	if err := os.MkdirAll(*dir, 0700); err != nil {
 		return err
 	}
+	if want("open_first") {
+		data, err = firstVisitFixture(data, *count)
+		if err != nil {
+			return err
+		}
+		*fixturePath = filepath.Join(*dir, "fixture.json")
+		if err := os.WriteFile(*fixturePath, data, 0600); err != nil {
+			return err
+		}
+		defer os.Remove(*fixturePath)
+	}
 	shot := filepath.Join(*dir, "shot.png")
 	frames := filepath.Join(*dir, "frames.json")
 	benchLog := filepath.Join(*dir, "bench.jsonl")
@@ -79,6 +91,9 @@ func desktop(args []string) error {
 	}
 	if want("cold_start") {
 		env = append(env, "FENNEC_DESKTOP_MEASURE_COLD_START=1")
+	}
+	if *inputReady != "" {
+		env = append(env, "FENNEC_DESKTOP_INPUT_BENCH=1")
 	}
 	var cmd *exec.Cmd
 	if *asUser {
@@ -191,6 +206,29 @@ func desktop(args []string) error {
 	}
 	step("main:"+g.Project, false)
 	step("main:"+g.Other, false)
+	for index := 0; want("open_first") && index < *count; index++ {
+		step("settings:"+g.Project+":general", false)
+		step(fmt.Sprintf("measure-interaction:open_first:perf-first-%d", index), true)
+	}
+	if *inputReady != "" {
+		step("main:"+g.Project, false)
+		step("input-benchmark", false)
+		if failure == nil {
+			failure = os.WriteFile(*inputReady, []byte(shot), 0600)
+		}
+		deadline := time.Now().Add(5 * time.Minute)
+		for failure == nil {
+			if _, err := os.Stat(*inputReady + ".done"); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				failure = errors.New("system input runner timed out")
+				break
+			}
+			os.WriteFile(frameRequest, nil, 0600)
+			time.Sleep(time.Second)
+		}
+	}
 	for i := 0; want("open") && i < *count; i++ {
 		step("settings:"+g.Project+":general", false)
 		step("measure-interaction:open:"+g.Project, true)

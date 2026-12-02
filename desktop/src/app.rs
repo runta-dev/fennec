@@ -543,11 +543,15 @@ impl FennecWindow {
         use crate::project_settings::Tab;
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
-            (Some("measure-interaction"), Some(operation @ ("open" | "switch")), Some(id))
+            (Some("measure-interaction"), Some(operation @ ("open" | "switch" | "open_first")), Some(id))
                 if crate::shot::background() => {
                 let cached = self.main.project.as_deref() == Some(id) && self.main.loaded
                     || self.main.kept.contains_key(id)
                     || self.board_scope.as_ref().is_some_and(|s| main_channel::disk_cache::has_project(&s.0, id));
+                if operation == "open_first" && cached {
+                    tracing::error!("first-visit benchmark encountered cached channel {id}");
+                    return;
+                }
                 crate::interaction::begin(operation, id, cached);
                 self.go(Route::Project(id.into()), window, cx);
                 self.show_channel(window, cx);
@@ -688,6 +692,13 @@ impl FennecWindow {
             (Some("compose"), text, _) if crate::preview::active() => {
                 let text = text.unwrap_or("").replace("\\n", "\n");
                 self.main.input.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+            (Some("input-benchmark"), _, _) if crate::preview::active()
+                && std::env::var("FENNEC_DESKTOP_INPUT_BENCH").as_deref() == Ok("1") => {
+                self.main.input.update(cx, |input, cx| input.set_value("i", window, cx));
+                window.activate_window();
+                self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                cx.notify();
             }
             // FEN-428: the composer's last height ease held at `t` (0..1) of
             // its way, `off` lets go. Preview only.

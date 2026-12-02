@@ -26,6 +26,7 @@ func main() {
 		"fixture": fixture,
 		"meta":    fixtureMeta,
 		"desktop": desktop,
+		"input":   inputBench,
 		"board":   boardBench,
 		"mac":     macProbe,
 		"judge":   judge,

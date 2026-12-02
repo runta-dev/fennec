@@ -132,6 +132,21 @@ impl FennecWindow {
                                                 .text_size(px(13.5))
                                                 .line_height(relative(1.6))
                                                 .debug_selector(|| "main-input".into())
+                                                .when(std::env::var_os("FENNEC_DESKTOP_INPUT_BENCH").is_some(), |element| {
+                                                    element.relative().child(canvas(|_, _, _| {}, |bounds, _, window, _| {
+                                                        if let Some(path) = crate::shot::path() {
+                                                            let origin = window.bounds().origin;
+                                                            let region = serde_json::json!({
+                                                                "x": f32::from(origin.x + bounds.origin.x),
+                                                                "y": f32::from(origin.y + bounds.origin.y),
+                                                                "width": f32::from(bounds.size.width),
+                                                                "height": f32::from(bounds.size.height),
+                                                                "scale": window.scale_factor(),
+                                                            });
+                                                            let _ = std::fs::write(format!("{}.input-region.json", path.display()), region.to_string());
+                                                        }
+                                                    }).absolute().size_full())
+                                                })
                                                 .child(Textarea::new(&self.main.input)),
                                         )
                                         .child(send),
