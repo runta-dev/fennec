@@ -348,21 +348,33 @@ struct Profile: Equatable {
     /// FEN-447: Runta's `avatar_url` (the Google or GitHub picture from
     /// sign-in); nil for email sign-in, where the initials stay.
     var avatarURL: String? = nil
+    /// FEN-539: Runta `/v2/me` reports `account_deletion_pending` after a
+    /// deletion request is recorded.
+    var accountStatus: String? = nil
+    var deletionRequestedAt: String? = nil
+
+    var isDeletionPending: Bool { accountStatus == "account_deletion_pending" }
 
     /// `account.profile` as the Go core returns it.
-    init(displayName: String, email: String, avatarURL: String? = nil) {
+    init(displayName: String, email: String, avatarURL: String? = nil, accountStatus: String? = nil, deletionRequestedAt: String? = nil) {
         self.displayName = displayName
         self.email = email
         self.avatarURL = avatarURL
+        self.accountStatus = accountStatus
+        self.deletionRequestedAt = deletionRequestedAt
     }
 
     init(object: [String: Any]) {
         let avatar = (object["avatar_url"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         let url = URL(string: avatar)
+        let status = (object["account_status"] as? String)?.trimmingCharacters(in: .whitespaces)
+        let requestedAt = (object["deletion_requested_at"] as? String)?.trimmingCharacters(in: .whitespaces)
         self.init(
             displayName: object["display_name"] as? String ?? "",
             email: object["email"] as? String ?? "",
-            avatarURL: url?.scheme == "https" && !(url?.host ?? "").isEmpty ? avatar : nil
+            avatarURL: url?.scheme == "https" && !(url?.host ?? "").isEmpty ? avatar : nil,
+            accountStatus: status?.isEmpty == false ? status : nil,
+            deletionRequestedAt: requestedAt?.isEmpty == false ? requestedAt : nil
         )
     }
 

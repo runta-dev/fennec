@@ -958,6 +958,34 @@
       "en-US": "Privacy Policy",
       "zh-CN": "隐私政策"
     },
+    "ios.delete_account": {
+      "en-US": "Delete account",
+      "zh-CN": "删除账号"
+    },
+    "ios.delete_account_confirm_title": {
+      "en-US": "Delete account?",
+      "zh-CN": "删除账号？"
+    },
+    "ios.delete_account_confirm_message": {
+      "en-US": "Signing in and API access stop immediately once you submit the request. Your account and personal data are removed within 7 days after cloud resources are cleaned up. Continue in the browser to confirm.",
+      "zh-CN": "提交申请后，登录和 API 访问将立即停用；云端资源清理后，账号与个人数据将在 7 天内删除。请前往浏览器确认。"
+    },
+    "ios.delete_account_confirm_action": {
+      "en-US": "Continue",
+      "zh-CN": "继续"
+    },
+    "ios.account_deletion_pending": {
+      "en-US": "This account is scheduled for deletion. Contact Runta support to cancel.",
+      "zh-CN": "该账号已申请删除，如需取消请联系 Runta 支持。"
+    },
+    "ios.account_deletion_pending_title": {
+      "en-US": "Account scheduled for deletion",
+      "zh-CN": "账号已申请删除"
+    },
+    "ios.account_deletion_pending_body": {
+      "en-US": "Access is paused and your account will be removed within 7 days. Contact Runta support to cancel.",
+      "zh-CN": "账号已停用，将在 7 天内完成删除。如需取消，请联系 Runta 支持。"
+    },
     "ios.approve_mac": {
       "en-US": "Approve on your Mac",
       "zh-CN": "在 Mac 上授权"

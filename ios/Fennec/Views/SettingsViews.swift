@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 
 /// 13 agents. Each switch is the Mac's Cloud computer switch.
@@ -70,6 +71,8 @@ struct AccountView: View {
     var openAgents: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var usage = AccountUsage()
+    @State private var confirmingDeletion = false
+    @State private var deletionURL: IdentifiableURL?
     @AppStorage("notifyApproval") private var notifyApproval = true
     @AppStorage("notifyQuestion") private var notifyQuestion = true
     @AppStorage("notifyFinished") private var notifyFinished = false
@@ -95,6 +98,19 @@ struct AccountView: View {
                     }
                 }
                 .padding(.horizontal, 2)
+                if auth.profile?.isDeletionPending == true {
+                    ListCard {
+                        ListRow(
+                            icon: "exclamationmark.triangle",
+                            iconColor: Theme.danger,
+                            title: L10n.text("ios.account_deletion_pending_title"),
+                            subtitle: L10n.text("ios.account_deletion_pending_body"),
+                            titleColor: Theme.danger,
+                            showDivider: false
+                        )
+                    }
+                    .accessibilityIdentifier("account-deletion-pending")
+                }
                 // Governance and agent settings live on the Mac; here, what the account is using.
                 if let billing = usage.billing, billing.outOfCredits {
                     OutOfCreditsCard(hasPlan: !(billing.plan ?? "").isEmpty) {
@@ -126,10 +142,18 @@ struct AccountView: View {
                     .accessibilityIdentifier("privacy-policy")
                 }
                 ListCard {
+                    let showDelete = auth.profile?.isDeletionPending != true
                     Button { if ReviewDemo.enabled { app.exitReviewDemo() } else { auth.signOut() } } label: {
-                        ListRow(icon: "rectangle.portrait.and.arrow.right", iconColor: Theme.danger, title: L10n.text("ui.sign_out"), titleColor: Theme.danger, showDivider: false)
+                        ListRow(icon: "rectangle.portrait.and.arrow.right", iconColor: Theme.danger, title: L10n.text("ui.sign_out"), titleColor: Theme.danger, showDivider: showDelete)
                     }
                     .buttonStyle(.plain)
+                    if showDelete {
+                        Button { confirmingDeletion = true } label: {
+                            ListRow(icon: "trash", iconColor: Theme.danger, title: L10n.text("ios.delete_account"), titleColor: Theme.danger, showDivider: false)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("delete-account")
+                    }
                 }
                 if app.environment == .integration, let first = store.firstListSeconds {
                     // Integration only: how long the session list takes, by stage.
@@ -157,6 +181,24 @@ struct AccountView: View {
         .task {
             guard let core = store.core else { return }
             await usage.watchMetrics(core)
+        }
+        .alert(L10n.text("ios.delete_account_confirm_title"), isPresented: $confirmingDeletion) {
+            Button(L10n.text("ui.cancel"), role: .cancel) {}
+            Button(L10n.text("ios.delete_account_confirm_action"), role: .destructive) {
+                if ReviewDemo.enabled {
+                    app.exitReviewDemo()
+                } else if let base = URL(string: auth.core.dashboardURL()), base.scheme == "https" {
+                    deletionURL = IdentifiableURL(url: base.appendingPathComponent("account-deletion"))
+                }
+            }
+        } message: {
+            Text(L10n.text("ios.delete_account_confirm_message"))
+        }
+        .sheet(item: $deletionURL, onDismiss: {
+            Task { await auth.refreshProfile() }
+        }) { item in
+            SafariSheet(url: item.url)
+                .ignoresSafeArea()
         }
     }
 
@@ -206,4 +248,21 @@ struct AccountView: View {
             if !last { Divider().overlay(Theme.line).padding(.leading, 16) }
         }
     }
+}
+
+private struct IdentifiableURL: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+private struct SafariSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let controller = SFSafariViewController(url: url)
+        controller.dismissButtonStyle = .done
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
 }

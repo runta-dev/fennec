@@ -191,6 +191,18 @@ final class RuntaAuth {
     func loadProfile() async {
         let core = self.core
         let json: String? = await Task.detached { try? goCall { core.profile($0) } }.value
+        applyProfile(json)
+    }
+
+    /// Reads `/v2/me` without reusing the 5-minute cache (e.g. after returning
+    /// from the browser account deletion confirmation page).
+    func refreshProfile() async {
+        let core = self.core
+        let json: String? = await Task.detached { try? goCall { core.refreshProfile($0) } }.value
+        applyProfile(json)
+    }
+
+    private func applyProfile(_ json: String?) {
         guard let json, let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         profile = Profile(object: object)
@@ -246,6 +258,7 @@ final class RuntaAuth {
         case "authorization_expired": "The sign-in link expired. Try again."
         case "session_expired": "Your session expired. Sign in again."
         case "credential_save_failed", "credentials_unavailable": "Couldn't save your sign-in on this iPhone. Try again."
+        case "account_deletion_pending": L10n.text("ios.account_deletion_pending")
         default: "Couldn't finish sign-in. Try again."
         }
     }

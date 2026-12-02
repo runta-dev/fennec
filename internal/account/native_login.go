@@ -200,7 +200,18 @@ func (m *Manager) loginRequest(ctx context.Context, method, endpoint, token, key
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return loginRejected{status: resp.StatusCode}
+		var envelope struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&envelope)
+		return loginRejected{
+			status:  resp.StatusCode,
+			code:    strings.TrimSpace(envelope.Error.Code),
+			message: strings.TrimSpace(envelope.Error.Message),
+		}
 	}
 	if out == nil {
 		_, e = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
@@ -307,14 +318,14 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 		body["attempt_id"] = a.attemptID
 	}
 	if e := m.nativeRequest(ctx, a, "POST", "/v1/auth/session", token, body, nil); e != nil {
-		m.fail(epoch, "authorization_failed")
+		m.failNativeRejection(epoch, e, "authorization_failed")
 		return
 	}
 	var organizations struct {
 		Data []LoginOrganization `json:"data"`
 	}
 	if err := m.nativeRequest(ctx, a, "GET", "/v1/organizations", token, nil, &organizations); err != nil || len(organizations.Data) == 0 || organizations.Data[0].ID == "" {
-		m.fail(epoch, "organization_unavailable")
+		m.failNativeRejection(epoch, err, "organization_unavailable")
 		return
 	}
 	// Match Dashboard's default organization; never ask for a separate device grant.
@@ -345,7 +356,7 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 		err = m.nativeRequest(ctx, a, "POST", path, token, request, &created)
 	}
 	if err != nil || created.Data.Key == "" {
-		m.fail(epoch, "credential_creation_failed")
+		m.failNativeRejection(epoch, err, "credential_creation_failed")
 		return
 	}
 	saved := false
@@ -454,8 +465,21 @@ func (m *Manager) revokeNativeKeys(ctx context.Context, a *nativeAttempt, path, 
 	}
 }
 
-// loginRejected is a non-2xx answer to a sign-in request; the status lets a
-// caller tell a rejected body (400) from the rest.
-type loginRejected struct{ status int }
+func (m *Manager) failNativeRejection(epoch uint64, err error, fallback string) {
+	var rejected loginRejected
+	if errors.As(err, &rejected) && rejected.code == "account_deletion_pending" {
+		m.failDetail(epoch, "account_deletion_pending", rejected.message)
+		return
+	}
+	m.fail(epoch, fallback)
+}
+
+// loginRejected is a non-2xx answer to a sign-in request; the status and error
+// code let callers distinguish rejected bodies (400) or pending deletion (403).
+type loginRejected struct {
+	status  int
+	code    string
+	message string
+}
 
 func (e loginRejected) Error() string { return "login request rejected" }

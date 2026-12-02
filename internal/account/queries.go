@@ -90,8 +90,8 @@ func (m *Manager) Profile(parent context.Context) (map[string]any, error) {
 	}
 	// Deliberately project public fields instead of forwarding arbitrary API data.
 	public := map[string]any{}
-	for _, field := range []string{"user_id", "display_name", "email"} {
-		if value, ok := result[field].(string); ok {
+	for _, field := range []string{"user_id", "display_name", "email", "account_status", "deletion_requested_at"} {
+		if value, ok := result[field].(string); ok && value != "" {
 			public[field] = value
 		}
 	}
@@ -100,6 +100,15 @@ func (m *Manager) Profile(parent context.Context) (map[string]any, error) {
 		public["avatar_url"] = avatar
 	}
 	return public, nil
+}
+
+// RefreshProfile clears the cached /v2/me answer and reads the profile again,
+// so clients pick up account status changes (such as account_deletion_pending) immediately.
+func (m *Manager) RefreshProfile(parent context.Context) (map[string]any, error) {
+	m.meMu.Lock()
+	m.meCache = meEntry{}
+	m.meMu.Unlock()
+	return m.Profile(parent)
 }
 func (m *Manager) Billing(ctx context.Context) (map[string]any, error) {
 	return m.billing(ctx, m.Endpoint())
