@@ -21,6 +21,7 @@ type result struct {
 	ClipboardAfter  int       `json:"clipboard_after"`
 	Bounds          []float64 `json:"bounds"`
 	Container       []float64 `json:"container"`
+	WebFrame        []float64 `json:"web_frame"`
 	Hidden          bool      `json:"container_hidden"`
 	Parent          string    `json:"web_parent"`
 }
@@ -94,7 +95,7 @@ func main() {
 	flag.StringVar(&browser, "browser", "", "Synthetic browser session ID")
 	flag.StringVar(&project, "project", "", "Synthetic project ID")
 	flag.StringVar(&output, "output", "", "Evidence directory")
-	phase := flag.String("phase", "focus", "focus or scroll")
+	phase := flag.String("phase", "focus", "focus, scroll, or channel")
 	flag.Parse()
 	require(shot != "" && browser != "" && project != "" && output != "", "all paths and IDs required")
 	require(os.MkdirAll(output, 0700) == nil, "create output")
@@ -102,6 +103,13 @@ func main() {
 	time.Sleep(time.Second)
 	inline, web := action("inline", "inspect")
 	require(web.Input.ViewOnly && !web.Input.Interactive, "inline captures input")
+	if *phase == "channel" {
+		native, _ := click("composer", 500-inline.Container[0]-inline.WebFrame[0], inline.Bounds[3]-(25-inline.Container[1]-inline.WebFrame[1]))
+		require(strings.Contains(native.Responder, "GPUIView"), "composer did not receive focus")
+		probe("composer-typed", map[string]any{"action": "type", "text": "browser focus restored"})
+		fmt.Println("CHANNEL_INPUT_SENT: inspect composer-typed screenshot; do not submit")
+		return
+	}
 	if *phase == "scroll" {
 		request("scroll-up:1800")
 		time.Sleep(time.Second)
