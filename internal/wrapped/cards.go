@@ -211,8 +211,44 @@ var (
 	OpeningLines = []string{"About you,", "all year,", "and it's all good things..."}
 )
 
-// OpeningNote is the first page's small source line.
-const OpeningNote = "Read from logs already on your computer. No agents asked, no tokens used."
+// OpeningNote is the first page's plain privacy and cost disclaimer.
+const OpeningNote = "Everything runs locally and costs 0 tokens because there are no model calls. Wrapped computes counts and numbers only (sessions, messages, days, and tokens where available), and no session or conversation content is shown, stored, or uploaded."
+
+// OpeningSources lists the 8 agents and the local history paths the collectors
+// read.
+const OpeningSources = "Reads local history for 8 agents: Claude Code (~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR), Codex (~/.codex/{sessions,archived_sessions}), Cursor (~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb), Grok CLI (~/.grok/sessions), Grok Bot (~/.grok/agent-host-daemon/sessions), Pi (~/.pi/agent/sessions), Kimi Code (~/.kimi-code/sessions), Antigravity (~/.gemini/antigravity-cli/brain), and Fennec native folders (~/.local/fennec/native*)."
+
+// AgentHistoryPath describes the local history paths that the collector for
+// agent reads on goos.
+func AgentHistoryPath(agent, goos string) string {
+	switch agent {
+	case "claude":
+		return "~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR, ~/.local/fennec/native*/claude"
+	case "codex":
+		return "~/.codex/{sessions,archived_sessions}, ~/.local/fennec/native*/codex"
+	case "cursor":
+		switch goos {
+		case "darwin":
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
+		case "linux":
+			return "~/.config/Cursor/User/globalStorage/state.vscdb"
+		default:
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb"
+		}
+	case "grok":
+		return "~/.grok/sessions, ~/.local/fennec/native*/grok"
+	case "grokbot":
+		return "~/.grok/agent-host-daemon/sessions, ~/.local/fennec/native*/grok"
+	case "pi":
+		return "~/.pi/agent/sessions, ~/.local/fennec/native*/pi"
+	case "kimi":
+		return "~/.kimi-code/sessions, ~/.local/fennec/native*/kimi"
+	case "agy":
+		return "~/.gemini/antigravity-cli/brain"
+	default:
+		return ""
+	}
+}
 
 // CallsignLine frames the persona reveal.
 const CallsignLine = "They gave you a callsign."
@@ -342,13 +378,9 @@ func buildCards(r Report) []Card {
 	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Team"}[pp.Team],
 		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
 	bars := StatBars(p.Axes, pp.Night, pp.Team, pp.Chatty)
-	var badges []Badge
-	if r.Badges != nil {
-		badges = r.Badges.Earned
-	}
-	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v9", Lines: []string{"You're the " + p.Title, p.Praise},
+	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v10", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: "Your crew agrees.",
-		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "badges": badges, "agents_with_data": CrewSize(r), "callsign": CallsignLine}}
+		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r), "callsign": CallsignLine}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b

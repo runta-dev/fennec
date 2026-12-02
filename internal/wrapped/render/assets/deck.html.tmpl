@@ -11,7 +11,7 @@
  <img class="art" alt="" src="{{.Opening}}">
  <div class="qs">{{range .Questions}}<div>{{.}}</div>{{end}}</div>
  <div class="subs">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
- {{if .Note}}<div class="src">&#x1F5C2;&#xFE0F; {{.Note}}</div>{{end}}</div>
+ {{if .Note}}<div class="src">&#x1F5C2;&#xFE0F; {{.Note}}{{if .Sources}} {{.Sources}}{{end}}</div>{{end}}</div>
  {{template "ftr" (frame . "opening" "")}}</section>{{end}}
 {{define "words"}}<section class="card c2" id="card-{{index .Pos "words"}}"><div class="wrap">{{template "hdr" (frame . "words" "Your words")}}
  {{template "speaker" .Words.Speaker}}
@@ -43,7 +43,7 @@
  <div class="hero h o{{if gt (len .Persona.Name) 14}} long{{end}}">{{.Persona.Name}}</div>
  <div class="pl">{{.Persona.Line}}</div>
  <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sp sp-{{.Axis}}"><span class="tick"></span><span class="mk" style="left:{{.Marker}}%"><span class="mw{{if .WordAt}} {{.WordAt}}{{end}}">{{.Word}}</span></span></div><div class="ends"><span{{if eq .Lean "left"}} class="lean"{{end}}>{{.Left}}</span><span{{if eq .Lean "right"}} class="lean"{{end}}>{{.Right}}</span></div></div>{{end}}</div>
- {{if .Persona.Badges}}<div class="ach"><div class="ah">Achievements unlocked</div><div class="al">{{range .Persona.Badges}}<div class="a a-{{.ID}} t-{{.Tier}}"><div class="tier">{{.Tier}}</div><div class="ai">{{.Icon}}</div><div class="an">{{.Name}}</div><div class="ap">{{.Perk}}</div></div>{{end}}</div></div>{{end}}
+ {{if .Persona.Highlights}}<div class="hl"><div class="hh">Highlights</div><div class="hlist">{{range .Persona.Highlights}}<div class="hi" data-highlight="{{.ID}}"><div class="hv">{{.Display}}</div><div class="ht">{{.Line}}</div></div>{{end}}</div></div>{{end}}
 </div>
  {{template "ftr" (frame . "persona" "")}}</section>{{end}}
 {{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "models"}}{{template "models" .}}{{else if eq $.ID "models_by_agent"}}{{template "models_by_agent" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "advice"}}{{template "advice" .}}{{end}}{{end}}{{end}}
@@ -96,7 +96,7 @@
  <div class="hero"><img class="sil" alt="" src="{{.Start}}"></div>
  <h1 class="st">{{range .Questions}}<span>{{.}}</span>{{end}}</h1>
  <div class="ss">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
- {{if .Note}}<div class="note">{{.Note}}</div>{{end}}</div>
+ {{if .Note}}<div class="note"><p>{{.Note}}</p>{{if .Sources}}<p class="srcs">{{.Sources}}</p>{{end}}</div>{{end}}</div>
  <div class="foot"><label class="nmf"><span>Sharing as</span><input id="nm" value="{{.Name}}" maxlength="60" placeholder="You" autocomplete="off" aria-label="Your name for sharing"></label><div class="ctl"><span class="sh">Tap or use the arrow keys</span><button type="button" id="go">Start</button></div></div></section></div>
 <script>{{.JS}}</script>
 </body></html>

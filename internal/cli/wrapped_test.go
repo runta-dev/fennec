@@ -69,8 +69,13 @@ func TestWrappedNonTTYNeedsYes(t *testing.T) {
 	if err == nil || err.Error() != "fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes" || f.collected != 0 {
 		t.Fatalf("err %v collected %d", err, f.collected)
 	}
-	if !strings.Contains(f.stderr.String(), "Found: Claude Code\n") || strings.Contains(f.stderr.String(), "Continue?") {
-		t.Fatalf("stderr %q", f.stderr.String())
+	want := "fen wrapped runs locally on this computer. It makes no model calls and uses 0 tokens.\n" +
+		"It computes counts only (sessions, messages, days, tokens where available).\n" +
+		"No session or conversation content is shown, stored, or uploaded.\n" +
+		"Reading local agent history:\n" +
+		"  Claude Code  ~/.claude/{projects,transcripts}\n"
+	if f.stderr.String() != want {
+		t.Fatalf("stderr %q, want %q", f.stderr.String(), want)
 	}
 }
 
@@ -81,10 +86,57 @@ func TestWrappedDecline(t *testing.T) {
 		if err := runWrapped(nil, f.io); err != nil {
 			t.Fatal(err)
 		}
-		want := "Reading your local agent history. Nothing leaves this machine.\nFound: Claude Code, Codex, Cursor\nContinue? [Y/n] Nothing was read.\n"
+		want := "fen wrapped runs locally on this computer. It makes no model calls and uses 0 tokens.\n" +
+			"It computes counts only (sessions, messages, days, tokens where available).\n" +
+			"No session or conversation content is shown, stored, or uploaded.\n" +
+			"Reading local agent history:\n" +
+			"  Claude Code  ~/.claude/{projects,transcripts}\n" +
+			"  Codex        ~/.codex/{sessions,archived_sessions}\n" +
+			"  Cursor       ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb\n" +
+			"Continue? [Y/n] Nothing was read.\n"
 		if f.stderr.String() != want || f.collected != 0 || f.stdout.Len() != 0 || len(f.opened) != 0 {
 			t.Fatalf("%q: stderr %q collected %d", answer, f.stderr.String(), f.collected)
 		}
+	}
+}
+
+func TestWrappedConsentCopyAndLinuxPath(t *testing.T) {
+	f := newWrappedFake(t, wrapped.Agents, "n\n", true)
+	f.io.goos = "linux"
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	got := f.stderr.String()
+	for _, want := range []string{
+		"fen wrapped runs locally on this computer. It makes no model calls and uses 0 tokens.",
+		"It computes counts only (sessions, messages, days, tokens where available).",
+		"No session or conversation content is shown, stored, or uploaded.",
+		"Reading local agent history:",
+		"  Claude Code  ~/.claude/{projects,transcripts}",
+		"  Codex        ~/.codex/{sessions,archived_sessions}",
+		"  Cursor       ~/.config/Cursor/User/globalStorage/state.vscdb",
+		"  Grok CLI     ~/.grok/sessions",
+		"  Grok Bot     ~/.grok/agent-host-daemon/sessions",
+		"  Pi           ~/.pi/agent/sessions",
+		"  Kimi Code    ~/.kimi-code/sessions",
+		"  Antigravity  ~/.gemini/antigravity-cli/brain",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("consent output lacks %q:\n%s", want, got)
+		}
+	}
+	lower := strings.ToLower(got)
+	if strings.Contains(lower, "favorite") || strings.Contains(lower, "favourite") || strings.Contains(got, " AI") || strings.Contains(got, "AI ") || strings.Contains(got, "\u2014") {
+		t.Fatalf("consent violates copy rules:\n%s", got)
+	}
+	// Only detected agents are listed.
+	onlyOne := newWrappedFake(t, []string{"codex"}, "n\n", true)
+	if err := runWrapped(nil, onlyOne.io); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(onlyOne.stderr.String(), "Claude Code") || strings.Contains(onlyOne.stderr.String(), "Cursor") ||
+		!strings.Contains(onlyOne.stderr.String(), "  Codex  ~/.codex/{sessions,archived_sessions}\n") {
+		t.Fatalf("unexpected agent list:\n%s", onlyOne.stderr.String())
 	}
 }
 
@@ -192,8 +244,21 @@ func TestWrappedJSONAndFlags(t *testing.T) {
 	if err := runWrapped([]string{"--json"}, f.io); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(f.stdout.String(), "{") || len(f.opened) != 0 {
+	if !strings.HasPrefix(f.stdout.String(), "{") || strings.Contains(f.stdout.String(), "fen wrapped runs locally") || len(f.opened) != 0 {
 		t.Fatalf("stdout %q opened %v", f.stdout.String(), f.opened)
+	}
+	if !strings.Contains(f.stderr.String(), "fen wrapped runs locally on this computer.") {
+		t.Fatalf("stderr missing notice: %q", f.stderr.String())
+	}
+	fj := newWrappedFake(t, []string{"claude"}, "", false)
+	if err := runWrapped([]string{"--yes", "--json"}, fj.io); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(fj.stdout.String(), "{") || strings.Contains(fj.stdout.String(), "fen wrapped runs locally") {
+		t.Fatalf("--yes --json stdout %q", fj.stdout.String())
+	}
+	if strings.Contains(fj.stderr.String(), "Continue?") || !strings.Contains(fj.stderr.String(), "fen wrapped runs locally on this computer.") {
+		t.Fatalf("--yes --json stderr %q", fj.stderr.String())
 	}
 }
 
