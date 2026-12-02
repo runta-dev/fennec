@@ -112,7 +112,7 @@ func TestBoardOperationBudgets(t *testing.T) {
 		"older channel page":    {30 * time.Millisecond, 120 * time.Millisecond},
 		"project list":          {30 * time.Millisecond, 120 * time.Millisecond},
 		"thread list":           {60 * time.Millisecond, 200 * time.Millisecond},
-		"thread detail":         {30 * time.Millisecond, 120 * time.Millisecond},
+		"thread detail":         {60 * time.Millisecond, 120 * time.Millisecond}, // CI runner median 20-32 ms (FEN-660)
 		"mark done":             {60 * time.Millisecond, 200 * time.Millisecond},
 		"routines read":         {30 * time.Millisecond, 120 * time.Millisecond},
 		"roadmap read":          {30 * time.Millisecond, 120 * time.Millisecond},
