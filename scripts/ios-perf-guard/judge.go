@@ -35,6 +35,8 @@ var budgets = []Budget{
 	{"ios.switch_project_ms", "UI", 200, 20, "ms", "Switch project"},
 	{"ios.send_to_screen_ms", "UI", 200, 20, "ms", "Send message: tap to on-screen"},
 	{"ios.send_to_server_ack_ms", "UI", 400, 30, "ms", "Send message: tap to server ack"},
+	{"ios.keyboard_to_pixel_ms", "System input", 100, 10, "ms", "System keyboard to compositor glyph"},
+	{"ios.return_to_pixel_ms", "System input", 200, 20, "ms", "System Return to compositor message"},
 	{"ios.open_thread_ms", "UI", 250, 25, "ms", "Open thread detail"},
 	{"ios.scroll_p95_frame_ms", "UI", 16.7, 3, "ms", "Scroll long channel: p95 frame time"},
 	{"ios.scroll_worst_frame_ms", "UI", 50, 8, "ms", "Scroll long channel: worst frame time"},
@@ -184,7 +186,11 @@ func evaluate(values map[string][]float64, history []Run, source string, now tim
 
 	for _, b := range budgets {
 		v := append([]float64(nil), values[b.Metric]...)
-		if len(v) == 0 {
+		minimum := 1
+		if b.Metric == "ios.keyboard_to_pixel_ms" || b.Metric == "ios.return_to_pixel_ms" {
+			minimum = 50
+		}
+		if len(v) < minimum {
 			run.Failed = append(run.Failed, Finding{
 				Metric: b.Metric,
 				Label:  b.Label,
@@ -330,7 +336,7 @@ func renderMarkdown(run Run, statusLine string, notes []string) string {
 		for _, f := range run.Failed {
 			switch f.Kind {
 			case "missing":
-				fmt.Fprintf(&b, "- FAIL %s (`%s`): no samples\n", f.Label, f.Metric)
+				fmt.Fprintf(&b, "- FAIL %s (`%s`): missing or insufficient samples\n", f.Label, f.Metric)
 			case "budget":
 				fmt.Fprintf(&b, "- FAIL %s (`%s`): p95 %.1f %s > budget %.1f %s; since `%s`..`%s`\n",
 					f.Label, f.Metric, f.Value, f.Unit, f.Limit, f.Unit, short(f.Since), short(f.Until))

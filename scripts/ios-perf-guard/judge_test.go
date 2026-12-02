@@ -11,6 +11,9 @@ func allGoodValues() map[string][]float64 {
 	for _, b := range budgets {
 		v := b.BudgetP95 * 0.4
 		m[b.Metric] = []float64{v, v, v, v, v}
+		if b.Category == "System input" {
+			m[b.Metric] = repeated(v, 50)
+		}
 	}
 	return m
 }
@@ -68,5 +71,50 @@ func TestEvaluateConsecutiveTwoRunRegression(t *testing.T) {
 	}
 	if r2.Failed[0].Since != "good0001" || r2.Failed[0].Until != "slow0002" {
 		t.Fatalf("unexpected commit range: %s..%s", r2.Failed[0].Since, r2.Failed[0].Until)
+	}
+}
+
+func TestSystemInputMissingAndBudgetFailures(t *testing.T) {
+	for metric, limit := range map[string]float64{"ios.keyboard_to_pixel_ms": 100, "ios.return_to_pixel_ms": 200} {
+		t.Run(metric, func(t *testing.T) {
+			values := allGoodValues()
+			delete(values, metric)
+			run := evaluate(values, nil, "missing", time.Now())
+			if run.Passed || len(run.Failed) != 1 || run.Failed[0].Kind != "missing" {
+				t.Fatalf("missing input passed: %+v", run)
+			}
+			values[metric] = repeated(limit+1, 50)
+			run = evaluate(values, nil, "over", time.Now())
+			if run.Passed || len(run.Failed) != 1 || run.Failed[0].Kind != "budget" {
+				t.Fatalf("input over budget passed: %+v", run)
+			}
+		})
+	}
+}
+
+func repeated(value float64, count int) []float64 {
+	values := make([]float64, count)
+	for index := range values {
+		values[index] = value
+	}
+	return values
+}
+
+func TestSystemInputIncompleteAndRegression(t *testing.T) {
+	for _, metric := range []string{"ios.keyboard_to_pixel_ms", "ios.return_to_pixel_ms"} {
+		values := allGoodValues()
+		values[metric] = repeated(30, 49)
+		partial := evaluate(values, nil, "partial", time.Now())
+		if partial.Passed || partial.Failed[0].Kind != "missing" {
+			t.Fatalf("partial run accepted: %+v", partial)
+		}
+		values[metric] = repeated(30, 50)
+		good := evaluate(values, nil, "good", time.Now())
+		values[metric] = repeated(70, 50)
+		first := evaluate(values, []Run{good}, "slow1", time.Now())
+		second := evaluate(values, []Run{good, first}, "slow2", time.Now())
+		if !first.Passed || !contains(first.Slow, metric) || second.Passed || second.Failed[0].Kind != "regression" || second.Failed[0].Since != "good" {
+			t.Fatalf("regression not tracked: first=%+v second=%+v", first, second)
+		}
 	}
 }

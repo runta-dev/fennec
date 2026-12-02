@@ -71,6 +71,14 @@ final class PerfFixtureBoard {
         } ?? 1
     }
 
+    func keyboardMessages() -> [ChatMessage] {
+        let messages = channelMessages[primaryProject] ?? []
+        return messages.compactMap { message in
+            guard let text = message["text"] as? String ?? message["body"] as? String, !text.isEmpty else { return nil }
+            return ChatMessage(kind: (message["agent"] as? Bool == true) ? .agent(text) : .user(text))
+        }
+    }
+
     init(
         primaryProject: String,
         secondaryProject: String,
@@ -685,6 +693,9 @@ final class PerfFrameTracker {
 
 /// Launch-argument configuration used by FennecUITests launch/foreground benchmarks.
 enum PerfLaunchConfig {
+    static var keyboardEnabled: Bool {
+        enabled && UserDefaults.standard.bool(forKey: "PerfKeyboardInput")
+    }
     static var fixturePath: String? {
         UserDefaults.standard.string(forKey: "PerfFixturePath")
     }
@@ -701,6 +712,43 @@ enum PerfLaunchConfig {
             return loaded
         }
         return PerfFixtureBoard.makeRealisticAccountFixture()
+    }
+}
+
+@MainActor
+enum PerfKeyboardFixture {
+    static let sessionID = "perf-keyboard-input"
+    private static var sends = 0
+
+    static func install(board: PerfFixtureBoard, store: SessionStore) {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("chatDraft.") && key.hasSuffix(".\(sessionID)") {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        let messages = board.keyboardMessages()
+        store.sessions = [Session(id: sessionID, title: "Keyboard benchmark", agent: .codex,
+                                  model: "Fixture", project: board.primaryProject, location: .cloud,
+                                  state: .idle, updatedAt: .now, messages: messages,
+                                  address: "perf-fixture", transcriptLoaded: true)]
+        let provenance: [String: Any] = ["fixture_sha256": board.fixtureSHA256, "source_kind": board.sourceKind,
+                                        "projects": board.projectCount, "channel_messages": board.channelMessageCount,
+                                        "rendered_messages": messages.count, "project": board.primaryProject,
+                                        "workload": "Real channel message bodies projected into ChatMessage; production ChatView/composer/pending bubble, fixture transport"]
+        if let data = try? JSONSerialization.data(withJSONObject: provenance) {
+            try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/input-fixture.json"), options: .atomic)
+        }
+    }
+
+    static func send(_ text: String, store: SessionStore) {
+        guard let session = store.session(sessionID), store.pendingSends[sessionID] == nil else { return }
+        let message = ChatMessage(kind: .user(text), time: .now)
+        sends += 1
+        let acknowledgementDelay = sends == 1 ? 10_000 : 1_000
+        store.pendingSends[sessionID] = SessionStore.PendingSend(message: message, session: session)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(acknowledgementDelay), tolerance: .zero)
+            store.update(sessionID) { $0.messages.append(message) }
+            store.pendingSends[sessionID] = nil
+        }
     }
 }
 

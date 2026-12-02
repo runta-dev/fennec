@@ -79,6 +79,7 @@ final class AppModel {
         if perfEnabled {
             let board = PerfLaunchConfig.makeBoard()
             self.perfBoard = board
+            if PerfLaunchConfig.keyboardEnabled { PerfKeyboardFixture.install(board: board, store: store) }
             let q = QueueStore(core: nil)
             board.attach(to: q)
             q.selectedID = board.primaryProject

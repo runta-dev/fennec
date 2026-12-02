@@ -21,17 +21,32 @@ BOARD=${IOS_PERF_GUARD_BOARD:-$HOME/.fen/board}
 SIM_NAME=${IOS_PERF_GUARD_SIM:-FennecPerfGuard}
 
 mkdir -p "$RESULTS"
+chmod 700 "$RESULTS"
 exec 8>"$RESULTS/.lock"
 flock -n 8 || { echo "another ios-perf-guard run is going"; exit 2; }
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
-
+SHA=${1:-unknown}
+work=""
+archive="$RESULTS/raw"
+remote_locked=0
+finish() {
+  status=$?
+  if [ -n "$work" ]; then rm -rf "$work"; fi
+  if [ "$remote_locked" -eq 1 ]; then
+    ssh -o ConnectTimeout=20 "$WORKER" 'rmdir ~/.cache/ios-perf-guard/run.lock' 2>/dev/null || true
+  fi
+  if [ "$status" -ge 2 ]; then
+    printf 'FAIL | commit=%s | iOS harness failed (exit %s); inspect service logs and %s\n' "$SHA" "$status" "$archive" > "$RESULTS/status.txt"
+  fi
+}
+trap finish EXIT
 git -C "$REPO" fetch -q origin main || { log "fetch failed"; exit 2; }
 SHA=${1:-$(git -C "$REPO" rev-parse origin/main)}
 if [ ! -d "$TREE" ]; then git -C "$REPO" worktree add -q --detach "$TREE" "$SHA" || exit 2; fi
 git -C "$TREE" checkout -q --detach --force "$SHA" || exit 2
-
 work=$(mktemp -d /tmp/ios-perf-guard.XXXXXX)
-trap 'rm -rf "$work"' EXIT
+archive="$RESULTS/raw/$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:8}"
+mkdir -p "$archive"
 log "measuring iOS commit $SHA in $work"
 
 (cd "$TREE" && go build -o "$work/ios-perf-guard" ./scripts/ios-perf-guard) || { log "build ios-perf-guard failed"; exit 2; }
@@ -48,11 +63,14 @@ fi
 chmod 600 "$work/fixture.json"
 cp "$work/fixture.json" "$RESULTS/fixture.json"
 sha256sum "$RESULTS/fixture.json" > "$RESULTS/fixture.sha256"
+cp "$RESULTS/fixture.json" "$RESULTS/fixture.sha256" "$archive/"
 
 SSH_OPTS=(-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20)
 
 # Upload compressed fixture and execute XCTest suites on Jarvis Simulator.
 remote_dir='~/.cache/ios-perf-guard'
+ssh "${SSH_OPTS[@]}" "$WORKER" "mkdir -p $remote_dir; mkdir $remote_dir/run.lock" || { log "worker guard already running"; exit 2; }
+remote_locked=1
 if ! gzip -9 -c "$work/fixture.json" | ssh "${SSH_OPTS[@]}" "$WORKER" "umask 077; mkdir -p $remote_dir /tmp/fennec-ios-perf && gunzip > /tmp/fennec-ios-perf/fixture.json"; then
   log "failed to upload fixture to $WORKER"
   exit 2
@@ -90,7 +108,7 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
   xcrun simctl boot \"\$udid\" 2>/dev/null || true
   xcrun simctl bootstatus \"\$udid\" -b
 
-  rm -f /tmp/fennec-ios-perf/unit-bench.json /tmp/fennec-ios-perf/launch-bench.json
+  rm -f /tmp/fennec-ios-perf/unit-bench.json /tmp/fennec-ios-perf/launch-bench.json /tmp/fennec-ios-perf/input-bench.json
   dd=$remote_dir/DerivedData
   mkdir -p \"\$dd\"
 
@@ -112,6 +130,8 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
     -only-testing:FennecUITests/IOSLaunchPerformanceUITests/testLaunchAndLoginBenchmarks \
     test-without-building > $remote_dir/launch.log 2>&1
 
+  bash \"\$wt/scripts/ios-perf-guard/input.sh\" \"\$wt\" \"\$udid\" \"\$dd\" \$HOME/.cache/ios-perf-guard "$SHA"
+
   rm -f /tmp/fennec-ios-perf/fixture.json
 " || ssh_rc=$?
 
@@ -124,6 +144,14 @@ if scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/launch-bench.json" "$wo
   cp "$work/raw-launch.json" "$RESULTS/raw-launch.json"
   reports+=("$work/raw-launch.json")
 fi
+if scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/input-bench.json" "$work/raw-input.json" 2>/dev/null; then
+  cp "$work/raw-input.json" "$RESULTS/raw-input.json"
+  reports+=("$work/raw-input.json")
+fi
+for report in "${reports[@]}"; do cp "$report" "$archive/"; done
+scp "${SSH_OPTS[@]}" -q "$WORKER:.cache/ios-perf-guard/*.log" "$archive/" 2>/dev/null || true
+scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/*template-*.png" "$archive/" 2>/dev/null || true
+scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/input-samples.jsonl" "$WORKER:/tmp/fennec-ios-perf/input-fixture.json" "$WORKER:/tmp/fennec-ios-perf/input-pending-*.png" "$WORKER:/tmp/fennec-ios-perf/input-final.png" "$archive/" 2>/dev/null || true
 ssh "${SSH_OPTS[@]}" "$WORKER" "rm -f /tmp/fennec-ios-perf/fixture.json" 2>/dev/null || true
 
 if [ "${#reports[@]}" -eq 0 ]; then
@@ -132,3 +160,6 @@ if [ "${#reports[@]}" -eq 0 ]; then
 fi
 
 "$work/ios-perf-guard" judge -results "$RESULTS" -source "$SHA" "${reports[@]}"
+judge_rc=$?
+if [ "$ssh_rc" -ne 0 ]; then log "XCTest/native runner failed (ssh_rc=$ssh_rc)"; exit 2; fi
+exit "$judge_rc"

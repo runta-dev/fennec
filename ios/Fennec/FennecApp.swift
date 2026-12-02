@@ -26,7 +26,15 @@ struct FennecApp: App {
                 } else if isRestoring {
                     Theme.bg.ignoresSafeArea()
                 } else if app.auth.status == .signedIn || app.preview {
+                    #if DEBUG
+                    if PerfLaunchConfig.keyboardEnabled {
+                        NavigationStack { ChatView(sessionID: PerfKeyboardFixture.sessionID) }
+                    } else {
+                        MainView()
+                    }
+                    #else
                     MainView()
+                    #endif
                 } else {
                     ScanSignInView()
                 }

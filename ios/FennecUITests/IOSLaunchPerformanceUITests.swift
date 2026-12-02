@@ -27,6 +27,62 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         try writeReport(metrics: metrics)
     }
 
+    func testKeyboardInputBenchmarks() throws {
+        let directory = URL(fileURLWithPath: "/tmp/fennec-ios-perf")
+        let app = XCUIApplication()
+        app.launchArguments = baseLaunchArguments(signedOut: false) + ["-PerfKeyboardInput", "YES", "-appearance", "light"]
+        app.launch()
+        let composer = app.textViews["chat-composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20))
+        composer.tap()
+        XCTAssertEqual(composer.value as? String, "")
+        composer.typeText("wwww\n")
+        Thread.sleep(forTimeInterval: 2)
+        let message = app.staticTexts["wwww"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        for _ in 0..<5 {
+            if message.frame.maxY <= composer.frame.minY { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        XCTAssertLessThanOrEqual(message.frame.maxY, composer.frame.minY)
+        try app.screenshot().pngRepresentation.write(to: directory.appendingPathComponent("input-pending-setup.png"))
+        Thread.sleep(forTimeInterval: 10)
+        for _ in 0..<5 {
+            if message.frame.maxY <= composer.frame.minY { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        XCTAssertLessThanOrEqual(message.frame.maxY, composer.frame.minY)
+        let screenshot = try XCTUnwrap(app.screenshot().image.cgImage)
+        let scale = CGFloat(screenshot.width) / app.frame.width
+        func rectangle(_ rect: CGRect) -> [String: Double] {
+            ["x": rect.minX * scale, "y": rect.minY * scale, "width": rect.width * scale, "height": rect.height * scale]
+        }
+        let ready: [String: Any] = ["composer": rectangle(composer.frame), "message": rectangle(message.frame), "scale": scale, "live_pending_verified": true]
+        try JSONSerialization.data(withJSONObject: ready).write(to: directory.appendingPathComponent("input-ready.json"), options: .atomic)
+        let done = directory.appendingPathComponent("input-done")
+        let deadline = Date().addingTimeInterval(600)
+        var lastVerified = -1
+        while !FileManager.default.fileExists(atPath: done.path), Date() < deadline {
+            if let data = try? Data(contentsOf: directory.appendingPathComponent("input-verify.json")),
+               let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let sample = request["sample"] as? Int, sample > lastVerified,
+               let text = request["text"] as? String {
+                let sent = app.staticTexts[text].firstMatch
+                XCTAssertTrue(sent.waitForExistence(timeout: 5))
+                XCTAssertLessThanOrEqual(sent.frame.maxY, composer.frame.minY)
+                let verified: [String: Any] = ["sample": sample, "frame": rectangle(sent.frame)]
+                try JSONSerialization.data(withJSONObject: verified).write(to: directory.appendingPathComponent("input-verified.json"), options: .atomic)
+                lastVerified = sample
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: done.path), "native input benchmark did not complete")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("input-bench.json").path))
+        XCTAssertEqual(composer.value as? String, "")
+        try app.screenshot().pngRepresentation.write(to: directory.appendingPathComponent("input-final.png"))
+        app.terminate()
+    }
+
     private func baseLaunchArguments(signedOut: Bool) -> [String] {
         var args = ["-PerfRealisticScale", "YES", "-appLanguage", "en-US"]
         let env = ProcessInfo.processInfo.environment

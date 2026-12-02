@@ -193,6 +193,12 @@ final class SessionStore {
     }
 
     func send(_ text: String, to id: String) {
+        #if DEBUG
+        if PerfLaunchConfig.keyboardEnabled, id == PerfKeyboardFixture.sessionID {
+            PerfKeyboardFixture.send(text, store: self)
+            return
+        }
+        #endif
         if let core, let session = session(id), let address = session.address {
             guard pendingSends[id] == nil else { return }
             pendingSends[id] = PendingSend(message: .init(kind: .user(text), time: .now), session: session)

@@ -54,6 +54,93 @@ Mobile list and detail reads opt into `?view=mobile`. This preserves every conve
 
 Long threads render visible messages with `LazyVStack` and explicit scroll-position tracking. Initial placement and new messages still target the start of the latest reply; the long-history UI regression test verifies that the opening viewport contains that reply and that older messages remain reachable. Concurrent detail reads share an in-flight task; equal snapshots avoid publishing duplicate observation updates. Inline Markdown caches its composed `Text` as well as parsed runs.
 
+## System keyboard and Return to compositor pixels (FEN-674)
+
+The inventory is now **31 guarded metrics**. The original 29 budgets and workloads
+are unchanged. Their `ios.send_to_screen_ms` starts at `QueueStore.reply`, not at
+a system keyboard event, and therefore does not cover Return dispatch.
+
+| Metric | Samples | P95 budget | Regression slack |
+| --- | ---: | ---: | ---: |
+| `ios.keyboard_to_pixel_ms` | 50 | 100 ms | 10 ms |
+| `ios.return_to_pixel_ms` | 50 | 200 ms | 20 ms |
+
+These budgets use the same input and send responsiveness targets as the Desktop
+guard (FEN-669). A partial input run with fewer than 50 samples fails as missing;
+no slow samples are dropped. The existing two-consecutive-run, 20% median
+regression rule also applies to both metrics.
+
+`IOSLaunchPerformanceUITests.testKeyboardInputBenchmarks` prepares the production
+`ChatView` and `ComposerTextView`, loads all nonempty primary-channel message
+bodies from the private board snapshot into `ChatMessage`, focuses the composer,
+and records pixel coordinates using the screenshot's CGImage scale. It clears
+any draft left by a failed trial. This is a projection of real channel text and
+Markdown into the chat view, not a live agent transcript or an attachment test.
+The fixture records the actual rendered count and SHA-256. The thread-reply and
+new-request composers deliberately use Return for a newline; this benchmark
+does not change that behavior.
+
+The host Go executable in `scripts/ios-perf-guard/siminput` holds a connection to
+the selected Simulator's DTUHID service. Its small Objective-C bridge supplies
+the native CoreSimulator/XPC/IOSurface APIs. It enqueues USB keyboard down/up
+events (`m`, `w`, Return) through the system keyboard path; it never assigns the
+text binding or invokes `insertText`/send directly. The stopwatch starts
+immediately before enqueueing the key event. It ends only after a new compositor
+presentation notification and IOSurface readback match the calibrated glyph
+pixels. XCTest polling and idle waits are outside this interval. This includes
+event delivery, application handling, layout, composition, animation, observer
+polling and readback. It excludes a physical keyboard, panel scanout and photons.
+
+Two unmeasured send pairs warm the keyboard before two input calibration pairs.
+Each measured sample types one character into an empty composer, then fills a
+unique six-character message outside the input timer and times Return. The six
+bits of the sample number choose `m`/`w`; no measured message repeats in a run.
+Pixel masks require broad glyph differences (not a caret), reject a target
+already present before injection, and match 99% of the selected pixels within
+24 RGB levels. Input times out after three seconds.
+
+For sends, the observer timestamps compositor frames for 1.5 seconds in the
+newest-message strip (20–200 points above the composer). After recording, XCTest
+verifies the exact unique message and its visible rectangle. The observer builds
+a glyph-and-outline mask from that verified message and searches the recorded
+frames in timestamp order, allowing vertical movement within the strip. The
+reported end is the first matching recorded frame, not the later XCTest check or
+template creation. Missing confirmation, a stale glyph, an off-screen message,
+or no matching recorded frame fails the run. This prevents an old identical
+bubble or the keyboard clearing from masquerading as the new message. No layout,
+accessibility-value or display-link callback is accepted as the timed endpoint.
+
+The DEBUG-only transport fixture uses the real pending-message model and its
+production bubble view, with measured acknowledgement delayed one second. Setup
+holds the first acknowledgement for ten seconds and requires its pending bubble
+to be visible, guarding against accidentally selecting the demo-chat branch.
+The observer
+does not wait for acknowledgement: if a bubble appears only after acknowledgement,
+the measured send includes that delay and fails the 200 ms budget. This separates
+local optimistic rendering from server speed without sending to the user's board.
+The fixture and route are absent from Release/TestFlight builds.
+
+`input.sh` runs XCTest and the native observer on the same explicitly selected
+Simulator, with parallel destination cloning disabled. It requires the Xcode 27
+DTUHID and screen APIs and fails visibly if they are unavailable; it does not fall
+back to an internal function timer. Native measurements run on Jarvis, never via
+the user's active window, Simulator UI, or hardware keyboard focus. All native
+keyboard events target only the selected Simulator's service.
+
+Additional artifacts: `raw-input.json`, per-sample `input-samples.jsonl`, fixture
+provenance, glyph templates and unmeasured pending-state screenshots. Raw reports,
+logs and the immutable fixture are retained under `raw/<timestamp>-<commit>/` in
+the private results directory. Reports record the source commit, host hardware,
+OS/Xcode, UTC sample timestamps, fixture workload and measurement boundary.
+The local-rendering test has no remote server/provider/region; client location
+and ISP are explicitly unknown. Do not report it as WAN or physical-device latency.
+
+The 04:30 (UTC+8) timer runs the new suite after the existing suites. The existing
+`ios-perf-guard-nightly` Routine consumes the same `status.txt` and automatically
+opens repair requests for budget failures, missing samples or sustained
+regressions. Worker exclusion covers the shared fixture/output paths. Harness
+failures now write `FAIL` instead of leaving a stale previous `PASS`.
+
 ## 3. Thresholds & Regression Policy
 
 Evaluated by `scripts/ios-perf-guard/judge.go`:
