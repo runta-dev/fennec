@@ -2,12 +2,10 @@ package account
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -62,34 +60,32 @@ func TestAppleEmailGateAcceptsReturningAndRelayClaims(t *testing.T) {
 	}
 }
 
-func TestAppleWithoutEmailUsesFreshBrowserPKCE(t *testing.T) {
-	var challenge string
-	var registered, revoked atomic.Int32
+func TestAppleStaleEmailRefreshesWithoutBrowser(t *testing.T) {
+	var registered, refreshed atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/v1/auth/oauth/start":
 			ioJSON(response, `{"data":{"attempt_id":"attempt"}}`)
 		case "/auth/v1/token":
 			if request.URL.Query().Get("grant_type") == "id_token" {
-				ioJSON(response, `{"access_token":"incomplete-session","user":{"email":""}}`)
+				ioJSON(response, `{"access_token":"incomplete-session","refresh_token":"refresh-secret","user":{"email":""}}`)
 				return
 			}
 			var body map[string]string
 			json.NewDecoder(request.Body).Decode(&body)
-			digest := sha256.Sum256([]byte(body["code_verifier"]))
-			if request.URL.Query().Get("grant_type") != "pkce" || body["auth_code"] != "web-code" || base64.RawURLEncoding.EncodeToString(digest[:]) != challenge {
-				t.Error("browser fallback is not bound to its own verifier")
+			if request.URL.Query().Get("grant_type") != "refresh_token" || body["refresh_token"] != "refresh-secret" {
+				t.Error("unexpected session refresh")
 			}
-			ioJSON(response, `{"access_token":"web-session"}`)
-		case "/auth/v1/logout":
-			if request.URL.Query().Get("scope") != "local" || request.Header.Get("Authorization") != "Bearer incomplete-session" {
-				t.Error("wrong session cleanup")
-			}
-			revoked.Add(1)
-			response.WriteHeader(http.StatusNoContent)
+			refreshed.Add(1)
+			ioJSON(response, `{"access_token":"repaired-session","user":{"email":"relay@privaterelay.appleid.com"}}`)
 		case "/v1/auth/session":
-			if request.Header.Get("Authorization") != "Bearer web-session" {
-				t.Error("email-less native session reached Runta")
+			if request.Header.Get("Authorization") == "Bearer incomplete-session" {
+				response.WriteHeader(http.StatusConflict)
+				ioJSON(response, `{"error":{"code":"already_exists","message":"apple_email_session_refresh_required"}}`)
+				return
+			}
+			if request.Header.Get("Authorization") != "Bearer repaired-session" {
+				t.Error("unrefreshed token admitted")
 			}
 			registered.Add(1)
 			ioJSON(response, `{}`)
@@ -117,21 +113,54 @@ func TestAppleWithoutEmailUsesFreshBrowserPKCE(t *testing.T) {
 	if !manager.CompleteApple(appleEmailToken, state.Epoch) {
 		t.Fatal("native callback refused")
 	}
-	state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.URL != "" })
-	authorize, err := url.Parse(state.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	challenge = authorize.Query().Get("code_challenge")
-	if authorize.Query().Get("provider") != "apple" || authorize.Query().Get("redirect_to") != NativeCallbackURL || len(challenge) != 43 || manager.AppleNonce(state.Epoch) != "" || manager.CompleteApple("stale-native-token", state.Epoch) || registered.Load() != 0 || revoked.Load() != 1 {
-		t.Fatal("unsafe browser handoff")
-	}
-	if !manager.CompleteNative(NativeCallbackURL+"?code=web-code", state.Epoch) {
-		t.Fatal("browser callback refused")
-	}
 	state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.Status != "authorizing" })
-	if state.Status != "authorized" || registered.Load() != 1 {
-		t.Fatalf("fallback failed: %+v", state)
+	if state.Status != "authorized" || registered.Load() != 1 || refreshed.Load() != 1 || state.URL != "" {
+		t.Fatalf("native recovery failed: %+v", state)
+	}
+}
+
+func TestAppleEmptySessionNeverAutomaticallyOpensBrowser(t *testing.T) {
+	for _, recovery := range []bool{false, true} {
+		t.Run(map[bool]string{false: "server-refused", true: "refresh-still-empty"}[recovery], func(t *testing.T) {
+			var refreshes atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+				switch request.URL.Path {
+				case "/v1/auth/oauth/start":
+					ioJSON(response, `{"data":{"attempt_id":"attempt"}}`)
+				case "/auth/v1/token":
+					if request.URL.Query().Get("grant_type") == "refresh_token" {
+						refreshes.Add(1)
+					}
+					ioJSON(response, `{"access_token":"empty-session","refresh_token":"private-refresh","user":{"email":""}}`)
+				case "/v1/auth/session":
+					if recovery {
+						response.WriteHeader(http.StatusConflict)
+						ioJSON(response, `{"error":{"code":"already_exists","message":"apple_email_session_refresh_required"}}`)
+					} else {
+						response.WriteHeader(http.StatusUnprocessableEntity)
+						ioJSON(response, `{"error":{"code":"invalid_argument","message":"email is invalid"}}`)
+					}
+				default:
+					t.Errorf("unexpected browser or admission request: %s", request.URL.Path)
+				}
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			manager := New(ctx, &memoryCredentials{}, server.URL)
+			manager.http = server.Client()
+			state, err := manager.LoginNative("apple", NativeOAuthConfig{AuthURL: server.URL, BackendURL: server.URL, PublishableKey: "sb_publishable_test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !manager.CompleteApple(appleEmailToken, state.Epoch) {
+				t.Fatal("callback refused")
+			}
+			state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.Status != "authorizing" })
+			if state.URL != "" || state.Error != "apple_session_email_required" || refreshes.Load() > 1 || strings.Contains(state.Detail, "private-refresh") {
+				t.Fatalf("unsafe failed recovery: %+v", state)
+			}
+		})
 	}
 }
 

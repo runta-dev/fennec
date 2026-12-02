@@ -1027,6 +1027,10 @@
       "en-US": "Sign in with Apple",
       "zh-CN": "通过 Apple 登录"
     },
+    "ios.apple_session_email_required": {
+      "en-US": "Apple provided your email, but your sign-in session is missing it. Please try again later. No second sign-in window will open automatically.",
+      "zh-CN": "Apple 已提供邮箱，但登录会话未包含邮箱。请稍后重试，不会自动打开第二个登录窗口。"
+    },
     "ios.apple_email_required": {
       "en-US": "Apple didn't provide an email address. In iPhone Settings → Apple Account → Sign in with Apple, stop using Fennec/Runta, then try again. You can share or hide your email.",
       "zh-CN": "Apple 未提供邮箱。请前往 iPhone 设置 → Apple 账号 → 使用 Apple 登录，停用 Fennec/Runta 后重试。共享邮箱或隐藏邮箱均可。"
