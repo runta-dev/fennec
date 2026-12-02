@@ -98,12 +98,25 @@ outside this run rather than contributing a misleading baseline.
 ## Pass / fail rules
 
 - **Threshold (p95):** any metric whose `p95` exceeds its budget fails
-  immediately (`kind: "budget"`).
-- **Regression (median, 2 consecutive runs):** if a metric's median is more than
-  **20%** (+ noise slack) slower than the median of the last five clean runs:
+  immediately (`kind: "budget"`). Budgets are absolute and are never relaxed or
+  waived by data changes.
+- **Regression (median, 2 consecutive runs, same-fixture verified):** if a
+  metric's median is more than **20%** (+ noise slack) slower than the median
+  of the last five clean runs:
   - 1st consecutive slow run: recorded in `warnings` (`regression_pending`).
-  - 2nd consecutive slow run: fails the run (`kind: "regression"`) and names the
-    commit range `since..until`.
+  - 2nd consecutive slow run: before failing, `nightly.sh` runs `perf-guard
+    candidates` to identify the candidate metrics and re-measures them on the
+    last clean baseline commit (or the parent commit when no clean baseline
+    exists) against the **exact same fixture** (`-compare-source` / `-compare`).
+    - If the current commit is still >20% (+ slack) slower than the baseline
+      commit on the same fixture (or no matched-fixture comparison is
+      available), the run fails (`kind: "regression"`) and names the commit
+      range `since..until` plus the same-fixture baseline reading.
+    - If the baseline commit is equally slow on the same fixture, the slowdown
+      came from account data growth rather than a code change: it is recorded
+      under `data_changes` (`kind: "data_change"`, `DATA CHANGE` in
+      `latest.md`) and does **not** fail the run or file an automatic
+      regression request.
 - **Missing required metric:** any missing `desktop.*`, `menubar.*`, or
   `board.*` metric fails (`kind: "missing"`). `mac.*` metrics are skipped when
   the Mac is offline.
@@ -116,12 +129,13 @@ Results are stored on the cloud computer in `~/.fen/perf-guard/`:
   - **Line 1** is a single-line status summary for automated monitoring:
     - `STATUS: PASS | commit=<sha8> | 0 failed | <N> checks`
     - `STATUS: FAIL | commit=<sha8> | <K> failed: <metric1>, <metric2>`
-  - Followed by failure/warning bullets (metric, ms, budget/baseline,
-    `slow since <good>..<bad>`) and a full Markdown table (`Check | Category |
-    Median | p95 | Worst | Budget | Status`).
+  - Followed by failure/warning/data-change bullets (metric, ms,
+    budget/baseline, `slow since <good>..<bad>`, or matched-fixture comparison)
+    and a full Markdown table (`Check | Category | Median | p95 | Worst |
+    Budget | Status`).
 - `latest.json`: machine-readable JSON with top-level `"status_line"`, `"run"`
   (`passed`, `status_line`, `medians`, `p95`, `worst`, `counts`, `failed[]`,
-  `warnings[]`, `skipped[]`), `"provenance"`, and `"notes"`.
+  `warnings[]`, `data_changes[]`, `skipped[]`), `"provenance"`, and `"notes"`.
 - `history.jsonl`: append-only JSONL, one `Run` object per execution.
 - `runs/<timestamp>.json`: immutable per-run JSON snapshots.
 - `raw-board.json`, `raw-desktop.json`, `raw-first-visit.json`, `raw-input.json`, `raw-menubar.json`, `raw-mac.json`:

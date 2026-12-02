@@ -114,3 +114,138 @@ func TestJudgeRequiresTwoConsecutiveRegressions(t *testing.T) {
 		}
 	}
 }
+
+func fullRequiredOK(openMs, postMs float64) map[string][]float64 {
+	m := map[string][]float64{}
+	for _, b := range budgets {
+		if strings.HasPrefix(b.Metric, "mac.") {
+			continue
+		}
+		val := 1.0
+		switch b.Metric {
+		case "desktop.open_channel_ms":
+			val = openMs
+		case "board.post_message_ms":
+			val = postMs
+		case "desktop.idle_animation_frames_per_s":
+			val = 0.0
+		}
+		m[b.Metric] = []float64{val, val, val, val, val}
+	}
+	return m
+}
+
+func TestJudgeClassifiesSameFixtureDataChangeWithoutFailing(t *testing.T) {
+	dir := t.TempDir()
+	results := filepath.Join(dir, "results")
+	for _, sha := range []string{"aaaaaaaa1", "bbbbbbbb2", "cccccccc3"} {
+		if err := judge([]string{"-results", results, "-source", sha, writeReport(t, dir, "r.json", fullRequiredOK(45, 20))}); err != nil {
+			t.Fatalf("clean baseline %s failed: %v", sha, err)
+		}
+	}
+	// First slow run: warning only.
+	if err := judge([]string{"-results", results, "-source", "dddddddd4", writeReport(t, dir, "r.json", fullRequiredOK(75, 20))}); err != nil {
+		t.Fatalf("first slow run should warn, not fail: %v", err)
+	}
+	// Second slow run with matched-fixture comparison showing baseline commit is
+	// equally slow (74 ms vs 75 ms): must PASS and classify as data_change.
+	cmp := writeReport(t, dir, "cmp.json", map[string][]float64{
+		"desktop.open_channel_ms": {74, 74, 74, 74, 74},
+	})
+	if err := judge([]string{"-results", results, "-source", "eeeeeeee5", "-compare-source", "cccccccc3", "-compare", cmp, writeReport(t, dir, "r.json", fullRequiredOK(75, 20))}); err != nil {
+		t.Fatalf("data-change run should pass, got error: %v", err)
+	}
+	statusLine, run := latest(t, results)
+	if !run.Passed || !strings.HasPrefix(statusLine, "STATUS: PASS | commit=eeeeeeee |") {
+		t.Fatalf("expected PASS status line, got %q (passed=%v failed=%+v)", statusLine, run.Passed, run.Failed)
+	}
+	if len(run.Failed) != 0 {
+		t.Fatalf("expected no failures for data change, got %+v", run.Failed)
+	}
+	if len(run.DataChanges) != 1 || run.DataChanges[0].Metric != "desktop.open_channel_ms" || run.DataChanges[0].Kind != "data_change" || run.DataChanges[0].CompareCommit != "cccccccc3" || run.DataChanges[0].CompareValue != 74 {
+		t.Fatalf("unexpected data_changes: %+v", run.DataChanges)
+	}
+	md, _ := os.ReadFile(filepath.Join(results, "latest.md"))
+	if !strings.Contains(string(md), "DATA CHANGE") || !strings.Contains(string(md), "data change, not code regression") {
+		t.Fatalf("summary missing data change note:\n%s", md)
+	}
+}
+
+func TestJudgeFailsRealCodeRegressionWithSameFixtureComparison(t *testing.T) {
+	dir := t.TempDir()
+	results := filepath.Join(dir, "results")
+	for _, sha := range []string{"aaaaaaaa1", "bbbbbbbb2", "cccccccc3"} {
+		if err := judge([]string{"-results", results, "-source", sha, writeReport(t, dir, "r.json", fullRequiredOK(45, 20))}); err != nil {
+			t.Fatalf("clean baseline %s failed: %v", sha, err)
+		}
+	}
+	if err := judge([]string{"-results", results, "-source", "dddddddd4", writeReport(t, dir, "r.json", fullRequiredOK(80, 20))}); err != nil {
+		t.Fatalf("first slow run should warn: %v", err)
+	}
+	// Baseline commit is still fast (46 ms) on the same fixture -> real code regression -> FAIL.
+	cmp := writeReport(t, dir, "cmp.json", map[string][]float64{
+		"desktop.open_channel_ms": {46, 46, 46, 46, 46},
+	})
+	if err := judge([]string{"-results", results, "-source", "eeeeeeee5", "-compare-source", "cccccccc3", "-compare", cmp, writeReport(t, dir, "r.json", fullRequiredOK(80, 20))}); err == nil {
+		t.Fatal("real code regression passed")
+	}
+	_, run := latest(t, results)
+	if len(run.Failed) != 1 || run.Failed[0].Kind != "regression" || run.Failed[0].CompareCommit != "cccccccc3" || run.Failed[0].CompareValue != 46 {
+		t.Fatalf("expected regression finding with comparison details, got %+v", run.Failed)
+	}
+	if len(run.DataChanges) != 0 {
+		t.Fatalf("real code regression must not be classified as data_change: %+v", run.DataChanges)
+	}
+}
+
+func TestJudgeStillFailsP95BudgetEvenWhenSameFixtureSlow(t *testing.T) {
+	dir := t.TempDir()
+	results := filepath.Join(dir, "results")
+	for _, sha := range []string{"aaaaaaaa1", "bbbbbbbb2"} {
+		if err := judge([]string{"-results", results, "-source", sha, writeReport(t, dir, "r.json", fullRequiredOK(45, 20))}); err != nil {
+			t.Fatalf("clean baseline %s failed: %v", sha, err)
+		}
+	}
+	// 250 ms exceeds the 200 ms p95 budget; must FAIL as budget even if baseline is also 250 ms.
+	cmp := writeReport(t, dir, "cmp.json", map[string][]float64{
+		"desktop.open_channel_ms": {250, 250, 250, 250, 250},
+	})
+	if err := judge([]string{"-results", results, "-source", "cccccccc3", "-compare-source", "bbbbbbbb2", "-compare", cmp, writeReport(t, dir, "r.json", fullRequiredOK(250, 20))}); err == nil {
+		t.Fatal("over-budget p95 passed")
+	}
+	_, run := latest(t, results)
+	if len(run.Failed) != 1 || run.Failed[0].Kind != "budget" || run.Failed[0].Metric != "desktop.open_channel_ms" {
+		t.Fatalf("expected budget failure, got %+v", run.Failed)
+	}
+}
+
+func TestCandidatesEmitsOnlySecondConsecutiveRegressions(t *testing.T) {
+	dir := t.TempDir()
+	results := filepath.Join(dir, "results")
+	for _, sha := range []string{"aaaaaaaa1", "bbbbbbbb2"} {
+		if err := judge([]string{"-results", results, "-source", sha, writeReport(t, dir, "r.json", fullRequiredOK(45, 20))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history := readHistory(filepath.Join(results, "history.jsonl"))
+	// 1st slow run -> no candidates yet.
+	plan1 := computeCandidates(history, fullRequiredOK(75, 20), "cccccccc3")
+	if len(plan1.Metrics) != 0 {
+		t.Fatalf("1st slow run should have no candidates, got %+v", plan1)
+	}
+	// Record 1st slow run, then check 2nd slow run -> desktop.open_channel_ms candidate with baseline bbbbbbbb2.
+	if err := judge([]string{"-results", results, "-source", "cccccccc3", writeReport(t, dir, "r.json", fullRequiredOK(75, 20))}); err != nil {
+		t.Fatal(err)
+	}
+	history = readHistory(filepath.Join(results, "history.jsonl"))
+	plan2 := computeCandidates(history, fullRequiredOK(78, 20), "dddddddd4")
+	if len(plan2.Metrics) != 1 || plan2.Metrics[0] != "desktop.open_channel_ms" {
+		t.Fatalf("expected open_channel candidate, got %+v", plan2)
+	}
+	if plan2.BaselineCommit != "bbbbbbbb2" {
+		t.Fatalf("expected baseline bbbbbbbb2, got %+v", plan2)
+	}
+	if len(plan2.DesktopOps) != 1 || plan2.DesktopOps[0] != "open" {
+		t.Fatalf("expected desktop op 'open', got %+v", plan2.DesktopOps)
+	}
+}

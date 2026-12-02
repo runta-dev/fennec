@@ -82,30 +82,34 @@ var budgets = []Budget{
 
 // Run is one line of history.jsonl.
 type Run struct {
-	At         string             `json:"at"`
-	Source     string             `json:"source"`
-	Passed     bool               `json:"passed"`
-	StatusLine string             `json:"status_line"`
-	Medians    map[string]float64 `json:"medians"`
-	P95        map[string]float64 `json:"p95"`
-	Worst      map[string]float64 `json:"worst"`
-	Counts     map[string]int     `json:"counts,omitempty"`
-	Failed     []Finding          `json:"failed,omitempty"`
-	Warnings   []Finding          `json:"warnings,omitempty"`
-	Skipped    []string           `json:"skipped,omitempty"`
+	At          string             `json:"at"`
+	Source      string             `json:"source"`
+	Passed      bool               `json:"passed"`
+	StatusLine  string             `json:"status_line"`
+	Medians     map[string]float64 `json:"medians"`
+	P95         map[string]float64 `json:"p95"`
+	Worst       map[string]float64 `json:"worst"`
+	Counts      map[string]int     `json:"counts,omitempty"`
+	Failed      []Finding          `json:"failed,omitempty"`
+	Warnings    []Finding          `json:"warnings,omitempty"`
+	DataChanges []Finding          `json:"data_changes,omitempty"`
+	Skipped     []string           `json:"skipped,omitempty"`
 }
 
 // Finding is a metric over its budget, missing, or slower than baseline.
 type Finding struct {
 	Metric   string  `json:"metric"`
 	Label    string  `json:"label"`
-	Kind     string  `json:"kind"` // "budget", "regression", "regression_pending", or "missing"
+	Kind     string  `json:"kind"` // "budget", "regression", "regression_pending", "data_change", or "missing"
 	Value    float64 `json:"value_ms"`
 	Limit    float64 `json:"limit_ms"`
 	Baseline float64 `json:"baseline_ms,omitempty"`
 	// The commits between the last run that was fine and this one.
 	Since string `json:"since,omitempty"`
 	Until string `json:"until,omitempty"`
+	// FEN-676: matched-fixture comparison against a baseline or parent commit.
+	CompareCommit string  `json:"compare_commit,omitempty"`
+	CompareValue  float64 `json:"compare_value_ms,omitempty"`
 }
 
 // desktopMetrics folds the desktop suite's samples into metrics.
@@ -154,15 +158,17 @@ func desktopMetrics(report map[string]any) map[string][]float64 {
 	return out
 }
 
-func judge(args []string) error {
-	fs := flag.NewFlagSet("judge", flag.ExitOnError)
-	dir := fs.String("results", "", "results directory: history.jsonl, latest.json, latest.md, runs/")
-	source := fs.String("source", "", "commit this run measured")
-	fs.Parse(args)
-	inputs := fs.Args()
-	if *dir == "" || len(inputs) == 0 {
-		return fmt.Errorf("usage: judge -results DIR -source SHA report.json...")
+type stringListFlag []string
+
+func (s *stringListFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringListFlag) Set(v string) error {
+	if v != "" {
+		*s = append(*s, v)
 	}
+	return nil
+}
+
+func loadReports(inputs []string) (map[string][]float64, []string, []map[string]any) {
 	values := map[string][]float64{}
 	var notes []string
 	var provenance []map[string]any
@@ -208,6 +214,159 @@ func judge(args []string) error {
 			}
 		}
 	}
+	return values, notes, provenance
+}
+
+// desktopMetricOp maps a desktop.* metric back to the `perf-guard desktop -only`
+// operation name needed to re-measure it on a baseline commit.
+var desktopMetricOp = map[string]string{
+	"desktop.cold_start_ms":               "cold_start",
+	"desktop.open_channel_ms":             "open",
+	"desktop.open_channel_cold_ms":        "open_cold",
+	"desktop.switch_project_ms":           "switch",
+	"desktop.send_to_bubble_ms":           "send",
+	"desktop.open_thread_ms":              "thread",
+	"desktop.scroll_worst_frame_ms":       "scroll",
+	"desktop.scroll_p95_frame_ms":         "scroll",
+	"desktop.tab_roadmap_ms":              "tabs",
+	"desktop.tab_routines_ms":             "tabs",
+	"desktop.tab_sessions_ms":             "tabs",
+	"desktop.tab_usages_ms":               "tabs",
+	"desktop.open_settings_ms":            "settings",
+	"desktop.form_submit_ms":              "form",
+	"desktop.idle_animation_frames_per_s": "idle",
+	"desktop.idle_main_cpu_pct":           "idle",
+}
+
+// CandidatePlan describes metrics that would trigger a 2nd-consecutive >20%
+// median regression and therefore need a same-fixture comparison against a
+// baseline or parent commit before judging (FEN-676).
+type CandidatePlan struct {
+	Metrics        []string `json:"metrics,omitempty"`
+	BaselineCommit string   `json:"baseline_commit,omitempty"`
+	DesktopOps     []string `json:"desktop_ops,omitempty"`
+	HasOpenFirst   bool     `json:"has_open_first,omitempty"`
+	HasInput       bool     `json:"has_input,omitempty"`
+	HasMenubar     bool     `json:"has_menubar,omitempty"`
+	HasBoard       bool     `json:"has_board,omitempty"`
+}
+
+func computeCandidates(history []Run, values map[string][]float64, source string) CandidatePlan {
+	var plan CandidatePlan
+	if len(history) == 0 {
+		return plan
+	}
+	prev := history[len(history)-1]
+	opSeen := map[string]bool{}
+	for _, b := range budgets {
+		raw := values[b.Metric]
+		if len(raw) == 0 {
+			continue
+		}
+		v := append([]float64(nil), raw...)
+		sort.Float64s(v)
+		med := median(v)
+		p95 := percentile(v, 0.95)
+		if p95 > b.Limit {
+			// Over absolute p95 budget always fails regardless of data changes.
+			continue
+		}
+		base := baseline(history, b.Metric)
+		if math.IsNaN(base) || !(med > base*1.20 && med-base > b.Slack) {
+			continue
+		}
+		if !wasSlow(prev, b.Metric) {
+			continue
+		}
+		plan.Metrics = append(plan.Metrics, b.Metric)
+		if plan.BaselineCommit == "" {
+			if good := lastGood(history, b.Metric, b); good != "" && good != source {
+				plan.BaselineCommit = good
+			}
+		}
+		switch {
+		case b.Metric == "desktop.open_channel_first_ms":
+			plan.HasOpenFirst = true
+		case b.Metric == "desktop.system_input_to_pixels_ms":
+			plan.HasInput = true
+		case strings.HasPrefix(b.Metric, "desktop."):
+			if op, ok := desktopMetricOp[b.Metric]; ok && !opSeen[op] {
+				opSeen[op] = true
+				plan.DesktopOps = append(plan.DesktopOps, op)
+			}
+		case strings.HasPrefix(b.Metric, "menubar."):
+			plan.HasMenubar = true
+		case strings.HasPrefix(b.Metric, "board."):
+			plan.HasBoard = true
+		}
+	}
+	return plan
+}
+
+func candidates(args []string) error {
+	fs := flag.NewFlagSet("candidates", flag.ExitOnError)
+	dir := fs.String("results", "", "results directory containing history.jsonl")
+	source := fs.String("source", "", "commit this run measured")
+	format := fs.String("format", "json", "output format: json or shell")
+	fs.Parse(args)
+	inputs := fs.Args()
+	if *dir == "" || len(inputs) == 0 {
+		return fmt.Errorf("usage: candidates -results DIR -source SHA [-format json|shell] report.json...")
+	}
+	values, _, _ := loadReports(inputs)
+	history := readHistory(filepath.Join(*dir, "history.jsonl"))
+	plan := computeCandidates(history, values, *source)
+	switch *format {
+	case "shell":
+		if len(plan.Metrics) == 0 {
+			return nil
+		}
+		fmt.Printf("CMP_COUNT=%d\n", len(plan.Metrics))
+		fmt.Printf("CMP_SHA=%s\n", plan.BaselineCommit)
+		fmt.Printf("CMP_DESKTOP_OPS=%s\n", strings.Join(plan.DesktopOps, ","))
+		fmt.Printf("CMP_OPEN_FIRST=%d\n", boolInt(plan.HasOpenFirst))
+		fmt.Printf("CMP_INPUT=%d\n", boolInt(plan.HasInput))
+		fmt.Printf("CMP_MENUBAR=%d\n", boolInt(plan.HasMenubar))
+		fmt.Printf("CMP_BOARD=%d\n", boolInt(plan.HasBoard))
+	case "json":
+		if len(plan.Metrics) == 0 {
+			fmt.Println("{}")
+			return nil
+		}
+		enc, _ := json.Marshal(plan)
+		fmt.Println(string(enc))
+	default:
+		return fmt.Errorf("unknown format %q", *format)
+	}
+	return nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func judge(args []string) error {
+	fs := flag.NewFlagSet("judge", flag.ExitOnError)
+	dir := fs.String("results", "", "results directory: history.jsonl, latest.json, latest.md, runs/")
+	source := fs.String("source", "", "commit this run measured")
+	compareSource := fs.String("compare-source", "", "baseline/parent commit measured on the same fixture")
+	var comparePaths stringListFlag
+	fs.Var(&comparePaths, "compare", "matched-fixture comparison report JSON (repeatable)")
+	fs.Parse(args)
+	inputs := fs.Args()
+	if *dir == "" || len(inputs) == 0 {
+		return fmt.Errorf("usage: judge -results DIR -source SHA [-compare-source SHA -compare report.json]... report.json...")
+	}
+	values, notes, provenance := loadReports(inputs)
+	compareValues := map[string][]float64{}
+	if len(comparePaths) > 0 {
+		cv, cnotes, _ := loadReports(comparePaths)
+		compareValues = cv
+		notes = append(notes, cnotes...)
+	}
 	history := readHistory(filepath.Join(*dir, "history.jsonl"))
 	run := Run{
 		At:      time.Now().UTC().Format(time.RFC3339),
@@ -248,6 +407,34 @@ func judge(args []string) error {
 		if !math.IsNaN(base) && med > base*1.20 && med-base > b.Slack {
 			since := lastGood(history, b.Metric, b)
 			if len(history) > 0 && wasSlow(history[len(history)-1], b.Metric) {
+				// FEN-676: if a matched-fixture comparison against a baseline/parent
+				// commit was supplied, distinguish real code regressions from data
+				// growth (where the baseline commit is equally slow on today's fixture).
+				if cv := compareValues[b.Metric]; len(cv) > 0 {
+					sortedCmp := append([]float64(nil), cv...)
+					sort.Float64s(sortedCmp)
+					cmpMed := median(sortedCmp)
+					cmpSha := *compareSource
+					if cmpSha == "" {
+						cmpSha = since
+					}
+					if med > cmpMed*1.20 && med-cmpMed > b.Slack {
+						run.Failed = append(run.Failed, Finding{
+							Metric: b.Metric, Label: b.Label, Kind: "regression",
+							Value: med, Limit: base * 1.20, Baseline: base,
+							Since: since, Until: *source,
+							CompareCommit: cmpSha, CompareValue: cmpMed,
+						})
+					} else {
+						run.DataChanges = append(run.DataChanges, Finding{
+							Metric: b.Metric, Label: b.Label, Kind: "data_change",
+							Value: med, Limit: base * 1.20, Baseline: base,
+							Since: since, Until: *source,
+							CompareCommit: cmpSha, CompareValue: cmpMed,
+						})
+					}
+					continue
+				}
 				run.Failed = append(run.Failed, Finding{
 					Metric: b.Metric, Label: b.Label, Kind: "regression",
 					Value: med, Limit: base * 1.20, Baseline: base,
@@ -411,11 +598,20 @@ func summary(run Run, notes []string) string {
 		case "budget":
 			fmt.Fprintf(&b, "- FAIL %s (`%s`): p95 %.1f > budget %.1f; slow since `%s`..`%s`\n", f.Label, f.Metric, f.Value, f.Limit, short(f.Since), short(f.Until))
 		default:
-			fmt.Fprintf(&b, "- FAIL %s (`%s`): median %.1f vs %.1f baseline (+%.0f%%, 2 consecutive runs); slow since `%s`..`%s`\n", f.Label, f.Metric, f.Value, f.Baseline, (f.Value/f.Baseline-1)*100, short(f.Since), short(f.Until))
+			if f.CompareCommit != "" {
+				fmt.Fprintf(&b, "- FAIL %s (`%s`): median %.1f vs %.1f baseline (+%.0f%%, 2 consecutive runs; same-fixture `%s`: %.1f); slow since `%s`..`%s`\n", f.Label, f.Metric, f.Value, f.Baseline, (f.Value/f.Baseline-1)*100, short(f.CompareCommit), f.CompareValue, short(f.Since), short(f.Until))
+			} else {
+				fmt.Fprintf(&b, "- FAIL %s (`%s`): median %.1f vs %.1f baseline (+%.0f%%, 2 consecutive runs); slow since `%s`..`%s`\n", f.Label, f.Metric, f.Value, f.Baseline, (f.Value/f.Baseline-1)*100, short(f.Since), short(f.Until))
+			}
 		}
 	}
 	for _, w := range run.Warnings {
 		fmt.Fprintf(&b, "- WARN %s (`%s`): median %.1f vs %.1f baseline (+%.0f%%, 1st slow run); since `%s`..`%s`\n", w.Label, w.Metric, w.Value, w.Baseline, (w.Value/w.Baseline-1)*100, short(w.Since), short(w.Until))
+	}
+	dataChangeSet := map[string]bool{}
+	for _, dc := range run.DataChanges {
+		dataChangeSet[dc.Metric] = true
+		fmt.Fprintf(&b, "- DATA CHANGE %s (`%s`): median %.1f vs %.1f historical baseline (+%.0f%%), but `%s` on the same fixture measured %.1f (data change, not code regression)\n", dc.Label, dc.Metric, dc.Value, dc.Baseline, (dc.Value/dc.Baseline-1)*100, short(dc.CompareCommit), dc.CompareValue)
 	}
 	b.WriteString("\n| Check | Category | Median | p95 | Worst | Budget | Status |\n| --- | --- | ---: | ---: | ---: | ---: | --- |\n")
 	for _, bd := range budgets {
@@ -425,6 +621,8 @@ func summary(run Run, notes []string) string {
 				st = "FAIL"
 			} else if warned(run, bd.Metric) {
 				st = "WARN"
+			} else if dataChangeSet[bd.Metric] {
+				st = "DATA CHANGE"
 			}
 			fmt.Fprintf(&b, "| %s | %s | %.1f | %.1f | %.1f | %.1f | %s |\n", bd.Label, bd.Category, m, run.P95[bd.Metric], run.Worst[bd.Metric], bd.Limit, st)
 		}

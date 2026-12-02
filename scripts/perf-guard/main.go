@@ -7,6 +7,7 @@
 //	perf-guard desktop -binary B -fixture F -dir D -out R  (macOS)
 //	perf-guard board -home H -out R                    cloud board times on a board copy
 //	perf-guard mac -ssh ALIAS -project P -out R        Mac local + Mac→cloud network times
+//	perf-guard candidates -results DIR -source SHA R... metrics needing same-fixture A/B
 //	perf-guard judge -results DIR -source SHA R...     budgets, p95, and regression history
 package main
 
@@ -19,17 +20,18 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: perf-guard fixture|meta|desktop|board|mac|judge ...")
+		fmt.Fprintln(os.Stderr, "usage: perf-guard fixture|meta|desktop|board|mac|candidates|judge ...")
 		os.Exit(2)
 	}
 	commands := map[string]func([]string) error{
-		"fixture": fixture,
-		"meta":    fixtureMeta,
-		"desktop": desktop,
-		"input":   inputBench,
-		"board":   boardBench,
-		"mac":     macProbe,
-		"judge":   judge,
+		"fixture":    fixture,
+		"meta":       fixtureMeta,
+		"desktop":    desktop,
+		"input":      inputBench,
+		"board":      boardBench,
+		"mac":        macProbe,
+		"candidates": candidates,
+		"judge":      judge,
 	}
 	run, ok := commands[os.Args[1]]
 	if !ok {
