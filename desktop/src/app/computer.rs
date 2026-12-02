@@ -122,10 +122,10 @@ mod native {
             size: Size { width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)) },
         });
         OCCLUSION.with(|current| *current.borrow_mut() = rect);
-        SURFACES.with(|surfaces| { for surface in surfaces.borrow().values() { mask(surface); } });
+        SURFACES.with(|surfaces| { for surface in surfaces.borrow().values() { apply_mask(surface); } });
     }
 
-    fn mask(surface: &Surface) { unsafe {
+    fn apply_mask(surface: &Surface) { unsafe {
         let layer: Retained<AnyObject> = msg_send![&*surface.container, layer];
         let occlusion = OCCLUSION.with(|current| *current.borrow());
         if surface.expanded.is_some() || occlusion.is_none() {
@@ -413,7 +413,7 @@ mod native {
                 set_frame(&surface.web, web_frame);
                 set_hidden(&surface.container, width == 0.0 || height == 0.0);
             }
-            mask(surface);
+            apply_mask(surface);
         });
         if probing {
             probe(id);
@@ -580,7 +580,7 @@ mod native {
             set_hidden(&surface.container, surface.clip_frame.size.width == 0.0 || surface.clip_frame.size.height == 0.0);
             surface.expanded = None;
             surface.closing = false;
-            mask(surface);
+            apply_mask(surface);
         });
     }
 
