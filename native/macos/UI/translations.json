@@ -3920,6 +3920,14 @@
       "zh-CN": "正在创建…",
       "zh-TW": "正在建立…"
     },
+    "ui.checking": {
+      "en-GB": "Checking…",
+      "en-US": "Checking…",
+      "ja": "確認中…",
+      "ko": "확인 중…",
+      "zh-CN": "正在检查…",
+      "zh-TW": "正在檢查…"
+    },
     "ui.edge_connector": {
       "en-GB": "Mac edge connector",
       "en-US": "Mac edge connector",

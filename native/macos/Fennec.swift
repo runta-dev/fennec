@@ -944,7 +944,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func pollState() {
         guard controlReady,!stateLoading else { return }
         if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
-        if popup.isVisible, authorized, isOnline, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
+        if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
             loadMetrics()
         }
         if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
@@ -1191,7 +1191,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadMetrics() {
-        guard authorized, isOnline, !loadingMetrics else { return }
+        guard authorized, !loadingMetrics else { return }
+        // Offline the daemon isn't asked; without this the card kept its last
+        // numbers (or "Checking…") with no word that the Mac is offline.
+        guard isOnline else { render("renderRuntimeMetrics", [["ready": false, "status": "offline"]]); return }
         loadingMetrics = true
         lastMetricsPoll = Date()
         let epoch = accountEpoch
