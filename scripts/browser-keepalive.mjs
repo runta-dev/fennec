@@ -11,6 +11,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
@@ -151,17 +152,116 @@ export function buildExpiredEvent(serviceId, service, now = new Date()) {
   };
 }
 
-function resolveCDPEndpoint() {
+export function queryCDPUnixSocket(socketPath, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        socketPath,
+        path: "/cdp",
+        method: "GET",
+        headers: { Host: "computer.fennec" },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          if (res.statusCode !== 200) {
+            reject(new Error(`computer service /cdp returned HTTP ${res.statusCode}`));
+            return;
+          }
+          try {
+            const parsed = JSON.parse(body);
+            if (!parsed?.ws_url) {
+              reject(new Error("computer service /cdp returned no ws_url"));
+              return;
+            }
+            resolve(parsed);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error("computer service /cdp timed out")));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+async function readDevToolsPortFallback() {
+  const candidates = [];
+  if (process.env.FENNEC_COMPUTER_PROFILE) {
+    candidates.push(process.env.FENNEC_COMPUTER_PROFILE);
+  }
+  candidates.push(
+    "/var/lib/fennec-browser/.fennec-computer/profile",
+    path.join(os.homedir(), ".fennec-computer", "profile"),
+    "/home/runta/.fennec-computer/profile",
+  );
+  for (const dir of candidates) {
+    const portFile = path.join(dir, "DevToolsActivePort");
+    if (!fs.existsSync(portFile)) continue;
+    try {
+      const port = Number(fs.readFileSync(portFile, "utf8").split("\n")[0].trim());
+      if (!Number.isInteger(port) || port < 1 || port > 65535) continue;
+      const resp = await fetch(`http://127.0.0.1:${port}/json/version`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!resp.ok) continue;
+      const info = await resp.json();
+      if (info?.webSocketDebuggerUrl) {
+        return {
+          profile: dir,
+          http_url: `http://127.0.0.1:${port}`,
+          ws_url: info.webSocketDebuggerUrl,
+          port,
+          running: true,
+        };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function resolveCDPEndpoint() {
   if (process.env.FENNEC_CDP_WS_URL) {
     return { ws_url: process.env.FENNEC_CDP_WS_URL, http_url: process.env.FENNEC_CDP_HTTP_URL || "" };
   }
-  const bin = process.env.FENNEC_TERMINAL_BIN || "fennec-terminal";
-  const out = execFileSync(bin, ["computer", "cdp"], {
-    encoding: "utf8",
-    timeout: 25000,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  return JSON.parse(out);
+  const home = os.homedir();
+  const socketPath = path.join(home, ".fen", "computer", "service.sock");
+  if (fs.existsSync(socketPath)) {
+    try {
+      return await queryCDPUnixSocket(socketPath);
+    } catch {}
+  }
+  const bins = [];
+  if (process.env.FENNEC_TERMINAL_BIN) {
+    bins.push(process.env.FENNEC_TERMINAL_BIN);
+  } else {
+    const installed = path.join(home, ".local", "fennec", "bin", "fennec-terminal");
+    if (fs.existsSync(installed)) bins.push(installed);
+    bins.push("fennec-terminal");
+  }
+  let lastErr = null;
+  for (const bin of bins) {
+    try {
+      const out = execFileSync(bin, ["computer", "cdp"], {
+        encoding: "utf8",
+        timeout: 25000,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return JSON.parse(out);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  const fallback = await readDevToolsPortFallback();
+  if (fallback) return fallback;
+  throw lastErr || new Error("browser CDP endpoint unavailable");
 }
 
 class CDPClient {
@@ -387,7 +487,7 @@ async function main() {
     process.exit(2);
   }
 
-  const endpoint = resolveCDPEndpoint();
+  const endpoint = await resolveCDPEndpoint();
   if (!endpoint?.ws_url) {
     console.error("browser CDP endpoint unavailable");
     process.exit(1);

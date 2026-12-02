@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,6 +9,7 @@ import {
   buildExpiredEvent,
   classifyLoginState,
   loadServices,
+  queryCDPUnixSocket,
   saveCustomService,
 } from "../browser-keepalive.mjs";
 
@@ -84,6 +86,26 @@ test("saveCustomService persists new services cleanly for loadServices", () => {
     assert.equal(services.linear.name, "Linear");
     assert.equal(services.linear.every, "6h");
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("queryCDPUnixSocket reads /cdp directly over service.sock without CLI PATH", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fennec-cdp-sock-"));
+  const sock = path.join(dir, "service.sock");
+  const server = http.createServer((req, res) => {
+    assert.equal(req.headers.host, "computer.fennec");
+    assert.equal(req.url, "/cdp");
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ws_url: "ws://127.0.0.1:43210/devtools/browser/test", running: true }));
+  });
+  await new Promise((resolve) => server.listen(sock, resolve));
+  try {
+    const ep = await queryCDPUnixSocket(sock);
+    assert.equal(ep.ws_url, "ws://127.0.0.1:43210/devtools/browser/test");
+    assert.equal(ep.running, true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
