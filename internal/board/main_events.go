@@ -37,6 +37,8 @@ type MainEvent struct {
 	State string `json:"state,omitempty"`
 	// Question is what an asking agent asks, with its options.
 	Question *Question `json:"question,omitempty"`
+	// Trigger names the routine that opened the thread, when any (#570, FEN-548).
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // MainEventAuthor is the author of thread events in a channel.
@@ -166,7 +168,7 @@ func (s Store) noteMainThreadEvents(project string) (int, error) {
 				continue
 			}
 			e := eventOf(p.Key, full)
-			m := MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Event: &e, At: s.now(),
+			m := MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Quiet: full.Trigger != "", Event: &e, At: s.now(),
 				Body: fmt.Sprintf("%s → %s · %s", e.Ref, EventStatusWord(e.Status), oneLineText(e.Title, 120))}
 			c.Next++
 			c.Messages = append(c.Messages, m)
@@ -190,7 +192,7 @@ func sameEnds(a, b map[string]string) bool {
 }
 
 func eventOf(key string, r Request) MainEvent {
-	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure}
+	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure, Trigger: r.Trigger}
 	if r.Closed != nil {
 		e.Reason = r.Closed.Reason
 	}
@@ -228,4 +230,22 @@ func oneLineText(s string, n int) string {
 		return string(r[:n]) + "…"
 	}
 	return s
+}
+
+// collapseConsecutiveThreadEvents keeps only the latest event when the same
+// thread posts the same status consecutively (FEN-548).
+func collapseConsecutiveThreadEvents(messages []MainMessage) []MainMessage {
+	out := make([]MainMessage, 0, len(messages))
+	for _, m := range messages {
+		if m.System && m.Event != nil && len(out) > 0 {
+			prev := out[len(out)-1]
+			if prev.System && prev.Event != nil &&
+				prev.Event.Number == m.Event.Number && prev.Event.Status == m.Event.Status {
+				out[len(out)-1] = m
+				continue
+			}
+		}
+		out = append(out, m)
+	}
+	return out
 }

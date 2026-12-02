@@ -547,7 +547,7 @@ func boardRef(line string) (string, bool) {
 func writeNew(b *strings.Builder, messages []board.MainMessage, loc *time.Location) {
 	var person, events []board.MainMessage
 	for _, m := range messages {
-		if m.Quiet {
+		if m.Quiet && m.Event == nil {
 			continue // writeFindings
 		}
 		if m.System {
@@ -645,7 +645,7 @@ func writeQuestion(b *strings.Builder, q *board.Question) {
 // ingestion findings).
 func hasEvent(messages []board.MainMessage) bool {
 	for _, m := range messages {
-		if m.System && !m.Quiet {
+		if m.System && (!m.Quiet || m.Event != nil) {
 			return true
 		}
 	}

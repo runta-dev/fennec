@@ -76,7 +76,7 @@ func findingsOf(messages []board.MainMessage) map[int]board.OwnerWake {
 // event), so the run is not a watcher's alone (FEN-410).
 func watchersOf(names []string, messages []board.MainMessage) ([]string, bool) {
 	for _, m := range messages {
-		if !m.Quiet {
+		if !m.Quiet || m.Event != nil {
 			return nil, false
 		}
 		if m.Wake != nil && m.Wake.Ingestion != "" && !slices.Contains(names, m.Wake.Ingestion) {
@@ -269,7 +269,7 @@ func HealthBody(st ingestion.Status, loc *time.Location) string {
 func writeFindings(b *strings.Builder, messages []board.MainMessage, loc *time.Location) {
 	var quiet []board.MainMessage
 	for _, m := range messages {
-		if m.Quiet {
+		if m.Quiet && m.Event == nil {
 			quiet = append(quiet, m)
 		}
 	}

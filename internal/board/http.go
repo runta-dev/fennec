@@ -471,8 +471,9 @@ func (s Store) Handler() http.Handler {
 			reply(w, c, err)
 		}
 		mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {
-			c, err := s.Main(r.PathValue("id"))
-			send(w, c.Visible(), err)
+			project := r.PathValue("id")
+			c, err := s.Main(project)
+			send(w, s.VisibleMain(project, c), err)
 		})
 		// FEN-322: only the messages newer than {after}, for a client that
 		// keeps the channel it read (switching projects shows it at once).
@@ -482,8 +483,9 @@ func (s Store) Handler() http.Handler {
 				reply(w, nil, ErrInvalid)
 				return
 			}
-			c, err := s.Main(r.PathValue("id"))
-			send(w, c.Visible().After(after), err)
+			project := r.PathValue("id")
+			c, err := s.Main(project)
+			send(w, s.VisibleMain(project, c).After(after), err)
 		})
 		// FEN-358: one page of the channel, the newest {limit} messages
 		// (before message {before}, for the page above the one shown);
@@ -495,8 +497,9 @@ func (s Store) Handler() http.Handler {
 				reply(w, nil, ErrInvalid)
 				return
 			}
-			c, err := s.Main(r.PathValue("id"))
-			send(w, c.Visible().Page(b, limit), err)
+			project := r.PathValue("id")
+			c, err := s.Main(project)
+			send(w, s.VisibleMain(project, c).Page(b, limit), err)
 		}
 		mux.HandleFunc("GET "+prefix+"/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
 			mainPage(w, r, "0")
@@ -510,12 +513,14 @@ func (s Store) Handler() http.Handler {
 				reply(w, nil, ErrInvalid)
 				return
 			}
-			c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
-			send(w, c.Visible().After(after), err)
+			project := r.PathValue("id")
+			c, err := s.WaitMain(r.Context(), project, r.PathValue("stamp"), 20*time.Second)
+			send(w, s.VisibleMain(project, c).After(after), err)
 		})
 		mux.HandleFunc("GET "+prefix+"/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
-			c, err := s.WaitMain(r.Context(), r.PathValue("id"), r.PathValue("stamp"), 20*time.Second)
-			send(w, c.Visible(), err)
+			project := r.PathValue("id")
+			c, err := s.WaitMain(r.Context(), project, r.PathValue("stamp"), 20*time.Second)
+			send(w, s.VisibleMain(project, c), err)
 		})
 	}
 	// FEN-376: the thumbnails of some messages' images, by attachment ID.

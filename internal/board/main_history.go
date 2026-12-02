@@ -242,6 +242,8 @@ func historyAuthor(m MainMessage) string {
 	switch {
 	case m.Agent:
 		return "owner agent"
+	case m.Quiet && m.Event != nil:
+		return "system (routine thread event, not shown to the person)"
 	case m.Quiet:
 		return "system (ingestion finding, not shown to the person)"
 	case m.System:

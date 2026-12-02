@@ -805,7 +805,7 @@ func (r Runner) settleLedger(project string, a *run, wakes []board.OwnerWake, on
 // allQuiet reports whether messages are only watchers' wakes.
 func allQuiet(messages []board.MainMessage) bool {
 	for _, m := range messages {
-		if !m.Quiet {
+		if !m.Quiet || m.Event != nil {
 			return false
 		}
 	}

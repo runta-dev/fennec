@@ -330,17 +330,47 @@ func (s Store) WakeOwner(project string, w OwnerWake, body string) (MainMessage,
 }
 
 // Visible is the channel as people see it: without the quiet messages that
-// only wake the owner agent.
+// only wake the owner agent, routine thread events (#570, #572), and
+// consecutive duplicate thread status events (FEN-548).
 func (c MainChannel) Visible() MainChannel {
 	shown := make([]MainMessage, 0, len(c.Messages))
 	for _, m := range c.Messages {
-		if !m.Quiet {
-			if message, visible := visibleMainMessage(m); visible {
-				shown = append(shown, message)
-			}
+		if m.Quiet {
+			continue
+		}
+		if m.System && m.Event != nil && m.Event.Trigger != "" {
+			continue
+		}
+		if message, visible := visibleMainMessage(m); visible {
+			shown = append(shown, message)
 		}
 	}
-	c.Messages = shown
+	c.Messages = collapseConsecutiveThreadEvents(shown)
+	return c
+}
+
+// VisibleMain is Visible with historical routine-opened thread events filtered
+// out by checking each event's request trigger (FEN-548).
+func (s Store) VisibleMain(project string, c MainChannel) MainChannel {
+	c = c.Visible()
+	checked := map[int]bool{}
+	shown := make([]MainMessage, 0, len(c.Messages))
+	for _, m := range c.Messages {
+		if m.System && m.Event != nil && m.Event.Number > 0 {
+			isTrigger, ok := checked[m.Event.Number]
+			if !ok {
+				if req, err := s.Request(project, m.Event.Number); err == nil {
+					isTrigger = req.Trigger != ""
+				}
+				checked[m.Event.Number] = isTrigger
+			}
+			if isTrigger {
+				continue
+			}
+		}
+		shown = append(shown, m)
+	}
+	c.Messages = collapseConsecutiveThreadEvents(shown)
 	return c
 }
 

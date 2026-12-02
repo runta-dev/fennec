@@ -344,6 +344,8 @@ pub struct Request {
     /// FEN-330: the person's own words from the project's channel, when the
     /// owner agent filed the thread (single-request fetch only).
     pub origin: Option<Origin>,
+    /// #570 / FEN-548: routine that opened the thread; empty for human threads.
+    pub trigger: String,
 }
 
 /// What the person said in the project's channel that a thread was filed
@@ -1137,6 +1139,8 @@ pub struct MainEvent {
     /// The request status: review, resolved, you or failed.
     pub status: String,
     pub title: String,
+    /// #570 / FEN-548: routine that opened the thread, when any.
+    pub trigger: String,
 }
 
 /// A channel's newest state, cheap to poll: the id of the owner agent's
@@ -1213,10 +1217,16 @@ impl MainChannel {
     }
 
     /// FEN-358: puts an earlier page (`main_page` before the first message
-    /// here) in front; `older` becomes the page's.
+    /// here) in front; `older` becomes the page's. Deduplicates by id.
     pub fn prepend(&mut self, page: MainChannel) {
         let first = self.messages.first().map_or(u64::MAX, |m| m.id);
-        let mut earlier: Vec<MainMessage> = page.messages.into_iter().filter(|m| m.id < first).collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut earlier: Vec<MainMessage> = page
+            .messages
+            .into_iter()
+            .filter(|m| m.id < first && seen.insert(m.id))
+            .collect();
+        earlier.sort_by_key(|m| m.id);
         earlier.extend(std::mem::take(&mut self.messages));
         self.messages = earlier;
         self.older = page.older;
