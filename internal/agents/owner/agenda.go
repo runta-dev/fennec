@@ -193,6 +193,10 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		return now.Add(agendaCheck), err
 	}
 	var why []string
+	demand := b.Demand != nil && b.Demand.Work != ""
+	if demand && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
+		why = append(why, "new demand evidence")
+	}
 	if !dispatch.IdleSince.IsZero() && now.Sub(dispatch.IdleSince) >= dispatchGap && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
 		why = append(why, "unused dispatch capacity")
 	}
@@ -231,7 +235,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		}
 	}
 	week := board.ISOWeek(now, loc)
-	weekly := a.Week != week && a.Asked != week && r.hasActivity(project)
+	weekly := r.Agenda.AlignOff && a.Week != week && a.Asked != week && r.hasActivity(project)
 	due := len(why) > 0 || weekly
 	if !due && !m.first.IsZero() {
 		at := m.last.Add(r.Agenda.settle())
@@ -250,6 +254,9 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		due = true
 	}
 	if !due {
+		return now.Add(agendaCheck), nil
+	}
+	if r.dispatchPending(project) {
 		return now.Add(agendaCheck), nil
 	}
 	changed, lines := r.agendaChanges(project, since, now)
@@ -271,10 +278,24 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		return now.Add(time.Minute), err
 	}
 	m.first, m.last = time.Time{}, time.Time{}
-	body := r.agendaBody(project, now, since, changed, lines, focus, weekly) + dispatchSection(dispatch) + r.alignSection(project, a, focus, now) + formatSection(oldFormat, reformat) + "\n" + quota.Line(now, loc) + "\n"
-	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "agenda",
+	body := r.agendaBody(project, now, since, changed, lines, focus, weekly) + dispatchSection(dispatch) + formatSection(oldFormat, reformat) + "\n" + quota.Line(now, loc) + "\n"
+	if r.Agenda.AlignOff {
+		body += r.alignSection(project, a, focus, now)
+	}
+	if demand {
+		body += "\n" + b.Demand.Work
+	}
+	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "agenda", Demand: demand,
 		Finding: "work session", Count: len(why)}, body); err != nil {
 		return now.Add(time.Minute), err
+	}
+	if demand {
+		if _, err := r.Store.ChangeDemand(project, func(d *board.DemandBook) error {
+			d.Work = ""
+			return nil
+		}); err != nil {
+			return now.Add(agendaCheck), err
+		}
 	}
 	// The wake itself is a write; what the session does is the agent's.
 	m.stamp = r.agendaStamp(project)
@@ -612,7 +633,7 @@ func (r Runner) weekSection(project string, now time.Time) string {
 // agendaStatus lists the work sessions among the triggers, like the
 // reviews: one the runner runs, always well.
 func (r Runner) agendaStatus(project string, now time.Time, woke bool) {
-	st := ingestion.Status{Name: board.AgendaName, Project: project, Title: "Work sessions",
+	st := ingestion.Status{Name: board.AgendaName, Project: project, Title: "Work progress",
 		Cadence: r.Agenda.minGap(), Health: ingestion.OK, Since: now,
 		Last: &ingestion.Heartbeat{Started: now, At: now, OK: true}}
 	if f, err := r.Store.Ingestions(project); err == nil {
@@ -757,7 +778,7 @@ func cleanLines(in []string) []string {
 
 // agendaGuide is the system prompt's part on the agenda (FEN-471).
 const agendaGuide = `Your agenda: AGENDA.md is this project's agenda, and yours to keep (a knowledge note the person sees beside the channel, with its recent edits): Goal (what the project is for: its directions; the person's), Recently done (outcomes since the person last aligned with you), Now (the current milestone, its metric in its title or its done criterion, its items, each ending with its thread, and an upkeep item for routine care and loose ends), Next (the milestones queued after it) and Later (put off).
-{AGENDA_FORMAT}You work on it around the clock: besides events, work sessions wake you (a "## Work session" finding) soon after something changes (threads finishing, the person writing, a milestone's number moving), and for the weekly card; each tells you what changed. In a work session:
+{AGENDA_FORMAT}You work on it around the clock: work sessions wake you (a "## Work session" finding) after changes, new demand evidence or unused dispatch capacity. Goal alignment owns the weekly and progress confirmation schedule; do not independently post a second confirmation during work progress. Each work session tells you what needs attention. In a work session:
 - If the session says "## Agenda format", rewrite AGENDA.md into the format first (replace_section per section, or replace the whole body; why: FEN-484): older sections go where they belong (Direction → Goal, Focus → Now's milestones, Routines and Dirty work → one upkeep item in Now that says what it keeps true, Not now and Parking lot → Later), long sentences become one short line each under a parent, #N come out of the text and thread keys stay only at the end of Recently done's and Now's second-level items, a metric line in Goal moves into its milestone's title, placeholders go, bare labels become outcome sentences, nothing else the person wrote is dropped, headings in the person's language. Post nothing about it.
 - Pick what is most worth moving now: the Now milestone's open items first, then what blocks them, then the upkeep (a routine that is due, a loose end). Do it: file a thread (thread_search first), follow up on or retry one that is stuck, close what you verified done. Don't restart what is already moving.
 - Then update AGENDA.md with targeted knowledge edits, each with why (the thread, the number, the person's words): the milestone's latest number (in its title), the items you started (each ending with its thread) and the next steps, what got done (tick it in Now and merge it into Recently done; a milestone done in full moves there whole), new loose ends under the upkeep item. Keep it short and current: it is how the person sees what you are busy with.

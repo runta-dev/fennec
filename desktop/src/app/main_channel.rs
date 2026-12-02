@@ -38,6 +38,9 @@ pub(crate) struct MainState {
     /// is past what was seen shows the unread dot in the sidebar; it
     /// replaced the "thread finished" toast.
     heads: std::collections::HashMap<String, u64>,
+    /// FEN-550: each project's newest notifying owner-agent message id seen
+    /// by this desktop session. First observation records without chiming.
+    notified: std::collections::HashMap<String, u64>,
     /// FEN-318: each project's newest message as last polled (`MainHead`'s
     /// preview), the sidebar row's second line.
     previews: std::collections::HashMap<String, (u64, String, String)>,
@@ -203,6 +206,7 @@ impl MainState {
             key: super::request_attachments::MAIN_DRAFT.to_owned(),
             drafts: Default::default(),
             heads: Default::default(),
+            notified: Default::default(),
             previews: Default::default(),
             read: Default::default(),
             kept: Default::default(),
@@ -323,8 +327,24 @@ impl MainState {
         // FEN-322: the channels kept are that board's too.
         self.kept.clear();
         self.heads.clear();
+        self.notified.clear();
         self.previews.clear();
         self.read = read;
+    }
+
+    /// FEN-550: records `notify` (the newest notifying owner-agent message id)
+    /// for `project` and returns true only when it advances past a previously
+    /// observed baseline (never on first load).
+    pub(super) fn note_notify(&mut self, project: &str, notify: u64) -> bool {
+        if let Some(prev) = self.notified.get_mut(project) {
+            if notify > *prev {
+                *prev = notify;
+                return true;
+            }
+            return false;
+        }
+        self.notified.insert(project.to_owned(), notify);
+        false
     }
 
     /// Every channel's unsent text, the shown one's from its box.
@@ -469,6 +489,7 @@ impl FennecWindow {
                         return;
                     }
                     let mut changed = false;
+                    let mut play_sound = false;
                     let shown = this.channel_project().map(str::to_owned);
                     for (p, head) in heads {
                         changed |= this.update_main_preview_notice(&p, head.next, &head.preview, &head.notice);
@@ -478,9 +499,18 @@ impl FennecWindow {
                         if shown.as_deref() == Some(p.as_str()) && *read < agent {
                             *read = agent;
                         }
+                        if this.main.note_notify(&p, head.notify) {
+                            play_sound = true;
+                        }
                         if this.main.heads.insert(p, agent) != Some(agent) {
                             changed = true;
                         }
+                    }
+                    if play_sound && !crate::preview::active() && this.app_preferences.value.notification_sounds {
+                        cx.background_spawn(async {
+                            let _ = crate::control::call("desktop.notice.sound", serde_json::json!({}));
+                        })
+                        .detach();
                     }
                     if changed {
                         cx.notify();
@@ -1039,10 +1069,11 @@ impl FennecWindow {
         let mut cache = self.main.derived.borrow_mut();
         cache.prune(&self.main.channel.messages);
         let accepts = cache.accepts(&self.main.channel.messages);
-        for m in &self.main.channel.messages {
-            if agenda_event(m) {
-                continue;
-            }
+        let visible = visible_channel_messages(
+            &self.main.channel.messages,
+            self.requests.get(&project).map(Vec::as_slice),
+        );
+        for m in visible {
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {
                 // Only what the list's items depend on: the time and the
@@ -1505,6 +1536,62 @@ pub(super) fn agenda_event(message: &board::MainMessage) -> bool {
             && event.r#ref.is_empty() && (event.state.is_empty() || event.state == "agenda_updated"))))
 }
 
+fn resolved_event_status<'a>(requests: Option<&'a [board::Request]>, event: &'a board::MainEvent) -> &'a str {
+    requests
+        .and_then(|list| list.iter().find(|r| r.number == event.number))
+        .map_or(event.status.as_str(), |r| r.status.as_str())
+}
+
+fn routine_thread_event(message: &board::MainMessage, requests: Option<&[board::Request]>) -> bool {
+    if !message.system {
+        return false;
+    }
+    let Some(event) = message.event.as_ref() else {
+        return false;
+    };
+    if !event.trigger.is_empty() {
+        return true;
+    }
+    requests
+        .and_then(|list| list.iter().find(|r| r.number == event.number))
+        .is_some_and(|r| !r.trigger.is_empty())
+}
+
+/// FEN-548: filter hidden system events (agenda, routine-opened threads),
+/// deduplicate by message id, and collapse consecutive thread events for the
+/// same thread and displayed status to the latest one.
+pub(super) fn visible_channel_messages<'a>(
+    messages: &'a [board::MainMessage],
+    requests: Option<&[board::Request]>,
+) -> Vec<&'a board::MainMessage> {
+    let mut seen_ids = std::collections::HashSet::with_capacity(messages.len());
+    let mut out: Vec<&'a board::MainMessage> = Vec::with_capacity(messages.len());
+    for m in messages {
+        if agenda_event(m) || routine_thread_event(m, requests) {
+            continue;
+        }
+        if m.id != 0 && !seen_ids.insert(m.id) {
+            continue;
+        }
+        if m.system {
+            if let (Some(event), Some(prev)) = (m.event.as_ref(), out.last()) {
+                if prev.system {
+                    if let Some(prev_event) = prev.event.as_ref() {
+                        if prev_event.number == event.number
+                            && resolved_event_status(requests, prev_event) == resolved_event_status(requests, event)
+                        {
+                            *out.last_mut().unwrap() = m;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        out.push(m);
+    }
+    out
+}
+
 fn mentions(body: &str, key: &str, number: u64) -> bool {
     let reference = format!("{key}-{number}");
     !key.is_empty()
@@ -1586,9 +1673,7 @@ impl FennecWindow {
         // Events retain their historical snapshot. Render the current request
         // state, refreshed by the existing board change subscription, even
         // when an owner-agent status action posts no new channel message.
-        let status = self.requests.get(project)
-            .and_then(|requests| requests.iter().find(|r| r.number == e.number))
-            .map_or(e.status.as_str(), |r| r.status.as_str());
+        let status = resolved_event_status(self.requests.get(project).map(Vec::as_slice), e);
         let status_selector = format!("main-event-status-{}-{status}", m.id);
         let project = project.to_owned();
         let number = e.number;

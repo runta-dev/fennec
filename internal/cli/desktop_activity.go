@@ -9,8 +9,6 @@ import (
 )
 
 func installDesktopActivity(home string, c *controlplane.Controller, settings *desktopWindowSettings) {
-	// Nothing chimes or toasts when an agent or a thread finishes: since
-	// FEN-312 the project's owner agent answers in its channel instead.
 	c.Additional["desktop.activity.update"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var in desktopactivity.Input
 		if json.Unmarshal(raw, &in) != nil {
@@ -20,5 +18,15 @@ func installDesktopActivity(home string, c *controlplane.Controller, settings *d
 			return nil, err
 		}
 		return desktopactivity.Update(in), nil
+	}
+	// FEN-550: an owner agent message requested a notification sound.
+	c.Additional["desktop.notice.sound"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !settings.get().NotificationSounds {
+			return map[string]any{"played": false}, nil
+		}
+		return map[string]any{"played": desktopactivity.Play(home)}, nil
 	}
 }

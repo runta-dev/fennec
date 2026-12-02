@@ -203,12 +203,25 @@ func (a *Auth) Avatar(url string, pixels int) (string, error) {
 
 func (a *Auth) DashboardURL() string { return a.manager.DashboardURL() }
 
-// Profile returns {"user_id","display_name","email"} and "avatar_url" when
-// the account has a picture (FEN-447).
+// Profile returns {"user_id","display_name","email"}, "avatar_url" when the
+// account has a picture (FEN-447), and "account_status"/"deletion_requested_at"
+// when reported by /v2/me.
 func (a *Auth) Profile() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	profile, err := a.manager.Profile(ctx)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(profile)
+	return string(data), err
+}
+
+// RefreshProfile bypasses the /v2/me cache and reads the latest account profile.
+func (a *Auth) RefreshProfile() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	profile, err := a.manager.RefreshProfile(ctx)
 	if err != nil {
 		return "", err
 	}

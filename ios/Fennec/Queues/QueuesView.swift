@@ -404,6 +404,10 @@ extension BoardRequest {
         if status_ == .failed, let failure, !failure.isEmpty {
             return "\(status_.label) · \(failure == "The agent stopped without reporting back" ? L10n.text("desktop.stalled") : failure)"
         }
+        // FEN-545: a request that needs you says what it is waiting on.
+        if status_ == .you, let waiting, !waiting.isEmpty {
+            return "\(status_.label) · \(waiting)"
+        }
         let text = (latest?.body ?? "").replacingOccurrences(of: "\n", with: " ")
         return status_.needsYou ? "\(status_.label) · \(text)" : text
     }

@@ -321,3 +321,63 @@ func TestRejectedCredentialIsForgottenWhenAsked(t *testing.T) {
 		}
 	}
 }
+
+func TestRefreshProfileReflectsAccountDeletionPending(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/me" {
+			http.NotFound(w, r)
+			return
+		}
+		if calls.Add(1) == 1 {
+			json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"user_id":        "user-1",
+					"display_name":   "Alex",
+					"email":          "alex@example.com",
+					"account_status": "active",
+				},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string]any{
+				"user_id":               "user-1",
+				"display_name":          "Alex",
+				"email":                 "alex@example.com",
+				"account_status":        "account_deletion_pending",
+				"deletion_requested_at": "2026-12-02T03:30:00Z",
+			},
+		})
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{token: "private"}, server.URL)
+	if err := m.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := m.Profile(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first["account_status"] != "active" {
+		t.Fatalf("first account_status = %v, want active", first["account_status"])
+	}
+
+	refreshed, err := m.RefreshProfile(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed["account_status"] != "account_deletion_pending" {
+		t.Fatalf("refreshed account_status = %v, want account_deletion_pending", refreshed["account_status"])
+	}
+	if refreshed["deletion_requested_at"] != "2026-12-02T03:30:00Z" {
+		t.Fatalf("deletion_requested_at = %v", refreshed["deletion_requested_at"])
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2", calls.Load())
+	}
+}

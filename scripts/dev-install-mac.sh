@@ -73,6 +73,7 @@ main() {
   current_id=$(cat "$installed_app/Contents/Resources/control-build-id" 2>/dev/null || true)
   if [ "$force" = 0 ] && [ "$build_only" = 0 ] && [ -n "$installed_sha" ] && [ "$installed_id" = "$current_id" ]; then
     if git -C "$source_repo" merge-base --is-ancestor "$sha" "$installed_sha" 2>/dev/null; then
+      check_bundle_signatures "$installed_app"
       echo "SKIP: the installed build ($installed_sha) already contains $sha"
       exit 0
     fi
@@ -157,11 +158,31 @@ build() {
   step "BUILD_OK in ${build_seconds}s"
 }
 
+check_bundle_signatures() (
+  bundle="$1"
+  codesign --verify --deep --strict "$bundle" || fail "codesign --verify failed"
+  codesign -dvv "$bundle" 2>&1 | grep -q '^Authority=Fennec Local Development$' ||
+    fail "$bundle is not signed by Fennec Local Development"
+  certificates=$(mktemp -d)
+  trap 'rm -rf "$certificates"' EXIT
+  codesign -d --extract-certificates="$certificates/cert" "$bundle" 2>/dev/null || exit 1
+  fingerprint=$(shasum -a 1 "$certificates/cert0" | cut -d ' ' -f 1)
+  [ -n "$fingerprint" ] || exit 1
+  for executable in Fennec fen fennec-credentials fennec-clipboard; do
+    codesign --verify --strict -R "=certificate leaf = H\"$fingerprint\"" "$bundle/Contents/MacOS/$executable" ||
+      { echo "FAILED: $executable must use the bundle's signing certificate" >&2; exit 1; }
+  done
+  for executable in fennec-desktop hc; do
+    if [ -e "$bundle/Contents/MacOS/$executable" ]; then
+      codesign --verify --strict -R "=certificate leaf = H\"$fingerprint\"" "$bundle/Contents/MacOS/$executable" ||
+        { echo "FAILED: $executable must use the bundle's signing certificate" >&2; exit 1; }
+    fi
+  done
+)
+
 check_signature() {
   app="$build_dir/build/Fennec.app"
-  codesign --verify --deep --strict "$app" || fail "codesign --verify failed"
-  codesign -dvv "$app" 2>&1 | grep -q '^Authority=Fennec Local Development$' ||
-    fail "$app is not signed by Fennec Local Development"
+  check_bundle_signatures "$app" || fail "bundle signing identities do not match"
   if [ "$desktop" = 1 ]; then
     [ -x "$app/Contents/MacOS/fennec-desktop" ] || fail "fennec-desktop missing from the bundle"
   fi
@@ -206,6 +227,7 @@ install_app() {
 }
 
 verify() {
+  check_bundle_signatures "$installed_app" || fail "installed signing identities do not match"
   expected=$(cat "$installed_app/Contents/Resources/control-build-id")
   i=0
   until "$installed_app/Contents/MacOS/fen" daemon status 2>/dev/null | grep -q "$expected"; do
@@ -214,9 +236,19 @@ verify() {
     i=$((i + 1))
   done
   pgrep -f '^/Applications/Fennec.app/Contents/MacOS/Fennec( |$)' >/dev/null || fail "Fennec is not running"
-  step "daemon build_id matches, Fennec running"
-  connector=$(cat "$HOME/.config/fennec/connector-status.json" 2>/dev/null | tr -d '\n' | cut -c1-200 || true)
-  step "connector-status: $connector"
+  i=0
+  until startup_ready; do
+    [ $i -lt 90 ] || fail "installed daemon did not restore authorization and the Mac relay"
+    sleep 2
+    i=$((i + 1))
+  done
+  step "daemon build_id matches, Fennec running, account authorized, relay connected"
+}
+
+startup_ready() {
+  startup=$("$installed_app/Contents/MacOS/fen" status 2>/dev/null) || return 1
+  [ "$(printf '%s' "$startup" | plutil -extract account.status raw -o - - 2>/dev/null)" = authorized ] &&
+    [ "$(printf '%s' "$startup" | plutil -extract services.connector.stage raw -o - - 2>/dev/null)" = connected ]
 }
 
 main "$@"

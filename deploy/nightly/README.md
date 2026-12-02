@@ -2,6 +2,14 @@
 
 The always-on cloud computer runs `fennec-nightly.timer` daily at **03:00 Asia/Singapore (UTC+8)**. It uses its existing GitHub CLI login to dispatch the same `runta-dev/errand` signing and notarization workflow used for stable releases. No signing credentials are copied to the cloud or the worker Mac. The timer catches a missed run after downtime.
 
+## Shared stable release pipeline
+
+Stable and nightly both build in `runta-dev/errand/.github/workflows/fennec-release.yml`, on GitHub-hosted `macos-15` runners with the same `apple-release` environment. Each run receives a fresh runner; neither channel builds on the cloud scheduler or the user's development Mac. Both invoke `./scripts/package-release-macos.sh` without `--dry-run`, passing the full source SHA and version.
+
+The packager imports the release certificate into a temporary keychain and requires a `Developer ID Application` identity. It explicitly sets `FENNEC_SIGN_IDENTITY`, `FENNEC_SIGN_KEYCHAIN`, and `FENNEC_RELEASE=1` before calling `scripts/build-macos.sh`. The latter's local-development default therefore does not apply. Both channels submit the app and DMG to Apple, require `Accepted`, staple and validate tickets, verify signatures and Gatekeeper acceptance, and generate `SHA256SUMS`. Nightly must never use `scripts/dev-install-mac.sh`, the packager's `--dry-run`, or `Fennec Local Development` signing for published artifacts.
+
+The nightly differences are scheduling, the version suffix, prerelease metadata, and the isolated download pointer. Signing and packaging remain shared. For the public artifact verification record and exact command output, see [nightly-signing-verification.md](nightly-signing-verification.md).
+
 Requires Linux with systemd, Bash, `gh` authenticated for both repositories and workflow dispatch, `jq`, `curl`, `flock`, and `sha256sum`. Install from a reviewed main commit on the cloud computer:
 
 ```sh

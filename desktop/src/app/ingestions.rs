@@ -1322,8 +1322,10 @@ fn status_mark(fine: bool, size: f32) -> AnyElement {
 /// else the built-in one's, else the default glyph.
 fn watcher_icon(st: &IngestionStatus, face: Option<&board::WatcherFace>, color: Hsla) -> Svg {
     let builtin = match st.name.as_str() {
-        "board-patrol" => "watcher-board-patrol",
-        watcher_ledger::REVIEW | watcher_ledger::DEMAND => "watcher-review",
+        "board-patrol" => "routine-recovery",
+        watcher_ledger::REVIEW => "routine-upkeep",
+        "agenda" | watcher_ledger::DEMAND => "routine-progress",
+        "agenda-align" => "routine-alignment",
         _ => "watcher-default",
     };
     ui::watcher_icon(face.map(|f| f.icon.as_str()).unwrap_or(""), builtin, WATCHER_ICON, color)
@@ -1407,6 +1409,12 @@ fn first_check_in(st: &IngestionStatus, now: u64) -> Option<u64> {
 fn routine_schedule(st: &IngestionStatus, face: Option<&board::WatcherFace>, now: u64) -> String {
     if face.is_some_and(|face| face.state == "retired") {
         return t("ingestion_stopped");
+    }
+    match st.name.as_str() {
+        "agenda" => return t("routine_schedule_agenda"),
+        "agenda-align" => return t("routine_schedule_agenda_align"),
+        watcher_ledger::REVIEW => return t("routine_schedule_watcher_review"),
+        _ => {}
     }
     let mut text = if st.cadence_ms() > 0 {
         tf("routine_every", &[("every", &span(st.cadence_ms()))])
@@ -1669,6 +1677,19 @@ fn health_tone(health: &str) -> &'static str {
 /// The supervisor's checks: (passes, name, what it found).
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn builtin_copy_and_schedules_follow_the_catalog() {
+        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review"];
+        let keys = ["agenda", "agenda_align", "board_patrol", "watcher_review"];
+        for (name, key) in names.into_iter().zip(keys) {
+            let status = crate::board::IngestionStatus { name: name.into(), cadence: 600_000_000_000, ..Default::default() };
+            assert_eq!(super::title_of(&status), crate::i18n::t(&format!("ingestion_title_{key}")));
+            if name != "board-patrol" {
+                assert_eq!(super::routine_schedule(&status, None, 0), crate::i18n::t(&format!("routine_schedule_{key}")));
+            }
+        }
+    }
+
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
     // (FEN-304).
     use super::{acted, event_rows, event_text, hero_status, last_seen, run_text};

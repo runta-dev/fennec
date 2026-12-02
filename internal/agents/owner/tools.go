@@ -261,8 +261,10 @@ var toolList = []map[string]any{
 							"ref":  map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
 							"text": map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it."},
 						}}},
-				"after":  map[string]any{"type": "string", "description": "Text after the items, if any."},
-				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images to show with it: from the channel, or from a thread's original request (e.g. its screenshots in a review message)."},
+				"after":       map[string]any{"type": "string", "description": "Text after the items, if any."},
+				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images or files to show with it: from the channel, or from a thread's original request."},
+				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of files or images to show with it: from the channel, or from a thread's original request."},
+				"notify":      map[string]any{"type": "boolean", "description": "Play a notification sound when this message arrives (default false, silent). Set true when the person needs to decide, review/accept work, supply missing credentials or input, or when answering a message the person just sent; keep false (silent) for routine progress, routine-filed work, automatic repair records, and agenda updates."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,
@@ -273,22 +275,26 @@ var toolList = []map[string]any{
 		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent). " +
 			"action=status changes a thread's status (needs ref and status: done = mark it done, reopen = reopen a done thread, retry = start a failed or needs-you thread again at once). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
-			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying).",
+			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying). " +
+			"action=ask puts a decision only the person can make about a needs-you thread to them, as its own short channel message with Approve / Disagree buttons (needs ref and question; approve = the follow-up Approve sends the thread, or, when its agent waits on a question in its session, answers / allow as for answer). Approve sends that answer to the thread for them, so they type nothing; Disagree sends nothing and tells you. One ask per thread; it replaces your earlier unanswered ask about it. Never put such a question inside a summary or another post.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":  map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer"}},
-				"answers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer: per question of the agent's question, in order: the chosen option's label (several labels joined with \" + \" for a multi-select), or the person's own words."},
-				"allow":   map[string]any{"type": "boolean", "description": "answer, permission prompt: true allows it, false denies it."},
-				"title":   map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
+				"action":   map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer", "ask"}},
+				"question": map[string]any{"type": "string", "description": "ask: the message the person sees, in their language: one or two sentences with the exact decision and your recommendation, at most 300 characters, no headings or lists (the details stay in the thread). Don't name the buttons."},
+				"approve":  map[string]any{"type": "string", "description": "ask: the follow-up Approve sends to the thread's agent as the person's answer, complete enough to act on (e.g. \"Approved: go ahead with the four-routine plan you proposed.\"). For a question waiting in the agent's session give answers / allow instead (approve then only adds words)."},
+				"answers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer, ask: per question of the agent's question, in order: the chosen option's label (several labels joined with \" + \" for a multi-select), or the person's own words."},
+				"allow":    map[string]any{"type": "boolean", "description": "answer, ask, permission prompt: true allows it, false denies it."},
+				"title":    map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
 				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
 					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
-				"body":   map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"agent":  map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
-				"ref":    map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
-				"status": map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
-				"text":   map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
-				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the channel, to give the thread's agent."},
+				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
+				"agent":       map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
+				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer, ask: the thread, e.g. FEN-12."},
+				"status":      map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
+				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
+				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images or files the person posted in the channel, to give the thread's agent."},
+				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of files or images the person posted in the channel, to give the thread's agent."},
 			},
 			"required":             []string{"action"},
 			"additionalProperties": false,
@@ -311,6 +317,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Review      []string
 			Items       []struct{ Ref, Text string }
 			Images      []string
+			Attachments []string
+			Notify      bool
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -331,18 +339,24 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			refs = []string{}
 		}
 		var images []board.Attachment
-		for _, id := range in.Images {
-			a, err := t.image(strings.TrimSpace(id))
+		seen := map[string]bool{}
+		for _, id := range append(append([]string(nil), in.Attachments...), in.Images...) {
+			id = strings.TrimSpace(id)
+			if id == "" || seen[id] {
+				continue
+			}
+			a, err := t.image(id)
 			if err != nil {
 				return "", err
 			}
+			seen[id] = true
 			images = append(images, a)
 		}
 		if len(images) > board.MaxAttachments {
-			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
-		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify}
 		if t.Model != nil {
 			reply.Model = *t.Model
 		}
@@ -384,12 +398,13 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string
+			Question, Approve                             string
 			// Project is not in the schema; an agent that still names
 			// another project is told it can't file there.
-			Project         string
-			Images, Answers []string
-			Allow           *bool
-			RequestMessages []int `json:"request_messages"`
+			Project                      string
+			Images, Attachments, Answers []string
+			Allow                        *bool
+			RequestMessages              []int `json:"request_messages"`
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -397,21 +412,30 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		if in.Action == "answer" {
 			return t.answer(in.Ref, in.Answers, in.Allow, in.Text)
 		}
+		if in.Action == "ask" {
+			return t.ask(in.Ref, in.Question, in.Approve, in.Answers, in.Allow)
+		}
 		if name := strings.TrimSpace(in.Project); name != "" {
 			if p, err := t.Store.Project(t.Project); err != nil || (name != p.ID && !strings.EqualFold(name, p.Key) && !strings.EqualFold(name, p.Name)) {
 				return "", fmt.Errorf("you can only act on this project's threads; %q has its own owner agent", name)
 			}
 		}
 		var images []board.Attachment
-		for _, id := range in.Images {
-			a, err := t.Store.MainAttachment(t.Project, strings.TrimSpace(id))
-			if err != nil {
-				return "", fmt.Errorf("no image %q in the channel", id)
+		seen := map[string]bool{}
+		for _, id := range append(append([]string(nil), in.Attachments...), in.Images...) {
+			id = strings.TrimSpace(id)
+			if id == "" || seen[id] {
+				continue
 			}
+			a, err := t.Store.MainAttachment(t.Project, id)
+			if err != nil {
+				return "", fmt.Errorf("no attachment %q in the channel", id)
+			}
+			seen[id] = true
 			images = append(images, a)
 		}
 		if len(images) > board.MaxAttachments {
-			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		var origin *board.Origin
 		if in.Action == "create" {
@@ -453,8 +477,9 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if t.Usage != nil {
 			usage = t.Usage()
 		}
-		agent = pickAgent(p, agent, usage, time.Now())
-		r, err := t.Store.CreateRequestFrom(p.ID, t.Author, title, body, images, board.Choice{Agent: agent}, origin)
+		r, err := t.Store.CreateRequestDispatched(p.ID, t.Author, title, body, images, origin, func(current board.Project, loads map[string]board.AgentLoad) string {
+			return pickAgent(current, agent, usage, time.Now(), loads)
+		})
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
 		}
@@ -511,7 +536,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
 		return fmt.Sprintf("Sent to %s-%d (%s).", p.Key, n, r.Status), nil
 	}
-	return "", errors.New("action is create, status, follow_up or answer")
+	return "", errors.New("action is create, status, follow_up, answer or ask")
 }
 
 // answer answers the question a thread's agent waits on in its session
@@ -530,31 +555,9 @@ func (t Tools) answer(ref string, answers []string, allow *bool, text string) (s
 	if !r.Asking() || !q.Answerable() {
 		return "", fmt.Errorf("%s-%d is not waiting on a question in its session (it is %s); use follow_up", p.Key, n, r.Status)
 	}
-	a := board.Answer{Question: q.ID, Author: t.Author}
-	if q.Kind == "permission" {
-		if allow == nil {
-			return "", errors.New("answer to a permission prompt needs allow")
-		}
-		a.Allow, a.Text = allow, strings.TrimSpace(text)
-	} else {
-		if len(answers) == 0 {
-			return "", errors.New("answer needs answers, one per question")
-		}
-		var typed []string
-		for i, item := range q.Items {
-			if i >= len(answers) {
-				break
-			}
-			picks, free := pickOptions(item, answers[i])
-			a.Picks = append(a.Picks, picks)
-			if free != "" {
-				typed = append(typed, free)
-			}
-		}
-		if len(q.Items) == 0 {
-			typed = answers
-		}
-		a.Text = strings.Join(typed, "\n")
+	a, err := t.sessionAnswer(q, answers, allow, text)
+	if err != nil {
+		return "", err
 	}
 	if _, err := t.Store.Answer(p.ID, n, a); err != nil {
 		if errors.Is(err, board.ErrInvalid) {
@@ -567,6 +570,75 @@ func (t Tools) answer(ref string, answers []string, allow *bool, text string) (s
 	}
 	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "answered its prompt", "answer", "")
 	return fmt.Sprintf("Answered %s-%d; it goes into the agent's session.", p.Key, n), nil
+}
+
+// sessionAnswer is the answer to q given as option labels or words.
+func (t Tools) sessionAnswer(q *board.Question, answers []string, allow *bool, text string) (board.Answer, error) {
+	a := board.Answer{Question: q.ID, Author: t.Author}
+	if q.Kind == "permission" {
+		if allow == nil {
+			return a, errors.New("answer to a permission prompt needs allow")
+		}
+		a.Allow, a.Text = allow, strings.TrimSpace(text)
+		return a, nil
+	}
+	if len(answers) == 0 {
+		return a, errors.New("answer needs answers, one per question")
+	}
+	var typed []string
+	for i, item := range q.Items {
+		if i >= len(answers) {
+			break
+		}
+		picks, free := pickOptions(item, answers[i])
+		a.Picks = append(a.Picks, picks)
+		if free != "" {
+			typed = append(typed, free)
+		}
+	}
+	if len(q.Items) == 0 {
+		typed = answers
+	}
+	a.Text = strings.Join(typed, "\n")
+	return a, nil
+}
+
+// ask posts a decision message about a needs-you thread (FEN-545): the
+// person approves it with one click, which sends the prepared answer.
+func (t Tools) ask(ref, question, approve string, answers []string, allow *bool) (string, error) {
+	p, n, err := t.find(ref)
+	if err != nil {
+		return "", err
+	}
+	r, err := t.Store.Request(p.ID, n)
+	if err != nil {
+		return "", err
+	}
+	if r.Status != board.NeedsYou {
+		return "", fmt.Errorf("%s-%d is %s, not waiting on the person; ask only about a needs-you thread (post a plain message otherwise)", p.Key, n, r.Status)
+	}
+	d := board.Decision{Reply: strings.TrimSpace(approve)}
+	if q := r.Question; r.Asking() && q.Answerable() && r.Answer == nil {
+		if len(answers) > 0 || allow != nil {
+			a, err := t.sessionAnswer(q, answers, allow, approve)
+			if err != nil {
+				return "", err
+			}
+			d.Answer, d.Reply = &a, ""
+		} else if d.Reply == "" {
+			return "", fmt.Errorf("%s-%d's agent waits on a question in its session: give answers (option labels or words, one per question) or allow, as for answer", p.Key, n)
+		}
+	}
+	seen := 0
+	if t.Seen != nil {
+		seen = *t.Seen
+	}
+	m, err := t.Store.PostDecision(p.ID, n, question, d, seen)
+	if err != nil {
+		return "", err
+	}
+	t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "asked the person: "+oneLine(question, 120), "ask", oneLine(question, 300))
+	return fmt.Sprintf("Posted decision message #%d for %s-%d with Approve / Disagree. Approve sends your answer to the thread; you hear back only if they disagree. Don't repeat the question in a post.", m.ID, p.Key, n), nil
 }
 
 // pickOptions maps an answer to option indexes when it names options (one,

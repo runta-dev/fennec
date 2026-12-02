@@ -63,7 +63,7 @@ const (
 )
 
 // FixedAgent is the agent every thread goes to in Dispatch "single": Agent,
-// else the first turned-on worker. "" when the project picks by usage.
+// else the first turned-on worker. "" when the project shares work.
 func (p Project) FixedAgent() string {
 	if p.Dispatch != DispatchSingle {
 		return ""
@@ -144,8 +144,8 @@ type Project struct {
 	Workers []Worker `json:"workers"`
 	// Dispatch is how the owner agent picks the agent of a thread it files
 	// (FEN-491): "single" sends every thread to Agent; "" or "multiple"
-	// (the default) picks among the turned-on workers by what is left of
-	// their subscriptions (owner.pickAgent).
+	// (the default) shares work among the selected workers by running
+	// thread count, avoiding tight subscriptions (owner.pickAgent).
 	Dispatch string `json:"dispatch,omitempty"`
 	// Agent is the single agent of Dispatch "single"; empty or not a
 	// launchable agent uses the first turned-on worker.
@@ -239,6 +239,9 @@ type Request struct {
 	// and Answer a person's answer to it on its way there (THI-176).
 	Question *Question `json:"question,omitempty"`
 	Answer   *Answer   `json:"answer,omitempty"`
+	// Ask is the question the owner agent put to the person about this
+	// thread while it needs them (FEN-545, decision.go).
+	Ask *Ask `json:"ask,omitempty"`
 	// Messages up to this ID have reached Session.
 	Delivered int       `json:"delivered,omitempty"`
 	Messages  []Message `json:"messages,omitempty"`
@@ -261,6 +264,9 @@ type Summary struct {
 	// Snippet is one line of what was asked (FEN-330): the origin's words,
 	// else the first message; empty when that is only the title.
 	Snippet string `json:"snippet,omitempty"`
+	// Waiting is, for a needs-you request, the one line it is waiting on
+	// (FEN-545): lists show it in place of Snippet.
+	Waiting string `json:"waiting,omitempty"`
 }
 
 type Store struct {
@@ -814,7 +820,7 @@ func (s Store) Requests(project string) ([]Summary, error) {
 }
 
 func summarize(r Request) Summary {
-	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r)}
+	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r), Waiting: Waiting(r)}
 	// Lists carry the snippet; the whole origin comes with the request.
 	sum.Origin = nil
 	if len(r.Messages) > 0 {
@@ -885,18 +891,22 @@ func (c Choice) Valid() bool {
 
 // CreateRequestWith posts a request for the chosen agent, model and effort.
 func (s Store) CreateRequestWith(project, author, title string, body string, images []Attachment, choice Choice) (Request, error) {
-	return s.createRequest(project, author, title, body, images, choice, nil, nil)
+	return s.createRequest(project, author, title, body, images, choice, nil, nil, nil)
 }
 
 // CreateRequestFrom is CreateRequestWith for a thread the owner agent files
 // from the channel, keeping the person's own words (FEN-330).
 func (s Store) CreateRequestFrom(project, author, title string, body string, images []Attachment, choice Choice, origin *Origin) (Request, error) {
-	return s.createRequest(project, author, title, body, images, choice, nil, origin)
+	return s.createRequest(project, author, title, body, images, choice, nil, origin, nil)
+}
+
+func (s Store) CreateRequestDispatched(project, author, title, body string, images []Attachment, origin *Origin, choose func(Project, map[string]AgentLoad) string) (Request, error) {
+	return s.createRequest(project, author, title, body, images, Choice{}, nil, origin, choose)
 }
 
 // createRequest posts a request; from, when set, is the external author of
 // Feedback (FEN-222).
-func (s Store) createRequest(project, author, title string, body string, images []Attachment, choice Choice, from *External, origin *Origin) (Request, error) {
+func (s Store) createRequest(project, author, title string, body string, images []Attachment, choice Choice, from *External, origin *Origin, choose func(Project, map[string]AgentLoad) string) (Request, error) {
 	agent := choice.Agent
 	if !choice.Valid() {
 		return Request{}, ErrInvalid
@@ -934,6 +944,19 @@ func (s Store) createRequest(project, author, title string, body string, images 
 	}
 	if body == "" {
 		body = title
+	}
+	if choose != nil {
+		var loads map[string]AgentLoad
+		if p.FixedAgent() == "" {
+			loads, err = s.agentLoads()
+			if err != nil {
+				return Request{}, err
+			}
+		}
+		agent = choose(p, loads)
+		if agent != "" && !Agents[agent] {
+			return Request{}, ErrInvalid
+		}
 	}
 	now := s.now()
 	if s.Role != "" {

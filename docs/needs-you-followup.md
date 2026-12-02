@@ -27,8 +27,17 @@ Fresh, reused and interrupted owner turns receive every current waiting request,
 including elapsed wait, the agent's question and options, recommendation, and
 last channel mention. The owner first applies TASTE and existing authorization,
 answers or follows up itself, and separates completed work from separable
-blocked tails. Only necessary human input goes into one channel post. Replies
-in that channel are routed with the existing thread answer/follow_up tools.
+blocked tails. Only necessary human input goes to the person, and since
+FEN-545 each question is its own short decision message (`thread action=ask`):
+one or two sentences with the decision and the recommendation, with Approve /
+Disagree. Approve sends the prepared answer to the thread (a session answer when
+its agent waits on a question there, else a follow-up); Disagree sends nothing
+and wakes the owner. A newer ask about the same thread replaces an unanswered
+one, an ask counts as the thread's channel mention, and an Approve after the
+thread moved on closes the message without sending anything. The Sessions list
+shows the ask (else the session question, else the last question in the agent's
+report) as the needs-you row's line (`Summary.waiting`). Replies in words are
+still routed with the thread answer/follow_up tools.
 The scheduled wake explicitly identifies which requests are due, and context
 keeps them due while that wake is pending or in flight. The system prompt makes
 scheduled reminders an explicit exception to duplicate-finding suppression;

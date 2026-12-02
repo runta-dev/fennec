@@ -518,3 +518,38 @@ func TestNativeKeyCreationFallsBackOnOlderRunta(t *testing.T) {
 		t.Fatalf("stored %q", token)
 	}
 }
+
+func TestNativeLoginSurfacesAccountDeletionPending(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const serverMessage = "This account is scheduled for deletion. Contact Runta support to cancel the request."
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/oauth/start":
+			ioJSON(w, `{"data":{"attempt_id":"attempt"}}`)
+		case "/auth/v1/token":
+			ioJSON(w, `{"access_token":"supabase-secret"}`)
+		case "/v1/auth/session":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			ioJSON(w, `{"error":{"code":"account_deletion_pending","message":"`+serverMessage+`"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	m := New(ctx, &memoryCredentials{}, server.URL)
+	m.http = server.Client()
+	cfg := NativeOAuthConfig{AuthURL: server.URL, BackendURL: server.URL, DashboardURL: server.URL, PublishableKey: "sb_publishable_test"}
+	if _, err := m.LoginNative("google", cfg); err != nil {
+		t.Fatal(err)
+	}
+	state := waitNative(t, m, func(s Snapshot) bool { return s.URL != "" })
+	if !m.CompleteNative(NativeCallbackURL+"?code=c", state.Epoch) {
+		t.Fatal("callback refused")
+	}
+	state = waitNative(t, m, func(s Snapshot) bool { return s.Status != "authorizing" })
+	if state.Status != "signed_out" || state.Error != "account_deletion_pending" || state.Detail != serverMessage {
+		t.Fatalf("state = %+v, want account_deletion_pending with server message", state)
+	}
+}

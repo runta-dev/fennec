@@ -53,7 +53,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     window_with(cx, PROJECT, agenda("Idle CPU: 5% → under 1%"))
 }
 
-fn window_with<'a>(cx: &'a mut TestAppContext, project: &'static str, doc: serde_json::Value) -> (Entity<FennecWindow>, &'a mut VisualTestContext) {
+pub(super) fn window_with<'a>(cx: &'a mut TestAppContext, project: &'static str, doc: serde_json::Value) -> (Entity<FennecWindow>, &'a mut VisualTestContext) {
     cx.update(gpui_base::init);
     test_board::set(&format!("/v1/projects/{project}/agenda"), doc);
     let (app, cx) = cx.add_window_view(move |window, cx| {

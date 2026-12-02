@@ -9,15 +9,23 @@ import (
 	"fennec/internal/board"
 )
 
+var projectNeedFixtures = []string{"发版依赖账号验证", "上架前提是先完成隐私政策", "The launch prerequisite is account verification", "Our goal is to support offline work"}
+
 func pendingDemand(t *testing.T, s board.Store, p board.Project) []board.MainMessage {
 	t.Helper()
 	var out []board.MainMessage
 	for _, m := range mustMain(t, s, p).MainPending() {
-		if m.Quiet && m.Wake != nil && m.Wake.Kind == "demand" {
+		if m.Quiet && m.Wake != nil && m.Wake.Kind == "agenda" && m.Wake.Demand {
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+func demandTick(r Runner, p board.Project, now time.Time) {
+	r.Agenda.Off = false
+	r.tickReviews(now, []string{p.ID})
+	r.tickAgenda(now, []string{p.ID})
 }
 
 // report files a thread and its agent's report.
@@ -50,12 +58,12 @@ func TestDemandReviewFindsWhatReportsLeftOpen(t *testing.T) {
 	report(t, s, p, "Copy change", "Changed the button label. Nothing else.")
 
 	// The first look starts the clock: the first run comes after a settle.
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	if len(pendingDemand(t, s, p)) != 0 {
 		t.Fatal("a demand review at the first look")
 	}
 	*now = now.Add(11 * time.Minute)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	got := pendingDemand(t, s, p)
 	if len(got) != 1 {
 		t.Fatalf("%d demand reviews", len(got))
@@ -80,7 +88,7 @@ func TestDemandReviewFindsWhatReportsLeftOpen(t *testing.T) {
 
 	// A day later nothing new: no wake, recorded quiet.
 	*now = now.Add(24*time.Hour + time.Minute)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	if len(pendingDemand(t, s, p)) != 0 {
 		t.Fatal("a wake with nothing new")
 	}
@@ -94,9 +102,9 @@ func TestDemandReviewFindsWhatReportsLeftOpen(t *testing.T) {
 	n := report(t, s, p, "Knowledge tool", "Pushed. TestOperationsGolden fails on main too, not from this change.")
 	r.demandTrigger(p.ID, board.WatcherTrigger{Kind: "thread_done", Ref: "NR-" + itoa(n), At: *now})
 	*now = now.Add(11 * time.Minute)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	*now = now.Add(3 * time.Hour)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	got = pendingDemand(t, s, p)
 	if len(got) != 1 || !strings.Contains(got[0].Body, "tail:testoperationsgolden") || strings.Contains(got[0].Body, "blocked:macbook") {
 		t.Fatalf("new evidence: %+v", got)
@@ -126,9 +134,9 @@ func TestDemandTool(t *testing.T) {
 	r, s, p, now := reviewRunner(t)
 	report(t, s, p, "Split the owner agent", "Done.\n\n**顺带发现的一个老问题（这次没修）**\n\n`watch_linux.go` 在测试里偶尔会 panic。要修的话我可以另开一个线程。")
 	report(t, s, p, "Rename", "TestOperationsGolden fails on main too.")
-	r.tickReviews(*now, []string{p.ID}) // the first look starts the clock
+	demandTick(r, p, *now)
 	*now = now.Add(11 * time.Minute)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Credit: r.newCredit(p.ID)}
 	out, err := tools.Call("demand", json.RawMessage(`{"action":"propose","key":"tail:watch_linux.go","title":"修文件监听退出时的偶发崩溃","what":"等读取结束再关 inotify 的 fd，并检查事件长度。"}`))
 	if err != nil {
@@ -158,7 +166,7 @@ func TestDemandTool(t *testing.T) {
 // that makes one-off fixes standing.
 func TestSystemPromptHasTheDemandGuide(t *testing.T) {
 	prompt := withReviewGuide("x\nWhen the person answers a thread's question here, y")
-	for _, want := range []string{"Demand review:", "Make it standing:", "demand action=propose"} {
+	for _, want := range []string{"Work progress includes", "Make it standing:", "demand action=propose", "write it into AGENDA.md"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt lacks %q", want)
 		}
@@ -191,15 +199,15 @@ func TestThreadsRecordTheTriggerThatOpenedThem(t *testing.T) {
 // the demand review's run; with nothing done, nothing.
 func TestTriggerActivityIsSummedUpOnceADay(t *testing.T) {
 	r, s, p, now := reviewRunner(t)
-	r.tickReviews(*now, []string{p.ID}) // the first look starts the clock
+	demandTick(r, p, *now)
 	*now = now.Add(11 * time.Minute)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	if len(pendingDemand(t, s, p)) != 0 {
 		t.Fatal("a wake with nothing to say")
 	}
 	s.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: "ci-main", Kind: board.IngestionFinding, Ref: "NR-1", Number: 1, Text: "CI on main: NR-1", Code: "fix"})
 	*now = now.Add(24*time.Hour + time.Minute)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	got := pendingDemand(t, s, p)
 	if len(got) != 1 || !strings.Contains(got[0].Body, "What the triggers did") || !strings.Contains(got[0].Body, "ci-main") {
 		t.Fatalf("summary: %+v", got)
@@ -209,7 +217,7 @@ func TestTriggerActivityIsSummedUpOnceADay(t *testing.T) {
 	s.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: "ci-main", Kind: board.IngestionAction, Ref: "NR-1", Number: 1, Text: "NR-1 done", Code: "closed"})
 	r.demandTrigger(p.ID, board.WatcherTrigger{Kind: "thread_done", Ref: "NR-1", At: *now})
 	*now = now.Add(4 * time.Hour)
-	r.tickReviews(*now, []string{p.ID})
+	demandTick(r, p, *now)
 	if got := pendingDemand(t, s, p); len(got) != 0 {
 		t.Fatalf("a second summary the same day: %+v", got)
 	}

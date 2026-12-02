@@ -261,6 +261,44 @@ pub struct Attachment {
     pub thumbnail: String,
 }
 
+impl Attachment {
+    pub fn is_image(&self) -> bool {
+        matches!(self.media_type.as_str(), "image/png" | "image/jpeg" | "image/webp")
+            || (self.media_type.is_empty() && (self.width > 0 || !self.thumbnail.is_empty()))
+    }
+
+    pub fn display_size(&self) -> String {
+        format_bytes(self.size)
+    }
+
+    pub fn short_ext(&self) -> Option<String> {
+        let ext = std::path::Path::new(&self.name).extension()?.to_str()?;
+        let ext = ext.trim();
+        if ext.is_empty() || ext.len() > 6 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return None;
+        }
+        Some(ext.to_ascii_uppercase())
+    }
+}
+
+pub fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if (bytes as f64) < MB {
+        let kb = bytes as f64 / KB;
+        if kb < 10.0 {
+            format!("{kb:.1} KB")
+        } else {
+            format!("{} KB", kb.round() as u64)
+        }
+    } else {
+        let mb = bytes as f64 / MB;
+        format!("{mb:.1} MB")
+    }
+}
+
 /// `failure` of a request whose agent stopped without replying
 /// (board.StalledFailure); shown localized.
 pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
@@ -300,9 +338,14 @@ pub struct Request {
     /// FEN-330: one line of what was asked, for the Sessions card (lists
     /// only): the person's own words, else the first message.
     pub snippet: String,
+    /// FEN-545: for a needs-you request, the one line it is waiting on
+    /// (lists only); the Sessions card shows it in place of `snippet`.
+    pub waiting: String,
     /// FEN-330: the person's own words from the project's channel, when the
     /// owner agent filed the thread (single-request fetch only).
     pub origin: Option<Origin>,
+    /// #570 / FEN-548: routine that opened the thread; empty for human threads.
+    pub trigger: String,
 }
 
 /// What the person said in the project's channel that a thread was filed
@@ -934,6 +977,19 @@ pub struct WatcherProposal {
     /// FEN-471: an agenda card (action "agenda"): what moved and what is
     /// planned; the person approves it or answers it in a few words.
     pub agenda: Option<AgendaWeek>,
+    /// FEN-545: a decision about a thread (action "decision"): Approve
+    /// sends the owner agent's prepared answer to it.
+    pub decision: Option<Decision>,
+}
+
+/// FEN-545: the thread a decision message is about.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Decision {
+    pub number: u64,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub sent: bool,
 }
 
 /// FEN-471: an agenda card: the week's (kind "week") or one aligning the
@@ -1083,6 +1139,8 @@ pub struct MainEvent {
     /// The request status: review, resolved, you or failed.
     pub status: String,
     pub title: String,
+    /// #570 / FEN-548: routine that opened the thread, when any.
+    pub trigger: String,
 }
 
 /// A channel's newest state, cheap to poll: the id of the owner agent's
@@ -1092,6 +1150,8 @@ pub struct MainEvent {
 pub struct MainHead {
     pub next: u64,
     pub agent: u64,
+    /// FEN-550: newest owner-agent message id that requested a notification sound.
+    pub notify: u64,
     /// FEN-318: the start of the newest message from the person or the
     /// owner agent, the sidebar row's second line.
     pub preview: String,
@@ -1159,10 +1219,16 @@ impl MainChannel {
     }
 
     /// FEN-358: puts an earlier page (`main_page` before the first message
-    /// here) in front; `older` becomes the page's.
+    /// here) in front; `older` becomes the page's. Deduplicates by id.
     pub fn prepend(&mut self, page: MainChannel) {
         let first = self.messages.first().map_or(u64::MAX, |m| m.id);
-        let mut earlier: Vec<MainMessage> = page.messages.into_iter().filter(|m| m.id < first).collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut earlier: Vec<MainMessage> = page
+            .messages
+            .into_iter()
+            .filter(|m| m.id < first && seen.insert(m.id))
+            .collect();
+        earlier.sort_by_key(|m| m.id);
         earlier.extend(std::mem::take(&mut self.messages));
         self.messages = earlier;
         self.older = page.older;

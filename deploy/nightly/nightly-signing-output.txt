@@ -1,0 +1,69 @@
+Downloaded URL: https://runfennec.com/download/fennec/v0.5.27-nightly.20261202.de65ed19c2e7/Fennec-0.5.27-nightly.20261202.de65ed19c2e7-macos-arm64.dmg
+SHA256 verified: 8a9807a25e13b950ec271ed0a372fac7d5d73f00a2ba21c7e1f29a7925006953
+Executable=/Users/shiqi/repos/runta-dev/fen521-signature-6iB6D8/nightly.dmg
+Identifier=Fennec-0.5.27-nightly.20261202.de65ed19c2e7-macos-arm64
+Format=disk image
+CodeDirectory v=20200 size=343 flags=0x0(none) hashes=1+6 location=embedded
+Hash type=sha256 size=32
+CandidateCDHash sha256=67aee1b902e2a1b676054ef895677b9486cb8276
+CandidateCDHashFull sha256=67aee1b902e2a1b676054ef895677b9486cb827623026cb8704f4f861688e997
+Hash choices=sha256
+CMSDigest=67aee1b902e2a1b676054ef895677b9486cb827623026cb8704f4f861688e997
+CMSDigestType=2
+Page size=none
+CDHash=67aee1b902e2a1b676054ef895677b9486cb8276
+Signature size=9039
+Authority=Developer ID Application: Runta inc (4J499G24H7)
+Authority=Developer ID Certification Authority
+Authority=Apple Root CA
+Timestamp=2 Dec 2026 at 9:36:23 AM
+Notarization Ticket=stapled
+Info.plist=not bound
+TeamIdentifier=4J499G24H7
+Sealed Resources=none
+Internal requirements count=1 size=216
+Total signatures=1
+Chosen signature=1
+nightly.dmg: accepted
+source=Notarized Developer ID
+origin=Developer ID Application: Runta inc (4J499G24H7)
+Processing: /Users/shiqi/repos/runta-dev/fen521-signature-6iB6D8/nightly.dmg
+The validate action worked!
+0.5.27-nightly.20261202.de65ed19c2e7
+Executable=/Users/shiqi/repos/runta-dev/fen521-signature-6iB6D8/mounted/Fennec.app/Contents/MacOS/Fennec
+Identifier=com.runta.fennec
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20500 size=8828 flags=0x10000(runtime) hashes=269+3 location=embedded
+VersionPlatform=1
+VersionMin=851968
+VersionSDK=984320
+Hash type=sha256 size=32
+CandidateCDHash sha256=bdc007de7b95cef0f33eb2e373f0a5a7aca87237
+CandidateCDHashFull sha256=bdc007de7b95cef0f33eb2e373f0a5a7aca87237d525cfb388dfc893528650be
+Hash choices=sha256
+CMSDigest=bdc007de7b95cef0f33eb2e373f0a5a7aca87237d525cfb388dfc893528650be
+CMSDigestType=2
+Executable Segment base=0
+Executable Segment limit=802816
+Executable Segment flags=0x1
+Page size=4096
+CDHash=bdc007de7b95cef0f33eb2e373f0a5a7aca87237
+Signature size=9038
+Authority=Developer ID Application: Runta inc (4J499G24H7)
+Authority=Developer ID Certification Authority
+Authority=Apple Root CA
+Timestamp=2 Dec 2026 at 9:33:28 AM
+Notarization Ticket=stapled
+Info.plist entries=11
+TeamIdentifier=4J499G24H7
+Runtime Version=15.5.0
+Sealed Resources version=2 rules=13 files=94
+Internal requirements count=1 size=176
+Total signatures=1
+Chosen signature=1
+mounted/Fennec.app: accepted
+source=Notarized Developer ID
+origin=Developer ID Application: Runta inc (4J499G24H7)
+Processing: /Users/shiqi/repos/runta-dev/fen521-signature-6iB6D8/mounted/Fennec.app
+The validate action worked!
+VERIFICATION_PASSED

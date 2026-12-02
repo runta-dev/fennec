@@ -222,6 +222,12 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string, loc *time.
 			outcome += fmt.Sprintf(", filed #%d", p.Demand.Thread)
 		}
 		fmt.Fprintf(b, "[proposal: a thread %q (%s), from %s — %s]\n", p.Demand.Title, p.Demand.Key, strings.Join(refs, ", "), outcome)
+	} else if p != nil && p.Decision != nil {
+		outcome := proposalOutcome(p)
+		if p.State == ProposalClosed {
+			outcome = "no longer waiting; nothing sent"
+		}
+		fmt.Fprintf(b, "[decision for %s, Approve sends: %q — %s]\n", p.Decision.Ref, oneLine(decisionReply(*p.Decision), 200), outcome)
 	} else if p != nil {
 		fmt.Fprintf(b, "[watcher proposal: %s %q (%s), every %s, retires %s — %s]\n", p.Action, p.Watcher.Name, p.Watcher.WatchLine(), p.Watcher.Every, p.Watcher.RetireLine(loc), proposalOutcome(p))
 	}
@@ -236,6 +242,8 @@ func historyAuthor(m MainMessage) string {
 	switch {
 	case m.Agent:
 		return "owner agent"
+	case m.Quiet && m.Event != nil:
+		return "system (routine thread event, not shown to the person)"
 	case m.Quiet:
 		return "system (ingestion finding, not shown to the person)"
 	case m.System:

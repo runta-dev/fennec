@@ -45,3 +45,35 @@ test('unknown channels, products, and malformed versions are rejected', async ()
     assert.equal(response.status, 404, path);
   }
 });
+
+function fenEnvironment(version = '0.5.28') {
+  return {
+    RELEASES: {
+      async get(key) {
+        if (key !== 'fen/latest.json') return null;
+        const files = { checksums: `fen-${version}-SHA256SUMS` };
+        for (const target of ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64']) files[target] = `fen-${version}-${target}.tar.gz`;
+        return { json: async () => ({ product: 'fen', version, files }) };
+      },
+    },
+  };
+}
+
+test('fen CLI resolves every platform and its checksums from the stable pointer', async () => {
+  for (const target of ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64']) {
+    const response = await worker.fetch(new Request(`https://fennec.runta.com/download/fen/latest/${target}`), fenEnvironment());
+    assert.equal(response.status, 302, target);
+    assert.equal(response.headers.get('location'), `https://fennec.runta.com/download/fen/v0.5.28/fen-0.5.28-${target}.tar.gz`);
+  }
+  const sums = await worker.fetch(new Request('https://fennec.runta.com/download/fen/latest/checksums'), fenEnvironment());
+  assert.equal(sums.headers.get('location'), 'https://fennec.runta.com/download/fen/v0.5.28/fen-0.5.28-SHA256SUMS');
+});
+
+test('fen CLI has no default file, no nightly channel, and refuses a nightly pointer', async () => {
+  for (const path of ['fen/latest', 'fen/latest/windows-amd64', 'fen/latest/toString', 'fen/nightly', 'fen/nightly/linux-amd64']) {
+    const response = await worker.fetch(new Request(`https://fennec.runta.com/download/${path}`), fenEnvironment());
+    assert.equal(response.status, 404, path);
+  }
+  const response = await worker.fetch(new Request('https://fennec.runta.com/download/fen/latest/linux-amd64'), fenEnvironment(nightly));
+  assert.equal(response.status, 404);
+});

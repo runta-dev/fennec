@@ -41,7 +41,7 @@ func pushMainAttachments(ctx context.Context, remote attachmentCaller, local boa
 			_, err = remote.call(attempt, "POST", "/v1/attachments/"+image.ID, chunk)
 			cancel()
 			if err != nil {
-				return fmt.Errorf("upload image: %w", err)
+				return fmt.Errorf("upload attachment: %w", err)
 			}
 			offset += int64(len(chunk.Data))
 			if offset >= chunk.Attachment.Size {
@@ -50,4 +50,28 @@ func pushMainAttachments(ctx context.Context, remote attachmentCaller, local boa
 		}
 	}
 	return nil
+}
+
+// pullMainAttachment downloads a channel attachment (image or file) from the
+// cloud board into this Mac's local store on demand when it is not cached here.
+func pullMainAttachment(ctx context.Context, remote attachmentCaller, local board.Store, id string) error {
+	for offset := int64(0); ; {
+		attempt, cancel := context.WithTimeout(ctx, 20*time.Second)
+		raw, err := remote.call(attempt, "GET", fmt.Sprintf("/v1/attachments/%s/%d", id, offset), nil)
+		cancel()
+		if err != nil {
+			return err
+		}
+		var chunk board.AttachmentChunk
+		if json.Unmarshal(raw, &chunk) != nil || chunk.Attachment.ID != id || chunk.Offset != offset || len(chunk.Data) == 0 {
+			return board.ErrInvalid
+		}
+		if err := local.WriteAttachmentChunk(chunk); err != nil {
+			return err
+		}
+		offset += int64(len(chunk.Data))
+		if offset >= chunk.Attachment.Size {
+			return nil
+		}
+	}
 }

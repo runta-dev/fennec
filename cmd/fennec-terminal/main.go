@@ -65,6 +65,11 @@ type prefixedInput struct {
 }
 
 func run() (int, error) {
+	board.SpendUsageReset = func(ctx context.Context, home, account, credit string) (string, error) {
+		panel := &magpieweb.Cloud{}
+		defer panel.Close()
+		return panel.ResetCodex(ctx, home, account, credit)
+	}
 	if len(os.Args) >= 3 && os.Args[1] == "workload-exec" {
 		return 1, cpusched.ExecWorkload(os.Args[2:])
 	}

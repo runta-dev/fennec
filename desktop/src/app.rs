@@ -149,6 +149,7 @@ pub struct FennecWindow {
     usage: Option<usage_panel::Usage>,
     /// A usage read (with its retries) is under way.
     usage_reading: bool,
+    usage_reset: usage_panel::ResetState,
     /// Usages is redrawn once a minute while it is shown (#755).
     side_ticking: bool,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
@@ -346,6 +347,7 @@ impl FennecWindow {
             load_failed: Default::default(),
             usage: None,
             usage_reading: false,
+            usage_reset: Default::default(),
             side_ticking: false,
             route: None,
             terms: HashMap::new(),
@@ -2179,7 +2181,7 @@ impl FennecWindow {
 
     // ---------- project ----------
 
-    fn project(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn project(&self, p: &Project, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // FEN-296: beside the channel this column is a plain "Sessions" list
         // of the open threads. Threads are filed by the owner agent, so there
         // is no New Request box, no Active/Done switch and no tag filter.
@@ -2214,6 +2216,7 @@ impl FennecWindow {
                 q.is_empty()
                     || r.title.to_lowercase().contains(&q)
                     || r.snippet.to_lowercase().contains(&q)
+                    || r.waiting.to_lowercase().contains(&q)
             })
             .collect();
         let group = |status: &str| match status {
@@ -2379,10 +2382,15 @@ impl FennecWindow {
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.
-                    .when(usage, |d| d.child(self.usage_view()))
+                    .when(usage, |d| d.child(self.usage_view(window, cx)))
                     // FEN-434: the skeleton crossfades into the cards.
                     .when(sessions, |d| {
-                        let content = (!unread).then(|| {
+                        // FEN-549: a read that failed with nothing to show is
+                        // not "Nothing in progress": the quiet "Couldn't load.
+                        // Retrying…" line stands there until a read succeeds
+                        // (the reader tries again by itself; no Retry button).
+                        let failed = self.load_failed.contains(&format!("requests:{}", p.id));
+                        let content = (!unread && !(failed && shown.is_empty())).then(|| {
                             v_flex()
                                 .w_full()
                                 .when(shown.is_empty(), |d| {
@@ -2415,17 +2423,12 @@ impl FennecWindow {
                             skeleton::reveal(
                                 format!("sessions-reveal-{}", p.id),
                                 content,
-                                self.load_failed.contains(&format!("requests:{}", p.id)),
+                                failed,
                                 || skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element(),
                                 || skeleton::sessions().into_any_element(),
                             )
                             .w_full(),
                         )
-                        .when(self.load_failed.contains(&format!("requests:{}", p.id)), |d| {
-                            d.child(secondary_button("request-list-retry", t("k_retry"), false)
-                                .debug_selector(|| "request-list-retry".into())
-                                .on_click(cx.listener(|this, _, _, cx| this.sessions_tab_opened(cx))))
-                        })
                     }),
                     ),
             )
@@ -2572,8 +2575,9 @@ impl FennecWindow {
                     )
                     // FEN-330: one line of what was asked, in the person's
                     // own words, so the card says what the thread is about.
-                    // Same right edge as the title.
-                    .when(!r.snippet.is_empty(), |d| {
+                    // Same right edge as the title. FEN-545: a thread that
+                    // needs you says what it is waiting on instead.
+                    .when(!Self::card_line(r).is_empty(), |d| {
                         d.child(
                             div()
                                 .debug_selector(move || format!("session-card-snippet-{n}"))
@@ -2581,7 +2585,7 @@ impl FennecWindow {
                                 .truncate()
                                 .text_size(px(12.0))
                                 .text_color(c("f_muted"))
-                                .child(r.snippet.clone()),
+                                .child(Self::card_line(r).to_owned()),
                         )
                     })
                     // FEN-444: all the meta on one quiet line: the key and
@@ -2621,6 +2625,12 @@ impl FennecWindow {
         // FEN-5: right-click (or Control-click) a card to delete its request.
         self.context_row(card, context_menu::Target::Request { project: p.id.clone(), number: n }, cx)
             .into_any_element()
+    }
+
+    /// The Sessions card's second line: what a needs-you thread is waiting
+    /// on (FEN-545), else what was asked (FEN-330).
+    fn card_line(r: &Request) -> &str {
+        if r.status == "you" && !r.waiting.is_empty() { &r.waiting } else { &r.snippet }
     }
 
     /// The hairline under a Sessions card that has another under it.

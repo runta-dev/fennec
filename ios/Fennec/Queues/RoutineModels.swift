@@ -51,12 +51,15 @@ struct RoutineStatus: Decodable, Identifiable {
 
     func icon(_ face: RoutineFace?) -> String? {
         if let icon = face?.icon, !icon.isEmpty { return icon }
-        let resource = name == "board-patrol" ? "watcher-board-patrol" : ["watcher-review", "demand-review"].contains(name) ? "watcher-review" : "watcher-default"
+        let resources = ["board-patrol": "routine-recovery", "watcher-review": "routine-upkeep", "agenda": "routine-progress", "demand-review": "routine-progress", "agenda-align": "routine-alignment"]
+        let resource = resources[name] ?? "watcher-default"
         return RoutineIcons.sources[resource]
     }
 
     func schedule(_ face: RoutineFace?) -> String {
         if face?.state == "retired" { return L10n.text("desktop.ingestion_stopped") }
+        let schedules = ["agenda": "agenda", "agenda-align": "agenda_align", "watcher-review": "watcher_review"]
+        if let key = schedules[name] { return L10n.text("desktop.routine_schedule_\(key)") }
         let seconds = (cadence ?? 0) / 1_000_000_000
         var text = seconds > 0
             ? L10n.text("desktop.routine_every", values: ["every": RoutineTime.span(seconds)])
@@ -193,7 +196,15 @@ struct RoutineProposal: Decodable {
     var action: String?
     var state: String?
     var watcher: RoutineReference?
+    var decision: RoutineDecision?
     var isRoutine: Bool { ["create", "update", "retire", "logic"].contains(action ?? "") }
+    /// FEN-545: a decision about a thread: Approve sends the prepared answer.
+    var isDecision: Bool { action == "decision" }
+}
+
+struct RoutineDecision: Decodable {
+    var number: Int?
+    var ref: String?
 }
 
 struct RoutineReference: Decodable {
@@ -243,7 +254,7 @@ enum RoutineDemo {
 }
 
 private enum RoutineIcons {
-    static let sources = Dictionary(uniqueKeysWithValues: ["watcher-board-patrol", "watcher-review", "watcher-default"].compactMap { name -> (String, String)? in
+    static let sources = Dictionary(uniqueKeysWithValues: ["routine-progress", "routine-alignment", "routine-recovery", "routine-upkeep", "watcher-default"].compactMap { name -> (String, String)? in
         guard let url = Bundle.main.url(forResource: name, withExtension: "svg"), let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return (name, source)
     })

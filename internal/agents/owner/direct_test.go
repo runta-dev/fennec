@@ -301,6 +301,13 @@ func measureExternalPosts(t *testing.T) (time.Duration, time.Duration, string) {
 		if i%3 == 0 {
 			s.FollowUp(p.ID, r.Number, "shiqimei", strings.Repeat("A follow-up. ", 30), nil)
 		}
+		// Some wait on the person, like the real board's: every wake's
+		// prompt lists them (FEN-536).
+		if i%30 == 1 {
+			if _, err := s.Complete(p.ID, r.Number, r.Session, r.Agent, "Blue or green? I recommend blue.", board.NeedsYou); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	day := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { day = day.Add(7 * time.Minute); return day }

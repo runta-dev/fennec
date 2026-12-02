@@ -78,7 +78,7 @@ impl FennecWindow {
                         state.collapse = Some(std::time::Instant::now());
                         cx.notify();
                     });
-                    cx.background_executor().timer(Duration::from_millis(240)).await;
+                    cx.background_executor().timer(Duration::from_secs_f32(super::glide::SECONDS)).await;
                     let _ = this.update(cx, |this, cx| {
                         let state = this.agenda.entry(project.clone()).or_default();
                         state.doc = Some(doc);
@@ -184,7 +184,7 @@ impl FennecWindow {
         let archiving = state.is_some_and(|state| state.archiving);
         let archive_failed = state.is_some_and(|state| state.archive_failed);
         let collapse = state.and_then(|state| state.collapse).map(|start| {
-            if ui::reduce_motion() { 1.0 } else { super::glide::CURVE.at((start.elapsed().as_secs_f32() / 0.24).min(1.0)) }
+            if ui::reduce_motion() { 1.0 } else { super::glide::CURVE.at((start.elapsed().as_secs_f32() / super::glide::SECONDS).min(1.0)) }
         });
         let heights = state.map(|state| state.heights.clone()).unwrap_or_default();
         let mut text_cache = self.agenda.get(&p.id).map(|state| state.text.borrow_mut());
@@ -251,6 +251,7 @@ impl FennecWindow {
                 }
                 done.then_some(index)
             }).collect();
+            let first_remaining = (0..blocks.len()).find(|index| !done_rows.contains(index));
             let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
             let mut doc_el = v_flex().id("agenda-doc").w_full()
@@ -263,25 +264,30 @@ impl FennecWindow {
                     continue;
                 }
                 let lead = if fold.gutter { FOLD } else { 0.0 };
+                let heading_gap = if i == 0 { 0.0 } else if first_remaining == Some(i) {
+                    14.0 * (1.0 - collapse.unwrap_or(0.0))
+                } else { 14.0 };
                 let row = match block {
-                    Block::Heading(h) => h_flex()
-                        .justify_between()
-                        .when(i > 0, |d| d.pt(px(14.0)))
-                        .pb(px(2.0))
-                        .text_size(px(15.0))
-                        .line_height(px(22.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(c("f_text"))
-                        .child(h)
-                        .when(done_rows.contains(&i), |row| {
-                            let project = p.id.clone();
-                            row.child(ui::icon_button("agenda-archive", "archive")
-                                .debug_selector(|| "agenda-archive".into())
-                                .opacity(if archiving { 0.4 } else { 1.0 })
-                                .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
-                                .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
-                                .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("desktop.agenda_archive_failed"))))
-                        })
+                    Block::Heading(h) => v_flex()
+                        .child(div().h(px(heading_gap)).flex_none())
+                        .child(h_flex()
+                            .justify_between()
+                            .w_full()
+                            .pb(px(2.0))
+                            .text_size(px(15.0))
+                            .line_height(px(22.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(c("f_text"))
+                            .child(h)
+                            .when(done_rows.contains(&i), |row| {
+                                let project = p.id.clone();
+                                row.child(ui::icon_button("agenda-archive", "archive")
+                                    .debug_selector(|| "agenda-archive".into())
+                                    .opacity(if archiving { 0.4 } else { 1.0 })
+                                    .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
+                                    .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
+                                    .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("desktop.agenda_archive_failed"))))
+                            }))
                         .into_any_element(),
                     Block::Item { depth, check, text: md } => {
                         let (md, thread) = item_thread(&md, &p.key);
@@ -847,6 +853,40 @@ fn agenda_bars() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{blocks, shown_body, Block};
+
+    #[gpui::test]
+    fn archive_collapse_endpoint_matches_the_committed_layout(cx: &mut gpui::TestAppContext) {
+        archive_endpoint(cx, "fen528-collapse-first", "", 0);
+    }
+
+    #[gpui::test]
+    fn archive_collapse_keeps_spacing_after_an_earlier_section(cx: &mut gpui::TestAppContext) {
+        archive_endpoint(cx, "fen528-collapse-middle", "## Goal\n\n- [ ] A lasting goal\n\n", 2);
+    }
+
+    fn archive_endpoint(cx: &mut gpui::TestAppContext, project: &'static str, prefix: &str, offset: usize) {
+        let before = serde_json::json!({"id":"AGENDA", "body":format!("{prefix}## Recently done\n\n- [x] Shipped\n\n## Now\n\n- [ ] Keep working\n")});
+        let after = serde_json::json!({"id":"AGENDA", "body":format!("{prefix}## Recently done\n\n## Now\n\n- [ ] Keep working\n")});
+        let (app, cx) = super::super::agenda_live_tests::window_with(cx, project, before);
+        app.update(cx, |app, cx| {
+            app.agenda.get_mut(project).unwrap().collapse = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let endpoint = cx.debug_bounds(if offset == 0 { "agenda-item-3" } else { "agenda-item-5" }).unwrap();
+        app.update(cx, |app, cx| {
+            let state = app.agenda.get_mut(project).unwrap();
+            assert!(state.doc.as_ref().unwrap().body.contains("Shipped"));
+            state.doc = Some(serde_json::from_value(after).unwrap());
+            state.collapse = None;
+            state.glide = Default::default();
+            state.heights.borrow_mut().clear();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let committed = cx.debug_bounds(if offset == 0 { "agenda-item-1" } else { "agenda-item-3" }).unwrap();
+        assert_eq!(endpoint, committed, "removing the collapsed section must not shift the surviving row");
+    }
 
     fn item(depth: usize, check: Option<bool>, text: &str) -> Block {
         Block::Item { depth, check, text: text.into() }

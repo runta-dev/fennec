@@ -44,3 +44,30 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET=13.0 go build -trimpath -o "$RUNNER_TEMP/fennec-daemon" .
           FENNEC_DAEMON_BINARY="$RUNNER_TEMP/fennec-daemon" ./scripts/build-macos.sh
           ./scripts/verify-macos-package.sh build/Fennec.app 0.2.0
+  macos_test:
+    name: macOS arm64 platform tests
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run macOS platform-sensitive Go tests
+        run: |
+          go test -count=1 \
+            ./internal/account \
+            ./internal/control \
+            ./internal/controlplane \
+            ./internal/terminalinput \
+            ./internal/terminalnotice \
+            ./internal/sessionid \
+            ./internal/terminalstream \
+            ./internal/connectivity \
+            ./internal/filewatch \
+            ./internal/installation \
+            ./internal/sshcarrier \
+            ./internal/terminalstate \
+            ./internal/updater \
+            ./internal/launcher

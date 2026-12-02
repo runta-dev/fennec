@@ -115,14 +115,19 @@ func TestWatcherReviewFallbackTimer(t *testing.T) {
 	*now = now.Add(4*time.Hour + time.Second)
 	r.tickReviews(*now, projects)
 	got := pendingReviews(t, s, p)
-	if len(got) != 1 || !strings.Contains(got[0].Body, "- timer: no review for 4 h") {
-		t.Fatalf("timer review: %+v", got)
+	if len(got) != 0 {
+		t.Fatalf("ordinary conversation caused routine upkeep: %+v", got)
+	}
+	r.trigger(p.ID, board.WatcherTrigger{Kind: "manual", At: *now})
+	r.tickReviews(*now, projects)
+	if len(pendingReviews(t, s, p)) != 1 {
+		t.Fatal("explicit routine review did not wake")
 	}
 	s.TakeMain(p.ID)
 	reviewed := *now
 	// A burst of triggers right after: one review, 15 min after the last.
 	for _, k := range []string{"thread_done", "thread_failed", "thread_sent_back"} {
-		r.trigger(p.ID, board.WatcherTrigger{Kind: k, Ref: "NR-1", At: *now})
+		r.trigger(p.ID, board.WatcherTrigger{Kind: k, Watcher: "ci", Ref: "NR-1", At: *now})
 		*now = now.Add(20 * time.Second)
 		r.tickReviews(*now, projects)
 	}
@@ -163,7 +168,7 @@ func TestWatcherReviewThreadTriggers(t *testing.T) {
 	finish(t, s, p, "Broken", "bold-owl", "It failed.", board.Failed)
 	r.noteThreadChanges(p.ID, p.Key)
 	b, _ := s.WatcherBook(p.ID)
-	if kinds := strings.Join(board.WatcherTriggerKinds(b.Pending), ","); kinds != "release,thread_failed" {
+	if kinds := strings.Join(board.WatcherTriggerKinds(b.Pending), ","); kinds != "release" {
 		t.Fatalf("kinds %s (%+v)", kinds, b.Pending)
 	}
 }

@@ -34,6 +34,9 @@ type MainMessage struct {
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
 	Agent bool `json:"agent,omitempty"`
+	// Notify asks clients to play a notification sound when this owner
+	// agent message arrives (FEN-550). False/omitted is silent.
+	Notify bool `json:"notify,omitempty"`
 	// Model is the model an owner agent's message was written on, a
 	// Magpie id such as codex/gpt-6-astra (FEN-485).
 	Model  string `json:"model,omitempty"`
@@ -358,6 +361,9 @@ type MainHead struct {
 	Working bool `json:"working"`
 	// Agent is the id of the owner agent's newest message; 0 before one.
 	Agent int `json:"agent"`
+	// Notify is the id of the owner agent's newest message that requested a
+	// notification sound (FEN-550); 0 before one.
+	Notify int `json:"notify,omitempty"`
 	// Preview is the start of the newest message from the person or the
 	// owner agent (not a thread event), markdown as written, for the desktop
 	// sidebar's second line (FEN-318), which shows its first line; empty
@@ -375,8 +381,15 @@ func (c MainChannel) Head() MainHead {
 	h := MainHead{Next: c.Next, Working: c.Working}
 	for i := len(c.Messages) - 1; i >= 0; i-- {
 		if c.Messages[i].Agent {
-			h.Agent = c.Messages[i].ID
-			break
+			if h.Agent == 0 {
+				h.Agent = c.Messages[i].ID
+			}
+			if c.Messages[i].Notify && h.Notify == 0 {
+				h.Notify = c.Messages[i].ID
+			}
+			if h.Agent > 0 && h.Notify > 0 {
+				break
+			}
 		}
 	}
 	for i := len(c.Messages) - 1; i >= 0; i-- {
@@ -601,6 +614,9 @@ func (s Store) MainThumbnails(project string, ids []int) (map[string]string, err
 			continue
 		}
 		for _, a := range m.Attachments {
+			if !a.IsImage() {
+				continue
+			}
 			if _, done := out[a.ID]; !done {
 				out[a.ID] = s.RefreshThumbnail(a)
 			}

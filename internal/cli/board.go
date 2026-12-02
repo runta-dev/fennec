@@ -273,13 +273,13 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		return map[string]string{"path": store.ThreadsPath(params.Project)}, nil
 	}
-	c.Additional["board.attachment.url"] = func(_ context.Context, raw json.RawMessage) (any, error) {
+	c.Additional["board.attachment.url"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			ID    string `json:"id"`
 			Scope string `json:"scope"`
 		}
 		if json.Unmarshal(raw, &params) != nil {
-			return nil, &control.Fault{Code: "invalid_params", Message: "Choose an image"}
+			return nil, &control.Fault{Code: "invalid_params", Message: "Choose a file"}
 		}
 		store, err := s.scopedBoard(params.Scope)
 		if err != nil {
@@ -287,7 +287,15 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		url, err := store.AttachmentURL(params.ID)
 		if err != nil {
-			return nil, &control.Fault{Code: "not_ready", Message: "The image is still syncing", Retryable: true}
+			remote := (boardClient{s: s, scope: params.Scope}).forCall("GET", "/v1/attachments/"+params.ID+"/0")
+			if !remote.local {
+				if pullErr := pullMainAttachment(ctx, remote, store, params.ID); pullErr == nil {
+					url, err = store.AttachmentURL(params.ID)
+				}
+			}
+		}
+		if err != nil {
+			return nil, &control.Fault{Code: "not_ready", Message: "The attachment is still syncing", Retryable: true}
 		}
 		return map[string]string{"url": url}, nil
 	}
@@ -317,16 +325,31 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		var params struct {
 			Path  string `json:"path"`
+			Kind  string `json:"kind"`
 			Scope string `json:"scope"`
 		}
 		if json.Unmarshal(raw, &params) != nil || !filepath.IsAbs(params.Path) {
-			return nil, &control.Fault{Code: "invalid_params", Message: "Choose an image"}
+			return nil, &control.Fault{Code: "invalid_params", Message: "Choose a file"}
 		}
 		store, err := s.scopedBoard(params.Scope)
 		if err != nil {
 			return nil, err
 		}
-		attachment, err := store.ImportAttachment(params.Path)
+		var attachment board.Attachment
+		if params.Kind == "file" {
+			attachment, err = store.ImportFile(params.Path)
+			if errors.Is(err, board.ErrTooLarge) {
+				return nil, &control.Fault{Code: "too_large", Message: "Use a file up to 8 MB"}
+			}
+			if err != nil {
+				return nil, &control.Fault{Code: "invalid_params", Message: "Could not attach file"}
+			}
+			return attachment, nil
+		}
+		attachment, err = store.ImportAttachment(params.Path)
+		if errors.Is(err, board.ErrTooLarge) {
+			return nil, &control.Fault{Code: "too_large", Message: "Use a PNG, JPEG or WebP image up to 8 MB"}
+		}
 		if err != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Use a PNG, JPEG or WebP image up to 8 MB"}
 		}

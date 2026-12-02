@@ -154,7 +154,11 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 	for _, m := range r.Messages {
 		fmt.Fprintf(&b, "\n## %s, %s\n\n%s\n", m.Who(), at(m.At), strings.TrimRight(m.Body, "\n"))
 		for _, a := range m.Attachments {
-			fmt.Fprintf(&b, "\n[image: %s]\n", a.Name)
+			if a.IsImage() {
+				fmt.Fprintf(&b, "\n[image: %s]\n", a.Name)
+			} else {
+				fmt.Fprintf(&b, "\n[file: %s]\n", a.Name)
+			}
 		}
 	}
 	return b.String()

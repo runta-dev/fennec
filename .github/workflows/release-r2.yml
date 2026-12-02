@@ -4,6 +4,10 @@ name: Publish release downloads to R2
 # /download/<product>/latest from that bucket at request time, so updating
 # latest.json is all a new version needs; the site is not redeployed.
 #
+# Stable v* releases that carry fen-<version>-* archives also publish the fen
+# CLI under /download/fen (see sync-release-r2.sh). Run it by hand with
+# workflow_dispatch after uploading fen archives to an existing release.
+#
 # Fennec app releases (v*) are published with a user token, so the release
 # event starts this. cua-release.yml publishes with GITHUB_TOKEN, whose events
 # start no workflow, and dispatches this one instead.
@@ -82,3 +86,20 @@ jobs:
             curl -fsSI "$location" >/dev/null
           done
           echo "Downloads: https://fennec.runta.com/download/$product/$channel -> v$version" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the fen CLI download
+        if: steps.latest.outputs.latest == 'true' && startsWith(env.TAG, 'v') && !contains(env.TAG, '-nightly.')
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qx "fen-$version-SHA256SUMS"; then
+            echo "$TAG has no fen CLI archives"; exit 0
+          fi
+          for host in fennec.runta.com runfennec.com; do
+            for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+              location=$(curl -fsS -o /dev/null -w '%{redirect_url}' "https://$host/download/fen/latest/$target")
+              [ "$location" = "https://$host/download/fen/v$version/fen-$version-$target.tar.gz" ] || { echo "::error::$host fen $target is $location, not v$version"; exit 1; }
+              curl -fsSI "$location" >/dev/null
+            done
+          done
+          curl -fsS https://fennec.runta.com/install.sh | head -n 1 | grep -qx '#!/bin/sh'
+          echo "fen CLI: https://fennec.runta.com/download/fen/latest/<os>-<arch> -> v$version" >> "$GITHUB_STEP_SUMMARY"

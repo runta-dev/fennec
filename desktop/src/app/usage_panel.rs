@@ -40,7 +40,23 @@ pub(crate) struct ProviderUsage {
     pub plan: String,
     pub account: String,
     pub windows: Vec<UsageWindow>,
+    pub resets: Option<UsageResets>,
     pub error: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct UsageResets {
+    pub count: u32,
+    pub credit: String,
+}
+
+#[derive(Default)]
+pub(super) struct ResetState {
+    confirming: Option<(String, String)>,
+    pending: bool,
+    generation: usize,
+    note: Option<(String, &'static str)>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -63,6 +79,8 @@ pub(crate) struct Account {
     pub plan: String,
     pub readable: bool,
     pub windows: Vec<Win>,
+    pub account: String,
+    pub resets: Option<UsageResets>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +105,8 @@ pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
             plan: plan_label(&p.plan),
             readable,
             windows: if readable { glance(&p.windows) } else { Vec::new() },
+            account: p.account.clone(),
+            resets: if readable && p.provider == "codex" { p.resets.clone() } else { None },
         };
         if !readable && out.iter().any(|b| !b.readable && b.name == a.name && b.plan == a.plan) {
             continue;
@@ -226,7 +246,7 @@ const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long to wait before trying a failed first read again: 2, 4, 8, 16,
 /// then every 30 seconds, while the tab is open.
-fn retry_after(tries: usize) -> std::time::Duration {
+pub(super) fn retry_after(tries: usize) -> std::time::Duration {
     std::time::Duration::from_secs((2u64 << tries.min(4)).min(30))
 }
 
@@ -249,8 +269,8 @@ impl FennecWindow {
             loop {
                 // Board calls carry the window's board scope (on this Mac's
                 // board, `control_call` refuses a call without one: #719).
-                let (scope, stamp) = match this.update(cx, |this, _| {
-                    (this.board_scope.clone(), this.usage.as_ref().map(|u| u.accounts.clone()).unwrap_or_default())
+                let (scope, stamp, generation) = match this.update(cx, |this, _| {
+                    (this.board_scope.clone(), this.usage.as_ref().map(|u| u.accounts.clone()).unwrap_or_default(), this.usage_reset.generation)
                 }) {
                     Ok(v) => v,
                     Err(_) => break,
@@ -268,7 +288,7 @@ impl FennecWindow {
                             // waited on: one read, as before.
                             watch = !u.accounts.is_empty() && !crate::preview::active();
                             let failed = this.load_failed.remove(FAILED);
-                            if failed || this.usage.as_ref() != Some(&u) {
+                            if !this.usage_reset.pending && generation == this.usage_reset.generation && (failed || this.usage.as_ref() != Some(&u)) {
                                 this.usage = Some(u);
                                 cx.notify();
                             }
@@ -333,7 +353,7 @@ impl FennecWindow {
     }
 
     /// The Usages tab.
-    pub(super) fn usage_view(&self) -> impl IntoElement {
+    pub(super) fn usage_view(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = self.usage.as_ref().map(|u| {
             let rows = accounts(u);
             if rows.is_empty() {
@@ -349,7 +369,10 @@ impl FennecWindow {
                     .child(t("no_usage"))
                     .into_any_element();
             }
-            usage_list(rows.iter().enumerate().map(|(i, a)| account_view(i, a)).collect()).into_any_element()
+            usage_list(rows.iter().enumerate().map(|(i, account)| {
+                let controls = self.usage_reset_controls(i, account, window, cx);
+                account_view(i, account, controls)
+            }).collect()).into_any_element()
         });
         v_flex().id("usage").debug_selector(|| "usage".into()).w_full().child(
             skeleton::reveal(
@@ -361,6 +384,84 @@ impl FennecWindow {
             )
             .w_full(),
         )
+    }
+
+    fn usage_reset_controls(&self, index: usize, account: &Account, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let resets = account.resets.as_ref()?;
+        let target = (account.account.clone(), resets.credit.clone());
+        let confirming = self.usage_reset.confirming.as_ref() == Some(&target);
+        let available = resets.count > 0 && !resets.credit.is_empty() && !account.account.is_empty();
+        let mut row = h_flex().gap(px(6.0)).flex_none()
+            .child(div().text_size(px(RESET_SIZE)).text_color(c("f_muted"))
+                .child(t(if resets.count == 1 { "usage_reset_one" } else { "usage_reset_count" }).replace("{n}", &resets.count.to_string())));
+        if available && !self.usage_reset.pending {
+            let pick = target.clone();
+            row = row.child(mark_done::message_button(format!("usage-use-reset-{index}").into(), None, t("usage_reset"), window)
+                .debug_selector(move || format!("usage-use-reset-{index}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.usage_reset.pending { return; }
+                    this.usage_reset.confirming = Some(pick.clone());
+                    this.usage_reset.note = None;
+                    cx.notify();
+                })));
+        }
+        let mut controls = v_flex().max_w(px(180.0)).items_end().gap(px(4.0)).child(row);
+        if confirming && !self.usage_reset.pending {
+            controls = controls.child(div().text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(t("usage_reset_confirm")))
+                .child(h_flex().gap(px(6.0))
+                    .child(mark_done::quiet_message_button(format!("usage-reset-cancel-{index}").into(), t("cancel"), window)
+                        .debug_selector(move || format!("usage-reset-cancel-{index}"))
+                        .on_click(cx.listener(|this, _, _, cx| { this.usage_reset.confirming = None; cx.notify(); })))
+                    .child(mark_done::message_button(format!("usage-reset-confirm-{index}").into(), None, t("usage_reset"), window)
+                        .debug_selector(move || format!("usage-reset-confirm-{index}"))
+                        .on_click(cx.listener(move |this, _, _, cx| { this.reset_usage(target.clone(), cx); }))));
+        }
+        if let Some((who, message)) = &self.usage_reset.note {
+            if who == &account.account {
+                controls = controls.child(div().text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(t(message)));
+            }
+        }
+        Some(controls.into_any_element())
+    }
+
+    fn reset_usage(&mut self, target: (String, String), cx: &mut Context<Self>) {
+        if self.usage_reset.pending || self.usage_reset.confirming.as_ref() != Some(&target) { return; }
+        let Some(scope) = self.board_scope.clone() else { return; };
+        self.usage_reset.pending = true;
+        self.usage_reset.confirming = None;
+        self.usage_reset.generation += 1;
+        self.usage_reset.note = Some((target.0.clone(), "usage_reset_pending"));
+        cx.notify();
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let account = target.0.clone();
+            let result = cx.background_spawn(async move { worker_scope.run(|| {
+                crate::board::call("POST", "/v1/usage/reset", Some(serde_json::json!({
+                    "provider": "codex", "account": target.0, "credit": target.1, "confirmed": true
+                })))
+            }) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.usage_reset.pending = false;
+                this.usage_reset.generation += 1;
+                if this.board_scope.as_ref() != Some(&scope) { this.usage_reset.note = None; return; }
+                let mut message = "usage_reset_unknown";
+                if let Ok(value) = result {
+                    message = match value["code"].as_str().unwrap_or_default() {
+                        "reset" => "usage_reset_done",
+                        "nothing_to_reset" => "usage_reset_unused",
+                        "no_credit" | "already_redeemed" | "unavailable" => "usage_reset_unavailable",
+                        "busy" => "usage_reset_busy",
+                        _ => "usage_reset_unknown",
+                    };
+                    if let Ok(usage) = serde_json::from_value::<Usage>(value["usage"].clone()) {
+                        if message == "usage_reset_done" && !usage.error.is_empty() { message = "usage_reset_refreshing"; }
+                        this.usage = Some(usage);
+                    }
+                }
+                this.usage_reset.note = Some((account, message));
+                cx.notify();
+            });
+        }));
     }
 }
 
@@ -408,7 +509,7 @@ fn plan_mark(provider: &str) -> Option<&'static str> {
     }
 }
 
-fn account_view(i: usize, a: &Account) -> AnyElement {
+fn account_view(i: usize, a: &Account, controls: Option<AnyElement>) -> AnyElement {
     let muted = !a.readable;
     let head = h_flex()
         .w_full()
@@ -427,6 +528,7 @@ fn account_view(i: usize, a: &Account) -> AnyElement {
         })
         .child(div().flex_1())
         .when(muted, |d| d.child(div().flex_none().text_size(px(WINDOW_SIZE)).text_color(c("f_muted")).child(t("usage_unreadable"))));
+    let mut controls = controls;
     v_flex()
         .debug_selector(move || format!("usage-row-{i}"))
         .w_full()
@@ -434,7 +536,10 @@ fn account_view(i: usize, a: &Account) -> AnyElement {
         .py(px(10.0))
         .gap(px(7.0))
         .child(head)
-        .children(a.windows.iter().enumerate().map(|(j, w)| window_view(format!("usage-reset-{i}-{j}"), w)))
+        .children(a.windows.iter().enumerate().map(|(j, w)| {
+            let reset = if w.name == "7 days" { controls.take() } else { None };
+            window_view(format!("usage-reset-{i}-{j}"), w, reset)
+        }))
         .into_any_element()
 }
 
@@ -442,7 +547,7 @@ fn account_view(i: usize, a: &Account) -> AnyElement {
 /// the bar (relative, its local time on hover), or for a window not started
 /// yet (Z.ai's 5 hours before its first request: Magpie has no renewal for
 /// it) that it starts with the first request.
-fn window_view(id: String, w: &Win) -> AnyElement {
+fn window_view(id: String, w: &Win, controls: Option<AnyElement>) -> AnyElement {
     let low = w.left < LOW;
     let fill = if low { c("bug") } else { c("orange") };
     let reset = reset_label(&w.resets_at);
@@ -465,7 +570,7 @@ fn window_view(id: String, w: &Win) -> AnyElement {
         )
         // #753: the menu bar's meter (Computers), not a bar of its own.
         .child(div().mt(px(5.0)).child(ui::meter((w.left / 100.0) as f32, fill)))
-        .child(if reset.is_empty() {
+        .child(h_flex().w_full().items_start().gap(px(6.0)).child(div().flex_1().min_w_0().child(if reset.is_empty() {
             div().mt(px(3.0)).text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(t("usage_not_started")).into_any_element()
         } else {
             div()
@@ -476,7 +581,7 @@ fn window_view(id: String, w: &Win) -> AnyElement {
                 .tooltip(move |_, cx| cx.new(|_| TextTip(at.clone())).into())
                 .child(reset)
                 .into_any_element()
-        })
+        })).children(controls))
         .into_any_element()
 }
 
@@ -549,6 +654,8 @@ mod tests {
             plan: plan.into(),
             readable: !windows.is_empty(),
             windows,
+            account: String::new(),
+            resets: None,
         };
         assert_eq!(
             accounts(&u),

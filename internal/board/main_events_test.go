@@ -114,3 +114,87 @@ func TestMainEventsForAskingAndStalled(t *testing.T) {
 		t.Fatalf("noted twice: %d", n)
 	}
 }
+
+// FEN-548: routine-opened threads post quiet events (waking the owner agent,
+// hidden from people), historical routine events are filtered by VisibleMain,
+// and consecutive same-thread same-status events collapse to the latest one.
+func TestMainEventsRoutineHiddenAndConsecutiveDedup(t *testing.T) {
+	s := testStore(t)
+	s.RunID = RunIDs("run-1", "run-2", "run-3", "run-4")
+	p, _ := s.CreateProject(Project{Name: "Fennec"})
+	human, _ := s.CreateRequest(p.ID, "shiqi", "Fix login", "body")
+	routine, _ := s.CreateRequest(p.ID, "shiqi", "Fix main CI", "body")
+	if err := s.SetRequestTrigger(p.ID, routine.Number, "ci-main-standing-fix"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.NoteMainEvents(p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Human thread fails twice in a row (unconfirmed -> retry -> unconfirmed).
+	if _, err := s.FailInput(p.ID, human.Number, "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.NoteMainEvents(p.ID); err != nil || n != 1 {
+		t.Fatalf("first unknown note = %d, %v", n, err)
+	}
+	if _, err := s.Retry(p.ID, human.Number); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FailInput(p.ID, human.Number, "run-3"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.NoteMainEvents(p.ID); err != nil || n != 1 {
+		t.Fatalf("second unknown note = %d, %v", n, err)
+	}
+
+	// Routine thread completes: event is written as quiet with Trigger set.
+	if _, err := s.Complete(p.ID, routine.Number, "run-2", "claude", "CI green", Resolved); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.NoteMainEvents(p.ID); err != nil || n != 1 {
+		t.Fatalf("routine note = %d, %v", n, err)
+	}
+
+	raw, err := s.Main(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Owner agent still receives all three events in MainPending.
+	if pending := raw.MainPending(); len(pending) != 3 {
+		t.Fatalf("pending = %d, want 3: %+v", len(pending), pending)
+	}
+	if !raw.Messages[2].Quiet || raw.Messages[2].Event == nil || raw.Messages[2].Event.Trigger != "ci-main-standing-fix" {
+		t.Fatalf("routine message = %+v", raw.Messages[2])
+	}
+
+	// Visible collapses the two consecutive unknown events for the human thread
+	// to the latest one (ID 2) and hides the routine thread event (ID 3).
+	vis := s.VisibleMain(p.ID, raw)
+	if len(vis.Messages) != 1 || vis.Messages[0].ID != raw.Messages[1].ID || vis.Messages[0].Event.Number != human.Number {
+		t.Fatalf("visible = %+v", vis.Messages)
+	}
+
+	// Historical routine events (Quiet=false, Trigger="") are also hidden by
+	// VisibleMain, and human events that become adjacent collapse too.
+	legacy := MainChannel{
+		Messages: []MainMessage{
+			{ID: 10, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
+			{ID: 11, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-2", Number: routine.Number, Status: Unknown, Title: routine.Title}},
+			{ID: 12, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
+			{ID: 13, Author: "shiqi", Body: "hello"},
+			{ID: 14, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
+			{ID: 15, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Review, Title: human.Title}},
+		},
+	}
+	got := s.VisibleMain(p.ID, legacy)
+	wantIDs := []int{12, 13, 14, 15}
+	if len(got.Messages) != len(wantIDs) {
+		t.Fatalf("legacy visible len = %d, want %d: %+v", len(got.Messages), len(wantIDs), got.Messages)
+	}
+	for i, want := range wantIDs {
+		if got.Messages[i].ID != want {
+			t.Fatalf("legacy visible[%d].ID = %d, want %d", i, got.Messages[i].ID, want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package owner
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 )
 
 // FEN-491: the agent of a thread the owner agent files follows the
-// project's setting: one fixed agent, or the one with the most room.
+// project's setting: one fixed agent, or sharing work within its pool.
 
 func dispatchUsage(left map[string]float64) *Usage {
 	u := &Usage{}
@@ -35,29 +36,29 @@ func TestPickAgent(t *testing.T) {
 		u     *Usage
 		want  string
 	}{
-		{"no reading takes the first agent", multi, "", nil, "claude"},
-		{"no reading keeps the asked agent", multi, "claude", nil, "claude"},
+		{"no reading keeps the tie order", multi, "", nil, "codex"},
+		{"an owner suggestion cannot override sharing", multi, "claude", nil, "codex"},
 		{"equal room goes to Codex first", multi, "", dispatchUsage(map[string]float64{"claude": 90, "codex": 90}), "codex"},
-		{"more room wins over the order", multi, "", dispatchUsage(map[string]float64{"claude": 90, "codex": 10}), "claude"},
-		{"asked agent with room is kept", multi, "claude", dispatchUsage(map[string]float64{"claude": 60, "codex": 95}), "claude"},
+		{"tight subscriptions are avoided", multi, "", dispatchUsage(map[string]float64{"claude": 90, "codex": 5}), "claude"},
+		{"normal and plenty share equally", multi, "claude", dispatchUsage(map[string]float64{"claude": 40, "codex": 95}), "codex"},
 		{"asked agent that is tight moves", multi, "claude", dispatchUsage(map[string]float64{"claude": 5, "codex": 95}), "codex"},
-		{"everything tight keeps the asked agent", multi, "claude", dispatchUsage(map[string]float64{"claude": 5, "codex": 5}), "claude"},
-		{"signed-out agent is skipped", multi, "", dispatchUsage(map[string]float64{"claude": 40}), "claude"},
+		{"everything tight falls back within the pool", multi, "claude", dispatchUsage(map[string]float64{"claude": 5, "codex": 5}), "codex"},
+		{"missing usage remains eligible", multi, "", dispatchUsage(map[string]float64{"claude": 40}), "codex"},
 		{"turned-off agent is skipped", board.Project{Workers: []board.Worker{{Agent: "claude", On: true}, {Agent: "codex"}}}, "", dispatchUsage(map[string]float64{"claude": 40, "codex": 95}), "claude"},
 		{"\"multiple\" is the default", board.Project{Workers: both, Dispatch: board.DispatchMultiple}, "", dispatchUsage(map[string]float64{"claude": 90, "codex": 90}), "codex"},
 		{"single ignores room", single, "", dispatchUsage(map[string]float64{"claude": 5, "codex": 95}), "claude"},
 		{"single ignores the asked agent", single, "codex", nil, "claude"},
 		{"single without an agent uses the first worker", board.Project{Workers: both, Dispatch: board.DispatchSingle}, "codex", nil, "claude"},
-		{"older projects keep an asked agent outside the workers", multi, "kimi", nil, "kimi"},
+		{"older projects stay within enabled workers", multi, "kimi", nil, "codex"},
 		{"chosen agents: room decides within them", chosen, "", dispatchUsage(map[string]float64{"claude": 95, "codex": 95, "kimi-code": 95}), "codex"},
 		{"chosen agents: an asked agent outside them is not used", chosen, "claude", dispatchUsage(map[string]float64{"claude": 95, "codex": 95, "kimi-code": 50}), "codex"},
-		{"chosen agents: no reading stays inside", chosen, "claude", nil, "kimi"},
+		{"chosen agents: no reading stays inside", chosen, "claude", nil, "codex"},
 		{"chosen agents: all tight stays inside", chosen, "claude", dispatchUsage(map[string]float64{"claude": 95, "codex": 5, "kimi-code": 5}), "codex"},
-		{"chosen agents: unreadable stays inside", chosen, "", dispatchUsage(map[string]float64{"claude": 95}), "kimi"},
+		{"chosen agents: unreadable stays inside", chosen, "", dispatchUsage(map[string]float64{"claude": 95}), "codex"},
 		{"chosen agents may be turned-off workers", board.Project{Workers: both, Agents: []string{"pi"}}, "", nil, "pi"},
 	}
 	for _, c := range cases {
-		if got := pickAgent(c.p, c.asked, c.u, now); got != c.want {
+		if got := pickAgent(c.p, c.asked, c.u, now, nil); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -108,18 +109,115 @@ func TestAntigravityDispatchWithoutQuota(t *testing.T) {
 		{"plenty of known allowance", "", 90, "codex"},
 		{"normal known allowance wins the tie", "", 40, "codex"},
 		{"unknown allowance beats tight subscriptions", "codex", 5, "agy"},
-		{"explicit Antigravity selection is retained", "agy", 90, "agy"},
+		{"suggestion does not bypass balancing", "agy", 90, "codex"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			usage := dispatchUsage(map[string]float64{"claude": test.left, "codex": test.left})
-			if got := pickAgent(project, test.asked, usage, now); got != test.want {
+			if got := pickAgent(project, test.asked, usage, now, nil); got != test.want {
 				t.Fatalf("agent = %q, want %q", got, test.want)
 			}
 		})
 	}
 	project.Dispatch, project.Agent = board.DispatchSingle, "agy"
-	if got := pickAgent(project, "codex", dispatchUsage(map[string]float64{"codex": 90}), now); got != "agy" {
+	if got := pickAgent(project, "codex", dispatchUsage(map[string]float64{"codex": 90}), now, nil); got != "agy" {
 		t.Fatalf("single agent = %q, want agy", got)
+	}
+}
+
+func TestPickAgentBalancesRunningThreads(t *testing.T) {
+	project := board.Project{Agents: []string{"codex", "claude", "agy"}}
+	now := time.Now()
+	usage := dispatchUsage(map[string]float64{"codex": 90, "claude": 40})
+	loads := map[string]board.AgentLoad{
+		"codex": {Running: 2}, "claude": {Running: 1}, "agy": {Running: 0},
+	}
+	if got := pickAgent(project, "codex", usage, now, loads); got != "agy" {
+		t.Fatalf("unknown quota with least load: %s", got)
+	}
+	loads["agy"] = board.AgentLoad{Running: 3}
+	if got := pickAgent(project, "codex", usage, now, loads); got != "claude" {
+		t.Fatalf("normal quota with least load: %s", got)
+	}
+	usage = dispatchUsage(map[string]float64{"codex": 90, "claude": 5})
+	if got := pickAgent(project, "claude", usage, now, loads); got != "codex" {
+		t.Fatalf("tight quota must be avoided despite lower load: %s", got)
+	}
+	loads = map[string]board.AgentLoad{
+		"codex": {LastStarted: now}, "claude": {LastStarted: now.Add(-time.Minute)}, "agy": {},
+	}
+	if got := pickAgent(project, "codex", nil, now, loads); got != "agy" {
+		t.Fatalf("equal load must rotate to an unused agent: %s", got)
+	}
+	loads["agy"] = board.AgentLoad{LastStarted: now}
+	if got := pickAgent(project, "codex", nil, now, loads); got != "claude" {
+		t.Fatalf("equal load must rotate to oldest assignment: %s", got)
+	}
+}
+
+func TestThreadDispatchBalancesConcurrentProjects(t *testing.T) {
+	store, first := setup(t)
+	second, err := store.CreateProject(board.Project{Name: "Second project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range []board.Project{first, second} {
+		if _, err := store.UpdateProject(project.ID, json.RawMessage(`{"agents":["codex","claude","agy"]}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var group sync.WaitGroup
+	for index := range 30 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			project := first
+			if index%2 == 1 {
+				project = second
+			}
+			tools := Tools{Store: store, Project: project.ID, Author: "shiqimei"}
+			if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Concurrent","body":"Check sharing","agent":"codex"}`)); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	group.Wait()
+	counts := map[string]int{}
+	for _, project := range []board.Project{first, second} {
+		requests, err := store.Requests(project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, request := range requests {
+			counts[request.Agent]++
+		}
+	}
+	for _, agent := range []string{"codex", "claude", "agy"} {
+		if counts[agent] != 10 {
+			t.Fatalf("concurrent dispatch is unbalanced: %v", counts)
+		}
+	}
+}
+
+func TestThreadDispatchRotatesAfterCompletion(t *testing.T) {
+	store, project := setup(t)
+	if _, err := store.UpdateProject(project.ID, json.RawMessage(`{"agents":["codex","claude","agy"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	tools := Tools{Store: store, Project: project.ID, Author: "shiqimei"}
+	for index, want := range []string{"codex", "claude", "agy", "codex", "claude", "agy"} {
+		if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Short task","body":"Check rotation"}`)); err != nil {
+			t.Fatal(err)
+		}
+		request, err := store.Request(project.ID, index+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if request.Agent != want {
+			t.Fatalf("thread %d: %s, want %s", index+1, request.Agent, want)
+		}
+		if _, err := store.Complete(project.ID, request.Number, request.Session, request.Agent, "Done", board.Resolved); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

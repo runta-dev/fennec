@@ -200,7 +200,7 @@ struct RoutineChannelView: View {
                             }
                             MarkdownText(text: message.body ?? "")
                             ChannelMessageImages(projectID: projectID, message: message)
-                            if let proposal = message.proposal, proposal.isRoutine {
+                            if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
                                 proposalActions(message.id, proposal)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -238,18 +238,30 @@ struct RoutineChannelView: View {
         HStack {
             Spacer()
             if proposal.state == "pending" {
-                Button(L10n.text(proposal.action == "retire" ? "desktop.watcher_keep" : "desktop.watcher_reject")) {
+                Button(L10n.text(proposal.isDecision ? "desktop.decision_decline" : proposal.action == "retire" ? "desktop.watcher_keep" : "desktop.watcher_reject")) {
                     Task { await decide(id, "reject") }
                 }.buttonStyle(.plain).disabled(busy)
                 Button {
                     Task { await decide(id, "approve") }
                 } label: {
-                    Label(L10n.text(proposal.action == "retire" ? "desktop.watcher_retire" : "desktop.watcher_approve"), systemImage: "checkmark")
+                    Label(L10n.text(proposal.isDecision ? "desktop.decision_approve" : proposal.action == "retire" ? "desktop.watcher_retire" : "desktop.watcher_approve"), systemImage: "checkmark")
                         .font(.system(size: 14, weight: .medium)).padding(.horizontal, 16).frame(height: 36)
                 }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule()).disabled(busy)
+            } else if proposal.isDecision && proposal.state == "approved" {
+                // FEN-545: "✓ Approved FEN-n", like Done.
+                Text("✓ " + L10n.text("desktop.proposal_approved") + ((proposal.decision?.ref).map { " " + $0 } ?? ""))
+                    .font(.caption).foregroundStyle(.secondary)
             } else if proposal.state != "started" {
-                Text(L10n.text(stateKey(proposal.state))).font(.caption).foregroundStyle(.secondary)
+                Text(L10n.text(proposal.isDecision ? decisionKey(proposal.state) : stateKey(proposal.state))).font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func decisionKey(_ state: String?) -> String {
+        switch state {
+        case "rejected": "desktop.decision_declined"
+        case "closed": "desktop.decision_closed"
+        default: "desktop.watcher_superseded"
         }
     }
 

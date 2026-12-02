@@ -264,6 +264,8 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/arrow-up.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>"##),
     ("icons/arrow-down.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>"##),
     ("icons/chevron.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg>"##),
+    ("icons/file.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></g></svg>"##),
+    ("icons/file-text.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></g></svg>"##),
     // FEN-445: watcher icons, on a 24 grid with the stroke the owner
     // agent's drawings get (1.85 = 1.23 px at 16 px, Grok Bot's Routines
     // icons) and their proportions: a round icon is a circle r 10.5, a
@@ -273,6 +275,10 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     // default, for a watcher with no (or a refused) drawing, an eye.
     ("icons/watcher-board-patrol.svg", include_bytes!("../assets/icons/watcher-board-patrol.svg")),
     ("icons/watcher-review.svg", include_bytes!("../assets/icons/watcher-review.svg")),
+    ("icons/routine-progress.svg", include_bytes!("../assets/icons/routine-progress.svg")),
+    ("icons/routine-alignment.svg", include_bytes!("../assets/icons/routine-alignment.svg")),
+    ("icons/routine-recovery.svg", include_bytes!("../assets/icons/routine-recovery.svg")),
+    ("icons/routine-upkeep.svg", include_bytes!("../assets/icons/routine-upkeep.svg")),
     ("icons/watcher-default.svg", include_bytes!("../assets/icons/watcher-default.svg")),
     // FEN-444: Sessions cards' status slot (Linear-style marks, 16-unit box,
     // drawn at 12 px like the activity spinner). One mark per state, no

@@ -7,7 +7,11 @@
 #
 # Tags v<version> are the Fennec app (product "fennec": the DMG and full ZIP,
 # SHA256SUMS and provenance.json; update components stay on GitHub, which
-# the updater reads). Tags fennec-cua-v<version> are Fennec Computer Use
+# the updater reads). A stable v<version> release that carries the fen CLI
+# archives (scripts/package-fen-cli.sh) also fills product "fen":
+# fen/v<version>/fen-<version>-<os>-<arch>.tar.gz, fen-<version>-SHA256SUMS,
+# and fen/latest.json for /download/fen/latest/<os>-<arch>. Nightly never
+# touches product "fen". Tags fennec-cua-v<version> are Fennec Computer Use
 # (product "computer-use": the disk image and every archive).
 #
 # usage: sync-release-r2.sh TAG [--no-latest]
@@ -94,4 +98,34 @@ if [[ $set_latest == 1 ]]; then
     '{product:$product, version:$version, tag:$tag, files:$files}' > latest.json
   put "$product/$channel.json" latest.json application/json no-store
   echo "$product/$channel.json -> $version"
+fi
+
+# The standalone fen CLI: stable Fennec releases only.
+[[ "$product" == fennec && "$channel" == latest ]] || exit 0
+fen_sums="fen-$version-SHA256SUMS"
+if ! gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' | grep -qx "$fen_sums"; then
+  echo "$tag has no fen CLI archives"
+  exit 0
+fi
+fen_targets=(linux-amd64 linux-arm64 darwin-amd64 darwin-arm64)
+fen_files=("$fen_sums")
+for target in "${fen_targets[@]}"; do fen_files+=("fen-$version-$target.tar.gz"); done
+mkdir fen
+args=()
+for f in "${fen_files[@]}"; do args+=(-p "$f"); done
+gh release download "$tag" -R "$repo" -D fen "${args[@]}"
+cd fen
+for f in "${fen_files[@]}"; do [[ -s "$f" ]] || { echo "Missing $f in $tag" >&2; exit 1; }; done
+for f in "${fen_files[@]:1}"; do grep -q "  $f$" "$fen_sums" || { echo "$f is not in $fen_sums" >&2; exit 1; }; done
+shasum -a 256 -c "$fen_sums"
+for f in "${fen_files[@]}"; do
+  echo "uploading fen/v$version/$f"
+  put "fen/v$version/$f" "$f" "$(type_of "$f")"
+done
+if [[ $set_latest == 1 ]]; then
+  jq -n --arg version "$version" --arg tag "$tag" --arg sums "$fen_sums" '{product:"fen", version:$version, tag:$tag,
+    files:({checksums:$sums} + ([$ARGS.positional[] | {key:., value:("fen-" + $version + "-" + . + ".tar.gz")}] | from_entries))}' \
+    --args "${fen_targets[@]}" > latest.json
+  put fen/latest.json latest.json application/json no-store
+  echo "fen/latest.json -> $version"
 fi

@@ -290,7 +290,7 @@ func bootstrap(ctx context.Context, t *testing.T, client *ssh.Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-o", filepath.Join(artifacts, "fennec-terminal-linux-"+goarch), "./cmd/fennec-terminal")
+	build := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", filepath.Join(artifacts, "fennec-terminal-linux-"+goarch), "./cmd/fennec-terminal")
 	build.Dir = root
 	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+goarch, "CGO_ENABLED=0")
 	if output, err := build.CombinedOutput(); err != nil {

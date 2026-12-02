@@ -436,7 +436,7 @@ func executeStream(plan LaunchPlan, intent LaunchIntent, home string, ready func
 			if owner != nil && owner.receipt.SessionID != "" {
 				return StreamLostError{owner.receipt}
 			}
-			return fmt.Errorf("%s; inspect request %s before retrying", frame.Message, intent.RequestID)
+			return remoteFailure(intent, plan.Resume, frame.Message)
 		default:
 			return fmt.Errorf("unexpected terminal frame")
 		}
@@ -455,7 +455,7 @@ func executeStream(plan LaunchPlan, intent LaunchIntent, home string, ready func
 	if confirmed && ctx.Err() == nil {
 		return StreamLostError{receipt}
 	}
-	return fmt.Errorf("terminal launch outcome unknown; inspect request %s before retrying", intent.RequestID)
+	return unconfirmed(intent, plan.Resume, fmt.Sprintf("stream ended before a receipt: %v", scanner.Err()))
 }
 
 // ViewStateEnv names a file whose contents say whether the window showing

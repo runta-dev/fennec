@@ -33,6 +33,8 @@ type MainReply struct {
 	Watchers []string
 	// Model is the model the owner agent wrote it on (FEN-485).
 	Model string
+	// Notify plays a notification sound on clients (FEN-550); default false (silent).
+	Notify bool
 }
 
 // MainReplyItem is one item of a reply's review list; Number 0 is an item
@@ -83,7 +85,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	}
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Body: body, Notice: r.Notice, At: s.now(),
+		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: s.now(),
 			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
 		c.Next++
 		c.Messages = append(c.Messages, m)

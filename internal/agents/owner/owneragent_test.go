@@ -65,6 +65,37 @@ func TestThreadTool(t *testing.T) {
 	}
 }
 
+func TestPostNotifyParameter(t *testing.T) {
+	s, p := setup(t)
+	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	if _, err := tools.Call("post", json.RawMessage(`{"text":"Routine update."}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tools.Call("post", json.RawMessage(`{"text":"Silent explicit.","notify":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tools.Call("post", json.RawMessage(`{"text":"Ready for review.","notify":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Main(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Messages) != 3 {
+		t.Fatalf("got %d messages, want 3", len(c.Messages))
+	}
+	if c.Messages[0].Notify || c.Messages[1].Notify || !c.Messages[2].Notify {
+		t.Fatalf("notify flags = [%v, %v, %v], want [false, false, true]",
+			c.Messages[0].Notify, c.Messages[1].Notify, c.Messages[2].Notify)
+	}
+	if h := c.Head(); h.Notify != c.Messages[2].ID {
+		t.Fatalf("head.Notify = %d, want %d", h.Notify, c.Messages[2].ID)
+	}
+	if !strings.Contains(systemPrompt, "notify=true") || !strings.Contains(systemPrompt, "notify=false") {
+		t.Fatal("systemPrompt missing notify decision rules")
+	}
+}
+
 // TestLiveOwnerAgent runs a real owner agent, through Magpie, against a scratch
 // board: FENNEC_LIVE_OWNER=1 (real Magpie).
 func TestLiveOwnerAgent(t *testing.T) {

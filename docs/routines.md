@@ -32,6 +32,37 @@ and follows its own established preference for management actions in details.
 
 ## Compatibility
 
+The four built-in responsibilities are Work progress, Goal alignment, Task
+recovery and Routine upkeep. Their persisted identifiers remain `agenda`,
+`agenda-align`, `board-patrol` and `watcher-review`. Names and one-line purposes
+follow the app language; each has a distinct thin line icon. Navigation continues
+to use the `builtin` metadata rather than these names.
+
+Work progress includes the old demand discovery pass. Its existing event/daily
+scan cadence, candidate scores, rejection weights and activity digest remain,
+but new evidence is persisted in `DemandBook.Work` and delivered in one agenda
+wake. Delivery survives a restart and respects the work-session minimum gap and
+pending-wake check. FEN-520's independent ten-minute dispatch refill still runs;
+it does not wait for the discovery scan. Weekly/progress confirmation now belongs
+to Goal alignment with its existing unanswered-request backoff. Routine upkeep
+does not run another broad planning pass for ordinary task completion or repeated
+questions; routine-related signals and release verification remain, and the
+four-hour cheap pass skips the model without actionable signals.
+
+Discovery includes single mentions of project goals, release dependencies and
+launch prerequisites in human channel/request messages, with original evidence.
+The model also checks context beyond the inexpensive keyword scan. It must record
+confirmed needs under the relevant agenda milestone, including dependencies and
+next actions, before marking these intent candidates handled. The tool refuses
+handled when no related agenda entry exists; resolved, quoted or unsupported
+ideas can be dropped with reasons. Direction and permission boundaries remain.
+
+`demand-review` is omitted from the current list but its direct detail URL and
+stored ledger remain valid. Work progress's event pagination includes old demand
+events without rewriting them. New agenda actions update the common ledger;
+displayed counts also respect acted sessions retained in the dedicated agenda
+book, avoiding the historical false zero. Actions are not a success metric.
+
 No storage migration or identifier rename is needed. Existing `watcher`,
 `ingestion`, and `trigger` API fields, script environment variables, declarations,
 statistics, settings, and historical messages retain their meaning. UI labels

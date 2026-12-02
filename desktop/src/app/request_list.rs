@@ -8,6 +8,8 @@ pub(super) struct State {
     busy: bool,
     again: bool,
     generation: u64,
+    /// Failed reads in a row; the next try waits longer (FEN-549).
+    failures: usize,
     pub legacy: bool,
     pub fallback: Vec<Request>,
 }
@@ -52,6 +54,26 @@ impl FennecWindow {
 
     pub(super) fn refresh_request_list_now(&mut self, project: String, cx: &mut Context<Self>) {
         self.refresh_request_list_with(project, true, cx);
+    }
+
+    /// FEN-549: a failed read is tried again by itself, sooner first (no
+    /// Retry button). The board's own refresh only reads again when the board
+    /// changes, so a quiet board would otherwise keep the failure. Skipped when
+    /// a newer read started, the read recovered, or another project is shown.
+    fn retry_request_list(&mut self, project: String, generation: u64, cx: &mut Context<Self>) {
+        let Some(state) = self.request_lists.get_mut(&project) else { return; };
+        if state.legacy { return; }
+        let wait = super::usage_panel::retry_after(state.failures);
+        state.failures += 1;
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                let current = this.request_lists.get(&project).is_some_and(|state| state.generation == generation && !state.busy);
+                if current && this.load_failed.contains(&format!("requests:{project}")) {
+                    this.refresh_request_list(project, cx);
+                }
+            });
+        }));
     }
 
     fn refresh_request_list_with(&mut self, project: String, foreground: bool, cx: &mut Context<Self>) {
@@ -108,6 +130,7 @@ impl FennecWindow {
                             }
                             this.load_failed.insert(format!("requests:{project}"));
                             tracing::debug!("request index of {project}: {error}");
+                            this.retry_request_list(project.clone(), generation, cx);
                             cx.notify();
                         });
                         break;
@@ -136,6 +159,7 @@ impl FennecWindow {
                     if next == 0 {
                         state.at = Some(checkpoint);
                         state.busy = false;
+                        state.failures = 0;
                         let again = std::mem::take(&mut state.again);
                         if again { this.refresh_request_list(project.clone(), cx); }
                     }
@@ -207,5 +231,63 @@ mod tests {
             assert_eq!(app.read(cx).requests[project].len(), 1);
             assert_eq!(app.read(cx).requests[project][0].title, "Updated");
         });
+    }
+
+    /// FEN-549: a failed read is tried again with no button to press, and
+    /// the success clears the failure.
+    #[gpui::test]
+    fn failed_read_is_tried_again_by_itself(cx: &mut TestAppContext) {
+        let project = "fen549-retry";
+        let first = format!("/v1/projects/{project}/requests/index");
+        test_board::set(&first, json!({"test_error":"Offline"}));
+        cx.update(gpui_base::init);
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.projects = vec![Project { id:project.into(), name:"Fennec".into(), ..Default::default() }];
+            app.route = Some(Route::Project(project.into()));
+            app.refresh_request_list(project.into(), cx);
+            app
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(app.read(cx).load_failed.contains(&format!("requests:{project}"))));
+        test_board::set(&first, json!({"at":100, "revision":"one", "items":[{"number":1,"title":"Back","status":"working"}]}));
+        cx.executor().advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(app.read(cx).requests[project][0].title, "Back");
+            assert!(!app.read(cx).load_failed.contains(&format!("requests:{project}")));
+        });
+    }
+
+    /// FEN-549: no Retry button under Sessions, loaded or not, and a failed
+    /// read with nothing to show doesn't claim "Nothing in progress".
+    #[gpui::test]
+    fn sessions_have_no_retry_button_and_failure_is_not_empty(cx: &mut TestAppContext) {
+        let project = "fen549-pane";
+        cx.update(gpui_base::init);
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.side_tab = Default::default();
+            app.projects = vec![Project { id:project.into(), name:"Fennec".into(), key:"FEN".into(), ..Default::default() }];
+            app.requests.insert(project.into(), vec![Request { number: 1, title: "Running".into(), status: "working".into(), ..Default::default() }]);
+            app.load_failed.insert(format!("requests:{project}"));
+            app.route = Some(Route::Project(project.into()));
+            app
+        });
+        cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(800.0)));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("request-list-retry").is_none(), "no Retry under a loaded list");
+        assert!(cx.debug_bounds("load-failed").is_none(), "a shown list stays as it is");
+        cx.update(|_, cx| app.update(cx, |app, cx| { app.requests.insert(project.into(), Vec::new()); cx.notify(); }));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("request-list-retry").is_none(), "no Retry when nothing loaded");
+        assert!(cx.debug_bounds("no-sessions").is_none(), "a failed read is not an empty list");
+        assert!(cx.debug_bounds("load-failed").is_some(), "one quiet line says it is retrying");
+        cx.update(|_, cx| app.update(cx, |app, cx| { app.load_failed.clear(); cx.notify(); }));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("no-sessions").is_some(), "a read that succeeded empty is empty");
+        assert!(cx.debug_bounds("request-list-retry").is_none());
     }
 }

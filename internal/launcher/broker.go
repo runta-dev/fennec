@@ -217,7 +217,7 @@ func RequestLaunch(ctx context.Context, path string, intent LaunchIntent) (Launc
 	}
 	var reply BrokerReply
 	if err = json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&reply); err != nil {
-		return LaunchReceipt{}, fmt.Errorf("launch outcome unknown; inspect request %s before retrying", intent.RequestID)
+		return LaunchReceipt{}, unconfirmed(intent, false, fmt.Sprintf("broker reply unreadable: %v", err))
 	}
 	if reply.Error != "" {
 		if reply.NotStarted {

@@ -3,15 +3,94 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"fennec/internal/board"
 	"fennec/internal/control"
 )
+
+const cloudBoardWaitTimeout = 45 * time.Second
+
+func callBoardWithWait(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
+	deadline := time.Now().Add(cloudBoardWaitTimeout)
+	for {
+		err := client.Call(ctx, method, params, into)
+		if err == nil {
+			return nil
+		}
+		var fault *control.Fault
+		if method != "board.call" || !errors.As(err, &fault) || fault.Code != "not_ready" || !fault.Retryable || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+func fenProjectsCommand(args []string, output io.Writer) error {
+	method := "board.call"
+	for _, arg := range args {
+		switch arg {
+		case "--local":
+			method = "board.local.call"
+		case "--cloud", "--json":
+		default:
+			return fmt.Errorf("usage: fen projects [--local] [--json]")
+		}
+	}
+	return fenQueueProjects(method, "", output)
+}
+
+func fenThreadsCommand(args []string, output io.Writer) error {
+	method := "board.call"
+	project := ""
+	for _, arg := range args {
+		switch arg {
+		case "--local":
+			method = "board.local.call"
+		case "--cloud", "--json":
+		default:
+			if strings.HasPrefix(arg, "-") || project != "" {
+				return fmt.Errorf("usage: fen threads <project> [--local] [--json]")
+			}
+			project = arg
+		}
+	}
+	if project == "" {
+		return fmt.Errorf("usage: fen threads <project> [--local] [--json]")
+	}
+	return fenQueueList(method, "", project, output)
+}
+
+func fenQueueProjects(method, scope string, output io.Writer) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cloudBoardWaitTimeout+15*time.Second)
+	defer cancel()
+	if err := ensureControl(ctx); err != nil {
+		return err
+	}
+	socket, err := controlSocket()
+	if err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := callBoardWithWait(ctx, control.Client{Socket: socket}, method, map[string]any{"method": "GET", "path": "/v1/projects", "scope": scope}, &raw); err != nil {
+		return err
+	}
+	var projects []json.RawMessage
+	if json.Unmarshal(raw, &projects) != nil {
+		return fmt.Errorf("invalid projects reply")
+	}
+	return json.NewEncoder(output).Encode(projects)
+}
 
 // Agent results use the same authenticated daemon API as the desktop. Text
 // stays on stdin and a session fence prevents a late run completing a new run.
@@ -44,6 +123,10 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		}
 		_, err = fmt.Fprintln(output, result.Path)
 		return err
+	}
+	// fen queue projects: list all projects.
+	if len(args) == 1 && args[0] == "projects" {
+		return fenQueueProjects(method, scope, output)
 	}
 	// fen queue list <queue>: every request of the queue with its status.
 	if len(args) == 2 && args[0] == "list" {
@@ -165,6 +248,11 @@ func fenQueueLink(args []string) (map[string]any, error) {
 // fenQueueList prints `fen queue list`: the queue's requests with their
 // status, through the same daemon call as the other queue commands.
 func fenQueueList(method, scope, project string, output io.Writer) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cloudBoardWaitTimeout+15*time.Second)
+	defer cancel()
+	if err := ensureControl(ctx); err != nil {
+		return err
+	}
 	socket, err := controlSocket()
 	if err != nil {
 		return err
@@ -172,7 +260,7 @@ func fenQueueList(method, scope, project string, output io.Writer) error {
 	client := control.Client{Socket: socket}
 	get := func(path string, into any) error {
 		var raw json.RawMessage
-		if err := client.Call(context.Background(), method, map[string]any{"method": "GET", "path": path, "scope": scope}, &raw); err != nil {
+		if err := callBoardWithWait(ctx, client, method, map[string]any{"method": "GET", "path": path, "scope": scope}, &raw); err != nil {
 			return err
 		}
 		if json.Unmarshal(raw, into) != nil {

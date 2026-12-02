@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fennec/internal/pasteimage"
 	"fmt"
 	"image"
@@ -12,6 +13,8 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"mime"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,14 +23,21 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // Match herdr-core terminal.put, the existing terminal image-paste transport.
 const MaxImageBytes = 8 << 20
+const MaxFileBytes = MaxImageBytes
 const AttachmentChunkBytes = 256 << 10
 const MaxAttachments = 8
 
+// ErrTooLarge reports an attachment that exceeds MaxImageBytes / MaxFileBytes.
+var ErrTooLarge = errors.New("attachment too large")
+
 var attachmentID = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var attachmentMediaType = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$`)
+var safeFileExt = regexp.MustCompile(`^\.[a-z0-9]{1,12}$`)
 
 type Attachment struct {
 	ID        string `json:"id"`
@@ -48,19 +58,130 @@ type AttachmentChunk struct {
 	Data       []byte     `json:"data"`
 }
 
+// IsImage reports whether a is a raster image attachment (PNG, JPEG or WebP).
+func (a Attachment) IsImage() bool {
+	return a.MediaType == "image/png" || a.MediaType == "image/jpeg" || a.MediaType == "image/webp"
+}
+
+func validFileName(name string) bool {
+	if name == "" || len(name) > 255 || !utf8.ValidString(name) || name == "." || name == ".." {
+		return false
+	}
+	if filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] < 0x20 || name[i] == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func validMediaType(mt string) bool {
+	return len(mt) > 0 && len(mt) <= 128 && attachmentMediaType.MatchString(mt)
+}
+
+func sanitizeFileName(name string) string {
+	name = strings.TrimSpace(filepath.Base(strings.ReplaceAll(name, `\`, "/")))
+	var b strings.Builder
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > 255 {
+			break
+		}
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" || out == "." || out == ".." {
+		return "file"
+	}
+	return out
+}
+
+func fileExtension(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if safeFileExt.MatchString(ext) {
+		return ext
+	}
+	return ".bin"
+}
+
+var extraMediaTypes = map[string]string{
+	".md":       "text/markdown",
+	".markdown": "text/markdown",
+	".txt":      "text/plain",
+	".log":      "text/plain",
+	".csv":      "text/csv",
+	".tsv":      "text/tab-separated-values",
+	".json":     "application/json",
+	".jsonl":    "application/x-ndjson",
+	".yaml":     "application/yaml",
+	".yml":      "application/yaml",
+	".toml":     "application/toml",
+	".xml":      "application/xml",
+	".pdf":      "application/pdf",
+	".zip":      "application/zip",
+	".gz":       "application/gzip",
+	".tar":      "application/x-tar",
+	".go":       "text/x-go",
+	".rs":       "text/x-rust",
+	".py":       "text/x-python",
+	".js":       "text/javascript",
+	".mjs":      "text/javascript",
+	".ts":       "text/typescript",
+	".tsx":      "text/typescript",
+	".jsx":      "text/javascript",
+	".swift":    "text/x-swift",
+	".sh":       "text/x-shellscript",
+	".sql":      "application/sql",
+	".html":     "text/html",
+	".css":      "text/css",
+}
+
+func detectMediaType(name string, data []byte) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if mt, ok := extraMediaTypes[ext]; ok {
+		return mt
+	}
+	if ext != "" {
+		if mt := mime.TypeByExtension(ext); mt != "" {
+			if parsed, _, err := mime.ParseMediaType(mt); err == nil && validMediaType(parsed) {
+				return parsed
+			}
+		}
+	}
+	detected := http.DetectContentType(data)
+	if parsed, _, err := mime.ParseMediaType(detected); err == nil && validMediaType(parsed) {
+		return parsed
+	}
+	return "application/octet-stream"
+}
+
 func validAttachment(a Attachment) bool {
-	return attachmentID.MatchString(a.ID) && a.Size > 0 && a.Size <= MaxImageBytes && (a.MediaType == "image/png" || a.MediaType == "image/jpeg" || a.MediaType == "image/webp") && a.Width > 0 && a.Height > 0 && a.Width <= 16384 && a.Height <= 16384 && int64(a.Width)*int64(a.Height) <= 32_000_000 && len(a.Thumbnail) <= 32<<10
+	if !attachmentID.MatchString(a.ID) || a.Size <= 0 {
+		return false
+	}
+	if a.IsImage() {
+		return a.Size <= MaxImageBytes && a.Width > 0 && a.Height > 0 && a.Width <= 16384 && a.Height <= 16384 && int64(a.Width)*int64(a.Height) <= 32_000_000 && len(a.Thumbnail) <= 32<<10
+	}
+	return a.Size <= MaxFileBytes && validFileName(a.Name) && validMediaType(a.MediaType) && a.Width == 0 && a.Height == 0 && a.Thumbnail == ""
 }
 func (s Store) attachmentDir() string { return filepath.Join(s.root(), "attachments") }
 func (s Store) AttachmentPath(a Attachment) string {
-	ext := ".png"
-	if a.MediaType == "image/webp" {
-		ext = ".webp"
+	if a.IsImage() {
+		ext := ".png"
+		if a.MediaType == "image/webp" {
+			ext = ".webp"
+		}
+		if a.MediaType == "image/jpeg" {
+			ext = ".jpg"
+		}
+		return filepath.Join(s.attachmentDir(), a.ID+ext)
 	}
-	if a.MediaType == "image/jpeg" {
-		ext = ".jpg"
-	}
-	return filepath.Join(s.attachmentDir(), a.ID+ext)
+	return filepath.Join(s.attachmentDir(), a.ID+fileExtension(a.Name))
 }
 func (s Store) HasAttachment(a Attachment) bool {
 	if !validAttachment(a) {
@@ -71,7 +192,16 @@ func (s Store) HasAttachment(a Attachment) bool {
 		return false
 	}
 	var saved Attachment
-	return readJSON(filepath.Join(s.attachmentDir(), a.ID+".json"), &saved) == nil && saved.ID == a.ID && saved.Size == a.Size && saved.Width == a.Width && saved.Height == a.Height && saved.MediaType == a.MediaType
+	if readJSON(filepath.Join(s.attachmentDir(), a.ID+".json"), &saved) != nil {
+		return false
+	}
+	if saved.ID != a.ID || saved.Size != a.Size || saved.MediaType != a.MediaType {
+		return false
+	}
+	if a.IsImage() {
+		return saved.Width == a.Width && saved.Height == a.Height
+	}
+	return saved.Name == a.Name
 }
 func (s Store) ImportAttachment(path string) (Attachment, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -83,11 +213,111 @@ func (s Store) ImportAttachment(path string) (Attachment, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return Attachment{}, ErrInvalid
 	}
+	if info.Size() > pasteimage.MaxBytes {
+		return Attachment{}, ErrTooLarge
+	}
 	data, err := io.ReadAll(io.LimitReader(f, pasteimage.MaxBytes+1))
 	if err != nil {
 		return Attachment{}, err
 	}
+	if len(data) > pasteimage.MaxBytes {
+		return Attachment{}, ErrTooLarge
+	}
 	return s.ImportImage(data)
+}
+
+// ImportFile stores a non-image regular file (PDF, text, log, zip, code, etc.)
+// content-addressed in the board's attachments directory.
+func (s Store) ImportFile(path string) (Attachment, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return Attachment{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return Attachment{}, ErrInvalid
+	}
+	if info.Size() == 0 {
+		return Attachment{}, ErrInvalid
+	}
+	if info.Size() > MaxFileBytes {
+		return Attachment{}, ErrTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return Attachment{}, err
+	}
+	if len(data) == 0 {
+		return Attachment{}, ErrInvalid
+	}
+	if len(data) > MaxFileBytes {
+		return Attachment{}, ErrTooLarge
+	}
+	name := sanitizeFileName(filepath.Base(path))
+	return s.SaveFile(name, "", data)
+}
+
+// SaveFile stores raw file bytes content-addressed under the board's
+// attachments directory without image decoding or thumbnails.
+func (s Store) SaveFile(name, mediaType string, data []byte) (Attachment, error) {
+	if len(data) == 0 {
+		return Attachment{}, ErrInvalid
+	}
+	if len(data) > MaxFileBytes {
+		return Attachment{}, ErrTooLarge
+	}
+	name = sanitizeFileName(name)
+	if mediaType != "" {
+		if parsed, _, err := mime.ParseMediaType(mediaType); err == nil && validMediaType(parsed) {
+			mediaType = parsed
+		} else {
+			mediaType = ""
+		}
+	}
+	if mediaType == "" {
+		mediaType = detectMediaType(name, data)
+	}
+	// Non-image storage must not masquerade as a raster image without dimensions.
+	if mediaType == "image/png" || mediaType == "image/jpeg" || mediaType == "image/webp" {
+		mediaType = "application/octet-stream"
+	}
+	sum := sha256.Sum256(data)
+	a := Attachment{
+		ID:        hex.EncodeToString(sum[:]),
+		Name:      name,
+		MediaType: mediaType,
+		Size:      int64(len(data)),
+	}
+	if !validAttachment(a) {
+		return Attachment{}, ErrInvalid
+	}
+	if err := os.MkdirAll(s.attachmentDir(), 0700); err != nil {
+		return Attachment{}, err
+	}
+	file, err := os.CreateTemp(s.attachmentDir(), ".file-*")
+	if err != nil {
+		return Attachment{}, err
+	}
+	defer os.Remove(file.Name())
+	if _, err = file.Write(data); err != nil {
+		file.Close()
+		return Attachment{}, err
+	}
+	if err = file.Sync(); err != nil {
+		file.Close()
+		return Attachment{}, err
+	}
+	if err = file.Close(); err != nil {
+		return Attachment{}, err
+	}
+	if err = os.Rename(file.Name(), s.AttachmentPath(a)); err != nil {
+		return Attachment{}, err
+	}
+	if err = writeJSON(filepath.Join(s.attachmentDir(), a.ID+".json"), a); err != nil {
+		return Attachment{}, err
+	}
+	return a, nil
 }
 
 // ImportImage stores image bytes (PNG, JPEG, GIF or WebP) the way an import
@@ -301,8 +531,8 @@ func (s Store) thumbnailPath(id string) string {
 }
 
 func (s Store) RefreshThumbnail(a Attachment) string {
-	if !attachmentID.MatchString(a.ID) {
-		return a.Thumbnail
+	if !attachmentID.MatchString(a.ID) || !a.IsImage() {
+		return ""
 	}
 	if a.Thumbnail == "" {
 		_ = readJSON(s.thumbnailPath(a.ID), &a.Thumbnail)
@@ -598,12 +828,22 @@ func (s Store) WriteAttachmentChunk(chunk AttachmentChunk) error {
 		os.Remove(path)
 		return ErrInvalid
 	}
-	saved, err := s.SaveAttachment(data)
-	if err != nil {
-		return err
-	}
-	if saved.Width != a.Width || saved.Height != a.Height || saved.MediaType != a.MediaType {
-		return ErrInvalid
+	if a.IsImage() {
+		saved, err := s.SaveAttachment(data)
+		if err != nil {
+			return err
+		}
+		if saved.Width != a.Width || saved.Height != a.Height || saved.MediaType != a.MediaType {
+			return ErrInvalid
+		}
+	} else {
+		saved, err := s.SaveFile(a.Name, a.MediaType, data)
+		if err != nil {
+			return err
+		}
+		if saved.Size != a.Size || saved.MediaType != a.MediaType || saved.Name != a.Name {
+			return ErrInvalid
+		}
 	}
 	return os.Remove(path)
 }

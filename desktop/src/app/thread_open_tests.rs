@@ -577,3 +577,84 @@ fn a_status_change_or_open_again_leaves_the_tab_alone_until_the_next_open(cx: &m
     open(&app, cx, 2);
     assert_eq!(tab_of(&app, cx), Some(Session), "running again");
 }
+
+/// FEN-548: render-layer deduplicates by message id, hides routine-opened
+/// thread events, and collapses consecutive same-thread same-status events.
+#[test]
+fn visible_channel_messages_dedups_collapses_and_hides_routine_events() {
+    use super::main_channel::visible_channel_messages;
+    let mut routine_ev = event(11, 543, "unknown");
+    routine_ev.event.as_mut().unwrap().trigger = "ci-main-standing-fix".into();
+    let legacy_routine_ev = event(12, 544, "unknown");
+    let requests = vec![
+        Request { number: 1, status: "resolved".into(), ..Default::default() },
+        Request { number: 544, status: "resolved".into(), trigger: "ci-main-standing-fix".into(), ..Default::default() },
+    ];
+    let messages = vec![
+        // Consecutive events for thread 1 (even with different stored statuses)
+        // both resolve to "resolved" (Done) and collapse to the latest one (id 2).
+        event(1, 1, "unknown"),
+        event(2, 1, "review"),
+        // Duplicate message id is skipped.
+        event(2, 1, "review"),
+        // Routine-opened thread events (both explicit trigger and request trigger) are hidden.
+        routine_ev,
+        legacy_routine_ev,
+        // Another consecutive event for thread 1 right after hidden routine events
+        // still collapses with id 2, keeping id 13.
+        event(13, 1, "resolved"),
+        // Non-consecutive event after a reply stays visible.
+        reply(14, "Done"),
+        event(15, 1, "resolved"),
+    ];
+    let got: Vec<u64> = visible_channel_messages(&messages, Some(&requests))
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(got, vec![13, 14, 15]);
+}
+
+#[test]
+fn main_channel_prepend_deduplicates_ids() {
+    let mut ch = MainChannel {
+        messages: vec![reply(10, "newer")],
+        ..Default::default()
+    };
+    ch.prepend(MainChannel {
+        messages: vec![reply(5, "older"), reply(5, "dup"), reply(10, "overlap"), reply(3, "earliest")],
+        older: true,
+        ..Default::default()
+    });
+    let ids: Vec<u64> = ch.messages.iter().map(|m| m.id).collect();
+    assert_eq!(ids, vec![3, 5, 10]);
+    assert!(ch.older);
+}
+
+#[gpui::test]
+fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        let mut reqs = app.requests["fennec"].clone();
+        reqs.push(Request {
+            number: 543,
+            title: "CI fix".into(),
+            status: "resolved".into(),
+            trigger: "ci-main-standing-fix".into(),
+            ..Default::default()
+        });
+        reqs.iter_mut().find(|r| r.number == 2).unwrap().status = "resolved".into();
+        app.board_loaded((Ok(app.projects.clone()), Some(("fennec".into(), Ok(reqs)))), cx);
+        app.main.channel.messages = vec![
+            event(100, 2, "unknown"),
+            event(101, 2, "unknown"),
+            event(102, 543, "unknown"),
+            event(103, 543, "unknown"),
+        ];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-event-100").is_none(), "earlier consecutive duplicate collapsed");
+    assert!(cx.debug_bounds("main-event-101").is_some(), "latest human thread event shown once");
+    assert!(cx.debug_bounds("main-event-102").is_none(), "routine thread event hidden");
+    assert!(cx.debug_bounds("main-event-103").is_none(), "routine thread event hidden");
+}

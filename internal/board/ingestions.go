@@ -264,6 +264,7 @@ func (s Store) DedupFindings(project string, current map[string]string) ([]strin
 // OwnerWake says why an ingestion woke the owner agent; it rides on a quiet
 // channel message, whose Body has the details for the agent.
 type OwnerWake struct {
+	Demand    bool   `json:"demand,omitempty"`
 	Ingestion string `json:"ingestion"`
 	// Kind: "stuck", "gone", "permission", "looping", "conflict" (patrol
 	// findings about a running thread) or "health" (the ingestion itself is
@@ -330,17 +331,47 @@ func (s Store) WakeOwner(project string, w OwnerWake, body string) (MainMessage,
 }
 
 // Visible is the channel as people see it: without the quiet messages that
-// only wake the owner agent.
+// only wake the owner agent, routine thread events (#570, #572), and
+// consecutive duplicate thread status events (FEN-548).
 func (c MainChannel) Visible() MainChannel {
 	shown := make([]MainMessage, 0, len(c.Messages))
 	for _, m := range c.Messages {
-		if !m.Quiet {
-			if message, visible := visibleMainMessage(m); visible {
-				shown = append(shown, message)
-			}
+		if m.Quiet {
+			continue
+		}
+		if m.System && m.Event != nil && m.Event.Trigger != "" {
+			continue
+		}
+		if message, visible := visibleMainMessage(m); visible {
+			shown = append(shown, message)
 		}
 	}
-	c.Messages = shown
+	c.Messages = collapseConsecutiveThreadEvents(shown)
+	return c
+}
+
+// VisibleMain is Visible with historical routine-opened thread events filtered
+// out by checking each event's request trigger (FEN-548).
+func (s Store) VisibleMain(project string, c MainChannel) MainChannel {
+	c = c.Visible()
+	checked := map[int]bool{}
+	shown := make([]MainMessage, 0, len(c.Messages))
+	for _, m := range c.Messages {
+		if m.System && m.Event != nil && m.Event.Number > 0 {
+			isTrigger, ok := checked[m.Event.Number]
+			if !ok {
+				if req, err := s.Request(project, m.Event.Number); err == nil {
+					isTrigger = req.Trigger != ""
+				}
+				checked[m.Event.Number] = isTrigger
+			}
+			if isTrigger {
+				continue
+			}
+		}
+		shown = append(shown, m)
+	}
+	c.Messages = collapseConsecutiveThreadEvents(shown)
 	return c
 }
 
@@ -577,6 +608,9 @@ func (f IngestionFeed) List() IngestionList {
 	out := IngestionList{Ingestions: make([]ingestion.Status, 0, len(f.Ingestions))}
 	for _, st := range f.Ingestions {
 		st.Logs, st.Runs, st.Output = nil, nil, ""
+		if st.Name == DemandReviewName {
+			continue
+		}
 		out.Ingestions = append(out.Ingestions, st)
 		if c, ok := f.latestCatch(st.Name); ok {
 			if out.Caught == nil {
@@ -660,7 +694,7 @@ func (l IngestionList) WithLedger(b WatcherBook) IngestionList {
 			if l.Ledger == nil {
 				l.Ledger = map[string]WatcherLedger{}
 			}
-			l.Ledger[st.Name] = *e
+			l.Ledger[st.Name] = routineLedger(st.Name, *e, b)
 		}
 	}
 	return l
@@ -673,7 +707,7 @@ const detailReviews = 20
 // latest reviews.
 func (d IngestionDetail) WithLedger(b WatcherBook) IngestionDetail {
 	if e := b.Ledger[d.Status.Name]; e != nil {
-		c := *e
+		c := routineLedger(d.Status.Name, *e, b)
 		d.Ledger = &c
 	}
 	if d.Status.Name == WatcherReviewName {
@@ -682,6 +716,19 @@ func (d IngestionDetail) WithLedger(b WatcherBook) IngestionDetail {
 		}
 	}
 	return d
+}
+
+func routineLedger(name string, ledger WatcherLedger, book WatcherBook) WatcherLedger {
+	if name == AgendaName && book.Agenda != nil {
+		acted := 0
+		for _, session := range book.Agenda.Sessions {
+			if session.Outcome == "acted" {
+				acted++
+			}
+		}
+		ledger.Acted = max(ledger.Acted, acted)
+	}
+	return ledger
 }
 
 // ingestionPage is how many events a page of IngestionDetail holds.
@@ -706,7 +753,7 @@ func (f IngestionFeed) Detail(name string, before, limit int) (IngestionDetail, 
 	}
 	var mine []IngestionEvent
 	for _, e := range f.Events {
-		if (e.Ingestion == name || (name == "board-patrol" && e.Ingestion == "owner-agent")) && (before <= 0 || e.ID < before) {
+		if (e.Ingestion == name || (name == AgendaName && e.Ingestion == DemandReviewName) || (name == "board-patrol" && e.Ingestion == "owner-agent")) && (before <= 0 || e.ID < before) {
 			mine = append(mine, e)
 		}
 	}

@@ -37,6 +37,7 @@ type ChannelBoard interface {
 	MainWorkDir(project string) string
 	Main(project string) (board.MainChannel, error)
 	NeedsYouContext(project string, now time.Time) (string, error)
+	NeedsYouContextIn(project string, channel board.MainChannel, now time.Time) (string, error)
 	// ChangeStamp changes on every board write, from any process.
 	ChangeStamp() string
 	// NoteMainEvents posts the thread events (run ends, questions) that
@@ -71,12 +72,16 @@ type ThreadBoard interface {
 	SearchThreads(project string, q board.ThreadQuery) ([]board.ThreadHit, int, error)
 
 	CreateRequestFrom(project, author, title string, body string, images []board.Attachment, choice board.Choice, origin *board.Origin) (board.Request, error)
+	CreateRequestDispatched(project, author, title, body string, images []board.Attachment, origin *board.Origin, choose func(board.Project, map[string]board.AgentLoad) string) (board.Request, error)
 	// SetRequestTrigger records which trigger opened a thread (#570).
 	SetRequestTrigger(project string, n int, trigger string) error
 	Change(project string, n int, status string) (board.Request, error)
 	Retry(project string, n int) (board.Request, error)
 	FollowUp(project string, n int, author, body string, attachments []board.Attachment) (board.Request, error)
 	Answer(project string, n int, a board.Answer) (board.Request, error)
+	// PostDecision puts a needs-you thread's decision to the person, with
+	// Approve / Disagree (FEN-545).
+	PostDecision(project string, n int, body string, d board.Decision, seen int) (board.MainMessage, error)
 	AttachMain(project string, id int, images []board.Attachment) error
 
 	HasAttachment(a board.Attachment) bool
