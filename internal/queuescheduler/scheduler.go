@@ -414,6 +414,15 @@ func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 				}
 				continue
 			}
+			// A running request whose agent is at work in its live session
+			// is active, though nothing reaches its thread until the agent
+			// writes. Cursor never reports a status, which Herdr counts as
+			// working until it exits. Updated follows, throttled.
+			if r.Status == board.Working && state == "live" && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running" &&
+				(sessions[r.ExecutionSession()].Busy() || agents[r.ExecutionSession()] == "") && now.Sub(r.Updated) >= board.ActivityEvery {
+				_, err := s.Store.Touch(q.Project, r.Number, r.Session)
+				s.report(err)
+			}
 			if r.Starting() {
 				s.report(s.pickUp(ctx, q.Project, r, state, control))
 				continue
