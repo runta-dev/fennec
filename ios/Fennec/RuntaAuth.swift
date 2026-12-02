@@ -108,7 +108,7 @@ final class RuntaAuth {
         signIn(method: "apple")
         let nonce = core.appleNonce(epoch)
         guard isAuthorizing, !nonce.isEmpty else { return 0 }
-        request.requestedScopes = [.email, .fullName]
+        request.requestedScopes = [.email]
         request.nonce = nonce
         request.state = String(epoch)
         return epoch

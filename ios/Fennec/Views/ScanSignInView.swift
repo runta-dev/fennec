@@ -1,5 +1,4 @@
 import AVFoundation
-import AuthenticationServices
 import CoreImage
 import PhotosUI
 import SwiftUI
@@ -9,7 +8,7 @@ struct ScanSignInView: View {
     @Environment(RuntaAuth.self) private var auth
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var colorScheme
-    @State private var appleEpoch: Int64 = 0
+    @State private var apple = AppleSignIn()
     @State private var web = WebSignIn()
     @State private var photo: PhotosPickerItem?
     @State private var notice: String?
@@ -80,7 +79,10 @@ struct ScanSignInView: View {
                           onCancel: { auth.cancelSignIn() })
             } else { web.finish() }
         }
-        .onDisappear { web.finish() }
+        .onChange(of: auth.isAuthorizing) { _, authorizing in
+            if !authorizing { apple.finish() }
+        }
+        .onDisappear { web.finish(); apple.finish() }
     }
 
     private var failure: String? {
@@ -140,15 +142,16 @@ struct ScanSignInView: View {
 
     private var choicesPanel: some View {
         VStack(spacing: 12) {
-            SignInWithAppleButton(.signIn) { request in
-                appleEpoch = auth.prepareApple(request)
-            } onCompletion: { result in
-                auth.completeApple(result, epoch: appleEpoch)
+            Button { apple.start(auth: auth) } label: {
+                HStack(spacing: 8) {
+                    Image("auth-apple").renderingMode(.template).resizable().scaledToFit()
+                        .frame(width: 20, height: 24).accessibilityHidden(true)
+                    Text(L10n.text("ios.apple_signin")).font(.system(size: 19, weight: .medium))
+                }
+                .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                .frame(maxWidth: .infinity).frame(height: 52)
+                .background(colorScheme == .dark ? Color.white : Color.black, in: RoundedRectangle(cornerRadius: 16))
             }
-            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-            .environment(\.locale, Locale(identifier: L10n.language))
-            .frame(height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
             .disabled(auth.isAuthorizing)
             .accessibilityIdentifier("sign-in-with-apple")
             loginButton(L10n.text("ios.google_signin"), asset: "auth-google", method: "google")

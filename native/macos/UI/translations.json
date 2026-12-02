@@ -952,6 +952,10 @@
       "en-US": "Turn on camera in Settings",
       "zh-CN": "在设置中允许相机访问"
     },
+    "ios.apple_signin": {
+      "en-US": "Sign in with Apple",
+      "zh-CN": "通过 Apple 登录"
+    },
     "ios.google_signin": {
       "en-US": "Continue with Google",
       "zh-CN": "使用 Google 继续"

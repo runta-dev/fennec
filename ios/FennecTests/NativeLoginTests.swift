@@ -3,6 +3,14 @@ import XCTest
 @testable import Fennec
 
 final class NativeLoginTests: XCTestCase {
+    func testAppleButtonCopyFollowsAppLanguage() {
+        let english = L10n.text("ios.apple_signin", language: "en-US")
+        let chinese = L10n.text("ios.apple_signin", language: "zh-CN")
+        XCTAssertEqual(english, "Sign in with Apple")
+        XCTAssertNotEqual(chinese, english)
+        XCTAssertNotEqual(chinese, "ios.apple_signin")
+    }
+
     func testBridgeRoutesCallbacksWithoutTreatingThemAsPairing() {
         XCTAssertEqual(FennecmobileDeepLinkRoute("fennec://auth/callback?code=example"), "auth/callback")
         XCTAssertEqual(FennecmobileDeepLinkRoute("fennec://pair#code=example&api=https%3A%2F%2Fapi.runta.com"), "pair")
