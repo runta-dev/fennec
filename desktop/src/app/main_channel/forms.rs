@@ -87,7 +87,7 @@ impl FennecWindow {
         let mut view = v_flex().w_full().min_w_0().gap(px(2.0)).text_size(px(15.0));
         for (index, field) in form.fields.iter().enumerate() {
             if form.stepwise && index != draft.step && !closed { continue; }
-            let label = if field.required { format!("{} · {}", field.label, t("form_required")) } else { field.label.clone() };
+            let label = if field.required && !matches!(field.kind.as_str(), "single" | "multi") { format!("{} · {}", field.label, t("form_required")) } else { field.label.clone() };
             view = view.child(div().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).mt(px(4.0)).mb(px(12.0)).child(label));
             if let Some(target) = &field.r#use {
                 view = view.child(div().text_size(px(11.0)).child(t("form_secret_use").replace("{destination}", &target.url)));

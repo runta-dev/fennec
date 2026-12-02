@@ -286,7 +286,8 @@ mod typing_dot_tests {
 fn bubble(row: Row, follows: bool) -> AnyElement {
     let fill = fill(row.agent);
     let has_text = !row.body.trim().is_empty() || !row.sections.is_empty();
-    let has_body = has_text || row.content.is_some();
+    let has_body = has_text || row.content.is_some() || row.form_card;
+    let action_top = if has_text || row.content.is_some() { 10.0 } else { 0.0 };
     let agent = row.agent;
     let actions_row = |key: String, actions: Vec<AnyElement>, top: f32| {
         // Bottom-right of the bubble, one or several (FEN-316).
@@ -312,7 +313,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             // FEN-426: Grok Bot's surface (18 px radius, 0.5 px edge); a
             // one-line message of the person's is still a pill (FEN-348).
             .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill), agent))
-            .when(row.form_card, |d| d.p(px(16.0)).rounded(px(24.0)))
+            .when(row.form_card, |d| d.w(px(560.0)).p(px(16.0)).rounded(px(24.0)).bg(c("f_card")))
             .map(|d| {
                 let key = row.key.clone();
                 let markdown = |id: String, body: SharedString| {
@@ -353,7 +354,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
             })
             .when_some(row.content, |d, content| d.child(div().min_w_0().max_w_full().mt(px(if has_text { 8.0 } else { 0.0 })).child(content)))
-            .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, 10.0)))
+            .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, action_top)))
     });
     // Grok Bot: the quote sits 4 px above the bubble (the column's gap is 8).
     let quote = row.quote.map(|q| div().flex().min_w_0().max_w_full().mb(px(-4.0)).child(q));

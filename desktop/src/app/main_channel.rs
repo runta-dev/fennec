@@ -1399,12 +1399,13 @@ impl FennecWindow {
             }
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
             if let Some(form) = m.form.as_ref() {
+                let duplicate_title = matches!(form.state.as_str(), "pending" | "closed") && form.fields.len() == 1 && form.fields[0].label.trim() == m.body.trim();
                 rows.push(bubbles::Row {
                     form_card: form.kind == "form" && matches!(form.state.as_str(), "pending" | "closed"),
                     key: row_key,
                     agent: m.agent,
                     at: m.at.clone(),
-                    body: SharedString::from(m.body.clone()),
+                    body: SharedString::from(if duplicate_title { String::new() } else { m.body.clone() }),
                     images,
                     actions: self.form_actions(&project, m.id, form, window, cx),
                     divider_spacer,

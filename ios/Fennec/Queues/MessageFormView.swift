@@ -63,6 +63,7 @@ struct MessageFormView: View {
     @State private var submitted = false
     @State private var closedResponse = false
     @State private var hovered: String?
+    @State private var activeField: String?
     @FocusState private var focused: String?
 
     private var closed: Bool { form.state == "closed" || closedResponse }
@@ -82,13 +83,13 @@ struct MessageFormView: View {
                 }
             } else if !fields.contains(where: { $0.kind == "password" }) {
                 ForEach(shownFields) { field in
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(field.label).font(.system(size: 16, weight: .semibold))
-                            if field.required == true {
+                            if field.required == true && field.kind != "single" && field.kind != "multi" {
                                 Text(L10n.text("desktop.form_required")).font(.caption).foregroundStyle(.secondary)
                             }
-                        }.padding(.top, 4).padding(.bottom, 4)
+                        }.padding(.top, 4).padding(.bottom, 12)
                         if field.kind == "single" || field.kind == "multi" {
                             ForEach(Array((field.options ?? []).enumerated()), id: \.element.id) { index, option in
                                 Button {
@@ -170,11 +171,15 @@ struct MessageFormView: View {
                 }.font(.subheadline.weight(.medium))
                 }
             }
-        }.disabled(busy || closed).opacity(closed ? 0.5 : 1)
+        }.font(.system(size: 15)).disabled(busy || closed).opacity(closed ? 0.5 : 1)
         .tint(.primary)
         .submitLabel(form.stepwise == true && step + 1 < fields.count ? .next : .send)
         .onSubmit { advance() }
-        .onChange(of: form.state) { _, state in if state != "pending" { releaseFocus(); error = "" } }
+        .onChange(of: focused) { _, field in
+            if let field { activeField = field }
+            else if !busy && form.state == "pending" { activeField = nil }
+        }
+        .onChange(of: form.state) { _, state in if state != "pending" { releaseFocus(restore: activeField != nil); error = "" } }
         .onDisappear { secrets.removeAll() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { secrets.removeAll() } }
     }
@@ -183,12 +188,16 @@ struct MessageFormView: View {
         Text(String(UnicodeScalar(65 + index)!)).font(.system(size: 13, weight: .medium))
             .foregroundStyle(selected ? Color.white : Color.secondary)
             .frame(width: 24, height: 24)
-            .background(selected ? Color.blue : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Color.blue : Color.primary.opacity(0.08), lineWidth: 1))
+            .background(selected ? Theme.formAccent : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Theme.formAccent : Color.primary.opacity(0.08), lineWidth: 1))
     }
 
-    private func releaseFocus() {
-        if focused != nil { focused = nil; returnFocus() }
+    private func releaseFocus(restore: Bool = false) {
+        if focused != nil || restore {
+            focused = nil
+            activeField = nil
+            DispatchQueue.main.async { returnFocus() }
+        }
     }
 
     private var settledLabel: String {
@@ -235,6 +244,7 @@ struct MessageFormView: View {
     private func submit(action: String = "") {
         guard !busy && !closed && !submitted && form.state == "pending" else { return }
         guard valid(fields) else { error = L10n.text("desktop.form_invalid"); return }
+        let answeringField = focused
         busy = true
         error = ""
         Task {
@@ -244,11 +254,14 @@ struct MessageFormView: View {
                 if let sendAnswer { response = try await sendAnswer(values, secrets, action) }
                 else { response = try await queues.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action) }
                 secrets.removeAll()
-                releaseFocus()
+                releaseFocus(restore: answeringField != nil)
                 closedResponse = response.state == "closed"
                 submitted = response.state == "submitted"
                 await refresh()
-            } catch { self.error = L10n.text("desktop.form_failed") }
+            } catch {
+                self.error = L10n.text("desktop.form_failed")
+                if let answeringField { focused = answeringField }
+            }
         }
     }
 }
@@ -276,7 +289,7 @@ struct MessageFormPreview: View {
                     form.response = FormResponse(values: values, action: action)
                     return form
                 })
-            }.padding(16).background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 24)).padding(16)
+            }.padding(16).background(Theme.formSurface, in: RoundedRectangle(cornerRadius: 24)).padding(16)
             Button("Close question") { form.state = "closed" }.accessibilityIdentifier("preview-form-close")
             TextField("Message Fennec", text: $draft).focused($composerFocused).tint(.primary).accessibilityIdentifier("preview-composer").padding()
         }

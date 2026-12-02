@@ -245,7 +245,9 @@ struct RoutineChannelView: View {
                             if let proposal = message.proposal, proposal.isRoutine, let routine = proposal.watcher {
                                 Text(routine.displayTitle).fontWeight(.medium)
                             }
-                            MarkdownText(text: message.body ?? "")
+                            if message.form?.state == "submitted" || message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                                MarkdownText(text: message.body ?? "")
+                            }
                             ChannelMessageImages(projectID: projectID, message: message)
                             if let form = message.form {
                                 MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true })
@@ -255,7 +257,7 @@ struct RoutineChannelView: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                             .padding(message.form?.kind == "form" ? 16 : 0)
-                            .background(message.form?.kind == "form" ? Color.primary.opacity(0.045) : .clear, in: RoundedRectangle(cornerRadius: 24))
+                            .background(message.form?.kind == "form" ? Theme.formSurface : .clear, in: RoundedRectangle(cornerRadius: 24))
                     }
                     if channel?.working == true { ProgressView() }
                     if failed {

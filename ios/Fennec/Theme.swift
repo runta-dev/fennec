@@ -4,6 +4,8 @@ import UIKit
 /// Design tokens from ios/DESIGN.html. Dark is the primary look; every color
 /// has a light value so the app follows the system appearance.
 enum Theme {
+    static let formSurface = Color(light: 0xFFFFFF, dark: 0x1F1F1F)
+    static let formAccent = Color(hex: 0x116DD2)
     static let bg = Color(light: 0xFFFFFF, dark: 0x0E0D0C)
     static let surface = Color(light: 0xF3F1EE, dark: 0x1B1918)
     static let surface2 = Color(light: 0xE8E5E1, dark: 0x262321)
