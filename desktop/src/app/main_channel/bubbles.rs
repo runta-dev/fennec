@@ -313,7 +313,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             // FEN-426: Grok Bot's surface (18 px radius, 0.5 px edge); a
             // one-line message of the person's is still a pill (FEN-348).
             .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill), agent))
-            .when(row.form_card, |d| d.w(px(560.0)).p(px(16.0)).rounded(px(24.0)).bg(c("f_card")))
+            .when(row.form_card, |d| d.w(px(560.0)).p(px(16.0)).rounded(px(24.0)).when(crate::settings::get().dark, |d| d.bg(c("f_card"))))
             .map(|d| {
                 let key = row.key.clone();
                 let markdown = |id: String, body: SharedString| {

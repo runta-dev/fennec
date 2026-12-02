@@ -43,7 +43,7 @@ fn single_choice_advances_without_submit_button(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn settled_forms_remove_native_carets(cx: &mut TestAppContext) {
+fn settled_forms_stop_drawing_native_carets(cx: &mut TestAppContext) {
     use gpui::Focusable as _;
     use gpui_base::input::native_caret;
     let previous = native_caret::enabled();
@@ -124,15 +124,19 @@ fn form_long_labels_wrap_and_letters_align(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn form_other_is_directly_editable_and_enter_advances(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
     let (app, cx) = window(cx);
     let input = app.read_with(cx, |app, _| app.main.forms.borrow()[&("forms".into(), 1)].inputs["region"].clone());
     cx.update(|window, cx| input.update(cx, |input, cx| input.set_value("Old answer", window, cx)));
     cx.run_until_parked();
-    cx.update(|window, cx| input.update(cx, |input, cx| {
+    cx.update(|window, cx| {
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        input.update(cx, |input, cx| {
         input.set_value("Another recovery method", window, cx);
         cx.emit(InputEvent::Change);
         cx.emit(InputEvent::PressEnter { secondary: false, shift: false });
-    }));
+        });
+    });
     cx.run_until_parked();
     app.read_with(cx, |app, cx| {
         let drafts = app.main.forms.borrow();
@@ -144,6 +148,7 @@ fn form_other_is_directly_editable_and_enter_advances(cx: &mut TestAppContext) {
         assert!(values["region"].picks.is_empty());
     });
     assert!(cx.debug_bounds("form-input-1-name").is_some());
+    cx.update(|window, cx| assert!(app.read(cx).main.input.read(cx).focus_handle(cx).is_focused(window)));
 }
 
 #[gpui::test]
