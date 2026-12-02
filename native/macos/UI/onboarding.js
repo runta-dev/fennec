@@ -405,9 +405,12 @@
       setMainChromeHidden(true);
       ensureFoxLoop();
       loginBtn.disabled = loginBusy;
-      loginBtn.textContent = loginBusy ? t('[[i18n:ui.connecting_to_runta]]') : t('[[i18n:ui.sign_in_to_runta]]');
       const connectingText = t('[[i18n:ui.connecting_to_runta]]');
       const showHint = !!loginMessage && loginMessage !== '[[i18n:ui.connecting_to_runta]]' && loginMessage !== connectingText;
+      // Once the code is on screen, Fennec is only waiting for the person to
+      // approve it in the browser; "Connecting…" would read as stuck.
+      const busyText = showHint ? t('[[i18n:ui.waiting_for_browser_confirmation]]') : connectingText;
+      loginBtn.textContent = loginBusy ? busyText : t('[[i18n:ui.sign_in_to_runta]]');
       loginHint.hidden = !showHint;
       loginHint.textContent = showHint ? loginMessage : '';
       return;

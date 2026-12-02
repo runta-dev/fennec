@@ -3691,6 +3691,13 @@
       "zh-CN": "前往 Runta 控制台查看余额与用量",
       "zh-TW": "前往 Runta 控制台查看餘額與用量"
     },
+    "ui.waiting_for_browser_confirmation": {
+      "en-US": "Waiting for you to confirm…",
+      "ja": "確認を待っています…",
+      "ko": "확인을 기다리는 중…",
+      "zh-CN": "等待你确认…",
+      "zh-TW": "等待你確認…"
+    },
     "ui.waiting_for_cloud_takeover": {
       "en-US": "Waiting for cloud takeover",
       "ja": "クラウド実行を待機中",

@@ -85,6 +85,19 @@ assert.equal(bodyEl.classList.contains('is-onboarding'), true);
 nodes['#onboarding-login-btn'].onclick();
 assert.equal(sent.pop(), 'login');
 
+// 1b. The button says Connecting until the code shows, then that it waits for the
+// person's confirmation (the code is in the hint below it), not "Connecting…".
+context.window.renderLogin('[[i18n:ui.connecting_to_runta]]', true);
+assert.match(nodes['#onboarding-login-btn'].textContent, /connecting_to_runta/);
+assert.equal(nodes['#onboarding-login-hint'].hidden, true);
+context.window.renderLogin('[[i18n:ui.confirm_this_code_in_your_browser]]NY3M-7L3L', true);
+assert.match(nodes['#onboarding-login-btn'].textContent, /waiting_for_browser_confirmation/);
+assert.equal(nodes['#onboarding-login-btn'].disabled, true);
+assert.equal(nodes['#onboarding-login-hint'].hidden, false);
+assert.match(nodes['#onboarding-login-hint'].textContent, /NY3M-7L3L/);
+context.window.renderLogin('', false);
+assert.match(nodes['#onboarding-login-btn'].textContent, /sign_in_to_runta/);
+
 // 2. Signing in transitions into full-screen cloud setup with peeking mascot & progress.
 context.window.renderAuthorized();
 context.window.renderPreparation({ stage: 'connecting', status: '' });
