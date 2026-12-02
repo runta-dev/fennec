@@ -184,6 +184,15 @@ let pendingAgentRender = false;
 let agentEffortEditing = false;
 const finishEffortEditing=()=>{if(!agentEffortEditing)return;agentEffortEditing=false;requestAnimationFrame(()=>{if(pendingAgentRender&&!modelSaving&&!agentEffortEditing){pendingAgentRender=false;window.renderAgents(detectedAgents);}});};
 window.addEventListener('pointerup',finishEffortEditing);window.addEventListener('pointercancel',finishEffortEditing);window.addEventListener('keyup',finishEffortEditing);
+// Get started sends the user here when an agent still needs a model: open its
+// row (where the model picker is) and bring it into view.
+window.openAgentDetail = id => {
+  const head = document.querySelector(`#agent-list .agent-head[aria-controls="detail-${id}"]`);
+  if (!head) return;
+  if (expandedAgent !== id) head.click();
+  head.scrollIntoView?.({behavior:'smooth',block:'start'});
+};
+
 window.renderAgents = agents => {
   detectedAgents = agents;
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }

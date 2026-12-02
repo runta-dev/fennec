@@ -51,7 +51,10 @@ that state changes.
    agents, Codex and Claude Code first, then the others; a click sends
    `toggle-takeover:<agent>` (Codex Desktop keeps its restart confirmation).
    A chip whose agent has no local sign-in to copy says so and offers the
-   agent's sign-in instead. No supported agent installed: "Install Codex or
+   agent's sign-in instead. A selected chip whose route still needs a model
+   (`model_selection_required`, `model_unavailable`) says "Choose a model" and
+   opens that agent in the list, where its model picker is; it never waits on
+   "Connecting…" for a step only the user can take. No supported agent installed: "Install Codex or
    Claude Code, and Fennec will list it here." with the two install links.
 3. **Start it from your terminal.** Done when a cloud session of a selected
    agent has started since the selection (the session list). Not done, the

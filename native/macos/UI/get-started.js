@@ -118,6 +118,11 @@
         chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_sign_in]]"));
         chip.title = "[[i18n:ui.gs_no_sign_in_to_copy]]";
         chip.onclick = () => window.startAgentLogin(agent.id);
+      } else if (selected && route && ['model_selection_required', 'model_unavailable'].includes(route.status) && typeof window.openAgentDetail === 'function') {
+        // Without a model the agent never connects: point at its model picker
+        // instead of saying Connecting… forever (FEN-596).
+        chip.append(el('span', 'gs-chip-note', "[[i18n:ui.choose_a_model]]"));
+        chip.onclick = () => window.openAgentDetail(agent.id);
       } else if (selected) {
         chip.disabled = true; chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_connecting]]"));
       } else {
