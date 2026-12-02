@@ -67,6 +67,47 @@ func TestUsageTranslationsCompleteness(t *testing.T) {
 	}
 }
 
+func TestMenubarTranslationsCompleteness(t *testing.T) {
+	good := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"ui.settings": {
+			"en-US": "Settings",
+			"zh-CN": "设置",
+			"zh-TW": "設定",
+			"ja":    "設定",
+			"ko":    "설정",
+		},
+		"installation.install_here": {
+			"en-US": "Install Here",
+			"zh-CN": "安装到此处",
+			"zh-TW": "安裝到此處",
+			"ja":    "ここにインストール",
+			"ko":    "여기에 설치",
+		},
+		"desktop.only_en": {
+			"en-US": "Desktop only",
+		},
+	}}
+	if err := menubarTranslations(good); err != nil {
+		t.Fatal(err)
+	}
+	for _, missingLocale := range []string{"zh-CN", "zh-TW", "ja", "ko"} {
+		row := map[string]string{
+			"en-US": "Install Here",
+			"zh-CN": "安装到此处",
+			"zh-TW": "安裝到此處",
+			"ja":    "ここにインストール",
+			"ko":    "여기에 설치",
+		}
+		delete(row, missingLocale)
+		bad := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+			"installation.install_here": row,
+		}}
+		if menubarTranslations(bad) == nil {
+			t.Fatalf("missing %s menubar translation accepted", missingLocale)
+		}
+	}
+}
+
 func TestLocalizedReadmeDoesNotExemptOtherDocumentation(t *testing.T) {
 	links := []byte(`<a href="docs/README_ZH.md" lang="zh-CN">简体中文</a> · <a href="docs/README_ZH_TW.md" lang="zh-TW">繁體中文</a> · <a href="docs/README_JA.md" lang="ja">日本語</a> · <a href="docs/README_KO.md" lang="ko">한국어</a>`)
 	if err := sourceLanguage("README.md", links); err != nil {
