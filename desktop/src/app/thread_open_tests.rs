@@ -753,6 +753,19 @@ fn overview_opens_at_start_of_long_final_report(cx: &mut TestAppContext) {
             last.bottom() > view.bottom(),
             "long final report should extend past the viewport ({status})"
         );
+        // FEN-584: after `skeleton::reveal`'s 150 ms crossfade finishes, the
+        // scroll position must stay anchored at the start of the final report
+        // (not reset to 0 when the swap's leaving overlay disappears).
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let after_reveal = app.read_with(cx, |app, _| {
+            app.session_modal.as_ref().unwrap().scroll.offset().y
+        });
+        assert!(
+            (after_reveal - offset).abs() <= px(1.0),
+            "scroll offset must survive skeleton::reveal completion ({status}): before={offset:?}, after={after_reveal:?}"
+        );
         close(&app, cx);
     }
 }
