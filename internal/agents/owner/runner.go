@@ -433,6 +433,7 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 // fresh conversation's first message and of a reused one's next.
 func (r Runner) writeTurn(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage) {
 	loc := r.zone(project)
+	b.WriteString(r.routineConnectionContext(project, taken))
 	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil {
 		b.WriteString(needs)
 	}
@@ -657,6 +658,7 @@ func hasEvent(messages []board.MainMessage) bool {
 func (r Runner) followPrompt(project string, more []board.MainMessage, interrupted bool) string {
 	loc := r.zone(project)
 	text := followPrompt(more, interrupted, loc)
+	text += r.routineConnectionContext(project, more)
 	if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
 		text += needs
 	}
@@ -664,6 +666,19 @@ func (r Runner) followPrompt(project string, more []board.MainMessage, interrupt
 	writeFindings(&b, more, loc)
 	r.writeReview(&b, project, more)
 	return text + b.String()
+}
+
+func (r Runner) routineConnectionContext(project string, messages []board.MainMessage) string {
+	for _, message := range messages {
+		if message.Wake != nil && message.Wake.Kind == "routine-connection" {
+			text, err := r.Store.RoutineConnectionContext(project)
+			if err != nil {
+				return "\nCurrent service connections could not be read. Inspect routines before acting; do not send a reminder based on stale state.\n"
+			}
+			return text
+		}
+	}
+	return ""
 }
 
 func followPrompt(more []board.MainMessage, interrupted bool, loc *time.Location) string {

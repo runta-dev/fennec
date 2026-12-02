@@ -121,8 +121,9 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
-	Messages       []MainMessage            `json:"messages"`
-	NeedsFollowups map[string]NeedsFollowup `json:"needs_followups,omitempty"`
+	Messages            []MainMessage                 `json:"messages"`
+	NeedsFollowups      map[string]NeedsFollowup      `json:"needs_followups,omitempty"`
+	ConnectionFollowups map[string]ConnectionFollowup `json:"connection_followups,omitempty"`
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
@@ -222,6 +223,11 @@ func (s Store) readMain(project string) (MainChannel, error) {
 			return c, stateErr
 		}
 	}
+	if err == nil && c.ConnectionFollowups == nil {
+		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), &c.ConnectionFollowups); stateErr != nil && !errors.Is(stateErr, ErrNotFound) {
+			return c, stateErr
+		}
+	}
 	if c.Messages == nil {
 		c.Messages = []MainMessage{}
 	}
@@ -282,6 +288,9 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		return err
 	}
 	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), bare.ConnectionFollowups); err != nil {
 		return err
 	}
 	*channel = bare
