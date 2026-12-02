@@ -202,3 +202,23 @@ private struct FormRowStyle: ButtonStyle {
         configuration.label.background(configuration.isPressed ? Color.primary.opacity(0.12) : Color.clear)
     }
 }
+
+#if DEBUG
+extension MessageForm {
+    static func preview(_ kind: String?) -> MessageForm? {
+        guard let kind else { return nil }
+        let options = [FormOption(id: "sg", label: "Singapore"), FormOption(id: "jp", label: "Tokyo"), FormOption(id: "uk", label: "London")]
+        let choice = FormField(id: "region", label: "Choose a region", kind: kind == "multi" ? "multi" : "single", required: true, options: options, other: kind == "other")
+        var fields: [FormField] = []
+        switch kind {
+        case "single", "multi", "other": fields = [choice]
+        case "steps": fields = [choice, FormField(id: "name", label: "Your name", kind: "text", required: true)]
+        case "password": fields = [FormField(id: "token", label: "API key", kind: "password", required: true)]
+        case "fields": fields = [FormField(id: "street", label: "Street address", kind: "text", required: true), FormField(id: "city", label: "City", kind: "text", required: true), FormField(id: "postcode", label: "Postal code", kind: "text", required: true)]
+        case "task", "decision": break
+        default: return nil
+        }
+        return MessageForm(kind: ["task", "decision"].contains(kind) ? kind : "form", state: "pending", fields: fields, stepwise: kind == "steps")
+    }
+}
+#endif

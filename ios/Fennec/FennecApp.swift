@@ -18,7 +18,14 @@ struct FennecApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if app.auth.status == .restoring && !app.preview {
+                if let form = previewForm {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Please fill in the details below.")
+                            MessageFormView(projectID: "preview", messageID: 1, form: form) {}
+                        }.padding(24)
+                    }.environment(app.queues)
+                } else if app.auth.status == .restoring && !app.preview {
                     Theme.bg.ignoresSafeArea()
                 } else if app.auth.status == .signedIn || app.preview {
                     MainView()
@@ -78,5 +85,13 @@ struct FennecApp: App {
         }
         // FEN-234: iOS wakes the app now and then to read the home list.
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) { await BackgroundRefresh.run() }
+    }
+
+    private var previewForm: MessageForm? {
+        #if DEBUG
+        return MessageForm.preview(UserDefaults.standard.string(forKey: "PreviewMessageForm"))
+        #else
+        return nil
+        #endif
     }
 }
