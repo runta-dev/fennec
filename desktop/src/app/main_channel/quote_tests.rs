@@ -160,3 +160,26 @@ fn a_quote_jumps_back_to_the_original_and_lights_it(cx: &mut TestAppContext) {
     let original = cx.debug_bounds("main-message-3").expect("message 3 drawn");
     assert!(original.top() >= list.top() && original.bottom() <= list.bottom(), "message 3 in view");
 }
+
+#[gpui::test]
+fn image_only_message_offers_copy_image_without_opening_viewer(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.main.channel.messages = vec![serde_json::from_value(serde_json::json!({
+            "id": 41, "agent": true,
+            "attachments": [{"id": "menu-image", "name": "photo.png", "media_type": "image/png", "width": 200, "height": 100}]
+        })).unwrap()];
+        app.main.scroll.scroll_to_bottom();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let at = cx.debug_bounds("chat-image-menu-image").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.message_menu_open(), Some(41));
+        assert_eq!(app.context_menu_labels(), ["main_quote_reply", "context_copy_text", "context_copy_image"]);
+        assert!(app.image_viewer.is_none());
+    });
+}
