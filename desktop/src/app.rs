@@ -149,6 +149,7 @@ pub struct FennecWindow {
     usage: Option<usage_panel::Usage>,
     /// A usage read (with its retries) is under way.
     usage_reading: bool,
+    usage_reset: usage_panel::ResetState,
     /// Usages is redrawn once a minute while it is shown (#755).
     side_ticking: bool,
     /// THI-101: a status the user just set (Mark done / Reopen), shown at
@@ -346,6 +347,7 @@ impl FennecWindow {
             load_failed: Default::default(),
             usage: None,
             usage_reading: false,
+            usage_reset: Default::default(),
             side_ticking: false,
             route: None,
             terms: HashMap::new(),
@@ -2179,7 +2181,7 @@ impl FennecWindow {
 
     // ---------- project ----------
 
-    fn project(&self, p: &Project, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn project(&self, p: &Project, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // FEN-296: beside the channel this column is a plain "Sessions" list
         // of the open threads. Threads are filed by the owner agent, so there
         // is no New Request box, no Active/Done switch and no tag filter.
@@ -2380,7 +2382,7 @@ impl FennecWindow {
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.
-                    .when(usage, |d| d.child(self.usage_view()))
+                    .when(usage, |d| d.child(self.usage_view(window, cx)))
                     // FEN-434: the skeleton crossfades into the cards.
                     .when(sessions, |d| {
                         // FEN-549: a read that failed with nothing to show is

@@ -41,6 +41,61 @@ fn request(number: u64) -> Request {
 }
 
 #[gpui::test]
+fn usage_reset_requires_confirmation_and_applies_mock_result(cx: &mut TestAppContext) {
+    use super::usage_panel::Usage;
+    use serde_json::json;
+    let (app, cx) = window(cx);
+    let before = json!({"providers":[
+        {"provider":"codex","name":"Codex","plan":"pro","account":"reset-test",
+         "resets":{"count":2,"credit":"first"},
+         "windows":[{"name":"7 days","left":5,"span_secs":604800}]},
+        {"provider":"claude","name":"Claude Code","plan":"ultra","account":"claude-test",
+         "windows":[{"name":"7 days","left":50,"span_secs":604800}]}
+    ]});
+    app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Usage;
+        app.board_scope = Some(crate::board::Scope::default());
+        app.usage = Some(serde_json::from_value::<Usage>(before.clone()).unwrap());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("usage-use-reset-1").is_none());
+    assert!(cx.debug_bounds("usage-reset-confirm-0").is_none());
+    let button = cx.debug_bounds("usage-use-reset-0").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("usage-reset-confirm-0").is_some());
+    let cancel = cx.debug_bounds("usage-reset-cancel-0").unwrap();
+    cx.simulate_click(cancel.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("usage-reset-confirm-0").is_none());
+    cx.update(|_, cx| assert_eq!(app.read(cx).usage.as_ref().unwrap().providers[0].resets.as_ref().unwrap().count, 2));
+    let mut after = before;
+    after["providers"][0]["resets"] = json!({"count":1,"credit":"second"});
+    after["providers"][0]["windows"][0]["left"] = json!(100);
+    crate::board::test_board::set("/v1/usage/reset", json!({"code":"reset","usage":after}));
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    let confirm = cx.debug_bounds("usage-reset-confirm-0").unwrap();
+    cx.simulate_click(confirm.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let account = &app.read(cx).usage.as_ref().unwrap().providers[0];
+        assert_eq!(account.resets.as_ref().unwrap().count, 1);
+        assert_eq!(account.windows[0].left, 100.0);
+    });
+    crate::board::test_board::set("/v1/usage/reset", json!({"test_error":"offline"}));
+    let button = cx.debug_bounds("usage-use-reset-0").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    let confirm = cx.debug_bounds("usage-reset-confirm-0").unwrap();
+    cx.simulate_click(confirm.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(app.read(cx).usage.as_ref().unwrap().providers[0].resets.as_ref().unwrap().count, 1));
+    assert!(cx.debug_bounds("usage-use-reset-0").is_some());
+}
+
+#[gpui::test]
 fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx);
     assert!(cx.debug_bounds("titlebar").is_none(), "no title bar across the window");

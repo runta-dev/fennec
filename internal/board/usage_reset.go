@@ -1,0 +1,76 @@
+package board
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+type UsageResets struct {
+	Count  int    `json:"count"`
+	Credit string `json:"credit,omitempty"`
+}
+
+type UsageResetRequest struct {
+	Provider  string `json:"provider"`
+	Account   string `json:"account"`
+	Credit    string `json:"credit"`
+	Confirmed bool   `json:"confirmed"`
+}
+
+type UsageResetResult struct {
+	Code  string `json:"code"`
+	Usage Usage  `json:"usage"`
+}
+
+var usageResetMu sync.Mutex
+
+var SpendUsageReset func(ctx context.Context, home, account, credit string) (string, error)
+
+func (s Store) ResetSubscriptionUsage(ctx context.Context, in UsageResetRequest) (UsageResetResult, error) {
+	if in.Provider != "codex" || in.Account == "" || in.Credit == "" || !in.Confirmed {
+		return UsageResetResult{}, ErrInvalid
+	}
+	if !usageResetMu.TryLock() {
+		return UsageResetResult{Code: "busy", Usage: usage.read(ctx)}, nil
+	}
+	defer usageResetMu.Unlock()
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 55*time.Second)
+	defer cancel()
+	current := usage.fresh(work)
+	valid := false
+	for _, account := range current.Providers {
+		if account.Provider == in.Provider && account.Account == in.Account && account.Error == "" && account.Resets != nil && account.Resets.Count > 0 && account.Resets.Credit == in.Credit {
+			valid = true
+		}
+	}
+	if !valid || current.Error != "" || SpendUsageReset == nil {
+		return UsageResetResult{Code: "unavailable", Usage: current}, nil
+	}
+	code, err := SpendUsageReset(work, s.Home, in.Account, in.Credit)
+	if err != nil {
+		code = "unknown"
+	}
+	usage.askMagpieAgain("codex", in.Account)
+	updated := usage.fresh(work)
+	usage.accounts.bump()
+	return UsageResetResult{Code: code, Usage: updated}, nil
+}
+
+func (u *usageReader) fresh(ctx context.Context) Usage {
+	for {
+		u.mu.Lock()
+		flight := u.flight
+		if flight == nil {
+			u.at = time.Time{}
+			u.mu.Unlock()
+			return u.read(ctx)
+		}
+		u.mu.Unlock()
+		select {
+		case <-flight:
+		case <-ctx.Done():
+			return u.read(ctx)
+		}
+	}
+}

@@ -80,6 +80,7 @@ type ProviderUsage struct {
 	Plan     string        `json:"plan,omitempty"`
 	Account  string        `json:"account,omitempty"`
 	Windows  []UsageWindow `json:"windows"`
+	Resets   *UsageResets  `json:"resets,omitempty"`
 	// Error is why the account couldn't be read (signed out, refused);
 	// such an account has no windows.
 	Error  string    `json:"error,omitempty"`
@@ -121,7 +122,13 @@ type magpieQuota struct {
 	Kind     string `json:"kind"`
 	Plan     string `json:"plan"`
 	User     string `json:"user"`
-	Windows  []struct {
+	Resets   *struct {
+		Count *int `json:"count"`
+		Each  []struct {
+			ID string `json:"id"`
+		} `json:"each"`
+	} `json:"resets"`
+	Windows []struct {
 		Name      string    `json:"name"`
 		Used      float64   `json:"used"`
 		Remaining *float64  `json:"remaining"`
@@ -156,6 +163,12 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 			continue
 		}
 		p := ProviderUsage{Provider: q.Provider, Name: q.Name, Plan: q.Plan, Account: q.User, Error: q.Error, ReadAt: q.ReadAt, Windows: []UsageWindow{}}
+		if q.Provider == "codex" && q.Error == "" && q.Resets != nil && q.Resets.Count != nil && *q.Resets.Count >= 0 {
+			p.Resets = &UsageResets{Count: *q.Resets.Count}
+			if p.Resets.Count > 0 && q.User != "" && len(q.Resets.Each) > 0 {
+				p.Resets.Credit = q.Resets.Each[0].ID
+			}
+		}
 		if p.Name == "" {
 			p.Name = q.Provider
 		}
@@ -410,12 +423,15 @@ func (u *usageReader) refresh(done chan struct{}, stamp string, names []string, 
 // askMagpieAgain has Magpie read every account's usage now (POST
 // /v1/magpie/quotas/refresh, which it rate-limits itself), waiting for it.
 // A provider ("devin") has only its cards read; "" every card.
-func (u *usageReader) askMagpieAgain(provider string) {
+func (u *usageReader) askMagpieAgain(provider string, account ...string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	target := strings.TrimSuffix(u.url, "/quotas") + "/quotas/refresh"
 	if provider != "" {
 		target += "?provider=" + url.QueryEscape(provider)
+		if len(account) > 0 && account[0] != "" {
+			target += "&user=" + url.QueryEscape(account[0])
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
 	if err != nil {

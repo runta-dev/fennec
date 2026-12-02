@@ -139,6 +139,14 @@ func (s Store) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.SubscriptionUsage(r.Context()), nil)
 	})
+	mux.HandleFunc("POST /v1/usage/reset", func(w http.ResponseWriter, r *http.Request) {
+		var in UsageResetRequest
+		if !decode(w, r, &in) {
+			return
+		}
+		result, err := s.ResetSubscriptionUsage(r.Context(), in)
+		reply(w, result, err)
+	})
 	// FEN-472 (#839): the same once an account is added or removed in
 	// Magpie, or after 20 s (the desktop asks again while Usages shows).
 	mux.HandleFunc("GET /v1/usage/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
