@@ -1,6 +1,12 @@
-<h1 align="center">
-  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
-</h1>
+<div align="center">
+
+<p align="center">
+  <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
+</p>
+
+**あらゆるエージェントを、長時間のクラウド実行へ。**
+
+Codex、Claude Code、Antigravity などの CLI エージェントを、Mac とつながる常時稼働クラウドコンピュータ上で実行。Mac を閉じてもエージェントは動き続け、iPhone からいつでも状況を確認できます。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -8,6 +14,12 @@
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
   <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
   <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="Powered by Runta" /></a>
+</p>
+
+<p align="center">
+  <a href="https://runfennec.com/download/fennec/latest"><b>macOS 版をダウンロード</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/self-hosted/"><b>セルフホスト →</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>公式サイト →</b></a>
 </p>
 
 <p align="center">
@@ -25,17 +37,7 @@
   </sub>
 </p>
 
-<h2 align="center">あらゆるエージェントを、長時間のクラウド実行へ。</h2>
-
-<p align="center">
-  Codex、Claude Code、Antigravity などの CLI エージェントを、Mac とつながる常時稼働クラウドコンピュータ上で実行。Mac を閉じてもエージェントは動き続け、iPhone からいつでも状況を確認できます。
-</p>
-
-<h3 align="center">
-  <a href="https://runfennec.com/download/fennec/latest"><ins>macOS 版をダウンロード</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><ins>セルフホスト →</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><ins>公式サイト →</ins></a>
-</h3>
+</div>
 
 <p align="center">
   <img src="images/hero-loop.gif" alt="Mac で起動した Codex、Claude Code、Antigravity のセッションを 24/7 クラウドコンピュータへ引き継ぎ、Mac のスリープ中も作業を続けながら iPhone で確認する様子" width="960" />
@@ -176,9 +178,9 @@ curl -fsSL https://runfennec.com/install.sh | sh
 
 OS と CPU アーキテクチャに応じた最新安定版の `fen` を取得し、SHA256 を検証した上で `~/.local/bin` にインストールします。sudo も Go も不要です。直接ダウンロード：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`）および [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS ビルドは Developer ID 署名・公証済みです。
 
-### For Agent（Grok Bot &amp; CLI エージェント）
+### For Agent（Grok Bot、Muse、Dots などのパーソナルエージェント）
 
-Grok Bot やシェルを実行できるエージェントに以下のプロンプトを渡すと、`fen` のインストールとデバイスサインインを行えます：
+お使いのパーソナルエージェント（Grok Bot、Muse、Dots）やシェルを実行できるエージェントに以下のプロンプトを渡すと、`fen` のインストールとデバイスサインインを行えます：
 
 ```text
 Install and sign in to Fennec (`fen` CLI):

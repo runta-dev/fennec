@@ -1,6 +1,12 @@
-<h1 align="center">
-  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
-</h1>
+<div align="center">
+
+<p align="center">
+  <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
+</p>
+
+**Любой агент — для долгих задач.**
+
+Запускайте Codex, Claude Code, Antigravity и другие CLI-агенты на постоянном облачном компьютере, подключённом к вашему Mac. Закройте ноутбук — агенты продолжат работу, а iPhone будет держать вас в курсе.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -8,6 +14,12 @@
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
   <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
   <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="Powered by Runta" /></a>
+</p>
+
+<p align="center">
+  <a href="https://runfennec.com/download/fennec/latest"><b>Скачать для macOS</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/self-hosted/"><b>Свой сервер →</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>Сайт →</b></a>
 </p>
 
 <p align="center">
@@ -25,17 +37,7 @@
   </sub>
 </p>
 
-<h2 align="center">Любой агент — для долгих задач.</h2>
-
-<p align="center">
-  Запускайте Codex, Claude Code, Antigravity и другие CLI-агенты на постоянном облачном компьютере, подключённом к вашему Mac. Закройте ноутбук — агенты продолжат работу, а iPhone будет держать вас в курсе.
-</p>
-
-<h3 align="center">
-  <a href="https://runfennec.com/download/fennec/latest"><ins>Скачать для macOS</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><ins>Свой сервер →</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><ins>Сайт →</ins></a>
-</h3>
+</div>
 
 <p align="center">
   <img src="images/hero-loop.gif" alt="Сессии Codex, Claude Code и Antigravity, запущенные на Mac, переходят на облачный компьютер 24/7 и продолжают выполняться во время сна Mac, пока вы следите за ними с iPhone" width="960" />
@@ -176,9 +178,9 @@ curl -fsSL https://runfennec.com/install.sh | sh
 
 Устанавливает последнюю стабильную версию `fen` для вашей ОС и архитектуры в `~/.local/bin` с проверкой SHA256. Без sudo и без Go. Прямые ссылки: `https://runfennec.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) и [`checksums`](https://runfennec.com/download/fen/latest/checksums). Сборки для macOS подписаны Developer ID и нотаризованы.
 
-### Для агентов (Grok Bot и CLI-агенты)
+### Для агентов (Grok Bot, Muse, Dots и другие персональные агенты)
 
-Отправьте этот промпт Grok Bot или любому агенту с доступом к shell, чтобы установить `fen` и выполнить вход устройства:
+Отправьте этот промпт вашему персональному агенту (Grok Bot, Muse, Dots) или любому агенту с доступом к shell, чтобы установить `fen` и выполнить вход устройства:
 
 ```text
 Install and sign in to Fennec (`fen` CLI):

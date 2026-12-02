@@ -1,6 +1,12 @@
-<h1 align="center">
-  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
-</h1>
+<div align="center">
+
+<p align="center">
+  <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
+</p>
+
+**任意编程代理，长程云端运行。**
+
+在持久运行的云电脑上托管 Codex、Claude Code、Antigravity 等终端代理，并与你的 Mac 保持连接。合上笔记本，代理照常干活；用 iPhone 随时跟进。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -8,6 +14,12 @@
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
   <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
   <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="由 Runta 提供支持" /></a>
+</p>
+
+<p align="center">
+  <a href="https://runfennec.com/download/fennec/latest"><b>下载 macOS 正式版</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/self-hosted/"><b>自托管部署 →</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>官方网站 →</b></a>
 </p>
 
 <p align="center">
@@ -25,17 +37,7 @@
   </sub>
 </p>
 
-<h2 align="center">任意编程代理，长程云端运行。</h2>
-
-<p align="center">
-  在持久运行的云电脑上托管 Codex、Claude Code、Antigravity 等终端代理，并与你的 Mac 保持连接。合上笔记本，代理照常干活；用 iPhone 随时跟进。
-</p>
-
-<h3 align="center">
-  <a href="https://runfennec.com/download/fennec/latest"><ins>下载 macOS 正式版</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><ins>自托管部署 →</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><ins>官方网站 →</ins></a>
-</h3>
+</div>
 
 <p align="center">
   <img src="images/hero-loop.gif" alt="在 Mac 上启动 Codex、Claude Code 与 Antigravity 会话后交由云端 24/7 持续运行，Mac 休眠时代理继续工作，iPhone 实时跟进" width="960" />
@@ -176,9 +178,9 @@ curl -fsSL https://runfennec.com/install.sh | sh
 
 自动识别系统和架构，下载最新正式版 `fen`，校验 SHA256 后装到 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下载地址：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`），校验文件见 [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS 版本经过 Developer ID 签名和 Apple 公证。
 
-### For Agent（Grok Bot 及 CLI 代理）
+### For Agent（Grok Bot、Muse、Dots 等个人代理）
 
-将以下提示词发给 Grok Bot 或任意具备 shell 能力的代理，安装 `fen` 并完成设备登录：
+将以下提示词发给你的个人代理（Grok Bot、Muse、Dots）或任意具备 shell 能力的代理，安装 `fen` 并完成设备登录：
 
 ```text
 Install and sign in to Fennec (`fen` CLI):

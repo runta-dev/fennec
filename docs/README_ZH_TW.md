@@ -1,6 +1,12 @@
-<h1 align="center">
-  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
-</h1>
+<div align="center">
+
+<p align="center">
+  <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
+</p>
+
+**任何 Agent，長程雲端運行。**
+
+在持續運行的雲端電腦上執行 Codex、Claude Code、Antigravity 等 CLI Agent，並與你的 Mac 保持連線。闔上筆電，Agent 照常工作，透過 iPhone 隨時掌握進度。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -8,6 +14,12 @@
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
   <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
   <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="由 Runta 提供支援" /></a>
+</p>
+
+<p align="center">
+  <a href="https://runfennec.com/download/fennec/latest"><b>下載 macOS 版</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/self-hosted/"><b>自架部署 →</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>官方網站 →</b></a>
 </p>
 
 <p align="center">
@@ -25,17 +37,7 @@
   </sub>
 </p>
 
-<h2 align="center">任何 Agent，長程雲端運行。</h2>
-
-<p align="center">
-  在持續運行的雲端電腦上執行 Codex、Claude Code、Antigravity 等 CLI Agent，並與你的 Mac 保持連線。闔上筆電，Agent 照常工作，透過 iPhone 隨時掌握進度。
-</p>
-
-<h3 align="center">
-  <a href="https://runfennec.com/download/fennec/latest"><ins>下載 macOS 版</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><ins>自架部署 →</ins></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><ins>官方網站 →</ins></a>
-</h3>
+</div>
 
 <p align="center">
   <img src="images/hero-loop.gif" alt="在 Mac 上啟動 Codex、Claude Code 與 Antigravity 工作階段後交由雲端 24/7 持續執行，Mac 休眠時 Agent 繼續運作，iPhone 即時跟進" width="960" />
@@ -176,9 +178,9 @@ curl -fsSL https://runfennec.com/install.sh | sh
 
 自動偵測作業系統與架構，下載最新穩定版 `fen` 並驗證 SHA256 後安裝至 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下載位址：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`）與 [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS 版本皆經 Developer ID 簽章與公證。
 
-### For Agent（Grok Bot 與 CLI Agent）
+### For Agent（Grok Bot、Muse、Dots 等個人 Agent）
 
-將這段提示詞傳送給 Grok Bot 或任何具備 shell 能力的 Agent，即可安裝 `fen` 並完成裝置登入：
+將這段提示詞傳送給你的個人 Agent（Grok Bot、Muse、Dots）或任何具備 shell 能力的 Agent，即可安裝 `fen` 並完成裝置登入：
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
