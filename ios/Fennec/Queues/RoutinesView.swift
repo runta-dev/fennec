@@ -218,6 +218,7 @@ struct RoutineDetailView: View {
 }
 
 struct RoutineChannelView: View {
+    @FocusState private var composerFocused: Bool
     var projectID: String
     @State var draft: String
     @Environment(QueueStore.self) private var queues
@@ -247,12 +248,14 @@ struct RoutineChannelView: View {
                             MarkdownText(text: message.body ?? "")
                             ChannelMessageImages(projectID: projectID, message: message)
                             if let form = message.form {
-                                MessageFormView(projectID: projectID, messageID: message.id, form: form) { await load() }
+                                MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true })
                             }
                             if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
                                 proposalActions(message.id, proposal)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(message.form?.kind == "form" ? 16 : 0)
+                            .background(message.form?.kind == "form" ? Color.primary.opacity(0.045) : .clear, in: RoundedRectangle(cornerRadius: 24))
                     }
                     if channel?.working == true { ProgressView() }
                     if failed {
@@ -265,6 +268,7 @@ struct RoutineChannelView: View {
             .safeAreaInset(edge: .bottom) {
                 HStack(alignment: .bottom) {
                     TextField(L10n.text("desktop.routine_message"), text: $draft, axis: .vertical).lineLimit(1...6)
+                        .focused($composerFocused).tint(.primary)
                     Button { Task { await send() } } label: { Image(systemName: "arrow.up") }
                         .buttonStyle(.bordered).disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel(L10n.text("desktop.send"))

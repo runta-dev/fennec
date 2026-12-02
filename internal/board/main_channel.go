@@ -201,6 +201,16 @@ func (s Store) Main(project string) (channel MainChannel, readErr error) {
 	if err != nil {
 		return c, err
 	}
+	changed, err := s.closeStaleForms(project, c)
+	if err != nil {
+		return c, err
+	}
+	if changed {
+		c, err = s.readMain(project)
+		if err != nil {
+			return c, err
+		}
+	}
 	for _, message := range c.Messages {
 		for _, attachment := range message.Attachments {
 			if attachment.Thumbnail != "" {
@@ -593,7 +603,7 @@ func (c MainChannel) After(id int) MainChannel {
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
 	messages := make([]MainMessage, 0, len(c.Messages)-i)
 	for _, message := range c.Messages[:i] {
-		if message.Computer != nil || message.Proposal != nil {
+		if message.Computer != nil || message.Proposal != nil || message.Form != nil {
 			messages = append(messages, message)
 		}
 	}

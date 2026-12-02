@@ -2,6 +2,7 @@ package board
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 )
@@ -61,6 +62,16 @@ func (s Store) registerFormRoutes(mux *http.ServeMux) {
 		}
 		message, err := s.SubmitForm(request.PathValue("id"), id, submission)
 		clear(submission.Secrets)
+		if errors.Is(err, ErrConflict) || errors.Is(err, ErrDecided) {
+			if channel, readErr := s.Main(request.PathValue("id")); readErr == nil {
+				for _, current := range channel.Messages {
+					if current.ID == id && current.Form != nil && current.Form.State != "pending" {
+						message, err = current, nil
+						break
+					}
+				}
+			}
+		}
 		if err != nil {
 			writeError(writer, err)
 			return

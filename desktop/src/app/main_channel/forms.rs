@@ -25,7 +25,15 @@ impl FennecWindow {
 
     pub(super) fn form_actions(&self, project: &str, id: u64, form: &board::MessageForm, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let key = (project.to_owned(), id);
+        let closed = form.state == "closed";
         if form.state != "pending" {
+            if let Some(draft) = self.main.forms.borrow().get(&key) {
+                if draft.inputs.values().any(|input| input.read(cx).focus_handle(cx).is_focused(window)) {
+                    self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                }
+            }
+        }
+        if form.state != "pending" && !closed {
             self.main.forms.borrow_mut().remove(&key);
             return vec![self.state_badge(true, form_label(form), None, 12.0)];
         }
@@ -35,7 +43,7 @@ impl FennecWindow {
         }
         let mut drafts = self.main.forms.borrow_mut();
         let draft = drafts.entry(key.clone()).or_default();
-        let other_placeholder = t("form_other");
+        let other_placeholder = t("form_something_else");
         let language_changed = draft.other_placeholder != other_placeholder;
         draft.other_placeholder = other_placeholder.clone();
         for field in &form.fields {
@@ -44,7 +52,7 @@ impl FennecWindow {
                 if !draft.inputs.contains_key(&field.id) {
                     let input = cx.new(|cx| {
                         let mut input = InputState::new(window, cx).masked(field.kind == "password")
-                            .placeholder(if field.other { t("form_other") } else { String::new() });
+                            .placeholder(if field.other { t("form_something_else") } else { String::new() });
                         input.set_editor_style(Self::input_editor_style());
                         input
                     });
@@ -64,6 +72,7 @@ impl FennecWindow {
                                 }
                                 cx.notify();
                             }
+                            InputEvent::Focus | InputEvent::Blur => cx.notify(),
                             _ => {}
                         }
                     }));
@@ -72,13 +81,14 @@ impl FennecWindow {
                 if field.other && language_changed {
                     draft.inputs[&field.id].update(cx, |input, cx| input.set_placeholder(other_placeholder.clone(), window, cx));
                 }
+                draft.inputs[&field.id].update(cx, |input, cx| input.set_disabled(closed || draft.busy, cx));
             }
         }
-        let mut view = v_flex().w_full().min_w_0().gap(px(10.0)).text_size(px(13.0));
+        let mut view = v_flex().w_full().min_w_0().gap(px(2.0)).text_size(px(15.0));
         for (index, field) in form.fields.iter().enumerate() {
-            if form.stepwise && index != draft.step { continue; }
+            if form.stepwise && index != draft.step && !closed { continue; }
             let label = if field.required { format!("{} · {}", field.label, t("form_required")) } else { field.label.clone() };
-            view = view.child(div().font_weight(FontWeight::SEMIBOLD).child(label));
+            view = view.child(div().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).mt(px(4.0)).mb(px(12.0)).child(label));
             if let Some(target) = &field.r#use {
                 view = view.child(div().text_size(px(11.0)).child(t("form_secret_use").replace("{destination}", &target.url)));
             }
@@ -88,20 +98,19 @@ impl FennecWindow {
                 let field_id = field.id.clone();
                 let draft_key = key.clone();
                 let single = field.kind == "single";
-                let immediate = single && form.fields.len() == 1;
+                let immediate = single && (form.fields.len() == 1 || form.stepwise);
                 let form_copy = form.clone();
                 view = view.child(h_flex()
                     .id(SharedString::from(format!("form-{id}-{}-{}", field.id, option.id)))
                     .debug_selector({ let selector = format!("form-{id}-{}-{}", field.id, option.id); move || selector.clone() })
-                    .w_full().min_w_0().items_start().py(px(9.0)).px(px(6.0)).gap(px(12.0))
-                    .border_b_1().border_color(c("f_field")).cursor_pointer()
-                    .hover(|style| style.bg(c("f_field")))
-                    .active(|style| style.bg(ui::secondary_press()))
+                    .group("form-choice")
+                    .w_full().min_w_0().items_start().min_h(px(40.0)).py(px(8.0)).gap(px(10.0)).rounded(px(14.0))
+                    .when(!closed && !draft.busy, |row| row.cursor_pointer().hover(|style| style.bg(c("f_field"))).active(|style| style.bg(ui::secondary_press())))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         {
                             let mut drafts = this.main.forms.borrow_mut();
                             let draft = drafts.entry(draft_key.clone()).or_default();
-                            if draft.busy { return; }
+                            if draft.busy || closed { return; }
                             let value = draft.values.entry(field_id.clone()).or_default();
                             if single {
                                 value.picks = vec![pick.clone()];
@@ -114,19 +123,34 @@ impl FennecWindow {
                             } else { value.picks.push(pick.clone()); }
                             draft.error = None;
                         }
-                        if immediate { this.submit_form(draft_key.clone(), form_copy.clone(), "", window, cx); }
+                        if immediate { this.advance_form(draft_key.clone(), form_copy.clone(), window, cx); }
                         cx.notify();
                     }))
-                    .child(div().debug_selector({ let selector = format!("form-letter-{id}-{}-{}", field.id, option.id); move || selector.clone() }).w(px(20.0)).flex_shrink_0().font_weight(FontWeight::MEDIUM).child(((b'A' + option_index as u8) as char).to_string()))
-                    .child(div().debug_selector({ let selector = format!("form-label-{id}-{}-{}", field.id, option.id); move || selector.clone() }).flex_1().min_w_0().whitespace_normal().child(option.label.clone()))
+                    .child(form_letter(option_index, selected, !closed && !draft.busy).debug_selector({ let selector = format!("form-letter-{id}-{}-{}", field.id, option.id); move || selector.clone() }))
+                    .child(div().debug_selector({ let selector = format!("form-label-{id}-{}-{}", field.id, option.id); move || selector.clone() }).pt(px(2.0)).flex_1().min_w_0().whitespace_normal().child(option.label.clone()))
                     .when(selected, |row| row.child(ui::icon("check", 12.0, c("f_text")))));
             }
             if field.kind == "text" || field.kind == "password" || field.other {
                 if let Some(input) = draft.inputs.get(&field.id) {
-                    view = view.child(div().debug_selector({ let selector = format!("form-input-{id}-{}", field.id); move || selector.clone() }).h(px(30.0)).w_full().px(px(9.0)).rounded(px(7.0)).border_1()
-                        .border_color(c("f_field")).bg(c("background")).flex().items_center().child(Input::new(input)));
+                    let focused = input.read(cx).focus_handle(cx).is_focused(window);
+                    let selected = !input.read(cx).value().trim().is_empty();
+                    let focus = input.read(cx).focus_handle(cx);
+                    let mut row = h_flex().id(SharedString::from(format!("form-input-{id}-{}", field.id)))
+                        .debug_selector({ let selector = format!("form-input-{id}-{}", field.id); move || selector.clone() })
+                        .group("form-choice").min_h(px(40.0)).w_full().min_w_0().py(px(8.0)).gap(px(10.0)).rounded(px(14.0))
+                        .when(focused && !closed, |row| row.bg(c("f_field")))
+                        .when(!closed && !draft.busy, |row| row.cursor_text().hover(|row| row.bg(c("f_field"))).on_click(move |_, window, cx| focus.focus(window, cx)));
+                    if field.other {
+                        row = row.child(form_letter(field.options.len(), focused || selected, !closed && !draft.busy));
+                    } else {
+                        row = row.border_1().border_color(c("f_field"));
+                    }
+                    view = view.child(row.child(div().flex_1().min_w_0().child(Input::new(input))));
                 }
             }
+        }
+        if closed {
+            return vec![v_flex().w_full().child(view.opacity(0.5)).child(div().mt(px(10.0)).text_size(px(12.0)).text_color(c("f_muted")).child(t("form_closed"))).into_any_element()];
         }
         if let Some(error) = &draft.error { view = view.child(div().text_color(c("f_muted")).child(error.clone())); }
         let mut footer = h_flex().w_full().justify_end().gap(px(10.0));
@@ -134,9 +158,12 @@ impl FennecWindow {
             if draft.step > 0 {
                 let draft_key = key.clone();
                 footer = footer.child(quiet_message_button(SharedString::from(format!("form-back-{id}")), t("form_back"), window)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(draft) = this.main.forms.borrow_mut().get_mut(&draft_key) {
-                            if !draft.busy { draft.step = draft.step.saturating_sub(1); draft.error = None; }
+                            if !draft.busy {
+                                this.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                                draft.step = draft.step.saturating_sub(1); draft.error = None;
+                            }
                         }
                         cx.notify();
                     })));
@@ -152,12 +179,21 @@ impl FennecWindow {
                     .on_click(cx.listener(move |this, _, window, cx| this.submit_form(draft_key.clone(), form_copy.clone(), if task { "cannot" } else { "decline" }, window, cx))));
             }
             let next = form.stepwise && draft.step + 1 < form.fields.len();
-            let instant = form.fields.len() == 1 && form.fields[0].kind == "single" && !form.fields[0].other;
+            let shown = if form.stepwise { &form.fields[draft.step..draft.step + 1] } else { &form.fields[..] };
+            let instant = shown.len() == 1 && shown[0].kind == "single";
             if !instant || form.kind != "form" {
                 let draft_key = key.clone();
                 let form_copy = form.clone();
-                let label = if next { "form_next" } else if form.kind == "task" { "form_done" } else if form.kind == "decision" { "decision_approve" } else { "form_submit" };
-                footer = footer.child(message_button(SharedString::from(format!("form-submit-{id}")), Some("check"), t(label), window)
+                let label = if form.kind == "task" { "form_done" } else { "decision_approve" };
+                let button = if form.kind == "form" {
+                    let valid = form_values(draft, shown, cx).is_some();
+                    ui::compact_icon_button(SharedString::from(format!("form-send-{id}")), if next { "arrow-right" } else { "arrow-up" })
+                        .debug_selector(move || format!("form-send-{id}"))
+                        .when(!valid, |button| button.opacity(0.35))
+                } else {
+                    message_button(SharedString::from(format!("form-submit-{id}")), Some("check"), t(label), window)
+                };
+                footer = footer.child(button
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.advance_form(draft_key.clone(), form_copy.clone(), window, cx);
                     })));
@@ -167,12 +203,14 @@ impl FennecWindow {
     }
 
     fn advance_form(&mut self, key: (String, u64), form: board::MessageForm, window: &mut Window, cx: &mut Context<Self>) {
+        if self.main_message_mut(&key.0, key.1).and_then(|message| message.form.as_ref()).is_none_or(|form| form.state != "pending") { return; }
         {
             let mut drafts = self.main.forms.borrow_mut();
             let Some(draft) = drafts.get_mut(&key) else { return; };
             if draft.busy { return; }
             if form.stepwise && draft.step + 1 < form.fields.len() {
                 if form_values(draft, &form.fields[draft.step..draft.step + 1], cx).is_some() {
+                    self.main.input.read(cx).focus_handle(cx).focus(window, cx);
                     draft.step += 1;
                     draft.error = None;
                 } else { draft.error = Some(t("form_invalid")); }
@@ -185,6 +223,7 @@ impl FennecWindow {
     }
 
     fn submit_form(&mut self, key: (String, u64), form: board::MessageForm, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.main_message_mut(&key.0, key.1).and_then(|message| message.form.as_ref()).is_none_or(|form| form.state != "pending") { return; }
         let Some(scope) = self.board_scope.clone() else { return; };
         let payload = {
             let mut drafts = self.main.forms.borrow_mut();
@@ -204,10 +243,15 @@ impl FennecWindow {
                 scope.run(|| board::call("POST", &format!("/v1/projects/{}/main/forms/{}", posting.0, posting.1), Some(payload))))
                     .and_then(|value| serde_json::from_value::<board::MainMessage>(value).map_err(Into::into))
             }).await;
-            let _ = this.update_in(cx, |this, _, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 if this.board_scope.as_ref() != Some(&response_scope) { return; }
                 match answer {
                     Ok(message) => {
+                        if let Some(draft) = this.main.forms.borrow().get(&key) {
+                            if draft.inputs.values().any(|input| input.read(cx).focus_handle(cx).is_focused(window)) {
+                                this.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                            }
+                        }
                         this.main.forms.borrow_mut().remove(&key);
                         if let Some(current) = this.main_message_mut(&key.0, key.1) { current.form = message.form; }
                     }
@@ -219,6 +263,14 @@ impl FennecWindow {
             });
         }));
     }
+}
+
+fn form_letter(index: usize, selected: bool, interactive: bool) -> Div {
+    div().size(px(24.0)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.0))
+        .border_1().border_color(c("f_field")).bg(c("f_field").opacity(0.55)).text_color(c("f_muted")).text_size(px(13.0))
+        .when(selected, |badge| badge.bg(c("accent")).border_color(c("accent")).text_color(rgb(0xffffff)))
+        .when(interactive, |badge| badge.group_hover("form-choice", |badge| badge.bg(c("accent")).border_color(c("accent")).text_color(rgb(0xffffff))))
+        .child(((b'A' + index as u8) as char).to_string())
 }
 
 fn form_values(draft: &FormDraft, fields: &[board::FormField], cx: &App) -> Option<(HashMap<String, board::FormValue>, HashMap<String, String>)> {

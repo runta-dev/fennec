@@ -134,7 +134,7 @@ final class QueueStore {
         _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", ["author": author, "action": decision == "reject" ? "decline" : decision])
     }
 
-    func submitForm(_ project: String, message: Int, form: MessageForm, values: [String: FormValue], secrets: [String: String], action: String) async throws {
+    func submitForm(_ project: String, message: Int, form: MessageForm, values: [String: FormValue], secrets: [String: String], action: String) async throws -> MessageForm {
         let encoded = try JSONEncoder().encode(values)
         let fields = try JSONSerialization.jsonObject(with: encoded)
         var payload: [String: Any] = ["author": author, "values": fields, "secrets": secrets, "action": action]
@@ -147,7 +147,8 @@ final class QueueStore {
             guard let result = try JSONSerialization.jsonObject(with: Data(sealed.utf8)) as? [String: Any] else { throw URLError(.cannotParseResponse) }
             payload = result
         }
-        _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", payload)
+        struct Response: Decodable { var form: MessageForm }
+        return try JSONDecoder().decode(Response.self, from: try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", payload)).form
     }
 
     /// One refresh of the open queue: projects and its requests, read at

@@ -294,6 +294,9 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 				continue
 			}
 			form := *message.Form
+			if form.State == "closed" {
+				return ErrConflict
+			}
 			if form.State != "pending" {
 				return ErrDecided
 			}
@@ -424,31 +427,40 @@ func (s Store) appendFormResponse(project string, message MainMessage) error {
 	return err
 }
 
-func (s Store) retryFormResponses(project string) error {
-	channel, err := s.readMain(project)
-	if err != nil {
-		return err
-	}
+func (s Store) closeStaleForms(project string, channel MainChannel) (bool, error) {
+	changed := false
 	for _, message := range channel.Messages {
 		if message.Form != nil && message.Form.State == "pending" && message.Form.Number != 0 {
 			form := message.Form
 			request, requestErr := s.Request(project, form.Number)
-			stale := requestErr == nil && (request.Status == Resolved || request.Session != form.Session || form.QuestionID != "" && (request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil))
+			stale := requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Session != form.Session || form.QuestionID != "" && (!request.Asking() || request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil))
 			if stale || errors.Is(requestErr, ErrNotFound) {
 				_, err := s.changeMain(project, func(channel *MainChannel) error {
 					for index := range channel.Messages {
 						current := &channel.Messages[index]
 						if current.ID == message.ID && current.Form != nil && current.Form.State == "pending" {
 							current.Form.State = "closed"
+							channel.Next++
 						}
 					}
 					return nil
 				})
 				if err != nil {
-					return err
+					return changed, err
 				}
+				changed = true
 			}
 		}
+	}
+	return changed, nil
+}
+
+func (s Store) retryFormResponses(project string) error {
+	channel, err := s.Main(project)
+	if err != nil {
+		return err
+	}
+	for _, message := range channel.Messages {
 		if message.Form == nil || message.Form.State != "submitted" || message.Form.Delivered || message.Form.Number == 0 {
 			continue
 		}

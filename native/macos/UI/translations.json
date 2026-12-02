@@ -1,5 +1,8 @@
 {
   "messages": {
+    "desktop.form_something_else": {"en-US": "Something else", "zh-CN": "其他想法"},
+    "desktop.form_closed": {"en-US": "No longer needs an answer.", "zh-CN": "已无需回答。"},
+    "desktop.form_send": {"en-US": "Send answers", "zh-CN": "发送答案"},
     "desktop.form_submit": {"en-US": "Submit", "zh-CN": "提交"},
     "desktop.form_submitted": {"en-US": "Submitted", "zh-CN": "已提交"},
     "desktop.form_other": {"en-US": "Other", "zh-CN": "其他"},

@@ -12,7 +12,6 @@ final class MessageFormUITests: XCTestCase {
                 XCTAssertTrue(app.staticTexts["Please fill in the details below."].waitForExistence(timeout: 10))
                 if kind == "steps" {
                     app.staticTexts["Singapore"].tap()
-                    app.buttons["form-next"].tap()
                     XCTAssertTrue(app.staticTexts["Your name"].waitForExistence(timeout: 3))
                     app.buttons["form-back"].tap()
                     XCTAssertTrue(app.staticTexts["Choose a region"].exists)
@@ -42,7 +41,7 @@ final class MessageFormUITests: XCTestCase {
                 app.launch()
                 let other = app.textFields["form-other-input-region"]
                 XCTAssertTrue(other.waitForExistence(timeout: 10))
-                XCTAssertEqual(other.placeholderValue, language == "en-US" ? "Other" : "其他")
+                XCTAssertEqual(other.placeholderValue, language == "en-US" ? "Something else" : "其他想法")
                 let short = app.staticTexts["Singapore"]
                 let long = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Restore the latest backup")).firstMatch
                 XCTAssertGreaterThan(long.frame.height, short.frame.height * 2)
@@ -50,7 +49,8 @@ final class MessageFormUITests: XCTestCase {
                 XCTAssertLessThanOrEqual(long.frame.maxX, app.frame.maxX)
                 other.tap()
                 other.typeText("Another recovery method")
-                XCTAssertTrue(app.buttons["form-submit"].isEnabled)
+                XCTAssertFalse(app.buttons["form-submit"].exists)
+                XCTAssertFalse(app.buttons["form-send"].exists)
                 let screenshot = XCTAttachment(screenshot: app.screenshot())
                 screenshot.name = "ios-form-" + language + "-" + appearance + "-long-other"
                 screenshot.lifetime = .keepAlways

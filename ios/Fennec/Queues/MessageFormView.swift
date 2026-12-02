@@ -51,6 +51,7 @@ struct MessageFormView: View {
     var messageID: Int
     var form: MessageForm
     var refresh: () async -> Void
+    var returnFocus: () -> Void = {}
     @Environment(QueueStore.self) private var queues
     @Environment(\.scenePhase) private var scenePhase
     @State private var values: [String: FormValue] = [:]
@@ -59,16 +60,21 @@ struct MessageFormView: View {
     @State private var busy = false
     @State private var error = ""
     @State private var submitted = false
+    @State private var closedResponse = false
+    @State private var hovered: String?
+    @FocusState private var focused: String?
+
+    private var closed: Bool { form.state == "closed" || closedResponse }
 
     private var fields: [FormField] { form.fields ?? [] }
     private var shownFields: [FormField] {
-        if form.stepwise == true { return fields.indices.contains(step) ? [fields[step]] : [] }
+        if form.stepwise == true && !closed { return fields.indices.contains(step) ? [fields[step]] : [] }
         return fields
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if form.state != "pending" || submitted {
+            if (form.state != "pending" && !closed) || submitted {
                 HStack {
                     Spacer()
                     Text("✓ " + settledLabel).font(.caption).foregroundStyle(.secondary)
@@ -77,11 +83,11 @@ struct MessageFormView: View {
                 ForEach(shownFields) { field in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text(field.label).fontWeight(.semibold)
+                            Text(field.label).font(.system(size: 16, weight: .semibold))
                             if field.required == true {
                                 Text(L10n.text("desktop.form_required")).font(.caption).foregroundStyle(.secondary)
                             }
-                        }
+                        }.padding(.top, 4).padding(.bottom, 4)
                         if field.kind == "single" || field.kind == "multi" {
                             ForEach(Array((field.options ?? []).enumerated()), id: \.element.id) { index, option in
                                 Button {
@@ -96,24 +102,28 @@ struct MessageFormView: View {
                                     }
                                     values[field.id] = value
                                     error = ""
-                                    if fields.count == 1 && field.kind == "single" { submit() }
+                                    if field.kind == "single" && (fields.count == 1 || form.stepwise == true) { advance() }
                                 } label: {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        Text(String(UnicodeScalar(65 + index)!)).fontWeight(.medium).frame(width: 24)
-                                        Text(option.label).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                                        if values[field.id]?.picks?.contains(option.id) == true { Image(systemName: "checkmark") }
-                                    }.padding(.vertical, 9).contentShape(Rectangle())
+                                    HStack(alignment: .top, spacing: 10) {
+                                        letter(index, selected: values[field.id]?.picks?.contains(option.id) == true || hovered == field.id + option.id)
+                                        Text(option.label).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
+                                    }.padding(.vertical, 8).frame(minHeight: 40).contentShape(Rectangle())
                                 }.buttonStyle(FormRowStyle())
-                                Divider()
+                                .onHover { hovered = $0 ? field.id + option.id : nil }
                             }
                             if field.other == true {
-                                TextField(L10n.text("desktop.form_other"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
+                                HStack(spacing: 10) {
+                                    letter(field.options?.count ?? 0, selected: focused == field.id || !(values[field.id]?.other ?? "").isEmpty)
+                                    TextField(L10n.text("desktop.form_something_else"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
                                     var current = values[field.id] ?? FormValue()
                                     current.other = value
                                     if field.kind == "single" && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { current.picks = [] }
                                     values[field.id] = current
                                     error = ""
-                                })).textFieldStyle(.roundedBorder).accessibilityIdentifier("form-other-input-" + field.id)
+                                    })).textFieldStyle(.plain).focused($focused, equals: field.id).accessibilityIdentifier("form-other-input-" + field.id)
+                                }.padding(.vertical, 8).frame(minHeight: 40)
+                                    .background(focused == field.id ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 14))
+                                    .contentShape(Rectangle()).onTapGesture { if !closed && !busy { focused = field.id } }
                             }
                         } else if field.kind == "password" {
                             if let target = field.use {
@@ -122,17 +132,21 @@ struct MessageFormView: View {
                             SecureField(field.label, text: Binding(get: { secrets[field.id] ?? "" }, set: { secrets[field.id] = $0 }))
                                 .textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
                                 .textFieldStyle(.roundedBorder)
+                                .focused($focused, equals: field.id)
                         } else {
                             TextField(field.label, text: Binding(get: { values[field.id]?.text ?? "" }, set: { values[field.id] = FormValue(text: $0) }))
                                 .keyboardType(field.format == "email" ? .emailAddress : field.format == "number" ? .numbersAndPunctuation : .default)
                                 .textFieldStyle(.roundedBorder)
+                                .focused($focused, equals: field.id)
                         }
                     }
                 }
-                if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.secondary) }
+                if closed { Text(L10n.text("desktop.form_closed")).font(.caption).foregroundStyle(.secondary) }
+                if !closed && !error.isEmpty { Text(error).font(.caption).foregroundStyle(.secondary) }
+                if !closed {
                 HStack(spacing: 12) {
                     if form.stepwise == true {
-                        if step > 0 { Button(L10n.text("desktop.form_back")) { step -= 1; error = "" }.buttonStyle(.plain).accessibilityIdentifier("form-back") }
+                        if step > 0 { Button(L10n.text("desktop.form_back")) { releaseFocus(); step -= 1; error = "" }.buttonStyle(.plain).accessibilityIdentifier("form-back") }
                         Text("\(step + 1) / \(fields.count)").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -144,19 +158,36 @@ struct MessageFormView: View {
                         Button(L10n.text(form.kind == "task" ? "desktop.form_done" : "desktop.decision_approve")) {
                             submit(action: form.kind == "task" ? "done" : "approve")
                         }.buttonStyle(.bordered)
-                    } else if form.stepwise == true && step + 1 < fields.count {
-                        Button(L10n.text("desktop.form_next")) { advance() }.buttonStyle(.bordered).accessibilityIdentifier("form-next")
-                    } else if fields.count != 1 || fields.first?.kind != "single" || fields.first?.other == true {
-                        Button(L10n.text("desktop.form_submit")) { submit() }.buttonStyle(.bordered).accessibilityIdentifier("form-submit")
+                    } else if shownFields.count != 1 || shownFields.first?.kind != "single" {
+                        let next = form.stepwise == true && step + 1 < fields.count
+                        Button { advance() } label: {
+                            Image(systemName: next ? "arrow.right" : "arrow.up").frame(width: 32, height: 32)
+                        }.buttonStyle(FormRowStyle()).disabled(!valid(shownFields))
+                            .accessibilityLabel(L10n.text(next ? "desktop.form_next" : "desktop.form_send"))
+                            .accessibilityIdentifier(next ? "form-next" : "form-send")
                     }
                 }.font(.subheadline.weight(.medium))
+                }
             }
-        }.disabled(busy)
+        }.disabled(busy || closed).opacity(closed ? 0.5 : 1)
         .tint(.primary)
         .submitLabel(form.stepwise == true && step + 1 < fields.count ? .next : .send)
         .onSubmit { advance() }
+        .onChange(of: form.state) { _, state in if state != "pending" { releaseFocus(); error = "" } }
         .onDisappear { secrets.removeAll() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { secrets.removeAll() } }
+    }
+
+    private func letter(_ index: Int, selected: Bool) -> some View {
+        Text(String(UnicodeScalar(65 + index)!)).font(.system(size: 13, weight: .medium))
+            .foregroundStyle(selected ? Color.white : Color.secondary)
+            .frame(width: 24, height: 24)
+            .background(selected ? Color.blue : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Color.blue : Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private func releaseFocus() {
+        if focused != nil { focused = nil; returnFocus() }
     }
 
     private var settledLabel: String {
@@ -192,25 +223,27 @@ struct MessageFormView: View {
     }
 
     private func advance() {
-        guard !busy else { return }
+        guard !busy && !closed && !submitted && form.state == "pending" else { return }
         if form.stepwise == true && step + 1 < fields.count {
-            if valid(shownFields) { step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
+            if valid(shownFields) { releaseFocus(); step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
         } else {
             submit(action: form.kind == "task" ? "done" : form.kind == "decision" ? "approve" : "")
         }
     }
 
     private func submit(action: String = "") {
-        guard !busy else { return }
+        guard !busy && !closed && !submitted && form.state == "pending" else { return }
         guard valid(fields) else { error = L10n.text("desktop.form_invalid"); return }
         busy = true
         error = ""
         Task {
             defer { busy = false }
             do {
-                try await queues.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action)
+                let response = try await queues.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action)
                 secrets.removeAll()
-                submitted = true
+                releaseFocus()
+                closedResponse = response.state == "closed"
+                submitted = response.state == "submitted"
                 await refresh()
             } catch { self.error = L10n.text("desktop.form_failed") }
         }
@@ -219,7 +252,8 @@ struct MessageFormView: View {
 
 private struct FormRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Color.primary.opacity(0.12) : Color.clear)
+        configuration.label.background(configuration.isPressed ? Color.primary.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
     }
 }
 

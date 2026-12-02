@@ -3,6 +3,45 @@ use crate::{board, app::Route};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use gpui_base::input::InputEvent;
 
+#[gpui::test]
+fn closed_form_releases_focus_and_cannot_advance(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let (app, cx) = window(cx);
+    let input = app.read_with(cx, |app, _| app.main.forms.borrow()[&("forms".into(), 1)].inputs["region"].clone());
+    cx.update(|window, cx| {
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        app.update(cx, |app, cx| {
+            app.main.channel.messages[0].form.as_mut().unwrap().state = "closed".into();
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        assert!(!input.read(cx).focus_handle(cx).is_focused(window));
+        assert!(app.read(cx).main.input.read(cx).focus_handle(cx).is_focused(window));
+    });
+    let option = cx.debug_bounds("form-1-region-a").unwrap().center();
+    cx.simulate_click(option, Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let drafts = app.main.forms.borrow();
+        assert_eq!(drafts[&("forms".into(), 1)].step, 0);
+        assert!(drafts[&("forms".into(), 1)].values.is_empty());
+    });
+    assert!(cx.debug_bounds("form-send-1").is_none());
+}
+
+#[gpui::test]
+fn single_choice_advances_without_submit_button(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    assert!(cx.debug_bounds("form-send-1").is_none());
+    let option = cx.debug_bounds("form-1-region-a").unwrap().center();
+    cx.simulate_click(option, Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert_eq!(app.main.forms.borrow()[&("forms".into(), 1)].step, 1));
+    assert!(cx.debug_bounds("form-input-1-name").is_some());
+}
+
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
     cx.update(gpui_base::init);
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -43,7 +82,7 @@ fn form_long_labels_wrap_and_letters_align(cx: &mut TestAppContext) {
     assert!(long.size.height > short.size.height);
     assert!(long.right() <= row.right());
     for selector in ["form-letter-1-region-a", "form-letter-1-region-b", "form-letter-1-region-c"] {
-        assert_eq!(cx.debug_bounds(selector).unwrap().size.width, px(20.0));
+        assert_eq!(cx.debug_bounds(selector).unwrap().size.width, px(24.0));
     }
     assert!(cx.debug_bounds("form-input-1-region").is_some());
 }
@@ -54,10 +93,6 @@ fn form_other_is_directly_editable_and_enter_advances(cx: &mut TestAppContext) {
     let input = app.read_with(cx, |app, _| app.main.forms.borrow()[&("forms".into(), 1)].inputs["region"].clone());
     cx.update(|window, cx| input.update(cx, |input, cx| input.set_value("Old answer", window, cx)));
     cx.run_until_parked();
-    let option = cx.debug_bounds("form-1-region-a").unwrap().center();
-    cx.simulate_click(option, Modifiers::default());
-    cx.run_until_parked();
-    assert!(input.read_with(cx, |input, _| input.value().is_empty()));
     cx.update(|window, cx| input.update(cx, |input, cx| {
         input.set_value("Another recovery method", window, cx);
         cx.emit(InputEvent::Change);

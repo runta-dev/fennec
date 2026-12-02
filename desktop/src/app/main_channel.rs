@@ -1400,6 +1400,7 @@ impl FennecWindow {
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
             if let Some(form) = m.form.as_ref() {
                 rows.push(bubbles::Row {
+                    form_card: form.kind == "form" && matches!(form.state.as_str(), "pending" | "closed"),
                     key: row_key,
                     agent: m.agent,
                     at: m.at.clone(),

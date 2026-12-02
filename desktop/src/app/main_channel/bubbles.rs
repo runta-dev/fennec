@@ -19,6 +19,7 @@ pub(in crate::app) type MenuOpen = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut
 /// One message of the list, sent or on its way.
 #[derive(Default)]
 pub(in crate::app) struct Row {
+    pub form_card: bool,
     pub key: String,
     pub agent: bool,
     /// When it was sent (RFC 3339); now for a message on its way.
@@ -311,6 +312,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             // FEN-426: Grok Bot's surface (18 px radius, 0.5 px edge); a
             // one-line message of the person's is still a pill (FEN-348).
             .map(|d| ui::bubble_surface(d, c("f_text").opacity(fill), agent))
+            .when(row.form_card, |d| d.p(px(16.0)).rounded(px(24.0)))
             .map(|d| {
                 let key = row.key.clone();
                 let markdown = |id: String, body: SharedString| {
