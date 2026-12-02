@@ -316,9 +316,19 @@ func syncQueueAttachments(ctx context.Context, remote attachmentCaller, local bo
 			failures = append(failures, err)
 		}
 	}
+	pulled := 0
 	for _, missing := range pull {
 		raw, err := remote.call(ctx, "GET", fmt.Sprintf("/v1/attachments/%s/%d", missing.Attachment.ID, missing.Offset), nil)
 		if err != nil {
+			// FEN-581: a new Mac signing in to an account with many images
+			// pulls them for minutes. Running out of this exchange's image
+			// time after chunks landed is progress, not a broken link: the
+			// rest comes with the next exchange. Counting it as a failure
+			// kept the board "Offline" and new threads out of the Sessions
+			// list until every image had arrived.
+			if pulled > 0 && ctx.Err() != nil {
+				break
+			}
 			return err
 		}
 		var chunk board.AttachmentChunk
@@ -331,6 +341,7 @@ func syncQueueAttachments(ctx context.Context, remote attachmentCaller, local bo
 		if err = local.WriteAttachmentChunk(chunk); err != nil {
 			return err
 		}
+		pulled++
 	}
 	return errors.Join(failures...)
 }

@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/board"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"strings"
 	"testing"
+	"time"
 )
 
 type attachmentSyncProbe struct {
@@ -53,5 +56,78 @@ func TestAttachmentSyncMakesBoundedProgressPastFailedUpload(t *testing.T) {
 		if size != 32<<10 {
 			t.Fatalf("chunk too large: %d", size)
 		}
+	}
+}
+
+// pullProbe serves the cloud's chunks of the given attachments, and after
+// `serve` chunks waits out the exchange's image time, as a slow link does.
+type pullProbe struct {
+	cloud board.Store
+	serve int
+	calls int
+}
+
+func (p *pullProbe) call(ctx context.Context, _, path string, _ any) (json.RawMessage, error) {
+	p.calls++
+	if p.calls > p.serve {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	var id string
+	var offset int64
+	if _, err := fmt.Sscanf(strings.ReplaceAll(strings.TrimPrefix(path, "/v1/attachments/"), "/", " "), "%s %d", &id, &offset); err != nil {
+		return nil, err
+	}
+	chunk, err := p.cloud.ReadAttachmentChunkSize(id, offset, 256<<10)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(chunk)
+}
+
+func pullFixture(t *testing.T) (board.Store, []board.MissingAttachment) {
+	t.Helper()
+	cloud := board.Store{Home: t.TempDir()}
+	var missing []board.MissingAttachment
+	for i := 0; i < 2; i++ {
+		im := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+		im.SetNRGBA(0, 0, color.NRGBA{uint8(i), 1, 2, 255})
+		var data bytes.Buffer
+		if err := png.Encode(&data, im); err != nil {
+			t.Fatal(err)
+		}
+		a, err := cloud.SaveAttachment(data.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing = append(missing, board.MissingAttachment{Attachment: a})
+	}
+	return cloud, missing
+}
+
+// FEN-581: a new Mac pulling a large image backlog ran out of each
+// exchange's image time and the whole sync counted as failing ("Offline"),
+// though images were landing. Progress keeps the exchange healthy.
+func TestImagePullOutOfTimeAfterProgressIsNotAFailure(t *testing.T) {
+	cloud, missing := pullFixture(t)
+	mac := board.Store{Home: t.TempDir()}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	probe := &pullProbe{cloud: cloud, serve: 1}
+	if err := syncQueueAttachments(ctx, probe, mac, nil, missing); err != nil {
+		t.Fatalf("an image landed, yet the exchange failed: %v", err)
+	}
+	if probe.calls != 2 {
+		t.Fatalf("calls = %d", probe.calls)
+	}
+}
+
+func TestImagePullWithoutProgressStillFails(t *testing.T) {
+	cloud, missing := pullFixture(t)
+	mac := board.Store{Home: t.TempDir()}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := syncQueueAttachments(ctx, &pullProbe{cloud: cloud}, mac, nil, missing); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a link that moved nothing must still fail: %v", err)
 	}
 }
