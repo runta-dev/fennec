@@ -139,8 +139,11 @@ final class QueuesUITests: XCTestCase {
         XCTAssertTrue(running.waitForExistence(timeout: 10))
         running.press(forDuration: 1)
         XCTAssertFalse(app.buttons["Mark done"].exists)
-        app.tap()
-        running.tap()
+        app.terminate()
+        app.launch()
+        let title = app.staticTexts["Show times in the local time zone"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
         XCTAssertTrue(app.descendants(matching: .any)["thread-composer"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Mark done"].exists)
         shot(app, "fen621-running-thread")
