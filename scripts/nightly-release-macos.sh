@@ -50,6 +50,7 @@ existing=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .tag_name' 
 if [[ -z "$existing" ]]; then
   checks=$(gh run list -R "$repo" -w ci.yml --commit "$source_sha" --limit 1 --json databaseId -q '.[0].databaseId')
   [[ -n "$checks" ]]
+  build_url="https://github.com/$repo/actions/runs/$checks"
   gh run watch "$checks" -R "$repo" --exit-status --interval 30
   run=$(gh run list -R "$builder" -w fennec-release.yml --limit 100 --json databaseId,displayTitle,conclusion -q ".[] | select(.displayTitle == \"$title\" and .conclusion != \"failure\" and .conclusion != \"cancelled\") | .databaseId" | head -1)
   if [[ -z "$run" ]]; then
@@ -69,7 +70,7 @@ if [[ -z "$existing" ]]; then
   (cd "$work" && sha256sum -c SHA256SUMS)
   jq -e --arg sha "$source_sha" --arg version "$version" '.source_sha == $sha and .version == $version and .notarized == true' "$work/provenance.json"
   for kind in app dmg; do jq -e '.status == "Accepted"' "$work/notarization-$kind.json"; done
-  printf 'Nightly from main `%s`.\n\nBuilt, Developer ID signed, notarized, stapled and verified by the release pipeline.\n\n## Known limits\n\nApple Silicon only. Nightly builds are experimental. There is no in-app nightly channel selector; install manually.\n' "$source_sha" > "$work/notes.md"
+  printf 'Nightly from main %s.\n\nBuilt, Developer ID signed, notarized, stapled and verified by the release pipeline.\n\n## Known limits\n\nApple Silicon only. Nightly builds are experimental. There is no in-app nightly channel selector; install manually.\n' "$source_sha" > "$work/notes.md"
   gh release create "$tag" -R "$repo" --target "$source_sha" --prerelease --latest=false \
     --title "Fennec $version" --notes-file "$work/notes.md" \
     "$work"/*.dmg "$work"/*.zip "$work"/*-components.json "$work"/notarization-*.json "$work/provenance.json" "$work/SHA256SUMS"
@@ -81,6 +82,7 @@ fi
 for attempt in {1..60}; do
   location=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://runfennec.com/download/fennec/nightly || true)
   [[ "$location" == "https://runfennec.com/download/fennec/v$version/Fennec-$version-macos-arm64.dmg" ]] && break
+  echo "Waiting for the public nightly download ($attempt/60)"
   sleep 15
 done
 [[ "$location" == "https://runfennec.com/download/fennec/v$version/Fennec-$version-macos-arm64.dmg" ]]
