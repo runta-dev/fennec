@@ -95,3 +95,31 @@ func TestThreadCreateFollowsDispatch(t *testing.T) {
 		t.Fatalf("single: agent %q", r.Agent)
 	}
 }
+
+func TestAntigravityDispatchWithoutQuota(t *testing.T) {
+	project := board.Project{Dispatch: board.DispatchMultiple, Agents: []string{"claude", "codex", "agy"}}
+	now := time.Now()
+	cases := []struct {
+		name  string
+		asked string
+		left  float64
+		want  string
+	}{
+		{"plenty of known allowance", "", 90, "codex"},
+		{"normal known allowance wins the tie", "", 40, "codex"},
+		{"unknown allowance beats tight subscriptions", "codex", 5, "agy"},
+		{"explicit Antigravity selection is retained", "agy", 90, "agy"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			usage := dispatchUsage(map[string]float64{"claude": test.left, "codex": test.left})
+			if got := pickAgent(project, test.asked, usage, now); got != test.want {
+				t.Fatalf("agent = %q, want %q", got, test.want)
+			}
+		})
+	}
+	project.Dispatch, project.Agent = board.DispatchSingle, "agy"
+	if got := pickAgent(project, "codex", dispatchUsage(map[string]float64{"codex": 90}), now); got != "agy" {
+		t.Fatalf("single agent = %q, want agy", got)
+	}
+}
