@@ -301,6 +301,22 @@ func TestUnansweredConnectionWakeRetriesUntilReminderDelivered(t *testing.T) {
 	if state := channel.ConnectionFollowups["discord"]; state.Reminders != 1 {
 		t.Fatalf("delivery recorded incorrectly: %+v", state)
 	}
+	var oldChannel map[string]any
+	if err := readJSON(store.mainPath(project.ID), &oldChannel); err != nil {
+		t.Fatal(err)
+	}
+	legacyState := map[string]any{"discord": map[string]any{"last_wake": now, "attempts": 2}}
+	oldChannel["connection_followups"] = legacyState
+	if err := writeJSON(store.mainPath(project.ID), oldChannel); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(filepath.Join(store.MainDir(project.ID), "connection-followups.json"), legacyState); err != nil {
+		t.Fatal(err)
+	}
+	channel, err = store.Main(project.ID)
+	if err != nil || channel.ConnectionFollowups["discord"].Reminders != 1 {
+		t.Fatal("older writer erased delivery receipt", channel.ConnectionFollowups, err)
+	}
 	now = now.Add(24*time.Hour - time.Second)
 	if fired, err := store.FollowUpRoutineConnections(project.ID, "board-patrol", now); err != nil || fired {
 		t.Fatal("delivered reminder ignored backoff", fired, err)

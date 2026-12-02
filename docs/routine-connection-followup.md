@@ -27,7 +27,9 @@ State and wake creation share the channel lock. Concurrent patrols cannot stack
 duplicate wakes; newly affected services merge into an unhandled wake. Active
 owner work does not postpone scheduling: the wake queues for that owner. State
 persists across restarts and has a private compatibility backup for older
-channel writers. Intervals are anchored to recorded channel delivery, not proof
+channel writers. `connection-followups-v2.json` is authoritative for receipt and
+transition metadata that older writers cannot preserve in channel JSON or the
+original backup. Intervals are anchored to recorded channel delivery, not proof
 that the person read the message.
 
 Fresh, reused and interrupted owner turns re-read current connections when

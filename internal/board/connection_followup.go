@@ -120,7 +120,7 @@ func (s Store) FollowUpRoutineConnections(project, ingestion string, now time.Ti
 			if !exists || !state.due(now) {
 				continue
 			}
-			if pending != nil && (slices.Contains(pending.Wake.Connections, watcher.Name) || state.LastWake.Equal(pending.At)) {
+			if pending != nil && (state.WakeID == pending.ID || slices.Contains(pending.Wake.Connections, watcher.Name) || state.LastWake.Equal(pending.At)) {
 				if state.Attempts == 0 {
 					state.LastWake = pending.At
 					state.WakeID = pending.ID

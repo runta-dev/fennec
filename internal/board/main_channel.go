@@ -225,6 +225,14 @@ func (s Store) readMain(project string) (MainChannel, error) {
 			return c, stateErr
 		}
 	}
+	if err == nil {
+		var state map[string]ConnectionFollowup
+		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), &state); stateErr == nil {
+			c.ConnectionFollowups = state
+		} else if !errors.Is(stateErr, ErrNotFound) {
+			return c, stateErr
+		}
+	}
 	if err == nil && c.ConnectionFollowups == nil {
 		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), &c.ConnectionFollowups); stateErr != nil && !errors.Is(stateErr, ErrNotFound) {
 			return c, stateErr
@@ -299,6 +307,9 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		return err
 	}
 	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), bare.ConnectionFollowups); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), bare.ConnectionFollowups); err != nil {
 		return err
 	}
 	*channel = bare
