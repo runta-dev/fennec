@@ -81,8 +81,21 @@ pub(super) fn window_with<'a>(cx: &'a mut TestAppContext, project: &'static str,
         let mut app = FennecWindow::build(receive, window, cx, false);
         app.side_tab = SideTab::Agenda;
         app.projects = vec![Project { id: project.into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
-        let done = |n: u64, updated: &str| Request { number: n, title: format!("Done {n}"), status: "resolved".into(), updated: updated.into(), ..Default::default() };
-        app.requests.insert(project.into(), vec![done(5, "2026-12-01T10:00:00Z"), done(6, "2026-12-01T12:00:00Z")]);
+        let now = chrono::Utc::now();
+        let done = |n: u64, updated: chrono::DateTime<chrono::Utc>| Request {
+            number: n,
+            title: format!("Done {n}"),
+            status: "resolved".into(),
+            updated: updated.to_rfc3339(),
+            ..Default::default()
+        };
+        app.requests.insert(
+            project.into(),
+            vec![
+                done(5, now - chrono::Duration::days(2) - chrono::Duration::hours(2)),
+                done(6, now - chrono::Duration::days(2)),
+            ],
+        );
         app.route = Some(Route::Project(project.into()));
         app.main.switch_channel(main_draft(project), window, cx);
         app.main.project = Some(project.into());
@@ -301,7 +314,12 @@ fn narrow_rows_keep_text_and_metadata_readable(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## Now\n\n- [ ] Keep the agenda readable\n  - [x] Event lines follow the request and remain readable in a narrow sidebar (FEN-6)\n  - [x] 议程文字在窄侧栏里保持可读，编号与相对时间完整显示 (FEN-5)\n";
     let (_, cx) = window_with(cx, "fen496-layout", json!({"id": "AGENDA", "body": body}));
     open_fold(cx, "agenda-fold-1");
-    for width in [1200.0, 1600.0, 1200.0] {
+    // At 1200px the nested sub-item content box is ~168.5px (below the 180px
+    // preferred body basis), so metadata wraps cleanly below the text. At
+    // 1800px it is ~369px, leaving clear room for the 180px body basis plus
+    // "FEN-6" and "2 days ago" inline (1600px sits at ~302.5px, just 3.5px
+    // shy of keeping "2 days ago" inline).
+    for width in [1200.0, 1800.0, 1200.0] {
         cx.simulate_resize(size(px(width), px(1000.0)));
         cx.run_until_parked();
         for (row, text, number, time) in [
