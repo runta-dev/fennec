@@ -714,7 +714,7 @@ window.renderSignedOut = () => {
   selfHosted = false;
   renderAccountMenu();
   document.querySelector('#account-sign-out').hidden = true;
-  document.querySelector('#app-footer').hidden = false;
+  document.querySelector('#app-footer').hidden = true;
   window.resetAgentLogin?.();
   authorized = false;
   window.renderPairingAvailable?.(false);

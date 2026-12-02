@@ -70,13 +70,14 @@ that state changes.
    - unsupported shell: the line to add, with Copy.
    When it's done, the step says once how to leave and come back: "Ctrl+C
    detaches; the session keeps running. `fen` brings it back."
-4. **Optional: Fennec on your iPhone.** Done once an iPhone has signed in
-   with this Mac's pairing QR code (the Mac approves that pairing, so it
-   knows). Not done: the QR code. Not counted in "n of 3 done".
 
 The card hides itself once steps 1–3 are done, after showing them done for a
 moment. It returns only if no agent is selected for the cloud computer any
 more and the user hasn't hidden it.
+
+For signed-in Runta users, **Get Fennec iOS App** appears in the panel footer
+after the setup screen and checklist are out of the way. It opens the iPhone
+pairing dialog.
 
 ## Data
 
@@ -122,9 +123,6 @@ string in English and Simplified Chinese in `translations.json`.
   minute unless forced. An uncovered agent's reply carries the line to add
   for the user's shell.
 - Differences from the design:
-  - Step 4 is a link to the existing iPhone dialog without a done state. The
-    Mac only starts the device authorization; approval happens in the browser,
-    so Fennec cannot know whether an iPhone finished signing in.
   - An agent shadowed by the user's alias or function is explained but has no
     Fix: Fennec never overrides the user's aliases or functions
     ([agent-shims.md](agent-shims.md)), so Fix could not change the result.

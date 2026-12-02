@@ -220,11 +220,10 @@ t('preferences read before a save do not bring a hidden or finished card back', 
   s.prefs({ get_started_hidden: true }); s.prefs({}); assert.equal(s.card.hidden, true, 'a late snapshot cannot undo a confirmed hide');
 });
 
-t('the iPhone row opens the iPhone dialog', () => {
-  const s = load(); let opened = false; s.ctx.detectedAgents = [codex];
-  const button = { click: () => { opened = true; } };
-  s.ctx.document.querySelector = sel => (sel === '#get-ios-app' ? button : null);
-  s.prefs({}); s.card.byClass('gs-phone')[0].click(); assert.equal(opened, true);
+t('the setup checklist contains no iPhone action', () => {
+  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+  assert.equal(s.card.hidden, false);
+  assert.equal(s.card.byClass('gs-phone').length, 0);
 });
 
 t('a cloud computer prepared before shows the agents at once while it is checked again', () => {

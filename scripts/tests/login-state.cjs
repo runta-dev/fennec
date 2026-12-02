@@ -2,6 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const source=fs.readFileSync('native/macos/UI/panel.js','utf8');
 const html=fs.readFileSync('native/macos/UI/index.html','utf8');
 assert.equal((html.match(/class="[^"]*\blogin\b[^"]*"/g)||[]).length,1,'one login entry only');
+assert.match(html, /<div id="app-footer" class="app-footer" hidden>/, 'hide the iOS link before auth resolves');
 const elements=new Map();
 function element(key){if(!elements.has(key))elements.set(key,{hidden:false,disabled:false,textContent:'',attributes:{},classList:{add(){},remove(){},toggle(){}},setAttribute(name,value){this.attributes[name]=value},removeAttribute(name){delete this.attributes[name]},replaceChildren(){}});return elements.get(key);}
 const actions=[];
@@ -28,6 +29,7 @@ assert.equal(element('.header-login').attributes['data-i18n'],undefined,'user id
 assert.equal(element('#session-signin').hidden,true);
 assert.equal(element('.header-login').disabled,false);
 context.window.renderSignedOut();
+assert.equal(element('#app-footer').hidden,true,'sign out hides the iOS link again');
 assert.equal(element('#session-signin').hidden,false);
 assert.equal(element('#runtime-panel').hidden,true);
 assert.equal(element('.header-login').disabled,false);
@@ -46,7 +48,7 @@ context.window.renderProfile('someone@example.com');
 assert.equal(element('.header-login').attributes['data-i18n'],'ui.your_server','a Runta profile must not replace the server label');
 context.window.renderSignedOut();
 assert.equal(element('#logout span').attributes['data-i18n'],'ui.sign_out');
-assert.equal(element('#app-footer').hidden,false);
+assert.equal(element('#app-footer').hidden,true);
 context.window.renderAuthorized();
 assert.equal(element('.header-login').attributes['data-i18n'],'ui.account');
 assert.equal(element('#app-footer').hidden,false);
