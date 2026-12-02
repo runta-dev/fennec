@@ -126,14 +126,24 @@ completion must arrive through the real board poll. Write `main:PROJECT` to
 For a native input probe, write JSON to `/tmp/browser.png.computer.json`, then
 write `computer-probe:ID` to `/tmp/browser.png.request`. Supported actions are
 `inspect`, `click` (WebView point coordinates `x`, `y`), `type` (`text`), `tab`,
-`enter`, `paste` (`text`), `escape`, `scroll` (`delta`), `expand`, and `collapse`.
+`enter`, `paste` (`text`), `escape`, `scroll` (`delta`, positive downward),
+`mouseleave`, `expand`, and `collapse`.
 The isolated-worker `endpoint` action accepts only a loopback test URL.
 These hooks are disabled
 outside explicit background screenshot mode. They send native events to the
-test window, never global input. Paste uses an isolated process-local named
+test window, never global input. Scroll and mouseleave dispatch DOM events
+inside the real WebView; they validate noVNC forwarding and release, not a
+physical trackpad gesture. Paste uses an isolated process-local named
 pasteboard and the native Cmd+V path. It leaves the user's general pasteboard
 unchanged. The result records foreground PID and clipboard change count
 before/after, responder, window number, and native clipping geometry.
+
+`record-start` and `record-stop` save timestamped own-window PNG frames and
+separate WebView snapshots under `<SHOT>.recording` for at most 60 seconds.
+Encode using the timestamp sidecars, preserving missing-frame intervals.
+On an inactive macOS login session, own-window capture may omit WebKit's
+composited surface. Keep the two recordings separate and label this limitation;
+never assemble a replacement image and present it as a native screenshot.
 
 1. Verify the preview reports `interactive:false, viewOnly:true`. Typing or
    pasting there must not reach the remote page. Click the preview and verify

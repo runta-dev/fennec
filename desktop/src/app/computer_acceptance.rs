@@ -29,7 +29,6 @@ thread_local! { static RECORDING: RefCell<Option<Retained<AnyObject>>> = const {
 unsafe extern "C" {
     fn class_getClassMethod(class: *const AnyClass, selector: Sel) -> *mut std::ffi::c_void;
     fn method_setImplementation(method: *mut std::ffi::c_void, implementation: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
-    fn CGEventCreateScrollWheelEvent(source: *const std::ffi::c_void, units: u32, count: u32, ...) -> *mut std::ffi::c_void;
     fn CFRelease(value: *const std::ffi::c_void);
     fn CGWindowListCreateImage(bounds: Rect, option: u32, window: u32, image_option: u32) -> *mut std::ffi::c_void;
 }
@@ -208,13 +207,13 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
             "enter" => key(&window, "\r", 36, 0),
             "escape" => key(&window, "\u{1b}", 53, 0),
             "scroll" => {
-                let delta = command["delta"].as_i64().unwrap_or(-400) as i32;
-                let event = CGEventCreateScrollWheelEvent(std::ptr::null(), 0, 1, delta);
-                if !event.is_null() {
-                    let event_object: Retained<AnyObject> = msg_send![class!(NSEvent), eventWithCGEvent: event];
-                    let _: () = msg_send![web, scrollWheel: &*event_object];
-                    CFRelease(event);
-                }
+                let delta = command["delta"].as_i64().unwrap_or(400);
+                let script = NSString::from_str(&format!("(()=>{{const canvas=document.querySelector('canvas');const rect=canvas.getBoundingClientRect();canvas.dispatchEvent(new WheelEvent('wheel',{{deltaY:{delta},clientX:rect.x+rect.width/2,clientY:rect.y+rect.height/2,bubbles:true,cancelable:true}}));}})()"));
+                let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+            }
+            "mouseleave" => {
+                let script = NSString::from_str("document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))");
+                let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
             }
             "paste" => {
                 private_clipboard(command["text"].as_str().unwrap_or(""));
