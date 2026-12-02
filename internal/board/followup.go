@@ -37,6 +37,9 @@ func (s Store) StartLeftovers() (int, error) {
 		return 0, err
 	}
 	for _, p := range projects {
+		if p.Archived {
+			continue
+		}
 		list, err := s.requestEntries(p.ID)
 		if err != nil {
 			return len(started), err

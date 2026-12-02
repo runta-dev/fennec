@@ -69,7 +69,7 @@ final class QueueStore {
     func project(_ id: String) -> BoardProject? { projects.first { $0.id == id } }
     private func applyProjects(_ list: [BoardProject]) {
         let previous = selected?.id
-        projects = list
+        projects = list.filter { !$0.isArchived }
         if selected?.id != previous { sendFollow() }
     }
     func list(_ project: String) -> [BoardRequest] { requests[project] ?? [] }
@@ -412,7 +412,7 @@ final class QueueStore {
     fileprivate func loadCache() {
         guard let cache, let data = try? Data(contentsOf: cache),
               let saved = try? JSONDecoder().decode(Cached.self, from: data), !saved.projects.isEmpty else { return }
-        projects = saved.projects
+        projects = saved.projects.filter { !$0.isArchived }
         requests[saved.project] = saved.requests
         self.saved = saved
         loaded = true
@@ -815,20 +815,6 @@ final class QueueStore {
         } catch {
             actionError = L10n.text("desktop.check_repository")
             return nil
-        }
-    }
-
-    func delete(_ project: String) async -> Bool {
-        if core == nil { return true }
-        do {
-            _ = try await call("DELETE", "/v1/projects/\(project)")
-            projects.removeAll { $0.id == project }
-            requests[project] = nil
-            if selectedID == project { selectedID = projects.first?.id }
-            return true
-        } catch {
-            actionError = L10n.text("desktop.delete_queue_failed")
-            return false
         }
     }
 

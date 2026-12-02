@@ -1180,6 +1180,9 @@ impl FennecWindow {
     }
 
     pub(super) fn send_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.main.project.as_deref().is_some_and(|id| self.is_project_archived(id)) {
+            return;
+        }
         let Some(project) = self.main.project.clone() else { return };
         let text = self.main.input.read(cx).value().trim().to_owned();
         let key = self.main.key.clone();
@@ -1354,6 +1357,13 @@ impl FennecWindow {
             StyleRefinement::default().flex_1().min_h_0().w_full(),
             cx,
         );
+        let archived_project = self
+            .main
+            .project
+            .as_deref()
+            .filter(|id| self.is_project_archived(id))
+            .map(str::to_owned);
+        let is_archived = archived_project.is_some();
         v_flex()
             .id("main-drop-zone")
             .debug_selector(|| "main-drop-zone".into())
@@ -1363,12 +1373,14 @@ impl FennecWindow {
             .bg(c("background"))
             .border_1()
             .border_color(gpui::transparent_black())
-            .drag_over::<ExternalPaths>(|style, _, _, _| {
-                style.border_color(c("f_text").opacity(0.4)).bg(c("f_card"))
+            .when(!is_archived, |d| {
+                d.drag_over::<ExternalPaths>(|style, _, _, _| {
+                    style.border_color(c("f_text").opacity(0.4)).bg(c("f_card"))
+                })
+                .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                    this.drop_draft_images(this.main.key.clone(), paths, window, cx)
+                }))
             })
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                this.drop_draft_images(this.main.key.clone(), paths, window, cx)
-            }))
             // FEN-298: no header bar. FEN-318: no title bar over it either,
             // and nothing floating over the messages. FEN-436: another
             // project's messages fade in (frames from the window's render).
@@ -1380,7 +1392,55 @@ impl FennecWindow {
                     .opacity(super::screen_motion::project_opacity(std::time::Instant::now()))
                     .child(list),
             )
-            .child(self.main_composer(has_text, focused, &key, window, cx))
+            .child(if let Some(project_id) = archived_project {
+                self.archived_project_bar(project_id, cx)
+            } else {
+                self.main_composer(has_text, focused, &key, window, cx).into_any_element()
+            })
+            .into_any_element()
+    }
+
+    /// FEN-619: read-only footer shown in place of the composer when viewing an
+    /// archived project, with a single button to restore it.
+    fn archived_project_bar(&self, project_id: String, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .id("archived-project-bar")
+            .debug_selector(|| "archived-project-bar".into())
+            .w_full()
+            .flex_none()
+            .sep_t()
+            .px(px(20.0))
+            .py(px(14.0))
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(c("f_muted"))
+                    .child(t("archived_project_notice")),
+            )
+            .child(
+                div()
+                    .id("archived-unarchive-btn")
+                    .debug_selector(|| "archived-unarchive-btn".into())
+                    .flex_none()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(c("f_line"))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c("f_line")))
+                    .active(|s| s.bg(ui::press_bg()))
+                    .child(t("unarchive_project"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_project_archived(project_id.clone(), false, window, cx);
+                    })),
+            )
             .into_any_element()
     }
 

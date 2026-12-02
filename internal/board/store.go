@@ -123,6 +123,7 @@ type Worker struct {
 
 type Project struct {
 	Deleted     bool   `json:"deleted,omitempty"`
+	Archived    bool   `json:"archived,omitempty"`
 	ID          string `json:"id"`
 	Org         string `json:"org,omitempty"`
 	Key         string `json:"key"`
@@ -534,13 +535,14 @@ func (s Store) projectFile(path string) (Project, error) {
 	return p, nil
 }
 
-// ErrLastProject refuses to delete the board's only project (FEN-231): Fennec
-// always keeps at least one, so there is no "create your first project" page.
-var ErrLastProject = fmt.Errorf("%w: the last project can't be deleted", ErrConflict)
+// ErrLastProject refuses to delete or archive the board's only active project
+// (FEN-231, FEN-619): Fennec always keeps at least one, so there is no
+// "create your first project" page.
+var ErrLastProject = fmt.Errorf("%w: the last project can't be deleted or archived", ErrConflict)
 
 // DeleteProject persists a replicated tombstone. Existing sessions and files
 // remain intact, while the queue and its requests are no longer accessible.
-// The last project stays (ErrLastProject).
+// The last active project stays (ErrLastProject).
 func (s Store) DeleteProject(id string) error {
 	unlock, err := s.lock()
 	if err != nil {
@@ -556,8 +558,44 @@ func (s Store) DeleteProject(id string) error {
 	} else if len(live) <= 1 {
 		return ErrLastProject
 	}
+	if !p.Archived {
+		if active, err := s.activeProjectIDs(); err != nil {
+			return err
+		} else if len(active) <= 1 {
+			return ErrLastProject
+		}
+	}
 	p.Deleted = true
 	return s.commit(filepath.Join(s.projectDir(id), "project.json"), p)
+}
+
+// ArchiveProject sets a project's archived flag (FEN-619). Archived projects
+// keep all their data, threads, knowledge and channel history, while pausing
+// their owner agent and routines. The last active project can't be archived.
+func (s Store) ArchiveProject(id string, archived bool) (Project, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return Project{}, err
+	}
+	defer unlock()
+	p, err := s.Project(id)
+	if err != nil {
+		return p, err
+	}
+	if p.Archived == archived {
+		return p, nil
+	}
+	if archived {
+		active, err := s.activeProjectIDs()
+		if err != nil {
+			return p, err
+		}
+		if len(active) <= 1 {
+			return p, ErrLastProject
+		}
+	}
+	p.Archived = archived
+	return p, s.commit(filepath.Join(s.projectDir(id), "project.json"), p)
 }
 
 // DeleteRequest persists a replicated tombstone for request n (FEN-5). Its
@@ -782,7 +820,9 @@ func (s Store) HasProjects() bool {
 	return err != nil || len(live) > 0
 }
 
-// liveProjectIDs lists the projects that aren't deleted.
+// liveProjectIDs lists the projects that aren't deleted (including archived
+// ones: FEN-619 requires starter-project replenishment not to treat archived
+// projects as an empty board).
 func (s Store) liveProjectIDs() ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(s.root(), "projects"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -798,6 +838,24 @@ func (s Store) liveProjectIDs() ([]string, error) {
 		}
 	}
 	return live, nil
+}
+
+// activeProjectIDs lists the projects that are neither deleted nor archived.
+func (s Store) activeProjectIDs() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root(), "projects"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var active []string
+	for _, entry := range entries {
+		if !entry.IsDir() || !projectID.MatchString(entry.Name()) {
+			continue
+		}
+		if p, err := s.Project(entry.Name()); err == nil && !p.Archived {
+			active = append(active, entry.Name())
+		}
+	}
+	return active, nil
 }
 
 // addProject fills a new project's defaults and saves it. It runs under the
@@ -864,6 +922,13 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	next.ID, next.Next, next.Created = p.ID, p.Next, p.Created
 	next.Position = p.Position // ReorderProjects owns it (FEN-281)
 	next.Deleted = p.Deleted
+	if !p.Archived && next.Archived {
+		if active, err := s.activeProjectIDs(); err != nil {
+			return p, err
+		} else if len(active) <= 1 {
+			return p, ErrLastProject
+		}
+	}
 	if err = validProject(next); err != nil {
 		return p, err
 	}

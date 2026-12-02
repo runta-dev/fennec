@@ -81,6 +81,9 @@ pub struct Project {
     pub agents: Vec<String>,
     pub open: usize,
     pub needs_you: usize,
+    /// FEN-619: archived projects stay in the board with all history intact
+    /// but are hidden from the active sidebar list and shown read-only.
+    pub archived: bool,
 }
 
 impl Project {

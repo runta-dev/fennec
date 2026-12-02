@@ -10,7 +10,6 @@ struct QueueSettingsView: View {
     @State private var name = ""
     @State private var summary = ""
     @State private var repository = ""
-    @State private var confirmDelete = false
 
     var body: some View {
         if let project = queues.project(projectID) {
@@ -39,13 +38,6 @@ struct QueueSettingsView: View {
                             ListRow(icon: "book", title: L10n.text("desktop.knowledge"), showDivider: false) { trailing("") }
                         }.buttonStyle(.plain)
                     }
-                    // FEN-231: the last project can't be deleted.
-                    if queues.projects.count > 1 { ListCard {
-                        Button { confirmDelete = true } label: {
-                            ListRow(icon: "trash", iconColor: Theme.danger, title: L10n.text("desktop.delete_queue"), titleColor: Theme.danger, showDivider: false)
-                        }.buttonStyle(.plain)
-                        .accessibilityIdentifier("delete-queue")
-                    } }
                 }
                 .padding(16)
             }
@@ -55,12 +47,6 @@ struct QueueSettingsView: View {
             .toolbar(.hidden, for: .tabBar)
             .onAppear { name = project.name; summary = project.description ?? ""; repository = project.repository ?? "" }
             .task { await sessions.loadCloudAgentsIfStale() }
-            .alert(L10n.text("desktop.delete_queue_title", values: ["name": project.name]), isPresented: $confirmDelete) {
-                Button(L10n.text("desktop.delete_queue"), role: .destructive) {
-                    Task { if await queues.delete(project.id) { path.removeAll() } }
-                }
-                Button(L10n.text("desktop.cancel"), role: .cancel) {}
-            } message: { Text(L10n.text("desktop.delete_queue_detail")) }
             .queueActionAlert()
         }
     }

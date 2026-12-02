@@ -198,8 +198,16 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		// The project the watcher named goes first.
 		sort.SliceStable(projects, func(i, j int) bool { return projects[i] == first && projects[j] != first })
-		now := time.Now()
+		// FEN-619: archived projects pause owner wakes, reviews, and agenda work.
+		active := make([]string, 0, len(projects))
 		for _, p := range projects {
+			if proj, err := r.Store.Project(p); err != nil || proj.Archived {
+				continue
+			}
+			active = append(active, p)
+		}
+		now := time.Now()
+		for _, p := range active {
 			if running[p] || now.Before(retryAt[p]) {
 				continue
 			}
@@ -227,9 +235,9 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		// FEN-442: start the watcher reviews that are due (compares a
 		// deadline in memory until one passes or a trigger comes in).
-		r.tickReviews(time.Now(), projects)
+		r.tickReviews(time.Now(), active)
 		// FEN-471: the work sessions, on their own deadlines.
-		r.tickAgenda(time.Now(), projects)
+		r.tickAgenda(time.Now(), active)
 		first = ""
 		select {
 		case <-ctx.Done():
@@ -312,6 +320,9 @@ func (r Runner) noteEvents() {
 		return
 	}
 	for _, p := range projects {
+		if p.Archived {
+			continue
+		}
 		r.noteThreadChanges(p.ID, p.Key)
 		if n, err := r.Store.NoteMainEvents(p.ID); err != nil {
 			log.Printf("main channel %s: thread events: %v", p.ID, err)
@@ -826,7 +837,9 @@ func (r Runner) describeBoardWith(project string, full bool) string {
 	var others []string
 	for _, p := range projects {
 		if p.ID != project {
-			others = append(others, fmt.Sprintf("%s (%s)", p.Name, p.Key))
+			if !p.Archived {
+				others = append(others, fmt.Sprintf("%s (%s)", p.Name, p.Key))
+			}
 			continue
 		}
 		fmt.Fprintf(&b, "## Project %s (id %s, key %s)", p.Name, p.ID, p.Key)

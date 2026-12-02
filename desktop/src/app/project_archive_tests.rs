@@ -1,0 +1,125 @@
+//! FEN-619: project archiving from the sidebar context menu, the collapsible
+//! Archived section above the sidebar footer, read-only channel view, and
+//! unarchiving back to the sidebar.
+
+use super::context_menu::Target;
+use super::request_attachments::main_draft;
+use super::{FennecWindow, Route};
+use crate::board::{test_board, MainChannel, MainMessage, Project};
+use gpui::{point, px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
+use serde_json::json;
+
+fn test_window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
+    cx.update(gpui_base::init);
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let (_, receive) = async_channel::unbounded();
+        let mut app = FennecWindow::build(receive, window, cx, false);
+        app.projects = vec![
+            Project { id: "alpha".into(), name: "Alpha".into(), key: "ALP".into(), ..Default::default() },
+            Project { id: "beta".into(), name: "Beta".into(), key: "BET".into(), ..Default::default() },
+        ];
+        app.route = Some(Route::Project("alpha".into()));
+        app.main.switch_channel(main_draft("alpha"), window, cx);
+        app.main.project = Some("alpha".into());
+        let msg = MainMessage {
+            id: 1,
+            agent: false,
+            author: "shiqimei".into(),
+            at: "2026-12-02T15:00:00Z".into(),
+            body: "Hello".into(),
+            ..Default::default()
+        };
+        app.show_main(MainChannel { messages: vec![msg], handled: Some(1), next: 2, ..Default::default() }, false, cx);
+        app
+    });
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.run_until_parked();
+    (app, cx)
+}
+
+#[gpui::test]
+fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
+    let (app, cx) = test_window(cx);
+
+    // No archived section when 0 projects are archived.
+    assert!(cx.debug_bounds("rail-archived-section").is_none());
+    assert!(cx.debug_bounds("rail-queue-alpha").is_some());
+    assert!(cx.debug_bounds("rail-queue-beta").is_some());
+
+    // Right-click menu on active project offers Archive project and no Delete.
+    app.update_in(cx, |app, window, cx| {
+        app.open_context_menu(Target::Project("beta".into()), point(px(100.0), px(100.0)), window, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let labels = app.context_menu_labels();
+        assert!(labels.contains(&"archive_project"), "expected archive_project in {labels:?}");
+        assert!(!labels.contains(&"delete_queue"), "delete_queue must be removed: {labels:?}");
+    });
+
+    // Archive Beta: leaves main list, Archived section appears above footer.
+    test_board::set("/v1/projects/beta", json!({"id": "beta", "name": "Beta", "key": "BET", "archived": true}));
+    test_board::set("/v1/projects", json!([
+        {"id": "alpha", "name": "Alpha", "key": "ALP", "archived": false},
+        {"id": "beta", "name": "Beta", "key": "BET", "archived": true}
+    ]));
+    app.update_in(cx, |app, window, cx| {
+        app.set_project_archived("beta".into(), true, window, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-queue-alpha").is_some());
+    assert!(cx.debug_bounds("rail-queue-beta").is_none());
+    assert!(cx.debug_bounds("rail-archived-section").is_some());
+    assert!(cx.debug_bounds("rail-archived-toggle").is_some());
+    assert!(cx.debug_bounds("rail-archived-count").is_some());
+    assert!(cx.debug_bounds("rail-archived-list").is_none(), "collapsed by default");
+
+    // Last active project (Alpha) cannot be archived and hides Archive in menu.
+    app.update_in(cx, |app, window, cx| {
+        app.open_context_menu(Target::Project("alpha".into()), point(px(100.0), px(100.0)), window, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let labels = app.context_menu_labels();
+        assert!(!labels.contains(&"archive_project"), "last active project cannot be archived: {labels:?}");
+    });
+    app.update_in(cx, |app, window, cx| {
+        app.set_project_archived("alpha".into(), true, window, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.visible_projects().len(), 1);
+        assert_eq!(app.visible_projects()[0].id, "alpha");
+    });
+
+    // Expand Archived section in sidebar.
+    let toggle = cx.debug_bounds("rail-archived-toggle").unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-archived-list").is_some());
+    assert!(cx.debug_bounds("rail-archived-queue-beta").is_some());
+
+    // Open archived project: shows read-only bar with Unarchive button.
+    app.update_in(cx, |app, window, cx| {
+        app.route = Some(Route::Project("beta".into()));
+        app.main.project = Some("beta".into());
+        cx.notify();
+        let _ = window;
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("archived-project-bar").is_some());
+    assert!(cx.debug_bounds("archived-unarchive-btn").is_some());
+
+    // Click Unarchive button: Beta returns to active sidebar and Archived hides.
+    test_board::set("/v1/projects/beta", json!({"id": "beta", "name": "Beta", "key": "BET", "archived": false}));
+    test_board::set("/v1/projects", json!([
+        {"id": "alpha", "name": "Alpha", "key": "ALP", "archived": false},
+        {"id": "beta", "name": "Beta", "key": "BET", "archived": false}
+    ]));
+    let btn = cx.debug_bounds("archived-unarchive-btn").unwrap();
+    cx.simulate_click(btn.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-queue-beta").is_some());
+    assert!(cx.debug_bounds("rail-archived-section").is_none());
+    assert!(cx.debug_bounds("archived-project-bar").is_none());
+}

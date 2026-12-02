@@ -150,7 +150,7 @@ impl FennecWindow {
         let id = self
             .project_id()
             .or_else(|| self.local_state.last_queue.clone())
-            .filter(|id| self.projects.iter().any(|p| &p.id == id))
+            .filter(|id| self.projects.iter().any(|p| &p.id == id && !p.archived))
             .or_else(|| self.visible_projects().first().map(|p| p.id.clone()))?;
         Some(Route::Project(id))
     }
@@ -311,6 +311,138 @@ impl FennecWindow {
                     .child(Input::new(&self.search)),
             )
             .child(div().text_size(px(11.0)).text_color(c("f_muted")).child("⌘K"))
+    }
+
+    /// FEN-619: collapsible Archived projects group right above the sidebar
+    /// footer, aligned with Routines' Archived group (FEN-599) and Grok Bot's
+    /// Hidden Bots row. Hidden when no projects are archived.
+    fn rail_archived_section(
+        &self,
+        route: &Option<Route>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let archived = self.archived_projects();
+        if archived.is_empty() {
+            return None;
+        }
+        let open = self.archived_projects_open;
+        let chevron = ui::icon("chevron", 13.0, c("f_muted"));
+        let chevron = if open {
+            chevron
+        } else {
+            chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))
+        };
+        let rows: Vec<AnyElement> = if open {
+            archived
+                .iter()
+                .map(|p| {
+                    let selected = matches!(
+                        route,
+                        Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id))
+                            if id == &p.id
+                    );
+                    let id = p.id.clone();
+                    let detail: SharedString = match p.display_description() {
+                        d if d.trim().is_empty() => " ".into(),
+                        d => d.into(),
+                    };
+                    let icon = div()
+                        .relative()
+                        .size(px(RAIL_ITEM))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(!selected, |d| d.opacity(0.72))
+                        .child(
+                            div()
+                                .relative()
+                                .size(px(RAIL_ICON))
+                                .rounded_full()
+                                .child(ui::project_icon(p, RAIL_ICON)),
+                        )
+                        .into_any_element();
+                    self.context_row(
+                        self.rail_item(
+                            SharedString::from(format!("rail-archived-queue-{}", p.id)),
+                            p.display_name().into(),
+                            Some(detail),
+                            selected,
+                            icon,
+                            cx,
+                        ),
+                        context_menu::Target::Project(p.id.clone()),
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if !event.is_right_click() && !event.modifiers().control {
+                            if this.route == Some(Route::Project(id.clone())) {
+                                this.show_channel(window, cx);
+                            } else {
+                                this.go(Route::Project(id.clone()), window, cx);
+                            }
+                        }
+                    }))
+                    .into_any_element()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some(
+            v_flex()
+                .id("rail-archived-section")
+                .debug_selector(|| "rail-archived-section".into())
+                .w_full()
+                .flex_none()
+                .pb(px(2.0))
+                .child(
+                    div().w_full().px(px(ROW_INSET)).child(
+                        h_flex()
+                            .id("rail-archived-toggle")
+                            .debug_selector(|| "rail-archived-toggle".into())
+                            .w_full()
+                            .items_center()
+                            .gap(px(6.0))
+                            .px(px(10.0))
+                            .py(px(8.0))
+                            .rounded(px(8.0))
+                            .text_size(px(13.0))
+                            .text_color(c("f_muted"))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(c("f_line").opacity(0.5)))
+                            .active(|style| style.bg(ui::press_bg()))
+                            .child(div().flex_1().min_w_0().child(t("archived_projects")))
+                            .child(
+                                div()
+                                    .debug_selector(|| "rail-archived-count".into())
+                                    .flex_none()
+                                    .text_size(px(12.0))
+                                    .text_color(c("f_muted"))
+                                    .child(archived.len().to_string()),
+                            )
+                            .child(chevron)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.archived_projects_open = !this.archived_projects_open;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .when(open, |d| {
+                    d.child(
+                        v_flex()
+                            .id("rail-archived-list")
+                            .debug_selector(|| "rail-archived-list".into())
+                            .w_full()
+                            .max_h(px(220.0))
+                            .overflow_y_scroll()
+                            .gap(px(QUEUES_GAP))
+                            .pt(px(2.0))
+                            .pb(px(4.0))
+                            .children(rows),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     /// FEN-318: the sidebar's foot: who is signed in (a letter avatar and
@@ -630,6 +762,7 @@ impl FennecWindow {
                     }))
                     .children(queues),
             )
+            .children(self.rail_archived_section(&route, cx))
             .child(self.rail_footer(cx))
             // FEN-304: drag the right edge to resize, double-click for the default.
             .child(self.rail_resize_handle(cx))

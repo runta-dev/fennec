@@ -116,6 +116,14 @@ func (s Store) Handler() http.Handler {
 		err := s.DeleteProject(r.PathValue("id"))
 		reply(w, map[string]bool{"deleted": err == nil}, err)
 	})
+	mux.HandleFunc("POST /v1/projects/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.ArchiveProject(r.PathValue("id"), true)
+		reply(w, p, err)
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/unarchive", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.ArchiveProject(r.PathValue("id"), false)
+		reply(w, p, err)
+	})
 	mux.HandleFunc("PATCH /v1/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var change json.RawMessage
 		if decode(w, r, &change) {

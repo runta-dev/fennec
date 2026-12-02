@@ -57,6 +57,8 @@ mod typing_bubble_tests;
 #[cfg(test)]
 mod triggers_live_tests;
 #[cfg(test)]
+mod project_archive_tests;
+#[cfg(test)]
 mod agenda_live_tests;
 #[cfg(test)]
 mod knowledge_load_tests;
@@ -176,6 +178,8 @@ pub struct FennecWindow {
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
     routine_builtins_project: Option<String>,
     routine_archived_open: HashSet<String>,
+    /// FEN-619: whether the sidebar's Archived projects list is expanded.
+    archived_projects_open: bool,
     /// FEN-470: each project's agenda as last read.
     agenda: HashMap<String, agenda::Agenda>,
     /// FEN-482 (#786): per project, the agenda's top-level items opened to
@@ -366,6 +370,7 @@ impl FennecWindow {
             ingestion_feeds: HashMap::new(),
             routine_builtins_project: None,
             routine_archived_open: HashSet::new(),
+            archived_projects_open: false,
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
@@ -821,6 +826,17 @@ impl FennecWindow {
                 screen_motion::pin(t.parse().ok());
             }
             // FEN-436 (preview only): the dark/light switch, as Settings makes it.
+            (Some("archived-projects"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
+                self.archived_projects_open = which == "open";
+            }
+            (Some("project-menu"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
+                self.open_context_menu(
+                    context_menu::Target::Project(id.to_owned()),
+                    point(px(140.0), px(120.0)),
+                    window,
+                    cx,
+                );
+            }
             (Some("theme"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
                 crate::settings::set_dark(which == "dark");
             }
@@ -1256,13 +1272,21 @@ impl FennecWindow {
     }
 
     pub(crate) fn visible_projects(&self) -> Vec<&Project> {
-        let mut list: Vec<&Project> = self.projects.iter().collect();
+        let mut list: Vec<&Project> = self.projects.iter().filter(|p| !p.archived).collect();
         // FEN-281: an order just dragged in the rail shows until the board
         // has it, so a refresh already on its way can't undo the drop.
         if let Some(order) = &self.rail_drag.pending {
             list.sort_by_key(|p| order.iter().position(|id| id == &p.id).unwrap_or(usize::MAX));
         }
         list
+    }
+
+    pub(crate) fn archived_projects(&self) -> Vec<&Project> {
+        self.projects.iter().filter(|p| p.archived).collect()
+    }
+
+    pub(crate) fn is_project_archived(&self, id: &str) -> bool {
+        self.projects.iter().any(|p| p.id == id && p.archived)
     }
 
     /// Whether the board has loaded far enough to draw the window as it will

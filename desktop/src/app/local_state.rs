@@ -199,7 +199,7 @@ impl FennecWindow {
             return;
         };
         if self.route == Some(Route::Project(queue.clone()))
-            && !self.projects.iter().any(|p| p.id == queue)
+            && !self.projects.iter().any(|p| p.id == queue && !p.archived)
         {
             self.route = self
                 .visible_projects()

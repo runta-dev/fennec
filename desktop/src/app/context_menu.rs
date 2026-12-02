@@ -17,7 +17,8 @@ pub(super) enum Target {
 }
 #[derive(Clone)]
 enum Action {
-    DeleteProject(String),
+    ArchiveProject(String),
+    UnarchiveProject(String),
     DeleteRequest(String, u64),
     RenameProject(String),
     ProjectSettings(String),
@@ -34,11 +35,11 @@ enum Action {
 }
 impl Action {
     fn destructive(&self) -> bool {
-        matches!(self, Action::DeleteProject(_) | Action::DeleteRequest(..))
+        matches!(self, Action::DeleteRequest(..))
     }
-    /// Closing and deleting sit below a divider, apart from the other items.
+    /// Closing, archiving and deleting sit below a divider, apart from the other items.
     fn separated(&self) -> bool {
-        matches!(self, Action::CloseTab(_)) || self.destructive()
+        matches!(self, Action::CloseTab(_) | Action::ArchiveProject(_)) || self.destructive()
     }
 }
 struct Item {
@@ -108,6 +109,14 @@ impl FennecWindow {
     }
 
     /// FEN-366: the channel message whose menu is open.
+    #[cfg(test)]
+    pub(super) fn context_menu_labels(&self) -> Vec<&'static str> {
+        self.context_menu
+            .as_ref()
+            .map(|m| m.items.iter().map(|i| i.label).collect())
+            .unwrap_or_default()
+    }
+
     pub(super) fn message_menu_open(&self) -> Option<u64> {
         self.context_menu.as_ref().and_then(|m| m.message)
     }
@@ -142,7 +151,7 @@ impl FennecWindow {
         }))
     }
 
-    fn open_context_menu(
+    pub(super) fn open_context_menu(
         &mut self,
         target: Target,
         position: Point<Pixels>,
@@ -176,27 +185,37 @@ impl FennecWindow {
                 icon: "copy",
                 action: Action::CopyText(text),
             }],
-            Target::Project(id) => vec![
-                Item {
-                    label: "context_rename",
-                    icon: "context-rename",
-                    action: Action::RenameProject(id.clone()),
-                },
-                Item {
-                    label: "project_settings",
-                    icon: "gear",
-                    action: Action::ProjectSettings(id.clone()),
-                },
-            ]
-            .into_iter()
-            // FEN-231: Fennec always keeps one project; the board refuses
-            // deleting the last one.
-            .chain((self.projects.len() > 1).then_some(Item {
-                label: "delete_queue",
-                icon: "trash",
-                action: Action::DeleteProject(id),
-            }))
-            .collect(),
+            Target::Project(id) => {
+                if self.is_project_archived(&id) {
+                    vec![Item {
+                        label: "unarchive_project",
+                        icon: "archive",
+                        action: Action::UnarchiveProject(id),
+                    }]
+                } else {
+                    vec![
+                        Item {
+                            label: "context_rename",
+                            icon: "context-rename",
+                            action: Action::RenameProject(id.clone()),
+                        },
+                        Item {
+                            label: "project_settings",
+                            icon: "gear",
+                            action: Action::ProjectSettings(id.clone()),
+                        },
+                    ]
+                    .into_iter()
+                    // FEN-231 / FEN-619: Fennec always keeps at least one active
+                    // project; the board refuses archiving the last one.
+                    .chain((self.visible_projects().len() > 1).then_some(Item {
+                        label: "archive_project",
+                        icon: "archive",
+                        action: Action::ArchiveProject(id),
+                    }))
+                    .collect()
+                }
+            }
             Target::Terminal { session, tab } => {
                 let mut items = vec![Item {
                     label: "context_open_terminal",
@@ -291,7 +310,8 @@ impl FennecWindow {
             .map(|item| item.action.clone());
         self.dismiss_context_menu(true, cx);
         match action {
-            Some(Action::DeleteProject(id)) => self.delete_queue(id, window, cx),
+            Some(Action::ArchiveProject(id)) => self.set_project_archived(id, true, window, cx),
+            Some(Action::UnarchiveProject(id)) => self.set_project_archived(id, false, window, cx),
             Some(Action::DeleteRequest(project, number)) => {
                 self.delete_request(project, number, window, cx)
             }
@@ -338,43 +358,64 @@ impl FennecWindow {
         }
     }
 
-    fn delete_queue(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_project_archived(
+        &mut self,
+        id: String,
+        archived: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if archived && self.visible_projects().len() <= 1 {
+            return;
+        }
+        let Some(pos) = self.projects.iter().position(|p| p.id == id) else {
+            return;
+        };
+        if self.projects[pos].archived == archived {
+            return;
+        }
+        self.projects[pos].archived = archived;
+        if archived
+            && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Knowledge(p)) if p == &id)
+        {
+            self.route = self.home_route();
+            self.settings = Default::default();
+        }
+        if !archived && self.archived_projects().is_empty() {
+            self.archived_projects_open = false;
+        }
+        cx.notify();
         if crate::preview::active() {
             return;
         }
-        let Some(project) = self.projects.iter().find(|p| p.id == id) else {
-            return;
-        };
-        let title = tf("delete_queue_title", &[("name", &project.display_name())]);
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &title,
-            Some(&t("delete_queue_detail")),
-            &[t("cancel").as_str(), t("delete_queue").as_str()],
-            cx,
-        );
         let Some(scope) = self.board_scope.clone() else { return; };
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            if answer.await.ok() != Some(1) { return; }
-            let deleted_id = id.clone();
-            let result = cx.background_spawn(async move { worker_scope.run(|| {
-                board::call("DELETE", &format!("/v1/projects/{deleted_id}"), None)
-            }) }).await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; } match result {
-                Ok(_) => {
-                    this.deleted_projects.insert(id.clone());
-                    this.projects.retain(|p| p.id != id);
-                    this.requests.remove(&id);
-                    if matches!(&this.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Knowledge(p)) if p == &id) {
-                        this.route = this.home_route();
-                        this.settings = Default::default();
-                    }
-                    this.refresh_now(window, cx);
-                    cx.notify();
+            let target_id = id.clone();
+            let result = cx.background_spawn(async move {
+                worker_scope.run(|| {
+                    let body = serde_json::json!({ "archived": archived });
+                    board::call("PATCH", &format!("/v1/projects/{target_id}"), Some(body))
+                })
+            }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
                 }
-                Err(_) => this.say(t("delete_queue_failed"), cx),
-            } });
+                match result {
+                    Ok(_) => {
+                        this.refresh_now(window, cx);
+                    }
+                    Err(_) => {
+                        if let Some(p) = this.projects.iter_mut().find(|p| p.id == id) {
+                            p.archived = !archived;
+                        }
+                        let msg = if archived { "archive_project_failed" } else { "unarchive_project_failed" };
+                        this.say(t(msg), cx);
+                        cx.notify();
+                    }
+                }
+            });
         }));
     }
 

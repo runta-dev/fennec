@@ -40,9 +40,12 @@ struct BoardProject: Codable, Hashable, Identifiable {
     var needs_you: Int?
     var sync_status: String?
     var synced_at: String?
+    var archived: Bool?
+
+    var isArchived: Bool { archived ?? false }
 
     enum CodingKeys: String, CodingKey {
-        case id, org, key, name, description, repository, color, workers, dispatch, agent, agents, open, needs_you, sync_status, synced_at
+        case id, org, key, name, description, repository, color, workers, dispatch, agent, agents, open, needs_you, sync_status, synced_at, archived
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -61,6 +64,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
         needs_you = try c.decodeIfPresent(Int.self, forKey: .needs_you)
         sync_status = try c.decodeIfPresent(String.self, forKey: .sync_status)
         synced_at = try c.decodeIfPresent(String.self, forKey: .synced_at)
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived)
     }
     init(id: String, key: String, name: String, workers: [BoardWorker]) {
         self.id = id; self.key = key; self.name = name; self.workers = workers

@@ -80,6 +80,9 @@ func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Stor
 		want := map[string]bool{}
 		ids = nil
 		for _, p := range projects {
+			if p.Archived {
+				continue
+			}
 			patrol := Patrol{Store: store, Project: p.ID, Sessions: sessions, Log: tail}
 			want[patrol.Spec().Key()] = true
 			sup.Register(patrol)
@@ -149,6 +152,9 @@ func HandleRequests(ctx context.Context, sup IngestionControl, store board.Store
 		return
 	}
 	for _, p := range projects {
+		if p.Archived {
+			continue
+		}
 		reqs, err := store.TakeIngestionRequests(p.ID)
 		if err != nil {
 			log.Printf("ingestions %s: requests: %v", p.ID, err)
