@@ -14,6 +14,54 @@ import (
 	"time"
 )
 
+const appleEmailToken = "header.eyJlbWFpbCI6InRlc3RAZXhhbXBsZS5jb20ifQ.signature"
+
+func TestAppleMissingTokenEmailNeverStartsExchange(t *testing.T) {
+	for _, payload := range []string{`{}`, `{"email":null}`, `{"email":""}`, `{"email":"  "}`, `{"email":true}`, `invalid-json`} {
+		t.Run(payload, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+				requests.Add(1)
+				response.WriteHeader(http.StatusInternalServerError)
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			manager := New(ctx, &memoryCredentials{}, server.URL)
+			manager.http = server.Client()
+			state, err := manager.LoginNative("apple", NativeOAuthConfig{AuthURL: server.URL, BackendURL: server.URL, PublishableKey: "sb_publishable_test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			token := "header." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".signature"
+			if !manager.CompleteApple(token, state.Epoch) {
+				t.Fatal("callback refused")
+			}
+			state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.Status != "authorizing" })
+			if state.Error != "apple_email_required" || requests.Load() != 0 || state.URL != "" {
+				t.Fatalf("unsafe missing-email handling: %+v, requests=%d", state, requests.Load())
+			}
+			if strings.Contains(state.Detail, token) || !strings.Contains(state.Detail, "code=email_required") {
+				t.Fatal("unsafe diagnostic")
+			}
+		})
+	}
+}
+
+func TestAppleEmailGateAcceptsReturningAndRelayClaims(t *testing.T) {
+	for _, payload := range []string{`{"email":"returning@example.com"}`, `{"email":"relay@privaterelay.appleid.com","is_private_email":true}`} {
+		token := "header." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".signature"
+		if !appleTokenHasEmail(token) {
+			t.Fatal("email claim rejected without credential profile data")
+		}
+	}
+	for _, token := range []string{"malformed", "header.!invalid.signature", strings.Repeat("x", 16385)} {
+		if appleTokenHasEmail(token) {
+			t.Fatal("malformed token accepted")
+		}
+	}
+}
+
 func TestAppleWithoutEmailUsesFreshBrowserPKCE(t *testing.T) {
 	var challenge string
 	var registered, revoked atomic.Int32
@@ -66,7 +114,7 @@ func TestAppleWithoutEmailUsesFreshBrowserPKCE(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !manager.CompleteApple("native-token", state.Epoch) {
+	if !manager.CompleteApple(appleEmailToken, state.Epoch) {
 		t.Fatal("native callback refused")
 	}
 	state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.URL != "" })
@@ -130,7 +178,7 @@ func TestAppleCancellationExpiryAndProviderFailure(t *testing.T) {
 				manager.native.expires = time.Now().Add(-time.Second)
 				manager.mu.Unlock()
 			}
-			accepted := manager.CompleteApple("apple-token", state.Epoch)
+			accepted := manager.CompleteApple(appleEmailToken, state.Epoch)
 			if scenario == "cancel" || scenario == "expired" {
 				if accepted || manager.AppleNonce(state.Epoch) != "" {
 					t.Fatal("stale Apple authorization accepted")

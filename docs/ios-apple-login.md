@@ -90,6 +90,13 @@ continues to enforce pending-deletion restrictions and existing identity checks.
 
 ## Automated checks
 
+Native tokens without a nonempty email claim stop before any ID-token exchange
+or login-start request. The app explains how to reset Apple consent. This local
+payload check can only reject; Supabase still verifies the unmodified token.
+Credential profile email and authorizedScopes are not admission checks. If a
+token has email but the verified Supabase session does not, browser fallback
+remains available; no mailbox is inferred or backfilled.
+
 - `go test -race ./internal/account ./mobile`: verified-session registration,
   nonce binding, rejected tokens, cancellation, expiry, replay, and pending
   deletion restrictions.

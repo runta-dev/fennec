@@ -1018,6 +1018,10 @@
       "en-US": "Sign in with Apple",
       "zh-CN": "通过 Apple 登录"
     },
+    "ios.apple_email_required": {
+      "en-US": "Apple didn't provide an email address. In iPhone Settings → Apple Account → Sign in with Apple, stop using Fennec/Runta, then try again. You can share or hide your email.",
+      "zh-CN": "Apple 未提供邮箱。请前往 iPhone 设置 → Apple 账号 → 使用 Apple 登录，停用 Fennec/Runta 后重试。共享邮箱或隐藏邮箱均可。"
+    },
     "ios.google_signin": {
       "en-US": "Continue with Google",
       "zh-CN": "使用 Google 继续"

@@ -38,7 +38,7 @@ func TestAppleExchangeDiagnosticsPreserveStageAndRedactProviderData(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !manager.CompleteApple("private-identity-token", state.Epoch) {
+			if !manager.CompleteApple(appleEmailToken, state.Epoch) {
 				t.Fatal("callback rejected")
 			}
 			state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.Error != "" })

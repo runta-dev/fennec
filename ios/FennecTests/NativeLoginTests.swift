@@ -4,6 +4,16 @@ import XCTest
 @testable import Fennec
 
 final class NativeLoginTests: XCTestCase {
+    func testMissingAppleEmailShowsLocalizedConsentRecovery() {
+        XCTAssertEqual(RuntaAuth.message(for: "apple_email_required"), L10n.text("ios.apple_email_required"))
+        let english = L10n.text("ios.apple_email_required", language: "en-US")
+        let chinese = L10n.text("ios.apple_email_required", language: "zh-CN")
+        XCTAssertTrue(english.contains("Settings"))
+        XCTAssertTrue(english.contains("stop using Fennec/Runta"))
+        XCTAssertNotEqual(english, chinese)
+        XCTAssertNotEqual(chinese, "ios.apple_email_required")
+    }
+
     @MainActor
     func testAppleRequestAlwaysIncludesEmailAndNameScopes() {
         let request = ASAuthorizationAppleIDProvider().createRequest()

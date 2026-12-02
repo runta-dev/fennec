@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -43,6 +44,10 @@ func (m *Manager) CompleteApple(identityToken string, epoch uint64) bool {
 }
 
 func (m *Manager) exchangeApple(parent context.Context, epoch uint64, attempt *nativeAttempt, identityToken string) {
+	if !appleTokenHasEmail(identityToken) {
+		m.failDetail(epoch, "apple_email_required", "stage=id_token http=0 code=email_required time="+time.Now().Format(time.RFC3339))
+		return
+	}
 	ctx, cancel := context.WithDeadline(parent, attempt.expires)
 	defer cancel()
 	var start struct {
@@ -74,6 +79,21 @@ func (m *Manager) exchangeApple(parent context.Context, epoch uint64, attempt *n
 		return
 	}
 	m.registerNative(ctx, epoch, attempt, session.AccessToken)
+}
+
+func appleTokenHasEmail(token string) bool {
+	parts := strings.Split(token, ".")
+	if len(token) > 16384 || len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Email string `json:"email"`
+	}
+	return json.Unmarshal(payload, &claims) == nil && strings.TrimSpace(claims.Email) != ""
 }
 
 func (m *Manager) appleBrowserFallback(ctx context.Context, epoch uint64, previous *nativeAttempt) {

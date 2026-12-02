@@ -97,7 +97,7 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 					if provider == "apple" {
 						nonce, _ := body["nonce"].(string)
 						digest := sha256.Sum256([]byte(nonce))
-						if body["id_token"] != "apple-identity-token" || body["provider"] != "apple" || hex.EncodeToString(digest[:]) != challenge || r.URL.Query().Get("grant_type") != "id_token" || r.Header.Get("apikey") != "sb_publishable_test" {
+						if body["id_token"] != appleEmailToken || body["provider"] != "apple" || hex.EncodeToString(digest[:]) != challenge || r.URL.Query().Get("grant_type") != "id_token" || r.Header.Get("apikey") != "sb_publishable_test" {
 							t.Error("invalid native Apple exchange")
 						}
 						ioJSON(w, `{"access_token":"supabase-secret","user":{"email":"person@example.com"}}`)
@@ -207,7 +207,7 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 				if m.CompleteNative(NativeCallbackURL+"?code=test", state.Epoch) || m.CompleteApple("apple-identity-token", state.Epoch+1) || m.CompleteApple("", state.Epoch) {
 					t.Fatal("accepted wrong callback or stale identity token")
 				}
-				if !m.CompleteApple("apple-identity-token", state.Epoch) || m.CompleteApple("apple-identity-token", state.Epoch) || m.AppleNonce(state.Epoch) != "" {
+				if !m.CompleteApple(appleEmailToken, state.Epoch) || m.CompleteApple(appleEmailToken, state.Epoch) || m.AppleNonce(state.Epoch) != "" {
 					t.Fatal("Apple completion must be single use")
 				}
 			} else {
