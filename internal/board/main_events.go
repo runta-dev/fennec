@@ -239,20 +239,33 @@ func oneLineText(s string, n int) string {
 	return s
 }
 
-// collapseConsecutiveThreadEvents keeps only the latest event when the same
-// thread posts the same status consecutively (FEN-548).
+// collapseConsecutiveThreadEvents keeps only each thread's newest event within
+// any contiguous run of thread-event rows (FEN-548).
 func collapseConsecutiveThreadEvents(messages []MainMessage) []MainMessage {
-	out := make([]MainMessage, 0, len(messages))
-	for _, m := range messages {
-		if m.System && m.Event != nil && len(out) > 0 {
-			prev := out[len(out)-1]
-			if prev.System && prev.Event != nil &&
-				prev.Event.Number == m.Event.Number && prev.Event.Status == m.Event.Status {
-				out[len(out)-1] = m
+	if len(messages) == 0 {
+		return messages
+	}
+	keep := make([]bool, len(messages))
+	seenInRun := map[int]bool{}
+	kept := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if m.System && m.Event != nil && m.Event.Number > 0 {
+			if seenInRun[m.Event.Number] {
 				continue
 			}
+			seenInRun[m.Event.Number] = true
+		} else {
+			clear(seenInRun)
 		}
-		out = append(out, m)
+		keep[i] = true
+		kept++
+	}
+	out := make([]MainMessage, 0, kept)
+	for i, m := range messages {
+		if keep[i] {
+			out = append(out, m)
+		}
 	}
 	return out
 }

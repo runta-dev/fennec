@@ -386,6 +386,7 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
 	}
 	limit = max(1, min(limit, MainPageMax))
 	checked := map[int]bool{}
+	seenInRun := map[int]bool{}
 	rev := make([]MainMessage, 0, limit+1)
 	for i := len(c.Messages) - 1; i >= 0; i-- {
 		m := c.Messages[i]
@@ -410,13 +411,12 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
 			if isTrigger {
 				continue
 			}
-		}
-		if msg.System && msg.Event != nil && len(rev) > 0 {
-			newer := rev[len(rev)-1]
-			if newer.System && newer.Event != nil &&
-				newer.Event.Number == msg.Event.Number && newer.Event.Status == msg.Event.Status {
+			if seenInRun[msg.Event.Number] {
 				continue
 			}
+			seenInRun[msg.Event.Number] = true
+		} else {
+			clear(seenInRun)
 		}
 		rev = append(rev, msg)
 		if len(rev) > limit {
