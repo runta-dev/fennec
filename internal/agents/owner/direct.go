@@ -73,11 +73,15 @@ var ownerTools = func() []map[string]any {
 
 // run is one owner agent run for a project.
 type run struct {
-	magpie   *Magpie
-	model    string // the model it runs on (FEN-485)
-	tools    Tools
-	dir      string
-	history  chan struct{} // closed once the history files are provisioned
+	magpie  *Magpie
+	model   string // the model it runs on (FEN-485)
+	tools   Tools
+	dir     string
+	history chan struct{} // closed once the history files are provisioned
+	// taken is closed once the run's messages are marked handled; tools
+	// that act wait for it, after starting it with take (FEN-593).
+	taken    chan struct{}
+	take     func()
 	messages []chatMessage
 	acted    bool // it called a tool that changed something
 	// actions are those calls, as tool:action (FEN-442: a watcher
@@ -212,6 +216,14 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 	if isLookup(name) {
 		return r.tools.Lookup(name, raw) // reads only: not acting
 	}
+	if r.taken != nil {
+		r.take()
+		select {
+		case <-r.taken:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 	r.acted = true
 	r.actions = append(r.actions, actionName(name, raw))
 	return r.tools.Call(name, raw)
@@ -256,10 +268,15 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	background := make(chan struct{})
 	startBackground := sync.OnceFunc(func() { close(background) })
 	// Off the critical path: mark them handled, and render the history.
+	// FEN-593: the take turns Working on, and a reply turns it off only
+	// for messages already taken. A reply that a quick answer posted first
+	// left the channel working after it, so tools that act wait for taken.
 	took := make(chan error, 1)
+	taken := make(chan struct{})
 	go func() {
 		<-background
 		_, err := r.Store.TakeMainThrough(project, last, true)
+		close(taken)
 		took <- err
 	}()
 	dir := r.Store.MainWorkDir(project)
@@ -291,7 +308,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	_ = r.Magpie.verify(ctx)
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
-	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, now: r.now,
+	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
 	a.tools.Model = &a.model
