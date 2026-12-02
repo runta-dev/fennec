@@ -131,3 +131,44 @@ func TestImagePullWithoutProgressStillFails(t *testing.T) {
 		t.Fatalf("a link that moved nothing must still fail: %v", err)
 	}
 }
+
+// FEN-587: historical attachments drain in the background via attachmentPuller
+// without blocking metadata/event sync, and stop() cleanly joins the goroutine.
+func TestAttachmentPullerDrainsInBackground(t *testing.T) {
+	cloud := board.Store{Home: t.TempDir(), Role: "cloud"}
+	mac := board.Store{Home: t.TempDir(), Role: "local"}
+	p, err := cloud.CreateProject(board.Project{Name: "Backfill"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := cloud.SaveFile("bg.txt", "text/plain", []byte("background image bytes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloud.CreateRequestWith(p.ID, "me", "With file", "body", []board.Attachment{a}, board.Choice{}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := cloud.Sync(board.Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mac.Sync(out); err != nil {
+		t.Fatal(err)
+	}
+	if len(mac.MissingAttachments()) != 1 {
+		t.Fatalf("expected 1 missing attachment before pull, got %d", len(mac.MissingAttachments()))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	puller := newAttachmentPuller(ctx)
+	probe := &pullProbe{cloud: cloud, serve: 10}
+	puller.wake(ctx, probe, mac)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(mac.MissingAttachments()) > 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	puller.stop()
+	if len(mac.MissingAttachments()) != 0 {
+		t.Fatalf("expected background puller to drain attachment, still missing %d", len(mac.MissingAttachments()))
+	}
+}

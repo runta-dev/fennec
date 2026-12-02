@@ -53,6 +53,32 @@ func (s Store) SyncedAt() time.Time {
 	return report.At
 }
 
+// InitialSyncDone reports whether this local board replica has completed its
+// first full event catch-up from the cloud. Before it is true, a new Mac's
+// local replica is incomplete (missing projects, missing threads, or half-
+// replayed with deleted projects still visible), so UI calls route directly to
+// the cloud board until initial catch-up finishes (FEN-587).
+func (s Store) InitialSyncDone() bool {
+	if s.Role == "cloud" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(s.root(), "initial-sync-done.json"))
+	return err == nil
+}
+
+// MarkInitialSyncDone records that the local replica has caught up with the
+// cloud's event journal at least once, enabling local reads and writes.
+func (s Store) MarkInitialSyncDone() error {
+	if s.Role == "cloud" || s.InitialSyncDone() {
+		return nil
+	}
+	err := writeJSON(filepath.Join(s.root(), "initial-sync-done.json"), map[string]any{"at": s.now()})
+	if err == nil {
+		notifyChanged()
+	}
+	return err
+}
+
 // SyncBlockedOtherComputer: this Mac's replica belongs to another cloud
 // computer (or account), so replication refuses the current one.
 const SyncBlockedOtherComputer = "other_computer"

@@ -86,7 +86,7 @@ func TestReplicaCursorHandshakeSendsOnlyDelta(t *testing.T) {
 	b.Role = "cloud"
 	p, _ := a.CreateProject(Project{Name: "Work"})
 	big := strings.Repeat("x", 40<<10)
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 16; i++ {
 		if _, err := a.CreateRequest(p.ID, "me", "Old", big); err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,62 @@ func TestReplicaCursorHandshakeSendsOnlyDelta(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ := b.Requests(p.ID)
-	if len(list) != 9 {
+	if len(list) != 17 {
 		t.Fatalf("cloud has %d requests", len(list))
+	}
+}
+
+func TestInitialSyncDoneMarker(t *testing.T) {
+	cloud := testStore(t)
+	cloud.Role = "cloud"
+	if !cloud.InitialSyncDone() {
+		t.Fatal("cloud store must always report initial sync done")
+	}
+	local := testStore(t)
+	local.Role = "local"
+	if local.InitialSyncDone() {
+		t.Fatal("fresh local store must not report initial sync done")
+	}
+	if err := local.MarkInitialSyncDone(); err != nil {
+		t.Fatal(err)
+	}
+	if !local.InitialSyncDone() {
+		t.Fatal("local store must report initial sync done after marking")
+	}
+	if err := local.MarkInitialSyncDone(); err != nil {
+		t.Fatalf("second MarkInitialSyncDone failed: %v", err)
+	}
+}
+
+func TestMissingAttachmentsNewestFirst(t *testing.T) {
+	cloud := testStore(t)
+	cloud.Role = "cloud"
+	mac := testStore(t)
+	mac.Role = "local"
+	p, err := cloud.CreateProject(Project{Name: "Images"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	older, err := cloud.SaveFile("older.txt", "text/plain", []byte("older attachment"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer, err := cloud.SaveFile("newer.txt", "text/plain", []byte("newer attachment"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloud.CreateRequestWith(p.ID, "me", "Older", "body", []Attachment{older}, Choice{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloud.CreateRequestWith(p.ID, "me", "Newer", "body", []Attachment{newer}, Choice{}); err != nil {
+		t.Fatal(err)
+	}
+	exchange(t, cloud, mac)
+	missing := mac.MissingAttachments()
+	if len(missing) != 2 {
+		t.Fatalf("expected 2 missing attachments, got %d", len(missing))
+	}
+	if missing[0].Attachment.ID != newer.ID || missing[1].Attachment.ID != older.ID {
+		t.Fatalf("expected newest attachment first (%s before %s), got %s then %s", newer.ID, older.ID, missing[0].Attachment.ID, missing[1].Attachment.ID)
 	}
 }

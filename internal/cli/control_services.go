@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +38,7 @@ import (
 type daemonServices struct {
 	boardScopes                                rememberedBoardScopes
 	boardCore                                  *boardLocalCore
+	boardCloudWrites                           atomic.Uint64
 	auditStore                                 *audit.Store
 	sandboxPolicy                              func() sandbox.Policy
 	network                                    *connectivity.Monitor

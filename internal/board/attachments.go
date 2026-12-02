@@ -708,6 +708,8 @@ func (s Store) MissingAttachments() []MissingAttachment {
 	for _, p := range projects {
 		// Cached per request file; present attachments are remembered
 		// (FEN-275: this ran on every sync exchange over every request).
+		// requestEntries is ordered newest-first, so recent threads' images
+		// are pulled before older history during background catch-up (FEN-587).
 		list, _ := s.requestEntries(p.ID)
 		for _, c := range list {
 			for _, a := range c.attachments {

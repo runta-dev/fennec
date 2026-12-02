@@ -1063,16 +1063,21 @@ impl FennecWindow {
                         _ => {}
                     }
                 }
-                let Ok(ready) = this.update_in(cx, |this, window, cx| {
+                let Ok((ready, scope_changed)) = this.update_in(cx, |this, window, cx| {
+                    let mut scope_changed = false;
                     if let Ok((scope, (stamp, fetched))) = fetched {
                         wait_from = stamp.map(|stamp| (scope.clone(), stamp));
+                        scope_changed = this.board_scope.as_ref() != Some(&scope);
                         this.switch_board_scope(scope, window, cx);
                         this.board_loaded(fetched, cx);
                     }
-                    this.board_ready()
+                    (this.board_ready(), scope_changed)
                 }) else {
                     break;
                 };
+                if scope_changed {
+                    quick_refetches = 2;
+                }
                 // The first fetches can miss the shown queue's requests (made
                 // before the computer was known, or before a queue was chosen);
                 // fetch again now rather than in 2 s, so the window opens with
