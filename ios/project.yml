@@ -39,6 +39,8 @@ targets:
         buildPhase: resources
       - path: ../native/macos/UI/translations.json
         buildPhase: resources
+      - path: ../internal/desktopactivity/assets/done.mp3
+        buildPhase: resources
       # FEN-264: mermaid.js and the page that draws ```mermaid fences.
       - path: Vendor/mermaid/mermaid.html
         buildPhase: resources

@@ -320,3 +320,61 @@ fn main_notify_chimes_only_when_notify_advances(cx: &mut TestAppContext) {
         });
     });
 }
+
+#[gpui::test]
+fn show_main_plays_notifying_sound_in_same_update_under_budget(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    crate::sound::start_capture();
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            // Simulate first load of a paged channel whose newest message is 40.
+            app.main.loaded = false;
+            app.main.reset_unread(Default::default());
+            app.app_preferences.value.notification_sounds = true;
+            app.show_main(channel(40), false, cx);
+
+            // Older notify id reported later by main_heads must not falsely chime.
+            assert!(!app.main.note_notify("alpha", 12));
+
+            // A silent owner-agent message in show_main must not chime.
+            let mut silent = message(41, true);
+            silent.notify = false;
+            app.show_main(
+                MainChannel { messages: vec![silent], working: false, next: 42, ..Default::default() },
+                true,
+                cx,
+            );
+
+            // A notifying owner-agent message in show_main must chime in the same update.
+            let mut loud = message(42, true);
+            loud.notify = true;
+            app.show_main(
+                MainChannel { messages: vec![loud], working: false, next: 43, ..Default::default() },
+                true,
+                cx,
+            );
+
+            // Subsequent main_heads for the same id must not double-chime.
+            assert!(!app.main.note_notify("alpha", 42));
+
+            // Disabled notification_sounds suppresses playback.
+            app.app_preferences.value.notification_sounds = false;
+            let mut muted = message(43, true);
+            muted.notify = true;
+            app.show_main(
+                MainChannel { messages: vec![muted], working: false, next: 44, ..Default::default() },
+                true,
+                cx,
+            );
+        });
+    });
+    let events = crate::sound::take_captured();
+    assert_eq!(events.len(), 1, "expected exactly one chime, got {events:?}");
+    assert_eq!(events[0].project, "alpha");
+    assert_eq!(events[0].message_id, 42);
+    assert!(
+        events[0].delay_ms < 50.0,
+        "trigger-to-play delay {:.2} ms exceeded 50 ms budget",
+        events[0].delay_ms
+    );
+}

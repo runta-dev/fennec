@@ -184,6 +184,7 @@ struct RoutineMessage: Decodable, Identifiable {
     var body: String?
     var author: String?
     var agent: Bool?
+    var notify: Bool?
     var system: Bool?
     var at: String?
     var proposal: RoutineProposal?

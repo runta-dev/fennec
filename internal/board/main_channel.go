@@ -748,6 +748,7 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
 	files := ""
 	var heads MainHeads
 	for {
+		signal := changedSignal()
 		projects, err := s.Projects()
 		if err != nil {
 			return MainHeads{}, err
@@ -775,7 +776,7 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
 		select {
 		case <-ctx.Done():
 			return heads, nil
-		case <-changedSignal():
+		case <-signal:
 		case <-time.After(min(headsPoll, time.Until(deadline))):
 		}
 	}

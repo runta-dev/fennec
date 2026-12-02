@@ -63,6 +63,7 @@ mod shot;
 mod interaction;
 mod scrollbar;
 mod sessions;
+mod sound;
 mod ui;
 
 use gpui::*;
@@ -90,6 +91,9 @@ fn main() {
         .with_assets(ui::Assets)
         .run(move |cx| {
             gpui_base::init(cx);
+            if !preview::active() {
+                sound::prewarm();
+            }
             code_copy::install(cx);
             code_highlight::install(cx);
             settings::load_bundled_fonts(cx);

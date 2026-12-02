@@ -202,6 +202,7 @@ struct RoutineChannelView: View {
     @State private var busy = false
     @State private var hasOlder = false
     @State private var loadingOlder = false
+    @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
 
     var body: some View {
         NavigationStack {
@@ -303,10 +304,22 @@ struct RoutineChannelView: View {
         catch { failed = true }
     }
 
-    private func merge(_ page: RoutineChannel) {
+    private func merge(_ page: RoutineChannel, isOlder: Bool = false) {
+        let triggeredAt = DispatchTime.now()
+        let isInitial = (channel == nil)
         var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, newer in newer })
         for message in page.messages ?? [] { messages[message.id] = message }
-        channel = RoutineChannel(messages: messages.values.sorted { $0.id < $1.id }, working: page.working, older: hasOlder)
+        let sorted = messages.values.sorted { $0.id < $1.id }
+        channel = RoutineChannel(messages: sorted, working: page.working, older: hasOlder)
+        if !isOlder {
+            NotificationSound.shared.playIfNeeded(
+                project: projectID,
+                messages: sorted,
+                isInitialLoad: isInitial,
+                enabled: notifyRequest,
+                triggeredAt: triggeredAt
+            )
+        }
     }
 
     private func older() async {
@@ -316,7 +329,7 @@ struct RoutineChannelView: View {
         do {
             let page = try await queues.routineChannel(projectID, before: before)
             hasOlder = page.older == true
-            merge(page)
+            merge(page, isOlder: true)
         } catch { failed = true }
     }
 

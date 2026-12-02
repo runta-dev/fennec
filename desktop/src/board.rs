@@ -921,6 +921,8 @@ pub struct MainMessage {
     pub id: u64,
     pub author: String,
     pub agent: bool,
+    /// FEN-550: owner agent requested a notification sound with this message.
+    pub notify: bool,
     pub body: String,
     pub notice: String,
     /// Images pasted with the message (FEN-294).
