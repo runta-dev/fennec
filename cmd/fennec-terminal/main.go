@@ -252,6 +252,9 @@ func run() (int, error) {
 			return 1, err
 		}
 		defer release()
+		if err := setup.PruneTerminalBinaries(home); err != nil {
+			log.Printf("terminal build cleanup: %v", err)
+		}
 		store := board.Store{Home: home, Role: "cloud"}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}

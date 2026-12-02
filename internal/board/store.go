@@ -227,7 +227,7 @@ type Request struct {
 	// queue (see links.go); backlinks and mentions are derived.
 	Links []Link `json:"links,omitempty"`
 	// Reclaim is set when a person marks the request done: its agent sessions
-	// are ended once their agents stop. Requests resolved earlier keep theirs.
+	// are ended once their agents stop. The scheduler also repairs late sessions.
 	Reclaim bool `json:"reclaim,omitempty"`
 	// Closed is set when the agent closed the request with a reason
 	// instead of handing it over for review (FEN-220).
