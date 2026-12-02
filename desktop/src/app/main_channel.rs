@@ -34,7 +34,7 @@ pub(crate) struct MainState {
     /// left), and that loop's generation: a loop whose generation is no
     /// longer current stops.
     pub(super) polling: Option<String>,
-    poll_gen: u64,
+    pub(super) poll_gen: u64,
     pub(super) scroll: ScrollHandle,
     /// The newest message id the list was scrolled to.
     seen: u64,
