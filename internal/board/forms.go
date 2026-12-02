@@ -342,7 +342,7 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 			}
 			body := "Form response: " + string(payload)
 			if in.Action == "cannot" {
-				body += "\nThe person cannot complete this action. Ask what is blocking them and help resolve it."
+				body += "\nThe person cannot complete this action. First check whether the requested step is necessary, already satisfied, or can be completed using existing authorized setup. A cannot response does not establish a failed attempt. Resolve what you can; ask only for the remaining missing information or human action."
 			}
 			if form.Number != 0 {
 				body += "\nThe board delivers this structured response to the requesting thread. Do not send it a second time. Secret references are opaque; never ask for or print their plaintext."

@@ -231,8 +231,11 @@ func TestFormSubmissionExactlyOnce(t *testing.T) {
 		t.Fatalf("success=%d decided=%d", success, decided)
 	}
 	channel, _ := store.Main(project.ID)
-	if !strings.Contains(channel.Messages[len(channel.Messages)-1].Body, "Ask what is blocking") {
-		t.Fatal("missing owner follow-up")
+	body := channel.Messages[len(channel.Messages)-1].Body
+	for _, guidance := range []string{"First check whether the requested step is necessary", "already satisfied", "existing authorized setup", "does not establish a failed attempt", "ask only for the remaining"} {
+		if !strings.Contains(body, guidance) {
+			t.Fatalf("missing owner reassessment guidance: %s", guidance)
+		}
 	}
 }
 

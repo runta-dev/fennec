@@ -90,3 +90,52 @@ func TestLiveOwnerFormRoundTrip(t *testing.T) {
 	}
 	t.Logf("real owner model=%s; form=%d; selected=jp; created thread=%s-%d; continuation confirmed", model.Current(), form.ID, project.Key, requestRecord.Number)
 }
+
+func TestLiveOwnerCannotReassessesSatisfiedSetup(t *testing.T) {
+	if os.Getenv("FENNEC_LIVE_FORMS") != "1" {
+		t.Skip("set FENNEC_LIVE_FORMS=1 to use the real owner model")
+	}
+	store, project := setup(t)
+	store.Now = nil
+	contextMessage, err := store.PostMain(project.ID, "person", "This is an isolated acceptance fixture. The worker has verified that the existing identity provider is fully configured and the deployed login callback succeeds without a separate application secret. A separate secret would serve only a deferred account-revocation feature. The current goal is login; do not provision anything for the deferred feature.", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.TakeMainThrough(project.ID, contextMessage.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	form, err := store.PostForm(project.ID, "Copy the identity-provider credential into a second secret store before testing login.", board.MessageForm{Kind: "task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitForm(project.ID, form.ID, board.FormSubmission{Author: "person", Action: "cannot"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	model := NewMagpie()
+	runOwner(t, ctx, Runner{Store: store, Magpie: model, Agenda: AgendaConfig{Off: true}})
+	waitFor(t, 2*time.Minute, func() bool {
+		channel, _ := store.Main(project.ID)
+		return len(channel.Messages) > 3 && !channel.Working && len(channel.MainPending()) == 0
+	})
+	channel, err := store.Main(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response strings.Builder
+	for _, message := range channel.Messages {
+		if message.ID <= form.ID || !message.Agent {
+			continue
+		}
+		if message.Form != nil {
+			t.Fatal("satisfied setup produced another manual-action or troubleshooting form")
+		}
+		response.WriteString(message.Body)
+	}
+	text := strings.ToLower(response.String())
+	if !strings.Contains(text, "login") || !(strings.Contains(text, "unnecessary") || strings.Contains(text, "not needed") || strings.Contains(text, "don't need") || strings.Contains(text, "no need")) {
+		t.Fatalf("owner did not withdraw the redundant prerequisite: %s", response.String())
+	}
+	t.Logf("model=%s; owner reassessed the existing setup: %s", model.Current(), response.String())
+}
