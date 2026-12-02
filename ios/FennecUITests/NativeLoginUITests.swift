@@ -12,6 +12,41 @@ final class NativeLoginUITests: XCTestCase {
         assertAppleButton(language: "zh-CN", title: "\u{4f7f}\u{7528} Apple \u{7ee7}\u{7eed}")
     }
 
+    func testAppleAuthorizationBoundary() async throws {
+        var request = URLRequest(url: URL(string: "https://backend.runta.xyz/v1/auth/oauth/start")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(#"{"provider":"apple"}"#.utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let backendError = body?["error"] as? [String: Any]
+        let backendUnavailable = (response as? HTTPURLResponse)?.statusCode == 400
+            && backendError?["code"] as? String == "invalid_argument"
+            && (backendError?["message"] as? String)?.contains("unknown variant `apple`") == true
+        let app = XCUIApplication()
+        app.launchArguments += ["-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
+        app.launch()
+        let button = app.buttons["login-apple"]
+        XCTAssertTrue(button.waitForExistence(timeout: 20))
+        button.tap()
+        if backendUnavailable {
+            let error = app.descendants(matching: .any)["sign-in-error"].firstMatch
+            XCTAssertTrue(error.waitForExistence(timeout: 30))
+            XCTAssertTrue(button.isEnabled)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Apple-Backend-Not-Deployed"
+            shot.lifetime = .keepAlways
+            add(shot)
+            throw XCTSkip("Runta integration rejects provider=apple; deploy PR 2070 before checking Apple authorization.")
+        }
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let prompt = springboard.alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 30))
+        XCTAssertTrue(prompt.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ").contains("runta.xyz"))
+        prompt.buttons["Cancel"].tap()
+    }
+
     private func assertAppleButton(language: String, title: String) {
         let app = XCUIApplication()
         app.launchArguments += ["-RuntaEnvironment", "integration", "-appLanguage", language]
