@@ -1,8 +1,40 @@
 import XCTest
+import ImageIO
+import UniformTypeIdentifiers
+import UIKit
 @testable import Fennec
 
 @MainActor
 final class AttachmentTests: XCTestCase {
+    func testHEICFileAndPhotoPickerBecomeImagesAboveFileLimit() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 24)).image { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 32, height: 24))
+        }
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.heic.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(image.cgImage), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        var large = data as Data
+        large.append(Data(count: 8 << 20))
+        let bytes = try XCTUnwrap(ImagePicking.uploadBytes(large))
+        XCTAssertTrue(ImagePicking.isPNGOrJPEG(bytes))
+        XCTAssertNotNil(UIImage(data: bytes))
+        let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".HEIC")
+        try large.write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let draft = try AttachmentImport.file(source)
+        defer { AttachmentImport.discard([draft]) }
+        XCTAssertTrue(draft.isImage)
+        XCTAssertEqual(draft.url.pathExtension, "png")
+        XCTAssertNotNil(UIImage(contentsOfFile: draft.url.path))
+    }
+
+    func testPhotoPickerRejectsInvalidAndOversizedImages() {
+        XCTAssertNil(ImagePicking.uploadBytes(Data("invalid".utf8)))
+        XCTAssertNil(ImagePicking.uploadBytes(Data(count: AttachmentImport.maximumBytes + 1)))
+    }
+
     func testExplicitPreviewPreservesSurroundingTextAndCodeExamples() {
         let ref = "pv_" + String(repeating: "a", count: 32)
         let marker = "![Chart](fennec-preview:\(ref))"

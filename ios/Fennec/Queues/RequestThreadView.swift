@@ -757,9 +757,9 @@ struct ImagePickerButton<Content: View>: View {
             guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
                 draft.error = L10n.text("desktop.request_image_error"); continue
             }
-            // PNG and JPEG go as they are; anything else (HEIC) as JPEG.
-            let bytes = ImagePicking.isPNGOrJPEG(data) ? data : (image.jpegData(compressionQuality: 0.9) ?? data)
-            guard bytes.count <= 8 << 20 else { draft.error = L10n.text("desktop.request_image_error"); continue }
+            guard let bytes = ImagePicking.uploadBytes(data) else {
+                draft.error = L10n.text("desktop.request_image_error"); continue
+            }
             do {
                 let attachment = try await queues.upload(bytes)
                 if !draft.done.contains(attachment) { draft.done.append(attachment) }
@@ -785,6 +785,14 @@ extension ImagePickerButton where Content == AnyView {
 }
 
 enum ImagePicking {
+    static func uploadBytes(_ data: Data) -> Data? {
+        guard data.count <= AttachmentImport.maximumBytes else { return nil }
+        if isPNGOrJPEG(data) { return data }
+        guard let bytes = UIImage(data: data)?.jpegData(compressionQuality: 0.9),
+              bytes.count <= AttachmentImport.maximumBytes else { return nil }
+        return bytes
+    }
+
     static func isPNGOrJPEG(_ data: Data) -> Bool {
         let head = [UInt8](data.prefix(4))
         return head.starts(with: [0x89, 0x50, 0x4E, 0x47]) || head.starts(with: [0xFF, 0xD8, 0xFF])

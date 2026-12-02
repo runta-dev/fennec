@@ -642,6 +642,22 @@ impl FennecWindow {
             }
             // FEN-316: the pointer at (x, y) points, as a real mouse move, so a
             // shot shows hover states. Preview only.
+            (Some("file-drag"), Some(xy), _) if crate::preview::active() => {
+                use gpui::InputEvent as _;
+                if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                    self._tasks.push(cx.spawn_in(window, async move |_, cx| {
+                        let _ = cx.update(|window, cx| {
+                            window.dispatch_event(
+                                gpui::FileDropEvent::Entered {
+                                    position: point(px(x), px(y)),
+                                    paths: ExternalPaths([std::path::PathBuf::from("photo.heic")].into_iter().collect()),
+                                }.to_platform_input(), cx,
+                            );
+                            window.refresh();
+                        });
+                    }));
+                }
+            }
             (Some("hover"), Some(xy), _) if crate::preview::active() || crate::shot::background() => {
                 if let Some((x, y)) = xy.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
                     self._tasks.push(cx.spawn_in(window, async move |_, cx| {

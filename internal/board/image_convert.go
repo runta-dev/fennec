@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,26 @@ import (
 )
 
 const imageConvertTimeout = 15 * time.Second
+
+func isHEIFImage(data []byte) bool {
+	if len(data) < 16 || string(data[4:8]) != "ftyp" {
+		return false
+	}
+	end := int(binary.BigEndian.Uint32(data[:4]))
+	if end < 16 || end > len(data) {
+		return false
+	}
+	for offset := 8; offset+4 <= end; offset += 4 {
+		if offset == 12 {
+			continue
+		}
+		switch string(data[offset : offset+4]) {
+		case "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1":
+			return true
+		}
+	}
+	return false
+}
 
 // ConvertImageToPNG converts an image file that Go's standard decoders do not
 // handle (such as HEIC/HEIF) to PNG bytes using whichever local converter is

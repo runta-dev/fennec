@@ -338,6 +338,16 @@ func (s Store) SaveFile(name, mediaType string, data []byte) (Attachment, error)
 // does: compressed to WebP, content-addressed, with a thumbnail. Importing
 // the same image again returns the same attachment.
 func (s Store) ImportImage(data []byte) (Attachment, error) {
+	if len(data) > pasteimage.MaxBytes {
+		return Attachment{}, ErrTooLarge
+	}
+	if isHEIFImage(data) {
+		converted, err := ConvertImageToPNG("", data)
+		if err != nil {
+			return Attachment{}, err
+		}
+		data = converted
+	}
 	data, decoded, err := pasteimage.CompressImage(data)
 	if err != nil {
 		return Attachment{}, err

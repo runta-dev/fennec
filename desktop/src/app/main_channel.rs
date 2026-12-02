@@ -1355,10 +1355,20 @@ impl FennecWindow {
             cx,
         );
         v_flex()
+            .id("main-drop-zone")
+            .debug_selector(|| "main-drop-zone".into())
             .flex_1()
             .min_w_0()
             .h_full()
             .bg(c("background"))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .drag_over::<ExternalPaths>(|style, _, _, _| {
+                style.border_color(c("f_text").opacity(0.4)).bg(c("f_card"))
+            })
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.drop_draft_images(this.main.key.clone(), paths, window, cx)
+            }))
             // FEN-298: no header bar. FEN-318: no title bar over it either,
             // and nothing floating over the messages. FEN-436: another
             // project's messages fade in (frames from the window's render).

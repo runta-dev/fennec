@@ -85,11 +85,6 @@ impl FennecWindow {
                 .bg(c("f_card"))
                 .border_1()
                 .border_color(if focused { c("f_text").opacity(0.22) } else { c("f_field") })
-                // FEN-294: image files dropped here join the draft, like a paste.
-                .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(c("f_text").opacity(0.4)))
-                .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                    this.drop_draft_images(this.main.key.clone(), paths, window, cx)
-                }))
                 // FEN-366: Esc drops the reply being written (Grok Bot's composer).
                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" && this.cancel_reply(cx) {
