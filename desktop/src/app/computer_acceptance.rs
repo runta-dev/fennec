@@ -222,6 +222,7 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
             }
             "tab" => key(&window, "\t", 48, 0),
             "enter" => key(&window, "\r", 36, 0),
+            "backspace" => key(&window, "\u{7f}", 51, 0),
             "escape" => key(&window, "\u{1b}", 53, 0),
             "scroll" => {
                 let delta = command["delta"].as_i64().unwrap_or(400);
@@ -247,7 +248,8 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
         let native_frame: Rect = msg_send![web, frame];
         let responder: Retained<AnyObject> = msg_send![&*window, firstResponder];
         let description: Retained<NSString> = msg_send![&*responder, description];
-        let result = json!({"surface":true,"action":command["action"],"hit":hit_description,"frontmost_before":before,"frontmost_after":frontmost(),"clipboard_before":clipboard_before,"clipboard_after":clipboard_count(),"bounds":frame(bounds),"container":frame(clip),"container_hidden":hidden.as_bool(),"web_frame":frame(native_frame),"window_visible":visible.as_bool(),"window_number":number,"responder":description.to_string()});
+        let parent: Retained<AnyObject> = msg_send![web, superview];
+        let result = json!({"surface":true,"action":command["action"],"hit":hit_description,"frontmost_before":before,"frontmost_after":frontmost(),"clipboard_before":clipboard_before,"clipboard_after":clipboard_count(),"bounds":frame(bounds),"container":frame(clip),"container_hidden":hidden.as_bool(),"web_frame":frame(native_frame),"web_parent":format!("{:p}", &*parent),"window_visible":visible.as_bool(),"window_number":number,"responder":description.to_string()});
         let _ = std::fs::write(format!("{}.computer-result.json", path.display()), result.to_string());
         let output = format!("{}.web-state.json", path.display());
         let completion = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut AnyObject| {

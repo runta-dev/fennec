@@ -1,0 +1,152 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+var shot, browser, project, output string
+
+type result struct {
+	Surface         bool      `json:"surface"`
+	Responder       string    `json:"responder"`
+	Before          int       `json:"frontmost_before"`
+	After           int       `json:"frontmost_after"`
+	ClipboardBefore int       `json:"clipboard_before"`
+	ClipboardAfter  int       `json:"clipboard_after"`
+	Bounds          []float64 `json:"bounds"`
+	Container       []float64 `json:"container"`
+	Hidden          bool      `json:"container_hidden"`
+	Parent          string    `json:"web_parent"`
+}
+type state struct {
+	Input struct {
+		Interactive bool `json:"interactive"`
+		ViewOnly    bool `json:"viewOnly"`
+		Captured    bool `json:"captured"`
+	} `json:"input"`
+	Connected bool                                  `json:"connected"`
+	Canvas    struct{ X, Y, Width, Height float64 } `json:"canvas"`
+}
+
+func require(ok bool, message string) {
+	if !ok {
+		panic(message)
+	}
+}
+func request(command string) {
+	temporary := shot + ".request.tmp"
+	require(os.WriteFile(temporary, []byte(command), 0600) == nil, "write request")
+	require(os.Rename(temporary, shot+".request") == nil, "publish request")
+	deadline := time.Now().Add(12 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(shot + ".request"); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	panic("Desktop did not consume request")
+}
+func probe(label string, command map[string]any) (result, state) {
+	for _, suffix := range []string{".computer-result.json", ".web-state.json"} {
+		os.Remove(shot + suffix)
+	}
+	data, _ := json.Marshal(command)
+	require(os.WriteFile(shot+".computer.json", data, 0600) == nil, "write probe")
+	request("computer-probe:" + browser)
+	var native result
+	var web state
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		nativeData, nativeErr := os.ReadFile(shot + ".computer-result.json")
+		webData, webErr := os.ReadFile(shot + ".web-state.json")
+		if nativeErr == nil && webErr == nil && json.Unmarshal(nativeData, &native) == nil && json.Unmarshal(webData, &web) == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	require(native.Surface, label+": native surface missing")
+	require(native.Before == native.After, label+": foreground changed")
+	require(native.ClipboardBefore == native.ClipboardAfter, label+": general clipboard changed")
+	for _, suffix := range []string{".computer-result.json", ".web-state.json", ".native-window.png"} {
+		if data, err := os.ReadFile(shot + suffix); err == nil {
+			os.WriteFile(filepath.Join(output, label+suffix), data, 0600)
+		}
+	}
+	fmt.Printf("PASS %s responder=%s readonly=%v connected=%v\n", label, native.Responder, web.Input.ViewOnly, web.Connected)
+	return native, web
+}
+func action(label, kind string) (result, state) { return probe(label, map[string]any{"action": kind}) }
+func click(label string, x, y float64) (result, state) {
+	return probe(label, map[string]any{"action": "click", "x": x, "y": y})
+}
+func remote(label string, web state, x, y float64) {
+	click(label, web.Canvas.X+x*web.Canvas.Width/1280, web.Canvas.Y+y*web.Canvas.Height/720)
+}
+
+func main() {
+	flag.StringVar(&shot, "shot", "", "Background Desktop screenshot path")
+	flag.StringVar(&browser, "browser", "", "Synthetic browser session ID")
+	flag.StringVar(&project, "project", "", "Synthetic project ID")
+	flag.StringVar(&output, "output", "", "Evidence directory")
+	phase := flag.String("phase", "focus", "focus or scroll")
+	flag.Parse()
+	require(shot != "" && browser != "" && project != "" && output != "", "all paths and IDs required")
+	require(os.MkdirAll(output, 0700) == nil, "create output")
+	request("main:" + project)
+	time.Sleep(time.Second)
+	inline, web := action("inline", "inspect")
+	require(web.Input.ViewOnly && !web.Input.Interactive, "inline captures input")
+	if *phase == "scroll" {
+		request("scroll-up:1800")
+		time.Sleep(time.Second)
+		offscreen, _ := action("offscreen", "inspect")
+		require(offscreen.Hidden || offscreen.Container[3] == 0, "offscreen native surface is visible")
+		request("main:" + project)
+		time.Sleep(time.Second)
+		restored, web := action("returned", "inspect")
+		require(!restored.Hidden && restored.Container[3] > 0 && web.Connected, "preview did not return")
+		require(web.Input.ViewOnly, "restored preview accepts input")
+		fmt.Println("SCROLL_PASS")
+		return
+	}
+	click("open", inline.Bounds[2]/2, inline.Bounds[3]/2)
+	time.Sleep(400 * time.Millisecond)
+	opened, web := action("opened", "inspect")
+	require(opened.Parent == inline.Parent, "opening reparents the live WebView")
+	require(web.Input.Interactive && !web.Input.ViewOnly, "fullscreen input disabled")
+	remote("click-check", web, 400, 196)
+	remote("username", web, 640, 326)
+	probe("type", map[string]any{"action": "type", "text": "demo"})
+	remote("code", web, 640, 416)
+	probe("paste", map[string]any{"action": "paste", "text": "desktop-paste-ok"})
+	action("leave", "mouseleave")
+	time.Sleep(250 * time.Millisecond)
+	native, web := action("after-leave", "inspect")
+	require(web.Input.ViewOnly && !web.Input.Captured, "mouseleave did not release input")
+	require(strings.Contains(native.Responder, "FennecComputerWebView"), "mouseleave sent keyboard to an inert window container")
+	remote("reenter", web, 640, 326)
+	probe("reenter-type", map[string]any{"action": "type", "text": "x"})
+	action("backspace", "backspace")
+	action("escape", "escape")
+	time.Sleep(400 * time.Millisecond)
+	native, web = action("after-escape", "inspect")
+	require(!web.Input.Interactive && web.Input.ViewOnly, "Escape did not restore preview")
+	require(strings.Contains(native.Responder, "GPUIView"), "Escape did not restore channel keyboard responder")
+	require(native.Parent == inline.Parent, "closing reparents the live WebView")
+	click("reopen", native.Bounds[2]/2, native.Bounds[3]/2)
+	time.Sleep(300 * time.Millisecond)
+	native, web = action("reopened", "inspect")
+	remote("submit", web, 384, 536)
+	action("frame-start", "frame-start")
+	click("close-button", native.Bounds[2]-18, 18)
+	time.Sleep(400 * time.Millisecond)
+	native, web = action("after-button", "inspect")
+	require(!web.Input.Interactive && strings.Contains(native.Responder, "GPUIView"), "close button did not release focus")
+	fmt.Println("FOCUS_PASS")
+}

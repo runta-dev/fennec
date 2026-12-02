@@ -13,7 +13,7 @@ impl FennecWindow {
             return self.state_badge(false, t("computer_unavailable"), None, 12.0);
         }
         if self.overlay_open() {
-            return div().w_full().h(px(346.0)).into_any_element();
+            return div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element();
         }
         let id = computer.id.clone();
         v_flex().w(px(640.0)).max_w_full().min_w_0().rounded(px(12.0)).bg(c("f_line")).child(
