@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -173,5 +174,22 @@ func TestWebSocketPreservesBinaryStream(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatal("stream changed")
+	}
+}
+
+func TestLiveHTTPSKeyExchange(t *testing.T) {
+	if os.Getenv("FEN_HTTPS_E2E") != "1" {
+		t.Skip("set FEN_HTTPS_E2E=1 to probe the public relay")
+	}
+	reached := errors.New("key exchange reached the pinned-host verification stage")
+	config := &ssh.ClientConfig{User: "https-probe", HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		t.Logf("SSH host fingerprint: %s", ssh.FingerprintSHA256(key))
+		return reached
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err := Dial(ctx, "ssh.runta.com:22", "https", config, true)
+	if !errors.Is(err, reached) {
+		t.Fatalf("bidirectional HTTPS SSH key exchange failed: %v", err)
 	}
 }
