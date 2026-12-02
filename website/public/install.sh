@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the fen CLI (Fennec) from the latest stable release.
 #
-#   curl -fsSL https://fennec.runta.com/install.sh | sh
+#   curl -fsSL https://runfennec.com/install.sh | sh
 #
 # Picks the build for this OS and CPU (Linux or macOS, amd64 or arm64),
 # checks it against the release's SHA256SUMS and puts `fen` in ~/.local/bin.
@@ -10,10 +10,10 @@
 # Environment:
 #   FEN_INSTALL_DIR   where to put fen (default: $HOME/.local/bin)
 #   FEN_VERSION       a specific stable version, e.g. 0.5.28 (default: latest)
-#   FEN_DOWNLOAD_URL  download root (default: https://fennec.runta.com/download/fen)
+#   FEN_DOWNLOAD_URL  download root (default: https://runfennec.com/download/fen)
 set -eu
 
-base="${FEN_DOWNLOAD_URL:-https://fennec.runta.com/download/fen}"
+base="${FEN_DOWNLOAD_URL:-https://runfennec.com/download/fen}"
 dir="${FEN_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}"
 
 fail() { echo "fen install: $*" >&2; exit 1; }

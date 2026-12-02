@@ -21,7 +21,7 @@
 </p>
 
 <h3 align="center">
-  <a href="https://fennec.runta.com/download/fennec/latest"><ins>Download for macOS</ins></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/download/fennec/latest"><ins>Download for macOS</ins></a> &nbsp;·&nbsp;
   <a href="https://fennec.runta.com/self-hosted/"><ins>Self-hosted →</ins></a> &nbsp;·&nbsp;
   <a href="https://fennec.runta.com/"><ins>Website →</ins></a>
 </h3>
@@ -148,7 +148,7 @@ Cloud execution is built in for the following agents, with native credential syn
 
 ### macOS (Apple Silicon)
 
-- **[Download Fennec (Latest Stable)](https://fennec.runta.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
+- **[Download Fennec (Latest Stable)](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
 - Open Fennec from your menu bar, sign in with Runta (or pair your own server below), switch an agent to **Cloud computer**, and launch it in your terminal (`codex`, `claude`, `agy`, etc.).
 
 ### iOS Companion
@@ -158,10 +158,10 @@ Cloud execution is built in for the following agents, with native credential syn
 ### `fen` CLI (Linux &amp; macOS)
 
 ```sh
-curl -fsSL https://fennec.runta.com/install.sh | sh
+curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-Installs the latest stable `fen` for your OS and CPU into `~/.local/bin` after checking its SHA256. No sudo, no Go. Direct downloads: `https://fennec.runta.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) and [`checksums`](https://fennec.runta.com/download/fen/latest/checksums). macOS builds are Developer ID signed and notarized.
+Installs the latest stable `fen` for your OS and CPU into `~/.local/bin` after checking its SHA256. No sudo, no Go. Direct downloads: `https://runfennec.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) and [`checksums`](https://runfennec.com/download/fen/latest/checksums). macOS builds are Developer ID signed and notarized.
 
 ### For Agent (Grok Bot &amp; CLI agents)
 
@@ -169,7 +169,7 @@ Send this prompt to Grok Bot or any shell-capable agent to install `fen` and com
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
-1. If `fen` is not in PATH, install it: `curl -fsSL https://fennec.runta.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
+1. If `fen` is not in PATH, install it: `curl -fsSL https://runfennec.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
 2. Run `fen login` (it auto-starts the local daemon and outputs JSON with `verification_url` and `user_code`).
 3. Send me the `verification_url` and `user_code` so I can approve sign-in in my browser. Never print tokens or credentials.
 4. After I approve, run `fen status`, `fen projects`, and `fen threads <project-id>` to confirm access.
