@@ -836,13 +836,21 @@ fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> S
 }
 
 /// FEN-318: macOS's Accessibility › Display › Reduce motion (or
-/// FENNEC_REDUCE_MOTION=1, for screenshots and tests); looping animations
-/// hold still when it is on.
+/// FENNEC_REDUCE_MOTION=1/0, for screenshots and tests); looping animations
+/// hold still when it is on. Under `#[cfg(test)]`, ignore the host macOS
+/// Accessibility setting so motion tests do not depend on the runner or
+/// developer machine's system preferences (GitHub Actions `macos-15` enables
+/// Reduce Motion by default).
 pub fn reduce_motion() -> bool {
-    if std::env::var_os("FENNEC_REDUCE_MOTION").is_some_and(|v| v == "1") {
-        return true;
+    if let Some(v) = std::env::var_os("FENNEC_REDUCE_MOTION") {
+        if v == "1" {
+            return true;
+        }
+        if v == "0" {
+            return false;
+        }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(test)))]
     unsafe {
         use objc2::msg_send;
         use objc2::runtime::AnyObject;
@@ -853,7 +861,7 @@ pub fn reduce_motion() -> bool {
         let reduce: bool = msg_send![workspace, accessibilityDisplayShouldReduceMotion];
         reduce
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(not(target_os = "macos"), test))]
     false
 }
 
