@@ -105,6 +105,9 @@ storage and a server-only encryption key. Do not run it beside an agent or give
 an agent access to its key, data volume, debug endpoint, or administrative
 identity. Service output must not include HTTP bodies. Disable core dumps and
 debug access in the deployment. Protect the key separately from data backups.
+Run one service instance against one durable SQLite volume. Do not deploy
+independent replicas or ephemeral copies of the database: replay tombstones
+must survive every restart and remain authoritative for every request.
 
 The service requires:
 
