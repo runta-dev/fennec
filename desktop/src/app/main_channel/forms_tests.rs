@@ -1,4 +1,4 @@
-use super::{FennecWindow, form_values};
+use super::{FennecWindow, form_label, form_values};
 use crate::{board, app::Route};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use gpui_base::input::InputEvent;
@@ -211,4 +211,24 @@ fn form_carets_match_composer_across_themes(cx: &mut TestAppContext) {
     }
     crate::settings::set_dark(previous_theme);
     native_caret::set_enabled(previous_native);
+}
+
+/// FEN-643: a task card's secondary button reads Ignore and its settled badge
+/// Ignored, in English and Chinese; what the agent gets is still "cannot".
+#[test]
+fn task_cannot_reads_as_ignore() {
+    use crate::i18n::text_in;
+    assert_eq!(text_in("form_ignore", "en-US"), "Ignore");
+    assert_eq!(text_in("form_ignore", "zh-CN"), "\u{5ffd}\u{7565}");
+    assert_eq!(text_in("form_ignored", "en-US"), "Ignored");
+    assert_eq!(text_in("form_ignored", "zh-CN"), "\u{5df2}\u{5ffd}\u{7565}");
+    let catalog = include_str!("../../../../native/macos/UI/translations.json");
+    assert!(!catalog.contains("Can't do it") && !catalog.contains("form_cannot"));
+    let form = board::MessageForm {
+        kind: "task".into(),
+        state: "answered".into(),
+        response: Some(board::FormResponse { action: "cannot".into(), ..Default::default() }),
+        ..Default::default()
+    };
+    assert_eq!(form_label(&form), crate::i18n::t("form_ignored"));
 }

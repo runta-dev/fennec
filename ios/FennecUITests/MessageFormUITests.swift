@@ -80,6 +80,11 @@ final class MessageFormUITests: XCTestCase {
                     XCTAssertTrue(app.textFields["form-other-input-region"].exists)
                     XCTAssertFalse(app.buttons["form-other-region"].exists)
                 }
+                if kind == "task" {
+                    // FEN-643: the secondary button reads Ignore, never "Can't do it".
+                    XCTAssertTrue(app.buttons[language == "en-US" ? "Ignore" : "\u{5ffd}\u{7565}"].exists)
+                    XCTAssertFalse(app.buttons["Can't do it"].exists)
+                }
                 if kind == "password" {
                     XCTAssertFalse(app.secureTextFields["API key"].exists)
                     XCTAssertFalse(app.buttons["form-submit"].exists)

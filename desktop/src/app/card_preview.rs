@@ -309,7 +309,7 @@ pub(super) fn question_preview(q: Option<&crate::board::Question>) -> String {
 /// FEN-603: a thread message the board wrote for a submitted form is
 /// `Form response: {json}` (plus, for "cannot", a note to the agent). The
 /// agent reads it as is; the person saw that raw JSON in the Sessions hover
-/// panel. This is what they answered, in words: Completed / Can't do it, the
+/// panel. This is what they answered, in words: Completed / Ignored (FEN-643), the
 /// typed answers, else Submitted. Other bodies are returned unchanged.
 pub(super) fn readable_body(body: &str) -> String {
     let Some(rest) = body.trim_start().strip_prefix("Form response: ") else {
@@ -323,7 +323,7 @@ pub(super) fn readable_body(body: &str) -> String {
     let response = v.get("response").filter(|r| r.is_object()).unwrap_or(&v);
     match response["action"].as_str().unwrap_or_default() {
         "done" => return crate::i18n::t("form_done"),
-        "cannot" => return crate::i18n::t("form_cannot"),
+        "cannot" => return crate::i18n::t("form_ignored"),
         _ => {}
     }
     let mut answers: Vec<String> = Vec::new();
@@ -451,7 +451,7 @@ mod tests {
         let done = r#"Form response: {"action":"done","by":"shiqimei","at":"2026-12-02T14:58:42Z"}"#;
         assert_eq!(readable_body(done), crate::i18n::t("form_done"));
         let cannot = "Form response: {\"action\":\"cannot\",\"by\":\"a\",\"at\":\"x\"}\nThe person cannot complete this action.";
-        assert_eq!(readable_body(cannot), crate::i18n::t("form_cannot"));
+        assert_eq!(readable_body(cannot), crate::i18n::t("form_ignored"));
         let typed = r#"Form response: {"values":{"why":{"text":"Use Codex"},"pick":{"picks":["b"],"other":"Both"}},"by":"a","at":"x"}"#;
         let text = readable_body(typed);
         assert!(text.contains("Use Codex") && text.contains("Both") && !text.contains('{'), "{text}");

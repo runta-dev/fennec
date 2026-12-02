@@ -154,7 +154,7 @@ struct MessageFormView: View {
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
                     if form.kind == "task" || form.kind == "decision" {
-                        Button(L10n.text(form.kind == "task" ? "desktop.form_cannot" : "desktop.decision_decline")) {
+                        Button(L10n.text(form.kind == "task" ? "desktop.form_ignore" : "desktop.decision_decline")) {
                             submit(action: form.kind == "task" ? "cannot" : "decline")
                         }.buttonStyle(.plain)
                         Button(L10n.text(form.kind == "task" ? "desktop.form_done" : "desktop.decision_approve")) {
@@ -204,7 +204,7 @@ struct MessageFormView: View {
         if form.state == "closed" { return L10n.text("desktop.decision_closed") }
         let action = form.response?.action
         if action == "done" { return L10n.text("desktop.form_done") }
-        if action == "cannot" { return L10n.text("desktop.form_cannot") }
+        if action == "cannot" { return L10n.text("desktop.form_ignored") }
         if action == "approve" { return L10n.text("desktop.proposal_approved") }
         if action == "decline" { return L10n.text("desktop.decision_declined") }
         if fields.count == 1, fields[0].kind == "single", let pick = form.response?.values?[fields[0].id]?.picks?.first,

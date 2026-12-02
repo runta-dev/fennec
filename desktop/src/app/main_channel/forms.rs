@@ -175,7 +175,7 @@ impl FennecWindow {
                 let task = form.kind == "task";
                 let draft_key = key.clone();
                 let form_copy = form.clone();
-                footer = footer.child(quiet_message_button(SharedString::from(format!("form-decline-{id}")), t(if task { "form_cannot" } else { "decision_decline" }), window)
+                footer = footer.child(quiet_message_button(SharedString::from(format!("form-decline-{id}")), t(if task { "form_ignore" } else { "decision_decline" }), window)
                     .on_click(cx.listener(move |this, _, window, cx| this.submit_form(draft_key.clone(), form_copy.clone(), if task { "cannot" } else { "decline" }, window, cx))));
             }
             let next = form.stepwise && draft.step + 1 < form.fields.len();
@@ -308,7 +308,7 @@ fn form_label(form: &board::MessageForm) -> String {
     if form.state == "closed" { return t("decision_closed"); }
     if let Some(response) = &form.response {
         match response.action.as_str() {
-            "done" => return t("form_done"), "cannot" => return t("form_cannot"),
+            "done" => return t("form_done"), "cannot" => return t("form_ignored"),
             "approve" => return t("proposal_approved"), "decline" => return t("decision_declined"), _ => {}
         }
         if form.fields.len() == 1 && form.fields[0].kind == "single" {
