@@ -61,6 +61,93 @@ pasteboard. The private Cmd+V check remains scoped to the cloud WebView.
 
 ## Setup
 
+### Fresh Integration machine evidence (FEN-597)
+
+FEN-597's report of 2026-12-02 21:22 (UTC+8) records a fresh managed
+machine created through the client's Integration environment (`api.runta.xyz`),
+with sandbox billing. `QA-597` was runtime
+`01a236ad-68a9-7600-9dac-b2abfdd61ee8`. The reported creation-to-ready time
+was 60.9 seconds; the sandbox balance remained $50.00 and spend $0.00.
+These are FEN-597's measurements, not a repeated FEN-559 measurement. The
+client was Jarvis's isolated `fennecqa` session; client location/network and
+the runtime region/zone were not recorded, and the report did not resolve
+an immutable deployed image digest.
+
+Without running `setup.sh`, that fresh Ubuntu 24.04 cloud-computer base
+contained `Xtigervnc`, `vncserver`, `xauth`, `google-chrome`, `certutil` and
+the unprivileged `runta` user. `openbox` and the dedicated `fennec-browser`
+user were absent; the existing `runta` fallback worked. The report records
+`fennec-terminal computer start starter https://example.com` opening browser
+session `5cc7749281e926a858d7de4904b84333` and loading that URL. After
+`computer done`, the Desktop message collapsed to the completed state.
+FEN-597 switched back to the primary machine, deleted QA-597, and verified
+that `cloud.computers.list` contained only the primary `Fennec` machine.
+
+Evidence is retained in queue thread `FEN-597.md` and its session directory
+`/root/.fen/d44cdbd2c739b1d01e2a23d8d062bae7/shots/` (notably
+`12-computers-after-create.png`, `15-desktop-vnc-live.png` and
+`19-desktop-message.png`). The screenshot named `15-desktop-vnc-live.png`
+actually shows a loading indicator, not a rendered webpage. The report also
+identifies the cross-user localhost bridge collision tracked in FEN-610.
+Thus this evidence covers provisioning, fresh-image dependencies, browser
+launch, completion delivery, sandbox cost and deletion; it does **not** prove
+a successful interactive Desktop login on that fresh runtime. Keep that
+boundary separate from FEN-559's passing existing-machine Desktop login.
+
+The owner's latest instruction supersedes the earlier paid-machine plan:
+any remaining fresh-machine Desktop login check must use this same Integration
+sandbox path at $0, then immediately delete and verify the test runtime.
+Do not create another production runtime for this acceptance.
+
+### Fresh Desktop login supplement (FEN-559)
+
+On 2026-12-02, the same Integration sandbox provisioning path was exercised
+with `runta.Client.CreateIsolated`, the method used by the Computers UI.
+The authenticated catalog marked `clean` as its default cloud-computer image;
+creation inherited that default, exactly as FEN-597 did. No image digest was
+exposed. `QA-559-sandbox` (`01a23733-7ce0-7730-8f8f-0a24bb2bad5c`) was created
+at 22:40:53 (UTC+8). The fresh machine already had TigerVNC, Chrome, certutil
+and xauth; `setup.sh` was not run.
+
+MacBook's installed development build `0.3.12022217-dev` (`37e83391`) was
+copied into an isolated test home and opened as an independent background
+Desktop window. Its own daemon selected only this test runtime. Rendering and
+input used the normal resident connection and discovered localhost bridge;
+SSH was used only to upload the synthetic test site and read its result,
+with no VNC port forwarding or replacement WebView endpoint. The test site's
+`clicked`, `typed`, `pasted` and `signed_in` flags all became true; browser
+status reached `/welcome`. The native driver passed inline read-only checks,
+fullscreen click/type/private Cmd+V, mouseleave/reentry/backspace, Escape and
+the close button. The channel composer stayed unchanged, the WebView retained
+its parent, and every probe preserved foreground PID and general clipboard
+change count. A real whole-window screenshot shows the signed-in page inside
+the message bubble. This is a synthetic website login, not a Discord account
+login. `computer done` returned `state: done`; this supplement did not capture
+a reliable post-completion native frame, so the existing-machine and FEN-597
+completion evidence remains the source for that UI check.
+
+Cleanup was requested at 22:59:45 (UTC+8); by 23:03:08, authenticated GET
+returned HTTP 404 and the runtime list no longer contained the test ID. The
+isolated Desktop/daemon were stopped and the temporary local credentials and
+SSH private key removed. The temporary registered SSH key was also deleted.
+There was no additional production runtime or payment operation. Integration
+uses the Metronome sandbox rate card in Runta source `4a38b018`,
+`deploy/config/environments/integration/billing.toml`. Its API nevertheless
+reported a **sandbox credit** balance change from $55.21 to $55.04. Record
+the $0.17 test-credit debit explicitly; do not claim that this run's balance
+was unchanged or reuse FEN-597's $0.00-spend readback as its measurement.
+
+Raw receipts, native probe logs and images are in the FEN-559 session's
+`sandbox-acceptance/` directory. Login happened around 22:57–22:58 (UTC+8),
+using the fixture and driver at `37e83391`; the remote service was the terminal
+prepared by that installed build. This is one fresh-runtime trial. Client
+location/network and Runta region/zone were not independently verified.
+Setup included isolation and transfer delays, so no creation-to-ready speed
+claim is made for this supplement. The five-fix recording remains an
+18.44-second background capture, not a displayed-frame-rate benchmark.
+
+### Earlier production dependency check
+
 On 2026-12-02, an authenticated production catalog read selected `clean` for a
 temporary managed runtime with 2 vCPU, 4 GiB RAM and 32 GiB disk. Its fresh Ubuntu
 24.04 installation already contained `Xtigervnc`, `google-chrome-stable`,
@@ -68,8 +155,9 @@ temporary managed runtime with 2 vCPU, 4 GiB RAM and 32 GiB disk. Its fresh Ubun
 as `runta` without running setup. The API does not expose the underlying bundle
 digest, so this validates the deployed `clean` selector, not a particular image
 digest. A background Desktop attempt through a test-only loopback SSH bridge
-did not obtain a rendered login result before the cleanup deadline. Fresh-machine
-Desktop login and the ordinary managed connection path remain unverified.
+did not obtain a rendered login result before the cleanup deadline. That
+attempt did not verify Desktop login; the later Integration supplement above
+closes this gap through the ordinary managed connection path.
 The runtime was created at 20:29:56 and deletion was confirmed by an API 404 at
 20:47:59 (UTC+8), within the owner's one-machine, US$1, 30-minute authorization.
 No second runtime was created. This is separate from the successful existing-
@@ -118,8 +206,10 @@ not a readback of the deployed catalog. Fennec currently omits `image` from
 managed creation requests and inherits the server default (`clean` in that
 configuration). A newer rootfs
 build script containing VNC does not prove that this published bundle includes
-it. Until an updated managed base is published and checked, use the setup
-script on those machines. Runta images can use their existing unprivileged
+it. The fresh-machine checks above establish that the tested deployed bases
+already include the required browser/VNC dependencies, without setup. Keep
+`setup.sh` for existing machines that lack them; no separate Fennec base is
+needed for the tested managed configuration. Runta images can use their existing unprivileged
 `runta` account if the dedicated browser user has not been provisioned.
 
 ## Agent commands (on the cloud computer)
@@ -264,9 +354,11 @@ Discord login page now renders; no personal Discord authentication was done.
 
 ### Fresh managed machine acceptance
 
-This remains a separate paid provisioning check. After the account owner
-authorizes a bounded temporary runtime, read the authenticated `/v2/images`
-catalog, select and record the cloud-computer base ID and resolved bundle,
+Use the FEN-597 Integration sandbox path (`api.runta.xyz`, $0), never another
+paid production runtime. Preserve other agents' test users and acquire an
+isolated test slot before using a shared Mac QA account. Read the authenticated
+`/v2/images` catalog, select and record the cloud-computer base ID and resolved bundle
+(or explicitly record that the API does not expose it),
 then create a uniquely named test runtime with that explicit image. Verify
 dependencies without running the existing-machine setup script. If the base
 lacks dependencies, publish a derived base before changing Fennec's default.
