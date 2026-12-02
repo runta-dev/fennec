@@ -216,9 +216,41 @@ func (r Runner) scanDemand(project string, book board.DemandBook, triggers []boa
 	s.repeats()
 	s.recurring()
 	s.goals()
+	s.projectNeeds()
 	s.cover()
 	s.score()
 	return s.candidates, nil
+}
+
+var projectNeedWords = regexp.MustCompile(`(?i)\b(prerequisites?|dependenc(y|ies)|depends? on|blocked? by|before (we |the )?(release|launch|publish)|need to|goal is|aim to)\b|发版依赖|上架前提|前提|依赖|阻塞|卡在|目标|上线前|发布前|发版前|上架前|需要先|得先`)
+
+func (s *demandScan) projectNeeds() {
+	add := func(ref, body string, at time.Time) {
+		if s.now.Sub(at) > demandWindow {
+			return
+		}
+		for _, line := range strings.Split(body, "\n") {
+			line = strings.TrimSpace(line)
+			if !projectNeedWords.MatchString(line) {
+				continue
+			}
+			sum := sha256.Sum256([]byte(strings.Join(sortedTokens(line), " ")))
+			key := "intent:" + hex.EncodeToString(sum[:8])
+			s.add(key, board.DemandGoal, oneLine(line, 100), nil, board.DemandEvidence{Ref: ref, Text: oneLine(line, 600), At: at})
+		}
+	}
+	for _, message := range s.channel.Messages {
+		if !message.System && !message.Agent && !message.Quiet {
+			add(fmt.Sprintf("#%d", message.ID), message.Body, message.At)
+		}
+	}
+	for _, thread := range s.threads {
+		for _, message := range thread.req.Messages {
+			if message.Agent == "" {
+				add(thread.ref, message.Body, message.At)
+			}
+		}
+	}
 }
 
 // reports reads a thread's agent reports for loose ends, blocks and
@@ -761,6 +793,9 @@ func (s *demandScan) score() {
 		}
 		age := s.now.Sub(c.Last).Hours() / 24
 		c.Score = demandBase[c.Source] * (1 + math.Log(math.Max(refs, 1))) * math.Pow(0.5, age/7) * s.book.SourceWeight(c.Source)
+		if strings.HasPrefix(c.Key, "intent:") {
+			c.Score *= 1.5
+		}
 		// An agent offering a thread for it is demand put into words.
 		for _, e := range c.Evidence {
 			if offerWords.MatchString(e.Text) {

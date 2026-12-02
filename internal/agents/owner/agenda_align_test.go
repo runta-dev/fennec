@@ -189,6 +189,10 @@ func TestAgendaAlignPace(t *testing.T) {
 	// Written in: nothing to ask.
 	withAgenda(t, s, p, fullAgenda)
 	*now = now.Add(5 * 24 * time.Hour)
+	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error {
+		a.Asked = board.ISOWeek(*now, r.zone(p.ID))
+		return nil
+	})
 	if next, _ := r.alignIfDue(p.ID, *now); !next.Equal(now.Add(alignRecheck)) || len(alignWakes(t, s, p)) != 0 {
 		t.Fatalf("a good agenda: next %v", next)
 	}

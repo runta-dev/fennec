@@ -118,11 +118,14 @@ func (r Runner) demandTrigger(project string, ts ...board.WatcherTrigger) {
 // when the next one is.
 func (r Runner) demandIfDue(project string, now time.Time) (time.Time, error) {
 	cfg := r.Demand
-	if cfg.Off {
+	if cfg.Off || r.Agenda.Off {
 		return time.Time{}, nil
 	}
 	// Not due: a read, no write (a write would poke the runner again).
 	if b, err := r.Store.WatcherBook(project); err == nil && b.Demand != nil && !b.Demand.LastRun.IsZero() {
+		if b.Demand.Work != "" {
+			return now.Add(agendaCheck), nil
+		}
 		if due := cfg.NextDemand(*b.Demand); now.Before(due) {
 			return due, nil
 		}
@@ -220,9 +223,14 @@ func (r Runner) demandIfDue(project string, now time.Time) (time.Time, error) {
 	if digest {
 		body += digestSection(activity, r.zone(project))
 	}
-	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.DemandReviewName, Kind: "demand",
-		Finding: "demand review", Count: len(give)}, body); err != nil {
+	if _, err := r.Store.ChangeDemand(project, func(d *board.DemandBook) error {
+		d.Work = body
+		return nil
+	}); err != nil {
 		return now.Add(time.Minute), err
+	}
+	if r.review != nil {
+		r.review.agendaOf(project).next = time.Time{}
 	}
 	log.Printf("demand review %s: started (%s; %d of %d candidate(s); %d bytes)", project, strings.Join(board.WatcherTriggerKinds(taken), ", "), len(give), len(found), len(body))
 	r.demandStatus(project, now, len(give))
@@ -422,6 +430,20 @@ func (t Tools) demand(raw json.RawMessage) (string, error) {
 		}
 		state := board.DemandDropped
 		if in.Action == "handled" {
+			if strings.HasPrefix(key, "intent:") {
+				book, err := t.Store.WatcherBook(t.Project)
+				if err != nil {
+					return "", err
+				}
+				if book.Demand != nil {
+					if candidate := book.Demand.Candidates[key]; candidate != nil {
+						_, agenda, err := t.Store.KnowledgeDoc(t.Project, board.AgendaDoc)
+						if err != nil || !intentInAgenda(candidate, agenda) {
+							return "", errors.New("record this goal or prerequisite and its next action under the relevant AGENDA.md milestone before marking it handled; drop it with evidence if it is already resolved or not a real need")
+						}
+					}
+				}
+			}
 			state = board.DemandStanding
 		}
 		found := false

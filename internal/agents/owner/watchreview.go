@@ -172,6 +172,7 @@ func (w *watchReview) poke(project string) {
 
 // trigger queues triggers for a project's next review.
 func (r Runner) trigger(project string, ts ...board.WatcherTrigger) {
+	ts = routineTriggers(ts)
 	if r.Watch.Off || len(ts) == 0 {
 		return
 	}
@@ -186,7 +187,7 @@ func (r Runner) trigger(project string, ts ...board.WatcherTrigger) {
 // project's deadline passed or something poked it.
 func (r Runner) tickReviews(now time.Time, projects []string) {
 	w := r.review
-	if w == nil || r.Watch.Off {
+	if w == nil {
 		return
 	}
 	for _, p := range projects {
@@ -228,6 +229,9 @@ func (r Runner) tickReviews(now time.Time, projects []string) {
 // reviewIfDue starts a project's review when it is due and returns when
 // the next one is.
 func (r Runner) reviewIfDue(project string, now time.Time) (time.Time, error) {
+	if r.Watch.Off {
+		return now.Add(r.Watch.fallback()), nil
+	}
 	cfg := r.Watch
 	var (
 		start   bool
@@ -240,6 +244,7 @@ func (r Runner) reviewIfDue(project string, now time.Time) (time.Time, error) {
 	statuses := r.watcherStatuses(project)
 	first := false
 	_, err := r.Store.ChangeLedger(project, func(b *board.WatcherBook) error {
+		b.Pending = routineTriggers(b.Pending)
 		if b.LastReview.IsZero() {
 			first = true
 			// First look (a new project, or the first start with FEN-442):
@@ -256,7 +261,7 @@ func (r Runner) reviewIfDue(project string, now time.Time) (time.Time, error) {
 			// The timer: raise the ledger's slow signals first; with none
 			// and nothing new since the last review, don't call the model.
 			r.quietSignals(b, statuses, now)
-			if len(b.Pending) == 0 && !r.newSince(project, *b, b.LastReview) {
+			if len(b.Pending) == 0 {
 				b.LastReview = now
 				b.Reviews = append(b.Reviews, board.WatcherReview{At: now, Triggers: []string{"timer"}, Outcome: "skipped", Done: now})
 				skipped = true
@@ -306,7 +311,7 @@ func (r Runner) reviewIfDue(project string, now time.Time) (time.Time, error) {
 // reviewStatus shows the watcher review among the watchers, as a watcher
 // that is always well: the supervisor doesn't run it, the runner does.
 func (r Runner) reviewStatus(project string, now time.Time, triggers int, ran bool) {
-	st := ingestion.Status{Name: board.WatcherReviewName, Project: project, Title: "Trigger review",
+	st := ingestion.Status{Name: board.WatcherReviewName, Project: project, Title: "Routine upkeep",
 		Cadence: r.Watch.fallback(), Health: ingestion.OK, Since: now}
 	if ran {
 		st.Last = &ingestion.Heartbeat{Started: now, At: now, OK: true, Items: triggers}
@@ -338,7 +343,7 @@ func (r Runner) watcherStatuses(project string) []ingestion.Status {
 	if err != nil {
 		return nil
 	}
-	return f.Ingestions
+	return f.List().Ingestions
 }
 
 // quietSignals raises "found nothing for long" for watchers that never
@@ -347,7 +352,7 @@ func (r Runner) watcherStatuses(project string) []ingestion.Status {
 func (r Runner) quietSignals(b *board.WatcherBook, statuses []ingestion.Status, now time.Time) {
 	quiet := r.Watch.quietFor()
 	for _, st := range statuses {
-		if st.Name == board.WatcherReviewName {
+		if st.Name == board.WatcherReviewName || st.Name == board.AgendaName || st.Name == board.AgendaAlignName || st.Name == board.DemandReviewName {
 			continue
 		}
 		key := "quiet:" + st.Name
@@ -398,7 +403,7 @@ func (r Runner) newSince(project string, b board.WatcherBook, t time.Time) bool 
 // The first look only remembers.
 func (r Runner) noteThreadChanges(project, key string) {
 	w := r.review
-	if w == nil || r.Watch.Off {
+	if w == nil {
 		return
 	}
 	// Someone else's write (a proposal answered from a client) to the
@@ -474,7 +479,7 @@ var releaseWords = regexp.MustCompile(`(?i)\b(released?|releasing|deploy(ed|ing|
 // a watcher finding a thread stuck, and the person asking again what they
 // asked before. c is the channel they were taken from.
 func (r Runner) noteTaken(project string, c board.MainChannel, taken []board.MainMessage) {
-	if r.review == nil || r.Watch.Off {
+	if r.review == nil {
 		return
 	}
 	var ts []board.WatcherTrigger
@@ -776,6 +781,14 @@ func (r Runner) settleLedger(project string, a *run, wakes []board.OwnerWake, on
 			// FEN-471: how the work session ended.
 			if err := r.Store.FinishAgendaSession(project, a.actions); err != nil {
 				log.Printf("work session %s: %v", project, err)
+			}
+			if w.Demand {
+				if err := r.Store.FinishDemandRun(project, a.actions); err != nil {
+					log.Printf("work demand %s: %v", project, err)
+				}
+			}
+			if _, err := r.Store.LedgerActed(project, w.Ingestion, len(a.actions) > 0, 0); err != nil {
+				log.Printf("work ledger %s: %v", project, err)
 			}
 			continue
 		}

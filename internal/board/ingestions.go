@@ -264,6 +264,7 @@ func (s Store) DedupFindings(project string, current map[string]string) ([]strin
 // OwnerWake says why an ingestion woke the owner agent; it rides on a quiet
 // channel message, whose Body has the details for the agent.
 type OwnerWake struct {
+	Demand    bool   `json:"demand,omitempty"`
 	Ingestion string `json:"ingestion"`
 	// Kind: "stuck", "gone", "permission", "looping", "conflict" (patrol
 	// findings about a running thread) or "health" (the ingestion itself is
@@ -607,6 +608,9 @@ func (f IngestionFeed) List() IngestionList {
 	out := IngestionList{Ingestions: make([]ingestion.Status, 0, len(f.Ingestions))}
 	for _, st := range f.Ingestions {
 		st.Logs, st.Runs, st.Output = nil, nil, ""
+		if st.Name == DemandReviewName {
+			continue
+		}
 		out.Ingestions = append(out.Ingestions, st)
 		if c, ok := f.latestCatch(st.Name); ok {
 			if out.Caught == nil {
@@ -690,7 +694,7 @@ func (l IngestionList) WithLedger(b WatcherBook) IngestionList {
 			if l.Ledger == nil {
 				l.Ledger = map[string]WatcherLedger{}
 			}
-			l.Ledger[st.Name] = *e
+			l.Ledger[st.Name] = routineLedger(st.Name, *e, b)
 		}
 	}
 	return l
@@ -703,7 +707,7 @@ const detailReviews = 20
 // latest reviews.
 func (d IngestionDetail) WithLedger(b WatcherBook) IngestionDetail {
 	if e := b.Ledger[d.Status.Name]; e != nil {
-		c := *e
+		c := routineLedger(d.Status.Name, *e, b)
 		d.Ledger = &c
 	}
 	if d.Status.Name == WatcherReviewName {
@@ -712,6 +716,19 @@ func (d IngestionDetail) WithLedger(b WatcherBook) IngestionDetail {
 		}
 	}
 	return d
+}
+
+func routineLedger(name string, ledger WatcherLedger, book WatcherBook) WatcherLedger {
+	if name == AgendaName && book.Agenda != nil {
+		acted := 0
+		for _, session := range book.Agenda.Sessions {
+			if session.Outcome == "acted" {
+				acted++
+			}
+		}
+		ledger.Acted = max(ledger.Acted, acted)
+	}
+	return ledger
 }
 
 // ingestionPage is how many events a page of IngestionDetail holds.
@@ -736,7 +753,7 @@ func (f IngestionFeed) Detail(name string, before, limit int) (IngestionDetail, 
 	}
 	var mine []IngestionEvent
 	for _, e := range f.Events {
-		if (e.Ingestion == name || (name == "board-patrol" && e.Ingestion == "owner-agent")) && (before <= 0 || e.ID < before) {
+		if (e.Ingestion == name || (name == AgendaName && e.Ingestion == DemandReviewName) || (name == "board-patrol" && e.Ingestion == "owner-agent")) && (before <= 0 || e.ID < before) {
 			mine = append(mine, e)
 		}
 	}

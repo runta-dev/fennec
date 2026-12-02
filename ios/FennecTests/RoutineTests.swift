@@ -2,6 +2,18 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testBuiltinsHaveDistinctIconsAndConditionalSchedules() throws {
+        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review"]
+        let rows = try names.map { name in
+            try JSONDecoder().decode(RoutineStatus.self, from: Data("{\"name\":\"\(name)\",\"builtin\":true,\"cadence\":600000000000}".utf8))
+        }
+        let icons = rows.compactMap { $0.icon(nil) }
+        XCTAssertEqual(icons.count, 4)
+        XCTAssertEqual(Set(icons).count, 4)
+        XCTAssertNotEqual(rows[0].displayTitle, "Agenda")
+        XCTAssertNotEqual(rows[0].schedule(nil), L10n.text("desktop.routine_every", values: ["every": RoutineTime.span(600)]))
+    }
+
     func testChannelDropsAgendaEventsAndKeepsOtherMessages() throws {
         let data = Data(#"{"messages":[{"id":1,"author":"agenda","system":true,"body":"Agenda updated"},{"id":2,"author":"system","system":true,"body":"Agenda updated","event":{"number":0,"state":"agenda_updated"}},{"id":3,"author":"person","body":"Agenda updated"},{"id":4,"author":"system","system":true,"body":"Thread ended","event":{"number":494,"status":"done"}},{"id":5,"author":"system","system":true,"body":"Other event","event":{"number":0}}],"older":true,"working":true}"#.utf8)
         let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)

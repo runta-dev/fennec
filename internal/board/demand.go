@@ -143,6 +143,7 @@ type DemandRejection struct {
 
 // DemandBook is the demand review's state.
 type DemandBook struct {
+	Work    string           `json:"work,omitempty"`
 	LastRun time.Time        `json:"last_run,omitzero"`
 	Pending []WatcherTrigger `json:"pending,omitempty"`
 	// Candidates by key.

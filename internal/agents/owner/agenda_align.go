@@ -204,6 +204,18 @@ func (r Runner) alignIfDue(project string, now time.Time) (time.Time, error) {
 		a = *b.Agenda
 	}
 	gaps := r.agendaGaps(project, a, now)
+	focus, _ := r.agendaFocus(project)
+	week := board.ISOWeek(now, r.zone(project))
+	weekly := a.Week != week && a.Asked != week && r.hasActivity(project)
+	progress := r.alignSection(project, a, focus, now)
+	periodic := len(gaps) == 0
+	if periodic {
+		if weekly {
+			gaps = append(gaps, agendaGap{why: "weekly goal confirmation"})
+		} else if progress != "" {
+			gaps = append(gaps, agendaGap{why: "milestone progress"})
+		}
+	}
 	if len(gaps) == 0 {
 		r.alignStatus(project, now, false)
 		return now.Add(alignRecheck), nil
@@ -262,6 +274,9 @@ func (r Runner) alignIfDue(project string, now time.Time) (time.Time, error) {
 	}
 	if _, err := r.Store.ChangeAgenda(project, func(x *board.AgendaBook) error {
 		x.Ask = &board.AgendaAsk{At: now, Gaps: why, Tries: tries + 1}
+		if periodic && weekly {
+			x.Asked = week
+		}
 		if card > 0 && x.Align == card {
 			x.Align = 0
 		}
@@ -270,6 +285,14 @@ func (r Runner) alignIfDue(project string, now time.Time) (time.Time, error) {
 		return now.Add(time.Minute), err
 	}
 	body := r.alignBody(project, now, gaps, a, tries, card, posted)
+	if periodic {
+		body = "## Agenda alignment\n\n"
+		if weekly {
+			body += r.weekSection(project, now) + unmeasured(focus)
+		} else {
+			body += progress
+		}
+	}
 	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaAlignName, Kind: "align",
 		Finding: "agenda alignment", Count: len(gaps)}, body); err != nil {
 		return now.Add(time.Minute), err
@@ -434,7 +457,7 @@ func checkout(repos, repository string) string {
 
 // alignStatus lists the agenda alignment among the triggers.
 func (r Runner) alignStatus(project string, now time.Time, woke bool) {
-	st := ingestion.Status{Name: board.AgendaAlignName, Project: project, Title: "Agenda alignment",
+	st := ingestion.Status{Name: board.AgendaAlignName, Project: project, Title: "Goal alignment",
 		Cadence: askBackoff[0], Health: ingestion.OK, Since: now,
 		Last: &ingestion.Heartbeat{Started: now, At: now, OK: true}}
 	if f, err := r.Store.Ingestions(project); err == nil {

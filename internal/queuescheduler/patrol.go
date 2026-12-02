@@ -86,7 +86,7 @@ func (p Patrol) now() time.Time {
 // that reads no threads for an hour while the project usually has some is
 // suspicious.
 func (p Patrol) Spec() ingestion.Spec {
-	return ingestion.Spec{Name: PatrolName, Project: p.Project, Title: "Board patrol", Cadence: PatrolCadence,
+	return ingestion.Spec{Name: PatrolName, Project: p.Project, Title: "Task recovery", Cadence: PatrolCadence,
 		MaxRun: 2 * time.Minute, ProbeTimeout: 10 * time.Second, IdleAfter: time.Hour}
 }
 

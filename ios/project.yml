@@ -23,6 +23,14 @@ targets:
       - path: Fennec
       - path: ../desktop/assets/icons/archive.svg
         buildPhase: resources
+      - path: ../desktop/assets/icons/routine-progress.svg
+        buildPhase: resources
+      - path: ../desktop/assets/icons/routine-alignment.svg
+        buildPhase: resources
+      - path: ../desktop/assets/icons/routine-recovery.svg
+        buildPhase: resources
+      - path: ../desktop/assets/icons/routine-upkeep.svg
+        buildPhase: resources
       - path: ../desktop/assets/icons/watcher-board-patrol.svg
         buildPhase: resources
       - path: ../desktop/assets/icons/watcher-review.svg
