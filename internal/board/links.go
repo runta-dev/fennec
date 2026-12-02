@@ -105,9 +105,37 @@ type edge struct {
 // mentions that no explicit link already covers. Links to requests that do
 // not exist are dropped.
 func edges(p Project, requests map[int]Request) []edge {
+	return edgesWith(p, requests, func(n int, r Request) []found { return scanMentions(p, r) })
+}
+
+// found is one mention of another request in a request's text.
+type found struct {
+	To     int
+	Source Mention
+}
+
+// scanMentions lists the references to other requests in r's title and
+// messages, in order.
+func scanMentions(p Project, r Request) []found {
+	pattern := mentionPattern(p.Key)
+	texts := []Message{{ID: 0, Author: r.Author, Body: r.Title, At: r.Created}}
+	texts = append(texts, r.Messages...)
+	var out []found
+	for _, m := range texts {
+		for _, f := range mentions(pattern, m.Body) {
+			out = append(out, found{To: f[0], Source: Mention{Message: m.ID, Author: m.Author, Agent: m.Agent, At: m.At, Excerpt: excerpt(m.Body, f[1]-len(p.Key)-1)}})
+		}
+	}
+	return out
+}
+
+// edgesWith is edges with each request's mentions from scan (which may be
+// cached: they depend only on the request and the project's key).
+func edgesWith(p Project, requests map[int]Request, scan func(int, Request) []found) []edge {
 	out := []edge{}
 	explicit := map[[2]int]bool{}
-	for _, n := range sortedNumbers(requests) {
+	numbers := sortedNumbers(requests)
+	for _, n := range numbers {
 		for _, l := range requests[n].Links {
 			if _, ok := requests[l.Number]; ok && l.Number != n {
 				out = append(out, edge{From: n, To: l.Number, Kind: l.Kind})
@@ -115,26 +143,19 @@ func edges(p Project, requests map[int]Request) []edge {
 			}
 		}
 	}
-	pattern := mentionPattern(p.Key)
-	for _, n := range sortedNumbers(requests) {
-		r := requests[n]
-		texts := []Message{{ID: 0, Author: r.Author, Body: r.Title, At: r.Created}}
-		texts = append(texts, r.Messages...)
+	for _, n := range numbers {
 		index := map[int]int{}
-		for _, m := range texts {
-			for _, found := range mentions(pattern, m.Body) {
-				to := found[0]
-				if _, ok := requests[to]; !ok || to == n || explicit[[2]int{n, to}] {
-					continue
-				}
-				source := Mention{Message: m.ID, Author: m.Author, Agent: m.Agent, At: m.At, Excerpt: excerpt(m.Body, found[1]-len(p.Key)-1)}
-				if i, ok := index[to]; ok {
-					out[i].Sources = append(out[i].Sources, source)
-					continue
-				}
-				index[to] = len(out)
-				out = append(out, edge{From: n, To: to, Kind: "mention", Sources: []Mention{source}})
+		for _, f := range scan(n, requests[n]) {
+			to := f.To
+			if _, ok := requests[to]; !ok || to == n || explicit[[2]int{n, to}] {
+				continue
 			}
+			if i, ok := index[to]; ok {
+				out[i].Sources = append(out[i].Sources, f.Source)
+				continue
+			}
+			index[to] = len(out)
+			out = append(out, edge{From: n, To: to, Kind: "mention", Sources: []Mention{f.Source}})
 		}
 	}
 	return out

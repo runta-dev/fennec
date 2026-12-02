@@ -497,6 +497,12 @@ func (s Store) sharedRequest(project string, n int) (Request, error) {
 		}
 		return Request{}, err
 	}
+	return s.sharedRequestAt(path, key)
+}
+
+// sharedRequestAt is sharedRequest for a file whose version the caller just
+// read (a request list entry's key): no second stat.
+func (s Store) sharedRequestAt(path string, key fileKey) (Request, error) {
 	if v, ok := fullRequests.Load(path); ok && v.(cachedRequest).key == key {
 		r := v.(cachedRequest).r
 		if r.Deleted {
