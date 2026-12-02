@@ -139,6 +139,10 @@ struct ScanSignInView: View {
         VStack(spacing: 12) {
             loginButton(L10n.text("ios.google_signin"), asset: "auth-google", method: "google")
             loginButton(L10n.text("ios.github_signin"), asset: "auth-github", method: "github")
+            Button { auth.signIn(method: "apple") } label: {
+                loginLabel(L10n.text("ios.apple_signin"), symbol: "apple.logo")
+            }
+            .disabled(auth.isAuthorizing).accessibilityIdentifier("login-apple")
             Button { mode = "scan" } label: { loginLabel(L10n.text("ios.scan"), symbol: "qrcode.viewfinder") }
                 .disabled(auth.isAuthorizing)
             Button { mode = "email" } label: {

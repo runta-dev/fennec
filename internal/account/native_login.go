@@ -95,7 +95,7 @@ func DeepLinkRoute(raw string) string {
 // LoginNative starts a client-owned PKCE flow. Supabase credentials remain in
 // memory while the Dashboard API issues a separate Runta API key.
 func (m *Manager) LoginNative(provider string, config NativeOAuthConfig) (Snapshot, error) {
-	if provider != "google" && provider != "github" {
+	if provider != "google" && provider != "github" && provider != "apple" {
 		return m.Snapshot(), errors.New("unsupported provider")
 	}
 	return m.loginNative(provider, config, "")

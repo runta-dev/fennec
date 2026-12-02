@@ -11,6 +11,7 @@ final class NativeLoginUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCTAssertTrue(app.buttons["Continue with Google"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Continue with GitHub"].exists)
+        XCTAssertTrue(app.buttons["Continue with Apple"].exists)
         XCTAssertTrue(app.buttons["Sign in with email"].exists)
         XCTAssertTrue(app.buttons["Scan QR code"].exists)
         XCTAssertFalse(app.buttons["Choose from Photos"].exists)
@@ -30,7 +31,7 @@ final class NativeLoginUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Scan from Fennec on your Mac"].exists)
         XCTAssertTrue(app.buttons["Choose from Photos"].exists)
         app.buttons["Back"].tap()
-        for provider in ["Google", "GitHub"] {
+        for provider in ["Google", "GitHub", "Apple"] {
             let button = app.buttons["Continue with \(provider)"]
             let enabled = NSPredicate(format: "enabled == true")
             expectation(for: enabled, evaluatedWith: button)

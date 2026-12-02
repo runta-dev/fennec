@@ -250,7 +250,7 @@ func (m *Manager) Login() Snapshot {
 // LoginMethod selects a hosted sign-in method without changing the device
 // credential protocol. The dashboard performs PKCE/OTP and organization consent.
 func (m *Manager) LoginMethod(method string) (Snapshot, error) {
-	if method != "" && method != "google" && method != "github" && method != "email" {
+	if method != "" && method != "google" && method != "github" && method != "apple" && method != "email" {
 		return m.Snapshot(), errors.New("unsupported sign-in method")
 	}
 	m.mu.Lock()

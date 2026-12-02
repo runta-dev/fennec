@@ -62,7 +62,7 @@ func waitNative(t *testing.T, m *Manager, predicate func(Snapshot) bool) Snapsho
 }
 
 func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
-	for _, provider := range []string{"google", "github", "email"} {
+	for _, provider := range []string{"google", "github", "apple", "email"} {
 		t.Run(provider, func(t *testing.T) {
 			var challenge string
 			var registered atomic.Bool

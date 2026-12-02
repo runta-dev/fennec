@@ -11,7 +11,7 @@ import (
 )
 
 func TestLoginMethodsPreserveDeviceFlow(t *testing.T) {
-	for _, method := range []string{"google", "github", "email", ""} {
+	for _, method := range []string{"google", "github", "apple", "email", ""} {
 		t.Run(method, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/v2/auth/device/authorization" {
@@ -65,7 +65,7 @@ func TestLoginMethodsPreserveDeviceFlow(t *testing.T) {
 
 func TestUnsupportedLoginMethodDoesNotStartAuthorization(t *testing.T) {
 	m := New(context.Background(), &memoryCredentials{}, "https://api.runta.com")
-	for _, method := range []string{"Google", "apple", "https://attacker.example", "google&redirect=evil"} {
+	for _, method := range []string{"Google", "Apple", "https://attacker.example", "google&redirect=evil"} {
 		if _, err := m.LoginMethod(method); err == nil {
 			t.Fatalf("accepted %q", method)
 		}
