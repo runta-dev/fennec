@@ -28,6 +28,23 @@ func TestAgendaCandidates(t *testing.T) {
 	}
 }
 
+func TestDispatchSkipsDeletedProject(t *testing.T) {
+	r, store, project, now, _ := agendaRunner(t, QuotaPlenty)
+	if _, err := store.CreateProject(board.Project{Name: "Remaining project", Key: "RP", Color: "#6b7cff"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteProject(project.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.agendaIfDue(project.ID, &agendaMem{}, *now); err != nil {
+		t.Fatalf("deleted project's remaining channel: %v", err)
+	}
+	ledger, err := store.WatcherBook(project.ID)
+	if err != nil || ledger.Agenda != nil {
+		t.Fatalf("deleted project was scheduled: %+v, %v", ledger.Agenda, err)
+	}
+}
+
 func TestDispatchQuotaUsesProjectPool(t *testing.T) {
 	r, store, project, now, _ := agendaRunner(t, QuotaPlenty)
 	r.Usage = func() *Usage { return quotaOf(*now, map[string]float64{"claude": 95, "codex": 5}) }
