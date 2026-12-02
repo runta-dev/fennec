@@ -473,19 +473,6 @@ func (c *Controller) cancelInFlightOffline(epoch uint64) {
 	}
 }
 
-// Selecting cloud records intent even while setup is in progress. It starts
-// recovery after a failure, without scheduling duplicate work during setup.
-func (c *Controller) PrepareIfIdle(ctx context.Context) (any, error) {
-	c.mu.Lock()
-	if c.runtime.Running {
-		c.mu.Unlock()
-		return c.runtimeSnapshot(), nil
-	}
-	c.runtime.Stage = "retrying"
-	c.mu.Unlock()
-	return c.ensureRuntime(ctx, nil)
-}
-
 // QuiescePreparation cancels and drains the current preparation before any
 // destructive runtime action. Account credentials remain available for retry.
 func (c *Controller) QuiescePreparation(ctx context.Context) error {
