@@ -152,6 +152,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 	}
 	c.runtimeGeneration++
 	c.runtimeRetry = false
+	c.runtimeOfflineCancel = false
 	c.runtime = RuntimeState{Epoch: epoch, Generation: c.runtimeGeneration, Running: true, Stage: "preparing", RuntimeID: previousID, Events: map[string]map[string]string{}}
 	ctx, cancel := context.WithTimeout(lifecycle, 12*time.Minute)
 	done := make(chan struct{})
@@ -194,6 +195,12 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 		nowOnline := c.Connectivity == nil || c.Connectivity.Refresh()
 		offline := !nowOnline || connectivity.IsOfflineError(err, nowOnline)
 		c.mu.Lock()
+		// FEN-620: cancelled for a network drop that is already over by
+		// now: still an offline pause, which the reconnect loop retries,
+		// not a failure no retry covers (context.Canceled).
+		if c.runtimeOfflineCancel && c.runtimeGeneration == generation && errors.Is(err, context.Canceled) {
+			offline = true
+		}
 		defer func() {
 			again := c.runtimeAgain && !offline && !c.maintenance && !(c.cloudPaused && c.cloudPausedEpoch == epoch) && c.runtime.Epoch == epoch && lifecycle.Err() == nil
 			if again {
@@ -458,6 +465,7 @@ func (c *Controller) cancelInFlightOffline(epoch uint64) {
 	var cancel context.CancelFunc
 	if c.runtime.Epoch == epoch && c.runtime.Running {
 		cancel = c.runtimeCancel
+		c.runtimeOfflineCancel = true
 	}
 	c.mu.Unlock()
 	if cancel != nil {

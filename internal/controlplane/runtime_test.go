@@ -729,3 +729,67 @@ func TestReplaceDeletedRuntimeRespectsFennecDeletion(t *testing.T) {
 		t.Fatal("replaced a cloud paused by a Fennec deletion")
 	}
 }
+
+// FEN-620: a short network drop cancels the preparation in flight, and the
+// network is back before the cancelled preparation reports. That cancel was
+// filed as a failure no retry covers (context.Canceled), so the computer
+// stayed Offline until the person did something. It is an offline pause.
+func TestOfflineBlipDuringPreparationRetriesWhenBackOnline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	manager := account.New(ctx, &testCredentials{token: "fixture"}, "")
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var online atomic.Bool
+	online.Store(true)
+	network := connectivity.NewMonitor(online.Load, 10*time.Millisecond)
+	var calls atomic.Int64
+	entered := make(chan int64, 4)
+	c := &Controller{
+		Account:      manager,
+		Connectivity: network,
+		Prepare: func(ctx context.Context, _ account.Principal, w io.Writer) error {
+			n := calls.Add(1)
+			entered <- n
+			if n > 1 {
+				_, err := io.WriteString(w, "{\"type\":\"runtime_progress\",\"runtime_id\":\"shared\",\"stage\":\"agents_installed\",\"status\":\"ready\"}\n")
+				return err
+			}
+			<-ctx.Done()
+			// The network came back before this preparation reported.
+			online.Store(true)
+			return ctx.Err()
+		},
+	}
+	c.Start(ctx)
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("preparation did not start")
+	}
+	online.Store(false)
+	network.Refresh()
+	select {
+	case n := <-entered:
+		if n != 2 {
+			t.Fatalf("unexpected call count %d", n)
+		}
+	case <-ctx.Done():
+		t.Fatalf("no retry after the network came back: %+v", c.runtimeSnapshot())
+	}
+	for {
+		state := c.runtimeSnapshot()
+		if state.Stage == "ready" && !state.Running {
+			if state.Error != "" || state.Offline {
+				t.Fatalf("unexpected ready state: %+v", state)
+			}
+			return
+		}
+		select {
+		case <-time.After(2 * time.Millisecond):
+		case <-ctx.Done():
+			t.Fatalf("never ready: %+v", c.runtimeSnapshot())
+		}
+	}
+}
