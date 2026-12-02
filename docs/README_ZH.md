@@ -21,7 +21,7 @@
 </p>
 
 <h3 align="center">
-  <a href="https://fennec.runta.com/download/fennec/latest"><ins>下载 macOS 正式版</ins></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/download/fennec/latest"><ins>下载 macOS 正式版</ins></a> &nbsp;·&nbsp;
   <a href="https://fennec.runta.com/self-hosted/"><ins>自托管部署 →</ins></a> &nbsp;·&nbsp;
   <a href="https://fennec.runta.com/"><ins>官方网站 →</ins></a>
 </h3>
@@ -148,7 +148,7 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 
 ### macOS（Apple Silicon）
 
-- **[下载 Fennec 最新正式版](https://fennec.runta.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
+- **[下载 Fennec 最新正式版](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
 - 从菜单栏打开 Fennec，登录 Runta 账户（或下方配对自己的服务器），将代理切换为 **Cloud computer**，然后在终端像往常一样运行 `codex`、`claude`、`agy` 等命令即可。
 
 ### iOS 伴侣应用
@@ -158,10 +158,10 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 ### `fen` 命令行（Linux 与 macOS）
 
 ```sh
-curl -fsSL https://fennec.runta.com/install.sh | sh
+curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-自动识别系统和架构，下载最新正式版 `fen`，校验 SHA256 后装到 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下载地址：`https://fennec.runta.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`），校验文件见 [`checksums`](https://fennec.runta.com/download/fen/latest/checksums)。macOS 版本经过 Developer ID 签名和 Apple 公证。
+自动识别系统和架构，下载最新正式版 `fen`，校验 SHA256 后装到 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下载地址：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`），校验文件见 [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS 版本经过 Developer ID 签名和 Apple 公证。
 
 ### For Agent（Grok Bot 及 CLI 代理）
 
@@ -169,7 +169,7 @@ curl -fsSL https://fennec.runta.com/install.sh | sh
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
-1. If `fen` is not in PATH, install it: `curl -fsSL https://fennec.runta.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
+1. If `fen` is not in PATH, install it: `curl -fsSL https://runfennec.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
 2. Run `fen login` (it auto-starts the local daemon and outputs JSON with `verification_url` and `user_code`).
 3. Send me the `verification_url` and `user_code` so I can approve sign-in in my browser. Never print tokens or credentials.
 4. After I approve, run `fen status`, `fen projects`, and `fen threads <project-id>` to confirm access.

@@ -58,7 +58,6 @@ mod mermaid;
 mod code_copy;
 mod code_highlight;
 mod panic_log;
-mod project_channels;
 mod project_settings;
 mod shot;
 mod interaction;

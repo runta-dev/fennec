@@ -282,8 +282,12 @@ type Watcher struct {
 	What  string `json:"what,omitempty"`
 	// Icon is the SVG the owner agent drew for it (FEN-445), as
 	// SanitizeWatcherIcon rebuilt it; empty shows the default glyph.
-	Icon  string      `json:"icon,omitempty"`
-	Watch WatchSource `json:"watch"`
+	Icon string `json:"icon,omitempty"`
+	// Connection is an optional external-service connection state (FEN-555):
+	// connected, reauth, disconnected, or error; empty for non-external tasks.
+	Connection     string      `json:"connection,omitempty"`
+	ConnectionNote string      `json:"connection_note,omitempty"`
+	Watch          WatchSource `json:"watch"`
 	// Every is how often it checks; First, how long after it becomes active
 	// it checks the first time (default: Every).
 	Every  Span       `json:"every"`
@@ -434,6 +438,16 @@ func (w *Watcher) Normalize() error {
 	w.Name = strings.TrimSpace(strings.ToLower(w.Name))
 	w.Title = strings.TrimSpace(w.Title)
 	w.What = strings.TrimSpace(w.What)
+	w.Connection = strings.TrimSpace(strings.ToLower(w.Connection))
+	w.ConnectionNote = strings.TrimSpace(w.ConnectionNote)
+	switch w.Connection {
+	case "", "connected", "reauth", "disconnected", "error":
+	default:
+		return fmt.Errorf("connection: unsupported state %q (connected, reauth, disconnected, error)", w.Connection)
+	}
+	if utf8.RuneCountInString(w.ConnectionNote) > 300 {
+		return errors.New("connection_note: at most 300 characters")
+	}
 	// An icon that doesn't pass is dropped, not an error: the default
 	// glyph shows (the owner agent's tool reports why before this).
 	if icon, err := SanitizeWatcherIcon(w.Icon); err == nil {

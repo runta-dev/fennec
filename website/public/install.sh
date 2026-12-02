@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the fen CLI (Fennec) from the latest stable release.
 #
-#   curl -fsSL https://fennec.runta.com/install.sh | sh
+#   curl -fsSL https://runfennec.com/install.sh | sh
 #
 # Picks the build for this OS and CPU (Linux or macOS, amd64 or arm64),
 # checks it against the release's SHA256SUMS and puts `fen` in ~/.local/bin.
@@ -10,10 +10,10 @@
 # Environment:
 #   FEN_INSTALL_DIR   where to put fen (default: $HOME/.local/bin)
 #   FEN_VERSION       a specific stable version, e.g. 0.5.28 (default: latest)
-#   FEN_DOWNLOAD_URL  download root (default: https://fennec.runta.com/download/fen)
+#   FEN_DOWNLOAD_URL  download root (default: https://runfennec.com/download/fen)
 set -eu
 
-base="${FEN_DOWNLOAD_URL:-https://fennec.runta.com/download/fen}"
+base="${FEN_DOWNLOAD_URL:-https://runfennec.com/download/fen}"
 dir="${FEN_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}"
 
 fail() { echo "fen install: $*" >&2; exit 1; }
@@ -64,7 +64,10 @@ archive="fen-$version-$os-$arch.tar.gz"
 sums="fen-$version-SHA256SUMS"
 echo "Downloading fen $version for $os/$arch"
 curl -fsSL -o "$tmp/$sums" "$base/v$version/$sums" || fail "could not download $sums"
-curl -fSL --progress-bar -o "$tmp/$archive" "$base/v$version/$archive" || fail "could not download $archive"
+# A progress bar only when a person watches; agents capture plain output.
+progress=-s
+[ -t 2 ] && progress=--progress-bar
+curl -fSL "$progress" -o "$tmp/$archive" "$base/v$version/$archive" || fail "could not download $archive"
 
 expected="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/$sums")"
 [ -n "$expected" ] || fail "$archive is not listed in $sums"
@@ -73,11 +76,22 @@ actual="$(sha256 "$tmp/$archive")"
 echo "Verified SHA256 $actual"
 
 mkdir "$tmp/x"
-tar -xzf "$tmp/$archive" -C "$tmp/x" fen || fail "could not unpack $archive"
-[ -f "$tmp/x/fen" ] || fail "$archive holds no fen binary"
-mkdir -p "$dir"
+tar -xzf "$tmp/$archive" -C "$tmp/x" || fail "could not unpack $archive"
+# 0.5.28 archives hold a bare fen; later ones bin/fen and share/fennec.
+if [ ! -f "$tmp/x/bin/fen" ] && [ -f "$tmp/x/fen" ]; then
+  mkdir -p "$tmp/x/bin" && mv "$tmp/x/fen" "$tmp/x/bin/fen"
+fi
+[ -f "$tmp/x/bin/fen" ] || fail "$archive holds no fen binary"
+# fen uploads these to the cloud computer; it finds them in ../share/fennec.
+share="$dir/../share/fennec"
+mkdir -p "$dir" "$share"
+for f in "$tmp/x/share/fennec/"*; do
+  [ -f "$f" ] || continue
+  name="$(basename "$f")"
+  cp "$f" "$share/.$name.$$" && chmod 755 "$share/.$name.$$" && mv -f "$share/.$name.$$" "$share/$name"
+done
 # Stage next to the target, then rename: a running fen is never half-written.
-cp "$tmp/x/fen" "$dir/.fen.$$"
+cp "$tmp/x/bin/fen" "$dir/.fen.$$"
 chmod 755 "$dir/.fen.$$"
 mv -f "$dir/.fen.$$" "$dir/fen"
 echo "Installed fen $version to $dir/fen"

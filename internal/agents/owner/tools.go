@@ -59,6 +59,8 @@ type Tools struct {
 	// Usage reads the subscriptions' room (Runner.Usage), for the agent of
 	// a thread it files (dispatch.go, FEN-491); nil leaves it as asked.
 	Usage func() *Usage
+	// DiscordReply sends a reply to a Discord channel, thread, or DM (FEN-554).
+	DiscordReply DiscordReplyFunc
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -395,6 +397,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.agenda(raw)
 	case "knowledge":
 		return t.knowledge(raw)
+	case "discord_reply":
+		return t.discordReply(raw)
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string
@@ -669,7 +673,9 @@ func pickOptions(item board.QuestionItem, answer string) ([]int, string) {
 // find resolves a reference to one of the project's threads; another
 // project's threads belong to its own owner agent.
 func (t Tools) find(ref string) (board.Project, int, error) {
-	p, n, err := t.Store.Find(strings.TrimSpace(ref))
+	// FEN-553: this project's own threads first, whatever other projects
+	// share its key.
+	p, n, err := t.Store.FindIn(t.Project, strings.TrimSpace(ref))
 	if err != nil {
 		return p, n, fmt.Errorf("no thread %q", ref)
 	}

@@ -1,0 +1,157 @@
+package discord
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Command handles `fennec-terminal discord <listen|reply|status|web-login|web-poll>`.
+func Command(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: fennec-terminal discord <listen|reply|status|web-login|web-poll> [flags]")
+	}
+	sub := args[0]
+	rest := args[1:]
+	switch sub {
+	case "listen":
+		return listenCommand(ctx, home, rest, stdout)
+	case "reply":
+		return replyCommand(ctx, home, rest, stdin, stdout)
+	case "status":
+		return statusCommand(ctx, home, rest, stdout)
+	case "web-login":
+		return webLoginCommand(ctx, home, rest, stdout)
+	case "web-poll":
+		return webPollCommand(ctx, home, rest, stdout)
+	default:
+		return fmt.Errorf("discord: unknown subcommand %q (expected listen, reply, status, web-login, or web-poll)", sub)
+	}
+}
+
+func listenCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord listen", flag.ContinueOnError)
+	configPath := fs.String("config", DefaultConfigPath(home), "path to discord config json")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := LoadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	client, err := New(cfg)
+	if err != nil {
+		return err
+	}
+	return client.Listen(ctx, stdout)
+}
+
+func replyCommand(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord reply", flag.ContinueOnError)
+	configPath := fs.String("config", DefaultConfigPath(home), "path to discord config json")
+	channelID := fs.String("channel", "", "Discord channel or DM channel ID")
+	mention := fs.String("mention", "", "optional Discord user ID to mention (server channels)")
+	replyTo := fs.String("reply-to", "", "optional Discord message ID to reply to")
+	textFlag := fs.String("text", "", "reply text (reads stdin when empty)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	text := strings.TrimSpace(*textFlag)
+	if text == "" {
+		raw, err := io.ReadAll(io.LimitReader(stdin, 64<<10))
+		if err != nil {
+			return err
+		}
+		text = strings.TrimSpace(string(raw))
+	}
+	if text == "" {
+		return errors.New("discord reply: empty text (pass --text or pipe on stdin)")
+	}
+	cfg, err := LoadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	client, err := New(cfg)
+	if err != nil {
+		return err
+	}
+	if err := client.Reply(ctx, strings.TrimSpace(*channelID), strings.TrimSpace(*mention), strings.TrimSpace(*replyTo), text); err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(map[string]string{
+		"status":     "sent",
+		"channel_id": strings.TrimSpace(*channelID),
+	})
+}
+
+func statusCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord status", flag.ContinueOnError)
+	configPath := fs.String("config", DefaultConfigPath(home), "path to discord config json")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := LoadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	client, err := New(cfg)
+	if err != nil {
+		return err
+	}
+	var bot discordUser
+	if err := client.call(ctx, http.MethodGet, "/users/@me", nil, &bot); err != nil {
+		return err
+	}
+	var guilds []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	_ = client.call(ctx, http.MethodGet, "/users/@me/guilds", nil, &guilds)
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(map[string]any{
+		"bot_id":       bot.ID,
+		"bot_username": bot.Username,
+		"dm_enabled":   client.dmEnabled,
+		"forums":       cfg.Forums,
+		"channels":     cfg.Channels,
+		"guilds":       guilds,
+	})
+}
+
+func webLoginCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord web-login", flag.ContinueOnError)
+	profile := fs.String("profile", DefaultWebProfileDir(home), "persistent Chromium profile directory")
+	qrOut := fs.String("qr-out", filepath.Join(home, ".fen", "discord", "login-qr.png"), "path to write login QR screenshot")
+	wait := fs.Duration("wait", 3*time.Minute, "how long to wait for the user to finish login")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return WebLogin(ctx, WebLoginOptions{
+		ProfileDir: *profile,
+		QROut:      *qrOut,
+		Wait:       *wait,
+	}, stdout)
+}
+
+func webPollCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord web-poll", flag.ContinueOnError)
+	profile := fs.String("profile", DefaultWebProfileDir(home), "persistent Chromium profile directory")
+	state := fs.String("state", DefaultWebStatePath(home), "path to dm-seen state json")
+	maxDMs := fs.Int("max-dms", maxDMsPerPoll, "maximum DM conversations to inspect per poll")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return WebPoll(ctx, WebPollOptions{
+		ProfileDir: *profile,
+		StatePath:  *state,
+		MaxDMs:     *maxDMs,
+	}, stdout)
+}

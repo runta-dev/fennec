@@ -101,5 +101,5 @@ jobs:
               curl -fsSI "$location" >/dev/null
             done
           done
-          curl -fsS https://fennec.runta.com/install.sh | head -n 1 | grep -qx '#!/bin/sh'
-          echo "fen CLI: https://fennec.runta.com/download/fen/latest/<os>-<arch> -> v$version" >> "$GITHUB_STEP_SUMMARY"
+          for host in runfennec.com fennec.runta.com; do curl -fsS "https://$host/install.sh" | head -n 1 | grep -qx '#!/bin/sh'; done
+          echo "fen CLI: https://runfennec.com/download/fen/latest/<os>-<arch> -> v$version" >> "$GITHUB_STEP_SUMMARY"

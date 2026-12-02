@@ -8,6 +8,7 @@ import (
 	"fennec/internal/cloudops"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -326,6 +327,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		var params struct {
 			Path  string `json:"path"`
 			Kind  string `json:"kind"`
+			Name  string `json:"name"`
 			Scope string `json:"scope"`
 		}
 		if json.Unmarshal(raw, &params) != nil || !filepath.IsAbs(params.Path) {
@@ -333,20 +335,34 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		store, err := s.scopedBoard(params.Scope)
 		if err != nil {
+			log.Printf("board.attachment.import scope=%q: %v", params.Scope, err)
 			return nil, err
 		}
 		var attachment board.Attachment
 		if params.Kind == "file" {
-			attachment, err = store.ImportFile(params.Path)
-			if errors.Is(err, board.ErrTooLarge) {
-				return nil, &control.Fault{Code: "too_large", Message: "Use a file up to 8 MB"}
-			}
+			attachment, err = store.ImportFileNamed(params.Path, params.Name)
 			if err != nil {
+				log.Printf("board.attachment.import file=%q name=%q: %v", params.Path, params.Name, err)
+			}
+			switch {
+			case err == nil:
+				return attachment, nil
+			case errors.Is(err, board.ErrTooLarge):
+				return nil, &control.Fault{Code: "too_large", Message: "Use a file up to 8 MB"}
+			case errors.Is(err, board.ErrEmpty):
+				return nil, &control.Fault{Code: "empty_file", Message: "Empty files cannot be attached"}
+			case os.IsPermission(err):
+				return nil, &control.Fault{Code: "permission_denied", Message: "No permission to read this file"}
+			case os.IsNotExist(err):
+				return nil, &control.Fault{Code: "not_found", Message: "File not found"}
+			default:
 				return nil, &control.Fault{Code: "invalid_params", Message: "Could not attach file"}
 			}
-			return attachment, nil
 		}
 		attachment, err = store.ImportAttachment(params.Path)
+		if err != nil {
+			log.Printf("board.attachment.import image=%q: %v", params.Path, err)
+		}
 		if errors.Is(err, board.ErrTooLarge) {
 			return nil, &control.Fault{Code: "too_large", Message: "Use a PNG, JPEG or WebP image up to 8 MB"}
 		}

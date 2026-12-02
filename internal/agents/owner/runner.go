@@ -54,6 +54,8 @@ type Runner struct {
 	// modelQuota): Start sets it to the board's reading at hand, never
 	// waiting; nil is Usage.
 	ModelUsage func() *Usage
+	// DiscordReply sends replies back to Discord channels/DMs (FEN-554).
+	DiscordReply DiscordReplyFunc
 	// review is the watcher review's state in memory.
 	review *watchReview
 }

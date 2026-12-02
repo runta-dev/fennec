@@ -235,7 +235,6 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installPlanResize(ctx, services)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)
-	installChannels(services, controller)
 	installDesktopWindowSettings(home, controller)
 	installLogExport(home, executable, controller)
 	controller.Settings = func() any {

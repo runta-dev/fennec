@@ -154,9 +154,6 @@ type Project struct {
 	// the person chose them (FEN-491, #896): threads never go outside
 	// them. Empty (projects from before) picks among the turned-on workers.
 	Agents []string `json:"agents,omitempty"`
-	// Channels are where outside messages become this project's requests
-	// (FEN-228, Settings › Channels).
-	Channels []Channel `json:"channels,omitempty"`
 	// Position is where the project sits in the project list, from 1; 0 is
 	// unplaced, after the placed ones by creation time (FEN-281: dragged in
 	// the desktop rail).
@@ -510,13 +507,13 @@ var projectFiles sync.Map // project.json path -> cachedProject
 // projectFile reads a project.json, parsing it only when the file changed
 // since the last read (FEN-468: the scheduler, sync and every request list
 // read each project's file several times a step). The caller gets its own
-// copy: Workers, Channels and Agents hold flat values, so cloning them is enough.
+// copy: Workers and Agents hold flat values, so cloning them is enough.
 func (s Store) projectFile(path string) (Project, error) {
 	key, err := statKey(path)
 	if err == nil {
 		if v, ok := projectFiles.Load(path); ok && v.(cachedProject).key == key {
 			p := v.(cachedProject).p
-			p.Workers, p.Channels, p.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
+			p.Workers, p.Agents = slices.Clone(p.Workers), slices.Clone(p.Agents)
 			return p, nil
 		}
 	}
@@ -527,7 +524,7 @@ func (s Store) projectFile(path string) (Project, error) {
 	}
 	if key != (fileKey{}) {
 		c := p
-		c.Workers, c.Channels, c.Agents = slices.Clone(p.Workers), slices.Clone(p.Channels), slices.Clone(p.Agents)
+		c.Workers, c.Agents = slices.Clone(p.Workers), slices.Clone(p.Agents)
 		projectFiles.Store(path, cachedProject{key: key, p: c})
 	}
 	return p, nil
@@ -597,6 +594,46 @@ func KeyFrom(name string) string {
 	return string(key)
 }
 
+// takenKeys lists the request-number prefixes of every project on the
+// board, deleted ones included: a deleted project's KEY-n still appears in
+// messages and notes, and a new project with its key would take them over
+// (FEN-553). except is a project id to leave out.
+func (s Store) takenKeys(except string) (map[string]bool, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root(), "projects"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	taken := map[string]bool{}
+	for _, entry := range entries {
+		if !entry.IsDir() || !projectID.MatchString(entry.Name()) || entry.Name() == except {
+			continue
+		}
+		if p, err := s.projectFile(filepath.Join(s.projectDir(entry.Name()), "project.json")); err == nil && p.Key != "" {
+			taken[p.Key] = true
+		}
+	}
+	return taken, nil
+}
+
+// freeKey is key, or when another project has it, key with the first free
+// number from 2 on (FEN, FEN2, FEN3, …), shortened to stay within six
+// characters.
+func freeKey(key string, taken map[string]bool) string {
+	if !taken[key] {
+		return key
+	}
+	for i := 2; ; i++ {
+		n := strconv.Itoa(i)
+		if len(n) >= 6 {
+			return key // the board can't hold that many projects
+		}
+		k := key[:min(len(key), 6-len(n))] + n
+		if !taken[k] {
+			return k
+		}
+	}
+}
+
 func slug(name string) string {
 	var b strings.Builder
 	dash := false
@@ -644,7 +681,7 @@ func validProject(p Project) error {
 	if on == 0 {
 		return ErrInvalid
 	}
-	return validChannels(p.Channels)
+	return nil
 }
 
 // CreateProject adds a project with the given worker. Its id comes from the name, made unique.
@@ -737,6 +774,13 @@ func (s Store) addProject(p Project) (Project, error) {
 	if p.Key == "" {
 		p.Key = KeyFrom(p.Name)
 	}
+	if projectKey.MatchString(p.Key) {
+		taken, err := s.takenKeys(p.ID)
+		if err != nil {
+			return p, err
+		}
+		p.Key = freeKey(p.Key, taken)
+	}
 	if p.Color == "" {
 		p.Color = "#f38d25"
 	}
@@ -749,6 +793,10 @@ func (s Store) addProject(p Project) (Project, error) {
 	}
 	return p, s.commit(filepath.Join(s.projectDir(p.ID), "project.json"), p)
 }
+
+// ErrKeyTaken refuses a request-number prefix another project, live or
+// deleted, already has (FEN-553).
+var ErrKeyTaken = fmt.Errorf("%w: another project already numbers its requests with this key", ErrConflict)
 
 // UpdateProject applies a partial change. The id, next number and creation
 // time never change.
@@ -786,6 +834,15 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	next.Deleted = p.Deleted
 	if err = validProject(next); err != nil {
 		return p, err
+	}
+	if next.Key != p.Key {
+		taken, err := s.takenKeys(id)
+		if err != nil {
+			return p, err
+		}
+		if taken[next.Key] {
+			return p, ErrKeyTaken
+		}
 	}
 	return next, s.commit(filepath.Join(s.projectDir(id), "project.json"), next)
 }
@@ -1145,26 +1202,74 @@ func (s Store) Queue() ([]QueueProject, error) {
 	return queue, nil
 }
 
-// Find resolves a reference such as FEN-42 to its project and number.
-func (s Store) Find(ref string) (Project, int, error) {
+// ParseRef splits a reference such as FEN-42 into its key, in capitals, and
+// number.
+func ParseRef(ref string) (string, int, bool) {
+	ref = strings.TrimSpace(ref)
 	dash := strings.LastIndexByte(ref, '-')
+	if dash < 1 {
+		return "", 0, false
+	}
 	n, err := strconv.Atoi(ref[dash+1:])
-	if dash < 1 || err != nil || n < 1 {
+	if err != nil || n < 1 {
+		return "", 0, false
+	}
+	return strings.ToUpper(ref[:dash]), n, true
+}
+
+// ErrAmbiguousRef is a reference whose key more than one live project has
+// (boards from before FEN-553 could give two projects the same key).
+var ErrAmbiguousRef = fmt.Errorf("%w: more than one project has this key", ErrConflict)
+
+// Find resolves a reference such as FEN-42 to its project and number,
+// across the board. Code acting for one project resolves its references
+// there first (FindIn); Find refuses to guess when two live projects
+// share the key.
+func (s Store) Find(ref string) (Project, int, error) {
+	key, n, ok := ParseRef(ref)
+	if !ok {
 		return Project{}, 0, ErrNotFound
 	}
-	key := strings.ToUpper(ref[:dash])
 	projects, err := s.Projects()
 	if err != nil {
 		return Project{}, 0, err
 	}
+	var found []Project
 	for _, p := range projects {
 		if p.Key == key {
-			if _, err := s.Request(p.ID, n); err == nil {
-				return p, n, nil
-			}
+			found = append(found, p)
+		}
+	}
+	if len(found) > 1 {
+		return Project{}, 0, ErrAmbiguousRef
+	}
+	if len(found) == 1 {
+		if _, err := s.Request(found[0].ID, n); err == nil {
+			return found[0], n, nil
 		}
 	}
 	return Project{}, 0, ErrNotFound
+}
+
+// FindIn resolves a reference within one project: a reference with the
+// project's key names that project's thread, or none, whatever other
+// projects hold. A reference with another key is looked up with Find.
+func (s Store) FindIn(project, ref string) (Project, int, error) {
+	p, err := s.Project(project)
+	if err != nil {
+		return p, 0, err
+	}
+	key, n, ok := ParseRef(ref)
+	if !ok {
+		return Project{}, 0, ErrNotFound
+	}
+	if key != p.Key {
+		return s.Find(ref)
+	}
+	if _, err := s.Request(p.ID, n); err != nil {
+		return Project{}, 0, ErrNotFound
+	}
+	return p, n, nil
 }
 
 // SetRequestTrigger records which trigger opened a request (#570).

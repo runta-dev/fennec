@@ -268,7 +268,8 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		if err := json.Unmarshal(raw, &request); err != nil {
 			return err
 		}
-		if request.Session == "" {
+		sessionID := request.ExecutionSession()
+		if sessionID == "" {
 			if action == "stop" {
 				return &sessionCommandError{code: "conflict", message: "Thread has no current session", exit: 6}
 			}
@@ -279,7 +280,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 			method = "sessions.stop"
 		}
 		var result json.RawMessage
-		if err := call(ctx, method, map[string]any{"session_id": request.Session}, &result); err != nil {
+		if err := call(ctx, method, map[string]any{"session_id": sessionID}, &result); err != nil {
 			return err
 		}
 		return json.NewEncoder(output).Encode(map[string]any{"request": raw, "result": result})

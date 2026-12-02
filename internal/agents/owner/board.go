@@ -67,6 +67,7 @@ type ThreadBoard interface {
 	// ProjectStamp changes when the project's threads change.
 	ProjectStamp(project string) string
 	Find(ref string) (board.Project, int, error)
+	FindIn(project, ref string) (board.Project, int, error)
 	Requests(project string) ([]board.Summary, error)
 	Request(project string, n int) (board.Request, error)
 	SearchThreads(project string, q board.ThreadQuery) ([]board.ThreadHit, int, error)

@@ -55,3 +55,29 @@ func TestRoutineStopKeepsHistoryAccessible(t *testing.T) {
 		t.Fatal("legacy active list changed")
 	}
 }
+
+func TestRoutineConnectionStatusExposedInFaces(t *testing.T) {
+	store, project := watcherProject(t)
+	declaration := ciFix()
+	declaration.Name = "discord-server-monitor"
+	declaration.Title = "Discord"
+	declaration.What = "Server channels and DMs"
+	declaration.Connection = "reauth"
+	declaration.ConnectionNote = "Awaiting QR login"
+	if _, err := store.ProposeWatcher(project.ID, ProposeCreate, declaration, "Monitor Discord", 0); err != nil {
+		t.Fatal(err)
+	}
+	res := httptest.NewRecorder()
+	store.Handler().ServeHTTP(res, httptest.NewRequest("GET", "http://board.fennec/v1/projects/"+project.ID+"/ingestions?include_retired=1", nil))
+	if res.Code != 200 {
+		t.Fatalf("GET /ingestions: %d %s", res.Code, res.Body)
+	}
+	var list IngestionList
+	if err := json.Unmarshal(res.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	face := list.Faces[declaration.Name]
+	if face.Connection != "reauth" || face.ConnectionNote != "Awaiting QR login" {
+		t.Fatalf("expected connection status in face, got %+v", face)
+	}
+}

@@ -2,7 +2,9 @@
 
 `fen session` operates project threads through the same authenticated daemon and
 cloud board API as Desktop. A thread is identified by its project ID and positive
-`number`; its current `session` can change after retry or follow-up. Discover
+`number`; its current run ID (`session`) can change after retry or follow-up.
+When a follow-up reuses a terminal, `runs` retains its execution session ID;
+the CLI resolves that ID for terminal reads and stops. Discover
 projects with `fen projects --json` and threads with `fen threads <project> --json`.
 These commands require the session-capable CLI release; older releases only list
 projects and threads.

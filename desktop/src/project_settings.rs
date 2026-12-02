@@ -1,5 +1,4 @@
-//! Project settings (docs/desktop-app.md): General, Queue and Channels
-//! (FEN-228, `project_channels.rs`). The Agents tab
+//! Project settings (docs/desktop-app.md): General and Queue. The Agents tab
 //! is gone (FEN-145): the composer picks agent, model and effort. Knowledge
 //! has its own page (FEN-211), opened from the book right of the title bar's
 //! search; its state still lives here.
@@ -19,7 +18,6 @@ use serde_json::json;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     General,
-    Channels,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -43,10 +41,6 @@ pub struct State {
     pub(crate) concept: String,
     /// FEN-454: the fixed note the person is editing on the Knowledge page.
     editing: Option<Editing>,
-    /// Settings › Channels: the kind picker under "Add channel" is open.
-    pub(crate) adding_channel: bool,
-    /// Settings › Channels: the connect / edit form that is open.
-    pub(crate) channel_form: Option<crate::project_channels::ChannelForm>,
     /// FEN-491: the agents that can start on the cloud computer, read when
     /// Settings opens; None until read (the project's own agents show).
     pub(crate) ready_agents: Option<Vec<String>>,
@@ -75,9 +69,6 @@ impl State {
         .into_iter()
         .flatten()
         {
-            input.update(cx, |s, _| s.set_editor_style(style.clone()));
-        }
-        for input in self.channel_form.iter().flat_map(|f| f.inputs()) {
             input.update(cx, |s, _| s.set_editor_style(style.clone()));
         }
     }
@@ -354,47 +345,11 @@ impl FennecWindow {
     pub(crate) fn project_settings(
         &mut self,
         p: &Project,
-        tab: Tab,
+        _tab: Tab,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let tabs = [
-            (Tab::General, "general", "sliders"),
-            (Tab::Channels, "channels", "plug"),
-        ]
-        .map(|(which, label, icon)| {
-            let id = p.id.clone();
-            h_flex()
-                .id(SharedString::from(format!("tab-{which:?}")))
-                .h(px(30.0))
-                .w_full()
-                .px(px(8.0))
-                .gap(px(9.0))
-                .mb(px(1.0))
-                .rounded(px(7.0))
-                .text_size(px(13.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(c("f_text"))
-                .when(which == tab, |d| {
-                    d.bg(c("f_card")).shadow(ui::selection_shadow())
-                })
-                .when(which != tab, |d| {
-                    d.hover(|s| s.bg(c("f_line").opacity(0.5))).active(|s| s.bg(c("f_line")))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go(Route::Settings(id.clone(), which), window, cx)
-                }))
-                .child(ui::icon(icon, 15.0, c("f_muted")))
-                .child(t(label))
-        });
-        let body = match tab {
-            Tab::General => self.general(p, cx).into_any_element(),
-            Tab::Channels => self.channels_tab(p, cx).into_any_element(),
-        };
-        let heading = match tab {
-            Tab::General => "general",
-            Tab::Channels => "channels",
-        };
+        let body = self.general(p, cx).into_any_element();
         v_flex()
             .flex_1()
             .min_w_0()
@@ -402,42 +357,27 @@ impl FennecWindow {
             .bg(c("background"))
             .child(self.page_head(p, "project_settings", cx))
             .child(
-                h_flex()
+                div()
+                    .id("settings-body")
                     .flex_1()
+                    .min_w_0()
                     .min_h_0()
-                    .items_stretch()
+                    .overflow_y_scroll()
                     .child(
                         v_flex()
-                            .w(px(188.0))
-                            .flex_none()
-                            .px(px(8.0))
-                            .py(px(12.0))
-                            .sep_r()
-                            .children(tabs),
-                    )
-                    .child(
-                        div()
-                            .id("settings-body")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scroll()
+                            .w_full()
+                            .max_w(px(760.0))
+                            .pb(px(40.0))
+                            .px(px(28.0))
+                            .pt(px(20.0))
                             .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(px(760.0))
-                                    .pb(px(40.0))
-                                    .px(px(28.0))
-                                    .pt(px(20.0))
-                                    .child(
-                                        div()
-                                            .mb(px(14.0))
-                                            .text_size(px(17.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(t(heading)),
-                                    )
-                                    .child(body),
-                            ),
+                                div()
+                                    .mb(px(14.0))
+                                    .text_size(px(17.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(t("general")),
+                            )
+                            .child(body),
                     ),
             )
     }

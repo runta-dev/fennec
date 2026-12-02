@@ -230,3 +230,24 @@ func TestSessionMutationDoesNotRetryDaemonFault(t *testing.T) {
 		t.Fatalf("mutation was retried or failed without structured error: %v %s", err, output.String())
 	}
 }
+
+func TestSessionOperationsUseResumedExecutionSession(t *testing.T) {
+	for _, action := range []string{"output", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			calls := 0
+			err := runSessionCommand([]string{action, "--project", "p", "--number", "1"}, strings.NewReader(""), io.Discard, func(_ context.Context, method string, params map[string]any, into any) error {
+				calls++
+				if method == "board.call" {
+					return json.Unmarshal([]byte(`{"number":1,"session":"new-run-id","runs":[{"id":"new-run-id","session":"original-terminal-id"}]}`), into)
+				}
+				if params["session_id"] != "original-terminal-id" {
+					t.Fatalf("targeted run ID instead of resumed terminal: %v", params)
+				}
+				return json.Unmarshal([]byte(`{}`), into)
+			})
+			if err != nil || calls != 2 {
+				t.Fatalf("%v, calls=%d", err, calls)
+			}
+		})
+	}
+}
