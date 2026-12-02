@@ -17,15 +17,16 @@ const agentUsage = "usage: queue read <queue> <number> | queue reply <queue> <nu
 // QueueItem is one request in `queue list`: enough to see what is
 // waiting, running or stuck, without its thread (read that with queue read).
 type QueueItem struct {
-	Ref         string    `json:"ref"`
-	Number      int       `json:"number"`
-	Title       string    `json:"title"`
-	Status      string    `json:"status"`
-	Failure     string    `json:"failure,omitempty"`
-	Agent       string    `json:"agent,omitempty"`
-	Session     string    `json:"session,omitempty"`
-	RunLocation string    `json:"run_location,omitempty"`
-	Updated     time.Time `json:"updated"`
+	Ref         string     `json:"ref"`
+	Number      int        `json:"number"`
+	Title       string     `json:"title"`
+	Status      string     `json:"status"`
+	Failure     string     `json:"failure,omitempty"`
+	Agent       string     `json:"agent,omitempty"`
+	Session     string     `json:"session,omitempty"`
+	RunLocation string     `json:"run_location,omitempty"`
+	Updated     time.Time  `json:"updated"`
+	DoneAt      *time.Time `json:"done_at,omitempty"`
 }
 
 func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error {
@@ -236,7 +237,7 @@ func agentList(s Store, project string, out io.Writer) error {
 func QueueItems(p Project, list []Summary) []QueueItem {
 	items := make([]QueueItem, 0, len(list))
 	for _, r := range list {
-		items = append(items, QueueItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated})
+		items = append(items, QueueItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated, DoneAt: r.DoneAt})
 	}
 	return items
 }

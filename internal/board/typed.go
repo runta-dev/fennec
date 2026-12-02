@@ -118,6 +118,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 		r.Runs = append(r.Runs, Run{ID: r.Session, Agent: r.Agent, InputUIDs: uids, InputAfter: r.Delivered - len(uids), Session: session, Location: r.RunLocation, State: "running", Started: now})
 		r.Status, r.Failure = Working, ""
 		r.Closed, r.Reclaim = nil, false
+		r.DoneAt = nil
 		clearQuestion(&r)
 	}
 	r.Updated = now

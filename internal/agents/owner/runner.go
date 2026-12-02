@@ -643,7 +643,14 @@ func writeEvent(b *strings.Builder, m board.MainMessage, loc *time.Location) {
 	// would copy to the top of its post.
 	fmt.Fprintf(b, "## Thread %s\n", e.Ref)
 	fmt.Fprintf(b, "Title: %s\n", e.Title)
-	fmt.Fprintf(b, "Now: %s (since %s)\n", board.EventStatusWord(e.Status), stamp(m.At, loc, "2006-01-02 15:04"))
+	fmt.Fprintf(b, "Now: %s (noticed %s)\n", board.EventStatusWord(e.Status), stamp(m.At, loc, "2006-01-02 15:04"))
+	if e.Status == board.Resolved {
+		at := time.Time{}
+		if e.DoneAt != nil {
+			at = *e.DoneAt
+		}
+		fmt.Fprintln(b, completionText(at, loc))
+	}
 	if e.Agent != "" {
 		fmt.Fprintf(b, "Agent: %s\n", e.Agent)
 	}
@@ -870,6 +877,9 @@ func (r Runner) describeBoardWith(project string, full bool) string {
 			}
 			if full {
 				fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, 100))
+				if s.Status == board.Resolved {
+					fmt.Fprintf(&b, " · %s", completionText(s.CompletionTime(), p.Location()))
+				}
 				if s.Trigger != "" {
 					fmt.Fprintf(&b, " (opened by the trigger %s)", s.Trigger)
 				}
@@ -880,6 +890,9 @@ func (r Runner) describeBoardWith(project string, full bool) string {
 				continue
 			}
 			fmt.Fprintf(&b, "- %s-%d [%s] %s", p.Key, s.Number, s.Status, oneLine(s.Title, boardTitle))
+			if s.Status == board.Resolved {
+				fmt.Fprintf(&b, " · %s", completionText(s.CompletionTime(), p.Location()))
+			}
 			if s.Status != board.Resolved && s.Latest != nil {
 				if latest := oneLine(plainText(s.Latest.Body), boardLatest); latest != "" && latest != oneLine(s.Title, boardTitle) {
 					fmt.Fprintf(&b, " · %s", latest)

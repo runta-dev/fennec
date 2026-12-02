@@ -87,6 +87,13 @@ func Thread(p Project, r Request) string {
 	// FEN-473: times are in the person's time zone, with the offset, like
 	// the owner agent's ("2026-12-01 22:30 (UTC+8)").
 	loc := p.Location()
+	if r.Status == Resolved {
+		if at := r.CompletionTime(); !at.IsZero() {
+			fmt.Fprintf(&b, "Done at: %s\n", LocalTime(at, loc, "2006-01-02 15:04:05"))
+		} else {
+			b.WriteString("Done at: unavailable (no recorded completion time)\n")
+		}
+	}
 	for i, m := range r.Messages {
 		fmt.Fprintf(&b, "\n--- %s, %s\n%s\n", m.Who(), LocalTime(m.At, loc, "2006-01-02 15:04"), m.Body)
 		if i == 0 && r.Origin != nil && strings.TrimSpace(r.Origin.Body) != "" {

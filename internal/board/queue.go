@@ -312,6 +312,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	if outcome == Done {
 		// Like a person's Mark done: the run's session ends once its agent stops.
 		r.Closed = &Closure{By: agent, Run: session, Reason: reason, At: now}
+		r.DoneAt = &now
 		r.Reclaim = true
 	}
 	return r, s.commit(s.requestPath(project, n), r)

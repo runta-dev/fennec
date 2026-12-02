@@ -39,6 +39,7 @@ const NoAgentFailure = "No agent to work on it: pick one in the New Request box"
 // that agent runs, in state "starting". With no agent to pick it fails at
 // once instead of waiting.
 func (s Store) begin(p Project, r *Request, now time.Time) {
+	r.DoneAt = nil
 	agent := r.Agent
 	if !Agents[agent] {
 		// FEN-491: the project's single agent, else the first of the

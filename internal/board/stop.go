@@ -108,6 +108,7 @@ func (s Store) stop(project string, n int, r Request, by, then string) (Request,
 			r.Stop.Then = StopDone
 		}
 		r.Status, r.Failure, r.Reclaim = Resolved, "", true
+		r.DoneAt = &now
 	} else {
 		r.Status, r.Failure = NeedsYou, StoppedNote
 	}

@@ -134,6 +134,9 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 		var b strings.Builder
 		for _, h := range hits {
 			fmt.Fprintf(&b, "%s-%d [%s] %s (created %s, updated %s)\n", p.Key, h.Number, statusName(h.Status), oneLine(h.Title, 120), when(h.Created, loc), when(h.Updated, loc))
+			if h.Status == board.Resolved {
+				fmt.Fprintf(&b, "  %s\n", completionText(h.DoneAt, loc))
+			}
 			if h.Snippet != "" {
 				fmt.Fprintf(&b, "  %s: %s\n", h.Field, oneLine(h.Snippet, 200))
 			}
@@ -224,7 +227,10 @@ func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 		}
 	}
 	add("%s-%d: %s", p.Key, r.Number, r.Title)
-	add("Status: %s (since %s)", statusName(r.Status), when(r.Updated, loc))
+	add("Status: %s (updated %s)", statusName(r.Status), when(r.Updated, loc))
+	if r.Status == board.Resolved {
+		add("%s", completionText(r.CompletionTime(), loc))
+	}
 	add("Created %s by %s", when(r.Created, loc), r.Author)
 	if r.Trigger != "" {
 		add("Opened by the trigger %s, not by the person (#570): mark it done yourself when it did its job", r.Trigger)
@@ -317,7 +323,11 @@ func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 	if r.Closed != nil {
 		add("%s closed by %s", when(r.Closed.At, loc), r.Closed.By)
 	}
-	add("%s now %s", when(r.Updated, loc), statusName(r.Status))
+	if r.Status == board.Resolved {
+		add("%s", completionText(r.CompletionTime(), loc))
+	} else {
+		add("%s updated, now %s", when(r.Updated, loc), statusName(r.Status))
+	}
 	if len(out) > threadReadLines/4 && newest >= 0 {
 		// A long thread: say in the header where the newest message
 		// starts, so it needn't be paged through from the top. The line

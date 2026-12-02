@@ -380,7 +380,7 @@ func (r Runner) alignSection(project string, a board.AgendaBook, focus []string,
 	done := 0
 	if list, err := r.Store.Requests(project); err == nil {
 		for _, s := range list {
-			if s.Status == board.Resolved && s.Updated.After(since) {
+			if s.Status == board.Resolved && s.CompletionTime().After(since) {
 				done++
 			}
 		}
@@ -408,18 +408,18 @@ func (r Runner) agendaChanges(project string, since, now time.Time) (why, lines 
 	if list, err := r.Store.Requests(project); err == nil {
 		var moved []board.Summary
 		for _, s := range list {
-			if s.Updated.After(since) && !s.Updated.After(now) {
+			if s.OutcomeTime().After(since) && !s.OutcomeTime().After(now) {
 				switch s.Status {
 				case board.Resolved, board.Failed, board.Review:
 					moved = append(moved, s)
 				}
 			}
 		}
-		sort.SliceStable(moved, func(i, j int) bool { return moved[i].Updated.Before(moved[j].Updated) })
+		sort.SliceStable(moved, func(i, j int) bool { return moved[i].OutcomeTime().Before(moved[j].OutcomeTime()) })
 		if len(moved) > 0 {
 			why = append(why, fmt.Sprintf("%d thread(s) finished", len(moved)))
 			for _, s := range moved[max(0, len(moved)-8):] {
-				lines = append(lines, fmt.Sprintf("%s-%d %s: %s (%s)", key, s.Number, board.EventStatusWord(s.Status), oneLine(s.Title, 80), stamp(s.Updated, loc, "01-02 15:04")))
+				lines = append(lines, fmt.Sprintf("%s-%d %s: %s (%s)", key, s.Number, board.EventStatusWord(s.Status), oneLine(s.Title, 80), stamp(s.OutcomeTime(), loc, "2006-01-02 15:04:05")))
 			}
 			if len(moved) > 8 {
 				lines = append(lines, fmt.Sprintf("and %d more (thread_list)", len(moved)-8))
@@ -612,16 +612,16 @@ func (r Runner) weekSection(project string, now time.Time) string {
 	if list, err := r.Store.Requests(project); err == nil {
 		var done []board.Summary
 		for _, s := range list {
-			if s.Status == board.Resolved && s.Updated.After(from) {
+			if s.Status == board.Resolved && s.CompletionTime().After(from) {
 				done = append(done, s)
 			}
 		}
-		sort.SliceStable(done, func(i, j int) bool { return done[i].Updated.After(done[j].Updated) })
+		sort.SliceStable(done, func(i, j int) bool { return done[i].CompletionTime().After(done[j].CompletionTime()) })
 		fmt.Fprintf(&b, "- %d thread(s) done", len(done))
 		if len(done) > 0 {
 			var refs []string
 			for _, s := range done[:min(len(done), 12)] {
-				refs = append(refs, fmt.Sprintf("%s-%d %s", key, s.Number, oneLine(s.Title, 40)))
+				refs = append(refs, fmt.Sprintf("%s-%d %s (%s)", key, s.Number, oneLine(s.Title, 40), completionText(s.CompletionTime(), loc)))
 			}
 			b.WriteString(": " + strings.Join(refs, "; "))
 		}

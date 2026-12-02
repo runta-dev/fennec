@@ -952,7 +952,7 @@ var reviewWithoutCards = strings.NewReplacer(
 // withReviewGuide puts the watcher review's part before the prompt's last
 // paragraph.
 func withReviewGuide(prompt string) string {
-	guide := reviewGuide + demandGuide + agendaGuide + agendaAlignGuide
+	guide := reviewGuide + demandGuide + agendaGuide + agendaAlignGuide + completionGuide
 	if !hasTool("watcher") {
 		guide = reviewWithoutCards.Replace(guide)
 	}

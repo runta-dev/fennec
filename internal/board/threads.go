@@ -114,6 +114,9 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 	}
 	fmt.Fprintf(&b, "created: %s\n", r.Created.In(loc).Format(time.RFC3339))
 	fmt.Fprintf(&b, "updated: %s\n", r.Updated.In(loc).Format(time.RFC3339))
+	if at := r.CompletionTime(); !at.IsZero() {
+		fmt.Fprintf(&b, "done_at: %s\n", at.In(loc).Format(time.RFC3339))
+	}
 	if d := r.DuplicateOf(); d != 0 {
 		fmt.Fprintf(&b, "duplicate_of: %s\n", ref(d))
 	}

@@ -45,7 +45,7 @@ func TestOwnerPromptsUseThePersonsTimeZone(t *testing.T) {
 	// A thread event's time.
 	var b strings.Builder
 	writeEvent(&b, board.MainMessage{At: at, System: true, Event: &board.MainEvent{Ref: "NR-1", Title: "x", Status: "review"}}, board.Zone("Asia/Singapore"))
-	if !strings.Contains(b.String(), "(since 2026-12-01 20:34 (UTC+8))") {
+	if !strings.Contains(b.String(), "(noticed 2026-12-01 20:34 (UTC+8))") {
 		t.Fatalf("event:\n%s", b.String())
 	}
 

@@ -209,11 +209,12 @@ type Request struct {
 	Title   string `json:"title"`
 	// Tags (tag, tags, tag_auto) are gone since FEN-326; DropTags removes
 	// the old keys.
-	Status  string    `json:"status"`
-	Author  string    `json:"author"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
-	Failure string    `json:"failure,omitempty"`
+	Status  string     `json:"status"`
+	Author  string     `json:"author"`
+	Created time.Time  `json:"created"`
+	Updated time.Time  `json:"updated"`
+	DoneAt  *time.Time `json:"done_at,omitempty"`
+	Failure string     `json:"failure,omitempty"`
 	// The agent and session working on it, once a worker has taken it.
 	Agent string `json:"agent,omitempty"`
 	// Model and Effort are what the person picked in the composer with the
@@ -1212,7 +1213,12 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 		if r.Status != NeedsYou && r.Status != Review && r.Status != Failed && r.Status != Unknown && r.Status != Resolved {
 			return r, ErrConflict
 		}
-		r.Reclaim = r.Reclaim || r.Status != Resolved
+		if r.Status == Resolved {
+			return r, nil
+		}
+		now := s.now()
+		r.DoneAt = &now
+		r.Reclaim = true
 		r.Status = Resolved
 		clearQuestion(&r)
 	case NeedsYou:
@@ -1220,6 +1226,7 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 			return r, ErrConflict
 		}
 		r.Status, r.Reclaim, r.Closed = NeedsYou, false, nil
+		r.DoneAt = nil
 	default:
 		return r, ErrInvalid
 	}

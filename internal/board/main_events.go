@@ -38,7 +38,8 @@ type MainEvent struct {
 	// Question is what an asking agent asks, with its options.
 	Question *Question `json:"question,omitempty"`
 	// Trigger names the routine that opened the thread, when any (#570, FEN-548).
-	Trigger string `json:"trigger,omitempty"`
+	Trigger string     `json:"trigger,omitempty"`
+	DoneAt  *time.Time `json:"done_at,omitempty"`
 }
 
 // MainEventAuthor is the author of thread events in a channel.
@@ -196,6 +197,9 @@ func sameEnds(a, b map[string]string) bool {
 
 func eventOf(key string, r Request) MainEvent {
 	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure, Trigger: r.Trigger}
+	if at := r.CompletionTime(); !at.IsZero() {
+		e.DoneAt = &at
+	}
 	if r.Closed != nil {
 		e.Reason = r.Closed.Reason
 	}
