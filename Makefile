@@ -65,6 +65,7 @@ check-ui:
 	node scripts/tests/sandbox-audit-state.cjs
 	node scripts/tests/onboarding-state.cjs
 	node scripts/tests/runtime-metrics.cjs
+	node desktop/src/app/computer_chrome.test.cjs
 
 test-connector: build
 	go test ./internal/localssh -run "TestRelay|TestGoRelay"

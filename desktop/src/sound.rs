@@ -103,7 +103,7 @@ pub(crate) fn should_play_in_home(home: &Path) -> (bool, Option<PathBuf>) {
 #[cfg(test)]
 mod test_hook {
     use super::*;
-    use std::sync::{Mutex, OnceLock};
+    use std::cell::RefCell;
 
     #[derive(Clone, Debug)]
     pub(crate) struct PlayEvent {
@@ -112,33 +112,35 @@ mod test_hook {
         pub delay_ms: f64,
     }
 
-    static RECORDED: OnceLock<Mutex<Option<Vec<PlayEvent>>>> = OnceLock::new();
-
-    fn slot() -> &'static Mutex<Option<Vec<PlayEvent>>> {
-        RECORDED.get_or_init(|| Mutex::new(None))
+    // Thread-local so parallel tests calling start_capture/take_captured do not
+    // overwrite or steal each other's recorded events.
+    thread_local! {
+        static RECORDED: RefCell<Option<Vec<PlayEvent>>> = const { RefCell::new(None) };
     }
 
     pub(crate) fn start_capture() {
-        *slot().lock().unwrap() = Some(Vec::new());
+        RECORDED.with(|slot| *slot.borrow_mut() = Some(Vec::new()));
     }
 
     pub(crate) fn take_captured() -> Vec<PlayEvent> {
-        slot().lock().unwrap().take().unwrap_or_default()
+        RECORDED.with(|slot| slot.borrow_mut().take().unwrap_or_default())
     }
 
     pub(crate) fn record_if_capturing(project: &str, message_id: u64, triggered_at: Instant) -> bool {
-        let mut guard = slot().lock().unwrap();
-        if let Some(list) = guard.as_mut() {
-            let elapsed_us = triggered_at.elapsed().as_micros().max(1) as u64;
-            LAST_DELAY_US.store(elapsed_us, Ordering::Relaxed);
-            list.push(PlayEvent {
-                project: project.to_owned(),
-                message_id,
-                delay_ms: elapsed_us as f64 / 1000.0,
-            });
-            return true;
-        }
-        false
+        RECORDED.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            if let Some(list) = guard.as_mut() {
+                let elapsed_us = triggered_at.elapsed().as_micros().max(1) as u64;
+                LAST_DELAY_US.store(elapsed_us, Ordering::Relaxed);
+                list.push(PlayEvent {
+                    project: project.to_owned(),
+                    message_id,
+                    delay_ms: elapsed_us as f64 / 1000.0,
+                });
+                return true;
+            }
+            false
+        })
     }
 }
 
@@ -159,12 +161,12 @@ pub fn prewarm() {
 pub fn play(project: &str, message_id: u64, triggered_at: Instant) {
     if crate::shot::background() { return; }
     #[cfg(test)]
-    if test_hook::record_if_capturing(project, message_id, triggered_at) {
-        return;
+    {
+        let _ = test_hook::record_if_capturing(project, message_id, triggered_at);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(test)))]
     macos::trigger(project.to_owned(), message_id, triggered_at);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(target_os = "macos"), not(test)))]
     {
         let _ = (project, message_id, triggered_at);
     }
@@ -206,6 +208,7 @@ mod macos {
         })
     }
 
+    #[cfg_attr(test, allow(dead_code))]
     pub(super) fn trigger(project: String, message_id: u64, triggered_at: Instant) {
         let _ = ensure_worker().send(PlayRequest { project, message_id, triggered_at });
     }
