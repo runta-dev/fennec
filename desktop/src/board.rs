@@ -846,18 +846,6 @@ pub fn archive_agenda(project: &str) -> Result<Concept> {
     Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/agenda/archive"), Some(serde_json::json!({})))?)?)
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct AgendaUpdate {
-    pub available: bool,
-    pub before: String,
-    pub after: String,
-}
-
-pub fn agenda_update(project: &str, message: u64) -> Result<AgendaUpdate> {
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/agenda/updates/{message}"), None)?)?)
-}
-
 /// FEN-454: the person rewrites a knowledge note from the Knowledge page
 /// (the shared TASTE as GLOBAL_TASTE); logged with `by` and `why`.
 pub fn rewrite_knowledge(project: &str, id: &str, body: &str, by: &str, why: &str) -> Result<Concept> {
@@ -1090,6 +1078,8 @@ pub struct ReviewItem {
 #[serde(default)]
 pub struct MainEvent {
     pub number: u64,
+    pub r#ref: String,
+    pub state: String,
     /// The request status: review, resolved, you or failed.
     pub status: String,
     pub title: String,

@@ -58,6 +58,7 @@ fn event(id: u64, number: u64, status: &str) -> MainMessage {
             number,
             status: status.into(),
             title: format!("Request {number}"),
+            ..Default::default()
         }),
         ..Default::default()
     }

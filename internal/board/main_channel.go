@@ -188,7 +188,8 @@ func (s Store) mainLock(project string) (func(), error) {
 }
 
 // Main reads a project's channel; an empty one before the first message.
-func (s Store) Main(project string) (MainChannel, error) {
+func (s Store) Main(project string) (channel MainChannel, readErr error) {
+	defer func() { channel.Messages = withoutAgendaEvents(channel.Messages) }()
 	c, err := s.readMain(project)
 	if err != nil {
 		return c, err

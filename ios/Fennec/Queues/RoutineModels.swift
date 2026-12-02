@@ -143,6 +143,21 @@ struct RoutineChannel: Decodable {
     var messages: [RoutineMessage]?
     var working: Bool?
     var older: Bool?
+
+    private enum CodingKeys: String, CodingKey { case messages, working, older }
+
+    init(messages: [RoutineMessage]?, working: Bool?, older: Bool? = nil) {
+        self.messages = messages?.filter { !$0.isAgendaUpdate }
+        self.working = working
+        self.older = older
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        messages = try values.decodeIfPresent([RoutineMessage].self, forKey: .messages)?.filter { !$0.isAgendaUpdate }
+        working = try values.decodeIfPresent(Bool.self, forKey: .working)
+        older = try values.decodeIfPresent(Bool.self, forKey: .older)
+    }
 }
 
 struct RoutineMessage: Decodable, Identifiable {
@@ -154,6 +169,24 @@ struct RoutineMessage: Decodable, Identifiable {
     var at: String?
     var proposal: RoutineProposal?
     var attachments: [BoardAttachment]?
+    var event: RoutineThreadEvent?
+
+    var isAgendaUpdate: Bool {
+        guard system == true else { return false }
+        if author == "agenda" { return true }
+        guard author == "system", body == "Agenda updated", let event else { return false }
+        return (event.number ?? 0) == 0 && (event.ref ?? "").isEmpty &&
+            (event.status ?? "").isEmpty && (event.title ?? "").isEmpty &&
+            ["", "agenda_updated"].contains(event.state ?? "")
+    }
+}
+
+struct RoutineThreadEvent: Decodable {
+    var number: Int?
+    var ref: String?
+    var status: String?
+    var title: String?
+    var state: String?
 }
 
 struct RoutineProposal: Decodable {

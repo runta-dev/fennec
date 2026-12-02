@@ -98,7 +98,7 @@ func TestLocalBoardSendsKnowledgeToTheCloud(t *testing.T) {
 		"/v1/projects/this/knowledge":                    false,
 		"/v1/projects/this/knowledge/x":                  false,
 		"/v1/projects/this/agenda":                       false, // FEN-482
-		"/v1/projects/this/agenda/updates/924":           false,
+		"/v1/projects/this/agenda/archive":               false,
 		"/v1/projects/this/ingestions":                   false,
 		"/v1/projects/this/ingestions?include_retired=1": false,
 		"/v1/projects/this/ingestions/patrol?before=123": false,

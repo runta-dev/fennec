@@ -628,7 +628,7 @@ impl FennecWindow {
     /// Shows a read of the channel; `delta` when it holds only what came
     /// after the copy shown (FEN-322), which it is merged into.
     pub(super) fn show_main(&mut self, read: board::MainChannel, delta: bool, cx: &mut Context<Self>) {
-        let channel = if delta && self.main.loaded {
+        let mut channel = if delta && self.main.loaded {
             // A copy (not taken out): FEN-392 compares it with what's shown.
             let mut channel = self.main.channel.clone();
             channel.merge(read);
@@ -636,6 +636,7 @@ impl FennecWindow {
         } else {
             read
         };
+        channel.messages.retain(|message| !agenda_event(message));
         if let (Some(project), Some(message)) = (
             self.main.project.clone(),
             channel.messages.iter().filter(|message| !message.system && !message.body.trim().is_empty()).max_by_key(|message| message.id),
@@ -721,7 +722,7 @@ impl FennecWindow {
         // another channel shows or a message comes (the agent edits the
         // agenda as it works), not on a timer.
         let moved = !self.main.loaded || channel.messages.last().map(|m| m.id) != self.main.channel.messages.last().map(|m| m.id);
-        if moved && self.side_tab == SideTab::Agenda {
+        if self.side_tab == SideTab::Agenda && !self.side_hidden {
             self.agenda_tab_opened(cx);
         }
         // FEN-472: so does Usages (the board answers from its 2-minute
@@ -1038,8 +1039,8 @@ impl FennecWindow {
         let mut cache = self.main.derived.borrow_mut();
         cache.prune(&self.main.channel.messages);
         let accepts = cache.accepts(&self.main.channel.messages);
-        for (index, m) in self.main.channel.messages.iter().enumerate() {
-            if agenda_event(m) && index > 0 && agenda_event(&self.main.channel.messages[index - 1]) {
+        for m in &self.main.channel.messages {
+            if agenda_event(m) {
                 continue;
             }
             let row_key = m.id.to_string();
@@ -1498,19 +1499,10 @@ mod enter_tests;
 mod images;
 pub(super) mod thumbs;
 
-/// How long a message pointed at stays highlighted.
-
-/// Whether `body` names thread `number` as `KEY-n`, a whole word.
 pub(super) fn agenda_event(message: &board::MainMessage) -> bool {
     message.system && (message.author == "agenda" || (message.author == "system" && message.body == "Agenda updated"
-        && message.event.as_ref().is_some_and(|event| event.number == 0 && event.title.is_empty() && event.status.is_empty())))
-}
-
-pub(super) fn agenda_group(messages: &[board::MainMessage], id: u64) -> Vec<u64> {
-    let Some(index) = messages.iter().position(|message| message.id == id) else { return vec![id] };
-    if !agenda_event(&messages[index]) { return Vec::new() }
-    let start = messages[..index].iter().rposition(|message| !agenda_event(message)).map_or(0, |index| index + 1);
-    messages[start..].iter().take_while(|message| agenda_event(message)).map(|message| message.id).collect()
+        && message.event.as_ref().is_some_and(|event| event.number == 0 && event.title.is_empty() && event.status.is_empty()
+            && event.r#ref.is_empty() && (event.state.is_empty() || event.state == "agenda_updated"))))
 }
 
 fn mentions(body: &str, key: &str, number: u64) -> bool {
@@ -1584,29 +1576,6 @@ impl FennecWindow {
     /// title; a click opens the thread (FEN-316: its session modal). Mark
     /// done is under the owner agent's reply, not here (one hover per row).
     fn event_line(&self, project: &str, key: &str, m: &board::MainMessage, cx: &mut Context<Self>) -> AnyElement {
-        if agenda_event(m) {
-            let project = project.to_owned();
-            let message = m.id;
-            return h_flex()
-                .id(SharedString::from(format!("main-event-{}", m.id)))
-                .debug_selector(move || format!("main-event-{message}"))
-                .max_w_full()
-                .min_w_0()
-                .gap(px(8.0))
-                .px(px(10.0))
-                .py(px(4.0))
-                .rounded(px(10.0))
-                .cursor_pointer()
-                .hover(|style| style.bg(c("f_line")))
-                .active(|style| style.bg(ui::press_bg()))
-                .text_size(px(12.0))
-                .text_color(c("f_muted"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_agenda_update(project.clone(), message, window, cx);
-                }))
-                .child(t("agenda_updated"))
-                .into_any_element();
-        }
         let Some(e) = &m.event else {
             return div()
                 .text_size(px(12.0))

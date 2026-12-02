@@ -155,7 +155,7 @@ func (s Store) MainHistory(project, day string) ([]MainMessage, error) {
 		return nil, ErrInvalid
 	}
 	d, err := s.readDay(project, day)
-	return d.Messages, err
+	return withoutAgendaEvents(d.Messages), err
 }
 
 // ImportMainArchive fills the records from channel.json: the channels of

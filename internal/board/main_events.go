@@ -120,14 +120,7 @@ func eventStatus(status string) bool {
 // for a project only records where its threads are, so a new install does
 // not flood the channel with old news.
 func (s Store) NoteMainEvents(project string) (int, error) {
-	posted, err := s.noteMainThreadEvents(project)
-	if err != nil {
-		return posted, err
-	}
-	if err := s.noteMainAgenda(project); err != nil {
-		return posted, err
-	}
-	return posted, nil
+	return s.noteMainThreadEvents(project)
 }
 
 func (s Store) noteMainThreadEvents(project string) (int, error) {
@@ -151,9 +144,6 @@ func (s Store) noteMainThreadEvents(project string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if version := c.Ends[agendaVersionKey]; version != "" {
-		ends[agendaVersionKey] = version
-	}
 	if c.Ends != nil && sameEnds(c.Ends, ends) {
 		return 0, nil
 	}
@@ -161,9 +151,6 @@ func (s Store) noteMainThreadEvents(project string) (int, error) {
 	_, err = s.changeMain(project, func(c *MainChannel) error {
 		first := c.Ends == nil
 		seen := c.Ends
-		if version := c.Ends[agendaVersionKey]; version != "" {
-			ends[agendaVersionKey] = version
-		}
 		c.Ends = ends
 		if first {
 			return nil

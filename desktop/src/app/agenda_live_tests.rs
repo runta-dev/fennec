@@ -103,63 +103,23 @@ fn open_fold(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 #[gpui::test]
-fn agenda_event_opens_its_changed_child_and_clears_highlight(cx: &mut TestAppContext) {
-    let project = "fen494-click";
-    let before = "## Now\n- [ ] Parent\n  - [ ] Old";
-    let after = "## Now\n- [ ] Parent\n  - [ ] Updated";
-    let current = format!("{after}\n  - [ ] Second update");
-    test_board::set(&format!("/v1/projects/{project}/agenda/updates/2"), json!({"available": true, "before": before, "after": after}));
-    test_board::set(&format!("/v1/projects/{project}/agenda/updates/3"), json!({"available": true, "before": after, "after": current}));
-    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": current}));
-    cx.update(|_, cx| app.update(cx, |app, cx| {
-        app.side_tab = SideTab::Sessions;
-        app.side_hidden = true;
-        let event = |id| MainMessage { id, author: "agenda".into(), agent: true, system: true, body: "Agenda updated".into(), ..Default::default() };
-        app.show_main(MainChannel { messages: vec![event(2), event(3), message(4), event(5)], next: 6, ..Default::default() }, false, cx);
-    }));
-    cx.run_until_parked();
-    let event = cx.debug_bounds("main-event-2").expect("agenda event drawn");
-    assert!(cx.debug_bounds("main-event-3").is_none(), "consecutive update merged");
-    assert!(cx.debug_bounds("main-event-5").is_some(), "intervening message separates groups");
-    cx.simulate_click(event.center(), Modifiers::default());
-    cx.run_until_parked();
-    for _ in 0..2 {
-        cx.update(|window, cx| { window.simulate_next_frame(cx); });
+fn agenda_events_are_hidden_in_history_and_live_updates(cx: &mut TestAppContext) {
+    let (app, cx) = window_with(cx, "fen494-hidden", agenda("Current agenda"));
+    for live in [false, true] {
+        let read: MainChannel = serde_json::from_value(json!({"messages": [
+            {"id": 2, "author": "agenda", "system": true, "body": "Agenda updated"},
+            {"id": 3, "author": "agenda", "system": true, "body": "Agenda updated"},
+            {"id": 4, "author": "system", "system": true, "body": "Agenda updated", "event": {"number": 0, "state": "agenda_updated"}},
+            {"id": 5, "author": "system", "system": true, "body": "Thread ended", "event": {"number": 7, "title": "Real thread", "status": "done"}}
+        ], "next": 6})).unwrap();
+        cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(read, live, cx)));
         cx.run_until_parked();
+        for id in 2..=4 {
+            assert!(cx.debug_bounds(&format!("main-event-{id}")).is_none());
+        }
+        assert!(cx.debug_bounds("main-event-5").is_some(), "thread events remain visible");
+        assert!(cx.debug_bounds("agenda").is_some(), "agenda remains available");
     }
-    cx.update(|_, cx| {
-        assert_eq!(app.read(cx).side_tab, SideTab::Agenda);
-        assert!(!app.read(cx).side_hidden, "click opens a hidden sidebar");
-    });
-    assert!(cx.debug_bounds("agenda-change-2").is_some(), "changed child expanded and highlighted");
-    assert!(cx.debug_bounds("agenda-change-3").is_some(), "both updates contribute their changes");
-    assert!(cx.debug_bounds("agenda-change-1").is_none(), "parent is unchanged");
-    cx.executor().advance_clock(std::time::Duration::from_secs(5));
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("agenda-change-2").is_none(), "highlight expires");
-}
-
-#[gpui::test]
-fn agenda_event_scrolls_to_changed_content_and_legacy_does_not_guess(cx: &mut TestAppContext) {
-    let project = "fen494-scroll";
-    let prefix: String = (0..40).map(|index| format!("- [ ] Unchanged item {index}\n")).collect();
-    let before = format!("{prefix}- [ ] Parent\n  - [ ] Before");
-    let after = format!("{prefix}- [ ] Parent\n  - [ ] After");
-    test_board::set(&format!("/v1/projects/{project}/agenda/updates/2"), json!({"available": true, "before": before, "after": after}));
-    test_board::set(&format!("/v1/projects/{project}/agenda/updates/1"), json!({"available": false}));
-    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": after}));
-    cx.update(|window, cx| app.update(cx, |app, cx| app.open_agenda_update(project.into(), 2, window, cx)));
-    cx.run_until_parked();
-    for _ in 0..2 {
-        cx.update(|window, cx| { window.simulate_next_frame(cx); });
-        cx.run_until_parked();
-    }
-    let changed = cx.debug_bounds("agenda-change-41").expect("changed child rendered");
-    let viewport = cx.debug_bounds("side-scroll").expect("agenda viewport");
-    assert!(changed.origin.y >= viewport.origin.y && changed.bottom() <= viewport.bottom(), "changed child must be visible: {changed:?}, {viewport:?}");
-    cx.update(|window, cx| app.update(cx, |app, cx| app.open_agenda_update(project.into(), 1, window, cx)));
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("agenda-change-41").is_none(), "legacy event must not reuse last highlight");
 }
 
 // Each test reads its own project's agenda: the test board's answers are

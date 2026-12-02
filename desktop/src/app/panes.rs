@@ -55,11 +55,6 @@ pub(crate) struct Panes {
 }
 
 impl FennecWindow {
-    pub(super) fn notify_agenda_pane(&mut self, cx: &mut Context<Self>) {
-        let pane = self.panes(cx).queue.clone();
-        pane.update(cx, |_, cx| cx.notify());
-    }
-
     pub(super) fn panes(&mut self, cx: &mut Context<Self>) -> &Panes {
         if self.panes.is_none() {
             let root = cx.entity();

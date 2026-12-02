@@ -2,6 +2,14 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testChannelDropsAgendaEventsAndKeepsOtherMessages() throws {
+        let data = Data(#"{"messages":[{"id":1,"author":"agenda","system":true,"body":"Agenda updated"},{"id":2,"author":"system","system":true,"body":"Agenda updated","event":{"number":0,"state":"agenda_updated"}},{"id":3,"author":"person","body":"Agenda updated"},{"id":4,"author":"system","system":true,"body":"Thread ended","event":{"number":494,"status":"done"}},{"id":5,"author":"system","system":true,"body":"Other event","event":{"number":0}}],"older":true,"working":true}"#.utf8)
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)
+        XCTAssertEqual(channel.messages?.map(\.id), [3, 4, 5])
+        XCTAssertEqual(channel.older, true)
+        XCTAssertEqual(channel.working, true)
+    }
+
     func testRoutineGroupsUseFlagsAndLegacyDeclarations() throws {
         let data = Data(#"{"ingestions":[{"name":"renamed-system","builtin":true},{"name":"custom","builtin":false},{"name":"legacy-system"},{"name":"retired"}],"faces":{"renamed-system":{"what":"System"},"retired":{"state":"retired"}}}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)

@@ -26,7 +26,6 @@
 use super::*;
 use super::{skeleton, thread_refs};
 
-mod changes;
 
 /// FEN-482 (#766): the document's text, one line of it, and how far each
 /// level of a nested list steps in.
@@ -45,8 +44,6 @@ const FOLD: f32 = 28.0;
 #[derive(Default)]
 pub(crate) struct Agenda {
     pub(crate) doc: Option<board::Concept>,
-    focus: Option<changes::Focus>,
-    focus_generation: u64,
     glide: super::glide::Shared,
     text: std::cell::RefCell<AgendaText>,
     archiving: bool,
@@ -78,7 +75,6 @@ impl FennecWindow {
                 Ok(doc) => {
                     let _ = this.update(cx, |this, cx| {
                         let state = this.agenda.entry(project.clone()).or_default();
-                        state.focus = None;
                         state.collapse = Some(std::time::Instant::now());
                         cx.notify();
                     });
@@ -128,9 +124,6 @@ impl FennecWindow {
                     Ok(doc) => {
                         if state.doc.as_ref().is_some_and(|d| d.body == doc.body && d.line_times == doc.line_times) {
                             return;
-                        }
-                        if state.doc.as_ref().is_some_and(|old| old.body != doc.body) {
-                            state.focus = None;
                         }
                         state.doc = Some(doc);
                         this.load_failed.remove(&format!("agenda:{project}"));
@@ -184,7 +177,6 @@ impl FennecWindow {
     }
 
     fn agenda_doc(&self, p: &Project, doc: &board::Concept, cx: &mut Context<Self>) -> AnyElement {
-        let focus = self.agenda.get(&p.id).and_then(|state| state.focus.as_ref());
         let glide = self.agenda.get(&p.id).map(|state| state.glide.clone()).unwrap_or_default();
         glide.borrow_mut().frame(ui::reduce_motion() || cfg!(test), false);
         let body = shown_body(&doc.body);
@@ -209,9 +201,6 @@ impl FennecWindow {
             .pt(px(super::SIDE_LIST_TOP))
             .px(px(6.0))
             .gap(px(14.0));
-        let page = page.when_some(focus.and_then(|focus| focus.notice), |page, notice| {
-            page.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t(notice)))
-        });
         let page = if body.is_empty() {
             page.child(agenda_empty())
         } else {
@@ -417,7 +406,7 @@ impl FennecWindow {
                 let opacity = glide.borrow_mut().appear(&p.id, &key, super::glide::now());
                 let row = div().w_full().opacity(opacity).child(row)
                     .when(opacity < 1.0, |row| row.child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute()));
-                let row = changes::decorate(row.into_any_element(), i, focus);
+                let row = row.into_any_element();
                 let measured = heights.clone();
                 let row = div().relative().w_full().pb(px(5.0)).child(row)
                     .when(collapse.is_none(), |row| row.child(canvas(move |bounds, _, _| {
