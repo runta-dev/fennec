@@ -565,7 +565,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopOnly)
 		case "reopen":
 			if r.Status != board.Resolved {
-				return fmt.Sprintf("%s-%d is already open (%s).", p.Key, n, r.Status), nil
+				return fmt.Sprintf("%s-%d is already open (%s).", p.Key, n, statusName(r.Status)), nil
 			}
 			r, err = t.Store.Change(p.ID, n, board.NeedsYou)
 		case "retry":
@@ -579,9 +579,9 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		}
 		if errors.Is(err, board.ErrConflict) {
 			if status == "stop" {
-				return "", fmt.Errorf("%s-%d is %s, not running; nothing to stop", p.Key, n, r.Status)
+				return "", fmt.Errorf("%s-%d is %s, not running; nothing to stop", p.Key, n, statusName(r.Status))
 			}
-			return "", fmt.Errorf("%s-%d is %s; %s does not apply to it", p.Key, n, r.Status, status)
+			return "", fmt.Errorf("%s-%d is %s; %s does not apply to it", p.Key, n, statusName(r.Status), status)
 		}
 		if err != nil {
 			return "", err
@@ -601,9 +601,9 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		case running && status == "retry":
 			return fmt.Sprintf("Stopping %s-%d's run; a new run starts as soon as its session has ended.", p.Key, n), nil
 		case running:
-			return fmt.Sprintf("%s-%d is now %s; its session is being stopped.", p.Key, n, r.Status), nil
+			return fmt.Sprintf("%s-%d is now %s; its session is being stopped.", p.Key, n, statusName(r.Status)), nil
 		}
-		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, r.Status), nil
+		return fmt.Sprintf("%s-%d is now %s.", p.Key, n, statusName(r.Status)), nil
 	case "follow_up":
 		p, n, err := t.find(ref)
 		if err != nil {

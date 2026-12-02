@@ -88,13 +88,13 @@ func TestThreadTool(t *testing.T) {
 	if r, _ = s.Stopped(p.ID, n, r.Stop.Session); r.Status != board.Working || r.Stop != nil {
 		t.Fatalf("after the stop: %s %+v", r.Status, r.Stop)
 	}
-	if out = call("done"); !strings.Contains(out, "is now resolved; its session is being stopped") {
+	if out = call("done"); !strings.Contains(out, "is now done; its session is being stopped") {
 		t.Fatalf("done on working = %q", out)
 	}
 	if r, _ = s.Request(p.ID, n); r.Status != board.Resolved || r.Failure != "" || r.Stop == nil || r.Stop.Then != board.StopDone {
 		t.Fatalf("after done %s %q %+v", r.Status, r.Failure, r.Stop)
 	}
-	if out = call("done"); !strings.Contains(out, "is now resolved.") {
+	if out = call("done"); !strings.Contains(out, "is now done.") {
 		t.Fatalf("done twice = %q", out)
 	}
 	if _, err = tools.Call("post", json.RawMessage(`{"text":"Filed NR-1."}`)); err != nil {
