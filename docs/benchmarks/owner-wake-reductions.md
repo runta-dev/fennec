@@ -142,3 +142,19 @@ executable matched the built SHA-256:
 `d3c0416378188bb8d925919a5d3c0949044dbaa24fc66ba3953041415d8362f8`.
 The digest directory contains `source.txt` recording the source commit. No
 native client code changed in FEN-525; deployment is the cloud queue runtime.
+
+A concurrent clean deployment subsequently advanced the service to `db31d556`,
+a descendant of `e929d51a` with identical owner/terminal CLI sources and a
+FEN-527 state-compatibility fix. That newer service was retained. Its first
+observed Fennec thread-event wake, at 2026-12-02 10:10 (UTC+8), used 37,966
+prompt tokens in one model call, with one post and one finish; new tool-result
+coverage was present. This single organic wake is only a deployment smoke check.
+Its preparation took 20.23 ms after service replacement, not directly comparable
+to the controlled warm fixture.
+
+The exact rebased `e929d51a` archive also passed three strict nine-sample latency
+runs after integration: wake-to-request medians 3.769 / 3.094 / 3.491 ms;
+post-to-request medians 8.249 / 7.012 / 7.498 ms. They include FEN-527's additional
+context read. Host CPU was 6% / 7% / 7% busy, zero steal, eight CPUs; same
+cloud-local test-gateway boundary, measured around 10:15 (UTC+8). The original
+1.9 ms results above describe the isolated FEN-525 patch before that integration.
