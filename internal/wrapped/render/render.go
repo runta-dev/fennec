@@ -32,7 +32,7 @@ func dataURL(name, mime string) template.URL {
 	return template.URL("data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data))
 }
 
-var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "xai.svg", "fennec": "fennec.svg"}
+var icons = map[string]string{"claude": "claude-color.svg", "codex": "codex-color.svg", "cursor": "cursor.svg", "grok": "grok-bot.svg", "fennec": "fennec.svg"}
 
 var names = map[string]string{"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok Bot", "pi": "Pi", "kimi": "Kimi", "agy": "Antigravity", "fennec": "Fennec"}
 

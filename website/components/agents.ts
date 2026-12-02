@@ -12,7 +12,7 @@ export const agents: AgentItem[] = [
   { name: 'Pi', cmd: 'pi', icon: 'pi.svg' },
   { name: 'Cursor CLI', cmd: 'cursor-agent', icon: 'cursor.svg' },
   { name: 'Grok Build', cmd: 'grok', icon: 'xai.svg' },
-  { name: 'Grok Bot', cmd: 'grok-bot', icon: 'xai.svg' },
+  { name: 'Grok Bot', cmd: 'grok-bot', icon: 'grok-bot.svg' },
   { name: 'OpenCode', cmd: 'opencode', icon: 'opencode.svg' },
   { name: 'Kimi Code', cmd: 'kimi', icon: 'kimi-color.svg' },
 ];

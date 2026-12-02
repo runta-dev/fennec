@@ -33,7 +33,7 @@ export default function AgentPrompt() {
   return (
     <div className="agent-prompt-card">
       <div className="agent-prompt-bar">
-        <span>Prompt for Grok Bot &amp; CLI agents</span>
+        <span className="agent-prompt-title"><img src="/icons/grok-bot.svg" width="18" height="18" alt=""/>Prompt for Grok Bot &amp; CLI agents</span>
         <button type="button" className="agent-copy-btn" onClick={handleCopy} aria-label="Copy prompt">
           {copied ? <><Check size={14}/>Copied</> : <><Copy size={14}/>Copy prompt</>}
         </button>

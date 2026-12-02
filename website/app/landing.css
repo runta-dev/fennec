@@ -59,6 +59,8 @@
 .for-agent-copy code { font-size:.92em; color:var(--text); }
 .agent-prompt-card { background:#fafafa; border:1px solid var(--border); border-radius:10px; overflow:hidden; min-width:0; }
 .agent-prompt-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 16px; border-bottom:1px solid var(--border); font-size:12px; font-weight:500; color:var(--muted); }
+.agent-prompt-title { display:inline-flex; align-items:center; gap:8px; color:var(--text); }
+.agent-prompt-title img { display:block; border-radius:4px; flex:none; }
 .agent-copy-btn { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:6px; border:1px solid var(--border); background:var(--card, #fff); color:var(--text); font-size:12px; font-weight:500; cursor:pointer; transition:border-color .18s ease, background-color .18s ease, transform .15s ease; }
 .agent-copy-btn:hover { border-color:var(--border-strong, #d4d4da); background:var(--surface-hover, rgba(0,0,0,0.035)); }
 .agent-copy-btn:active { transform:scale(0.97); }
