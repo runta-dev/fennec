@@ -23,6 +23,12 @@ import (
 // 104 KB to 24 KB (cmd/profile-scroll, docs/predictive-echo.md).
 const outputMergeInterval = 16 * time.Millisecond
 
+// hiddenMergeInterval replaces outputMergeInterval while the viewer reports
+// it isn't on screen ("view" frames, FEN-468): a hidden tab's spinner and
+// streaming text become one merged frame per interval instead of up to 60 a
+// second, and its latest screen goes at once when it is shown again.
+const hiddenMergeInterval = 5 * time.Second
+
 // conflator sits between reading the attachment and sending its output. The
 // reader keeps reading; what has not been sent yet waits in order. Frames
 // that only change cells (text, cursor moves, colours the screen model keeps,

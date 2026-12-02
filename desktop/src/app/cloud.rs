@@ -181,13 +181,32 @@ impl FennecWindow {
                 r["labels"]["fennec.cloud-view"] == session.name
                     && r["labels"]["fennec.cloud-runtime"] == runtime
             })
-            .and_then(|r| r["address"].as_str().map(str::to_owned))
+            .map(|r| (r["address"].as_str().map(str::to_owned), r["labels"]["fennec.view-state"] == "1"))
+            .and_then(|(address, follows)| address.map(|a| (a, follows)))
         {
-            self.cloud_views.insert(key.to_owned(), address);
-            cx.notify();
-            return;
+            let (address, follows) = address;
+            if follows {
+                self.view_states.insert(key.to_owned(), (view_state_path(&session.name), None));
+                self.cloud_views.insert(key.to_owned(), address);
+                cx.notify();
+                return;
+            }
+            // FEN-468: a view from an older build doesn't follow its state
+            // file: end it (the cloud session stays) and attach anew.
+            let core = core.clone();
+            self._tasks.push(cx.spawn(async move |_, cx| {
+                let _ = cx.background_spawn(async move { core.call("terminal.kill", json!({"terminal": address})) }).await;
+            }));
         }
         self.cloud_attach_pending.insert(key.to_owned());
+        let state = view_state_path(&session.name);
+        if let Some(dir) = state.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Hidden until a draw says otherwise (sync_view_states).
+        let _ = std::fs::write(&state, "hidden\n");
+        self.view_states.insert(key.to_owned(), (state.clone(), Some(true)));
+        let state = state.to_string_lossy().into_owned();
         let key = key.to_owned();
         let display = crate::terminal::initial_display(window);
         let expected_runtime = runtime.clone();
@@ -199,8 +218,8 @@ impl FennecWindow {
                 let record = core.call("terminal.run", json!({
                     "argv":["/usr/bin/env","-u","NO_COLOR",cli.to_string_lossy(),"attach",session.name],
                     "cwd":std::env::var("HOME").ok(), "keep":false,
-                    "env":{"TERM":"xterm-256color","COLORTERM":"truecolor","TERM_PROGRAM":"ghostty"},
-                    "labels":{"fennec.cloud-view":session.name,"fennec.cloud-runtime":runtime},"display":display
+                    "env":{"TERM":"xterm-256color","COLORTERM":"truecolor","TERM_PROGRAM":"ghostty","FENNEC_VIEW_STATE":state},
+                    "labels":{"fennec.cloud-view":session.name,"fennec.cloud-runtime":runtime,"fennec.view-state":"1"},"display":display
                 }))?;
                 record["address"].as_str().map(str::to_owned).ok_or_else(|| anyhow::anyhow!("Attach view not confirmed"))
             }).await;
@@ -416,6 +435,9 @@ impl FennecWindow {
     }
 
     pub(super) fn detach_cloud_view(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some((path, _)) = self.view_states.remove(key) {
+            let _ = std::fs::remove_file(path);
+        }
         if let Some(view) = self.terms.remove(key) {
             view.read(cx).detach();
         }
@@ -571,4 +593,10 @@ mod attach_error_tests {
         );
         assert_eq!(super::attach_error_text("\n  \n"), "");
     }
+}
+
+/// FEN-468: where a cloud view's `fen attach` reads whether it is on screen.
+fn view_state_path(session: &str) -> std::path::PathBuf {
+    let name: String = session.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/fennec/ipc/views").join(name)
 }

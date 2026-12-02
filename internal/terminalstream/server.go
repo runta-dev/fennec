@@ -68,6 +68,10 @@ type serverSession struct {
 	rows, columns            uint16
 	echo                     *echoAcker
 	cadence                  *cadence
+	// hidden: the viewer isn't on screen; shown wakes the sender when it
+	// comes back (FEN-468).
+	hidden atomic.Bool
+	shown  chan struct{}
 }
 
 func Serve(ctx context.Context, input io.Reader, output io.Writer, start Starter, attachers ...Attacher) error {
@@ -126,7 +130,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 		sessionsMu.Unlock()
 		workers.Wait()
 	}()
-	capabilities := []string{"claude_settings_v1", "hook_bridge_v1", CapabilityImagePaste, CapabilityImageWebP, "probe_id", CapabilityTrafficPackets}
+	capabilities := []string{"claude_settings_v1", "hook_bridge_v1", CapabilityViewHold, CapabilityImagePaste, CapabilityImageWebP, "probe_id", CapabilityTrafficPackets}
 	if guard, ok := output.(interface{ TCPQueueGuarded() bool }); ok && guard.TCPQueueGuarded() {
 		capabilities = append(capabilities, CapabilityTCPOutputGuard)
 	}
@@ -213,7 +217,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				continue
 			}
 			sessionCtx, sessionCancel := context.WithCancel(ctx)
-			session := &serverSession{deviceRelay: deviceRelay, commandStream: commandStream, ctx: sessionCtx, cancel: sessionCancel, window: newWindow(), input: make(chan Frame, 256), images: frame.Type == "launch" || frame.Type == "attach", inputBudget: Window, rows: 40, columns: 120}
+			session := &serverSession{deviceRelay: deviceRelay, commandStream: commandStream, ctx: sessionCtx, cancel: sessionCancel, window: newWindow(), input: make(chan Frame, 256), shown: make(chan struct{}, 1), images: frame.Type == "launch" || frame.Type == "attach", inputBudget: Window, rows: 40, columns: 120}
 			if rows, columns, ok := viewerSize(frame.Rows, frame.Columns); ok {
 				session.rows, session.columns = rows, columns
 			}
@@ -399,9 +403,20 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 						// conflator). Meanwhile it counts as queued, so no echo
 						// acknowledgement overtakes it.
 						done := func() {}
-						if wait := time.Until(lastTake.Add(outputMergeInterval)); wait > 0 {
+						interval := outputMergeInterval
+						if session.hidden.Load() {
+							interval = hiddenMergeInterval
+						}
+						if wait := time.Until(lastTake.Add(interval)); wait > 0 {
 							done = session.echo.beginOutput()
-							time.Sleep(wait)
+							timer := time.NewTimer(wait)
+							select {
+							case <-timer.C:
+							case <-session.shown:
+								// Back on screen: the latest screen goes now.
+							case <-session.ctx.Done():
+							}
+							timer.Stop()
 						}
 						data := conf.Take()
 						lastTake = time.Now()
@@ -466,6 +481,15 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 		session := sessions[frame.ID]
 		sessionsMu.Unlock()
 		if session == nil || session.ctx.Err() != nil {
+			continue
+		}
+		if frame.Type == "view" {
+			if was := session.hidden.Swap(frame.Hidden); was && !frame.Hidden {
+				select {
+				case session.shown <- struct{}{}:
+				default:
+				}
+			}
 			continue
 		}
 		if frame.Type == "focus" {

@@ -123,6 +123,9 @@ pub struct FennecWindow {
     terminals_gen: u64,
     cloud_generation: u64,
     cloud_views: HashMap<String, String>,
+    /// FEN-468: each cloud view's state file (`FENNEC_VIEW_STATE`) and the
+    /// state last written to it (true: hidden).
+    view_states: HashMap<String, (std::path::PathBuf, Option<bool>)>,
     cloud_attach_pending: std::collections::HashSet<String>,
     cloud_attach_failed: std::collections::HashSet<String>,
     /// What `fen attach` printed before it exited, shown with "try again".
@@ -288,6 +291,8 @@ impl FennecWindow {
                 }
             }
         }));
+        // FEN-468: cloud views of an inactive window are hidden at once.
+        subs.push(cx.observe_window_activation(window, |this, window, _| this.sync_view_states(window)));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
             if crate::preview::active() && std::env::var("FENNEC_PREVIEW_THEME").is_ok() {
                 return;
@@ -321,6 +326,7 @@ impl FennecWindow {
             terminals_gen: 0,
             cloud_generation: 0,
             cloud_views: HashMap::new(),
+            view_states: HashMap::new(),
             cloud_attach_pending: Default::default(),
             cloud_attach_failed: Default::default(),
             cloud_attach_error: HashMap::new(),
@@ -1499,6 +1505,40 @@ impl FennecWindow {
             .get(session)
             .cloned()
             .unwrap_or_else(|| session.to_owned())
+    }
+
+    /// FEN-468: tells each cloud view's `fen attach` whether the view is on
+    /// screen (the shown session tab, or the session modal's Session tab, in
+    /// the active window). The cloud merges a hidden view's output into one
+    /// frame every few seconds, so a busy agent in a background tab costs
+    /// next to nothing here; shown again, its latest screen comes at once.
+    /// Files are written only when a view's state changes.
+    fn sync_view_states(&mut self, window: &Window) {
+        if self.view_states.is_empty() {
+            return;
+        }
+        let active = window.is_window_active();
+        let mut shown = Vec::new();
+        if let Some(Route::Session(id)) = &self.route {
+            shown.push(self.shown_tab(id));
+        }
+        if let Some(m) = self.session_modal.as_ref().filter(|m| m.tab == session_modal::ModalTab::Session) {
+            if let Some(address) = &m.address {
+                shown.push(address.clone());
+            }
+        }
+        for (key, (path, last)) in self.view_states.iter_mut() {
+            let hidden = !(active && shown.iter().any(|k| k == key));
+            if *last == Some(hidden) {
+                continue;
+            }
+            let next = path.with_extension("next");
+            let written = std::fs::write(&next, if hidden { "hidden\n" } else { "shown\n" })
+                .and_then(|_| std::fs::rename(&next, path));
+            if written.is_ok() {
+                *last = Some(hidden);
+            }
+        }
     }
 
     fn shown_terminal(&self) -> Option<Entity<TerminalView>> {
@@ -2797,6 +2837,7 @@ impl Render for FennecWindow {
         let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
         motion_layer::begin_frame();
+        self.sync_view_states(window);
         // FEN-424: every `.hover()` background fades in and out over Grok
         // Bot's 150 ms (gpui patch, `set_hover_fade`); Reduce motion
         // switches at once. Frames run only while a fade moves.

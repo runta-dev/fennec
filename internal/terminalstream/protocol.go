@@ -9,13 +9,15 @@ import (
 )
 
 type Frame struct {
-	interactive       bool                        // Local scheduling hint; never accepted from a remote JSON frame.
-	bulk              bool                        // Opaque stream payload, including client-to-cloud socket input.
-	HookBridge        bool                        `json:"hook_bridge,omitempty"`
-	HookID            string                      `json:"hook_id,omitempty"`
-	HookRef           string                      `json:"hook_ref,omitempty"`
-	Capabilities      []string                    `json:"capabilities,omitempty"`
-	Focused           bool                        `json:"focused,omitempty"`
+	interactive  bool     // Local scheduling hint; never accepted from a remote JSON frame.
+	bulk         bool     // Opaque stream payload, including client-to-cloud socket input.
+	HookBridge   bool     `json:"hook_bridge,omitempty"`
+	HookID       string   `json:"hook_id,omitempty"`
+	HookRef      string   `json:"hook_ref,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Focused      bool     `json:"focused,omitempty"`
+	// Hidden: a "view" frame's state; the viewer isn't on screen (FEN-468).
+	Hidden            bool                        `json:"hidden,omitempty"`
 	Timings           map[string]float64          `json:"timings_ms,omitempty"`
 	Display           *DisplayFacts               `json:"display,omitempty"`
 	Operation         *cloudops.Operation         `json:"operation,omitempty"`
@@ -89,7 +91,11 @@ const (
 	CapabilityBoardWait = "board_wait_v1"
 	// CapabilityListWait: the list_wait operation holds the session listing
 	// until it changes (FEN-468).
-	CapabilityListWait      = "list_wait_v1"
+	CapabilityListWait = "list_wait_v1"
+	// CapabilityViewHold: "view" frames ({hidden}) are accepted; a hidden
+	// viewer's output is merged into one frame per hiddenMergeInterval
+	// (FEN-468).
+	CapabilityViewHold      = "view_hold_v1"
 	CapabilityThreadSession = "thread_session_v1"
 	// CapabilityCloudArchive: `fennec-terminal archive` exports and imports
 	// queues and sessions over the command stream (THI-165).

@@ -45,7 +45,7 @@ func urgentFrames(frames []Frame) bool {
 		return false
 	}
 	switch frames[0].Type {
-	case "ping", "pong", "input", "input_credit", "credit", "resize", "focus", "echo_ack", "receipt", "exit", "error", "result", "traffic_config":
+	case "ping", "pong", "input", "input_credit", "credit", "resize", "focus", "view", "echo_ack", "receipt", "exit", "error", "result", "traffic_config":
 		return true
 	}
 	return false

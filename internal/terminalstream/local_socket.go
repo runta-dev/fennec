@@ -90,6 +90,11 @@ func OfferLocal(ctx context.Context, transport *Transport, directory string, ope
 				if json.Unmarshal(scanner.Bytes(), &frame) != nil || frame.ID != opening.ID {
 					return
 				}
+				// An older cloud ends the connection on a frame it doesn't
+				// know; its viewers just aren't held while hidden.
+				if frame.Type == "view" && !transport.Supports(CapabilityViewHold) {
+					continue
+				}
 				if err := session.Send(frame); err != nil {
 					return
 				}

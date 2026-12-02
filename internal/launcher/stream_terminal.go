@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/filewatch"
 	"fennec/internal/hookbridge"
 	"fennec/internal/launchprofile"
 	"fennec/internal/terminalinput"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -185,6 +187,7 @@ func executeStream(plan LaunchPlan, intent LaunchIntent, home string, ready func
 		}
 		return err
 	}
+	followViewState(ctx, os.Getenv(ViewStateEnv), send)
 	inputDone := make(chan struct{})
 	var hookWorkers sync.WaitGroup
 	defer hookWorkers.Wait()
@@ -453,4 +456,39 @@ func executeStream(plan LaunchPlan, intent LaunchIntent, home string, ready func
 		return StreamLostError{receipt}
 	}
 	return fmt.Errorf("terminal launch outcome unknown; inspect request %s before retrying", intent.RequestID)
+}
+
+// ViewStateEnv names a file whose contents say whether the window showing
+// this attachment has it on screen ("hidden" or anything else). Fennec
+// Desktop sets it for its cloud session views (FEN-468); the cloud then
+// merges a hidden view's output into one frame every few seconds.
+const ViewStateEnv = "FENNEC_VIEW_STATE"
+
+// followViewState sends a "view" frame now and whenever the file changes.
+func followViewState(ctx context.Context, path string, send func(terminalstream.Frame) error) {
+	if path == "" {
+		return
+	}
+	hidden := func() bool {
+		data, err := os.ReadFile(path)
+		return err == nil && strings.TrimSpace(string(data)) == "hidden"
+	}
+	changes := filewatch.Watch(ctx, []string{path}, time.Minute)
+	last := hidden()
+	send(terminalstream.Frame{Type: "view", Hidden: last})
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-changes:
+				if now := hidden(); now != last {
+					last = now
+					if send(terminalstream.Frame{Type: "view", Hidden: now}) != nil {
+						return
+					}
+				}
+			}
+		}
+	}()
 }
