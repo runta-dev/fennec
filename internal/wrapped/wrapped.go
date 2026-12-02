@@ -113,12 +113,12 @@ type Report struct {
 	TokenSpread *TokenSpread `json:"token_spread,omitempty"`
 	// Story is the year month by month (see story.go).
 	Story *Story `json:"story,omitempty"`
-	// Badges are the persona's extras (see persona.go).
-	Badges *Badges `json:"badges,omitempty"`
-	// personaIn holds the message-time and length inputs, never output.
-	personaIn PersonaInput
-	badgeIn   badgeInput
-	Cards     []Card `json:"cards"`
+	// Highlights are the persona card's top local stats (see highlights.go).
+	Highlights []Highlight `json:"highlights,omitempty"`
+	// personaIn and highlightIn hold session-derived inputs, never output.
+	personaIn   PersonaInput
+	highlightIn highlightInput
+	Cards       []Card `json:"cards"`
 	// Unreadable counts, per agent, the log files and folders that exist
 	// but could not be read (for example permission denied). Never paths.
 	Unreadable map[string]int `json:"unreadable_files,omitempty"`
@@ -260,8 +260,8 @@ func Collect(home string, opt Options) Report {
 	report.TokenSpread = computeTokenSpread(tagged, opt.Location)
 	report.Story = computeStory(tagged, report.Total.Models, opt.Location)
 	report.personaIn = messageAxes(all.sessions, opt.Location)
-	report.badgeIn = badgeInputs(tagged, opt.Location)
-	report.Badges = computeBadges(report)
+	report.highlightIn = highlightInputs(tagged, opt.Location)
+	report.Highlights = computeHighlights(report)
 	report.Persona = Choose(PersonaInputFrom(report))
 	report.Cards = buildCards(report)
 	return report

@@ -69,8 +69,20 @@ func TestWrappedNonTTYNeedsYes(t *testing.T) {
 	if err == nil || err.Error() != "fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes" || f.collected != 0 {
 		t.Fatalf("err %v collected %d", err, f.collected)
 	}
-	if !strings.Contains(f.stderr.String(), "Found: Claude Code\n") || strings.Contains(f.stderr.String(), "Continue?") {
-		t.Fatalf("stderr %q", f.stderr.String())
+	got := f.stderr.String()
+	for _, want := range []string{
+		"Everything runs locally and costs 0 tokens because there are no model calls.\n",
+		"Wrapped computes counts and numbers only (sessions, messages, days, and tokens where available).\n",
+		"No session or conversation content is shown, stored, or uploaded.\n",
+		"Reading local history for 1 agent:\n",
+		"  Claude Code: ~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR, ~/.local/fennec/native*/claude\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("stderr %q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "Continue?") {
+		t.Fatalf("stderr %q", got)
 	}
 }
 
@@ -81,10 +93,45 @@ func TestWrappedDecline(t *testing.T) {
 		if err := runWrapped(nil, f.io); err != nil {
 			t.Fatal(err)
 		}
-		want := "Reading your local agent history. Nothing leaves this machine.\nFound: Claude Code, Codex, Cursor\nContinue? [Y/n] Nothing was read.\n"
+		want := "Everything runs locally and costs 0 tokens because there are no model calls.\n" +
+			"Wrapped computes counts and numbers only (sessions, messages, days, and tokens where available).\n" +
+			"No session or conversation content is shown, stored, or uploaded.\n" +
+			"Reading local history for 3 agents:\n" +
+			"  Claude Code: ~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR, ~/.local/fennec/native*/claude\n" +
+			"  Codex: ~/.codex/{sessions,archived_sessions}, ~/.local/fennec/native*/codex\n" +
+			"  Cursor: ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb\n" +
+			"Continue? [Y/n] Nothing was read.\n"
 		if f.stderr.String() != want || f.collected != 0 || f.stdout.Len() != 0 || len(f.opened) != 0 {
 			t.Fatalf("%q: stderr %q collected %d", answer, f.stderr.String(), f.collected)
 		}
+	}
+}
+
+func TestWrappedConsentCopyAndLinuxPath(t *testing.T) {
+	f := newWrappedFake(t, wrapped.Agents, "n\n", true)
+	f.io.goos = "linux"
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	got := f.stderr.String()
+	for _, want := range []string{
+		"0 tokens",
+		"Reading local history for 7 agents:",
+		"Claude Code: ~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR, ~/.local/fennec/native*/claude",
+		"Codex: ~/.codex/{sessions,archived_sessions}, ~/.local/fennec/native*/codex",
+		"Cursor: ~/.config/Cursor/User/globalStorage/state.vscdb",
+		"Grok: ~/.grok/sessions, ~/.local/fennec/native*/grok",
+		"Pi: ~/.pi/agent/sessions, ~/.local/fennec/native*/pi",
+		"Kimi Code: ~/.kimi-code/sessions, ~/.local/fennec/native*/kimi",
+		"Antigravity: ~/.gemini/antigravity-cli/brain",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("consent output lacks %q:\n%s", want, got)
+		}
+	}
+	lower := strings.ToLower(got)
+	if strings.Contains(lower, "favorite") || strings.Contains(lower, "favourite") || strings.Contains(got, " AI") || strings.Contains(got, "AI ") {
+		t.Fatalf("consent violates copy rules:\n%s", got)
 	}
 }
 

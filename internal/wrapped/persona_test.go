@@ -232,11 +232,16 @@ func TestBeatsHaveNoDigits(t *testing.T) {
 			t.Errorf("beat %+v", b)
 		}
 	}
-	// Card one holds no digits either.
-	for _, l := range append(append(append([]string{}, OpeningTitle...), OpeningLines...), OpeningNote) {
+	// Card one's headline and subtitle hold no digits; the disclaimer uses digits
+	// (0 tokens, 7 agents) and avoids AI, favorite, and em-dashes.
+	for _, l := range append(append([]string{}, OpeningTitle...), OpeningLines...) {
 		if anyDigit.MatchString(l) {
 			t.Errorf("opening line %q", l)
 		}
+	}
+	disclaimer := OpeningNote + " " + OpeningSources
+	if !anyDigit.MatchString(disclaimer) || regexp.MustCompile(`(?i)\bAI\b|(?i)favou?rite|\x{2014}`).MatchString(disclaimer) {
+		t.Errorf("opening disclaimer violates copy rules: %q", disclaimer)
 	}
 }
 

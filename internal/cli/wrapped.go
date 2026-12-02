@@ -129,15 +129,26 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 	return f, nil
 }
 
-func agentList(agents []string) string {
-	names := make([]string, len(agents))
-	for i, a := range agents {
-		names[i] = wrapped.AgentNames[a]
-	}
-	return strings.Join(names, ", ")
-}
-
 const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
+
+func writeWrappedConsent(w io.Writer, found []string, goos string) {
+	fmt.Fprintln(w, "Everything runs locally and costs 0 tokens because there are no model calls.")
+	fmt.Fprintln(w, "Wrapped computes counts and numbers only (sessions, messages, days, and tokens where available).")
+	fmt.Fprintln(w, "No session or conversation content is shown, stored, or uploaded.")
+	label := "agents"
+	if len(found) == 1 {
+		label = "agent"
+	}
+	fmt.Fprintf(w, "Reading local history for %d %s:\n", len(found), label)
+	for _, agent := range found {
+		name := wrapped.AgentNames[agent]
+		if path := wrapped.AgentHistoryPath(agent, goos); path != "" {
+			fmt.Fprintf(w, "  %s: %s\n", name, path)
+		} else {
+			fmt.Fprintf(w, "  %s\n", name)
+		}
+	}
+}
 
 func runWrapped(arguments []string, w wrappedIO) error {
 	f, err := parseWrapped(arguments, w.now().Year())
@@ -148,8 +159,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	if len(found) == 0 {
 		return errors.New("No agent history found on this machine, so there is nothing to wrap yet.\n" + supportedAgents)
 	}
-	fmt.Fprintln(w.stderr, "Reading your local agent history. Nothing leaves this machine.")
-	fmt.Fprintln(w.stderr, "Found: "+agentList(found))
+	writeWrappedConsent(w.stderr, found, w.goos)
 	if !f.yes {
 		if !w.stdinTTY {
 			return errors.New("fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes")

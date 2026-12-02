@@ -172,8 +172,16 @@ func TestAgentsParsed(t *testing.T) {
 		last["agent"] != "cursor" || last["untracked"] != true || last["line"] != "not tracked locally" || len(rows) != 4 || rows[0]["part_pct"] == nil || last["part_pct"] != nil {
 		t.Fatalf("lower bound %q %+v", tc.Lines, tc.Vars)
 	}
-	if cardByID(r, "opening").ID != "" || OpeningNote != "Read from logs already on your computer. No agents asked, no tokens used." {
-		t.Fatalf("opening is a card, or its note changed")
+	if cardByID(r, "opening").ID != "" || !strings.Contains(OpeningNote, "0 tokens") || !strings.Contains(OpeningSources, "7 agents") {
+		t.Fatalf("opening is a card, or its disclaimer changed: %q %q", OpeningNote, OpeningSources)
+	}
+	for _, agent := range Agents {
+		if AgentHistoryPath(agent, "darwin") == "" || AgentHistoryPath(agent, "linux") == "" {
+			t.Fatalf("missing history path for %s", agent)
+		}
+		if !strings.Contains(OpeningSources, AgentNames[agent]) {
+			t.Fatalf("OpeningSources lacks %s: %q", AgentNames[agent], OpeningSources)
+		}
 	}
 	// Models: split by tokens per model; Cursor's fixture records none and is named on the by-agent card.
 	mc := cardByID(r, "models")
@@ -392,7 +400,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 1 || r.Badges.Earned[0].ID != "fresh_recruit" || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Highlights) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }

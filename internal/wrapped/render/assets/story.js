@@ -118,8 +118,8 @@
       if(cols.length)t=d2+cols.length*.09+.7;rv('.lg',.15);rv('.note',0);}
     else if(k==='ca'){hero('.persona');beat();words('.sty');rv('.kpi',.15);rv('.excl',.15);box('.panel');each('.panel .ag',.2,grow);rv('.note',0);}
     else if(k==='c5'){q('.art').forEach(function(e){mark(e,'artin',t);t+=.3;});words('.frame');words('.lede');hero('.h');beat();words('.pl');
-      q('.sb').forEach(function(e){mark(e,'bp',t);t+=.2;});t+=1.25+1.5;rv('.ah',.1);
-      q('.al .a').forEach(function(e){mark(e,'bp',t);t+=.26;});t+=.3;}
+      q('.sb').forEach(function(e){mark(e,'bp',t);t+=.2;});t+=1.25+1.5;rv('.hh',.1);
+      each('.hlist .hi',.22);t+=.3;}
     else if(k==='cv'){words('.q');beat();each('.tips .tp',.3);rv('.note',0);}
     card._counts=counts;card._end=t+.9;
   }

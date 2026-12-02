@@ -190,10 +190,9 @@ func barLean(marker int) string {
 	return ""
 }
 
-// badge is one achievement tile.
-type badge struct {
-	ID, Name, Perk, Tier string
-	Icon                 template.HTML
+// highlight is one persona card highlight: a big number and a short line.
+type highlight struct {
+	ID, Display, Line string
 }
 
 type modelSeg struct {
@@ -231,14 +230,6 @@ var statLook = map[string]struct {
 	"Day": {"day", "&#x2600;&#xFE0F;"}, "Night": {"night", "&#x1F319;"},
 	"Team": {"team", "&#x1F6E1;&#xFE0F;"}, "Solo": {"solo", "&#x1F5E1;&#xFE0F;"},
 	"Chatty": {"chatty", "&#x1F4DC;"}, "Brief": {"brief", "&#x26A1;"},
-}
-
-// badgeIcons are the achievement emblems.
-var badgeIcons = map[string]template.HTML{
-	"attendance": "&#x1F4C5;", "year_rounder": "&#x1F5D3;&#xFE0F;", "sprint_artist": "&#x1F525;", "focus": "&#x23F3;", "concurrency": "&#x1F9ED;",
-	"early_bird": "&#x1F305;", "prime_timer": "&#x1F31E;", "golden_hour": "&#x1F307;", "night_owl": "&#x1F989;", "witching_hour": "&#x1F52E;",
-	"novelist": "&#x1F4D6;", "word_economist": "&#x2702;&#xFE0F;", "words": "&#x1F58B;&#xFE0F;", "heavy_lifter": "&#x1F3CB;&#xFE0F;",
-	"agents": "&#x1FA84;", "models": "&#x1F48E;", "loyal_maestro": "&#x1F3BB;", "fresh_recruit": "&#x1F331;",
 }
 
 // refIcons mark each token comparison.
@@ -320,6 +311,7 @@ type view struct {
 	Questions  []string
 	Subs       []string
 	Note       string
+	Sources    string
 	Beats      map[string]*wrapped.Beat
 	PersonaIDs string
 	Words      struct {
@@ -342,7 +334,7 @@ type view struct {
 		Slot, Verdict, Frame, Lead, Name, Line string
 		Axes                                   []string
 		Bars                                   []statBar
-		Badges                                 []badge
+		Highlights                             []highlight
 		Crew                                   int
 	}
 	Tokens struct {
@@ -454,7 +446,7 @@ func build(r wrapped.Report) view {
 	fennec := dataURL("fennec.svg", "image/svg+xml")
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
-	v.Questions, v.Subs, v.Note = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningNote
+	v.Questions, v.Subs, v.Note, v.Sources = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningNote, wrapped.OpeningSources
 	v.Opening = art("silhouette", dataURL(PersonaArtSlot("silhouette"), "image/svg+xml"))
 	v.Start = art(StartArt, v.Opening)
 	v.Pos = map[string]int{}
@@ -543,12 +535,12 @@ func build(r wrapped.Report) view {
 					Left: poleLabel(ends[0]), Right: poleLabel(ends[1]), Icon: look.icon, Fill: b.Fill, Marker: b.Marker,
 				})
 			}
-			if badges, ok := c.Vars["badges"].([]wrapped.Badge); ok {
-				for _, b := range badges {
-					if b.Name == "" {
-						continue // a retired or unknown badge has nothing to show
+			if hs, ok := c.Vars["highlights"].([]wrapped.Highlight); ok {
+				for _, h := range hs {
+					if h.Display == "" || h.Line == "" {
+						continue
 					}
-					v.Persona.Badges = append(v.Persona.Badges, badge{b.ID, b.Name, b.Perk, b.Tier, badgeIcons[b.ID]})
+					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: h.Display, Line: h.Line})
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
