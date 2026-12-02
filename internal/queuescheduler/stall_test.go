@@ -76,6 +76,51 @@ func TestWorkingAgentNeverStalls(t *testing.T) {
 	}
 }
 
+// TASK-14: a Cursor agent never reports a status, so its live terminal moved
+// nothing on the board and its thread's updated time stuck at its last
+// message while the agent worked. A working agent keeps it fresh too.
+func TestAgentAtWorkKeepsItsThreadFresh(t *testing.T) {
+	for _, status := range []string{"", "working"} {
+		s, ex, p, r := runningOnCloud(t)
+		ex.sessions = []Session{{ID: r.Session, State: "live", Status: status}}
+		at := r.Updated.Add(board.ActivityEvery)
+		s.Now = func() time.Time { return at }
+		s.Store.Now = s.Now
+		step(t, s)
+		got, _ := s.Store.Request(p.ID, r.Number)
+		if !got.Updated.Equal(at) || got.Status != board.Working || got.Runs[len(got.Runs)-1].State != "running" {
+			t.Fatalf("%q agent at work left its thread stale: %+v", status, got)
+		}
+		// The scheduler steps every 2 s; the thread is rewritten at most
+		// once every ActivityEvery.
+		first := at
+		at = at.Add(board.ActivityEvery - time.Second)
+		step(t, s)
+		if got, _ = s.Store.Request(p.ID, r.Number); !got.Updated.Equal(first) {
+			t.Fatalf("%q agent: touched again within ActivityEvery: %v", status, got.Updated)
+		}
+	}
+}
+
+func TestAgentNotAtWorkLeavesItsThreadAlone(t *testing.T) {
+	for _, session := range []Session{
+		{State: "live", Status: "done", StatusAt: time.Now()},
+		{State: "live", Status: "idle", StatusAt: time.Now()},
+		{State: "live", Status: "working", App: "claude-code", Background: true, StatusAt: time.Now()},
+	} {
+		s, ex, p, r := runningOnCloud(t)
+		session.ID = r.Session
+		ex.sessions = []Session{session}
+		at := r.Updated.Add(board.ActivityEvery)
+		s.Now = func() time.Time { return at }
+		s.Store.Now = s.Now
+		step(t, s)
+		if got, _ := s.Store.Request(p.ID, r.Number); !got.Updated.Equal(r.Updated) {
+			t.Fatalf("%+v: refreshed a thread whose agent is not at work: %v", session, got.Updated)
+		}
+	}
+}
+
 func TestIdleSinceBeforeDeliveryCountsFromDelivery(t *testing.T) {
 	s, ex, p, r := runningOnCloud(t)
 	// The agent's idle status predates the prompt: its age says nothing about

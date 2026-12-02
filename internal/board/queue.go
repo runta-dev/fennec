@@ -442,6 +442,37 @@ func (s Store) ConfirmStarted(project string, n int, session string) (Request, e
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
+// ActivityEvery is how often a running request's agent at work in its live
+// session moves the request's Updated time on: often enough that lists show
+// it active between messages, rarely enough not to rewrite the request and
+// wake every board watcher on each scheduler step.
+var ActivityEvery = 30 * time.Second
+
+// Touch records that a running request's agent is still at work in its live
+// session: Updated moves to now, at most once every ActivityEvery. Its status
+// and runs stay as they are.
+func (s Store) Touch(project string, n int, session string) (Request, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return Request{}, err
+	}
+	defer unlock()
+	r, err := s.Request(project, n)
+	if err != nil {
+		return r, err
+	}
+	running := r.Status == Working && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running"
+	if r.Session != session || !running {
+		return r, ErrConflict
+	}
+	now := s.now()
+	if now.Sub(r.Updated) < ActivityEvery {
+		return r, nil
+	}
+	r.Updated = now
+	return r, s.commit(s.requestPath(project, n), r)
+}
+
 // Reconcile accepts only a positive observation of the same session. Missing
 // sessions and network failures remain unknown, never automatic retries.
 func (s Store) Reconcile(project string, n int, session, state string) (Request, error) {
