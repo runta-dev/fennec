@@ -2,6 +2,7 @@ package owner
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -147,5 +148,81 @@ func TestWatcherWokenReplyIsTagged(t *testing.T) {
 	m, _ = post(t, Tools{Store: s, Project: p.ID, Author: "shiqimei"}, map[string]any{"text": "plain"})
 	if len(m.Watchers) != 0 {
 		t.Fatalf("watchers %v", m.Watchers)
+	}
+}
+
+// FEN-642: comparing fresh vs reused prompt in direct.go calls both
+// firstPromptIn and nextPrompt; only one review_list event may be recorded.
+func TestReviewListNotDuplicatedOnSessionReuse(t *testing.T) {
+	s, p := setup(t)
+	r := Runner{Store: s}
+	events := enterReview(t, s, p, ReviewCap)
+	c := mustMain(t, s, p)
+	_ = r.firstPromptIn(p.ID, c, events)
+	_ = r.nextPrompt(p.ID, &ownerSession{seen: 0}, c, events, "")
+	f, err := s.Ingestions(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviews := 0
+	for _, e := range f.Events {
+		if e.Kind == board.IngestionReview {
+			reviews++
+		}
+	}
+	if reviews != 1 {
+		t.Fatalf("expected 1 review_list event, got %d: %+v", reviews, f.Events)
+	}
+}
+
+// FEN-642: Work progress (agenda) wakes record thread create, follow-up, and
+// close actions in the agenda routine's feed without duplicating trigger closes.
+func TestAgendaWakeRecordsCreateFollowUpAndClose(t *testing.T) {
+	s, p := setup(t)
+	wakes := []board.OwnerWake{{Ingestion: board.AgendaName, Kind: "agenda"}}
+	watchers := []string{board.AgendaName}
+	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Watchers: &watchers, Wakes: &wakes}
+
+	// 1. Create a thread during an agenda wake.
+	if _, err := tools.thread("create", "Fix routine results", "Do the fix", "", "", "", "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 2. Follow up on that thread.
+	ref := p.Key + "-1"
+	if _, err := tools.thread("follow_up", "", "", "", ref, "", "Add tests too", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 3. Close that agenda-triggered thread (must record once, not twice).
+	if _, err := tools.thread("status", "", "", "", ref, "done", "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 4. Close a person-opened thread during an agenda wake (must also record).
+	r2, err := s.CreateRequest(p.ID, "shiqimei", "User task", "Body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref2 := fmt.Sprintf("%s-%d", p.Key, r2.Number)
+	if _, err := tools.thread("status", "", "", "", ref2, "done", "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := s.Ingestions(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range f.Events {
+		if e.Ingestion == board.AgendaName {
+			got = append(got, fmt.Sprintf("%s:%s:%s", e.Ref, e.Verb, e.Detail))
+		}
+	}
+	want := []string{
+		ref + ":create:Fix routine results",
+		ref + ":follow_up:Add tests too",
+		ref + ":done:Fix routine results",
+		ref2 + ":done:User task",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("agenda events = %#v, want %#v", got, want)
 	}
 }

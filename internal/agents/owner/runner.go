@@ -459,10 +459,10 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 // writeTurn is the new messages and what to do with them, the end of a
 // fresh conversation's first message and of a reused one's next.
 func (r Runner) writeTurn(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage) {
-	r.writeTurnWith(b, project, c, taken, "")
+	r.writeTurnWith(b, project, c, taken, "", true)
 }
 
-func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage, prevNeedsYou string) {
+func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage, prevNeedsYou string, recordReview bool) {
 	loc := r.zone(project)
 	b.WriteString(r.routineConnectionContext(project, taken))
 	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil && needs != "" {
@@ -472,7 +472,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	}
 	writeNew(b, taken, loc)
 	writeFindings(b, taken, loc)
-	r.writeReview(b, project, taken)
+	r.writeReview(b, project, taken, recordReview)
 	// FEN-471 (#654): a wake that may lead to dispatching work says how
 	// much allowance is left, so the agent sets its pace by it. A work
 	// session's own wake has it already.
@@ -519,7 +519,7 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
 	}
 	b.WriteString("\n# Board changes since your last turn\n\n")
 	b.WriteString(boardDelta(o.board, boardNow))
-	r.writeTurnWith(&b, project, c, taken, o.needsYou)
+	r.writeTurnWith(&b, project, c, taken, o.needsYou, false)
 	return b.String()
 }
 
@@ -733,7 +733,7 @@ func (r Runner) followPrompt(project string, more []board.MainMessage, interrupt
 	}
 	var b strings.Builder
 	writeFindings(&b, more, loc)
-	r.writeReview(&b, project, more)
+	r.writeReview(&b, project, more, true)
 	return text + b.String()
 }
 

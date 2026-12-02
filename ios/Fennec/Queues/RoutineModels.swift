@@ -119,13 +119,30 @@ struct RoutineDetail: Decodable {
     var more: Bool?
 
     var results: [RoutineResult] {
-        let events = (events ?? []).map { event in
+        let sorted = (events ?? []).sorted { (RoutineTime.date($0.at) ?? .distantPast, $0.id) < (RoutineTime.date($1.at) ?? .distantPast, $1.id) }
+        var deduped: [RoutineEvent] = []
+        var lastReview: (Date, Int?)?
+        for event in sorted {
+            if event.kind == "review", let date = RoutineTime.date(event.at) {
+                if let prev = lastReview, prev.1 == event.count, date.timeIntervalSince(prev.0) <= 60 {
+                    continue
+                }
+                lastReview = (date, event.count)
+            }
+            deduped.append(event)
+        }
+        let findingDates = deduped.filter { $0.kind == "finding" }.compactMap { RoutineTime.date($0.at) }
+        let eventRows = deduped.map { event in
             RoutineResult(id: "event-\(event.id)", at: event.at, text: event.displayText, detail: event.detail == event.displayText ? nil : event.detail)
         }
-        let runs = (status.runs ?? []).enumerated().map { index, run in
-            RoutineResult(id: "run-\(run.at ?? String(index))", at: run.at, text: L10n.text(run.ok == true ? "desktop.routine_checked" : "desktop.routine_check_failed"), detail: nil)
+        let runs = (status.runs ?? []).enumerated().compactMap { index, run -> RoutineResult? in
+            if status.name != "board-patrol", run.ok == true, let date = RoutineTime.date(run.at),
+               findingDates.contains(where: { abs($0.timeIntervalSince(date)) <= 10 }) {
+                return nil
+            }
+            return RoutineResult(id: "run-\(run.at ?? String(index))", at: run.at, text: L10n.text(run.ok == true ? "desktop.routine_checked" : "desktop.routine_check_failed"), detail: nil)
         }
-        return (events + runs).sorted { (RoutineTime.date($0.at) ?? .distantPast) > (RoutineTime.date($1.at) ?? .distantPast) }
+        return (eventRows + runs).sorted { (RoutineTime.date($0.at) ?? .distantPast) > (RoutineTime.date($1.at) ?? .distantPast) }
     }
 }
 
@@ -167,7 +184,7 @@ struct RoutineEvent: Decodable, Identifiable {
             }
             return L10n.text("desktop.ingestion_health_to", values: ["to": label(health)])
         }
-        if kind == "action", let verb, ["follow_up", "retry", "done", "reopen", "answer", "note", "restart", "probe"].contains(verb) {
+        if kind == "action", let verb, ["create", "stop", "follow_up", "retry", "done", "reopen", "answer", "note", "restart", "probe"].contains(verb) {
             let action = L10n.text("desktop.ingestion_v_\(verb)", values: ["text": detail ?? "", "result": detail ?? ""])
             if let finding, !["restart", "probe"].contains(verb) {
                 return L10n.text("desktop.ingestion_finding_did", values: ["finding": finding, "did": action])

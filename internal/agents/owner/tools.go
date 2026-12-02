@@ -48,6 +48,9 @@ type Tools struct {
 	// nothing else (the person, a finished thread) did: its posts are
 	// tagged with them (FEN-410). Empty once anything else is handed over.
 	Watchers *[]string
+	// Wakes are every watcher wake handed to this run (even when mixed with
+	// thread events or messages), so Work progress can record its actions.
+	Wakes *[]board.OwnerWake
 	// Ingestions is the supervisor, for the ingestion tool; nil outside the
 	// queue service.
 	Ingestions IngestionControl
@@ -538,6 +541,10 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", fmt.Errorf("could not file the thread: %w", err)
 		}
+		ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+		if t.inAgendaWake() {
+			t.recordAgendaAction(ref, r.Number, "create", "filed", oneLine(r.Title, 160), ref+" started: "+oneLine(r.Title, 120))
+		}
 		// #570: a thread filed while acting on triggers alone is the
 		// trigger's, not the person's: closed without their acceptance.
 		if t.Watchers != nil && len(*t.Watchers) > 0 {
@@ -590,12 +597,22 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if running && status == "done" {
 			verb = "stopped and marked done"
 		}
-		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), verb, status, "")
+		ref := fmt.Sprintf("%s-%d", p.Key, n)
+		t.noteAction(n, ref, verb, status, "")
 		if r.Trigger != "" && status == "done" {
 			// #572: a trigger's thread closes in its activity, not the channel.
-			ref := fmt.Sprintf("%s-%d", p.Key, n)
 			t.Store.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: r.Trigger, Kind: board.IngestionAction, Ref: ref, Number: n,
 				Text: ref + " done: " + oneLine(r.Title, 120), Code: "closed", Verb: "done", Detail: oneLine(r.Title, 160)})
+		}
+		if _, isFinding := t.Findings[n]; !isFinding && t.inAgendaWake() {
+			switch status {
+			case "done":
+				if r.Trigger != board.AgendaName && r.Trigger != board.DemandReviewName {
+					t.recordAgendaAction(ref, n, "done", "closed", oneLine(r.Title, 160), ref+" done: "+oneLine(r.Title, 120))
+				}
+			case "stop", "retry", "reopen":
+				t.recordAgendaAction(ref, n, status, "", oneLine(r.Title, 160), ref+" "+verb+": "+oneLine(r.Title, 120))
+			}
 		}
 		switch {
 		case running && status == "retry":
@@ -616,7 +633,11 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if err != nil {
 			return "", err
 		}
-		t.noteAction(n, fmt.Sprintf("%s-%d", p.Key, n), "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
+		ref := fmt.Sprintf("%s-%d", p.Key, n)
+		t.noteAction(n, ref, "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
+		if _, isFinding := t.Findings[n]; !isFinding && t.inAgendaWake() {
+			t.recordAgendaAction(ref, n, "follow_up", "", oneLine(text, 300), ref+" follow-up: "+oneLine(text, 120))
+		}
 		return fmt.Sprintf("Sent to %s-%d (%s).", p.Key, n, r.Status), nil
 	}
 	return "", errors.New("action is create, status, follow_up, answer or ask")

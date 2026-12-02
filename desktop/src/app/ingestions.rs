@@ -1366,6 +1366,8 @@ fn event_words(e: &IngestionEvent) -> String {
         "action" => {
             let detail = e.detail.as_str();
             let did = match e.verb.as_str() {
+                "create" => tf("ingestion_v_create", &[("text", detail)]),
+                "stop" => t("ingestion_v_stop"),
                 "follow_up" => tf("ingestion_v_follow_up", &[("text", detail)]),
                 "retry" => t("ingestion_v_retry"),
                 "done" => t("ingestion_v_done"),
@@ -1606,14 +1608,47 @@ struct EventRow {
 /// Runs and events as table rows, newest first. An owner agent action
 /// about a thread goes on the row of the finding it answers (same thread
 /// and finding, within `MERGE_MS`) instead of a second row saying the same.
+/// FEN-642: a script run that found items is merged into the concrete finding
+/// row(s) emitted by that same run, and duplicate review-list events within
+/// the same minute are collapsed to one row.
 fn event_rows(st: &IngestionStatus, events: &[IngestionEvent]) -> Vec<EventRow> {
-    let mut rows: Vec<(u64, EventRow)> = st.runs.iter().map(|b| (sessions::rfc3339_ms(&b.at), run_row(st, b))).collect();
+    const RUN_FINDING_WINDOW_MS: u64 = 10_000;
+    const REVIEW_DEDUP_MS: u64 = 60_000;
+    let finding_times: Vec<u64> = events
+        .iter()
+        .filter(|e| e.kind == "finding")
+        .map(|e| sessions::rfc3339_ms(&e.at))
+        .filter(|&at| at > 0)
+        .collect();
+    let mut rows: Vec<(u64, EventRow)> = st
+        .runs
+        .iter()
+        .filter_map(|b| {
+            let at = sessions::rfc3339_ms(&b.at);
+            let redundant_script_run = st.name != "board-patrol"
+                && b.ok
+                && b.items > 0
+                && at > 0
+                && finding_times.iter().any(|&f_at| at.abs_diff(f_at) <= RUN_FINDING_WINDOW_MS);
+            (!redundant_script_run).then(|| (at, run_row(st, b)))
+        })
+        .collect();
     let mut sorted: Vec<&IngestionEvent> = events.iter().collect();
     sorted.sort_by_key(|e| (sessions::rfc3339_ms(&e.at), e.id));
     // Findings an action may still land on: (row index, ref, code, at).
     let mut findings: Vec<(usize, &str, &str, u64)> = Vec::new();
+    let mut last_review: Option<(u64, Option<u64>)> = None;
     for e in sorted {
         let at = sessions::rfc3339_ms(&e.at);
+        if e.kind == "review" {
+            let count = review_count(e);
+            if let Some((prev_at, prev_count)) = last_review {
+                if count == prev_count && at.saturating_sub(prev_at) <= REVIEW_DEDUP_MS {
+                    continue;
+                }
+            }
+            last_review = Some((at, count));
+        }
         if e.kind == "action" && !e.reference.is_empty() {
             let found = findings
                 .iter()
@@ -1715,6 +1750,8 @@ fn event_row(e: &IngestionEvent) -> EventRow {
                 row.action = did;
                 if let Some(w) = finding_what(e) {
                     row.what = w;
+                } else if !e.detail.trim().is_empty() {
+                    row.what = e.detail.trim().to_owned();
                 }
                 row.more.extend(action_more(e));
             }
@@ -1791,6 +1828,8 @@ fn review_count(e: &IngestionEvent) -> Option<u64> {
 /// The owner agent's action in a few words, for the Action column.
 fn action_word(e: &IngestionEvent) -> Option<String> {
     let key = match e.verb.as_str() {
+        "create" => "ingestion_a_create",
+        "stop" => "ingestion_a_stop",
         "follow_up" => "ingestion_a_follow_up",
         "retry" => "ingestion_a_retry",
         "done" => "ingestion_a_done",
@@ -2144,6 +2183,78 @@ mod tests {
         assert_eq!(last_seen(&d.status, Some(&ledger), now), Some(crate::sessions::age(crate::sessions::rfc3339_ms("2026-12-01T12:45:01Z"), now)));
         let fresh: crate::board::IngestionDetail = serde_json::from_str(r#"{"status": {"name": "new", "health": "starting"}}"#).unwrap();
         assert_eq!(last_seen(&fresh.status, None, now), None);
+    }
+
+    /// FEN-642: script routine runs with findings merge into the concrete
+    /// finding row; duplicate review-list events in the same minute collapse;
+    /// Work progress actions display their detail and localized verb; schedule
+    /// copy accurately reflects actual behavior without internal terms.
+    #[test]
+    fn fen642_routine_results_are_accurate_and_deduplicated() {
+        // 1. Script routine: redundant "Checked; found 1" run is omitted when
+        //    the concrete finding from that same run is present.
+        let script_raw = r#"{
+          "status": {"name": "daily-e2e-ux", "title": "Daily UX", "health": "ok", "cadence": 3600000000000,
+            "runs": [
+              {"at": "2026-12-02T17:16:06.440Z", "ok": true, "items": 1},
+              {"at": "2026-12-02T16:16:06.440Z", "ok": true, "items": 0},
+              {"at": "2026-12-02T15:16:06.440Z", "ok": false, "error": "exit 1"}
+            ]},
+          "events": [
+            {"id": 1, "at": "2026-12-02T17:16:06.436Z", "ingestion": "daily-e2e-ux", "kind": "finding",
+             "code": "fix", "verb": "filed", "ref": "FEN-639", "number": 639,
+             "text": "2026-12-03-01 UX patrol: filed FEN-639",
+             "detail": "2026-12-03-01 UX patrol"}
+          ]
+        }"#;
+        let script: crate::board::IngestionDetail = serde_json::from_str(script_raw).unwrap();
+        let rows = event_rows(&script.status, &script.events);
+        assert_eq!(rows.len(), 3, "{rows:#?}");
+        assert_eq!(rows[0].key, "event-1");
+        assert_eq!(rows[0].what, "2026-12-03-01 UX patrol");
+        assert!(rows.iter().all(|r| r.key != "run-2026-12-02T17:16:06.440Z"));
+        assert!(rows.iter().any(|r| r.key == "run-2026-12-02T16:16:06.440Z"));
+        assert!(rows.iter().any(|r| r.key == "run-2026-12-02T15:16:06.440Z"));
+
+        // 2. Task recovery: duplicate review_list events in the same minute collapse.
+        let patrol_raw = r#"{
+          "status": {"name": "board-patrol", "health": "ok", "runs": []},
+          "events": [
+            {"id": 399, "at": "2026-12-02T17:00:25.405Z", "ingestion": "board-patrol", "kind": "review", "code": "review_list", "count": 10},
+            {"id": 400, "at": "2026-12-02T17:00:25.415Z", "ingestion": "board-patrol", "kind": "review", "code": "review_list", "count": 10},
+            {"id": 401, "at": "2026-12-02T17:05:25.000Z", "ingestion": "board-patrol", "kind": "review", "code": "review_list", "count": 10}
+          ]
+        }"#;
+        let patrol: crate::board::IngestionDetail = serde_json::from_str(patrol_raw).unwrap();
+        let patrol_rows = event_rows(&patrol.status, &patrol.events);
+        assert_eq!(patrol_rows.len(), 2, "{patrol_rows:#?}");
+
+        // 3. Work progress actions: create, follow_up, done show their detail and localized verb.
+        let agenda_raw = r#"{
+          "status": {"name": "agenda", "health": "ok", "runs": []},
+          "events": [
+            {"id": 1, "at": "2026-12-02T17:10:00Z", "ingestion": "agenda", "kind": "action", "ref": "FEN-642", "number": 642, "verb": "create", "detail": "Fix routine results"},
+            {"id": 2, "at": "2026-12-02T17:12:00Z", "ingestion": "agenda", "kind": "action", "ref": "FEN-642", "number": 642, "verb": "follow_up", "detail": "Add tests"},
+            {"id": 3, "at": "2026-12-02T17:20:00Z", "ingestion": "agenda", "kind": "action", "ref": "FEN-642", "number": 642, "verb": "done", "detail": "Fix routine results"}
+          ]
+        }"#;
+        let agenda: crate::board::IngestionDetail = serde_json::from_str(agenda_raw).unwrap();
+        let agenda_rows = event_rows(&agenda.status, &agenda.events);
+        assert_eq!(agenda_rows.len(), 3);
+        assert_eq!(agenda_rows[0].what, "Fix routine results");
+        assert_eq!(agenda_rows[0].action, crate::i18n::t("ingestion_a_done"));
+        assert_eq!(agenda_rows[1].what, "Add tests");
+        assert_eq!(agenda_rows[1].action, crate::i18n::t("ingestion_a_follow_up"));
+        assert_eq!(agenda_rows[2].what, "Fix routine results");
+        assert_eq!(agenda_rows[2].action, crate::i18n::t("ingestion_a_create"));
+
+        // 4. Schedule copy: no "conditions are met" wording in en-US or zh-CN.
+        for key in ["routine_every", "routine_continuous", "routine_condition", "routine_next"] {
+            for (lang, banned) in [("en-US", "conditions are met"), ("zh-CN", "\u{6ee1}\u{8db3}\u{6761}\u{4ef6}")] {
+                let text = crate::i18n::text_in(key, lang);
+                assert!(!text.is_empty() && !text.to_lowercase().contains(banned), "{key} ({lang}): {text}");
+            }
+        }
     }
 }
 

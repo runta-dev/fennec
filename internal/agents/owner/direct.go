@@ -307,11 +307,12 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	if !watched {
 		watchers = nil
 	}
+	wakes, quiet := wakesOf(pending), allQuiet(pending)
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
 	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
 	a.tools.Model = &a.model
 	// Off the critical path as well (FEN-511): the watcher and demand
 	// bookkeeping writes board files under the board lock and compares the
@@ -322,7 +323,6 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		defer close(noted)
 		r.noteTaken(project, c, pending)
 	}()
-	wakes, quiet := wakesOf(pending), allQuiet(pending)
 	settled := false
 	settle := func() {
 		<-noted // the ledger is settled after the run's triggers are in
