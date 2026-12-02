@@ -4,15 +4,12 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/zlib"
-	"context"
 	"encoding/hex"
 	"fmt"
 	"io"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -107,21 +104,9 @@ func formatZipListing(data []byte) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// extractPDFText extracts readable text from a PDF file. It uses pdftotext
-// when installed, and falls back to a pure-Go stream/text parser.
-func extractPDFText(path string, data []byte) string {
-	if path != "" {
-		if bin, err := exec.LookPath("pdftotext"); err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			out, err := exec.CommandContext(ctx, bin, "-layout", path, "-").Output()
-			cancel()
-			if err == nil {
-				if text := cleanExtractedText(string(out)); text != "" {
-					return text
-				}
-			}
-		}
-	}
+// extractPDFText extracts readable text from a PDF file using the pure-Go
+// stream/text parser (the owner package intentionally forbids os/exec).
+func extractPDFText(_ string, data []byte) string {
 	return cleanExtractedText(extractPDFTextPureGo(data))
 }
 
