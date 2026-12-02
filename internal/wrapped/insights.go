@@ -75,7 +75,7 @@ func wordsBeat(r Report) Beat {
 
 // crewBeat, in priority order: parallel sessions, one dominant agent,
 // else neutral.
-// parallelSessions: TeamMinSessions (3+) concurrent sessions hold
+// parallelSessions: TeamMinSessions (2+) concurrent sessions hold
 // TeamOverlapCutoff percent or more of active time.
 func parallelSessions(r Report) bool {
 	in := PersonaInputFrom(r)

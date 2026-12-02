@@ -14,8 +14,8 @@ import (
 //	      timestamped messages were sent from NightFrom to NightTo local
 //	      time (19:00 up to 06:00); else Day.
 //	Crew  Team when both conditions hold: TeamOverlapCutoff percent or more
-//	      of the active minutes had TeamMinSessions (3+) sessions running
-//	      concurrently (see Overlap.ParallelMinutes), and agents other than
+//	      of the active minutes had TeamMinSessions (2+) sessions running
+//	      concurrently (see Overlap.OverlapMinutes), and agents other than
 //	      the one with the most sessions hold TeamMixCutoff percent or more
 //	      of the sessions; else Solo.
 //	Talk  Chatty when the median message is ChattyMedianUnits units or
@@ -24,7 +24,7 @@ const (
 	NightFrom         = 19
 	NightTo           = 6
 	NightShareCutoff  = 30
-	TeamMinSessions   = 3
+	TeamMinSessions   = 2
 	TeamOverlapCutoff = 50
 	TeamMixCutoff     = 35
 	ChattyMedianUnits = 30
@@ -217,7 +217,7 @@ func PersonaInputFrom(r Report) PersonaInput {
 		in.TopAgentSessions = max(in.TopAgentSessions, s.Sessions)
 	}
 	if r.Overlap != nil {
-		in.ActiveMinutes, in.OverlapMinutes = r.Overlap.ActiveMinutes, r.Overlap.ParallelMinutes
+		in.ActiveMinutes, in.OverlapMinutes = r.Overlap.ActiveMinutes, r.Overlap.OverlapMinutes
 	}
 	return in
 }

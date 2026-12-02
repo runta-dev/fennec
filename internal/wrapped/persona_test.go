@@ -240,7 +240,7 @@ func TestBeatsHaveNoDigits(t *testing.T) {
 		}
 	}
 	crew := func(overlap, top int) Report {
-		return Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: overlap, ParallelMinutes: overlap}, Agents: map[string]Stats{"codex": {Sessions: top}, "cursor": {Sessions: 100 - top}}}
+		return Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: overlap}, Agents: map[string]Stats{"codex": {Sessions: top}, "cursor": {Sessions: 100 - top}}}
 	}
 	for _, c := range []struct {
 		r  Report
@@ -417,7 +417,7 @@ func TestMovedTips(t *testing.T) {
 		id        string
 		at, below Report
 	}{
-		{"parallel_sessions", Report{Overlap: &Overlap{ActiveMinutes: 100, ParallelMinutes: TeamOverlapCutoff}}, Report{Overlap: &Overlap{ActiveMinutes: 100, ParallelMinutes: TeamOverlapCutoff - 1}}},
+		{"parallel_sessions", Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: TeamOverlapCutoff}}, Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: TeamOverlapCutoff - 1}}},
 		{"late_nights", night, Report{Total: Stats{Events: 101, HourHistogram: night.Total.HourHistogram}}},
 		{"weekend_builds", weekend, Report{Total: Stats{Events: 101, weekday: weekend.Total.weekday}}},
 		{"long_focus", Report{Total: Stats{LongestFocusMinutes: LongFocusMinutes}}, Report{Total: Stats{LongestFocusMinutes: LongFocusMinutes - 1}}},
@@ -542,8 +542,70 @@ func TestPersonalLaptopProfile(t *testing.T) {
 		t.Fatalf("persona = %s, want midnight_tinker (axes: %+v)", got.Persona, got.Axes)
 	}
 	if got.Axes.Time.Value != "night" || got.Axes.Time.NightPercent != 35 ||
-		got.Axes.Crew.Value != "solo" || got.Axes.Crew.OverlapPercent != 5 || got.Axes.Crew.OtherPercent != 25 ||
+		got.Axes.Crew.Value != "solo" || got.Axes.Crew.OverlapPercent != 40 || got.Axes.Crew.OtherPercent != 25 ||
 		got.Axes.Talk.Value != "brief" || got.Axes.Talk.MedianUnits != 24 {
 		t.Fatalf("axes = %+v", got.Axes)
+	}
+}
+
+func TestTeamAxisTwoConcurrentBoundary(t *testing.T) {
+	m := func(minute int) int64 { return int64(minute) * time.Minute.Milliseconds() }
+
+	run := func(overlapMins, topSessions, otherSessions int) (PersonaResult, []StatBar) {
+		// 100 active minutes with at most 2 concurrent sessions (ParallelMinutes == 0):
+		// session A runs 0..100, session B overlaps for [100-overlapMins, 100].
+		var tagged []taggedSession
+		tagged = append(tagged, taggedSession{"claude", session{times: []int64{m(0), m(25), m(50), m(75), m(100)}}})
+		if overlapMins > 0 {
+			start := 100 - overlapMins
+			var pts []int64
+			for cur := start; cur < 100; cur += 20 {
+				pts = append(pts, m(cur))
+			}
+			pts = append(pts, m(100))
+			tagged = append(tagged, taggedSession{"codex", session{times: pts}})
+		}
+		ov := computeOverlap(tagged)
+		if ov.ActiveMinutes != 100 || ov.OverlapMinutes != overlapMins || ov.ParallelMinutes != 0 {
+			t.Fatalf("overlap(%d) = %+v, want Active=100 Overlap=%d Parallel=0", overlapMins, ov, overlapMins)
+		}
+		r := Report{
+			Agents: map[string]Stats{
+				"claude": {Sessions: topSessions},
+				"codex":  {Sessions: otherSessions},
+			},
+			Overlap: ov,
+		}
+		res := Choose(PersonaInputFrom(r))
+		p := PersonaByID(res.Persona)
+		bars := StatBars(res.Axes, p.Night, p.Team, p.Chatty)
+		return res, bars
+	}
+
+	// 2 concurrent at >= 50% (0 minutes at 3+) plus mix >= 35% -> Team.
+	teamRes, teamBars := run(50, 65, 35)
+	if teamRes.Axes.Crew.Value != "team" || teamRes.Axes.Crew.OverlapPercent != 50 || teamRes.Axes.Crew.OtherPercent != 35 {
+		t.Fatalf("50%% overlap + 35%% mix = %+v, want team", teamRes.Axes)
+	}
+	if teamBars[1].Trait != "Team" || teamBars[1].Marker < 50 {
+		t.Fatalf("team stat bar = %+v, want Team marker >= 50", teamBars[1])
+	}
+
+	// 2 concurrent at 49% plus mix >= 35% -> Solo.
+	lowOverlapRes, lowOverlapBars := run(49, 65, 35)
+	if lowOverlapRes.Axes.Crew.Value != "solo" || lowOverlapRes.Axes.Crew.OverlapPercent != 49 {
+		t.Fatalf("49%% overlap + 35%% mix = %+v, want solo", lowOverlapRes.Axes)
+	}
+	if lowOverlapBars[1].Trait != "Solo" || lowOverlapBars[1].Marker >= 50 {
+		t.Fatalf("low-overlap stat bar = %+v, want Solo marker < 50", lowOverlapBars[1])
+	}
+
+	// 2+ concurrent at >= 50% plus mix 34% -> Solo.
+	lowMixRes, lowMixBars := run(60, 66, 34)
+	if lowMixRes.Axes.Crew.Value != "solo" || lowMixRes.Axes.Crew.OverlapPercent != 60 || lowMixRes.Axes.Crew.OtherPercent != 34 {
+		t.Fatalf("60%% overlap + 34%% mix = %+v, want solo", lowMixRes.Axes)
+	}
+	if lowMixBars[1].Trait != "Solo" || lowMixBars[1].Marker >= 50 {
+		t.Fatalf("low-mix stat bar = %+v, want Solo marker < 50", lowMixBars[1])
 	}
 }
