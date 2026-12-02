@@ -11,7 +11,18 @@
 </p>
 
 <p align="center">
-  <sub><a href="docs/README_ZH.md" lang="zh-CN">简体中文</a></sub>
+  <sub>
+    <b>English</b> &nbsp;·&nbsp;
+    <a href="docs/README_ZH.md" lang="zh-CN">简体中文</a> &nbsp;·&nbsp;
+    <a href="docs/README_ZH_TW.md" lang="zh-TW">繁體中文</a> &nbsp;·&nbsp;
+    <a href="docs/README_JA.md" lang="ja">日本語</a> &nbsp;·&nbsp;
+    <a href="docs/README_KO.md" lang="ko">한국어</a> &nbsp;·&nbsp;
+    <a href="docs/README_ES.md" lang="es">Español</a> &nbsp;·&nbsp;
+    <a href="docs/README_FR.md" lang="fr">Français</a> &nbsp;·&nbsp;
+    <a href="docs/README_DE.md" lang="de">Deutsch</a> &nbsp;·&nbsp;
+    <a href="docs/README_PT.md" lang="pt">Português</a> &nbsp;·&nbsp;
+    <a href="docs/README_RU.md" lang="ru">Русский</a>
+  </sub>
 </p>
 
 <h2 align="center">Any agent, long-horizon.</h2>

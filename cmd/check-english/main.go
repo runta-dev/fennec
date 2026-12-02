@@ -82,16 +82,28 @@ var fixtures = map[string]string{
 	"internal/board/trigger_test.go":                  "multi-byte script text for the trigger detail truncation test",
 }
 
-// Only the explicit documentation selector may use a native language label in
+// Only the explicit documentation selector may use native language labels in
 // the English README. Other prose and developer documentation stay English.
-var readmeLanguageLink = regexp.MustCompile(`<a href="docs/README_ZH\.md" lang="zh-CN">[^<\r\n]*</a>`)
+var readmeLanguageLink = regexp.MustCompile(`<a href="docs/README_[A-Z_]+\.md" lang="[a-zA-Z-]+">[^<\r\n]*</a>`)
+
+var localizedReadmes = map[string]bool{
+	"docs/README_ZH.md":    true,
+	"docs/README_ZH_TW.md": true,
+	"docs/README_JA.md":    true,
+	"docs/README_KO.md":    true,
+	"docs/README_ES.md":    true,
+	"docs/README_FR.md":    true,
+	"docs/README_DE.md":    true,
+	"docs/README_PT.md":    true,
+	"docs/README_RU.md":    true,
+}
 
 func sourceLanguage(path string, data []byte) error {
 	// Vendored upstream source retains its original copy and Unicode tests.
 	if strings.HasPrefix(path, "desktop/vendor/") {
 		return nil
 	}
-	if path == "native/macos/UI/translations.json" || path == "docs/README_ZH.md" || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+	if path == "native/macos/UI/translations.json" || localizedReadmes[path] || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return nil
 	}
 	// Recorded terminal sessions (agents' screens, including Chinese typed

@@ -68,19 +68,21 @@ func TestUsageTranslationsCompleteness(t *testing.T) {
 }
 
 func TestLocalizedReadmeDoesNotExemptOtherDocumentation(t *testing.T) {
-	link := []byte(`<a href="docs/README_ZH.md" lang="zh-CN">简体中文</a>`)
-	if err := sourceLanguage("README.md", link); err != nil {
+	links := []byte(`<a href="docs/README_ZH.md" lang="zh-CN">简体中文</a> · <a href="docs/README_ZH_TW.md" lang="zh-TW">繁體中文</a> · <a href="docs/README_JA.md" lang="ja">日本語</a> · <a href="docs/README_KO.md" lang="ko">한국어</a>`)
+	if err := sourceLanguage("README.md", links); err != nil {
 		t.Fatal("native language selector rejected", err)
 	}
-	if err := sourceLanguage("docs/README_ZH.md", []byte("# 认识 Fennec\n简体中文使用指南")); err != nil {
-		t.Fatal("translated user guide rejected", err)
+	for _, path := range []string{"docs/README_ZH.md", "docs/README_ZH_TW.md", "docs/README_JA.md", "docs/README_KO.md"} {
+		if err := sourceLanguage(path, []byte("# 认识 Fennec\n日本語ガイド\n한국어 가이드")); err != nil {
+			t.Fatal("translated user guide rejected", path, err)
+		}
 	}
 	for _, path := range []string{"AGENTS.md", "docs/developer.md", "docs/README_ZH.go"} {
-		if sourceLanguage(path, link) == nil {
+		if sourceLanguage(path, links) == nil {
 			t.Fatal("selector exemption escaped the README", path)
 		}
 	}
-	if sourceLanguage("README.md", append(link, []byte("\n其他中文正文")...)) == nil {
+	if sourceLanguage("README.md", append(links, []byte("\n其他中文正文")...)) == nil {
 		t.Fatal("selector exemption allowed translated English README prose")
 	}
 }
