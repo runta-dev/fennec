@@ -21,6 +21,7 @@ type Board interface {
 	ThreadBoard
 	IngestionBoard
 	WatcherBoard
+	IntegrationBoard
 	KnowledgeBoard
 	UsageBoard
 }
@@ -151,6 +152,13 @@ type KnowledgeBoard interface {
 // (FEN-472), as the local Magpie reads them; cached, so cheap to ask.
 type UsageBoard interface {
 	SubscriptionUsage(ctx context.Context) board.Usage
+}
+
+// IntegrationBoard is the account's connected external services (FEN-555).
+type IntegrationBoard interface {
+	Integrations() (board.IntegrationsFile, error)
+	UpsertIntegration(item board.Integration) (board.Integration, error)
+	RemoveIntegration(id string) error
 }
 
 var _ Board = board.Store{}

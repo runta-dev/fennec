@@ -81,11 +81,11 @@ impl FennecWindow {
                 .relative()
                 .flex_none()
                 .h(px(26.0))
-                .px(px(11.0))
+                .px(px(8.0))
                 .flex()
                 .items_center()
                 .rounded(px(13.0))
-                .text_size(px(13.0))
+                .text_size(px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c("f_muted").blend(c("f_text").opacity(lit)))
                 .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
@@ -96,6 +96,7 @@ impl FennecWindow {
                     // is read again at once.
                     match which {
                         SideTab::Ingestions => this.ingestions_tab_opened(cx),
+                        SideTab::Integrations => this.integrations_tab_opened(cx),
                         SideTab::Agenda => this.agenda_tab_opened(cx),
                         SideTab::Usage => this.usage_tab_opened(cx),
                         SideTab::Sessions => this.sessions_tab_opened(cx),
@@ -124,7 +125,7 @@ impl FennecWindow {
         h_flex()
             .relative()
             .flex_none()
-            .gap(px(4.0))
+            .gap(px(2.0))
             // The pill, under the labels, between the two tabs' bounds of
             // this frame (prepaint runs for the whole tree before paint).
             .child(
@@ -143,6 +144,7 @@ impl FennecWindow {
             .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
             .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
             .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
+            .child(tab("tab-integrations", t("integrations"), SideTab::Integrations))
             .child(tab("tab-usage", t("usages"), SideTab::Usage))
     }
 
@@ -166,6 +168,7 @@ pub(super) fn side_index(tab: SideTab) -> usize {
         SideTab::Sessions => 0,
         SideTab::Agenda => 1,
         SideTab::Ingestions => 2,
-        SideTab::Usage => 3,
+        SideTab::Integrations => 3,
+        SideTab::Usage => 4,
     }
 }

@@ -389,6 +389,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.ingestion(raw)
 	case "watcher":
 		return t.watcher(raw)
+	case "integration":
+		return t.integration(raw)
 	case "demand":
 		return t.demand(raw)
 	case "agenda":

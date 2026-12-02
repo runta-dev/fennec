@@ -50,6 +50,8 @@ pub(crate) enum SideTab {
     Agenda,
     /// What it lists is still to be decided by the user; a placeholder.
     Ingestions,
+    /// FEN-555: external services connected to this account.
+    Integrations,
     /// FEN-472 (#699): what is left of the agents' subscriptions.
     Usage,
 }

@@ -92,6 +92,10 @@ const agentsPath = "/v1/agents"
 // there, on its accounts.
 const usagePath = "/v1/usage"
 
+// integrationsPath is the account's connected external services (FEN-555),
+// maintained on the cloud computer alongside Routines.
+const integrationsPath = "/v1/integrations"
+
 // mainPath is a project's main channel (FEN-291, per project since
 // FEN-298): it lives on the cloud computer, where its owner agents run, and
 // is not replicated. So does its Ingestions feed (FEN-334).
@@ -115,7 +119,7 @@ func (b boardClient) forCall(method, path string) boardClient {
 	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
 		b.local = false
 	}
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || path == integrationsPath || strings.HasPrefix(path, integrationsPath+"/") || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
 		b.local = false
 	}
 	return b

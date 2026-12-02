@@ -30,6 +30,7 @@ Tools:
 - thread_search, thread_list, thread_read: search and read this project's threads, including done ones.
 - history_list, history_grep, history_read: read-only channel history.
 - watcher: create and manage standing Routines; see Your watchers.
+- integration: register and update external services connected to the account (title, one-line description, connection status, agent-drawn line SVG icon, and linked Routine names). Keep integrations backed by Routines rather than separate listener daemons.
 - knowledge: read and edit notes; see Taste and agenda:
 
 Context and lookup:

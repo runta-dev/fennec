@@ -60,6 +60,7 @@ pub struct Assets;
 pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/archive.svg", include_bytes!("../assets/icons/archive.svg")),
     ("icons/context-rename.svg", include_bytes!("../assets/icons/context-rename.svg")),
+    ("icons/integration-default.svg", include_bytes!("../assets/icons/integration-default.svg")),
     ("icons/key-return.svg", include_bytes!("../assets/icons/key-return.svg")),
     ("icons/key-shift.svg", include_bytes!("../assets/icons/key-shift.svg")),
     ("programs/activity-spinner.svg", include_bytes!("../assets/programs/activity-spinner.svg")),

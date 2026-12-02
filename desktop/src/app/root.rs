@@ -88,6 +88,7 @@ impl FennecWindow {
             || self.new_project.is_some()
             || self.session_modal.is_some()
             || self.ingestion_modal.is_some()
+            || self.integration_modal.is_some()
             || self.archive.is_some()
             || self.image_viewer.is_some()
     }
