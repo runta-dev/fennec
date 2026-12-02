@@ -10,8 +10,9 @@ results, and management belong in the detail view. The default detail shows the
 purpose, when it runs, and recent results. Source and logs remain read-only in
 the collapsed implementation section. Earlier results remain available.
 
-New routine and Change in channel prepare a message in the existing project
-channel. Nothing is sent until the person sends it. Creation notices and change
+The owner agent decides when to create routines. Lists have no manual creation
+entry, including in the empty state. Change in channel prepares a message about
+an existing routine. Nothing is sent until the person sends it. Creation notices and change
 proposals are ordinary Markdown messages with the existing approval controls.
 Stopping is available only in a declared routine's detail, with confirmation;
 its success is shown only after the server confirms it. Built-in responsibilities
@@ -40,8 +41,8 @@ restricted path grammar, enabling archived lists and older result pages.
 ## Acceptance
 
 - Open Routines from the desktop sidebar or iOS project menu.
-- Choose New routine, describe ongoing work and its conditions, then send it.
-- Open the created routine and inspect its purpose, timing, and latest results.
+- Verify the list has only existing routine rows and no creation button.
+- Open an existing routine and inspect its purpose, timing, and latest results.
 - Choose Change in channel and approve or reject the resulting proposal.
 - Stop a declared routine from its detail; reopen it and inspect its prior runs.
 - Expand View implementation: source and logs are selectable but not editable.

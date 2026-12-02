@@ -268,10 +268,6 @@ impl FennecWindow {
         use super::skeleton;
         let content = self.ingestion_feeds.get(project).map(|feed| self.ingestions_list(project, feed, now, cx));
         v_flex()
-        .child(h_flex().px(px(11.0)).py(px(8.0)).child(
-            secondary_button("routine-new", t("routine_new"), false)
-                .on_click(cx.listener(|this, _, window, cx| this.compose_routine(None, window, cx))),
-        ))
         .child(skeleton::reveal(
             format!("senses-reveal-{project}"),
             content,
@@ -283,9 +279,9 @@ impl FennecWindow {
         .into_any_element()
     }
 
-    fn compose_routine(&mut self, name: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    fn compose_routine(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.close_ingestion_modal(cx);
-        let prompt = name.map_or_else(|| t("routine_create_prompt"), |name| tf("routine_edit_prompt", &[("name", &name)]));
+        let prompt = tf("routine_edit_prompt", &[("name", &name)]);
         self.main.input.update(cx, |input, cx| {
             let existing = input.value().to_string();
             input.set_value(if existing.trim().is_empty() { prompt } else { format!("{existing}\n{prompt}") }, window, cx);
@@ -807,7 +803,7 @@ impl FennecWindow {
             .children(watcher_ledger::reviews_section(d, now))
             .child(h_flex().gap(px(8.0))
                 .child(secondary_button("routine-edit", t("routine_edit"), false)
-                    .on_click(cx.listener(move |this, _, window, cx| this.compose_routine(Some(name.clone()), window, cx))))
+                    .on_click(cx.listener(move |this, _, window, cx| this.compose_routine(name.clone(), window, cx))))
                 .children(self.stop_row(st, cx)))
             .when(self.ingestion_modal.as_ref().is_some_and(|modal| modal.action_error), |view| view.child(para(t("routine_action_failed"))))
             .child(

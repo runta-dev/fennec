@@ -11,6 +11,8 @@ final class RoutinesUITests: XCTestCase {
         app.buttons["queue-menu"].tap()
         app.buttons["Routines"].tap()
         XCTAssertTrue(app.staticTexts["Board patrol"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["New routine"].exists)
+        XCTAssertFalse(app.buttons["Project channel"].exists)
         shot(app, "routines-ios-list-light")
         app.staticTexts["Board patrol"].tap()
         XCTAssertTrue(app.staticTexts["When it runs"].waitForExistence(timeout: 5))
@@ -22,9 +24,8 @@ final class RoutinesUITests: XCTestCase {
         shot(app, "routines-ios-edit-light")
         app.buttons["Close"].tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["New routine"].tap()
-        XCTAssertTrue(app.navigationBars["Project channel"].waitForExistence(timeout: 5))
-        shot(app, "routines-ios-create-light")
+        XCTAssertTrue(app.staticTexts["Board patrol"].exists)
+        XCTAssertFalse(app.buttons["New routine"].exists)
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {

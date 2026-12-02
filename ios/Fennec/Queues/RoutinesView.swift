@@ -5,8 +5,6 @@ struct RoutinesView: View {
     @Environment(QueueStore.self) private var queues
     @State private var feed: RoutineFeed?
     @State private var failed = false
-    @State private var channel = false
-    @State private var draft = ""
 
     var body: some View {
         Group {
@@ -40,20 +38,6 @@ struct RoutinesView: View {
             }
         }
         .navigationTitle(L10n.text("desktop.ingestions"))
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { draft = L10n.text("desktop.routine_create_prompt"); channel = true } label: {
-                    Image(systemName: "plus")
-                }.accessibilityLabel(L10n.text("desktop.routine_new"))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { draft = ""; channel = true } label: { Image(systemName: "bubble.left") }
-                    .accessibilityLabel(L10n.text("desktop.routine_channel"))
-            }
-        }
-        .sheet(isPresented: $channel, onDismiss: { Task { await load() } }) {
-            RoutineChannelView(projectID: projectID, draft: draft)
-        }
         .task { await load() }
         .refreshable { await load() }
     }
