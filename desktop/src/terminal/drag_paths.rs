@@ -3,6 +3,8 @@
 use gpui_shell::DraggedPaths;
 use std::path::PathBuf;
 
+// Refusals are `desktop.*` catalog keys; `unavailable` shows them in the app's language.
+
 fn validate_paths(paths: impl IntoIterator<Item = impl AsRef<str>>) -> Result<(), &'static str> {
     let mut any = false;
     for path in paths {
@@ -10,10 +12,10 @@ fn validate_paths(paths: impl IntoIterator<Item = impl AsRef<str>>) -> Result<()
         let path = path.as_ref();
         // Even inside shell quotes, a newline becomes Enter in an unbracketed paste.
         if path.is_empty() || path.chars().any(char::is_control) {
-            return Err("Paths containing control characters cannot be pasted safely");
+            return Err("drop_unsafe_paths");
         }
     }
-    if any { Ok(()) } else { Err("No files were dropped") }
+    if any { Ok(()) } else { Err("drop_no_files") }
 }
 
 pub(super) fn same_machine(paths: &DraggedPaths, target: &str) -> Result<bool, &'static str> {
@@ -21,7 +23,7 @@ pub(super) fn same_machine(paths: &DraggedPaths, target: &str) -> Result<bool, &
     match paths.on.as_deref() {
         None => Ok(false),
         Some(source) if target.split_once('/').map(|(machine, _)| machine) == Some(source) => Ok(true),
-        Some(_) => Err("Drop these files into a terminal on their own machine. Copying from another machine is not supported yet."),
+        Some(_) => Err("drop_other_machine"),
     }
 }
 
@@ -31,7 +33,7 @@ pub(super) fn validate_upload(paths: &[PathBuf]) -> Result<(), &'static str> {
 
 /// Why this one item can't be copied to another machine; the rest of a drop still goes.
 pub(super) fn upload_refusal(path: &std::path::Path) -> Option<&'static str> {
-    path.is_dir().then_some("Copying local folders to another machine is not supported yet. Drop the folder into a terminal on this computer instead.")
+    path.is_dir().then_some("drop_folder")
 }
 
 /// Paths as the destination shell reads them, with a trailing space, never Enter.
@@ -51,10 +53,11 @@ pub(super) fn quote_paths(paths: impl IntoIterator<Item = String>, target: &str,
     Ok(out)
 }
 
-pub(super) fn unavailable(body: &str) {
+pub(super) fn unavailable(key: &str) {
+    let (title, body) = (crate::i18n::t("drop_unavailable"), crate::i18n::t(key));
     crate::mods::request(crate::mods::Request::OpenOverlay {
         id: crate::mods::new_overlay_id(),
-        spec: serde_json::json!({"kind":"toast", "notification":{"title":"File drop unavailable", "body":body, "level":"info"}}),
+        spec: serde_json::json!({"kind":"toast", "notification":{"title":title, "body":body, "level":"info"}}),
     });
 }
 
@@ -64,6 +67,20 @@ mod tests {
 
     fn paths(on: Option<&str>) -> DraggedPaths {
         DraggedPaths { paths: vec!["/work/中文 O'Brien/notes.txt".into(), "/work/a folder".into()], on: on.map(str::to_owned) }
+    }
+
+    /// FEN-633: every refusal is a catalog key with Chinese copy, so the
+    /// toast follows the app's language instead of always reading English.
+    #[test]
+    fn refusals_are_translated_catalog_keys() {
+        for key in ["drop_unavailable", "drop_unsafe_paths", "drop_no_files", "drop_other_machine", "drop_folder"] {
+            let (en, zh) = (crate::i18n::text_in(key, "en-US"), crate::i18n::text_in(key, "zh-CN"));
+            assert_ne!(en, key, "{key} missing from the catalog");
+            assert_ne!(en, zh, "{key} has no Chinese copy");
+        }
+        assert_eq!(same_machine(&paths(Some("remote")), "t1"), Err("drop_other_machine"));
+        assert_eq!(validate_upload(&[]), Err("drop_no_files"));
+        assert_eq!(validate_upload(&[PathBuf::from("/a\nb")]), Err("drop_unsafe_paths"));
     }
 
     #[test]
@@ -160,7 +177,7 @@ mod tests {
         assert!(validate_upload(&[file.clone(), root.0.clone()]).is_ok());
         assert_eq!(upload_refusal(&file), None);
         let error = upload_refusal(&root.0).unwrap();
-        assert!(error.contains("Copying local folders"));
+        assert_eq!(error, "drop_folder");
         // Reject only the transfer: local and same-machine remote folder paths still paste.
         assert!(quote_paths(vec![root.0.to_string_lossy().into_owned()], "t1", cfg!(windows)).is_ok());
         assert!(quote_paths(vec!["/remote/a folder".into()], "remote/t1", true).is_ok());
