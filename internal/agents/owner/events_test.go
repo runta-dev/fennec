@@ -216,3 +216,40 @@ func TestLiveNeedsYou(t *testing.T) {
 		os.WriteFile(out, b, 0600)
 	}
 }
+
+// FEN-545: the owner agent puts a needs-you thread's decision to the person
+// as its own message; Approve answers the session question it prepared.
+func TestAskTool(t *testing.T) {
+	s, p := setup(t)
+	s.RunID = board.RunIDs("calm-fox")
+	r, _ := s.CreateRequest(p.ID, "shiqimei", "Warm pool", "body")
+	s.Reconcile(p.ID, r.Number, "calm-fox", "live")
+	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
+	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+	if _, err := tools.Call("thread", json.RawMessage(`{"action":"ask","ref":"`+ref+`","question":"Pool size 2? I recommend it.","approve":"Yes, 2."}`)); err == nil {
+		t.Fatal("asked about a working thread")
+	}
+	s.Ask(p.ID, r.Number, "calm-fox")
+	s.SetQuestion(p.ID, r.Number, "calm-fox", board.Question{ID: "toolu_1", App: "claude-code", Kind: "question", Items: []board.QuestionItem{
+		{Question: "Pool size?", Options: []board.QuestionOption{{Label: "1"}, {Label: "2 (Recommended)"}}},
+	}})
+	if _, err := tools.Call("thread", json.RawMessage(`{"action":"ask","ref":"`+ref+`","question":"Pool size 2? I recommend it."}`)); err == nil {
+		t.Fatal("asked without an answer for Approve")
+	}
+	out, err := tools.Call("thread", json.RawMessage(`{"action":"ask","ref":"`+ref+`","question":"Pool size 2? I recommend it.","answers":["2"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Main(p.ID)
+	m := c.Messages[len(c.Messages)-1]
+	if m.Proposal == nil || m.Proposal.Decision == nil || m.Body != "Pool size 2? I recommend it." || !strings.Contains(out, "Approve") {
+		t.Fatalf("%s: %+v", out, m)
+	}
+	if _, err := s.DecideWatcher(p.ID, m.ID, board.DecideApprove, "shiqimei", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Request(p.ID, r.Number)
+	if a := got.Answer; a == nil || len(a.Picks) != 1 || a.Picks[0][0] != 1 {
+		t.Fatalf("answer = %+v", got.Answer)
+	}
+}

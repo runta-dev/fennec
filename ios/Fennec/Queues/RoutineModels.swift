@@ -193,7 +193,15 @@ struct RoutineProposal: Decodable {
     var action: String?
     var state: String?
     var watcher: RoutineReference?
+    var decision: RoutineDecision?
     var isRoutine: Bool { ["create", "update", "retire", "logic"].contains(action ?? "") }
+    /// FEN-545: a decision about a thread: Approve sends the prepared answer.
+    var isDecision: Bool { action == "decision" }
+}
+
+struct RoutineDecision: Decodable {
+    var number: Int?
+    var ref: String?
 }
 
 struct RoutineReference: Decodable {

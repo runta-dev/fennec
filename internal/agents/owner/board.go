@@ -79,6 +79,9 @@ type ThreadBoard interface {
 	Retry(project string, n int) (board.Request, error)
 	FollowUp(project string, n int, author, body string, attachments []board.Attachment) (board.Request, error)
 	Answer(project string, n int, a board.Answer) (board.Request, error)
+	// PostDecision puts a needs-you thread's decision to the person, with
+	// Approve / Disagree (FEN-545).
+	PostDecision(project string, n int, body string, d board.Decision, seen int) (board.MainMessage, error)
 	AttachMain(project string, id int, images []board.Attachment) error
 
 	HasAttachment(a board.Attachment) bool

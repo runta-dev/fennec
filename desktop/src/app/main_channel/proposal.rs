@@ -92,8 +92,16 @@ impl FennecWindow {
 
     fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, window: &mut Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let retire = p.action == "retire";
+        let decision = p.action == "decision";
         if p.state == "pending" {
-            let (yes, no) = if retire { ("watcher_retire", "watcher_keep") } else { ("watcher_approve", "watcher_reject") };
+            // FEN-545: a decision about a thread reads "Approve / Disagree".
+            let (yes, no) = if retire {
+                ("watcher_retire", "watcher_keep")
+            } else if decision {
+                ("decision_approve", "decision_decline")
+            } else {
+                ("watcher_approve", "watcher_reject")
+            };
             // FEN-477 (#689): Approve is Mark done's button (`message_button`),
             // not a filled one; #723: Reject (Keep on a retire card) is the
             // quiet one, like an agenda card's Ignore.
@@ -138,7 +146,11 @@ impl FennecWindow {
         // FEN-456 (#598): decided, the card ends in the Done label of review
         // replies and nothing else: "✓ Approved" (with the thread a thread
         // proposal filed), a quiet "Rejected" without the check.
+        // FEN-545: an approved decision names the thread its answer went to.
         let (mark, label, filed) = match p.state.as_str() {
+            "approved" if decision => (true, "proposal_approved", decision_ref(p, key)),
+            "rejected" if decision => (false, "decision_declined", None),
+            "closed" => (false, "decision_closed", None),
             "approved" | "auto" => (true, "proposal_approved", (p.action == "request").then(|| demand_ref(p, key)).flatten()),
             "rejected" if p.action == "agenda" => (false, "agenda_answered", None),
             "ignored" => (false, "agenda_ignored", None),
@@ -218,6 +230,15 @@ fn demand_ref(p: &board::WatcherProposal, key: &str) -> Option<String> {
     p.demand.as_ref().map(|d| d.thread).filter(|n| *n > 0).map(|n| reference(&n.to_string(), key))
 }
 
+/// FEN-545: the thread an approved decision answered, for its label.
+fn decision_ref(p: &board::WatcherProposal, key: &str) -> Option<String> {
+    let d = p.decision.as_ref()?;
+    if !d.reference.is_empty() {
+        return Some(d.reference.clone());
+    }
+    (d.number > 0).then(|| reference(&d.number.to_string(), key))
+}
+
 /// `text` on one line, at most `max` characters, ending in "…" when cut.
 fn short(text: &str, max: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -245,6 +266,7 @@ mod tests {
         let keys = [
             "watcher_retire", "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved", "agenda_answered",
             "proposal_rejected", "watcher_superseded", "ingestion_stopped", "resolve", "resolved", "agenda_ignore", "agenda_ignored",
+            "decision_approve", "decision_decline", "decision_declined", "decision_closed",
         ];
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
         for key in keys {

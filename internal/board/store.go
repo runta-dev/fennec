@@ -239,6 +239,9 @@ type Request struct {
 	// and Answer a person's answer to it on its way there (THI-176).
 	Question *Question `json:"question,omitempty"`
 	Answer   *Answer   `json:"answer,omitempty"`
+	// Ask is the question the owner agent put to the person about this
+	// thread while it needs them (FEN-545, decision.go).
+	Ask *Ask `json:"ask,omitempty"`
 	// Messages up to this ID have reached Session.
 	Delivered int       `json:"delivered,omitempty"`
 	Messages  []Message `json:"messages,omitempty"`
@@ -261,6 +264,9 @@ type Summary struct {
 	// Snippet is one line of what was asked (FEN-330): the origin's words,
 	// else the first message; empty when that is only the title.
 	Snippet string `json:"snippet,omitempty"`
+	// Waiting is, for a needs-you request, the one line it is waiting on
+	// (FEN-545): lists show it in place of Snippet.
+	Waiting string `json:"waiting,omitempty"`
 }
 
 type Store struct {
@@ -814,7 +820,7 @@ func (s Store) Requests(project string) ([]Summary, error) {
 }
 
 func summarize(r Request) Summary {
-	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r)}
+	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r), Waiting: Waiting(r)}
 	// Lists carry the snippet; the whole origin comes with the request.
 	sum.Origin = nil
 	if len(r.Messages) > 0 {

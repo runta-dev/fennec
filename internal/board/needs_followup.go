@@ -52,6 +52,13 @@ func (c *MainChannel) trackNeedsMentions() {
 		if !message.Agent || message.System || message.Quiet || message.Notice != "" {
 			continue
 		}
+		// FEN-545: a decision message asks about its thread.
+		if p := message.Proposal; p != nil && p.Decision != nil {
+			if state, exists := c.NeedsFollowups[p.Decision.Ref]; exists && message.At.After(state.LastMention) && !message.At.Before(state.Since) {
+				state.LastMention = message.At
+				c.NeedsFollowups[p.Decision.Ref] = state
+			}
+		}
 		// FEN-536: this runs on every owner wake and channel write; the
 		// regexp over every agent message took most of the 10 ms wake
 		// budget. A message that names a tracked request contains its
@@ -158,7 +165,7 @@ func (s Store) needsYouContext(project string, read *MainChannel, now time.Time)
 	}
 	needsStates(proj, requests, &channel)
 	var text strings.Builder
-	text.WriteString("\n# Needs you: take responsibility for progress\n\nDo not wait for the person to discover these requests. First use TASTE and existing authorization to decide and act with thread answer or follow_up. If the goal is achieved and only a login or other separable tail remains, finish the achieved work and split the remainder. Ask the person only for something only they can supply (credentials, product decisions, spending, external publication). Explain the exact question, options and recommendation; distinguish your recommendation from the agent's. Combine due questions into ONE channel post, naming each request reference. Do not repeat questions before their follow-up is due unless new evidence or the person's message warrants it. When the person answers here, route the answer to the corresponding thread with answer or follow_up; never invent consent.\n")
+	text.WriteString("\n# Needs you: take responsibility for progress\n\nDo not wait for the person to discover these requests. First use TASTE and existing authorization to decide and act with thread answer or follow_up. If the goal is achieved and only a login or other separable tail remains, finish the achieved work and split the remainder. Ask the person only for something only they can supply (credentials, product decisions, spending, external publication). Put each to the person with thread action=ask: its own short message, the exact decision and your recommendation in one or two sentences, with Approve / Disagree buttons (approve = what Approve sends the thread). Never put these questions inside a summary or another post. Do not repeat questions before their follow-up is due unless new evidence or the person's message warrants it. When the person answers here, route the answer to the corresponding thread with answer or follow_up; never invent consent.\n")
 	for _, request := range requests {
 		ref := fmt.Sprintf("%s-%d", proj.Key, request.Number)
 		state := channel.NeedsFollowups[ref]
@@ -178,6 +185,9 @@ func (s Store) needsYouContext(project string, read *MainChannel, now time.Time)
 			if request.Answer != nil {
 				text.WriteString("An answer is already recorded: check delivery and recovery; do not ask the person again.\n")
 			}
+		}
+		if request.Ask != nil {
+			fmt.Fprintf(&text, "Your last ask (decision message #%d): %s\n", request.Ask.Message, request.Ask.Text)
 		}
 		if message, ok := LastAgentMessage(request); ok {
 			fmt.Fprintf(&text, "Agent's question / recommendation:\n%s\n", message.Body)
@@ -217,7 +227,7 @@ func (s Store) FollowUpNeedsYou(project, ingestion string, now time.Time) (bool,
 		}
 		wake := OwnerWake{Ingestion: ingestion, Kind: "needs-you", Finding: "Follow up on unanswered requests", Count: len(due)}
 		channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor, System: true, Quiet: true, Wake: &wake, At: now,
-			Body: "Needs-you follow-up is due for: " + strings.Join(due, ", ") + ". Review all current needs-you requests supplied in this turn. Resolve what you can yourself; combine remaining human questions into one post. These references are due now even though scheduling this wake advanced their next follow-up time."})
+			Body: "Needs-you follow-up is due for: " + strings.Join(due, ", ") + ". Review all current needs-you requests supplied in this turn. Resolve what you can yourself; ask each remaining human question with thread action=ask. These references are due now even though scheduling this wake advanced their next follow-up time."})
 		channel.Next++
 		fired = true
 		return nil

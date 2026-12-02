@@ -338,6 +338,9 @@ pub struct Request {
     /// FEN-330: one line of what was asked, for the Sessions card (lists
     /// only): the person's own words, else the first message.
     pub snippet: String,
+    /// FEN-545: for a needs-you request, the one line it is waiting on
+    /// (lists only); the Sessions card shows it in place of `snippet`.
+    pub waiting: String,
     /// FEN-330: the person's own words from the project's channel, when the
     /// owner agent filed the thread (single-request fetch only).
     pub origin: Option<Origin>,
@@ -972,6 +975,19 @@ pub struct WatcherProposal {
     /// FEN-471: an agenda card (action "agenda"): what moved and what is
     /// planned; the person approves it or answers it in a few words.
     pub agenda: Option<AgendaWeek>,
+    /// FEN-545: a decision about a thread (action "decision"): Approve
+    /// sends the owner agent's prepared answer to it.
+    pub decision: Option<Decision>,
+}
+
+/// FEN-545: the thread a decision message is about.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Decision {
+    pub number: u64,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub sent: bool,
 }
 
 /// FEN-471: an agenda card: the week's (kind "week") or one aligning the

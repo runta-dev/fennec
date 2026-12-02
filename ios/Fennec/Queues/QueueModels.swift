@@ -206,6 +206,9 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var related: [BoardRelated]?
     /// Set when the agent closed the request itself with a reason (FEN-220).
     var closed: BoardClosure?
+    /// FEN-545: for a request that needs you, the one line it is waiting
+    /// on (lists only).
+    var waiting: String?
 
     var id: Int { number }
     var status_: RequestStatus { RequestStatus(board: status) }

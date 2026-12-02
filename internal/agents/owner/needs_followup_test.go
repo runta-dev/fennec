@@ -27,7 +27,7 @@ func TestEveryOwnerWakeIncludesAllNeedsYouRequests(t *testing.T) {
 		"reused":      runner.nextPrompt(project.ID, session, channel, taken, session.board),
 		"interrupted": runner.followPrompt(project.ID, taken, true),
 	} {
-		for _, want := range []string{first, second, "recommend blue", "recommend tomorrow", "Waiting:", "last channel mention:", "TASTE", "route the answer to the corresponding thread", "ONE channel post"} {
+		for _, want := range []string{first, second, "recommend blue", "recommend tomorrow", "Waiting:", "last channel mention:", "TASTE", "route the answer to the corresponding thread", "thread action=ask"} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s prompt missing %q: %s", name, want, prompt)
 			}

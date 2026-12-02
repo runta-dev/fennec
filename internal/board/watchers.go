@@ -370,6 +370,9 @@ type WatcherProposal struct {
 	Demand *DemandIdea `json:"demand,omitempty"`
 	// Agenda is the weekly agenda card (FEN-471, action "agenda").
 	Agenda *AgendaWeek `json:"agenda,omitempty"`
+	// Decision is a question for the person about a thread (FEN-545,
+	// action "decision"): Approve sends its answer to the thread.
+	Decision *Decision `json:"decision,omitempty"`
 }
 
 // Find returns the watcher named name.
@@ -889,6 +892,10 @@ func (s Store) DecideWatcher(project string, id int, decision, by, reason string
 		for _, m := range c.Messages {
 			if m.ID == id && m.Proposal != nil && m.Proposal.Demand != nil {
 				return s.decideDemand(project, id, decision, by, reason)
+			}
+			// FEN-545: so is a decision message.
+			if m.ID == id && m.Proposal != nil && m.Proposal.Decision != nil {
+				return s.decideDecision(project, id, decision, by, reason)
 			}
 			// FEN-471: so is the weekly agenda card.
 			if m.ID == id && m.Proposal != nil && m.Proposal.Agenda != nil {

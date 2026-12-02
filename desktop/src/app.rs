@@ -2214,6 +2214,7 @@ impl FennecWindow {
                 q.is_empty()
                     || r.title.to_lowercase().contains(&q)
                     || r.snippet.to_lowercase().contains(&q)
+                    || r.waiting.to_lowercase().contains(&q)
             })
             .collect();
         let group = |status: &str| match status {
@@ -2572,8 +2573,9 @@ impl FennecWindow {
                     )
                     // FEN-330: one line of what was asked, in the person's
                     // own words, so the card says what the thread is about.
-                    // Same right edge as the title.
-                    .when(!r.snippet.is_empty(), |d| {
+                    // Same right edge as the title. FEN-545: a thread that
+                    // needs you says what it is waiting on instead.
+                    .when(!Self::card_line(r).is_empty(), |d| {
                         d.child(
                             div()
                                 .debug_selector(move || format!("session-card-snippet-{n}"))
@@ -2581,7 +2583,7 @@ impl FennecWindow {
                                 .truncate()
                                 .text_size(px(12.0))
                                 .text_color(c("f_muted"))
-                                .child(r.snippet.clone()),
+                                .child(Self::card_line(r).to_owned()),
                         )
                     })
                     // FEN-444: all the meta on one quiet line: the key and
@@ -2621,6 +2623,12 @@ impl FennecWindow {
         // FEN-5: right-click (or Control-click) a card to delete its request.
         self.context_row(card, context_menu::Target::Request { project: p.id.clone(), number: n }, cx)
             .into_any_element()
+    }
+
+    /// The Sessions card's second line: what a needs-you thread is waiting
+    /// on (FEN-545), else what was asked (FEN-330).
+    fn card_line(r: &Request) -> &str {
+        if r.status == "you" && !r.waiting.is_empty() { &r.waiting } else { &r.snippet }
     }
 
     /// The hairline under a Sessions card that has another under it.
