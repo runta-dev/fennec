@@ -392,11 +392,13 @@ impl FennecWindow {
         let confirming = self.usage_reset.confirming.as_ref() == Some(&target);
         let available = resets.count > 0 && !resets.credit.is_empty() && !account.account.is_empty();
         let mut row = h_flex().gap(px(6.0)).flex_none()
-            .child(div().text_size(px(RESET_SIZE)).text_color(c("f_muted"))
+            .child(div().flex_none().whitespace_nowrap().text_size(px(RESET_SIZE)).text_color(c("f_muted"))
+                .debug_selector(move || format!("usage-reset-count-{index}"))
                 .child(t(if resets.count == 1 { "usage_reset_one" } else { "usage_reset_count" }).replace("{n}", &resets.count.to_string())));
         if available && !self.usage_reset.pending {
             let pick = target.clone();
-            row = row.child(mark_done::message_button(format!("usage-use-reset-{index}").into(), None, t("usage_reset"), window)
+            row = row.child(mark_done::quiet_message_button(format!("usage-use-reset-{index}").into(), t("usage_reset"), window)
+                .h_auto().px(px(3.0)).border_0().rounded(px(3.0)).text_size(px(RESET_SIZE))
                 .debug_selector(move || format!("usage-use-reset-{index}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.usage_reset.pending { return; }
@@ -405,7 +407,7 @@ impl FennecWindow {
                     cx.notify();
                 })));
         }
-        let mut controls = v_flex().max_w(px(180.0)).items_end().gap(px(4.0)).child(row);
+        let mut controls = v_flex().flex_none().mt(px(3.0)).max_w(px(180.0)).items_end().gap(px(4.0)).child(row);
         if confirming && !self.usage_reset.pending {
             controls = controls.child(div().text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(t("usage_reset_confirm")))
                 .child(h_flex().gap(px(6.0))
@@ -548,11 +550,16 @@ fn account_view(i: usize, a: &Account, controls: Option<AnyElement>) -> AnyEleme
 /// yet (Z.ai's 5 hours before its first request: Magpie has no renewal for
 /// it) that it starts with the first request.
 fn window_view(id: String, w: &Win, controls: Option<AnyElement>) -> AnyElement {
+    let window_id = id.clone();
+    let share_id = id.clone();
+    let bar_id = id.clone();
+    let renewal_id = id.clone();
     let low = w.left < LOW;
     let fill = if low { c("bug") } else { c("orange") };
     let reset = reset_label(&w.resets_at);
     let at: SharedString = reset_at_local(&w.resets_at).into();
     v_flex()
+        .debug_selector(move || format!("{window_id}-window"))
         .w_full()
         .child(
             h_flex()
@@ -561,6 +568,7 @@ fn window_view(id: String, w: &Win, controls: Option<AnyElement>) -> AnyElement 
                 .child(div().min_w_0().flex_1().truncate().text_size(px(WINDOW_SIZE)).text_color(c("f_muted")).child(window_label(&w.name)))
                 .child(
                     div()
+                        .debug_selector(move || format!("{share_id}-share"))
                         .flex_none()
                         .text_size(px(SHARE_SIZE))
                         .font_weight(FontWeight::MEDIUM)
@@ -569,11 +577,12 @@ fn window_view(id: String, w: &Win, controls: Option<AnyElement>) -> AnyElement 
                 ),
         )
         // #753: the menu bar's meter (Computers), not a bar of its own.
-        .child(div().mt(px(5.0)).child(ui::meter((w.left / 100.0) as f32, fill)))
+        .child(div().debug_selector(move || format!("{bar_id}-bar")).mt(px(5.0)).child(ui::meter((w.left / 100.0) as f32, fill)))
         .child(h_flex().w_full().items_start().gap(px(6.0)).child(div().flex_1().min_w_0().child(if reset.is_empty() {
             div().mt(px(3.0)).text_size(px(RESET_SIZE)).text_color(c("f_muted")).child(t("usage_not_started")).into_any_element()
         } else {
             div()
+                .debug_selector(move || format!("{renewal_id}-renewal"))
                 .id(SharedString::from(id))
                 .mt(px(3.0))
                 .text_size(px(RESET_SIZE))

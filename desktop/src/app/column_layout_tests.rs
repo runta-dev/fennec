@@ -41,6 +41,55 @@ fn request(number: u64) -> Request {
 }
 
 #[gpui::test]
+fn usage_reset_controls_preserve_renewal_row_geometry(cx: &mut TestAppContext) {
+    use super::usage_panel::Usage;
+    use serde_json::json;
+    let (app, cx) = window(cx);
+    for width in [280, 360, 480] {
+        let fixture = json!({"providers":[
+            {"provider":"codex","name":"Codex","plan":"pro","account":"layout-test",
+             "windows":[{"name":"7 days","left":99,"resets_at":"2099-12-09T00:00:00Z","span_secs":604800}]},
+            {"provider":"claude","name":"Claude Code","plan":"ultra",
+             "windows":[{"name":"7 days","left":99,"resets_at":"2099-12-09T00:00:00Z","span_secs":604800}]}
+        ]});
+        app.update(cx, |app, cx| {
+            app.side_tab = super::SideTab::Usage;
+            app.app_preferences.value.queue_width = width;
+            app.usage = Some(serde_json::from_value::<Usage>(fixture.clone()).unwrap());
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let selectors = ["usage-reset-0-0-share", "usage-reset-0-0-bar", "usage-reset-0-0-renewal", "usage-reset-1-0-window"];
+        let before = selectors.map(|selector| cx.debug_bounds(selector).unwrap());
+        for count in [1, 3, 123] {
+            let mut with_resets = fixture.clone();
+            with_resets["providers"][0]["resets"] = json!({"count":count,"credit":"mock"});
+            app.update(cx, |app, cx| {
+                app.usage = Some(serde_json::from_value::<Usage>(with_resets).unwrap());
+                cx.notify();
+            });
+            cx.run_until_parked();
+            for (selector, original) in selectors.iter().zip(before) {
+                let current = cx.debug_bounds(selector).unwrap();
+                assert_eq!(current.top(), original.top(), "{selector}, width {width}");
+                assert_eq!(current.bottom(), original.bottom(), "{selector}, width {width}");
+            }
+            let button = cx.debug_bounds("usage-use-reset-0").unwrap();
+            let count = cx.debug_bounds("usage-reset-count-0").unwrap();
+            let renewal = cx.debug_bounds("usage-reset-0-0-renewal").unwrap();
+            let bar = cx.debug_bounds("usage-reset-0-0-bar").unwrap();
+            assert!(button.top() >= bar.bottom());
+            assert_eq!(button.top(), renewal.top());
+            assert!(button.size.height <= renewal.size.height);
+            assert_eq!(count.top(), renewal.top());
+            assert!(count.right() < button.left());
+            assert!(renewal.right() <= count.left());
+            assert!(button.right() <= bar.right());
+        }
+    }
+}
+
+#[gpui::test]
 fn usage_reset_requires_confirmation_and_applies_mock_result(cx: &mut TestAppContext) {
     use super::usage_panel::Usage;
     use serde_json::json;
