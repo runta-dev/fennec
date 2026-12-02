@@ -58,6 +58,11 @@ type Runner struct {
 	DiscordReply DiscordReplyFunc
 	// review is the watcher review's state in memory.
 	review *watchReview
+	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and
+	// reuse guard for parked finish tool calls (FEN-579); zero uses defaults,
+	// negative FinishFlushAfter disables the background timer in tests.
+	FinishFlushAfter time.Duration
+	FinishReuseLimit time.Duration
 }
 
 // Strategy turns FEN-420's token savings off one by one, to measure them.
@@ -127,6 +132,7 @@ func (r Runner) Run(ctx context.Context) error {
 	if r.sessions == nil {
 		r.sessions = newSessionStore()
 	}
+	defer r.sessions.stopAll()
 	if r.review == nil {
 		r.review = newWatchReview()
 	}

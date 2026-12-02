@@ -142,6 +142,8 @@ var extraMediaTypes = map[string]string{
 	".sql":      "application/sql",
 	".html":     "text/html",
 	".css":      "text/css",
+	".heic":     "image/heic",
+	".heif":     "image/heif",
 }
 
 func detectMediaType(name string, data []byte) string {
