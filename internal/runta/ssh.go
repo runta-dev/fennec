@@ -261,7 +261,8 @@ func (c *Client) retainedSSHDialer(directory string) func(context.Context, *SSHC
 				Address: prepared.Address, User: prepared.Config.User,
 				HostKey: prepared.HostKey.Marshal(), ClientKey: prepared.ClientKey.Marshal(),
 				KeyPath: filepath.Join(directory, "runtime_key"), Scope: fmt.Sprintf("%x", scope), NoDelay: prepared.NoDelay,
-				Transport: sshtransport.Mode(),
+				Transport:  sshtransport.Mode(),
+				ProxyScope: sshtransport.ProxyScope(prepared.Address),
 			})
 		}
 	}

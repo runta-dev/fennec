@@ -23,14 +23,15 @@ import (
 // Config contains only public routing and identity data. The API token and
 // private key are never passed in argv, a configuration file, or logs.
 type Config struct {
-	Address   string `json:"address"`
-	User      string `json:"user"`
-	HostKey   []byte `json:"host_key"`
-	ClientKey []byte `json:"client_key"`
-	KeyPath   string `json:"key_path"`
-	Scope     string `json:"scope"`
-	NoDelay   bool   `json:"no_delay"`
-	Transport string `json:"transport,omitempty"`
+	Address    string `json:"address"`
+	User       string `json:"user"`
+	HostKey    []byte `json:"host_key"`
+	ClientKey  []byte `json:"client_key"`
+	KeyPath    string `json:"key_path"`
+	Scope      string `json:"scope"`
+	NoDelay    bool   `json:"no_delay"`
+	Transport  string `json:"transport,omitempty"`
+	ProxyScope string `json:"proxy_scope,omitempty"`
 }
 
 func (c Config) key() string {

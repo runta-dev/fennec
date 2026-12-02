@@ -67,3 +67,25 @@ func TestPrivateSSHConfigurationForSelfHostedTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateSSHConfigurationIncludesProxyCommandWhenProxyApplies(t *testing.T) {
+	t.Setenv("FENNEC_RUNTA_ENV", "production")
+	t.Setenv("FENNEC_SSH_PROXY", "http://127.0.0.1:8080")
+	root := t.TempDir()
+	key := filepath.Join(root, "runtime_key")
+	hosts := filepath.Join(root, "known_hosts")
+	os.WriteFile(key, []byte("unused"), 0600)
+	os.WriteFile(hosts, nil, 0600)
+	dir := filepath.Join(root, "wrapper")
+	alias, err := configureSSH(dir, "01a1b016-11bc-7e63-b3d6-c4955e17b73b", key, hosts, "ssh.runta.com", 22, "01a1b016-11bc-7e63-b3d6-c4955e17b73b", true, "/usr/local/bin/fen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command(filepath.Join(dir, "ssh"), "-G", alias).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(output), "proxycommand '/usr/local/bin/fen' ssh-proxy %h %p") {
+		t.Fatalf("missing proxycommand in ssh -G output: %s", output)
+	}
+}
