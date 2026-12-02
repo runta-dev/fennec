@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -95,6 +96,17 @@ func Run(arguments []string, output io.Writer) error {
 		defer cancel()
 		allow := func(host, port string) bool { return cloudtarget.AllowsDial(home, host, port) }
 		return runta.DialAndPassSSHFD(ctx, arguments[1], arguments[2], allow, runta.SSHNoDelayEnabled(home), int(os.Stdout.Fd()))
+	case "ssh-proxy":
+		if len(arguments) != 3 {
+			return errors.New("usage: ssh-proxy <host> <port>")
+		}
+		// Keep OpenSSH's interactive stderr clean; returned errors still print.
+		log.SetOutput(io.Discard)
+		home, _ := os.UserHomeDir()
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+		defer cancel()
+		allow := func(host, port string) bool { return cloudtarget.AllowsDial(home, host, port) }
+		return runta.ProxySSHStdio(ctx, arguments[1], arguments[2], allow, runta.SSHNoDelayEnabled(home), os.Stdin, os.Stdout)
 	case "install-entry":
 		if len(arguments) != 3 {
 			return errors.New("install-entry requires agent and absolute entry path")

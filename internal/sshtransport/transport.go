@@ -37,6 +37,29 @@ func Tunnel(address string) string {
 }
 
 func Dial(ctx context.Context, address, mode string, config *ssh.ClientConfig, noDelay bool) (*ssh.Client, error) {
+	if mode == "" {
+		mode = "auto"
+	}
+	if mode != "auto" && mode != "ssh" && mode != "https" {
+		return nil, fmt.Errorf("FEN_SSH_TRANSPORT must be auto, ssh, or https")
+	}
+	if mode == "https" {
+		return dial(ctx, address, mode, config, noDelay, HandshakeTimeout, dialTCP, dialWebSocket)
+	}
+	proxyURL, err := ResolveProxy(address)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL != nil {
+		timeout := ProxyHandshakeTimeout
+		if config != nil && config.Timeout > 0 {
+			timeout = config.Timeout
+		}
+		connect := func(ctx context.Context, addr string) (net.Conn, error) {
+			return dialViaProxy(ctx, addr, proxyURL, noDelay)
+		}
+		return dial(ctx, address, "ssh", config, noDelay, timeout, connect, dialWebSocket)
+	}
 	return dial(ctx, address, mode, config, noDelay, HandshakeTimeout, dialTCP, dialWebSocket)
 }
 
@@ -73,6 +96,10 @@ func dial(ctx context.Context, address, mode string, config *ssh.ClientConfig, n
 }
 
 func networkFailure(err error) bool {
+	var proxyErr *ProxyError
+	if errors.As(err, &proxyErr) {
+		return false
+	}
 	var network net.Error
 	return errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
@@ -84,9 +111,7 @@ func handshake(ctx context.Context, destination, address string, config *ssh.Cli
 	if err != nil {
 		return nil, err
 	}
-	if tcp, ok := raw.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(noDelay)
-	}
+	configureTCPConn(raw, noDelay)
 	stop := context.AfterFunc(opening, func() { raw.Close() })
 	deadline, _ := opening.Deadline()
 	_ = raw.SetDeadline(deadline)
