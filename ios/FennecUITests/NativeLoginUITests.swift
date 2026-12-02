@@ -12,6 +12,7 @@ final class NativeLoginUITests: XCTestCase {
         assertAppleButton(language: "zh-CN", title: "\u{4f7f}\u{7528} Apple \u{7ee7}\u{7eed}")
     }
 
+    @MainActor
     func testAppleAuthorizationBoundary() async throws {
         var request = URLRequest(url: URL(string: "https://backend.runta.xyz/v1/auth/oauth/start")!)
         request.httpMethod = "POST"
