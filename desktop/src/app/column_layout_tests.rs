@@ -335,6 +335,25 @@ fn the_summary_goes_when_its_card_leaves_the_list(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("session-card-summary").is_none(), "its summary went with it");
 }
 
+/// FEN-581: "Offline" comes and goes with the board's sync. Above the
+/// tabs it pushed them down each time, so clicks aimed at a tab missed.
+#[gpui::test]
+fn the_offline_badge_does_not_move_the_tabs(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let head = cx.debug_bounds("side-head").expect("tabs");
+    assert!(cx.debug_bounds("offline-badge").is_none());
+    app.update(cx, |app, cx| {
+        for p in &mut app.projects {
+            p.sync_status = "offline".into();
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let badge = cx.debug_bounds("offline-badge").expect("offline badge");
+    assert_eq!(cx.debug_bounds("side-head").unwrap(), head, "the tabs didn't move");
+    assert!(badge.bottom() <= head.top(), "in the row above the tabs");
+}
+
 /// FEN-472 (#699): what is left of the subscriptions is a tab of its own,
 /// Usages, after Triggers: bars until its first read, then a row per
 /// readable account; the other tabs don't show it.

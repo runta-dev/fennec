@@ -34,6 +34,10 @@ impl FennecWindow {
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
             // FEN-246: the Fennec plan, at the top left of the pane.
             .children(self.plan_chip(cx))
+            // FEN-581: "Offline" sits in this row's free space. Above the
+            // tabs it pushed them down each time it came and went, and a
+            // click aimed at a tab landed on the list.
+            .when(p.sync_status == "offline", |d| d.child(offline_badge(&p.synced_at, sessions::now_ms())))
             .child(div().flex_1())
             .child(self.knowledge_button(cx))
             .child(
@@ -54,19 +58,17 @@ impl FennecWindow {
             )
     }
 
-    /// The Sessions / Ingestions segment, with an offline note above it when
-    /// the board is unreachable (FEN-75). The user had the project's large
+    /// The Sessions / Ingestions segment. The offline note (FEN-75) is in the
+    /// top row since FEN-581, so the tabs never move. The user had the project's large
     /// icon and name removed from here: the sidebar already shows which
     /// project this is, so the pane starts with the tabs.
-    pub(super) fn side_head(&self, p: &Project, now: u64, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn side_head(&self, p: &Project, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("side-head")
             .debug_selector(|| "side-head".into())
             .w_full()
             .flex_none()
             .items_center()
-            .gap(px(8.0))
-            .when(p.sync_status == "offline", |d| d.child(offline_badge(&p.synced_at, now)))
             .child(self.side_tabs(slide, cx))
     }
 
