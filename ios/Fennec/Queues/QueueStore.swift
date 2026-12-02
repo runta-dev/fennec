@@ -29,6 +29,9 @@ final class QueueStore {
     var knowledgeNoteLoading: Set<String> = []
     var knowledgeNoteFailed: Set<String> = []
     @ObservationIgnored var knowledgeReader: ((String) async throws -> Data)?
+    @ObservationIgnored var agendaWriter: ((String) async throws -> Data)?
+    var agendaArchiving: Set<String> = []
+    private var agendaGeneration: [String: Int] = [:]
     var loaded = false
     /// The last read failed; the list shows what it had (38, 38b).
     var unavailable = false
@@ -466,15 +469,33 @@ final class QueueStore {
     func loadKnowledgeNote(_ project: String, _ id: String) async {
         guard core != nil || knowledgeReader != nil else { return }
         let key = "\(project)/\(id)"
+        let generation = agendaGeneration[project, default: 0]
         guard !knowledgeNoteLoading.contains(key) else { return }
         knowledgeNoteLoading.insert(key)
         knowledgeNoteFailed.remove(key)
         defer { knowledgeNoteLoading.remove(key) }
         do {
-            let note: KnowledgeConcept = try await readKnowledge("/v1/projects/\(project)/knowledge/doc/\(id)")
+            let endpoint = id == "AGENDA" ? "/v1/projects/\(project)/agenda" : "/v1/projects/\(project)/knowledge/doc/\(id)"
+            let note: KnowledgeConcept = try await readKnowledge(endpoint)
+            if id == "AGENDA" && (agendaArchiving.contains(project) || agendaGeneration[project, default: 0] != generation) { return }
             knowledgeNotes[key] = note
         } catch {
             knowledgeNoteFailed.insert(key)
+        }
+    }
+
+    func archiveAgenda(_ project: String, reduceMotion: Bool = false) async throws {
+        guard !agendaArchiving.contains(project) else { return }
+        agendaArchiving.insert(project)
+        agendaGeneration[project, default: 0] += 1
+        defer { agendaArchiving.remove(project) }
+        let endpoint = "/v1/projects/\(project)/agenda/archive"
+        let data: Data
+        if let agendaWriter { data = try await agendaWriter(endpoint) }
+        else { data = try await call("POST", endpoint, [:]) }
+        let note = try JSONDecoder().decode(KnowledgeConcept.self, from: data)
+        withAnimation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.24)) {
+            knowledgeNotes["\(project)/AGENDA"] = note
         }
     }
 

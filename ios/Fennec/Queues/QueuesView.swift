@@ -27,7 +27,9 @@ struct QueueDestinations: ViewModifier {
             case .workers(let project): QueueWorkersView(projectID: project)
             case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
             case .routines(let project): RoutinesView(projectID: project)
-            case let .concept(project, id): ConceptView(projectID: project, conceptID: id, path: $path)
+            case let .concept(project, id):
+                if id == "AGENDA" { AgendaView(projectID: project) }
+                else { ConceptView(projectID: project, conceptID: id, path: $path) }
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
             case .account: AccountView(openAgents: { path.append(.agents) })
@@ -262,6 +264,7 @@ struct QueuesView: View {
             }
             if let project = queues.selected {
                 Section {
+                    Button(L10n.text("desktop.agenda"), systemImage: "list.bullet") { path.append(.concept(project.id, "AGENDA")) }
                     Button(L10n.text("desktop.knowledge"), systemImage: "book") { path.append(.knowledge(project.id)) }
                     Button(L10n.text("desktop.ingestions"), systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { path.append(.routines(project.id)) }
                     Button(L10n.text("desktop.project_settings"), systemImage: "gearshape") { path.append(.settings(project.id)) }

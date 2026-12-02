@@ -436,6 +436,10 @@ func (s Store) Handler() http.Handler {
 		c, err := s.Agenda(r.PathValue("id"))
 		reply(w, c, err)
 	})
+	mux.HandleFunc("POST /v1/projects/{id}/agenda/archive", func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.ArchiveAgenda(r.PathValue("id"))
+		reply(w, c, err)
+	})
 	// FEN-454: the person edits a knowledge note from the Knowledge page,
 	// the global TASTE (id GLOBAL_TASTE) included. The edit is logged like
 	// an agent's, with its author and reason.

@@ -11,6 +11,35 @@ use serde_json::json;
 
 const PROJECT: &str = "fen470-agenda";
 
+#[gpui::test]
+fn archive_button_clears_only_after_confirmation(cx: &mut TestAppContext) {
+    let project = "fen528-archive";
+    let before = json!({"id":"AGENDA", "body":"## Recently done\n\n- [x] Shipped\n\n## Now\n\n- [ ] Keep working\n"});
+    let after = json!({"id":"AGENDA", "body":"## Recently done\n\n## Now\n\n- [ ] Keep working\n"});
+    let (app, cx) = window_with(cx, project, before);
+    let button = cx.debug_bounds("agenda-archive").expect("archive button");
+    assert_eq!(button.size.width, button.size.height);
+    test_board::set(&format!("/v1/projects/{project}/agenda/archive"), json!({"test_error":"offline"}));
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(app.read(cx).agenda.get(project).unwrap().doc.as_ref().unwrap().body.contains("Shipped")));
+    assert!(cx.debug_bounds("agenda-archive").is_some());
+    test_board::set(&format!("/v1/projects/{project}/agenda/archive"), after.clone());
+    test_board::set(&format!("/v1/projects/{project}/agenda"), after);
+    let button = cx.debug_bounds("agenda-archive").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.executor().advance_clock(std::time::Duration::from_millis(250));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let body = &app.read(cx).agenda.get(project).unwrap().doc.as_ref().unwrap().body;
+        assert!(!body.contains("Shipped"));
+        assert!(body.contains("Keep working"));
+        assert!(body.contains("## Recently done"));
+    });
+    assert!(cx.debug_bounds("agenda-archive").is_none());
+}
+
 fn agenda(focus: &str) -> serde_json::Value {
     json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true,
         "body": format!("\n# Agenda\n\n## Direction\n\n- Hand work to agents (FEN-7)\n\n## Focus\n\n- {focus}\n\n## Routines\n\n## Dirty work\n\n## Not now\n")})

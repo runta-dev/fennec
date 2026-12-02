@@ -49,6 +49,11 @@ pub(crate) struct Agenda {
     focus_generation: u64,
     glide: super::glide::Shared,
     text: std::cell::RefCell<AgendaText>,
+    archiving: bool,
+    archive_generation: u64,
+    archive_failed: bool,
+    collapse: Option<std::time::Instant>,
+    heights: std::rc::Rc<std::cell::RefCell<HashMap<usize, f32>>>,
 }
 
 #[derive(Default)]
@@ -58,6 +63,49 @@ struct AgendaText {
 }
 
 impl FennecWindow {
+    fn archive_agenda(&mut self, project: String, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return };
+        let state = self.agenda.entry(project.clone()).or_default();
+        if state.archiving { return; }
+        state.archiving = true;
+        state.archive_generation += 1;
+        state.archive_failed = false;
+        cx.notify();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let target = project.clone();
+            let result = cx.background_spawn(async move { scope.run(|| board::archive_agenda(&target)) }).await;
+            match result {
+                Ok(doc) => {
+                    let _ = this.update(cx, |this, cx| {
+                        let state = this.agenda.entry(project.clone()).or_default();
+                        state.focus = None;
+                        state.collapse = Some(std::time::Instant::now());
+                        cx.notify();
+                    });
+                    cx.background_executor().timer(Duration::from_millis(240)).await;
+                    let _ = this.update(cx, |this, cx| {
+                        let state = this.agenda.entry(project.clone()).or_default();
+                        state.doc = Some(doc);
+                        state.archiving = false;
+                        state.collapse = None;
+                        state.glide = Default::default();
+                        state.heights.borrow_mut().clear();
+                        cx.notify();
+                        this.fetch_agenda(project.clone(), cx);
+                    });
+                }
+                Err(_) => {
+                    let _ = this.update(cx, |this, cx| {
+                        let state = this.agenda.entry(project).or_default();
+                        state.archiving = false;
+                        state.archive_failed = true;
+                        cx.notify();
+                    });
+                }
+            }
+        }));
+    }
+
     /// The tab was picked (or the channel moved while it is shown): read
     /// the agenda again; what was read before stays on screen meanwhile.
     pub(super) fn agenda_tab_opened(&mut self, cx: &mut Context<Self>) {
@@ -69,11 +117,13 @@ impl FennecWindow {
 
     fn fetch_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
+        let generation = self.agenda.get(&project).map_or(0, |state| state.archive_generation);
         self._tasks.push(cx.spawn(async move |this, cx| {
             let p = project.clone();
             let read = cx.background_spawn(async move { scope.run(|| board::agenda(&p)) }).await;
             let _ = this.update(cx, |this, cx| {
                 let state = this.agenda.entry(project.clone()).or_default();
+                if state.archiving || state.archive_generation != generation { return; }
                 match read {
                     Ok(doc) => {
                         if state.doc.as_ref().is_some_and(|d| d.body == doc.body && d.line_times == doc.line_times) {
@@ -138,6 +188,13 @@ impl FennecWindow {
         let glide = self.agenda.get(&p.id).map(|state| state.glide.clone()).unwrap_or_default();
         glide.borrow_mut().frame(ui::reduce_motion() || cfg!(test), false);
         let body = shown_body(&doc.body);
+        let state = self.agenda.get(&p.id);
+        let archiving = state.is_some_and(|state| state.archiving);
+        let archive_failed = state.is_some_and(|state| state.archive_failed);
+        let collapse = state.and_then(|state| state.collapse).map(|start| {
+            if ui::reduce_motion() { 1.0 } else { super::glide::CURVE.at((start.elapsed().as_secs_f32() / 0.24).min(1.0)) }
+        });
+        let heights = state.map(|state| state.heights.clone()).unwrap_or_default();
         let mut text_cache = self.agenda.get(&p.id).map(|state| state.text.borrow_mut());
         if let Some(cache) = text_cache.as_mut() {
             if cache.body != body {
@@ -198,9 +255,16 @@ impl FennecWindow {
             let now = sessions::now_ms();
             // #868: Recently done reads newest first, by the times shown.
             let order = shown_order(&blocks, &times);
+            let mut done = false;
+            let done_rows: HashSet<usize> = blocks.iter().enumerate().filter_map(|(index, block)| {
+                if let Block::Heading(title) = block {
+                    done = DONE_TITLES.iter().any(|known| known.eq_ignore_ascii_case(title.trim()));
+                }
+                done.then_some(index)
+            }).collect();
             let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
-            let mut doc_el = v_flex().id("agenda-doc").w_full().gap(px(5.0))
+            let mut doc_el = v_flex().id("agenda-doc").w_full()
                 .child(super::glide::origin(&glide, p.id.clone()));
             for i in order {
                 let Some(block) = blocks[i].take() else { continue };
@@ -211,7 +275,8 @@ impl FennecWindow {
                 }
                 let lead = if fold.gutter { FOLD } else { 0.0 };
                 let row = match block {
-                    Block::Heading(h) => div()
+                    Block::Heading(h) => h_flex()
+                        .justify_between()
                         .when(i > 0, |d| d.pt(px(14.0)))
                         .pb(px(2.0))
                         .text_size(px(15.0))
@@ -219,6 +284,15 @@ impl FennecWindow {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(c("f_text"))
                         .child(h)
+                        .when(done_rows.contains(&i), |row| {
+                            let project = p.id.clone();
+                            row.child(ui::icon_button("agenda-archive", "archive")
+                                .debug_selector(|| "agenda-archive".into())
+                                .opacity(if archiving { 0.4 } else { 1.0 })
+                                .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
+                                .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
+                                .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("desktop.agenda_archive_failed"))))
+                        })
                         .into_any_element(),
                     Block::Item { depth, check, text: md } => {
                         let (md, thread) = item_thread(&md, &p.key);
@@ -343,14 +417,35 @@ impl FennecWindow {
                 let opacity = glide.borrow_mut().appear(&p.id, &key, super::glide::now());
                 let row = div().w_full().opacity(opacity).child(row)
                     .when(opacity < 1.0, |row| row.child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute()));
-                let row = super::glide::glided(&glide, key, row).into_any_element();
-                doc_el = doc_el.child(changes::decorate(row, i, focus));
+                let row = changes::decorate(row.into_any_element(), i, focus);
+                let measured = heights.clone();
+                let row = div().relative().w_full().pb(px(5.0)).child(row)
+                    .when(collapse.is_none(), |row| row.child(canvas(move |bounds, _, _| {
+                        measured.borrow_mut().insert(i, f32::from(bounds.size.height));
+                    }, |_, _, _, _| {}).absolute().inset_0()));
+                let row = if let Some(progress) = collapse.filter(|_| done_rows.contains(&i)) {
+                    let height = heights.borrow().get(&i).copied().unwrap_or(25.0);
+                    div().w_full().h(px(height * (1.0 - progress))).overflow_hidden().opacity(1.0 - progress)
+                        .child(row.h(px(height)).flex_none())
+                        .child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute())
+                        .into_any_element()
+                } else { row.into_any_element() };
+                let row = if collapse.is_none() { super::glide::glided(&glide, key, row).into_any_element() } else { row };
+                doc_el = doc_el.child(row);
             }
             page.child(doc_el)
         };
         page.into_any_element()
     }
 
+}
+
+struct ArchiveTip;
+
+impl Render for ArchiveTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px(px(8.0)).py(px(4.0)).bg(c("f_card")).text_size(px(12.0)).child(t("desktop.agenda_archive"))
+    }
 }
 
 /// #669: nothing on the agenda: a thin icon over one line, centred

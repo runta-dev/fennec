@@ -272,6 +272,15 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var fixed: Bool?
     /// FEN-454: the person's TASTE shared by all projects, listed first.
     var global: Bool?
+    var sections: [AgendaSection]?
+}
+
+struct AgendaSection: Codable, Hashable {
+    var title: String
+    var role: String
+    var body: String
+
+    var canArchive: Bool { role == "done" && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 struct KnowledgePage: Decodable {

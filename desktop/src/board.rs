@@ -842,6 +842,10 @@ pub fn agenda(project: &str) -> Result<Concept> {
     Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/agenda"), None)?)?)
 }
 
+pub fn archive_agenda(project: &str) -> Result<Concept> {
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/agenda/archive"), Some(serde_json::json!({})))?)?)
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct AgendaUpdate {

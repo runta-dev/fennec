@@ -42,6 +42,7 @@ type Concept struct {
 	// LineTimes is when each item line last changed, keyed by its words
 	// (agendaLineKey), on the agenda's read only (FEN-492).
 	LineTimes map[string]time.Time `json:"line_times,omitempty"`
+	Sections  []AgendaSection      `json:"sections,omitempty"`
 }
 
 // conceptChanges is how many logged edits a listed concept carries.

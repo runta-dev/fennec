@@ -58,6 +58,7 @@ pub fn markdown_style() -> gpui_base::text::TextViewStyle {
 pub struct Assets;
 
 pub(crate) const FILES: &[(&str, &[u8])] = &[
+    ("icons/archive.svg", include_bytes!("../assets/icons/archive.svg")),
     ("icons/context-rename.svg", include_bytes!("../assets/icons/context-rename.svg")),
     ("icons/key-return.svg", include_bytes!("../assets/icons/key-return.svg")),
     ("icons/key-shift.svg", include_bytes!("../assets/icons/key-shift.svg")),
