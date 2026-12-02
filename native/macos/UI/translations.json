@@ -3282,6 +3282,13 @@
       "zh-CN": "无法连接到你的云电脑",
       "zh-TW": "無法連線到你的雲端電腦"
     },
+    "ui.cant_reach_runta_check_connection": {
+      "en-US": "Can't reach Runta. Check your internet connection.",
+      "ja": "Runta に接続できません。インターネット接続を確認してください。",
+      "ko": "Runta에 연결할 수 없습니다. 인터넷 연결을 확인하세요.",
+      "zh-CN": "无法连接 Runta，请检查网络连接。",
+      "zh-TW": "無法連線 Runta，請檢查網路連線。"
+    },
     "ui.cant_reach_your_server": {
       "en-US": "Can't reach your server",
       "ja": "サーバーに接続できません",

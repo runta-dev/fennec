@@ -375,3 +375,55 @@ func TestDuplicateReauthenticationDoesNotWaitForKeychainWrite(t *testing.T) {
 		t.Fatal("duplicate device authorization")
 	}
 }
+
+// FEN-662: a token poll that fails on the network (Wi-Fi blip, waking from
+// sleep) or gets a 5xx keeps the code; the next poll can still sign in.
+func TestTokenPollSurvivesDroppedConnection(t *testing.T) {
+	defer func(old time.Duration) { minPollInterval = old }(minPollInterval)
+	minPollInterval = time.Millisecond
+	var polls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch polls.Add(1) {
+		case 1:
+			// Drop the connection without a response.
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			conn.Close()
+		case 2:
+			w.WriteHeader(http.StatusBadGateway)
+			fmt.Fprint(w, `<html>bad gateway</html>`)
+		default:
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "token"})
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, server.URL)
+	m.mu.Lock()
+	session, epoch := m.resetLocked("authorizing")
+	m.mu.Unlock()
+	code, stop := context.WithTimeout(session, 5*time.Second)
+	defer stop()
+	m.pollTokenFrom(code, epoch, "private", 0, time.Millisecond)
+	if s := m.Snapshot(); s.Status != "authorized" {
+		t.Fatalf("got %+v after %d polls, want authorized", s, polls.Load())
+	}
+}
+
+// FEN-662: starting sign-in with no internet said "Could not sign in"; it
+// now says Runta can't be reached.
+func TestStartingSignInOfflineSaysNetwork(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	endpoint := server.URL
+	server.Close() // nothing listens there any more
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, endpoint)
+	m.mu.Lock()
+	session, epoch := m.resetLocked("authorizing")
+	m.mu.Unlock()
+	m.authorize(session, epoch)
+	if s := m.Snapshot(); s.Status != "signed_out" || s.Error != "network_unavailable" {
+		t.Fatalf("got %+v, want signed_out with network_unavailable", s)
+	}
+}
