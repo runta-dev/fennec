@@ -56,6 +56,12 @@ jobs:
           file: deploy/byoc/Dockerfile
           load: true
           tags: fennec-cloud:verify
+      - name: Browser login with its namespace sandbox enabled
+        run: |
+          go test -c -o /tmp/computer.test ./internal/computer
+          docker run --rm --security-opt seccomp=internal/byoc/browser-seccomp.json \
+            -e FENNEC_COMPUTER_LIVE=1 -v /tmp/computer.test:/tmp/computer.test:ro \
+            --entrypoint /tmp/computer.test fennec-cloud:verify -test.v -test.run TestLivePrivateScreen
       - name: Pair, connect and bootstrap with Fennec's client
         env:
           FENNEC_BYOC_IMAGE: fennec-cloud:verify

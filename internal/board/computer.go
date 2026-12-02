@@ -2,13 +2,52 @@ package board
 
 import (
 	"errors"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type ComputerMessage struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
+}
+
+type storedComputer struct {
+	At       time.Time       `json:"at"`
+	Computer ComputerMessage `json:"computer"`
+}
+
+func (s Store) readComputers(project string, channel *MainChannel) error {
+	var saved map[int]storedComputer
+	err := readJSON(filepath.Join(s.MainDir(project), "computers.json"), &saved)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for index := range channel.Messages {
+		message := &channel.Messages[index]
+		if record, ok := saved[message.ID]; ok && message.Agent && record.At.Equal(message.At) {
+			computer := record.Computer
+			message.Computer = &computer
+		}
+	}
+	return nil
+}
+
+func (s Store) writeComputers(project string, channel MainChannel) error {
+	saved := make(map[int]storedComputer)
+	for _, message := range channel.Messages {
+		if message.Computer != nil {
+			saved[message.ID] = storedComputer{At: message.At, Computer: *message.Computer}
+		}
+	}
+	if len(saved) == 0 {
+		return nil
+	}
+	return writeJSON(filepath.Join(s.MainDir(project), "computers.json"), saved)
 }
 
 func (s Store) PostComputer(project, body, id string) (MainMessage, error) {
@@ -33,7 +72,11 @@ func (s Store) FinishComputer(project, id, state string) error {
 		for index := range channel.Messages {
 			message := &channel.Messages[index]
 			if message.Computer != nil && message.Computer.ID == id {
+				if message.Computer.State == state {
+					return nil
+				}
 				message.Computer.State = state
+				channel.Next++
 				return nil
 			}
 		}

@@ -34,13 +34,18 @@ fen cloud byoc key
 On the server (any Linux host with Docker, amd64 or arm64):
 
 ```sh
+curl -fsSLo browser-seccomp.json https://raw.githubusercontent.com/runta-dev/fennec/main/internal/byoc/browser-seccomp.json
 docker run -d --name fennec-cloud --restart unless-stopped \
+  --security-opt seccomp=browser-seccomp.json \
   -p 2222:22 -v fennec-home:/home/fennec \
   -e FENNEC_AUTHORIZED_KEY='<output of fen cloud byoc key>' \
   ghcr.io/runta-dev/fennec-cloud
 ```
 
 `docker logs fennec-cloud` prints the machine ID and the host key fingerprint.
+The seccomp profile permits Chromium to create its sandbox namespaces while
+retaining the syscall allowlist. Existing containers need to be recreated
+with this option and the same home volume before browser messages can work.
 Pair from your Mac with that fingerprint:
 
 ```sh

@@ -21,7 +21,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 		"Direction → Goals", "Not now and Parking lot → Deferred", "merge it into Shipped",
 		"Before opening a thread or adding an agenda item", "Human requests and any work beyond small repairs",
 		"Review Routines, Dirty work and existing upkeep children individually", "move completed upkeep children",
-		"Bad grouping:", "agenda action=reviewed"} {
+		"Bad grouping:", "agenda action=reviewed", "Their verification, blockers and follow-up measurements stay with that outcome"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
@@ -43,6 +43,7 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	if _, err := store.ChangeAgenda(project.ID, func(agenda *board.AgendaBook) error {
 		agenda.Reviewed = ""
 		agenda.Reformat = *now
+		agenda.ReviewRequested = "outcomes-v1:previous-review"
 		return nil
 	}); err != nil {
 		t.Fatal(err)

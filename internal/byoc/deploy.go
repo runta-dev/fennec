@@ -1,6 +1,7 @@
 package byoc
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"regexp"
@@ -12,6 +13,9 @@ import (
 
 // DefaultImage is the published self-hosted cloud image.
 const DefaultImage = "ghcr.io/runta-dev/fennec-cloud"
+
+//go:embed browser-seccomp.json
+var browserSeccomp string
 
 // Deployment describes one self-hosted computer to start with Docker on a
 // server the user already reaches over SSH.
@@ -82,7 +86,10 @@ else
     $docker image inspect "$image" >/dev/null 2>&1 || exit 69
     echo "Using the image already on this server" >&2
   fi
-  $docker run -d --name "$name" --restart unless-stopped -p "$port:22" -v "$volume:/home/fennec" -e "FENNEC_AUTHORIZED_KEY=$key" "$image" >/dev/null
+  profile=$(mktemp)
+  trap 'rm -f "$profile"' EXIT HUP INT TERM
+  printf '%%s' %s > "$profile"
+  $docker run -d --name "$name" --restart unless-stopped --security-opt "seccomp=$profile" -p "$port:22" -v "$volume:/home/fennec" -e "FENNEC_AUTHORIZED_KEY=$key" "$image" >/dev/null
 fi
 tries=0
 until $docker exec "$name" fennec-cloud fingerprint >/dev/null 2>&1; do
@@ -96,7 +103,7 @@ until $docker exec "$name" fennec-cloud fingerprint >/dev/null 2>&1; do
 done
 $docker exec "$name" fennec-cloud authorize "$key" >&2
 printf '%%s%%s\n' %s "$($docker exec "$name" cat /home/fennec/.fennec-host/ssh_host_ed25519_key.pub)"
-`, shellQuote(d.Image), shellQuote(d.Container), shellQuote(d.Volume), strconv.Itoa(d.Port), shellQuote(d.DeviceKey), shellQuote(hostKeyMarker)), nil
+`, shellQuote(d.Image), shellQuote(d.Container), shellQuote(d.Volume), strconv.Itoa(d.Port), shellQuote(d.DeviceKey), shellQuote(browserSeccomp), shellQuote(hostKeyMarker)), nil
 }
 
 // ParseDeployOutput returns the host public key the script printed.

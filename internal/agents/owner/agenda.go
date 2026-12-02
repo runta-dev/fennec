@@ -213,7 +213,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		}
 	}
 	reviewRevision := board.AgendaReviewRevision(text)
-	firstReview := text != "" && a.Reviewed != reviewRevision && a.ReviewRequested == ""
+	firstReview := text != "" && a.Reviewed != reviewRevision && !strings.HasPrefix(a.ReviewRequested, board.AgendaReviewVersion)
 	reformat := oldFormat != "" && (firstReview || now.Sub(a.Reformat) >= reformatGap)
 	if reformat {
 		why = append(why, "agenda format")
