@@ -74,7 +74,7 @@ struct MessageFormView: View {
                     Spacer()
                     Text("✓ " + settledLabel).font(.caption).foregroundStyle(.secondary)
                 }
-            } else {
+            } else if !fields.contains(where: { $0.kind == "password" }) {
                 ForEach(shownFields) { field in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -155,7 +155,7 @@ struct MessageFormView: View {
                             if valid(shownFields) { step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
                         }.buttonStyle(.bordered).accessibilityIdentifier("form-next")
                     } else if fields.count != 1 || fields.first?.kind != "single" || !others.isEmpty {
-                        Button(L10n.text("desktop.form_submit")) { submit() }.buttonStyle(.bordered)
+                        Button(L10n.text("desktop.form_submit")) { submit() }.buttonStyle(.bordered).accessibilityIdentifier("form-submit")
                     }
                 }.font(.subheadline.weight(.medium))
             }

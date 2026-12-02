@@ -1,9 +1,16 @@
 # Inline message forms
 
+Password entry is disabled in this delivery, including both native clients
+and the advertised agent tools. Do not deploy the standalone vault prototype
+described below. The approved direction is existing Runta secrets/OpenBao;
+see [the integration proposal](message-form-secrets-runta.md) for API findings
+and changes awaiting confirmation. The vault sections below are historical
+implementation notes, not deployment instructions for this release.
+
 The owner calls `form` with `question` and `form`. The form kind is `form`,
 `decision` (approve/decline), or `task` (done/cannot). Optional `number` routes
 the response to a thread. Ordered fields have stable IDs, labels, required
-flags, and kinds `single`, `multi`, `text`, or `password`. Choice fields have
+flags, and kinds `single`, `multi`, or `text`. Choice fields have
 `{id,label}` options and optional Other input. Text formats are `email`, `url`,
 and `number`. `stepwise` shows one field at a time.
 

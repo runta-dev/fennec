@@ -20,6 +20,10 @@ impl FennecWindow {
             self.main.forms.borrow_mut().remove(&key);
             return vec![self.state_badge(true, form_label(form), None, 12.0)];
         }
+        if form.fields.iter().any(|field| field.kind == "password") {
+            self.main.forms.borrow_mut().remove(&key);
+            return vec![];
+        }
         let mut drafts = self.main.forms.borrow_mut();
         let draft = drafts.entry(key.clone()).or_default();
         for field in &form.fields {

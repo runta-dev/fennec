@@ -22,7 +22,8 @@ final class MessageFormUITests: XCTestCase {
                     XCTAssertTrue(app.textFields["form-other-input-region"].exists)
                 }
                 if kind == "password" {
-                    XCTAssertTrue(app.secureTextFields["API key"].exists)
+                    XCTAssertFalse(app.secureTextFields["API key"].exists)
+                    XCTAssertFalse(app.buttons["form-submit"].exists)
                 }
                 let screenshot = XCTAttachment(screenshot: app.screenshot())
                 screenshot.name = "ios-form-" + language + "-" + kind
