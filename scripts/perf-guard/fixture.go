@@ -58,7 +58,9 @@ func fixture(args []string) error {
 		return err
 	}
 	keep("/v1/agents")
-	keep("/v1/usage")
+	if _, ok := keep("/v1/usage"); !ok {
+		responses["/v1/usage"] = json.RawMessage(`{"providers":[{"provider":"claude","name":"Claude","plan":"Max","account":"bench","windows":[{"name":"5h","used":20,"left":80,"resets_at":"2026-12-03T00:00:00Z","span_secs":18000}]}],"read_at":"2026-12-02T12:00:00Z","accounts":"bench"}`)
+	}
 	type size struct {
 		id       string
 		messages int
@@ -175,8 +177,67 @@ func fixture(args []string) error {
 		Next int `json:"next"`
 	}
 	json.Unmarshal(responses["/v1/projects/"+*project+"/main/head"], &head)
+	formMsgID := max(head.Next, 1) + 500
+	formDef := map[string]any{
+		"kind":     "form",
+		"state":    "pending",
+		"stepwise": false,
+		"fields": []map[string]any{
+			{
+				"id":       "choice",
+				"kind":     "single",
+				"label":    "Perf guard benchmark choice",
+				"required": true,
+				"options": []map[string]any{
+					{"id": "a", "label": "Option A"},
+					{"id": "b", "label": "Option B"},
+				},
+			},
+		},
+	}
+	formMsg := map[string]any{
+		"id":     formMsgID,
+		"author": "fennec",
+		"body":   "Perf guard benchmark form",
+		"at":     "2026-12-02T11:59:00Z",
+		"form":   formDef,
+	}
+	// Append the synthetic pending form message to the newest channel page so
+	// Desktop renders it in the viewport and form_submit can benchmark it.
+	for _, suffix := range []string{"/main/bare/last/30", "/main/last/30"} {
+		key := "/v1/projects/" + *project + suffix
+		if rawPage, ok := responses[key]; ok {
+			var page map[string]any
+			if json.Unmarshal(rawPage, &page) == nil {
+				msgs, _ := page["messages"].([]any)
+				page["messages"] = append(msgs, formMsg)
+				if updated, err := json.Marshal(page); err == nil {
+					responses[key] = updated
+				}
+			}
+		}
+	}
+	submittedForm := map[string]any{
+		"kind":     "form",
+		"state":    "submitted",
+		"stepwise": false,
+		"fields":   formDef["fields"],
+		"response": map[string]any{
+			"author": "perf-guard",
+			"action": "",
+			"values": map[string]any{"choice": map[string]any{"picks": []string{"a"}}},
+			"at":     "2026-12-02T12:00:00Z",
+		},
+	}
 	writes := map[string]any{
 		"POST " + post: map[string]any{"id": max(head.Next, 1) + 1000, "author": "perf-guard", "body": "perf-guard sample", "at": "2026-12-02T12:00:00Z"},
+		fmt.Sprintf("POST /v1/projects/%s/main/forms/%d", *project, formMsgID): map[string]any{
+			"id":     formMsgID,
+			"author": "fennec",
+			"body":   "Perf guard benchmark form",
+			"at":     "2026-12-02T11:59:00Z",
+			"form":   submittedForm,
+		},
 	}
 	var bench size
 	for _, s := range sizes {
@@ -196,7 +257,7 @@ func fixture(args []string) error {
 		"perf_guard": map[string]any{
 			"project": *project, "other_project": other, "threads": bench.open,
 			"projects": len(sizes), "channel_messages": bench.messages,
-			"responses": len(responses),
+			"responses": len(responses), "form_message_id": formMsgID,
 		},
 	}
 	data, err := json.Marshal(doc)

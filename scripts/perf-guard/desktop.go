@@ -26,7 +26,7 @@ func desktop(args []string) error {
 	out := fs.String("out", "", "results JSON to write")
 	source := fs.String("source", "", "Desktop source commit")
 	count := fs.Int("count", 10, "samples per operation")
-	only := fs.String("only", "", "comma-separated operations to run (cold_start,open,switch,send,tabs,thread,scroll,idle); default all. Older builds know only open, switch and send")
+	only := fs.String("only", "", "comma-separated operations to run (cold_start,open,open_cold,switch,send,tabs,settings,form,thread,scroll,idle); default all")
 	asUser := fs.Bool("as-console-user", false, "start Desktop through launchctl asuser (needs root); by default it starts directly, which works over ssh as the console user")
 	fs.Parse(args)
 	if *binary == "" || *fixturePath == "" || *dir == "" || *out == "" {
@@ -39,6 +39,7 @@ func desktop(args []string) error {
 			Threads         []int  `json:"threads"`
 			Projects        int    `json:"projects"`
 			ChannelMessages int    `json:"channel_messages"`
+			FormMessageID   int    `json:"form_message_id"`
 		} `json:"perf_guard"`
 	}
 	data, err := os.ReadFile(*fixturePath)
@@ -72,6 +73,7 @@ func desktop(args []string) error {
 		"FENNEC_DESKTOP_SHOT=" + shot,
 		"FENNEC_DESKTOP_SHOT_BACKGROUND=1",
 		"FENNEC_DESKTOP_BACKGROUND_FRAMES=" + frames,
+		"FENNEC_DESKTOP_CHANNEL_CACHE_DIR=" + filepath.Join(*dir, "channel-cache"),
 		"HERDR_APP_BENCH=" + benchLog,
 		"FENNEC_DESKTOP_LOG=warn,fennec_desktop=info",
 	}
@@ -193,6 +195,10 @@ func desktop(args []string) error {
 		step("settings:"+g.Project+":general", false)
 		step("measure-interaction:open:"+g.Project, true)
 	}
+	for i := 0; want("open_cold") && i < *count; i++ {
+		step("settings:"+g.Project+":general", false)
+		step("measure-interaction:open-cold:"+g.Project, true)
+	}
 	for i := 0; want("switch") && i < *count; i++ {
 		target := g.Other
 		if i%2 == 1 {
@@ -204,9 +210,18 @@ func desktop(args []string) error {
 	for i := 0; want("send") && i < *count; i++ {
 		step(fmt.Sprintf("measure-interaction:send:perf-guard sample %d/%d", i+1, *count), true)
 	}
-	tabs := []string{"agenda", "ingestions", "sessions"}
-	for i := 0; want("tabs") && i < *count; i++ {
+	tabs := []string{"agenda", "ingestions", "sessions", "usage"}
+	tabSamples := max(6, *count/2)
+	for i := 0; want("tabs") && i < tabSamples*len(tabs); i++ {
 		step("measure-interaction:tab:"+tabs[i%len(tabs)], true)
+	}
+	for i := 0; want("settings") && i < *count; i++ {
+		step("main:"+g.Project, false)
+		step("measure-interaction:settings:app", true)
+	}
+	step("main:"+g.Project, false)
+	for i := 0; want("form") && g.FormMessageID > 0 && i < *count; i++ {
+		step(fmt.Sprintf("measure-interaction:form-submit:%d", g.FormMessageID), true)
 	}
 	for i := 0; want("thread") && i < *count && len(g.Threads) > 0; i++ {
 		step("measure-interaction:thread:"+strconv.Itoa(g.Threads[i%len(g.Threads)]), true)

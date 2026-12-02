@@ -549,8 +549,24 @@ impl FennecWindow {
                 self.show_channel(window, cx);
                 cx.notify();
             }
+            // FEN-648: cold-cache channel open: evicts the in-memory channel
+            // cache so the channel reloads from the board/fixture and lays out
+            // from scratch.
+            (Some("measure-interaction"), Some("open-cold"), Some(id))
+                if crate::shot::background() => {
+                self.main.kept.remove(id);
+                if self.main.project.as_deref() == Some(id) {
+                    self.main.project = None;
+                    self.main.loaded = false;
+                    self.main.channel = board::MainChannel::default();
+                }
+                crate::interaction::begin("open_cold", id, false);
+                self.go(Route::Project(id.into()), window, cx);
+                self.show_channel(window, cx);
+                cx.notify();
+            }
             // FEN-600: a thread's session modal, a side tab (sessions,
-            // agenda, ingestions) or a scroll through the shown channel.
+            // agenda, ingestions, usage) or a scroll through the shown channel.
             (Some("measure-interaction"), Some("thread"), Some(n)) if crate::shot::background() => {
                 if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
                     crate::interaction::begin_view("thread", &project, &format!("session-overview-reveal-{n}"), false);
@@ -562,6 +578,7 @@ impl FennecWindow {
                 let (operation, marker, tab) = match which {
                     "agenda" => ("roadmap", "agenda-reveal-", SideTab::Agenda),
                     "ingestions" => ("routines", "senses-reveal-", SideTab::Ingestions),
+                    "usage" => ("usages", "usage-reveal", SideTab::Usage),
                     _ => ("sessions", "sessions-reveal-", SideTab::Sessions),
                 };
                 if let Some(project) = self.project_id() {
@@ -570,9 +587,21 @@ impl FennecWindow {
                     match tab {
                         SideTab::Ingestions => self.ingestions_tab_opened(cx),
                         SideTab::Agenda => self.agenda_tab_opened(cx),
+                        SideTab::Usage => self.usage_tab_opened(cx),
                         _ => self.sessions_tab_opened(cx),
                     }
                     cx.notify();
+                }
+            }
+            (Some("measure-interaction"), Some("settings"), _) if crate::shot::background() => {
+                let project = self.project_id().unwrap_or_default();
+                crate::interaction::begin_view("settings", &project, "app-settings-ready", true);
+                self.open_app_settings(window, cx);
+                cx.notify();
+            }
+            (Some("measure-interaction"), Some("form-submit"), Some(n)) if crate::shot::background() => {
+                if let Ok(msg_id) = n.parse::<u64>() {
+                    self.bench_submit_form(msg_id, window, cx);
                 }
             }
             (Some("measure-interaction"), Some("scroll"), Some(frames)) if crate::shot::background() => {

@@ -574,6 +574,7 @@ impl FennecWindow {
         }));
     }
     pub(crate) fn desktop_preferences_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::interaction::reveal("app-settings-ready", true);
         let p = &self.app_preferences.value;
         let busy = self.app_preferences.saving;
         let choice = |id: &'static str, label: String, on: bool, change: Value| {

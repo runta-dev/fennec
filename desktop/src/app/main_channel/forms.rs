@@ -35,6 +35,7 @@ impl FennecWindow {
         }
         if form.state != "pending" && !closed {
             self.main.forms.borrow_mut().remove(&key);
+            crate::interaction::reveal(&format!("form-submitted-{id}"), true);
             return vec![self.state_badge(true, form_label(form), None, 12.0)];
         }
         if form.fields.iter().any(|field| field.kind == "password") {
@@ -219,6 +220,36 @@ impl FennecWindow {
             }
         }
         let action = match form.kind.as_str() { "task" => "done", "decision" => "approve", _ => "" };
+        self.submit_form(key, form, action, window, cx);
+    }
+
+    /// FEN-648: background-only benchmark helper that selects the first option
+    /// of a channel message's form and submits it, resetting a previously
+    /// submitted preview form so repeated samples work cleanly.
+    pub(in crate::app) fn bench_submit_form(&mut self, msg_id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.main.project.clone() else { return; };
+        let Some(form) = self.main_message_mut(&project, msg_id).and_then(|message| {
+            let form = message.form.as_mut()?;
+            form.state = "pending".into();
+            form.response = None;
+            Some(form.clone())
+        }) else {
+            return;
+        };
+        let key = (project.clone(), msg_id);
+        {
+            let mut drafts = self.main.forms.borrow_mut();
+            let draft = drafts.entry(key.clone()).or_default();
+            draft.busy = false;
+            draft.error = None;
+            if let Some(field) = form.fields.first() {
+                if let Some(opt) = field.options.first() {
+                    draft.values.entry(field.id.clone()).or_default().picks = vec![opt.id.clone()];
+                }
+            }
+        }
+        let action = match form.kind.as_str() { "task" => "done", "decision" => "approve", _ => "" };
+        crate::interaction::begin_view("form_submit", &project, &format!("form-submitted-{msg_id}"), true);
         self.submit_form(key, form, action, window, cx);
     }
 
