@@ -650,6 +650,11 @@ func TestBarLean(t *testing.T) {
 		!strings.Contains(s, `.c5 .sb .ends .lean{font-weight:700;color:#202020}`) {
 		t.Fatal("leaning pole should be bold full-ink; the other pole stays grey")
 	}
+	if !strings.Contains(s, `.c5 .sb .mw{position:absolute;left:50%;top:auto;right:auto;bottom:calc(100% + 8px);transform:translateX(-50%);background:transparent;z-index:auto;`) ||
+		!strings.Contains(s, `.c5 .sb .mw.start{left:0;right:auto;transform:none}`) ||
+		!strings.Contains(s, `.c5 .sb .mw.end{left:auto;right:0;transform:none}`) {
+		t.Fatal("marker word CSS must override .start inset/background and stay inside bar ends")
+	}
 }
 
 // The advice card shows each fired tip with its because line.

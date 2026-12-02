@@ -335,9 +335,9 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 /* conclusion word sits just above the marker and follows the dot */
 .c5 .sb .sp{overflow:visible;margin-top:28px}
 .c5 .stats{overflow:visible}
-.c5 .sb .mw{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);font-size:16px;font-weight:700;letter-spacing:1.2px;line-height:1;text-transform:uppercase;color:#202020;white-space:nowrap;pointer-events:none}
-.c5 .sb .mw.end{transform:translateX(-85%)}
-.c5 .sb .mw.start{transform:translateX(-15%)}
+.c5 .sb .mw{position:absolute;left:50%;top:auto;right:auto;bottom:calc(100% + 8px);transform:translateX(-50%);background:transparent;z-index:auto;font-size:16px;font-weight:700;letter-spacing:1.2px;line-height:1;text-transform:uppercase;color:#202020;white-space:nowrap;pointer-events:none}
+.c5 .sb .mw.end{left:auto;right:0;transform:none}
+.c5 .sb .mw.start{left:0;right:auto;transform:none}
 
 /* persona highlights: bold dark section header and big orange Bricolage brag
    numbers on one line with generous breathing room; no borders, fills, glows, or shadows. */
