@@ -12,10 +12,22 @@ import (
 var ErrDeletionAccountChanged = errors.New("account changed; sign in to the confirmed account again")
 var ErrDeletionRejected = errors.New("cloud computer changed; review a new deletion preview")
 
-// DeleteOwnedShared removes only the exact runtime approved in a fresh preview.
+// DeleteOwnedShared removes only the exact shared runtime approved in a fresh preview.
 // A successful DELETE response is acceptance, not proof of deletion. Never
 // retry a destructive request with a new revision or resolve a replacement ID.
 func (c *Client) DeleteOwnedShared(ctx context.Context, id, owner string, revision uint64) error {
+	return c.deleteOwned(ctx, id, owner, revision, func(r Runtime) bool {
+		return r.Environment["FENNEC_PURPOSE"] == PurposeShared
+	})
+}
+
+// DeleteOwned removes an owned Fennec cloud computer (shared or isolated) matching
+// the exact revision and waits until deletion is confirmed.
+func (c *Client) DeleteOwned(ctx context.Context, id, owner string, revision uint64) error {
+	return c.deleteOwned(ctx, id, owner, revision, IsFennecRuntime)
+}
+
+func (c *Client) deleteOwned(ctx context.Context, id, owner string, revision uint64, allow func(Runtime) bool) error {
 	if id == "" || owner == "" {
 		return fmt.Errorf("confirmed runtime identity required")
 	}
@@ -33,7 +45,7 @@ func (c *Client) DeleteOwnedShared(ctx context.Context, id, owner string, revisi
 	if err != nil {
 		return err
 	}
-	if runtime.Owner != owner || runtime.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+	if runtime.Owner != owner || !allow(runtime) {
 		return fmt.Errorf("runtime ownership or Fennec identity changed")
 	}
 	if runtime.Status == "deleted" {
@@ -67,7 +79,7 @@ func (c *Client) DeleteOwnedShared(ctx context.Context, id, owner string, revisi
 		if err != nil {
 			return fmt.Errorf("cloud deletion is not confirmed: %w", err)
 		}
-		if current.Owner != owner || current.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+		if current.Owner != owner || !allow(current) {
 			return fmt.Errorf("cloud identity changed while verifying deletion")
 		}
 		if current.Status == "deleted" {

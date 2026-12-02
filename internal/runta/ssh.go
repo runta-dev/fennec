@@ -123,7 +123,7 @@ func (c *Client) prepareSSH(ctx context.Context, id, directory string, owned boo
 		}
 	}
 	if owned {
-		if identity.Data.User == "" || computer.Data.ID != id || computer.Data.Owner != identity.Data.User || computer.Data.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+		if identity.Data.User == "" || computer.Data.ID != id || computer.Data.Owner != identity.Data.User || !IsFennecRuntime(computer.Data) {
 			return nil, fmt.Errorf("cloud computer ownership mismatch")
 		}
 		if computer.Data.Status != "running" || computer.Data.Degraded {

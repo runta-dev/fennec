@@ -622,6 +622,57 @@ func (c *Controller) ReplaceDeletedRuntime(ctx context.Context, epoch uint64, ru
 	return err
 }
 
+// SwitchRuntime stops any active preparation, tears down local services bound
+// to the previous cloud computer, and triggers preparation of the newly
+// selected cloud computer.
+func (c *Controller) SwitchRuntime(ctx context.Context, epoch uint64, teardown func(context.Context) error) error {
+	_, _, current, ok := c.Account.Session()
+	if !ok || current != epoch {
+		return fmt.Errorf("cloud account changed")
+	}
+	c.mu.Lock()
+	if c.maintenance || c.replacing {
+		c.mu.Unlock()
+		return fmt.Errorf("cloud lifecycle is busy")
+	}
+	c.replacing = true
+	c.runtimeAgain = false
+	if c.cloudPaused && c.cloudPausedEpoch == epoch {
+		c.cloudPaused = false
+	}
+	cancel, done := c.runtimeCancel, c.runtimeDone
+	c.mu.Unlock()
+	finish := func(err error) error {
+		c.mu.Lock()
+		c.replacing = false
+		if err == nil && c.runtime.Epoch == epoch && !c.runtime.Running {
+			c.runtime = RuntimeState{Epoch: epoch, Generation: c.runtimeGeneration, Stage: "retrying", Events: map[string]map[string]string{}}
+		}
+		c.notifyRuntimeWakeLocked()
+		c.mu.Unlock()
+		return err
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return finish(ctx.Err())
+		}
+	}
+	if teardown != nil {
+		if err := finish(teardown(ctx)); err != nil {
+			return err
+		}
+	} else {
+		_ = finish(nil)
+	}
+	_, err := c.ensureRuntime(ctx, nil)
+	return err
+}
+
 // ResumeCloud is used only after explicit create-again authorization. It does
 // not itself provision a machine or erase a persisted deletion record.
 func (c *Controller) ResumeCloud(epoch uint64) error {

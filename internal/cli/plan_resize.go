@@ -223,7 +223,7 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 	if err != nil {
 		return 0, err
 	}
-	if r.Environment["FENNEC_PURPOSE"] != "shared-v1" || r.Status != "running" {
+	if !runta.IsFennecRuntime(r) || r.Status != "running" {
 		return 0, nil
 	}
 	state := loadPlanShape(s.home)

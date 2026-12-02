@@ -314,5 +314,6 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installCloudControl(home, services, controller, func(token string) cloudstate.Backend {
 		return runta.NewClient(home, token)
 	})
+	installCloudComputers(home, services, controller, nil)
 	return manager, services, controller
 }

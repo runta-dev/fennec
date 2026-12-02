@@ -810,7 +810,7 @@ window.renderPreferences = value => {
   window.rerenderUpdater?.();
   window.rerenderDeveloper?.();
   window.rerenderSandboxAudit?.();
-   window.rerenderRuntimeMetrics?.();window.rerenderHostMetrics?.();window.rerenderTailnet?.();
+   window.rerenderRuntimeMetrics?.();window.rerenderHostMetrics?.();window.rerenderCloudComputers?.();window.rerenderTailnet?.();
   const trigger=languageSelect.nextElementSibling;
   if(trigger?.classList.contains('choice-trigger')){const label=trigger.querySelector('span');if(label)label.textContent=languageSelect.selectedOptions[0].textContent;}
  }

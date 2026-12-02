@@ -140,6 +140,14 @@ func (r *rememberedBoardScopes) remember(home, key, namespace string) {
 	}
 }
 
+func (r *rememberedBoardScopes) clear(home string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.loaded = true
+	r.key, r.namespace = "", ""
+	_ = os.Remove(boardScopePath(home))
+}
+
 func boardNamespace(endpoint, owner, runtimeID string) string {
 	sum := sha256.Sum256([]byte(endpoint + "\x00" + owner + "\x00" + runtimeID))
 	return hex.EncodeToString(sum[:])

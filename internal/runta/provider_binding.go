@@ -81,7 +81,7 @@ func (c *Client) BindProvider(ctx context.Context, runtimeID string, p ModelProv
 	if err != nil {
 		return err
 	}
-	if current.Owner != user || current.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+	if current.Owner != user || !IsFennecRuntime(current) {
 		return fmt.Errorf("not this user's Fennec runtime")
 	}
 	merged, changed, err := MergeProviderBinding(current.Secrets, p)

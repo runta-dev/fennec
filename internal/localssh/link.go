@@ -69,7 +69,7 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 		if err != nil {
 			return err
 		}
-		if runtime.Owner != user || runtime.Environment["FENNEC_PURPOSE"] != "shared-v1" {
+		if runtime.Owner != user || !runta.IsFennecRuntime(runtime) {
 			return fmt.Errorf("runtime is not owned by the authenticated Fennec user")
 		}
 	}

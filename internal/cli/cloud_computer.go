@@ -95,9 +95,30 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 	}
 	var computer resolvedComputer
 	connection, err := client.ConnectResolved(ctx, hint.RuntimeID, c.Directory(), func(resolveCtx context.Context) (string, error) {
-		runtime, err := client.EnsureShared(resolveCtx)
-		if err != nil {
-			return "", err
+		var runtime runta.Runtime
+		var err error
+		user, userErr := client.CurrentUser(resolveCtx)
+		if userErr == nil {
+			if selectedID := runta.LoadSelectedRuntime(c.home, user); selectedID != "" {
+				rt, getErr := client.Get(resolveCtx, selectedID)
+				if getErr == nil && rt.Owner == user && runta.IsFennecRuntime(rt) && rt.Status != "deleted" && rt.Status != "deleting" {
+					runtime = rt
+				} else {
+					var apiErr *runta.APIError
+					if (getErr == nil && (rt.Status == "deleted" || rt.Status == "deleting" || rt.Owner != user || !runta.IsFennecRuntime(rt))) ||
+						(errors.As(getErr, &apiErr) && apiErr.Status == 404) {
+						_ = runta.SaveSelectedRuntime(c.home, user, "")
+					} else if getErr != nil {
+						return "", getErr
+					}
+				}
+			}
+		}
+		if runtime.ID == "" {
+			runtime, err = client.EnsureShared(resolveCtx)
+			if err != nil {
+				return "", err
+			}
 		}
 		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner}
 		if err := resolved(computer); err != nil {
