@@ -907,3 +907,22 @@ fn overview_lands_at_start_of_async_parsed_large_markdown_report(cx: &mut TestAp
         view.top()
     );
 }
+
+/// FEN-608: Esc closes the detail from its Overview, as the modal's focus
+/// comment promised; on the Session tab it stays with the terminal.
+#[gpui::test]
+fn escape_closes_the_overview_but_not_the_session_tab(cx: &mut TestAppContext) {
+    use super::session_modal::ModalTab::{Overview, Session};
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 2);
+    assert_eq!(tab_of(&app, cx), Some(Overview));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(tab_of(&app, cx), None, "Esc closed the Overview");
+    open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Session));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(tab_of(&app, cx), Some(Session), "the terminal keeps Esc");
+}

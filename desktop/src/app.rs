@@ -3231,6 +3231,15 @@ impl Render for FennecWindow {
                     this.close_new_project(cx);
                     return;
                 }
+                // FEN-608: Esc closes a request's detail on its Overview; on
+                // the Session tab Esc belongs to the terminal.
+                if k.key == "escape"
+                    && this.session_modal.as_ref().is_some_and(|m| m.tab == session_modal::ModalTab::Overview)
+                {
+                    this.close_session_modal(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if k.key == "k"
                     && (k.modifiers.platform
                         || (cfg!(not(target_os = "macos")) && k.modifiers.control))
