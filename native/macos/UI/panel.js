@@ -496,7 +496,7 @@ window.renderAuthorized = (isSelfHosted = false) => {
   selfHosted = isSelfHosted === true;
   window.renderPairingAvailable?.(!selfHosted);
   // iPhone pairing signs in with a Runta account; a self-hosted computer has none.
-  document.querySelector('#app-footer').hidden = selfHosted;
+  window.renderIOSDownload?.();
   document.querySelector('#notice').hidden = true;
   const header = document.querySelector('.header-login');
   const headerKey = selfHosted ? 'ui.your_server' : 'ui.account';
@@ -696,6 +696,9 @@ function renderAccountMenu() {
   }
 }
 let currentProfileName = '';
+window.renderIOSDownload = hasUsedIOS => {
+  document.querySelector('#app-footer').hidden = !authorized || selfHosted || hasUsedIOS !== false;
+};
 window.renderProfile = (name, fallback = false) => {
   if (selfHosted) return;
   currentProfileName = fallback ? '' : (name || '');

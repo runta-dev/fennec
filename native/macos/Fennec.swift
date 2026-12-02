@@ -445,6 +445,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 popup.setFrame(NSRect(origin: origin, size: popup.frame.size), display: false, animate: false)
                 popupPresentationID = nil
                 popup.makeKeyAndOrderFront(nil)
+                if authorized, !selfHosted, isOnline, profileLoaded { loadProfile() }
                 web.evaluateJavaScript("window.requestFoxMotion?.()", completionHandler:nil)
                 NSApp.activate(ignoringOtherApps: true)
                 return
@@ -990,6 +991,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let account = state["account"] as? [String:Any] ?? [:]
         let epoch = account["epoch"] as? Int ?? 0
         let epochChanged = epoch != accountEpoch
+        if epochChanged { render("renderIOSDownload") }
         if epoch != accountEpoch { accountEpoch = epoch; lastSessionsData = nil; render("resetSessionList"); profileLoaded = false; openedLoginURL = nil; launchRequests.removeAll(); closeTerminal(); render("resetAgentLogin");render("resetNativeAccountViews") }
         let online = state["online"] as? Bool ?? true
         let reconnected = online && !isOnline
@@ -1112,6 +1114,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             self.desktopAccountName = name ?? ""
             self.desktop.update(["account": ["signedIn": self.authorized, "name": self.desktopAccountName]])
             self.render("renderProfile", [name ?? "", name == nil])
+            self.render("renderIOSDownload", [(profile["has_used_fennec_ios"] as? Bool) ?? false])
         }
     }
     @objc private func refreshAgents() {

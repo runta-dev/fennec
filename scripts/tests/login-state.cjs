@@ -11,7 +11,7 @@ const context=vm.createContext({window:{renderAgents(){},renderBilling(){}},auth
  const start=source.indexOf('function renderAccountMenu()');const end=source.indexOf('\n}',start)+2;
  vm.runInContext(source.slice(start,end),context);
 }
-for(const name of ['renderLogin','renderAuthorized','renderProfile','renderSignedOut']){
+for(const name of ['renderLogin','renderAuthorized','renderIOSDownload','renderProfile','renderSignedOut']){
  const start=source.indexOf('window.'+name+' =');const end=source.indexOf('\n};',start)+3;
  vm.runInContext(source.slice(start,end),context);
 }
@@ -38,6 +38,7 @@ console.log('PASS single login entry, normal first-launch state and logout trans
 // A paired self-hosted computer is signed in without a Runta account: the header
 // names the server, the menu unpairs, and iPhone pairing (Runta only) is hidden.
 context.window.renderAuthorized(true);
+context.window.renderIOSDownload(false);
 assert.equal(element('.header-login').attributes['data-i18n'],'ui.your_server');
 assert.equal(element('#logout span').attributes['data-i18n'],'ui.unpair_server');
 assert.equal(element('#account-sign-out span').attributes['data-i18n'],'ui.unpair_server');
@@ -51,7 +52,17 @@ assert.equal(element('#logout span').attributes['data-i18n'],'ui.sign_out');
 assert.equal(element('#app-footer').hidden,true);
 context.window.renderAuthorized();
 assert.equal(element('.header-login').attributes['data-i18n'],'ui.account');
+assert.equal(element('#app-footer').hidden,true,'wait for the current account profile');
+context.window.renderIOSDownload(false);
 assert.equal(element('#app-footer').hidden,false);
+context.window.renderIOSDownload(true);
+assert.equal(element('#app-footer').hidden,true,'hide for an account that used iOS');
+context.window.renderIOSDownload(false);
+context.window.renderIOSDownload();
+assert.equal(element('#app-footer').hidden,true,'an account change clears the prior state');
+context.window.renderSignedOut();
+context.window.renderIOSDownload(false);
+assert.equal(element('#app-footer').hidden,true,'profile data cannot show the footer after sign-out');
 console.log('PASS self-hosted principal header, unpair menu and Runta-only entries');
 
 // Background rerenders must preserve the in-flight native login control state.

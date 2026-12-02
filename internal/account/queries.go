@@ -95,6 +95,9 @@ func (m *Manager) Profile(parent context.Context) (map[string]any, error) {
 			public[field] = value
 		}
 	}
+	if used, ok := result["has_used_fennec_ios"].(bool); ok {
+		public["has_used_fennec_ios"] = used
+	}
 	// FEN-447: the sign-in provider's picture; absent when Runta has none.
 	if avatar := AvatarURL(result); avatar != "" {
 		public["avatar_url"] = avatar
