@@ -115,11 +115,6 @@ final class QueueStore {
         _ = try await call("POST", "/v1/projects/\(project)/ingestions/\(name)/stop", ["author": author])
     }
 
-    func integrations() async throws -> IntegrationFeed {
-        if core == nil { return IntegrationDemo.feed }
-        return try await get("/v1/integrations", as: IntegrationFeed.self)
-    }
-
     func routineChannel(_ project: String, before: Int? = nil) async throws -> RoutineChannel {
         if core == nil { return RoutineChannel(messages: [], working: false) }
         let page = before.map { "/before/\($0)/last/80" } ?? "/last/80"

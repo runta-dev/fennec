@@ -169,6 +169,16 @@ pub struct Concept {
     /// keyed by the item's words as `agenda::blocks` reads them; on the
     /// agenda's read only.
     pub line_times: std::collections::HashMap<String, String>,
+    /// FEN-528: parsed agenda sections with their canonical role.
+    pub sections: Vec<AgendaSection>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AgendaSection {
+    pub title: String,
+    pub role: String,
+    pub body: String,
 }
 
 /// One logged edit of a knowledge note (FEN-449).
@@ -1411,6 +1421,10 @@ pub struct WatcherFace {
     /// FEN-456: what it runs (a command trigger's command; FEN-458's script
     /// source), shown read-only under "View implementation".
     pub script: String,
+    /// FEN-555: optional external-service connection status (connected, reauth,
+    /// disconnected, error) and note.
+    pub connection: String,
+    pub connection_note: String,
 }
 
 /// FEN-442: a watcher's counts: how often it woke Fennec, how often that
@@ -1601,47 +1615,4 @@ pub fn ready_agents() -> Result<Vec<String>> {
         .as_array()
         .map(|a| a.iter().filter_map(|x| x["agent"].as_str().map(str::to_owned)).collect())
         .unwrap_or_default())
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationRoutineRef {
-    pub project: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationRoutineView {
-    pub project: String,
-    pub name: String,
-    pub title: String,
-    pub summary: String,
-    pub icon: String,
-    pub state: String,
-    pub health: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationView {
-    pub id: String,
-    pub title: String,
-    pub description: String,
-    pub icon: String,
-    pub status: String,
-    pub status_text: String,
-    pub routines: Vec<IntegrationRoutineRef>,
-    pub routine_views: Vec<IntegrationRoutineView>,
-    pub updated_at: u64,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationsResponse {
-    pub integrations: Vec<IntegrationView>,
-}
-
-pub fn integrations() -> Result<IntegrationsResponse> {
-    Ok(serde_json::from_value(call("GET", "/v1/integrations", None)?)?)
 }

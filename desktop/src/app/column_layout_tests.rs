@@ -388,7 +388,7 @@ fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
     cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Sessions));
     assert!(cx.debug_bounds("session-card-1").is_some(), "the Sessions list shows");
     assert!(cx.debug_bounds("agenda").is_none(), "not the agenda");
-    let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-integrations", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
+    let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
     for pair in tabs.windows(2) {
         assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
     }
@@ -408,59 +408,64 @@ fn a_saved_pick_from_before_opens_on_sessions_once() {
     assert_eq!(again.side_tab, SideTab::Agenda);
 }
 
-/// FEN-555: Integrations tab shows minimal empty state (add button only),
-/// clicking add prefills the localized prompt template without sending,
-/// and clicking an integration opens its detail modal with status and routines.
+/// FEN-555: external services (e.g. Discord) live in the Routines/Ingestions
+/// list and show their brand SVG icon, title, and connection status in both
+/// the list row and detail modal, with no separate Integrations tab.
 #[gpui::test]
-fn integrations_tab_empty_prompt_and_detail_modal(cx: &mut TestAppContext) {
+fn external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    let tab = cx.debug_bounds("tab-integrations").expect("Integrations tab");
+    assert!(cx.debug_bounds("tab-integrations").is_none(), "no separate Integrations tab");
+    let tab = cx.debug_bounds("tab-ingestions").expect("Ingestions tab");
     cx.simulate_click(tab.center(), Modifiers::default());
     app.update(cx, |app, cx| {
-        app.integrations = Some(Vec::new());
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("integrations-empty").is_some());
-    let add = cx.debug_bounds("integration-add").expect("Add integration button");
-
-    // Clicking Add prefills the main composer in the active language without sending.
-    cx.simulate_click(add.center(), Modifiers::default());
-    cx.run_until_parked();
-    let draft = app.read_with(cx, |app, cx| app.main.input.read(cx).value().to_string());
-    assert_eq!(draft, crate::i18n::t("integration_add_prompt"));
-    assert_ne!(
-        crate::i18n::text_in("integration_add_prompt", "en-US"),
-        crate::i18n::text_in("integration_add_prompt", "zh-CN")
-    );
-
-    // Non-empty list renders cards and opens detail modal with status + routines.
-    app.update(cx, |app, cx| {
-        app.integrations = Some(vec![crate::board::IntegrationView {
-            id: "discord".into(),
-            title: "Discord".into(),
-            description: "Server channels and DMs".into(),
-            icon: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" ry="3"/></svg>"#.into(),
-            status: "reauth".into(),
-            status_text: "Session expired".into(),
-            routines: vec![crate::board::IntegrationRoutineRef { project: "p".into(), name: "discord-watch".into() }],
-            routine_views: vec![crate::board::IntegrationRoutineView {
-                project: "p".into(),
-                name: "discord-watch".into(),
-                title: "Discord listener".into(),
-                summary: "Server channels and DMs".into(),
+        let mut faces = std::collections::BTreeMap::new();
+        faces.insert(
+            "discord-server-monitor".into(),
+            crate::board::WatcherFace {
+                what: "Server channels and DMs".into(),
+                icon: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" ry="3"/></svg>"#.into(),
                 state: "active".into(),
+                script: String::new(),
+                connection: "reauth".into(),
+                connection_note: "Awaiting QR login".into(),
+            },
+        );
+        let status = crate::board::IngestionStatus {
+            builtin: Some(false),
+            name: "discord-server-monitor".into(),
+            title: "Discord".into(),
+            health: "ok".into(),
+            ..Default::default()
+        };
+        app.ingestion_feeds.insert(
+            "fennec".into(),
+            crate::board::IngestionFeed {
+                ingestions: vec![status],
+                faces,
                 ..Default::default()
-            }],
-            updated_at: 0,
-        }]);
+            },
+        );
         cx.notify();
     });
     cx.run_until_parked();
-    let card = cx.debug_bounds("integration-card-discord").expect("Discord card");
+    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "connection status in list row");
+    let card = cx.debug_bounds("ingestion-card-discord-server-monitor").expect("Discord card");
     cx.simulate_click(card.center(), Modifiers::default());
+    app.update(cx, |app, cx| {
+        if let Some(m) = app.ingestion_modal.as_mut() {
+            m.detail = Some(crate::board::IngestionDetail {
+                status: crate::board::IngestionStatus {
+                    builtin: Some(false),
+                    name: "discord-server-monitor".into(),
+                    title: "Discord".into(),
+                    health: "ok".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+        }
+        cx.notify();
+    });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("integration-modal").is_some());
-    assert!(cx.debug_bounds("integration-detail-status").is_some());
-    assert!(cx.debug_bounds("integration-routine-discord-watch").is_some());
+    assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "connection status in detail modal");
 }

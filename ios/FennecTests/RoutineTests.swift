@@ -73,4 +73,27 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(feed.ingestions?.first?.purpose(feed.faces?["ci"]), "Keep CI healthy")
         XCTAssertEqual(feed.faces?["ci"]?.script, "echo FIRE")
     }
+
+    func testRoutineFaceDecodesConnectionStatus() throws {
+        let json = """
+        {
+          "ingestions": [{"name": "discord-server-monitor", "builtin": false, "title": "Discord"}],
+          "faces": {
+            "discord-server-monitor": {
+              "what": "Server channels and DMs",
+              "state": "active",
+              "connection": "reauth",
+              "connection_note": "Awaiting QR login"
+            }
+          }
+        }
+        """
+        let feed = try JSONDecoder().decode(RoutineFeed.self, from: Data(json.utf8))
+        let face = try XCTUnwrap(feed.faces?["discord-server-monitor"])
+        XCTAssertEqual(face.connection, "reauth")
+        XCTAssertEqual(face.connection_note, "Awaiting QR login")
+        XCTAssertEqual(face.connectionKey, "desktop.connection_reauth")
+        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "en-US"), "Needs re-login")
+        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
+    }
 }

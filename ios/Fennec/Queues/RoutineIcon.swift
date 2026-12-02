@@ -3,7 +3,6 @@ import WebKit
 
 struct RoutineIcon: View {
     var source: String?
-    var fallback = "arrow.clockwise"
     @State private var image: UIImage?
 
     var body: some View {
@@ -11,7 +10,7 @@ struct RoutineIcon: View {
             if let image {
                 Image(uiImage: image).renderingMode(.template).resizable()
             } else {
-                Image(systemName: fallback).resizable().scaledToFit().fontWeight(.light)
+                Image(systemName: "arrow.clockwise").resizable().scaledToFit().fontWeight(.light)
             }
         }
         .frame(width: 16, height: 16).foregroundStyle(.secondary)

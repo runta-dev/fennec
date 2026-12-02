@@ -682,27 +682,6 @@ func (s Store) Handler() http.Handler {
 		err := s.RequestIngestion(project, r.PathValue("name"), r.PathValue("action"))
 		reply(w, map[string]bool{"queued": err == nil}, err)
 	})
-	mux.HandleFunc("GET /v1/integrations", func(w http.ResponseWriter, r *http.Request) {
-		res, err := s.IntegrationsView()
-		reply(w, res, err)
-	})
-	mux.HandleFunc("GET /v1/integrations/{id}", func(w http.ResponseWriter, r *http.Request) {
-		res, err := s.IntegrationView(r.PathValue("id"))
-		reply(w, res, err)
-	})
-	mux.HandleFunc("PUT /v1/integrations/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var body Integration
-		if !decode(w, r, &body) {
-			return
-		}
-		body.ID = r.PathValue("id")
-		saved, err := s.UpsertIntegration(body)
-		reply(w, saved, err)
-	})
-	mux.HandleFunc("DELETE /v1/integrations/{id}", func(w http.ResponseWriter, r *http.Request) {
-		err := s.RemoveIntegration(r.PathValue("id"))
-		reply(w, map[string]bool{"removed": err == nil}, err)
-	})
 	mux.HandleFunc("GET /v1/queue", func(w http.ResponseWriter, r *http.Request) {
 		queue, err := s.Queue()
 		reply(w, queue, err)

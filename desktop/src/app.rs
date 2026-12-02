@@ -37,7 +37,6 @@ pub(crate) mod screen_motion;
 mod summary_panel;
 mod request_list;
 mod ingestions;
-mod integrations;
 mod main_composer;
 mod nav_history;
 mod queue_resize;
@@ -179,10 +178,6 @@ pub struct FennecWindow {
     agenda_open: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
-    /// FEN-555: external services connected to this account, and open detail modal.
-    integrations: Option<Vec<board::IntegrationView>>,
-    integrations_loading: bool,
-    integration_modal: Option<integrations::IntegrationModal>,
     /// FEN-410: watchers that just acted ("<project>/<name>" → when): their
     /// cards light up for `motion_layer::FLASH`.
     watcher_flash: HashMap<String, std::time::Instant>,
@@ -368,9 +363,6 @@ impl FennecWindow {
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
-            integrations: None,
-            integrations_loading: false,
-            integration_modal: None,
             watcher_flash: HashMap::new(),
             ingestions_opened: None,
             side_hidden: false,
@@ -424,7 +416,6 @@ impl FennecWindow {
             this.start_activity(window, cx);
             this.follow_main_heads(window, cx);
             this.follow_ingestions(window, cx);
-            this.follow_integrations(window, cx);
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
@@ -697,21 +688,16 @@ impl FennecWindow {
                     }
                 }
             }
-            (Some("integration"), Some(id), _) => {
-                self.open_integration(id.into(), window, cx);
-            }
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = match which {
                     "ingestions" | "builtins" => SideTab::Ingestions,
-                    "integrations" => SideTab::Integrations,
                     "agenda" => SideTab::Agenda,
                     "usage" => SideTab::Usage,
                     _ => SideTab::Sessions,
                 };
                 match self.side_tab {
                     SideTab::Ingestions => self.ingestions_tab_opened(cx),
-                    SideTab::Integrations => self.integrations_tab_opened(cx),
                     SideTab::Agenda => self.agenda_tab_opened(cx),
                     SideTab::Usage => self.usage_tab_opened(cx),
                     SideTab::Sessions => self.sessions_tab_opened(cx),
@@ -1234,9 +1220,6 @@ impl FennecWindow {
         }
         self.close_session_modal(window, cx);
         self.ingestion_modal = None;
-        self.integrations = None;
-        self.integrations_loading = false;
-        self.integration_modal = None;
         self.close_others = None;
         self.prefix = false;
         self.layout.intent += 1;
@@ -2193,7 +2176,6 @@ impl FennecWindow {
         // FEN-316: there is no thread page any more, so the project page is
         // always the channel and this list; a card opens its session modal.
         let ingestions = self.side_tab == SideTab::Ingestions;
-        let integrations = self.side_tab == SideTab::Integrations;
         let agenda = self.side_tab == SideTab::Agenda;
         let sessions = self.side_tab == SideTab::Sessions;
         let usage = self.side_tab == SideTab::Usage;
@@ -2360,7 +2342,7 @@ impl FennecWindow {
             .child(self.side_top(p, cx))
             // FEN-482 (#791): the tabs stay put; only what is under them
             // scrolls (FEN-318 had them scroll with the list).
-            .child(div().w_full().flex_none().px(px(6.0)).child(self.side_head(p, now, slide, cx)))
+            .child(div().w_full().flex_none().px(px(14.0)).child(self.side_head(p, now, slide, cx)))
             .child(
                 v_flex()
                     .id("requests")
@@ -2385,8 +2367,6 @@ impl FennecWindow {
                             })
                     // FEN-334: ingestions' health and their feed.
                     .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
-                    // FEN-555: external services connected to this account.
-                    .when(integrations, |d| d.child(self.integrations_view(cx)))
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.
@@ -3019,7 +2999,6 @@ impl Render for FennecWindow {
         let image_viewer = self.image_viewer_view(window, cx);
         let session_modal = self.session_modal_view(window, cx);
         let ingestion_modal = self.ingestion_modal_view(cx);
-        let integration_modal = self.integration_modal_view(cx);
         let archive = self.archive_dialog(cx);
         let leaving = self.leaving_views(window, cx);
         let root = h_flex()
@@ -3099,10 +3078,6 @@ impl Render for FennecWindow {
                     cx.notify();
                     return;
                 }
-                if k.key == "escape" && this.close_integration_modal(cx) {
-                    cx.stop_propagation();
-                    return;
-                }
                 if k.key == "escape" && this.close_ingestion_modal(cx) {
                     cx.stop_propagation();
                     return;
@@ -3170,7 +3145,6 @@ impl Render for FennecWindow {
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
             .when_some(ingestion_modal, |d, m| d.child(m))
-            .when_some(integration_modal, |d, m| d.child(m))
             .when_some(archive, |d, m| d.child(m))
             .when_some(image_viewer, |d, m| d.child(m))
             .when(self.prefix, |d| {

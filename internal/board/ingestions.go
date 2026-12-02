@@ -458,6 +458,10 @@ type WatcherFace struct {
 	// page's "View implementation" (FEN-456): today a command trigger's
 	// command; FEN-458's script triggers put their source here.
 	Script string `json:"script,omitempty"`
+	// Connection and ConnectionNote report an external service's connection
+	// state (connected, reauth, disconnected, error) when applicable (FEN-555).
+	Connection     string `json:"connection,omitempty"`
+	ConnectionNote string `json:"connection_note,omitempty"`
 }
 
 // scriptFaceMax bounds a script shown in the list (prefetched every few
@@ -505,7 +509,7 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		if err != nil {
 			icon = ""
 		}
-		face := WatcherFace{What: w.What, Icon: icon, State: w.State}
+		face := WatcherFace{What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote}
 		switch w.Watch.Kind {
 		case WatchCommand:
 			face.Script = w.Watch.Run
