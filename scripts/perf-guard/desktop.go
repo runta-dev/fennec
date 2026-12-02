@@ -27,7 +27,7 @@ func desktop(args []string) error {
 	source := fs.String("source", "", "Desktop source commit")
 	count := fs.Int("count", 10, "samples per operation")
 	only := fs.String("only", "", "comma-separated operations to run (cold_start,open,switch,send,tabs,thread,scroll,idle); default all. Older builds know only open, switch and send")
-	asUser := fs.Bool("as-console-user", true, "start Desktop in the console user's GUI session (launchctl asuser), as needed over ssh")
+	asUser := fs.Bool("as-console-user", false, "start Desktop through launchctl asuser (needs root); by default it starts directly, which works over ssh as the console user")
 	fs.Parse(args)
 	if *binary == "" || *fixturePath == "" || *dir == "" || *out == "" {
 		return fmt.Errorf("-binary, -fixture, -dir and -out are required")
