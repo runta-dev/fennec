@@ -140,11 +140,11 @@ func cliAgentHistoryPath(agent, goos string) string {
 	case "cursor":
 		switch goos {
 		case "darwin":
-			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats"
 		case "linux":
-			return "~/.config/Cursor/User/globalStorage/state.vscdb"
+			return "~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats"
 		default:
-			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb"
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats"
 		}
 	case "grok":
 		return "~/.grok/sessions"

@@ -360,3 +360,25 @@ func TestVendorContinueSkipsEmptyAndHiddenSessions(t *testing.T) {
 		})
 	}
 }
+
+func TestReadCursorStoreReachableBlobs(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "store.db")
+	db, _ := cursorTestDB(t, file)
+	defer db.Close()
+
+	store, err := ReadCursorStore(context.Background(), file, conversationA)
+	if err != nil {
+		t.Fatalf("ReadCursorStore: %v", err)
+	}
+	if store.Meta.AgentID != conversationA || store.Meta.CreatedAtMS() != 1234 || len(store.Blobs) != 3 {
+		t.Fatalf("unexpected store: meta=%+v blobs=%d", store.Meta, len(store.Blobs))
+	}
+	for _, blob := range store.Blobs {
+		if bytes.Contains(blob.Data, []byte("obsolete screenshot")) {
+			t.Fatal("unreachable blob included")
+		}
+	}
+	if _, err := ReadCursorStore(context.Background(), file, conversationB); err == nil {
+		t.Fatal("expected error for mismatched agentId")
+	}
+}

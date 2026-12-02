@@ -51,6 +51,11 @@ func detected(home, agent string) bool {
 				return true
 			}
 		}
+		for _, dir := range detectCursorHomes(home) {
+			if isDir(filepath.Join(dir, "chats")) {
+				return true
+			}
+		}
 		return false
 	case "agy":
 		return isDir(filepath.Join(agylog.Dir(home), "brain"))
@@ -89,6 +94,31 @@ func detectHomes(home, agent string) []string {
 	case "grokbot":
 		if dir := grokHomeDir(); dir != "" {
 			homes = append(homes, dir)
+		}
+	}
+	return homes
+}
+
+func detectCursorHomes(home string) []string {
+	var homes []string
+	base := home
+	if base == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			base = h
+		}
+	}
+	if dir := cursorConfigDir(); dir != "" {
+		homes = append(homes, dir)
+	} else if base != "" {
+		homes = append(homes, filepath.Join(base, ".cursor"))
+	}
+	if base != "" {
+		homes = append(homes, filepath.Join(base, ".local/fennec/native/cursor"))
+		logins, _ := os.ReadDir(filepath.Join(base, ".local/fennec/native-logins"))
+		for _, login := range logins {
+			if login.IsDir() {
+				homes = append(homes, filepath.Join(base, ".local/fennec/native-logins", login.Name(), "cursor"))
+			}
 		}
 	}
 	return homes

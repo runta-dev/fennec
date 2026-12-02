@@ -119,6 +119,7 @@ func cursorStore(t *testing.T, home string, rows map[string]string) {
 func collect(t *testing.T, home string) (Report, []byte) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("GROK_HOME", "")
+	t.Setenv("CURSOR_CONFIG_DIR", "")
 	r := Collect(home, Options{Year: 2026, Location: loc})
 	data, err := Encode(r)
 	if err != nil {

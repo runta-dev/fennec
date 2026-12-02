@@ -2,7 +2,9 @@ package wrapped
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -565,29 +568,481 @@ func grokUsage(v any, model string, add func(string, Tokens)) {
 // cursorStores are the Cursor app's global state databases (macOS, Linux).
 var cursorStores = []string{"Library/Application Support/Cursor/User/globalStorage/state.vscdb", ".config/Cursor/User/globalStorage/state.vscdb"}
 
-// collectCursor reads the Cursor app's composer conversations, read-only.
-// Each top-level composer is a session; subagent composers are the agent's
-// own. A bubble of type 1 is the person's message, type 2 the agent's.
-// Local bubbles carry no token counts, so tokens are reported unavailable.
+// cursorConfigDir is $CURSOR_CONFIG_DIR, where cursor-agent keeps its chats
+// instead of ~/.cursor when set.
+var cursorConfigDir = func() string { return strings.TrimSpace(os.Getenv("CURSOR_CONFIG_DIR")) }
+
+var cursorStoreTimeout = 5 * time.Second
+
+var cursorUserQuery = regexp.MustCompile(`(?s)<user_query>\n?(.*?)\n?</user_query>`)
+
+// cursorHomes lists every cursor-agent home directory: $CURSOR_CONFIG_DIR
+// (defaulting to ~/.cursor, resolved via os.UserHomeDir when home is empty)
+// plus Fennec's native cursor homes from runtime.AgentHomes.
+func cursorHomes(home string) []string {
+	var homes []string
+	seen := map[string]bool{}
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+		dir = filepath.Clean(dir)
+		if seen[dir] {
+			return
+		}
+		seen[dir] = true
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			homes = append(homes, dir)
+		}
+	}
+	base := home
+	if base == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			base = h
+		}
+	}
+	if dir := cursorConfigDir(); dir != "" {
+		add(dir)
+	} else if base != "" {
+		add(filepath.Join(base, ".cursor"))
+	}
+	if base != "" {
+		for _, dir := range runtime.AgentHomes(base, "cursor") {
+			add(dir)
+		}
+	}
+	return homes
+}
+
+type cursorCandidate struct {
+	s      session
+	tokens agentData
+	source string
+}
+
+func cursorCandidateBetter(a, b cursorCandidate) bool {
+	if am, bm := a.s.user+a.s.replies, b.s.user+b.s.replies; am != bm {
+		return am > bm
+	}
+	if at, bt := agentTotalTokens(a.tokens), agentTotalTokens(b.tokens); at != bt {
+		return at > bt
+	}
+	if len(a.s.times) != len(b.s.times) {
+		return len(a.s.times) > len(b.s.times)
+	}
+	if len(a.s.models) != len(b.s.models) {
+		return len(a.s.models) > len(b.s.models)
+	}
+	return a.source < b.source
+}
+
+func agentTotalTokens(a agentData) int64 {
+	var total int64
+	for _, t := range a.tokens {
+		total += t.Total
+	}
+	return total
+}
+
+// collectCursor reads both the Cursor IDE's composer conversations
+// (state.vscdb) and cursor-agent CLI chats (chats/<md5>/<chat id>/store.db)
+// across $CURSOR_CONFIG_DIR (or ~/.cursor) and Fennec native homes. Sessions
+// are deduplicated by conversation UUID (composerId / agentId) across all
+// homes and between IDE and CLI.
 func collectCursor(home string, inYear func(int64) bool) agentData {
-	data := agentData{unavailable: []string{"tokens"}}
-	for _, store := range cursorStores {
-		file := filepath.Join(home, store)
-		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
-			continue
+	byID := map[string]cursorCandidate{}
+	add := func(id string, cand cursorCandidate) {
+		if id == "" {
+			return
 		}
-		u := url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"}
-		db, err := sql.Open("sqlite", u.String())
+		if prev, seen := byID[id]; !seen || cursorCandidateBetter(cand, prev) {
+			byID[id] = cand
+		}
+	}
+	base := home
+	if base == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			base = h
+		}
+	}
+	if base != "" {
+		for _, store := range cursorStores {
+			file := filepath.Join(base, store)
+			if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			u := url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"}
+			db, err := sql.Open("sqlite", u.String())
+			if err != nil {
+				continue
+			}
+			for id, s := range cursorSessions(db, inYear) {
+				add(id, cursorCandidate{s: s, source: "0:" + file})
+			}
+			db.Close()
+		}
+	}
+	for _, dir := range cursorHomes(home) {
+		chatsDir := filepath.Join(dir, "chats")
+		buckets, err := os.ReadDir(chatsDir)
 		if err != nil {
+			noteUnreadable(err)
 			continue
 		}
-		data.sessions = append(data.sessions, cursorSessions(db, inYear)...)
-		db.Close()
+		for _, bucket := range buckets {
+			if !bucket.IsDir() {
+				continue
+			}
+			bucketDir := filepath.Join(chatsDir, bucket.Name())
+			chats, err := os.ReadDir(bucketDir)
+			if err != nil {
+				noteUnreadable(err)
+				continue
+			}
+			for _, chat := range chats {
+				if !chat.IsDir() {
+					continue
+				}
+				chatDir := filepath.Join(bucketDir, chat.Name())
+				sidecar, hasSidecar := runtime.ReadCursorSidecarMeta(chatDir)
+				if hasSidecar && (sidecar.Subagent || (sidecar.HasConversation != nil && !*sidecar.HasConversation)) {
+					continue
+				}
+				storeFile := filepath.Join(chatDir, "store.db")
+				info, err := os.Stat(storeFile)
+				if err != nil {
+					noteUnreadable(err)
+					continue
+				}
+				if !info.Mode().IsRegular() {
+					continue
+				}
+				f, err := os.Open(storeFile)
+				if err != nil {
+					noteUnreadable(err)
+					continue
+				}
+				f.Close()
+				ctx, cancel := context.WithTimeout(context.Background(), cursorStoreTimeout)
+				store, err := runtime.ReadCursorStore(ctx, storeFile, "")
+				cancel()
+				if err != nil || store == nil || store.Meta.IsSubagent() || len(store.Blobs) == 0 {
+					continue
+				}
+				if s, tokens, ok := cursorCLISession(store, sidecar, hasSidecar, bucket.Name(), inYear); ok {
+					add(store.Meta.AgentID, cursorCandidate{s: s, tokens: tokens, source: "1:" + storeFile})
+				}
+			}
+		}
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var data agentData
+	for _, id := range ids {
+		c := byID[id]
+		data.sessions = append(data.sessions, c.s)
+		for model, t := range c.tokens.tokens {
+			data.addTokens(model, t)
+		}
 	}
 	return data
 }
 
-func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
+func cursorCLISession(store *runtime.CursorStore, sidecar runtime.CursorSidecarMeta, hasSidecar bool, bucket string, inYear func(int64) bool) (session, agentData, bool) {
+	created := store.Meta.CreatedAtMS()
+	var updated int64
+	if hasSidecar && sidecar.UpdatedAtMs > 0 && sidecar.UpdatedAtMs < 1<<43 {
+		updated = sidecar.UpdatedAtMs
+	}
+	if created == 0 && updated > 0 {
+		created = updated
+	}
+	var s session
+	var tokens agentData
+	seenMsg := map[string]bool{}
+	hasMsgTime, hasFallbackTime, hasMsgModel, hasMsgUsage := false, false, false, false
+	lastKind := ""
+	for _, blob := range store.Blobs {
+		trimmed := bytes.TrimSpace(blob.Data)
+		if !bytes.HasPrefix(trimmed, []byte("{")) {
+			continue
+		}
+		var msg struct {
+			ID        string          `json:"id"`
+			Role      string          `json:"role"`
+			Content   json.RawMessage `json:"content"`
+			Model     string          `json:"model"`
+			ModelName string          `json:"modelName"`
+			ModelInfo *struct {
+				ModelName string `json:"modelName"`
+			} `json:"modelInfo"`
+			Timestamp json.RawMessage `json:"timestamp"`
+			CreatedAt json.RawMessage `json:"createdAt"`
+			Usage     json.RawMessage `json:"usage"`
+		}
+		if json.Unmarshal(trimmed, &msg) != nil || msg.Role == "" || msg.Role == "system" {
+			continue
+		}
+		if msg.ID != "" {
+			if seenMsg[msg.ID] {
+				continue
+			}
+			seenMsg[msg.ID] = true
+		}
+		msgMS := runtime.ParseCursorTimestampMS(msg.Timestamp)
+		if msgMS == 0 {
+			msgMS = runtime.ParseCursorTimestampMS(msg.CreatedAt)
+		}
+		when := msgMS
+		if msgMS > 0 {
+			if !inYear(msgMS) {
+				continue
+			}
+			hasMsgTime = true
+		} else {
+			if !inYear(created) {
+				continue
+			}
+			hasFallbackTime = true
+			when = created
+		}
+		switch msg.Role {
+		case "user":
+			text, hasUserText, toolErrors := cursorCLIUserContent(msg.Content)
+			s.pain.toolErrors += toolErrors
+			if hasUserText {
+				s.user++
+				w := words(text)
+				s.words += w
+				s.userWords = append(s.userWords, w)
+				s.userUnits = append(s.userUnits, Units(text))
+				lastKind = "user"
+				if msgMS > 0 {
+					s.times = append(s.times, msgMS)
+					s.userTimes = append(s.userTimes, msgMS)
+					s.events = append(s.events, event{msgMS, 'u', false})
+				}
+			} else if toolErrors > 0 && msgMS > 0 {
+				s.times = append(s.times, msgMS)
+			}
+		case "assistant":
+			hasText, toolCalls, lastBlock := cursorCLIAssistantContent(msg.Content)
+			if hasText {
+				s.replies++
+			}
+			if toolCalls > 0 {
+				s.pain.toolCalls += toolCalls
+			}
+			if lastBlock != "" {
+				lastKind = lastBlock
+			}
+			if msgMS > 0 && (hasText || toolCalls > 0) {
+				s.times = append(s.times, msgMS)
+				evKind := byte('a')
+				if !hasText && toolCalls > 0 {
+					evKind = 't'
+				}
+				s.events = append(s.events, event{msgMS, evKind, false})
+			}
+			model := msg.Model
+			if model == "" {
+				model = msg.ModelName
+			}
+			if model == "" && msg.ModelInfo != nil {
+				model = msg.ModelInfo.ModelName
+			}
+			if model != "" {
+				hasMsgModel = true
+				s.models = append(s.models, modelUse{when, model})
+			}
+			if t, ok := parseCursorUsage(msg.Usage); ok {
+				hasMsgUsage = true
+				useModel := model
+				if useModel == "" {
+					useModel = store.Meta.LastUsedModel
+				}
+				tokens.addTokens(useModel, t)
+				s.tokens = append(s.tokens, tokenEvent{when, t})
+			}
+		case "tool":
+			s.pain.toolErrors += cursorCLIToolErrors(msg.Content)
+			lastKind = "tool"
+			if msgMS > 0 {
+				s.times = append(s.times, msgMS)
+			}
+		}
+	}
+	if s.user == 0 && s.replies == 0 && s.pain.toolCalls == 0 {
+		return session{}, agentData{}, false
+	}
+	if !hasMsgTime || hasFallbackTime {
+		if inYear(created) {
+			s.times = append(s.times, created)
+		}
+		if !hasMsgTime && updated > created && inYear(updated) {
+			s.times = append(s.times, updated)
+		}
+	}
+	if !hasMsgModel && store.Meta.LastUsedModel != "" {
+		modelTime := created
+		if !inYear(modelTime) && len(s.times) > 0 {
+			modelTime = s.times[0]
+		}
+		if inYear(modelTime) {
+			s.models = append(s.models, modelUse{modelTime, store.Meta.LastUsedModel})
+		}
+	}
+	if !hasMsgUsage {
+		if t, ok := parseCursorUsage(store.Meta.Usage); ok {
+			usageTime := created
+			if !inYear(usageTime) && len(s.times) > 0 {
+				usageTime = s.times[0]
+			}
+			if inYear(usageTime) {
+				tokens.addTokens(store.Meta.LastUsedModel, t)
+				s.tokens = append(s.tokens, tokenEvent{usageTime, t})
+			}
+		}
+	}
+	s.pain.unfinished = lastKind == "user" || lastKind == "tool"
+	if bucket != "" {
+		s.project = projectKey("cursor-cli-cwd", bucket)
+	}
+	return s, tokens, true
+}
+
+func stripCursorUserQuery(text string) string {
+	if m := cursorUserQuery.FindStringSubmatch(text); m != nil {
+		return m[1]
+	}
+	return text
+}
+
+func cursorCLIUserContent(raw json.RawMessage) (string, bool, int) {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return stripCursorUserQuery(text), true, 0
+	}
+	var blocks []struct {
+		Type    string `json:"type"`
+		Text    string `json:"text"`
+		IsError bool   `json:"isError"`
+		IsErr   bool   `json:"is_error"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return "", false, 0
+	}
+	var parts []string
+	toolErrors := 0
+	for _, b := range blocks {
+		switch b.Type {
+		case "text", "input_text":
+			parts = append(parts, b.Text)
+		case "tool_result", "tool-result":
+			if b.IsError || b.IsErr {
+				toolErrors++
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return "", false, toolErrors
+	}
+	return stripCursorUserQuery(strings.Join(parts, "\n")), true, toolErrors
+}
+
+func cursorCLIAssistantContent(raw json.RawMessage) (bool, int, string) {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		if strings.TrimSpace(text) != "" {
+			return true, 0, "agent"
+		}
+		return false, 0, ""
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return false, 0, ""
+	}
+	hasText := false
+	toolCalls := 0
+	lastKind := ""
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			if strings.TrimSpace(b.Text) != "" {
+				hasText = true
+				lastKind = "agent"
+			}
+		case "tool-call", "tool_use":
+			toolCalls++
+			lastKind = "tool"
+		}
+	}
+	return hasText, toolCalls, lastKind
+}
+
+func cursorCLIToolErrors(raw json.RawMessage) int {
+	var blocks []struct {
+		Type    string `json:"type"`
+		IsError bool   `json:"isError"`
+		IsErr   bool   `json:"is_error"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return 0
+	}
+	toolErrors := 0
+	for _, b := range blocks {
+		if (b.Type == "tool_result" || b.Type == "tool-result") && (b.IsError || b.IsErr) {
+			toolErrors++
+		}
+	}
+	return toolErrors
+}
+
+func parseCursorUsage(raw json.RawMessage) (Tokens, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return Tokens{}, false
+	}
+	var v map[string]any
+	if json.Unmarshal(trimmed, &v) != nil {
+		return Tokens{}, false
+	}
+	num := func(keys ...string) int64 {
+		for _, k := range keys {
+			if n, ok := v[k].(float64); ok && n > 0 {
+				return int64(n)
+			}
+		}
+		return 0
+	}
+	cachedInside := num("cached_input_tokens", "cachedInputTokens", "cached_prompt_tokens", "cachedPromptTokens")
+	input := num("input_tokens", "inputTokens", "prompt_tokens", "promptTokens") - cachedInside
+	if input < 0 {
+		input = 0
+	}
+	t := Tokens{
+		Input:      input,
+		Output:     num("output_tokens", "outputTokens", "completion_tokens", "completionTokens"),
+		CacheRead:  cachedInside + num("cache_read_input_tokens", "cacheReadInputTokens", "cache_read_tokens", "cacheReadTokens"),
+		CacheWrite: num("cache_creation_input_tokens", "cacheCreationInputTokens", "cache_write_tokens", "cacheWriteTokens"),
+		Total:      num("total_tokens", "totalTokens"),
+	}
+	if t == (Tokens{}) {
+		return Tokens{}, false
+	}
+	if t.Total == 0 {
+		t.Total = t.Input + t.Output + t.CacheRead + t.CacheWrite
+	}
+	return t, true
+}
+
+func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 	created := map[string]int64{}
 	subagent, aborted := map[string]bool{}, map[string]bool{}
 	space := map[string]string{}
@@ -709,14 +1164,9 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 			s.replies++
 		}
 	}
-	ids := make([]string, 0, len(byComposer))
-	for id := range byComposer {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	sessions := make([]session, 0, len(ids))
-	for _, id := range ids {
-		s := *byComposer[id]
+	sessions := make(map[string]session, len(byComposer))
+	for id, ptr := range byComposer {
+		s := *ptr
 		if aborted[id] {
 			s.pain.interrupted = 1
 		}
@@ -737,7 +1187,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) []session {
 				s.userUnits = append(s.userUnits, e.units)
 			}
 		}
-		sessions = append(sessions, s)
+		sessions[id] = s
 	}
 	return sessions
 }

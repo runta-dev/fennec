@@ -92,7 +92,7 @@ func TestWrappedDecline(t *testing.T) {
 			"Reading local agent history:\n" +
 			"  Claude Code  ~/.claude/{projects,transcripts}\n" +
 			"  Codex        ~/.codex/{sessions,archived_sessions}\n" +
-			"  Cursor       ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb\n" +
+			"  Cursor       ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats\n" +
 			"Continue? [Y/n] Nothing was read.\n"
 		if f.stderr.String() != want || f.collected != 0 || f.stdout.Len() != 0 || len(f.opened) != 0 {
 			t.Fatalf("%q: stderr %q collected %d", answer, f.stderr.String(), f.collected)
@@ -114,7 +114,7 @@ func TestWrappedConsentCopyAndLinuxPath(t *testing.T) {
 		"Reading local agent history:",
 		"  Claude Code  ~/.claude/{projects,transcripts}",
 		"  Codex        ~/.codex/{sessions,archived_sessions}",
-		"  Cursor       ~/.config/Cursor/User/globalStorage/state.vscdb",
+		"  Cursor       ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats",
 		"  Grok CLI     ~/.grok/sessions",
 		"  Grok Bot     ~/.grok/agent-host-daemon/sessions",
 		"  Pi           ~/.pi/agent/sessions",

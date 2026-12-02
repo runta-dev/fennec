@@ -151,17 +151,10 @@ func vendorCandidates(home, agent string) []vendorCandidate {
 						c.modified = stat.ModTime().UnixNano()
 					}
 				}
-				if data, e := readSessionFile(filepath.Join(dir, "meta.json")); e == nil {
-					var meta struct {
-						Subagent        bool  `json:"isSubagent"`
-						HasConversation *bool `json:"hasConversation"`
-						Updated         int64 `json:"updatedAtMs"`
-					}
-					if json.Unmarshal(data, &meta) == nil {
-						c.canContinue = !meta.Subagent && (meta.HasConversation == nil || *meta.HasConversation)
-						if meta.Updated > 0 && meta.Updated < 1<<43 {
-							c.modified = meta.Updated * int64(time.Millisecond)
-						}
+				if meta, ok := ReadCursorSidecarMeta(dir); ok {
+					c.canContinue = !meta.Subagent && (meta.HasConversation == nil || *meta.HasConversation)
+					if meta.UpdatedAtMs > 0 && meta.UpdatedAtMs < 1<<43 {
+						c.modified = meta.UpdatedAtMs * int64(time.Millisecond)
 					}
 				}
 			}
@@ -300,18 +293,11 @@ func cursorCanContinue(file, id string) (bool, error) {
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	data, err := cursorMetadata(ctx, db, id)
+	_, meta, err := ReadCursorMetadata(ctx, db, id)
 	if err != nil {
 		return false, err
 	}
-	var meta struct {
-		Root     string          `json:"latestRootBlobId"`
-		Subagent json.RawMessage `json:"subagentInfo"`
-	}
-	if err = json.Unmarshal(data, &meta); err != nil {
-		return false, err
-	}
-	return meta.Root != "" && (len(meta.Subagent) == 0 || string(meta.Subagent) == "null"), nil
+	return meta.LatestRootBlobID != "" && !meta.IsSubagent(), nil
 }
 
 func applyVendorSession(home, workspace string, b SessionImport) (int, error) {

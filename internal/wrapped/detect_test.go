@@ -10,6 +10,7 @@ import (
 
 func TestDetectChecksExistenceOnly(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("CURSOR_CONFIG_DIR", "")
 	keep := claudeConfigDir
 	claudeConfigDir = func() string { return "" }
 	defer func() { claudeConfigDir = keep }()
@@ -61,4 +62,42 @@ func TestCollectCountsUnreadableFiles(t *testing.T) {
 	if r2 := Collect(t.TempDir(), Options{Year: 2026, Location: time.UTC}); r2.Unreadable != nil {
 		t.Fatalf("empty home unreadable %v", r2.Unreadable)
 	}
+}
+
+func TestDetectCursorCLIChats(t *testing.T) {
+	t.Setenv("GROK_HOME", "")
+	t.Run("default cursor chats", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", "")
+		t.Setenv("CURSOR_CONFIG_DIR", "")
+		if err := os.MkdirAll(filepath.Join(home, ".cursor", "chats"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := Detect(home); !slices.Equal(got, []string{"cursor"}) {
+			t.Fatalf("found %v, want [cursor]", got)
+		}
+	})
+	t.Run("CURSOR_CONFIG_DIR override", func(t *testing.T) {
+		home := t.TempDir()
+		cfg := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", "")
+		t.Setenv("CURSOR_CONFIG_DIR", cfg)
+		if err := os.MkdirAll(filepath.Join(cfg, "chats"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := Detect(home); !slices.Equal(got, []string{"cursor"}) {
+			t.Fatalf("found %v, want [cursor]", got)
+		}
+	})
+	t.Run("native login cursor chats", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", "")
+		t.Setenv("CURSOR_CONFIG_DIR", filepath.Join(home, "missing"))
+		if err := os.MkdirAll(filepath.Join(home, ".local/fennec/native-logins/acct-1/cursor/chats"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := Detect(home); !slices.Equal(got, []string{"cursor"}) {
+			t.Fatalf("found %v, want [cursor]", got)
+		}
+	})
 }

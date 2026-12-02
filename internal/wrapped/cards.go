@@ -216,7 +216,7 @@ const OpeningNote = "Everything runs locally and costs 0 tokens because there ar
 
 // OpeningSources lists the 8 agents and the local history paths the collectors
 // read.
-const OpeningSources = "Reads local history for 8 agents: Claude Code (~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR), Codex (~/.codex/{sessions,archived_sessions}), Cursor (~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb), Grok CLI (~/.grok/sessions), Grok Bot (~/.grok/agent-host-daemon/sessions), Pi (~/.pi/agent/sessions), Kimi Code (~/.kimi-code/sessions), Antigravity (~/.gemini/antigravity-cli/brain), and Fennec native folders (~/.local/fennec/native*)."
+const OpeningSources = "Reads local history for 8 agents: Claude Code (~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR), Codex (~/.codex/{sessions,archived_sessions}), Cursor (~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR), Grok CLI (~/.grok/sessions), Grok Bot (~/.grok/agent-host-daemon/sessions), Pi (~/.pi/agent/sessions), Kimi Code (~/.kimi-code/sessions), Antigravity (~/.gemini/antigravity-cli/brain), and Fennec native folders (~/.local/fennec/native*)."
 
 // AgentHistoryPath describes the local history paths that the collector for
 // agent reads on goos.
@@ -229,11 +229,11 @@ func AgentHistoryPath(agent, goos string) string {
 	case "cursor":
 		switch goos {
 		case "darwin":
-			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR, ~/.local/fennec/native*/cursor"
 		case "linux":
-			return "~/.config/Cursor/User/globalStorage/state.vscdb"
+			return "~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR, ~/.local/fennec/native*/cursor"
 		default:
-			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb"
+			return "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR, ~/.local/fennec/native*/cursor"
 		}
 	case "grok":
 		return "~/.grok/sessions, ~/.local/fennec/native*/grok"
