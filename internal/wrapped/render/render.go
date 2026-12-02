@@ -20,7 +20,8 @@ import (
 var assets embed.FS
 
 var page = template.Must(template.New("deck.html.tmpl").Funcs(template.FuncMap{
-	"slot": func(v view, id string) slotOf { return slotOf{v, id} },
+	"slot":  func(v view, id string) slotOf { return slotOf{v, id} },
+	"frame": frameFor,
 }).ParseFS(assets, "assets/deck.html.tmpl"))
 
 func dataURL(name, mime string) template.URL {
@@ -87,6 +88,40 @@ type tokenRow struct {
 	Who       who
 	Total     string
 	Untracked bool
+	Share     int // percent of the counted total, drawn as a bar
+}
+
+// frame is what the shared header and footer draw on every card: the
+// Fennec mark, the year, the card's number and title, one dot per card,
+// and on the story page the controls (pause, save this card's image,
+// share). The controls never reach a PNG card.
+type frame struct {
+	Fennec          template.URL
+	Year, Num       int
+	ID, Title       string
+	Dots            []bool
+	Story, Share    bool
+	PNG             template.URL
+	File, ShareText string
+	// Zip names the archive of every card's PNG, offered on the last card
+	// only, and only when the cards have PNGs.
+	Zip  string
+	Crew int
+}
+
+func frameFor(v view, id, title string) frame {
+	f := frame{Fennec: v.Brand.Fennec, Year: v.Year, Num: v.Pos[id], ID: id, Title: title, Story: v.Story,
+		Share: id == "persona" || v.ShareEvery, File: fmt.Sprintf("wrapped-%d-%s.png", v.Year, id), ShareText: v.ShareText, Crew: v.Persona.Crew}
+	for i := range v.Order {
+		f.Dots = append(f.Dots, i+1 == f.Num)
+	}
+	if p, ok := v.CardPNG[id]; ok {
+		f.PNG = p
+	}
+	if f.Num == len(v.Order) && len(v.CardPNG) > 0 {
+		f.Zip = fmt.Sprintf("wrapped-%d.zip", v.Year)
+	}
+	return f
 }
 
 // slotOf pairs the view with one card ID for the "slot" template, which
@@ -99,9 +134,60 @@ type slotOf struct {
 // statBar is one persona axis drawn as an RPG stat bar; Class picks its
 // colors in style.css.
 type statBar struct {
-	Trait, Level, Class, Axis, Left, Right string
-	Icon                                   template.HTML
-	Fill, Marker                           int
+	Trait, Level, Class, Axis, Lean, Word, WordAt string
+	Left, Right, Icon                             template.HTML
+	Fill, Marker                                  int
+}
+
+// leanWord is the short conclusion drawn above the marker: the trait
+// itself when the person is far toward one pole, "Mostly {trait}" when
+// they lean, and "Balanced" near the cutoff.
+func leanWord(b wrapped.StatBar) string {
+	switch {
+	case b.Fill < wrapped.StrongFill:
+		return "Balanced"
+	case b.Fill < wrapped.LegendaryFill:
+		return "Mostly " + b.Trait
+	default:
+		return b.Trait
+	}
+}
+
+// wordAt shifts a marker label inward when the dot sits near an end, so
+// "Mostly Night" is not clipped.
+func wordAt(marker int) string {
+	switch {
+	case marker <= 14:
+		return "start"
+	case marker >= 86:
+		return "end"
+	}
+	return ""
+}
+
+// poleLabel is an end of a persona axis: a small emoji plus the pole name.
+func poleLabel(name string) template.HTML {
+	return template.HTML(poleEmoji[name] + " " + name)
+}
+
+// poleEmoji follows the original trait icons from earlier Wrapped
+// versions: moon and sun, dagger and shield, bolt and scroll.
+var poleEmoji = map[string]string{
+	"Night": "&#x1F319;", "Day": "&#x2600;&#xFE0F;",
+	"Solo": "&#x1F5E1;&#xFE0F;", "Team": "&#x1F6E1;&#xFE0F;",
+	"Brief": "&#x26A1;", "Chatty": "&#x1F4DC;",
+}
+
+// barLean is "left" or "right" when the marker is off-center, else empty
+// (balanced: neither pole is bold).
+func barLean(marker int) string {
+	switch {
+	case marker < 50:
+		return "left"
+	case marker > 50:
+		return "right"
+	}
+	return ""
 }
 
 // badge is one achievement tile.
@@ -115,11 +201,21 @@ type modelSeg struct {
 	Pct          float64
 }
 
+type modelPeriod struct {
+	Label, Name, Color string
+	Missing            bool
+}
+
 type modelAgent struct {
 	Who       who
 	Per       string
 	Segs      []modelSeg
 	Untracked string
+}
+
+type agentBlock struct {
+	Who  who
+	Segs []modelSeg
 }
 
 type tip struct {
@@ -150,7 +246,40 @@ var refIcons = map[string]template.HTML{"left_pad": "&#x1F9E9;", "bee_movie": "&
 	"star_wars": "&#x2728;", "floppy": "&#x1F4BE;", "harry_potter": "&#x26A1;", "apollo": "&#x1F680;"}
 
 // modelColors color an agent's split in order; Others is gray.
-var modelColors = []string{"#f07818", "#7b4dff", "#18b37e", "#1fb6ff"}
+var modelColors = []string{"#f07818", "#7b4dff", "#18b37e", "#1fb6ff", "#e25c5c", "#c4a000", "#5a6bff"}
+
+func rankedIDs(r wrapped.Report, c wrapped.Card) []string {
+	if ids, ok := c.Vars["ranked_models"].([]string); ok && len(ids) > 0 {
+		return ids
+	}
+	for _, card := range r.Cards {
+		if ids, ok := card.Vars["ranked_models"].([]string); ok && len(ids) > 0 {
+			return ids
+		}
+		if ids, ok := card.Vars["models"].([]string); ok && len(ids) > 0 {
+			return ids
+		}
+	}
+	return nil
+}
+
+func colorFor(model string, seen map[string]string) string {
+	if c, ok := seen[model]; ok {
+		return c
+	}
+	c := modelColors[len(seen)%len(modelColors)]
+	seen[model] = c
+	return c
+}
+
+func legendHas(legend []modelSeg, label string) bool {
+	for _, s := range legend {
+		if s.Label == label {
+			return true
+		}
+	}
+	return false
+}
 
 var tipLook = map[string]struct {
 	label string
@@ -164,10 +293,14 @@ var tipLook = map[string]struct {
 // placeholders until the redrawn persona images replace them one for one.
 func PersonaArtSlot(id string) string { return "persona/" + id + ".svg" }
 
-// PersonaArtFile is where the drawn art for slot id goes when it is present
-// locally. Generated images are never committed, so the file is kept out of
-// git and embedded only when it exists at build time.
+// PersonaArtFile is where the drawn art for slot id goes when it is present.
+// The cover silhouette is committed and always embedded; other generated
+// images stay out of git and are embedded only when they exist at build time.
 func PersonaArtFile(id string) string { return "persona/art/" + id + ".png" }
+
+// StartArt is the cover art on the start page (the mystery silhouette).
+// Without the PNG the start page falls back to the opening art.
+const StartArt = "silhouette"
 
 // art is the drawn art for slot id when it was embedded, else fallback.
 func art(id string, fallback template.URL) template.URL {
@@ -183,6 +316,7 @@ type view struct {
 	Brand      brand
 	Tag        string
 	Opening    template.URL
+	Start      template.URL
 	Questions  []string
 	Subs       []string
 	Note       string
@@ -191,7 +325,7 @@ type view struct {
 	Words      struct {
 		Speaker                           who
 		Quote, Count, CountRest, Footnote string
-		Eq                                wrapped.Equation
+		Book                              string
 	}
 	Crew struct {
 		Speaker         who
@@ -212,33 +346,43 @@ type view struct {
 		Crew                                   int
 	}
 	Tokens struct {
-		Lead, Head, Unit, Exact, Footnote, Bound, Tagline, Stack string
-		RefIcon                                                  template.HTML
-		AtLeast                                                  bool
-		Eq                                                       wrapped.Equation
-		Rows                                                     []tokenRow
+		Lead, Head, Unit, Footnote, Tagline string
+		RefIcon                             template.HTML
+		AtLeast                             bool
+		Eq                                  wrapped.Equation
+		Rows                                []tokenRow
 	}
 	Models struct {
-		Lead, Name, Tried, Footnote string
-		Agents                      []modelAgent
+		Lead, Name, Tried, Footnote, TimeHead string
+		Agents                                []modelAgent
+		Periods                               []modelPeriod
+		Legend                                []modelSeg
+		Flow                                  template.HTML
+	}
+	ByAgent struct {
+		Name, Style, Hero, Short, Footnote string
+		Rows                               []agentBlock
 	}
 	Advice struct {
 		Head, Footnote, Empty string
 		Tips                  []tip
 	}
-	Order     []string
-	Pos       map[string]int
-	Only      string
-	Story     bool
-	HasPNG    bool
-	HasMusic  bool
-	ShareText string
-	SharePNG  string
-	Segments  []int
-	JS        template.JS
-	Prompt    string
-	Pasteable []pasteAgent
-	Name      string
+	Order      []string
+	Pos        map[string]int
+	Only       string
+	Story      bool
+	HasPNG     bool
+	HasMusic   bool
+	ShareText  string
+	SharePNG   string
+	CardPNG    map[string]template.URL
+	Year       int
+	ShareEvery bool
+	Segments   []int
+	JS         template.JS
+	Prompt     string
+	Pasteable  []pasteAgent
+	Name       string
 }
 
 // Options shape the story page: whether card PNGs and music.mp3 sit beside
@@ -251,6 +395,12 @@ type Options struct {
 	// SharePNG is the persona card's PNG, embedded so Share to X can hand
 	// the image to the share sheet or the clipboard from a file:// page.
 	SharePNG []byte
+	// CardPNGs are every card's PNG by card ID, embedded so Save image
+	// works from a file:// page on every card.
+	CardPNGs map[string][]byte
+	// ShareEveryCard puts Share to X on every card's footer, not only the
+	// persona card (option b, for review).
+	ShareEveryCard bool
 }
 
 // quote takes the quoted part of `X says... "..."`.
@@ -300,11 +450,13 @@ func short(s string) string {
 
 func build(r wrapped.Report) view {
 	css, _ := assets.ReadFile("assets/style.css")
-	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year)}
+	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year), Year: r.Year}
 	fennec := dataURL("fennec.svg", "image/svg+xml")
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
+	v.Questions, v.Subs, v.Note = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningNote
 	v.Opening = art("silhouette", dataURL(PersonaArtSlot("silhouette"), "image/svg+xml"))
+	v.Start = art(StartArt, v.Opening)
 	v.Pos = map[string]int{}
 	v.Beats = map[string]*wrapped.Beat{}
 	ids := make([]string, len(wrapped.Personas))
@@ -320,29 +472,23 @@ func build(r wrapped.Report) view {
 		}
 		switch c.ID {
 		case "tokens":
-			v.Tokens.Lead, v.Tokens.Exact, v.Tokens.Footnote = line(c, 0), line(c, 2), c.Footnote
+			v.Tokens.Lead, v.Tokens.Footnote = line(c, 0), c.Footnote
 			head := strings.TrimSuffix(line(c, 1), " tokens.") // "2.4 billion" or "at least 2.4 billion"
 			head, v.Tokens.AtLeast = strings.CutPrefix(head, "at least ")
 			v.Tokens.Eq = equation(c.Vars["compare_eq"])
 			v.Tokens.RefIcon = refIcons[str(c.Vars["compare_ref"])]
-			v.Tokens.Tagline, v.Tokens.Stack = line(c, 4), str(c.Vars["stack_line"])
-			v.Tokens.Head, v.Tokens.Unit, v.Tokens.Bound = head, "tokens.", str(c.Vars["bound_note"])
+			v.Tokens.Tagline = line(c, 3)
+			v.Tokens.Head, v.Tokens.Unit = head, "tokens."
 			if rows, ok := c.Vars["rows"].([]map[string]any); ok {
 				for _, m := range rows {
-					v.Tokens.Rows = append(v.Tokens.Rows, tokenRow{agent(str(m["agent"])), strings.TrimSuffix(str(m["line"]), " tokens"), m["untracked"] == true})
+					share, _ := m["part_pct"].(int)
+					v.Tokens.Rows = append(v.Tokens.Rows, tokenRow{agent(str(m["agent"])), strings.TrimSuffix(str(m["line"]), " tokens"), m["untracked"] == true, max(share, 2)})
 				}
-			}
-		case "opening":
-			v.Note = c.Footnote
-			if t := num(c.Vars["title_lines"]); t > 0 && t < len(c.Lines) {
-				v.Questions, v.Subs = c.Lines[:t], c.Lines[t:]
-			} else if n := len(c.Lines); n >= 2 {
-				v.Questions, v.Subs = c.Lines[:n-1], c.Lines[n-1:]
 			}
 		case "words":
 			v.Words.Speaker, v.Words.Quote, v.Words.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(line(c, 1), " ") // "106,232" / "words to me."
-			v.Words.Eq = equation(c.Vars["book_eq"])
+			v.Words.Book = line(c, 2)                                          // "That's more than The Hobbit."
 		case "crew":
 			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			rows, _ := c.Vars["rows"].([]map[string]any)
@@ -354,17 +500,6 @@ func build(r wrapped.Report) view {
 				}
 				v.Crew.Rows = append(v.Crew.Rows, row{Who: agent(id), Emoji: e, Role: str(m["role"]), Stat: str(m["line"]), Tagline: str(m["tagline"]), Pasted: str(m["pasted_line"]), ID: id})
 			}
-			// Hidden rows the story page fills with a line pasted in the browser.
-			shown := map[string]bool{}
-			for _, x := range v.Crew.Rows {
-				shown[x.ID] = true
-			}
-			for _, id := range wrapped.Agents {
-				if !shown[id] {
-					v.Crew.Rows = append(v.Crew.Rows, row{Who: agent(id), Emoji: emoji[id], Role: crewRole(c, id), ID: id, Hidden: true})
-				}
-				v.Pasteable = append(v.Pasteable, pasteAgent{id, agent(id).Name})
-			}
 		case "rhythm":
 			v.Rhythm.Speaker, v.Rhythm.Quote = agent(c.Speaker), quote(line(c, 0))
 			if day := str(c.Vars["busiest_weekday"]); day != "" {
@@ -375,11 +510,17 @@ func build(r wrapped.Report) view {
 				v.Rhythm.Ticks[hour] = true
 			}
 		case "persona":
-			id := str(c.Vars["persona"])
+			id := wrapped.CanonicalPersona(str(c.Vars["persona"]))
 			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
 			v.Persona.Art = art(id, dataURL(PersonaArtSlot(id), "image/svg+xml"))
 			v.Persona.Verdict = c.Footnote
-			head := line(c, 0) // You're the Raccoon King
+			head := line(c, 0) // You're the Speedrunner
+			if id != str(c.Vars["persona"]) {
+				// A saved card under a retired ID shows the persona that replaced it.
+				np := wrapped.PersonaByID(id)
+				c.Lines = []string{"You're the " + np.Title, np.Praise}
+				head = c.Lines[0]
+			}
 			if name, ok := strings.CutPrefix(head, "You're the "); ok {
 				v.Persona.Lead, v.Persona.Name = "You're the", name
 				v.Persona.Frame = str(c.Vars["callsign"])
@@ -392,32 +533,49 @@ func build(r wrapped.Report) view {
 			for _, b := range bars {
 				look := statLook[b.Trait]
 				ends := wrapped.SpectrumEnds[b.Axis]
-				v.Persona.Bars = append(v.Persona.Bars, statBar{b.Trait, b.Level, look.class, b.Axis, ends[0], ends[1], look.icon, b.Fill, b.Marker})
+				lean := ""
+				if b.Fill >= wrapped.StrongFill {
+					lean = barLean(b.Marker)
+				}
+				v.Persona.Bars = append(v.Persona.Bars, statBar{
+					Trait: b.Trait, Level: b.Level, Class: look.class, Axis: b.Axis, Lean: lean,
+					Word: leanWord(b), WordAt: wordAt(b.Marker),
+					Left: poleLabel(ends[0]), Right: poleLabel(ends[1]), Icon: look.icon, Fill: b.Fill, Marker: b.Marker,
+				})
 			}
 			if badges, ok := c.Vars["badges"].([]wrapped.Badge); ok {
 				for _, b := range badges {
+					if b.Name == "" {
+						continue // a retired or unknown badge has nothing to show
+					}
 					v.Persona.Badges = append(v.Persona.Badges, badge{b.ID, b.Name, b.Perk, b.Tier, badgeIcons[b.ID]})
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
 		case "models":
 			v.Models.Lead, v.Models.Name, v.Models.Tried, v.Models.Footnote = line(c, 0), line(c, 1), line(c, 2), c.Footnote
-			agents, _ := c.Vars["agents"].([]wrapped.AgentModels)
-			for _, a := range agents {
-				m := modelAgent{Who: agent(a.Agent), Per: "by " + a.Per}
-				for i, sh := range a.Split {
-					color := "#c9c9c9"
-					if sh.Model != "others" && i < len(modelColors) {
-						color = modelColors[i]
-					}
-					m.Segs = append(m.Segs, modelSeg{sh.Label, color, sh.Percent})
+			if periods, ok := c.Vars["time_periods"].([]wrapped.ModelPeriod); ok && len(periods) > 0 {
+				v.Models.TimeHead = str(c.Vars["time_headline"])
+				rank := rankedIDs(r, c)
+				v.Models.Flow = columnsSVG(periods, rank)
+				v.Models.Legend = columnLegend(periods, rank)
+				for _, p := range periods {
+					v.Models.Periods = append(v.Models.Periods, modelPeriod{Label: p.Label, Name: p.Name, Missing: p.Missing})
 				}
-				v.Models.Agents = append(v.Models.Agents, m)
 			}
-			if ids, ok := c.Vars["untracked"].([]string); ok {
-				for _, id := range ids {
-					v.Models.Agents = append(v.Models.Agents, modelAgent{Who: agent(id), Untracked: wrapped.NotTracked})
+		case "models_by_agent":
+			v.ByAgent.Name, v.ByAgent.Style, v.ByAgent.Hero, v.ByAgent.Footnote = line(c, 0), line(c, 1), line(c, 2), c.Footnote
+			if s, ok := c.Vars["short_note"].(string); ok {
+				v.ByAgent.Short = s
+			}
+			rows, _ := c.Vars["rows"].([]wrapped.AgentModels)
+			colors := colorsByRank(rankedIDs(r, c))
+			for _, row := range rows {
+				block := agentBlock{Who: agent(row.Agent)}
+				for _, sh := range row.Split {
+					block.Segs = append(block.Segs, modelSeg{Label: sh.Label, Color: colorOf(sh.Model, colors), Pct: sh.Percent})
 				}
+				v.ByAgent.Rows = append(v.ByAgent.Rows, block)
 			}
 		case "advice":
 			v.Advice.Head, v.Advice.Footnote = line(c, 0), c.Footnote
@@ -458,6 +616,13 @@ func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	v.Name = opt.Name
 	if len(opt.SharePNG) > 0 {
 		v.SharePNG = "data:image/png;base64," + base64.StdEncoding.EncodeToString(opt.SharePNG)
+	}
+	v.ShareEvery, v.CardPNG = opt.ShareEveryCard, map[string]template.URL{}
+	for id, p := range opt.CardPNGs {
+		v.CardPNG[id] = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(p))
+	}
+	if v.SharePNG != "" && v.CardPNG["persona"] == "" {
+		v.CardPNG["persona"] = template.URL(v.SharePNG)
 	}
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "deck", v)

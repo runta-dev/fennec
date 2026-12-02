@@ -1,6 +1,7 @@
 package wrapped
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -77,11 +78,11 @@ func TestEveryPersonaMapping(t *testing.T) {
 	want := map[[3]bool]string{
 		{false, false, false}: "speedrunner", {false, false, true}: "storyteller",
 		{false, true, false}: "conductor", {false, true, true}: "dungeon_master",
-		{true, false, false}: "midnight_tinkerer", {true, false, true}: "night_philosopher",
-		{true, true, false}: "raccoon_king", {true, true, true}: "vampire_ceo",
+		{true, false, false}: "midnight_tinker", {true, false, true}: "night_philosopher",
+		{true, true, false}: "dj", {true, true, true}: "vampire_ceo",
 	}
 	names := map[string]string{"speedrunner": "Speedrunner", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Dungeon Master",
-		"midnight_tinkerer": "Midnight Tinkerer", "night_philosopher": "Night Philosopher", "raccoon_king": "Raccoon King", "vampire_ceo": "Vampire CEO"}
+		"midnight_tinker": "Midnight Tinker", "night_philosopher": "Night Philosopher", "dj": DJTitle, "vampire_ceo": "Vampire CEO"}
 	if len(Personas) != 8 {
 		t.Fatal("persona count")
 	}
@@ -232,13 +233,9 @@ func TestBeatsHaveNoDigits(t *testing.T) {
 		}
 	}
 	// Card one holds no digits either.
-	for _, c := range buildCards(Report{Agents: map[string]Stats{}}) {
-		if c.ID == "opening" {
-			for _, l := range append(c.Lines, c.Footnote) {
-				if anyDigit.MatchString(l) {
-					t.Errorf("%s line %q", c.ID, l)
-				}
-			}
+	for _, l := range append(append(append([]string{}, OpeningTitle...), OpeningLines...), OpeningNote) {
+		if anyDigit.MatchString(l) {
+			t.Errorf("opening line %q", l)
 		}
 	}
 }
@@ -249,12 +246,12 @@ func TestCardOrder(t *testing.T) {
 	for _, c := range buildCards(r) {
 		ids = append(ids, c.ID)
 	}
-	if !slices.Equal(ids, []string{"opening", "tokens", "words", "crew", "rhythm", "persona", "advice"}) {
+	if !slices.Equal(ids, []string{"tokens", "words", "crew", "rhythm", "persona", "advice"}) {
 		t.Fatalf("order %v", ids)
 	}
-	o := cardByIDIn(buildCards(r), "opening")
-	if !slices.Equal(o.Lines, []string{"Your agents have", "been talking.", "About you.", "All year.", "It's all good things."}) || o.Vars["title_lines"] != 2 || anyDigit.MatchString(strings.Join(o.Lines, " ")) {
-		t.Fatalf("opening %q", o.Lines)
+	// The opening is the first page, not a card.
+	if !slices.Equal(OpeningTitle, []string{"Your agents have", "been talking."}) || !slices.Equal(OpeningLines, []string{"About you,", "all year,", "and it's all good things..."}) {
+		t.Fatalf("opening %q %q", OpeningTitle, OpeningLines)
 	}
 	// Nothing fired for an empty year: the advice card has only its fallback line.
 	adv := cardByIDIn(buildCards(r), "advice")
@@ -270,12 +267,13 @@ func TestCardOrder(t *testing.T) {
 
 func TestParsePasted(t *testing.T) {
 	for text, want := range map[string][3]string{
-		"conductor | Keeps the crew moving.":     {"conductor", "Keeps the crew moving.", ""},
-		"  `raccoon_king` |  Night shift hero. ": {"raccoon_king", "Night shift hero.", ""},
-		"Keeps the crew moving.":                 {"", "Keeps the crew moving.", ""},
-		"steady_builder | Old ids are gone.":     {"", "", "unknown persona"},
-		"conductor | Took 3 tries.":              {"", "", "must not contain numbers"},
-		"conductor |":                            {"", "", "empty"},
+		"conductor | Keeps the crew moving.": {"conductor", "Keeps the crew moving.", ""},
+		"  `dj` |  Night shift hero. ":       {"dj", "Night shift hero.", ""},
+		"raccoon_king | Old id still works.": {"dj", "Old id still works.", ""},
+		"Keeps the crew moving.":             {"", "Keeps the crew moving.", ""},
+		"steady_builder | Old ids are gone.": {"", "", "unknown persona"},
+		"conductor | Took 3 tries.":          {"", "", "must not contain numbers"},
+		"conductor |":                        {"", "", "empty"},
 	} {
 		id, line, err := ParsePasted(text)
 		got := [3]string{id, line, ""}
@@ -301,7 +299,7 @@ func tipsFor(r Report) []string {
 // threshold, with a digit-free because line; none firing gives the fallback.
 func TestTips(t *testing.T) {
 	for _, tip := range Tips {
-		if anyDigit.MatchString(tip.Text) || tip.Rule == "" || tip.Card != "tokens" && tip.Card != "words" {
+		if anyDigit.MatchString(tip.Text) || tip.Rule == "" || !slices.Contains([]string{"tokens", "words", "crew", "rhythm"}, tip.Card) {
 			t.Errorf("%s: bad tip", tip.ID)
 		}
 	}
@@ -309,8 +307,13 @@ func TestTips(t *testing.T) {
 		Total: 100}, ByAgent: map[string]DayNight{"codex": {Total: DominantAgentPercent}, "claude": {Total: 100 - DominantAgentPercent}}}},
 		Habits: &Habits{Reexplain: &Reexplain{Continuations: ReexplainMinSessions, ContinuationLongOpening: 2}}}
 	at.personaIn.Messages, at.personaIn.MedianUnits = 10, ChattyMedianUnits
-	if got := tipsFor(at); !slices.Equal(got, []string{"marathon_sessions", "night_tokens", "one_agent_tokens", "reexplaining", "rich_context"}) {
+	// Five tips fire at these thresholds; the card keeps the first four
+	// in Tips order so the playbook never overflows the footer.
+	if got := tipsFor(at); !slices.Equal(got, []string{"marathon_sessions", "night_tokens", "one_agent_tokens", "reexplaining"}) {
 		t.Fatalf("at thresholds %v", got)
+	}
+	if n := len(tipsFor(at)); n > AdviceMaxTips {
+		t.Fatalf("playbook has %d tips, max %d", n, AdviceMaxTips)
 	}
 	for _, m := range adviceCard(at).Vars["tips"].([]map[string]any) {
 		if b := m["because"].(string); !strings.HasPrefix(b, "Because ") || anyDigit.MatchString(b) {
@@ -320,8 +323,15 @@ func TestTips(t *testing.T) {
 	if b := adviceCard(at).Vars["tips"].([]map[string]any)[2]["because"]; b != "Because Codex burned most of the tokens your logs recorded." {
 		t.Fatalf("one agent because %q", b)
 	}
-	if b := adviceCard(at).Vars["tips"].([]map[string]any)[4]["because"]; b != "Because your typical message runs past twenty words." {
-		t.Fatalf("rich because %q", b)
+	var richBecause string
+	for _, tip := range Tips {
+		if tip.ID == "rich_context" {
+			richBecause = tip.Because(at)
+			break
+		}
+	}
+	if richBecause != "Because your typical message runs past twenty words." {
+		t.Fatalf("rich because %q", richBecause)
 	}
 	// One below every threshold: nothing fires, and the fallback shows.
 	below := at
@@ -335,5 +345,95 @@ func TestTips(t *testing.T) {
 	below.personaIn.MedianUnits = BriefMedianUnits - 1
 	if got := tipsFor(below); !slices.Equal(got, []string{"short_asks"}) || adviceCard(below).Vars["tips"].([]map[string]any)[0]["because"] != "Because your typical message is under eight words." {
 		t.Fatalf("short %v", got)
+	}
+}
+
+// The crew and rhythm takeaways are playbook tips now, each firing at its
+// own threshold and not one step below.
+func TestMovedTips(t *testing.T) {
+	fires := func(id string, r Report) bool {
+		for _, tip := range Tips {
+			if tip.ID == id {
+				return tip.Fires(r)
+			}
+		}
+		t.Fatalf("no tip %s", id)
+		return false
+	}
+	night := Report{Total: Stats{Events: 100}}
+	night.Total.HourHistogram[23] = 30
+	weekend := Report{Total: Stats{Events: 100, weekday: [7]int{20, 0, 0, 0, 0, 0, 15}}}
+	cases := []struct {
+		id        string
+		at, below Report
+	}{
+		{"parallel_sessions", Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: TeamOverlapCutoff}}, Report{Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: TeamOverlapCutoff - 1}}},
+		{"late_nights", night, Report{Total: Stats{Events: 101, HourHistogram: night.Total.HourHistogram}}},
+		{"weekend_builds", weekend, Report{Total: Stats{Events: 101, weekday: weekend.Total.weekday}}},
+		{"long_focus", Report{Total: Stats{LongestFocusMinutes: LongFocusMinutes}}, Report{Total: Stats{LongestFocusMinutes: LongFocusMinutes - 1}}},
+	}
+	for _, c := range cases {
+		if !fires(c.id, c.at) || fires(c.id, c.below) {
+			t.Errorf("%s threshold", c.id)
+		}
+	}
+}
+
+// Raccoon King is now the dj persona (DJTitle): the old ID still resolves everywhere, in
+// saved JSON and in pasted lines, and never comes back out.
+func TestNightDJAlias(t *testing.T) {
+	if p := persona("raccoon_king"); p.ID != "dj" || p.Title != DJTitle || p.Praise != "You drop commands. Your agents drop results." || !knownPersona("raccoon_king") {
+		t.Fatalf("alias %+v", p)
+	}
+	var got PersonaResult
+	saved := `{"persona":"raccoon_king","axes":null,"title":"Raccoon King","art":"raccoon_king","praise":"Lights out, crew out. You rule the night shift."}`
+	if err := json.Unmarshal([]byte(saved), &got); err != nil || got != (PersonaResult{Persona: "dj", Title: DJTitle, Art: "dj", Praise: "You drop commands. Your agents drop results."}) {
+		t.Fatalf("saved result %+v %v", got, err)
+	}
+	var r Report
+	if err := json.Unmarshal([]byte(`{"year":2026,"persona":`+saved+`}`), &r); err != nil || r.Persona.Persona != "dj" {
+		t.Fatalf("saved report %+v %v", r.Persona, err)
+	}
+	for _, old := range []string{"raccoon_king", "night_dj", "afterhours_dj", "dj"} {
+		if id, line, err := ParsePasted(old + " | Old id."); err != nil || id != "dj" || line != "Old id." {
+			t.Fatalf("pasted %s: %q %q %v", old, id, line, err)
+		}
+	}
+	if DJTitle != "Afterhours DJ" {
+		t.Fatalf("title %q", DJTitle)
+	}
+	for _, p := range Personas {
+		if strings.Contains(strings.ToLower(p.ID+p.Title+p.Praise), "raccoon") {
+			t.Fatal("raccoon is back in the personas")
+		}
+	}
+}
+
+// The persona and its bars come from the same axes: over a grid of
+// inputs, each bar's trait is the persona's side and its marker sits on
+// that side of the cutoff, so a night persona never shows a day bar.
+func TestBarsMatchPersona(t *testing.T) {
+	for timed := 0; timed <= 40; timed += 8 {
+		for night := 0; night <= timed; night++ {
+			for _, ov := range []int{0, 24, 25, 26, 100} {
+				for _, top := range []int{4, 3, 2} {
+					for _, units := range []int{0, 19, 20, 21, 90} {
+						in := PersonaInput{Messages: 5, TimedMessages: timed, NightMessages: night, ActiveMinutes: 100, OverlapMinutes: ov,
+							Sessions: 4, TopAgentSessions: top, MedianUnits: units}
+						res := Choose(in)
+						p := persona(res.Persona)
+						bars := StatBars(res.Axes, p.Night, p.Team, p.Chatty)
+						for i, side := range []bool{p.Night, p.Team, p.Chatty} {
+							ends := SpectrumEnds[bars[i].Axis]
+							left := bars[i].Trait == ends[0]
+							if want := map[bool]string{true: ends[0], false: ends[1]}[i == 0 == side]; bars[i].Trait != want ||
+								left && bars[i].Marker > 50 || !left && bars[i].Marker < 50 {
+								t.Fatalf("%+v: persona %s bar %+v", in, p.ID, bars[i])
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }

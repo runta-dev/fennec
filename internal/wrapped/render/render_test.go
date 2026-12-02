@@ -7,10 +7,8 @@ import (
 	"html/template"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,13 +51,13 @@ func TestDeckIsLocalStory(t *testing.T) {
 		t.Fatal("share intent must be behind the click handler only")
 	}
 	for _, want := range []string{`class="bars"`, `class="seg"`, "ArrowRight", "ArrowLeft", "touchstart", "touchend", "prefers-reduced-motion",
-		`<audio id="music" loop preload="none" src="music.mp3">`, "fenWrappedMuted", `id="go"`, `<button type="button" class="btn" id="save">Save image</button>`, "Share to X", "attach the image you saved"} {
+		`<audio id="music" loop preload="none" src="music.mp3">`, "fenWrappedMuted", `id="go"`, `class="sv" data-png="data:image/png;base64,`, "Share to X"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	// Saving uses the in-page PNG as a blob URL; a file:// page may not download a sibling file.
-	if regexp.MustCompile(`card-[0-9]+\.png`).MatchString(html) || !strings.Contains(html, "var blob=pngBlob();if(blob){download(blob);") ||
+	if regexp.MustCompile(`card-[0-9]+\.png`).MatchString(html) || !strings.Contains(html, "var blob=pngBlob(sv);if(blob){download(blob,") ||
 		!strings.Contains(html, "URL.createObjectURL(blob)") || !strings.Contains(html, "URL.revokeObjectURL(u)") {
 		t.Fatal("save must use the in-page PNG, never a card file link")
 	}
@@ -80,21 +78,28 @@ func TestDeckWithoutMusicOrPNG(t *testing.T) {
 	}
 }
 
-func TestCardOneHasNoNumbers(t *testing.T) {
-	page, err := Card(report(t), 1)
+func TestFirstPage(t *testing.T) {
+	page, err := Deck(report(t), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	section := regexp.MustCompile(`(?s)<section.*</section>`).FindString(string(page))
-	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(section, " "))
-	if section == "" || regexp.MustCompile(`[0-9]`).MatchString(visible) || !strings.Contains(visible, "Your agents have") || !strings.Contains(visible, "been talking.") ||
-		!strings.Contains(visible, "About you.") || !strings.Contains(visible, "All year.") || !strings.Contains(visible, "It's all good things.") ||
-		!strings.Contains(section, `<div class="subs"><div>About you.</div><div>All year.</div><div>It&#39;s all good things.</div></div>`) ||
+	start := regexp.MustCompile(`(?s)<div id="start".*?<script>`).FindString(string(page))
+	// The shared header carries the year, the one allowed number here.
+	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(noHeader(start), " "))
+	for _, want := range []string{"Your agents have", "been talking.", "About you,", "all year,", "and it's all good things...", "Read from logs already on your computer. No agents asked, no tokens used.", "Start", "Sharing as"} {
+		if !strings.Contains(visible, want) {
+			t.Errorf("first page lacks %q", want)
+		}
+	}
+	if regexp.MustCompile(`[0-9]`).MatchString(visible) || strings.Contains(string(page), "Add a line") || strings.Contains(string(page), `class="paste"`) ||
+		strings.Contains(string(page), `class="card c1"`) || !strings.Contains(start, `id="nm"`) || strings.Contains(start, `class="spot"`) || !strings.Contains(start, `<img class="sil"`) ||
+		!strings.Contains(start, `<section class="card first on"`) || !strings.Contains(start, `<div class="top">`) || !strings.Contains(start, `<div class="foot">`) ||
+		!strings.Contains(start, `<div class="label">Your year</div>`) ||
 		strings.Contains(strings.ToLower(string(page)), "agent persona") {
-		t.Fatalf("card 1 text %q", visible)
+		t.Fatalf("first page %q", visible)
 	}
 	r := report(t)
-	for n := 2; n <= Cards(r); n++ {
+	for n := 1; n <= Cards(r); n++ {
 		p, err := Card(r, n)
 		if err != nil || network.Match(p) || strings.Contains(string(p), "<script") || strings.Contains(string(p), "Share to X") {
 			t.Fatalf("card %d: %v", n, err)
@@ -104,19 +109,20 @@ func TestCardOneHasNoNumbers(t *testing.T) {
 
 func TestCardCopyAndArt(t *testing.T) {
 	r := report(t)
-	p, _ := Card(r, 2)
-	if !strings.Contains(string(p), "36</span> words to me.") || !strings.Contains(string(p), "Counted by Claude") {
+	p, _ := Card(r, pos(r, "words"))
+	if !strings.Contains(string(p), "36</span> words to me.") {
 		t.Fatal("words card")
 	}
 	p, _ = Card(r, pos(r, "persona"))
-	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), "Your crew agrees.") || !strings.Contains(string(p), `<div class="stats">`) ||
+	if !strings.Contains(string(p), "data:image/svg&#43;xml;base64,") || !strings.Contains(string(p), `<div class="stats">`) ||
 		!strings.Contains(string(p), "You&#39;re the") || !strings.Contains(string(p), `<div class="frame">They gave you a callsign.</div><div class="lede">You&#39;re the</div>`) || !strings.Contains(string(p), `data-slot="assets/persona/`+r.Persona.Persona+`.svg"`) {
 		t.Fatal("persona card")
 	}
-	// Three RPG stat bars with a word level each, no numbers shown; no stats row.
+	// Three spectrums with poles at both ends; no conclusion word on the left, no numbers.
 	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(regexp.MustCompile(`(?s)<div class="stats">.*?(<div class="ach">|<div class="foot">)`).FindString(string(p)), " "))
 	if strings.Count(string(p), `<div class="sb `) != 3 || regexp.MustCompile(`[0-9]`).MatchString(visible) || strings.Contains(string(p), `class="row"`) ||
-		!regexp.MustCompile(`(Legendary|Epic|Strong|Rising)`).MatchString(visible) {
+		strings.Contains(string(p), `class="sn"`) || strings.Contains(string(p), `class="lv"`) ||
+		!strings.Contains(visible, "Night") || !strings.Contains(visible, "Day") {
 		t.Fatalf("stat bars %q", visible)
 	}
 	// The persona reveal is the share card, second to last; the advice card follows it.
@@ -125,7 +131,7 @@ func TestCardCopyAndArt(t *testing.T) {
 	}
 	deck, _ := Deck(r, Options{PNG: true, SharePNG: []byte("\x89PNG")})
 	reveal := regexp.MustCompile(`(?s)<section class="card c5".*?</section>`).FindString(string(deck))
-	if !strings.Contains(reveal, `id="share"`) || !strings.Contains(reveal, `id="save"`) || strings.Contains(string(deck), "That&#39;s your year.") || strings.Contains(string(deck), `class="card cf"`) {
+	if !strings.Contains(reveal, `id="share"`) || !strings.Contains(reveal, `class="sv"`) || strings.Contains(string(deck), "That&#39;s your year.") || strings.Contains(string(deck), `class="card cf"`) {
 		t.Fatal("share action is not on the persona card")
 	}
 	if got := ShareText(r); !strings.Contains(got, ": I'm the "+r.Persona.Title+". ") {
@@ -167,59 +173,15 @@ func TestPastedRowsAndPrompt(t *testing.T) {
 	page, _ := Deck(r, Options{})
 	html := string(page)
 	if !strings.Contains(html, `data-agent="grok">`) || !strings.Contains(html, "&ldquo;Keeps the whole studio humming.&rdquo;") ||
-		!strings.Contains(html, `data-agent="pi" hidden`) || !strings.Contains(html, "How to ask your") || !strings.Contains(html, "raccoon_king (Raccoon King)") ||
-		!strings.Contains(html, `data-personas="speedrunner,storyteller,conductor,dungeon_master,midnight_tinkerer,night_philosopher,raccoon_king,vampire_ceo"`) {
-		t.Fatal("pasted row or prompt missing")
+		strings.Contains(html, `data-agent="pi" hidden`) || strings.Contains(html, "How to ask your") {
+		t.Fatal("pasted row missing, or the paste form is back")
 	}
-	if p, _ := Card(r, 3); !strings.Contains(string(p), "Keeps the whole studio humming.") {
+	if p, _ := Card(r, pos(r, "crew")); !strings.Contains(string(p), "Keeps the whole studio humming.") {
 		t.Fatal("PNG card lacks the pasted line")
 	}
 	// The pasted agent counts: Claude plus Grok is a crew of two everywhere.
 	if got := wrapped.CrewSize(r); got != 2 || !strings.Contains(ShareText(r), " with 2 agents ") || !strings.Contains(html, `data-crew="2"`) {
 		t.Fatalf("crew count %d %q", got, ShareText(r))
-	}
-}
-
-// TestBrowserCheckMatchesGo runs the story page's check() under node, when
-// installed, against the same cases as wrapped.ValidateLine.
-func TestBrowserCheckMatchesGo(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not installed")
-	}
-	js, _ := assets.ReadFile("assets/story.js")
-	fn := regexp.MustCompile(`(?s)function check\(line\)\{.*?\n  \}`).Find(js)
-	if fn == nil {
-		t.Fatal("check() not found")
-	}
-	pasted := regexp.MustCompile(`(?s)function pasted\(text,ids\)\{.*?\n  \}`).Find(js)
-	if pasted == nil {
-		t.Fatal("pasted() not found")
-	}
-	ids := make([]string, len(wrapped.Personas))
-	for i, p := range wrapped.Personas {
-		ids[i] = strconv.Quote(p.ID)
-	}
-	cases := []string{"Keeps the whole studio humming.", "", "two\nlines", strings.Repeat("a", 121), strings.Repeat("a", 120), "Top 1", "Top \u0661",
-		"conductor | Keeps the crew moving.", " `vampire_ceo` | Sunrise suits you. ", "steady_builder | Old ids are gone.", "wizard | Magic.", "conductor |", "raccoon_king | Took 3 tries.", "| No id."}
-	for _, c := range cases {
-		script := string(fn) + "\n" + string(pasted) + "\nvar g=pasted(" + strconv.Quote(c) + ",[" + strings.Join(ids, ",") + "]);" +
-			"process.stdout.write((check(" + strconv.Quote(c) + ")?'bad':'ok')+'\\t'+(g.err?'bad':'ok:'+g.persona+':'+g.line))"
-		out, err := exec.Command(node, "-e", script).Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		gotCheck, gotPasted, _ := strings.Cut(string(out), "\t")
-		if goOK := wrapped.ValidateLine(c) == nil; goOK != (gotCheck == "ok") {
-			t.Errorf("%q: go %v, browser %s", c, goOK, gotCheck)
-		}
-		want := "bad"
-		if id, line, err := wrapped.ParsePasted(c); err == nil {
-			want = "ok:" + id + ":" + line
-		}
-		if gotPasted != want {
-			t.Errorf("pasted %q: go %q, browser %q", c, want, gotPasted)
-		}
 	}
 }
 
@@ -230,23 +192,27 @@ func TestTokensCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(page)
-	for _, want := range []string{`id="card-2"><div class="wrap">`, `<b>02</b> / Your tokens`, `<b>03</b> / Your words`, `<b>06</b> / Your models`, `<b>07</b> / Your persona`, `<b>08</b> / Your playbook`,
-		">903 million<", `902,500,000 tokens</span> <span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.", "Printed out, that&#39;s a stack about 36 giraffes tall.", "902,500,000 tokens, as their own logs counted them.", "from the Claude logs on this computer."} {
+	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, `<b>05</b> / Your models`, `<b>06</b> / Your persona`, `<b>07</b> / Your playbook`,
+		">903 million<", `<span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.",
+		"<div class=\"note\">Counted from local input, output and cached token logs.</div>"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("deck lacks %q", want)
 		}
 	}
-	if strings.Count(html, `class="seg"`) != 8 || Cards(r) != 8 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
+	// The total shows once: no exact count, no stack line, no per-agent counts.
+	tokens := html[strings.Index(html, `<section class="card ct"`):]
+	tokens = tokens[:strings.Index(tokens, "</section>")]
+	if strings.Contains(tokens, "902,500,000") || strings.Contains(tokens, "giraffes") || strings.Contains(tokens, "</b> tokens") || strings.Count(tokens, `class="bk eq`) != 1 || !strings.Contains(tokens, `<span class="shr"><i style="width:100%"></i></span>`) {
+		t.Errorf("tokens card repeats the total %q", tokens)
+	}
+	if strings.Count(html, `class="seg"`) != 7 || Cards(r) != 7 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
 		t.Fatalf("segments %d", strings.Count(html, `class="seg"`))
 	}
-	if p, _ := Card(r, 2); !strings.Contains(string(p), "Your tokens") || strings.Contains(string(p), "Your words") {
-		t.Fatal("card 2 is not the tokens card")
+	if p, _ := Card(r, 1); !strings.Contains(string(p), "Your tokens") || strings.Contains(string(p), "Your words") {
+		t.Fatal("card 1 is not the tokens card")
 	}
-	if p, _ := Card(r, 1); regexp.MustCompile(`[0-9]`).MatchString(stripTags(string(p))) {
-		t.Fatal("card 1 shows a number")
-	}
-	if _, err := Card(r, 9); err == nil {
-		t.Fatal("card 9 rendered")
+	if _, err := Card(r, 8); err == nil {
+		t.Fatal("card 8 rendered")
 	}
 }
 
@@ -294,7 +260,7 @@ func TestNameStaysOutOfJSON(t *testing.T) {
 	}
 	page, _ := os.ReadFile(filepath.Join(dir, "index.html"))
 	html := string(page)
-	if !strings.Contains(html, `id="nm" value="Fixture Sharer"`) || !strings.Contains(html, `id="asn"`) || !strings.Contains(html, "fenWrappedName") {
+	if !strings.Contains(html, `id="nm" value="Fixture Sharer"`) || !strings.Contains(html, "fenWrappedName") {
 		t.Fatal("name field missing from the page")
 	}
 	if share := regexp.MustCompile(`data-share="[^"]*"`).FindString(html); share == "" || strings.Contains(share, "Fixture") || !strings.Contains(share, "My Agents Wrapped") {
@@ -319,8 +285,8 @@ func TestPersonaArtSlots(t *testing.T) {
 	}
 }
 
-// Each stat card shows its insight, with no digits in it; crew and rhythm
-// keep their takeaway, and the advice card collects the tokens and words ones.
+// Each data card shows its insight, with no digits in it, and no advice:
+// no takeaway and no "Because" line on any card but the playbook.
 func TestStatCardsShowBeats(t *testing.T) {
 	r := report(t)
 	advice, _ := Card(r, pos(r, "advice"))
@@ -328,18 +294,32 @@ func TestStatCardsShowBeats(t *testing.T) {
 		p, _ := Card(r, n)
 		id := r.Cards[n-1].ID
 		beats := regexp.MustCompile(`(?s)<div class="beats">.*?</div></div>`).FindString(string(p))
-		if b := r.Cards[n-1].Beat; b != nil {
-			keeps := id == "crew" || id == "rhythm"
-			// The advice card holds exactly the takeaways moved off their cards.
-			if strings.Contains(string(advice), html.EscapeString(b.Takeaway)) == keeps {
-				t.Errorf("advice and the %s takeaway: keeps=%v", id, keeps)
+		if id != "advice" {
+			for _, tip := range wrapped.Tips {
+				if strings.Contains(string(p), html.EscapeString(tip.Text)) {
+					t.Errorf("%s shows the %s tip", id, tip.ID)
+				}
 			}
-			if !strings.Contains(beats, html.EscapeString(b.Insight)) || strings.Contains(beats, html.EscapeString(b.Takeaway)) != keeps ||
+			if strings.Contains(string(p), `class="tk"`) || strings.Contains(string(p), `class="bc"`) || strings.Contains(string(p), "Because ") {
+				t.Errorf("%s shows advice", id)
+			}
+		}
+		if b := r.Cards[n-1].Beat; b != nil {
+			if strings.Contains(string(p), html.EscapeString(b.Takeaway)) {
+				t.Errorf("%s shows its takeaway", id)
+			}
+			if !strings.Contains(beats, html.EscapeString(b.Insight)) ||
 				regexp.MustCompile(`[0-9]`).MatchString(html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(beats, " "))) {
 				t.Errorf("%s beats %q", id, beats)
 			}
 		} else if beats != "" {
 			t.Errorf("%s has beats", id)
+		}
+	}
+	// Every tip that fired sits on the playbook card instead.
+	for _, m := range r.Cards[pos(r, "advice")-1].Vars["tips"].([]map[string]any) {
+		if !strings.Contains(string(advice), html.EscapeString(m["takeaway"].(string))) {
+			t.Errorf("playbook lacks %v", m["id"])
 		}
 	}
 }
@@ -369,27 +349,77 @@ func pos(r wrapped.Report, id string) int {
 	return 0
 }
 
-// The models card names the most-used model and splits each agent with bars; no
-// percentages are printed.
+// The models card names the most-used model; a one-month span is hero only,
+// with no time chart. The by-agent card follows, with a head count and splits.
 func TestModelsCardRender(t *testing.T) {
-	r := report(t, `{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}}`)
+	r := report(t,
+		`{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}}`,
+		`{"type":"assistant","uuid":"r2","timestamp":"2026-09-02T14:30:00Z","message":{"id":"m2","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}}`,
+		`{"type":"assistant","uuid":"r3","timestamp":"2026-09-03T14:30:00Z","message":{"id":"m3","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}}`,
+	)
 	n := pos(r, "models")
-	if n == 0 || n != pos(r, "persona")-1 {
-		t.Fatalf("models card at %d", n)
+	if n == 0 || n != pos(r, "models_by_agent")-1 || pos(r, "models_by_agent") != pos(r, "persona")-1 {
+		t.Fatalf("models at %d by-agent at %d persona at %d", n, pos(r, "models_by_agent"), pos(r, "persona"))
 	}
 	p, _ := Card(r, n)
-	if !strings.Contains(string(p), "Your most-used model") || !strings.Contains(string(p), ">Claude Fixture 1<") || !strings.Contains(string(p), `<div class="sbar"><i style="width:100%;background:#f07818">`) ||
-		strings.Contains(stripTags(string(p)), "%") {
+	html := string(p)
+	if !strings.Contains(html, "Your most-used model") || !strings.Contains(html, ">Claude Fixture 1<") ||
+		strings.Contains(html, `<svg`) || strings.Contains(html, `class="sbar"`) || strings.Contains(stripTags(html), "%") {
 		t.Fatal("models card")
+	}
+	p, _ = Card(r, pos(r, "models_by_agent"))
+	html = string(p)
+	if !strings.Contains(html, "By agent") || !strings.Contains(html, wrapped.PuristName) ||
+		!strings.Contains(html, wrapped.PuristLine) || !strings.Contains(html, "1 agent · 1 model") ||
+		!strings.Contains(html, "Claude Fixture 1") || !strings.Contains(html, "100%") ||
+		!strings.Contains(html, `<div class="sbar"><i style="width:100%;background:#f07818">`) ||
+		!strings.Contains(html, "Each figure is within that agent.") {
+		t.Fatal("by-agent card")
 	}
 }
 
 // The story page has a pause control; a card PNG never does.
+func TestModelsCardTimeRender(t *testing.T) {
+	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "models", TemplateID: "models_v1",
+		Lines:    []string{"Your most-used model", "GPT 5.3", "You tried three models this year."},
+		Footnote: "Split by tokens where the logs count them per model, else by turns, replies or sessions. " + wrapped.ClaudeCleanupNote,
+		Vars: map[string]any{
+			"time_grain":    wrapped.TimeGrainMonth,
+			"time_headline": "Sep you mostly used GPT 5.3; by Dec it was Claude Opus 4.5",
+			"time_periods": []wrapped.ModelPeriod{
+				{Key: "2026-09", Label: "Sep", Model: "gpt-5.3", Name: "GPT 5.3", Parts: []wrapped.ModelShare{{Model: "gpt-5.3", Label: "GPT 5.3", Percent: 80}, {Model: "grok-code", Label: "Grok Code", Percent: 20}}},
+				{Key: "2026-10", Label: "Oct", Missing: true, Name: wrapped.NotInLocalHistory},
+				{Key: "2026-11", Label: "Nov", Model: "claude-opus-4-5", Name: "Claude Opus 4.5", Parts: []wrapped.ModelShare{{Model: "claude-opus-4-5", Label: "Claude Opus 4.5", Percent: 60}, {Model: "gpt-5.3", Label: "GPT 5.3", Percent: 40}}},
+				{Key: "2026-12", Label: "Dec so far", Model: "claude-opus-4-5", Name: "Claude Opus 4.5", Parts: []wrapped.ModelShare{{Model: "claude-opus-4-5", Label: "Claude Opus 4.5", Percent: 100}}},
+			},
+		}}}}
+	page, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(page)
+	for _, want := range []string{"Sep you mostly used GPT 5.3; by Dec it was Claude Opus 4.5", "Sep", "GPT 5.3", "Oct", "not in local history", "Nov", "Claude Opus 4.5", "Dec so far",
+		wrapped.ClaudeCleanupNote, `<svg class="cols"`, `fill="#f07818"`, `fill="#7b4dff"`, `<rect class="gap"`, `fill="` + lighten("#7b4dff", 0.5) + `"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("models time card lacks %q", want)
+		}
+	}
+	if strings.Contains(html, "no usage") || strings.Contains(html, "AI") || strings.Contains(html, "How your models shifted") ||
+		strings.Contains(html, "You switched from") || strings.Contains(html, `class="sbar"`) || strings.Contains(html, `class="chip`) ||
+		strings.Contains(html, "<path") || strings.Contains(html, `class="col hit"`) || strings.Contains(html, `opacity="0.55"`) ||
+		strings.Contains(html, `<text class="top"`) {
+		t.Error("forbidden copy")
+	}
+	if !strings.Contains(html, `class="seg name"`) || !strings.Contains(html, ">GPT 5.3<") || !strings.Contains(html, ">80%<") {
+		t.Error("top model name should sit inside its segment")
+	}
+}
+
 func TestPauseControl(t *testing.T) {
 	r := report(t)
 	deck, _ := Deck(r, Options{PNG: true})
 	page := string(deck)
-	if !strings.Contains(page, `<button type="button" id="pause" aria-pressed="false" aria-label="Pause">`) ||
+	if !strings.Contains(page, `<button type="button" class="pz" aria-pressed="false" aria-label="Pause">`) ||
 		!strings.Contains(page, ".paused .seg.now i{animation-play-state:paused}") || !strings.Contains(page, "e.key===' '") ||
 		!strings.Contains(page, "pointerdown") {
 		t.Fatal("deck lacks the pause control")
@@ -405,27 +435,49 @@ func TestPauseControl(t *testing.T) {
 // from local records, and lists the untracked agent with no number.
 func TestTokensLowerBound(t *testing.T) {
 	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "tokens", Lines: []string{"Your crew went through", "at least 307 million tokens.",
-		"At least 306,825,216 tokens, as their own logs counted them.", "\u2265 306,825,216 tokens \u2248 Apollo 11 flight software \u00d7 205", "One small prompt for you, one giant leap for your agents."},
-		Vars: map[string]any{"compare_eq": wrapped.Equation{Left: "\u2265 306,825,216 tokens", Sign: "\u2248", Right: "Apollo 11 flight software \u00d7 205"}, "stack_line": wrapped.StackLine(306825216), "bound_note": "At least, from your local records. Cursor doesn't keep token counts on this computer.",
-			"rows": []map[string]any{{"agent": "codex", "line": "306,511,690 tokens"}, {"agent": "cursor", "untracked": true, "line": "not tracked locally"}}}}}}
+		"\u2248 Apollo 11 flight software \u00d7 205", "One small prompt for you, one giant leap for your agents."}, Footnote: wrapped.TokensFootnoteAtLeast,
+		Vars: map[string]any{"compare_eq": wrapped.Equation{Left: "\u2265 306,825,216 tokens", Sign: "\u2248", Right: "Apollo 11 flight software \u00d7 205"},
+			"rows": []map[string]any{{"agent": "codex", "line": "306,511,690 tokens", "part_pct": 100}, {"agent": "cursor", "untracked": true, "line": "not tracked locally"}}}}}}
 	p, err := Card(r, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := string(p)
-	for _, want := range []string{`<div class="atl">at least</div>`, `<span class="o">307 million</span>`, "At least, from your local records. Cursor doesn&#39;t keep token counts on this computer.",
-		`<span class="ut">not tracked locally</span>`, `<span class="l">≥ 306,825,216 tokens</span> <span class="sg">≈</span> <span class="r">Apollo 11 flight software × 205</span>`, "Printed out, that&#39;s a stack about 12 giraffes tall.", `<div class="tg">One small prompt for you, one giant leap for your agents.</div>`, "<b>306,511,690</b> tokens"} {
+	for _, want := range []string{`<div class="atl">at least</div>`, `<span class="o">307 million</span>`, "At least: counted from local input, output and cached token logs; some agents don&#39;t keep token counts locally.",
+		`<span class="ut">not tracked locally</span>`, `<span class="sg">≈</span> <span class="r">Apollo 11 flight software × 205</span>`, `<div class="tg">One small prompt for you, one giant leap for your agents.</div>`, `<i style="width:100%">`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("lower-bound card lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "not tracked locally</span> tokens") {
+	if strings.Contains(page, "306,") || strings.Contains(page, "not tracked locally</span> tokens") {
 		t.Error("untracked row shows a token unit")
 	}
 }
 
+// The start page and the opening card use the committed cover silhouette
+// when it is embedded, which it is in this tree.
+func TestStartArt(t *testing.T) {
+	v := build(report(t))
+	if v.Opening == "" || v.Start == "" {
+		t.Fatal("no start or opening art")
+	}
+	if _, err := assets.ReadFile("assets/" + PersonaArtFile("silhouette")); err != nil {
+		t.Fatal("cover silhouette.png must be embedded")
+	}
+	if !strings.HasPrefix(string(v.Start), "data:image/png;base64,") {
+		t.Error("start page does not use silhouette.png")
+	}
+	if !strings.HasPrefix(string(v.Opening), "data:image/png;base64,") {
+		t.Error("opening art does not use silhouette.png")
+	}
+	deck, _ := Deck(report(t), Options{})
+	if !strings.Contains(html.UnescapeString(string(deck)), `<img class="sil" alt="" src="`+string(v.Start)+`">`) {
+		t.Error("start page does not show the start art")
+	}
+}
+
 func TestOpeningSaysLocal(t *testing.T) {
-	if p, _ := Card(report(t), 1); !strings.Contains(string(p), "Counted from your local agent history.") {
+	if p, _ := Deck(report(t), Options{}); !strings.Contains(string(p), `<div class="note">Read from logs already on your computer. No agents asked, no tokens used.</div>`) {
 		t.Fatal("opening lacks the local-records line")
 	}
 }
@@ -439,7 +491,7 @@ func TestShareWithImage(t *testing.T) {
 	page := string(deck)
 	for _, want := range []string{`data-png="data:image/png;base64,` + base64.StdEncoding.EncodeToString(png) + `"`, `<div id="toast" class="toast" role="status"`,
 		"navigator.canShare({files:[file]})", "err.name===&#39;AbortError&#39;", "new ClipboardItem({&#39;image/png&#39;:Promise.resolve(blob)})",
-		"Image copied: paste it into your post (Cmd+V)", "Image saved: attach it to your post", "a.download=&#39;agents-wrapped.png&#39;"} {
+		"Image copied: paste it into your post (Cmd+V)", "Image saved: attach it to your post", "a.download=file||&#39;agents-wrapped.png&#39;"} {
 		if !strings.Contains(page, want) && !strings.Contains(html.UnescapeString(page), html.UnescapeString(want)) {
 			t.Errorf("deck lacks %q", want)
 		}
@@ -454,19 +506,20 @@ func TestShareWithImage(t *testing.T) {
 	}
 }
 
-// Achievement tiles carry their tier; only the story page animates the
-// Legendary sheen, and reduced motion turns it off.
+// Achievement tiles carry their tier; Legendary sparkles sit at the
+// corners and never cover the text. Only the story page animates them,
+// and reduced motion turns that off. A static sheen must not sit on the tile.
 func TestBadgeTierCSS(t *testing.T) {
 	css, _ := assets.ReadFile("assets/style.css")
 	s := string(css)
-	for _, want := range []string{".c5 .t-legendary:after{", ".story .c5 .t-legendary:after{animation:shimmer", ".c5 .t-epic{", ".c5 .t-common{",
-		"@media (prefers-reduced-motion:reduce){.story .c5 .t-legendary:after{animation:none}}"} {
+	for _, want := range []string{".c5 .t-legendary .ai{", ".c5 .t-epic .ai{", ".c5 .t-common .ai{",
+		"padding-box", "border-box", "#f6e27a", "#e85d6a", "#c44dff", "#ff4da6", "#12c4b0", "#3b6eff", "text-wrap:balance"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("style.css lacks %q", want)
 		}
 	}
-	if regexp.MustCompile(`(?m)^\.c5 \.t-legendary:after\{[^}]*animation`).MatchString(s) {
-		t.Fatal("the PNG card animates the sheen")
+	if strings.Contains(s, "animation:shimmer") || strings.Contains(s, "rgba(255,255,255,.75)") {
+		t.Fatal("static sheen overlay still present")
 	}
 	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "x"},
 		Vars: map[string]any{"persona": "conductor", "badges": []wrapped.Badge{{ID: "heavy_lifter", Name: "Heavy Lifter", Perk: "p", Tier: wrapped.Legendary},
@@ -486,14 +539,46 @@ func TestSpectrums(t *testing.T) {
 	p, _ := Card(r, pos(r, "persona"))
 	page := string(p)
 	for _, want := range []string{`<div class="sp sp-time"><span class="tick"></span><span class="mk" style="left:`, `<div class="sp sp-crew">`, `<div class="sp sp-talk">`,
-		`<div class="ends"><span>Night</span><span>Day</span></div>`, `<div class="ends"><span>Solo</span><span>Team</span></div>`,
-		`<div class="ends"><span>Brief</span><span>Chatty</span></div>`} {
+		"&#x1F319; Night", "&#x2600;&#xFE0F; Day", "&#x1F5E1;&#xFE0F; Solo", "&#x1F6E1;&#xFE0F; Team", "&#x26A1; Brief", "&#x1F4DC; Chatty"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("persona card lacks %q", want)
 		}
 	}
 	if strings.Count(page, `<span class="tick"></span>`) != 3 || strings.Count(page, `class="mk"`) != 3 {
 		t.Fatal("ticks or markers")
+	}
+	if strings.Count(page, `class="mw`) != 3 || !strings.Contains(page, `<span class="mk" style="left:`) || !strings.Contains(page, `<span class="mw`) {
+		t.Fatal("conclusion word should sit on the marker")
+	}
+	if strings.Contains(page, `class="lv"`) || strings.Contains(page, `class="sn"`) {
+		t.Fatal("conclusion word should not sit on the left")
+	}
+}
+
+func TestBarLean(t *testing.T) {
+	if barLean(0) != "left" || barLean(49) != "left" || barLean(51) != "right" || barLean(100) != "right" || barLean(50) != "" {
+		t.Fatal("lean sides")
+	}
+	if got := leanWord(wrapped.StatBar{Trait: "Day", Fill: 93}); got != "Day" {
+		t.Fatalf("strong: %q", got)
+	}
+	if got := leanWord(wrapped.StatBar{Trait: "Team", Fill: 63}); got != "Mostly Team" {
+		t.Fatalf("lean: %q", got)
+	}
+	if got := leanWord(wrapped.StatBar{Trait: "Chatty", Fill: 51}); got != "Balanced" {
+		t.Fatalf("near cutoff: %q", got)
+	}
+	if wordAt(93) != "end" || wordAt(10) != "start" || wordAt(63) != "" {
+		t.Fatal("word anchor")
+	}
+	if poleLabel("Night") != "&#x1F319; Night" || poleLabel("Day") != "&#x2600;&#xFE0F; Day" || poleLabel("Solo") != "&#x1F5E1;&#xFE0F; Solo" {
+		t.Fatal("pole labels")
+	}
+	css, _ := assets.ReadFile("assets/style.css")
+	s := string(css)
+	if !strings.Contains(s, `.c5 .sb .ends{`) || !strings.Contains(s, `color:#9aa0aa`) ||
+		!strings.Contains(s, `.c5 .sb .ends .lean{font-weight:700;color:#202020}`) {
+		t.Fatal("leaning pole should be bold full-ink; the other pole stays grey")
 	}
 }
 
@@ -526,6 +611,116 @@ func TestDigitWhitelist(t *testing.T) {
 		rest := stripTags(allowed.ReplaceAllString(string(p), ""))
 		if regexp.MustCompile(`[0-9]`).MatchString(rest) {
 			t.Errorf("%s card has digits outside the whitelist: %q", id, rest)
+		}
+	}
+}
+
+// noHeader drops the shared header (year and card number are labels).
+func noHeader(page string) string {
+	return regexp.MustCompile(`(?s)<div class="top">.*?</div></div>\s*<div class="label">.*?</div>`).ReplaceAllString(page, "")
+}
+
+// Every card has the same header and footer; the story footer saves that
+// card's own PNG under its own name, and no PNG card carries a control.
+func TestSharedHeaderFooter(t *testing.T) {
+	r := report(t)
+	pngs := map[string][]byte{}
+	for _, c := range r.Cards {
+		pngs[c.ID] = []byte("\x89PNG " + c.ID)
+	}
+	deck, _ := Deck(r, Options{PNG: true, CardPNGs: pngs})
+	page := string(deck)
+	// The first page uses the same header and footer, plus one per card.
+	if strings.Count(page, `<div class="top">`) != Cards(r)+1 || strings.Count(page, `<div class="foot">`) != Cards(r)+1 || strings.Count(page, `class="sv"`) != Cards(r) ||
+		strings.Count(page, `class="pz"`) != Cards(r) || strings.Count(page, `class="sx"`) != 1 {
+		t.Fatal("header, footer or controls not on every card")
+	}
+	for _, c := range r.Cards {
+		want := `data-png="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pngs[c.ID]) + `" data-file="wrapped-2026-` + c.ID + `.png"`
+		if !strings.Contains(page, want) {
+			t.Errorf("card %s saves the wrong image", c.ID)
+		}
+	}
+	// Save all images sits on the last card only, and not without PNGs.
+	stage := page[:strings.Index(page, `<div id="start"`)]
+	last := stage[strings.LastIndex(stage, `<section class="card`):]
+	if strings.Count(page, `class="sa"`) != 1 || !strings.Contains(last, `<button type="button" class="sa" data-zip="wrapped-2026.zip">Save all images</button>`) {
+		t.Error("save all not on the last card")
+	}
+	if d, _ := Deck(r, Options{}); strings.Contains(string(d), `class="sa"`) {
+		t.Error("save all without PNGs")
+	}
+	if d, _ := Deck(r, Options{PNG: true, CardPNGs: pngs, ShareEveryCard: true}); strings.Count(string(d), `class="sx"`) != Cards(r) {
+		t.Error("share on every card")
+	}
+	for n := 1; n <= Cards(r); n++ {
+		p, _ := Card(r, n)
+		if strings.Contains(string(p), `class="ctl"`) || !strings.Contains(string(p), `<span class="url">fennec.runta.com</span>`) || strings.Count(regexp.MustCompile(`(?s)<div class="dots".*?</div>`).FindString(string(p)), `<i class="on">`) != 1 {
+			t.Fatalf("PNG card %d footer", n)
+		}
+	}
+}
+
+// A saved persona card under the retired raccoon_king ID renders as
+// the dj persona (DJTitle), with the dj art slot.
+func TestLegacyPersonaCard(t *testing.T) {
+	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Raccoon King", "Lights out, crew out. You rule the night shift."},
+		Vars: map[string]any{"persona": "raccoon_king"}}}}
+	p, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(p)
+	if !strings.Contains(page, ">"+wrapped.DJTitle+"<") || !strings.Contains(page, "You drop commands. Your agents drop results.") || !strings.Contains(page, `data-slot="assets/persona/dj.svg"`) ||
+		strings.Contains(strings.ToLower(page), "raccoon") {
+		t.Fatal("legacy persona card")
+	}
+}
+
+// A badge with no name (a retired ID from saved JSON) is not shown, and
+// with nothing to show the achievements section is left out.
+func TestNoEmptyAchievements(t *testing.T) {
+	for _, badges := range [][]wrapped.Badge{nil, {}, {{ID: "binge_builder"}}} {
+		r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "x"},
+			Vars: map[string]any{"persona": "conductor", "badges": badges}}}}
+		p, _ := Card(r, 1)
+		if strings.Contains(string(p), `class="ach"`) || strings.Contains(string(p), "binge_builder") {
+			t.Fatalf("empty achievements shown for %+v", badges)
+		}
+	}
+}
+
+// The story page animates cards as they come on screen. Reduced motion
+// turns it off, a tap skips it, and the share images (single cards) carry no
+// script so they stay the finished frame.
+func TestEntryAnimation(t *testing.T) {
+	css, _ := assets.ReadFile("assets/style.css")
+	js, _ := assets.ReadFile("assets/story.js")
+	for _, want := range []string{"@keyframes rv-rise", "@keyframes rv-grow", "@keyframes rv-pop", ".story .card.skip", "@property --glow", ".story.desk .card", "prefers-reduced-motion",
+		"rv-star 3.4s ease-in-out calc(var(--d,0s) + .4s)"} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("style.css lacks %q", want)
+		}
+	}
+	if strings.Contains(string(css), "rv-star 3.4s ease-in-out calc(var(--d,0s) + 1s)") {
+		t.Error("badge twinkle still waits a full second to start")
+	}
+	for _, want := range []string{"prefers-reduced-motion", "skip", "requestAnimationFrame", "HOLD=1800", "BEAT=1", "function box(", "+4500", "t+=1.25+1.5"} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("story.js lacks %q", want)
+		}
+	}
+	if !strings.Contains(string(js), "q('.al .a').forEach(function(e){mark(e,'bp',t);t+=.26;})") {
+		t.Error("persona badge stagger was changed")
+	}
+	r := report(t)
+	for n := 1; n <= Cards(r); n++ {
+		p, err := Card(r, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(p), "<script") {
+			t.Errorf("card %d image page carries a script", n)
 		}
 	}
 }

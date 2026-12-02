@@ -1,30 +1,144 @@
 (function(){
-  var cards=[].slice.call(document.querySelectorAll('.story .card'));
+  var cards=[].slice.call(document.querySelectorAll('.story .stage .card'));
   var segs=[].slice.call(document.querySelectorAll('.seg'));
   var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var music=document.getElementById('music'), mute=document.getElementById('mute');
-  var at=0, timer=null, started=false, AUTO=7000;
+  var at=0, timer=null, started=false, AUTO=7000, HOLD=1800, BEAT=1;
   // Pause: the button, the space bar, or holding a finger or the mouse on
   // the card. Paused, the segment freezes and nothing advances; prev and
   // next still move and stay paused. left is the time the card has left.
   var paused=false, held=false, left=AUTO, since=0, holdT=null, wasHold=false;
-  var pb=document.getElementById('pause');
+  var pbs=[].slice.call(document.querySelectorAll('.pz'));
   function arm(){clearTimeout(timer);timer=null;
     if(started&&!still&&!paused&&!held&&at<cards.length-1){since=Date.now();timer=setTimeout(function(){show(at+1);},left);}}
   function frozen(){return paused||held;}
   function freeze(){
     if(timer){clearTimeout(timer);timer=null;left=Math.max(0,left-(Date.now()-since));}
     document.body.classList.toggle('paused',frozen());
-    if(pb){pb.setAttribute('aria-pressed',paused?'true':'false');pb.setAttribute('aria-label',paused?'Play':'Pause');pb.innerHTML=paused?'&#x25B6;&#xFE0E; Play':'&#x275A;&#x275A; Pause';}
+    pbs.forEach(function(pb){pb.setAttribute('aria-pressed',paused?'true':'false');pb.setAttribute('aria-label',paused?'Play':'Pause');pb.innerHTML=paused?'&#x25B6;&#xFE0E; Play':'&#x275A;&#x275A; Pause';});
     if(!frozen())arm();
   }
   function toggle(){paused=!paused;freeze();}
-  function fit(){var s=Math.min(innerWidth/1080,innerHeight/1920);document.documentElement.style.setProperty('--s',s);}
-  function show(n){
+  // Entry choreography. Story page only (the PNG cards are the finished
+  // frame) and not at all under prefers-reduced-motion. The classes in
+  // style.css carry the look; this sets the order and the pace: text
+  // appears word by word at reading speed, key items pause and then pop,
+  // and after an accent line lands there is a short beat (BEAT) before the
+  // rest of the card. Bars grow and the headline numbers count up. A tap
+  // or the right arrow finishes it at once; the next one moves on. HOLD is
+  // extra time the finished card stays up before auto-advance.
+  var ACCENT={ct:'rgba(240,120,24,.34)',c2:'rgba(240,120,24,.30)',c3:'rgba(18,196,176,.30)',c4:'rgba(77,123,255,.30)',cm:'rgba(123,77,255,.32)',ca:'rgba(123,77,255,.30)',c5:'rgba(244,170,40,.36)',cv:'rgba(240,120,24,.30)'};
+  function kind(c){for(var k in ACCENT)if(c.classList.contains(k))return k;return 'ct';}
+  var revealEnd=0, ctimers=[];
+  function dwell(c){var end=(c._end||0)*1000;return kind(c)==='c5'?(end||AUTO+2000)+4500:Math.max(AUTO,end)+HOLD;}
+  function revealing(){var c=cards[at];return !still&&c&&c._end&&Date.now()<revealEnd;}
+  function parseNum(txt){
+    var m=/^(\D*)(\d[\d,]*(?:\.\d+)?)(.*)$/.exec(txt);if(!m)return null;
+    var n=m[2];return {pre:m[1],post:m[3],val:parseFloat(n.replace(/,/g,'')),dec:(n.split('.')[1]||'').length,comma:n.indexOf(',')>=0,txt:txt};
+  }
+  function fmtNum(p,v){
+    var s=v.toFixed(p.dec);
+    if(p.comma){var a=s.split('.');a[0]=a[0].replace(/\B(?=(\d{3})+(?!\d))/g,',');s=a.join('.');}
+    return p.pre+s+p.post;
+  }
+  function stopCounts(c){
+    ctimers.forEach(function(h){clearTimeout(h.t);if(h.r)cancelAnimationFrame(h.r);});ctimers=[];
+    (c._counts||[]).forEach(function(k){k.el.textContent=k.p.txt;});
+  }
+  function startCounts(c){
+    (c._counts||[]).forEach(function(k){
+      k.el.textContent=fmtNum(k.p,0);
+      var h={t:0,r:0};ctimers.push(h);
+      h.t=setTimeout(function(){
+        var t0=null;
+        (function tick(ts){
+          if(t0===null)t0=ts;
+          var x=Math.min(1,(ts-t0)/950),e=1-Math.pow(1-x,3);
+          k.el.textContent=x<1?fmtNum(k.p,k.p.val*e):k.p.txt;
+          if(x<1)h.r=requestAnimationFrame(tick);
+        })(performance.now());
+      },k.at*1000);
+    });
+  }
+  function finish(c){revealEnd=0;if(c){c.classList.add('skip');stopCounts(c);}}
+  function begin(c,force){
+    stopCounts(c);cards.forEach(function(o){o.classList.remove('skip');});
+    if(force){c.classList.remove('on');void c.offsetWidth;c.classList.add('on');}
+    startCounts(c);
+    revealEnd=Date.now()+((c._end||0)*1000)+300;
+  }
+  function splitWords(el){
+    var out=[];
+    (function walk(node){
+      [].slice.call(node.childNodes).forEach(function(ch){
+        if(ch.nodeType===3){
+          var frag=document.createDocumentFragment();
+          ch.nodeValue.split(/(\s+)/).forEach(function(part){
+            if(!part)return;
+            if(/^\s+$/.test(part)){frag.appendChild(document.createTextNode(part));return;}
+            var s=document.createElement('span');s.className='rw';s.textContent=part;frag.appendChild(s);out.push(s);
+          });
+          node.replaceChild(frag,ch);
+        }else if(ch.nodeType===1&&!/^(svg|script|style)$/i.test(ch.nodeName))walk(ch);
+      });
+    })(el);
+    return out;
+  }
+  function plan(card){
+    var k=kind(card),t=0,g=k==='c5'?.75:1,counts=[];
+    function q(s){return [].slice.call(card.querySelectorAll(s));}
+    function mark(e,cls,d){e.classList.add(cls);e.style.setProperty('--d',d.toFixed(2)+'s');}
+    var textSel={ct:['.q','.beats .in'],c2:['.q','.beats .in'],c3:['.q','.beats .in'],c4:['.q','.beats .in'],cm:['.q'],ca:['.sty'],c5:['.frame','.lede','.pl'],cv:['.q']}[k]||[];
+    var W=0;textSel.forEach(function(s){q(s).forEach(function(e){W+=(e.textContent.trim().split(/\s+/).length||0);});});
+    var step=Math.max(22,Math.min(k==='c5'?44:60,1700/Math.max(W,1)))/1000;
+    function rv(s,gap){q(s).forEach(function(e){mark(e,'rv',t);t+=gap*g;});}
+    function words(s){q(s).forEach(function(e){splitWords(e).forEach(function(w){w.style.setProperty('--d',t.toFixed(2)+'s');t+=step;});t+=.16*g;});}
+    function hero(s,numSel){q(s).forEach(function(e){
+      t+=.3*g;mark(e,'pop',t);
+      var done=.75;
+      if(numSel)(e.matches(numSel)?[e]:[].slice.call(e.querySelectorAll(numSel))).forEach(function(n){var p=parseNum(n.textContent);if(p){counts.push({el:n,p:p,at:t+.1});done=Math.max(done,1.05);}});
+      t+=done;});}
+    function beat(){t+=BEAT;}
+    function count(s){q(s).forEach(function(n){var p=parseNum(n.textContent);if(p)counts.push({el:n,p:p,at:t});});}
+    function grow(e,d){[].slice.call(e.querySelectorAll('.shr i,.sbar i')).forEach(function(b,i){mark(b,'gr',d+.25+i*.12);});}
+    function each(s,gap,fn){q(s).forEach(function(e){mark(e,'rv',t);if(fn)fn(e,t);t+=gap*g;});}
+    function box(s){q(s).forEach(function(e){mark(e,'rv',t);});}
+    rv('.top,.label',.06);
+    if(k==='ct'){words('.q');rv('.atl',.1);var tPop=t+.3*g;hero('.big','.o');q('.t').forEach(function(e){mark(e,'rv',tPop);});beat();rv('.bk.eq',.2);box('.panel');each('.panel .m',.16,grow);words('.beats .in');rv('.note',0);}
+    else if(k==='c2'){rv('.spk',.15);words('.q');q('.rule').forEach(function(e){mark(e,'dr',t);t+=.3;});hero('.n','.o');beat();rv('.bookq',.15);words('.beats .in');rv('.note',0);}
+    else if(k==='c3'){rv('.spk',.15);words('.q');beat();box('.panel');each('.panel .m',.2);words('.beats .in');}
+    else if(k==='c4'){rv('.spk',.15);words('.q');hero('.big');beat();
+      var d=t;q('.ticks i').forEach(function(e,i){mark(e,'tk',d+i*.025);});if(q('.ticks i').length)t=d+q('.ticks i').length*.025+.2;
+      rv('.tl',.1);rv('.row',0);count('.row b');t+=.25;words('.beats .in');}
+    else if(k==='cm'){words('.q');hero('.big');beat();rv('.t',.15);rv('.hd',.15);
+      var d2=t,cols=q('svg.cols g.col');
+      q('svg.cols .ax,svg.cols .gap').forEach(function(e){mark(e,'fd',d2);});
+      cols.forEach(function(c,i){[].slice.call(c.querySelectorAll('rect')).forEach(function(r){mark(r,'sg',d2+i*.09);});
+        [].slice.call(c.querySelectorAll('text')).forEach(function(x){mark(x,'fd',d2+i*.09+.45);});});
+      if(cols.length)t=d2+cols.length*.09+.7;rv('.lg',.15);rv('.note',0);}
+    else if(k==='ca'){hero('.persona');beat();words('.sty');rv('.kpi',.15);rv('.excl',.15);box('.panel');each('.panel .ag',.2,grow);rv('.note',0);}
+    else if(k==='c5'){q('.art').forEach(function(e){mark(e,'artin',t);t+=.3;});words('.frame');words('.lede');hero('.h');beat();words('.pl');
+      q('.sb').forEach(function(e){mark(e,'bp',t);t+=.2;});t+=1.25+1.5;rv('.ah',.1);
+      q('.al .a').forEach(function(e){mark(e,'bp',t);t+=.26;});t+=.3;}
+    else if(k==='cv'){words('.q');beat();each('.tips .tp',.3);rv('.note',0);}
+    card._counts=counts;card._end=t+.9;
+  }
+  if(!still)cards.forEach(plan);
+  function glow(c){document.body.style.setProperty('--glow',ACCENT[kind(c)]);}
+
+  // Phones and narrow windows: the card fills the screen. Wide windows: the
+  // card sits centered at about 90% of the height, on the backdrop.
+  function fit(){var w=innerWidth,h=innerHeight,wide=w/h>=.8;
+    var s=wide?Math.min(w*.92/1080,h*.9/1920):Math.min(w/1080,h/1920);
+    document.documentElement.style.setProperty('--s',s);document.body.classList.toggle('desk',wide);}
+  function show(n,force){
+    var prev=at;
     at=Math.max(0,Math.min(cards.length-1,n));
     cards.forEach(function(c,i){c.classList.toggle('on',i===at);});
-    segs.forEach(function(s,i){s.classList.toggle('done',i<at);s.classList.remove('now');if(i===at){void s.offsetWidth;s.classList.add('now');}});
-    left=AUTO;arm();
+    var c=cards[at],dw=dwell(c);glow(c);
+    if(prev!==at||force)begin(c,force);
+    segs.forEach(function(s,i){s.classList.toggle('done',i<at);s.classList.remove('now');if(i===at){s.style.setProperty('--t',dw/1000+'s');void s.offsetWidth;s.classList.add('now');}});
+    left=dw;arm();
   }
   function muted(){return localStorage.getItem('fenWrappedMuted')==='1';}
   function sound(){
@@ -49,7 +163,7 @@
     document.getElementById('start').style.display='none';
     if(started)return; started=true;
     if(music){sound();music.play().catch(function(){});}
-    show(0);
+    show(0,true);
   }
   document.getElementById('go').addEventListener('click',function(e){e.stopPropagation();start();});
   if(mute)mute.addEventListener('click',function(e){e.stopPropagation();localStorage.setItem('fenWrappedMuted',muted()?'0':'1');sound();if(music&&music.paused)music.play().catch(function(){});});
@@ -63,17 +177,17 @@
   var toastT=null;
   function toast(msg){var t=document.getElementById('toast');if(!t)return;t.textContent=msg;t.classList.add('on');
     clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');},6000);}
-  function pngBlob(){
-    var u=share.getAttribute('data-png');if(!u)return null;
+  function pngBlob(el){
+    var u=el&&el.getAttribute('data-png');if(!u)return null;
     try{var b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);
       return new Blob([a],{type:'image/png'});}catch(x){return null;}
   }
   function intent(text){window.open('https://x.com/intent/post?text='+encodeURIComponent(text),'_blank','noopener');}
   // Saving never links to card-N.png: a file:// page may not download a
   // sibling file, so the PNG comes from the page itself as a blob URL.
-  function download(blob){
+  function download(blob,file){
     var u=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=u;a.download='agents-wrapped.png';a.style.display='none';document.body.appendChild(a);a.click();
+    a.href=u;a.download=file||'agents-wrapped.png';a.style.display='none';document.body.appendChild(a);a.click();
     setTimeout(function(){URL.revokeObjectURL(u);a.remove();},4000);
   }
   function copyAndPost(blob,text){
@@ -83,24 +197,66 @@
     download(blob);intent(text);
     copied.then(function(ok){toast(ok?'Image copied: paste it into your post (Cmd+V)':'Image saved: attach it to your post');});
   }
-  if(share)share.addEventListener('click',function(e){e.stopPropagation();
+  [].forEach.call(document.querySelectorAll('.sx'),function(share){share.addEventListener('click',function(e){e.stopPropagation();
     var text=share.getAttribute('data-share'), who=name();
     if(who)text=text.replace(/^My Agents Wrapped/,who+'\u2019s Agents Wrapped');
-    var blob=pngBlob();
+    var blob=pngBlob(share);
     if(!blob){intent(text);return;}
     var file=null;try{file=new File([blob],'agents-wrapped.png',{type:'image/png'});}catch(x){}
     if(file&&navigator.canShare&&navigator.share){
       var can=false;try{can=navigator.canShare({files:[file]});}catch(x){}
       if(can){navigator.share({files:[file],text:text}).catch(function(err){if(err&&err.name==='AbortError')return;copyAndPost(blob,text);});return;}
     }
-    copyAndPost(blob,text);});
+    copyAndPost(blob,text);});});
   var edit=document.getElementById('edit');
   if(edit)edit.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     document.getElementById('start').style.display='';if(nm)nm.focus();});
-  var save=document.getElementById('save');
-  if(save)save.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
-    var blob=pngBlob();if(blob){download(blob);toast('Image saved: attach it to your post');}});
-  if(pb)pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});
+  // Save image on every card: that card's own PNG, from the page itself.
+  [].forEach.call(document.querySelectorAll('.sv'),function(sv){sv.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
+    var blob=pngBlob(sv);if(blob){download(blob,sv.getAttribute('data-file'));toast('Image saved');}});});
+  // Save all images: one STORE zip (PNGs are already compressed) built from
+  // every card's in-page PNG, named after each card's own Save image file.
+  var crcT=null;
+  function crc32(a){
+    if(!crcT){crcT=new Uint32Array(256);for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;crcT[n]=c>>>0;}}
+    var x=0xFFFFFFFF;for(var i=0;i<a.length;i++)x=crcT[(x^a[i])&255]^(x>>>8);return (x^0xFFFFFFFF)>>>0;
+  }
+  function zip(files){
+    var parts=[],dir=[],off=0,d=new Date();
+    var time=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1);
+    var date=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+    function hdr(size,sig){var b=new DataView(new ArrayBuffer(size));b.setUint32(0,sig,true);return b;}
+    files.forEach(function(f){
+      var name=new TextEncoder().encode(f.name),crc=crc32(f.data),n=f.data.length;
+      var h=hdr(30,0x04034b50);
+      h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,time,true);h.setUint16(12,date,true);
+      h.setUint32(14,crc,true);h.setUint32(18,n,true);h.setUint32(22,n,true);h.setUint16(26,name.length,true);h.setUint16(28,0,true);
+      parts.push(h.buffer,name,f.data);
+      var c=hdr(46,0x02014b50);
+      c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,time,true);c.setUint16(14,date,true);
+      c.setUint32(16,crc,true);c.setUint32(20,n,true);c.setUint32(24,n,true);c.setUint16(28,name.length,true);
+      c.setUint32(42,off,true);
+      dir.push(c.buffer,name);off+=30+name.length+n;
+    });
+    var size=0;dir.forEach(function(p){size+=p.byteLength;});
+    var e=hdr(22,0x06054b50);
+    e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,size,true);e.setUint32(16,off,true);
+    return new Blob(parts.concat(dir,[e.buffer]),{type:'application/zip'});
+  }
+  function bytes(el){
+    var u=el.getAttribute('data-png');if(!u)return null;
+    var b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);return a;
+  }
+  [].forEach.call(document.querySelectorAll('.sa'),function(sa){sa.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
+    var files=[];
+    [].forEach.call(document.querySelectorAll('.stage .sv'),function(sv){var a=bytes(sv);if(a)files.push({name:sv.getAttribute('data-file'),data:a});});
+    if(!files.length)return;
+    var blob=null;try{blob=zip(files);}catch(x){}
+    if(blob){download(blob,sa.getAttribute('data-zip'));toast('Images saved');return;}
+    // No zip support: one download per card, spaced so browsers allow them.
+    files.forEach(function(f,i){setTimeout(function(){download(new Blob([f.data],{type:'image/png'}),f.name);},i*400);});
+    toast('Images saved');});});
+  pbs.forEach(function(pb){pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});});
   var stage=document.getElementById('stage');
   stage.addEventListener('pointerdown',function(e){
     if(!started||e.target.closest('button,a,input,textarea,select'))return;
@@ -112,7 +268,7 @@
   stage.addEventListener('click',function(e){
     if(!started)return;
     if(wasHold){wasHold=false;return;} // a hold pauses; letting go is not a tap
-    if(e.clientX<innerWidth/3)show(at-1);else show(at+1);
+    if(e.clientX<innerWidth/3)show(at-1);else if(revealing())finish(cards[at]);else show(at+1);
   });
   var x0=null;
   addEventListener('touchstart',function(e){x0=e.touches[0].clientX;},{passive:true});
@@ -123,66 +279,9 @@
   });
   addEventListener('keydown',function(e){
     if(e.key===' '){e.preventDefault();started?toggle():start();}
-    else if(e.key==='ArrowRight'){e.preventDefault();started?show(at+1):start();}
+    else if(e.key==='ArrowRight'){e.preventDefault();if(!started)start();else if(revealing())finish(cards[at]);else show(at+1);}
     else if(e.key==='ArrowLeft'){e.preventDefault();show(at-1);}
     else if(e.key==='Enter'&&!started){start();}
   });
-  // Pasted lines: checked like fen wrapped --agent-line, kept only in this
-  // browser's localStorage, shown on the crew card. No network.
-  function check(line){
-    line=(line||'').trim();
-    if(!line)return 'Paste a line first.';
-    if(/[\r\n]/.test(line))return 'Use a single line.';
-    if(Array.from(line).length>120)return 'Keep it to 120 characters.';
-    if(/\p{Nd}/u.test(line))return 'No digits, please.';
-    return '';
-  }
-  // pasted(): "<persona_id> | <line>" or the line alone, like
-  // wrapped.ParsePasted. ids is the persona id list.
-  function pasted(text,ids){
-    var line=(text||'').trim(),persona='',bar=line.indexOf('|');
-    if(bar>=0){
-      persona=line.slice(0,bar).trim().replace(/^[`*"']+|[`*"']+$/g,'');
-      line=line.slice(bar+1).trim();
-      if(ids.indexOf(persona)<0)return {err:'Start with one of the persona ids, or leave the id out.'};
-    }
-    var err=check(line);
-    return err?{err:err}:{err:'',line:line,persona:persona};
-  }
-  // A row the page shows for the first time joins the crew count, on the
-  // persona card and in the share text.
-  function place(agent,line){
-    var row=document.querySelector('.c3 .m[data-agent="'+agent+'"]');
-    if(!row)return;
-    if(row.hidden){
-      var n=document.getElementById('crewn'),sh=document.getElementById('share');
-      if(sh){var c=+sh.getAttribute('data-crew');sh.setAttribute('data-share',sh.getAttribute('data-share').replace(' with '+c+' agents',' with '+(c+1)+' agents'));sh.setAttribute('data-crew',c+1);}
-      if(n)n.textContent=String(+n.textContent+1);
-    }
-    row.hidden=false;
-    row.querySelector('.sig').textContent='\u201C'+line+'\u201D';
-  }
-  var pa=document.getElementById('pa'),pl=document.getElementById('pl'),pm=document.getElementById('pm');
-  if(pa){
-    var ids=(pa.getAttribute('data-personas')||'').split(',');
-    var names={};[].forEach.call(pa.options,function(o){names[o.value]=o.textContent;});
-    pa.addEventListener('change',function(){document.getElementById('pn').textContent=names[pa.value];});
-    document.getElementById('pn').textContent=names[pa.value];
-    document.getElementById('pc').addEventListener('click',function(e){e.stopPropagation();
-      var q=document.getElementById('pq');q.select();
-      if(navigator.clipboard)navigator.clipboard.writeText(q.value).catch(function(){document.execCommand('copy');});else document.execCommand('copy');
-      pm.textContent='Copied.';});
-    document.getElementById('pk').addEventListener('click',function(e){e.stopPropagation();
-      var got=pasted(pl.value,ids);
-      if(got.err){pm.textContent=got.err;return;}
-      var line=got.line;
-      try{localStorage.setItem('fenWrappedLine:'+pa.value,line);}catch(x){}
-      place(pa.value,line);pm.textContent='Added to the crew card.';pl.value='';});
-    [].forEach.call(pa.options,function(o){
-      var saved=null;try{saved=localStorage.getItem('fenWrappedLine:'+o.value);}catch(x){}
-      if(saved&&!pasted(saved,ids).err)place(o.value,pasted(saved,ids).line);});
-    document.querySelector('.paste').addEventListener('click',function(e){e.stopPropagation();});
-    document.querySelector('.paste').addEventListener('keydown',function(e){e.stopPropagation();});
-  }
   addEventListener('resize',fit); fit(); show(0); clearTimeout(timer);
 })();

@@ -89,6 +89,11 @@ type ModelStats struct {
 	Top        string         `json:"top"`
 	// TopByMonth maps YYYY-MM to that month's most used model.
 	TopByMonth map[string]string `json:"top_by_month"`
+	// ByMonth is YYYY-MM to each model's use count that month. Quarter
+	// totals sum these counts; they are not a majority of month winners.
+	ByMonth map[string]map[string]int `json:"by_month,omitempty"`
+	// Days is how many distinct local calendar days have a model record.
+	Days int `json:"days,omitempty"`
 }
 
 // top is the most used model; a tie goes to the name first in sort order.
@@ -108,17 +113,22 @@ func summarizeModels(uses []modelUse, loc *time.Location) *ModelStats {
 	}
 	m := &ModelStats{ByModel: map[string]int{}, TopByMonth: map[string]string{}}
 	months := map[string]map[string]int{}
+	days := map[string]bool{}
 	for _, u := range uses {
 		model := modelName(u.model)
 		m.Uses++
 		m.ByModel[model]++
-		month := time.UnixMilli(u.ms).In(loc).Format("2006-01")
+		when := time.UnixMilli(u.ms).In(loc)
+		days[when.Format(time.DateOnly)] = true
+		month := when.Format("2006-01")
 		if months[month] == nil {
 			months[month] = map[string]int{}
 		}
 		months[month][model]++
 	}
 	m.Top = top(m.ByModel)
+	m.ByMonth = months
+	m.Days = len(days)
 	for month, counts := range months {
 		m.TopByMonth[month] = top(counts)
 	}

@@ -3,6 +3,7 @@ package wrapped
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -125,22 +126,16 @@ func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool) 
 // the messages the person sent it, so the agent they talk to most counts
 // most; a tie goes to the name first in sort order. Agents whose local
 // records hold no model are named in the footnote, never guessed.
-func modelsCard(r Report) (Card, bool) {
-	var agents []AgentModels
-	var missing, untracked []string
+// rankedModels is named models in year-score order, Auto excluded. Both
+// model cards use this order so a model keeps the same color.
+func rankedModels(r Report) []string {
 	score := map[string]float64{}
 	distinct := map[string]bool{}
-	for _, agent := range Agents {
-		s, ok := r.Agents[agent]
-		if !ok {
-			continue
-		}
-		a, shares, has := agentModels(agent, s)
+	eachAgent(r, func(agent string, s Stats) {
+		_, shares, has := agentModels(agent, s)
 		if !has || slices.Contains(s.Unavailable, "models") {
-			missing, untracked = append(missing, displayNames[agent]), append(untracked, agent)
-			continue
+			return
 		}
-		agents = append(agents, a)
 		weight := float64(max(s.MessagesFromMe, 1))
 		for model, share := range shares {
 			if !isAuto(model) {
@@ -155,8 +150,51 @@ func modelsCard(r Report) (Card, bool) {
 				}
 			}
 		}
+		for model, tok := range s.TokensByModel {
+			if !isAuto(model) && tok.Total > 0 {
+				distinct[model] = true
+			}
+		}
+	})
+	models := make([]string, 0, len(distinct))
+	for model := range distinct {
+		models = append(models, model)
 	}
-	if len(agents) == 0 {
+	sort.Slice(models, func(i, j int) bool {
+		if score[models[i]] != score[models[j]] {
+			return score[models[i]] > score[models[j]]
+		}
+		return models[i] < models[j]
+	})
+	return models
+}
+
+func modelsCard(r Report) (Card, bool) {
+	score := map[string]float64{}
+	distinct := map[string]bool{}
+	found := false
+	eachAgent(r, func(agent string, s Stats) {
+		_, shares, has := agentModels(agent, s)
+		if !has || slices.Contains(s.Unavailable, "models") {
+			return
+		}
+		found = true
+		weight := float64(max(s.MessagesFromMe, 1))
+		for model, share := range shares {
+			if !isAuto(model) {
+				score[model] += weight * share
+				distinct[model] = true
+			}
+		}
+		if s.Models != nil {
+			for model := range s.Models.ByModel {
+				if !isAuto(model) {
+					distinct[model] = true
+				}
+			}
+		}
+	})
+	if !found {
 		return Card{}, false
 	}
 	mostUsed := ""
@@ -174,8 +212,9 @@ func modelsCard(r Report) (Card, bool) {
 		tried = "You tried " + numberWord(n) + " models this year."
 	}
 	foot := "Split by tokens where the logs count them per model, else by turns, replies or sessions."
-	if len(missing) > 0 {
-		foot += " No model records: " + joinAnd(missing) + "."
+	grain, periods, claudeNote := modelTime(r)
+	if claudeNote {
+		foot += " " + ClaudeCleanupNote
 	}
 	models := make([]string, 0, len(distinct))
 	for model := range distinct {
@@ -187,7 +226,156 @@ func modelsCard(r Report) (Card, bool) {
 		}
 		return models[i] < models[j]
 	})
+	vars := map[string]any{"most_used": mostUsed, "models": models, "ranked_models": models}
+	if grain != TimeGrainYear && len(periods) > 0 {
+		vars["time_grain"] = grain
+		vars["time_periods"] = periods
+		vars["time_headline"] = shiftHeadline(periods)
+	}
 	return Card{ID: "models", Speaker: "crew", TemplateID: "models_v1", Lines: []string{"Your most-used model", ModelLabel(mostUsed), tried},
+		Footnote: foot, Vars: vars}, true
+}
+
+// modelUsedMin is the within-agent percent at or above which a named
+// model counts as used for the style line. Auto and Others are ignored.
+const modelUsedMin = 30
+
+// modelAgentMinDays is how many distinct days of model records an agent
+// needs to count toward the by-agent hero and style.
+const modelAgentMinDays = 3
+
+// Persona names and one-line descriptions for the by-agent card.
+const (
+	PuristName     = "The Purist"
+	PuristLine     = "one agent, one model, no distractions."
+	DeepDiverName  = "The Deep Diver"
+	DeepDiverLine  = "one agent, every model explored."
+	MatchmakerName = "The Matchmaker"
+	MatchmakerLine = "the right model for every agent."
+	AllRounderName = "The All-Rounder"
+	AllRounderLine = "every agent, every model."
+)
+
+// usedModels is how many named models reach modelUsedMin inside one agent.
+func usedModels(a AgentModels) int {
+	n := 0
+	for _, sh := range a.Split {
+		if sh.Model != "others" && !isAuto(sh.Model) && sh.Percent >= modelUsedMin {
+			n++
+		}
+	}
+	return n
+}
+
+// agentPersona is the by-agent headline and line. An agent is loyal when
+// exactly one named model is used (>= modelUsedMin); otherwise they are
+// an explorer. Overall loyal means every counted agent is loyal.
+func agentPersona(rows []AgentModels) (name, line string) {
+	if len(rows) == 0 {
+		return "", ""
+	}
+	loyal := true
+	for _, a := range rows {
+		if usedModels(a) != 1 {
+			loyal = false
+			break
+		}
+	}
+	one := len(rows) == 1
+	switch {
+	case one && loyal:
+		return PuristName, PuristLine
+	case one && !loyal:
+		return DeepDiverName, DeepDiverLine
+	case loyal:
+		return MatchmakerName, MatchmakerLine
+	default:
+		return AllRounderName, AllRounderLine
+	}
+}
+
+// countLine is the by-agent KPI: how many counted agents, and how many
+// distinct named models they used. Auto is not a model.
+func countLine(agents, models int) string {
+	a, m := "agents", "models"
+	if agents == 1 {
+		a = "agent"
+	}
+	if models == 1 {
+		m = "model"
+	}
+	return strconv.Itoa(agents) + " " + a + " · " + strconv.Itoa(models) + " " + m
+}
+
+func agentDisplayName(id string) string {
+	if name := displayNames[id]; name != "" {
+		return name
+	}
+	return id
+}
+
+func modelDays(s Stats) int {
+	if s.Models == nil {
+		return 0
+	}
+	return s.Models.Days
+}
+
+// modelsByAgentCard lists each counted agent's models. An agent counts
+// only with model records on at least three distinct days. The hero is
+// the style persona; the KPI counts those agents and all of their named
+// models. Style uses the thirty-percent rule. Agents with no model
+// records, or too few days, are named in the footnote, never guessed.
+func modelsByAgentCard(r Report) (Card, bool) {
+	var rows []AgentModels
+	var missing, short []string
+	distinct := map[string]bool{}
+	eachAgent(r, func(agent string, s Stats) {
+		a, _, has := agentModels(agent, s)
+		if !has || slices.Contains(s.Unavailable, "models") {
+			missing = append(missing, agentDisplayName(agent))
+			return
+		}
+		if len(a.Split) == 0 {
+			return
+		}
+		if modelDays(s) < modelAgentMinDays {
+			short = append(short, agentDisplayName(agent))
+			return
+		}
+		rows = append(rows, a)
+		if s.Models != nil {
+			for model := range s.Models.ByModel {
+				if !isAuto(model) {
+					distinct[model] = true
+				}
+			}
+		}
+		for model, tok := range s.TokensByModel {
+			if !isAuto(model) && tok.Total > 0 {
+				distinct[model] = true
+			}
+		}
+	})
+	if len(rows) == 0 {
+		return Card{}, false
+	}
+	foot := "Each figure is within that agent."
+	if len(missing) > 0 {
+		foot += " No model records: " + joinAnd(missing) + "."
+	}
+	name, line := agentPersona(rows)
+	return Card{ID: "models_by_agent", Speaker: "crew", TemplateID: "models_by_agent_v1",
+		Lines:    []string{name, line, countLine(len(rows), len(distinct))},
 		Footnote: foot,
-		Vars:     map[string]any{"most_used": mostUsed, "models": models, "agents": agents, "unavailable": missing, "untracked": untracked}}, true
+		Vars:     map[string]any{"rows": rows, "unavailable": missing, "short": short, "short_note": shortNote(short), "agents": len(rows), "model_count": len(distinct), "ranked_models": rankedModels(r), "style": name}}, true
+}
+
+// shortNote is the muted line under the by-agent KPI, naming agents left
+// out because they have fewer than three days of model records.
+func shortNote(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return joinAnd(names) + " not counted: fewer than three days of records"
 }

@@ -160,27 +160,29 @@ func TestAgentsParsed(t *testing.T) {
 	if r.Total.Tokens == nil || *r.Total.Tokens != (Tokens{Input: 117, Output: 38, CacheRead: 53, CacheWrite: 2, Total: 210}) {
 		t.Fatalf("total tokens %+v", r.Total.Tokens)
 	}
-	if f := cardByID(r, "tokens").Footnote; f != "Input, output and cached tokens from the Claude, Codex and Grok Bot logs on this computer. Not counted: Cursor, which keeps no token counts locally. Comparisons are rough estimates." {
+	if f := cardByID(r, "tokens").Footnote; f != TokensFootnoteAtLeast {
 		t.Fatalf("footnote %q", f)
 	}
-	// Cursor has sessions but no token counts: the headline, exact line and
-	// book line are lower bounds, and Cursor is a row marked not tracked.
+	// Cursor has sessions but no token counts: the headline is a lower
+	// bound, and Cursor is a row marked not tracked, with no number.
 	tc := cardByID(r, "tokens")
 	rows := tc.Vars["rows"].([]map[string]any)
 	last := rows[len(rows)-1]
-	if tc.Lines[1] != "at least 210 tokens." || !strings.HasPrefix(tc.Lines[2], "At least 210 tokens") || tc.Vars["at_least"] != true ||
-		last["agent"] != "cursor" || last["untracked"] != true || last["line"] != "not tracked locally" || len(rows) != 4 ||
-		tc.Vars["bound_note"] != "At least, from your local records. Cursor doesn't keep token counts on this computer." {
+	if tc.Lines[1] != "at least 210 tokens." || len(tc.Lines) != 4 || tc.Lines[2] != "\u2248 left-pad \u00d7 2.1" || tc.Vars["at_least"] != true ||
+		last["agent"] != "cursor" || last["untracked"] != true || last["line"] != "not tracked locally" || len(rows) != 4 || rows[0]["part_pct"] == nil || last["part_pct"] != nil {
 		t.Fatalf("lower bound %q %+v", tc.Lines, tc.Vars)
 	}
-	if o := cardByID(r, "opening"); o.Footnote != "Counted from your local agent history." {
-		t.Fatalf("opening note %q", o.Footnote)
+	if cardByID(r, "opening").ID != "" || OpeningNote != "Read from logs already on your computer. No agents asked, no tokens used." {
+		t.Fatalf("opening is a card, or its note changed")
 	}
-	// Models: split by tokens per model; Cursor's fixture records none and is named.
+	// Models: split by tokens per model; Cursor's fixture records none and is named on the by-agent card.
 	mc := cardByID(r, "models")
-	if mc.Lines[0] != "Your most-used model" || mc.Lines[1] != "Claude Fixture 1" || mc.Lines[2] != "You tried four models this year." ||
-		!strings.HasSuffix(mc.Footnote, "No model records: Cursor.") || len(mc.Vars["agents"].([]AgentModels)) != 3 {
+	if mc.Lines[0] != "Your most-used model" || mc.Lines[1] != "Claude Fixture 1" || mc.Lines[2] != "You tried four models this year." {
 		t.Fatalf("models card %+v", mc)
+	}
+	ba := cardByID(r, "models_by_agent")
+	if ba.ID != "" {
+		t.Fatalf("by-agent card needs three days of model records, got %+v", ba)
 	}
 	if r.Total.WordsFromMe != 15 || r.Total.Sessions != 4 || r.Total.ActiveDays != 4 {
 		t.Fatalf("total %+v", r.Total)
@@ -227,7 +229,7 @@ func TestSpeakersAndTies(t *testing.T) {
 	r.Total.WordsFromMe = 11
 	r.Persona = Choose(PersonaInputFrom(r))
 	cards := buildCards(r)
-	ids := []string{"opening", "words", "crew", "rhythm", "persona", "advice"}
+	ids := []string{"words", "crew", "rhythm", "persona", "advice"}
 	if len(cards) != len(ids) {
 		t.Fatalf("%d cards", len(cards))
 	}
@@ -237,28 +239,28 @@ func TestSpeakersAndTies(t *testing.T) {
 		}
 	}
 	// words: tie on words goes to codex; crew: tie on messages, grok has more sessions.
-	if cards[0].Speaker != "fennec" || cards[0].Vars["art"] != "persona_silhouette" || cards[1].Speaker != "codex" || cards[2].Speaker != "grok" || cards[3].Speaker != "codex" || cards[4].Speaker != "crew" {
-		t.Fatalf("speakers %v %v %v %v", cards[1].Speaker, cards[2].Speaker, cards[3].Speaker, cards[4].Speaker)
+	if cards[0].Speaker != "codex" || cards[1].Speaker != "grok" || cards[2].Speaker != "codex" || cards[3].Speaker != "crew" {
+		t.Fatalf("speakers %v %v %v %v", cards[0].Speaker, cards[1].Speaker, cards[2].Speaker, cards[3].Speaker)
 	}
 	// The speaker quotes its own words, not the total.
-	if cards[1].Lines[0] != `Codex says... "You never stop typing."` || cards[1].Lines[1] != "5 words to me." || cards[1].Lines[2] != "5 words = the start of a great short story \U0001F4D6" || cards[1].Vars["words"] != 5 {
-		t.Fatalf("words lines %q", cards[1].Lines)
+	if cards[0].Lines[0] != `Codex says... "You never stop typing."` || cards[0].Lines[1] != "5 words to me." || cards[0].Lines[2] != "That's the start of a great short story." || cards[0].Vars["words"] != 5 {
+		t.Fatalf("words lines %q", cards[0].Lines)
 	}
-	if cards[2].Lines[0] != `Grok Bot says... "You run a whole crew."` {
-		t.Fatalf("crew line %q", cards[2].Lines)
+	if cards[1].Lines[0] != `Grok Bot says... "You run a whole crew."` {
+		t.Fatalf("crew line %q", cards[1].Lines)
 	}
 	// The persona footnote is fixed.
-	if cards[4].Footnote != "Your crew agrees." || cards[4].Lines[0] != "You're the "+r.Persona.Title {
-		t.Fatalf("persona %+v %q", r.Persona, cards[4].Lines)
+	if cards[3].Footnote != "Your crew agrees." || cards[3].Lines[0] != "You're the "+r.Persona.Title {
+		t.Fatalf("persona %+v %q", r.Persona, cards[3].Lines)
 	}
-	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[1].Speaker != "fennec" || empty[2].Speaker != "fennec" || empty[3].Speaker != "fennec" {
+	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[0].Speaker != "fennec" || empty[1].Speaker != "fennec" || empty[2].Speaker != "fennec" {
 		t.Fatal("empty speakers")
 	}
 }
 
 func TestCrewSignatureAndGuests(t *testing.T) {
 	r := Report{Agents: map[string]Stats{"codex": {Events: 3, BusiestHour: 14, Sessions: 3, MessagesFromMe: 10}, "claude": {Sessions: 5, MessagesFromMe: 30, LongestBackAndForth: 7}, "cursor": {Sessions: 1, MessagesFromMe: 1}}}
-	rows := buildCards(r)[2].Vars["rows"].([]map[string]any)
+	rows := cardByIDIn(buildCards(r), "crew").Vars["rows"].([]map[string]any)
 	if len(rows) != 3 || rows[0]["agent"] != "claude" || rows[0]["stat"] != "longest_back_and_forth" || rows[1]["stat"] != "busiest_hour_local" || rows[1]["line"] != "Your 2 PM partner" {
 		t.Fatalf("rows %v", rows)
 	}
@@ -349,12 +351,12 @@ func TestTokenEquivalences(t *testing.T) {
 			t.Errorf("%s incomplete", r.ID)
 		}
 	}
-	// Tiny totals show no comparison and no stack.
-	if c, _ := tokensCard(Report{Agents: map[string]Stats{"codex": {Tokens: &Tokens{Total: 9}}}, Total: Stats{Tokens: &Tokens{Total: 9}}}); len(c.Lines) != 3 {
+	// Tiny totals show no comparison.
+	if c, _ := tokensCard(Report{Agents: map[string]Stats{"codex": {Tokens: &Tokens{Total: 9}}}, Total: Stats{Tokens: &Tokens{Total: 9}}}); len(c.Lines) != 2 {
 		t.Fatalf("tiny %q", c.Lines)
 	}
 	c, _ := tokensCard(Report{Agents: map[string]Stats{"codex": {Tokens: &Tokens{Total: 50000}}}, Total: Stats{Tokens: &Tokens{Total: 50000}}})
-	if len(c.Lines) != 5 || c.Lines[3] != "50,000 tokens \u2248 the Bee Movie script \u00d7 4.2" || c.Vars["stack_line"] != "" || c.Vars["compare_ref"] != "bee_movie" {
+	if len(c.Lines) != 4 || c.Lines[2] != "\u2248 the Bee Movie script \u00d7 4.2" || c.Vars["stack_line"] != nil || c.Vars["compare_ref"] != "bee_movie" {
 		t.Fatalf("small %q", c.Lines)
 	}
 }
@@ -390,7 +392,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 1 || r.Badges.Earned[0].ID != "fresh_recruit" || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Badges.Earned) != 1 || r.Badges.Earned[0].ID != "fresh_recruit" || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }
@@ -585,11 +587,11 @@ func TestTokenCounting(t *testing.T) {
 	for _, c := range r.Cards {
 		ids = append(ids, c.ID)
 	}
-	if strings.Join(ids, ",") != "opening,tokens,words,crew,rhythm,models,persona,advice" {
+	if strings.Join(ids, ",") != "tokens,words,crew,rhythm,models,persona,advice" {
 		t.Fatalf("order %v", ids)
 	}
 	tc := cardByID(r, "tokens")
-	if tc.Lines[1] != "2,740 tokens." || tc.Vars["total"] != int64(2740) || tc.Footnote != "Input, output and cached tokens from the Claude, Codex and Pi logs on this computer. Comparisons are rough estimates." || tc.Lines[3] != "2,740 tokens \u2248 left-pad \u00d7 27" {
+	if tc.Lines[1] != "2,740 tokens." || tc.Vars["total"] != int64(2740) || tc.Footnote != TokensFootnote || tc.Lines[2] != "\u2248 left-pad \u00d7 27" {
 		t.Fatalf("tokens card %+v", tc)
 	}
 	_, again := collect(t, home)
@@ -599,8 +601,8 @@ func TestTokenCounting(t *testing.T) {
 
 	// Moving the ID in CardOrder moves the card.
 	defer func(old []string) { CardOrder = old }(CardOrder)
-	CardOrder = []string{"tokens", "opening", "words", "crew", "rhythm", "models", "persona", "advice"}
-	if r, _ := collect(t, home); r.Cards[0].ID != "tokens" {
+	CardOrder = []string{"words", "tokens", "crew", "rhythm", "models", "persona", "advice"}
+	if r, _ := collect(t, home); r.Cards[0].ID != "words" {
 		t.Fatalf("first %s", r.Cards[0].ID)
 	}
 }
@@ -638,30 +640,116 @@ func TestModelLabel(t *testing.T) {
 // past MaxModelRows the rest are Others.
 func TestModelsCard(t *testing.T) {
 	r := Report{Agents: map[string]Stats{
-		"codex":  {MessagesFromMe: 10, TokensByModel: map[string]Tokens{"gpt-a": {Total: 60}, "gpt-b": {Total: 40}}, Models: &ModelStats{CountedPer: "turn", ByModel: map[string]int{"gpt-a": 1, "gpt-b": 9}}},
-		"cursor": {MessagesFromMe: 30, Models: &ModelStats{CountedPer: "turn", ByModel: map[string]int{"default": 50, "m1": 20, "m2": 10, "m3": 10, "m4": 5, "m5": 5}}},
+		"codex":  {MessagesFromMe: 10, TokensByModel: map[string]Tokens{"gpt-a": {Total: 60}, "gpt-b": {Total: 40}}, Models: &ModelStats{CountedPer: "turn", Days: 3, ByModel: map[string]int{"gpt-a": 1, "gpt-b": 9}}},
+		"cursor": {MessagesFromMe: 30, Models: &ModelStats{CountedPer: "turn", Days: 3, ByModel: map[string]int{"default": 50, "m1": 20, "m2": 10, "m3": 10, "m4": 5, "m5": 5}}},
 		"kimi":   {MessagesFromMe: 5},
 	}}
 	c, ok := modelsCard(r)
 	if !ok {
 		t.Fatal("no card")
 	}
-	agents := c.Vars["agents"].([]AgentModels)
-	if agents[0].Agent != "codex" || agents[0].Per != "tokens" || agents[0].Split[0] != (ModelShare{"gpt-a", "GPT A", 60}) {
-		t.Fatalf("codex %+v", agents[0])
-	}
-	if a := agents[1]; a.Per != "turns" || len(a.Split) != MaxModelRows+1 || a.Split[0].Label != "Auto" || a.Split[MaxModelRows] != (ModelShare{"others", "Others", 10}) {
-		t.Fatalf("cursor %+v", a)
-	}
 	// m1 scores 30*0.2 = 6 against gpt-a's 10*0.6 = 6: the tie goes to the name first in order.
-	if c.Vars["most_used"] != "gpt-a" || c.Lines[2] != "You tried seven models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions. No model records: Kimi." {
+	if c.Vars["most_used"] != "gpt-a" || c.Lines[2] != "You tried seven models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions." {
 		t.Fatalf("card %q %q %v", c.Lines, c.Footnote, c.Vars["most_used"])
 	}
 	if anyDigit.MatchString(c.Lines[0] + c.Lines[2] + c.Footnote) {
 		t.Fatal("digits in models copy")
 	}
+	if _, ok := c.Vars["time_periods"]; ok {
+		t.Fatal("aggregate year must not show a timeline")
+	}
 	if _, ok := modelsCard(Report{Agents: map[string]Stats{"kimi": {}}}); ok {
 		t.Fatal("card without models")
+	}
+	by, ok := modelsByAgentCard(r)
+	if !ok {
+		t.Fatal("no by-agent card")
+	}
+	rows := by.Vars["rows"].([]AgentModels)
+	if len(rows) != 2 || rows[0].Agent != "codex" || rows[0].Split[0] != (ModelShare{"gpt-a", "GPT A", 60}) ||
+		rows[1].Agent != "cursor" || rows[1].Split[0].Label != "Auto" || rows[1].Split[0].Percent != 50 ||
+		len(rows[1].Split) != MaxModelRows+1 || rows[1].Split[MaxModelRows] != (ModelShare{"others", "Others", 10}) {
+		t.Fatalf("rows %+v", rows)
+	}
+	if by.Footnote != "Each figure is within that agent. No model records: Kimi." || by.Lines[0] != AllRounderName || by.Lines[1] != AllRounderLine || by.Lines[2] != "2 agents · 7 models" {
+		t.Fatalf("by-agent %q %q", by.Lines, by.Footnote)
+	}
+	if _, ok := modelsByAgentCard(Report{Agents: map[string]Stats{"kimi": {}}}); ok {
+		t.Fatal("by-agent card without models")
+	}
+}
+
+func TestAgentStyle(t *testing.T) {
+	row := func(id string, parts ...ModelShare) AgentModels {
+		return AgentModels{Agent: id, Split: parts}
+	}
+	m := func(id string, p float64) ModelShare { return ModelShare{Model: id, Label: id, Percent: p} }
+	name, line := agentPersona([]AgentModels{row("codex", m("a", 30))})
+	if name != PuristName || line != PuristLine {
+		t.Fatalf("one agent, one model at 30: %s %s", name, line)
+	}
+	name, line = agentPersona([]AgentModels{row("codex", m("a", 70), m("b", 30))})
+	if name != DeepDiverName || line != DeepDiverLine {
+		t.Fatalf("one agent, two models at 30: %s %s", name, line)
+	}
+	name, line = agentPersona([]AgentModels{row("codex", m("a", 70), m("b", 29.9))})
+	if name != PuristName || line != PuristLine {
+		t.Fatalf("one agent, second model at 29.9 is not used: %s %s", name, line)
+	}
+	name, line = agentPersona([]AgentModels{row("codex", m("a", 80)), row("cursor", m("b", 30))})
+	if name != MatchmakerName || line != MatchmakerLine {
+		t.Fatalf("two loyal agents: %s %s", name, line)
+	}
+	name, line = agentPersona([]AgentModels{row("codex", m("a", 50), m("b", 30)), row("cursor", m("c", 100))})
+	if name != AllRounderName || line != AllRounderLine {
+		t.Fatalf("one explorer among two: %s %s", name, line)
+	}
+	name, line = agentPersona([]AgentModels{row("codex", m("a", 40), m("b", 35), m("c", 25))})
+	if name != DeepDiverName {
+		t.Fatalf("two used, one below 30: %s", name)
+	}
+	if name, line = agentPersona(nil); name != "" || line != "" {
+		t.Fatalf("empty: %s %s", name, line)
+	}
+}
+
+func TestModelAgentDays(t *testing.T) {
+	r := Report{Agents: map[string]Stats{
+		"codex":  {MessagesFromMe: 10, Models: &ModelStats{Days: 3, CountedPer: "turn", ByModel: map[string]int{"gpt-a": 8, "gpt-b": 2}}},
+		"cursor": {MessagesFromMe: 10, Models: &ModelStats{Days: 2, CountedPer: "turn", ByModel: map[string]int{"m1": 10}}},
+		"kimi":   {MessagesFromMe: 5},
+	}}
+	by, ok := modelsByAgentCard(r)
+	if !ok {
+		t.Fatal("no card")
+	}
+	rows := by.Vars["rows"].([]AgentModels)
+	if len(rows) != 1 || rows[0].Agent != "codex" || by.Lines[2] != "1 agent · 2 models" || by.Lines[0] != PuristName {
+		t.Fatalf("counted %+v %q", rows, by.Lines)
+	}
+	short, _ := by.Vars["short"].([]string)
+	if !slices.Equal(short, []string{"Cursor"}) || by.Vars["short_note"] != "Cursor not counted: fewer than three days of records" ||
+		strings.Contains(by.Footnote, "Cursor") || !strings.Contains(by.Footnote, "No model records: Kimi.") ||
+		!strings.Contains(by.Footnote, "Each figure is within that agent.") {
+		t.Fatalf("footnote %q short %v note %q", by.Footnote, short, by.Vars["short_note"])
+	}
+	r.Agents["cursor"].Models.Days = 3
+	by, _ = modelsByAgentCard(r)
+	if by.Lines[2] != "2 agents · 3 models" || by.Lines[0] != MatchmakerName || len(by.Vars["rows"].([]AgentModels)) != 2 ||
+		by.Vars["short_note"] != "" {
+		t.Fatalf("three-day cursor should count: %q %+v", by.Lines, by.Vars["rows"])
+	}
+}
+
+func TestShortNote(t *testing.T) {
+	if got := shortNote(nil); got != "" {
+		t.Fatalf("empty: %q", got)
+	}
+	if got := shortNote([]string{"Claude"}); got != "Claude not counted: fewer than three days of records" {
+		t.Fatalf("one: %q", got)
+	}
+	if got := shortNote([]string{"Claude", "Codex"}); got != "Claude and Codex not counted: fewer than three days of records" {
+		t.Fatalf("two: %q", got)
 	}
 }
 
@@ -676,15 +764,13 @@ func TestUntrackedIsGeneric(t *testing.T) {
 	c, _ := tokensCard(r)
 	rows := c.Vars["rows"].([]map[string]any)
 	if len(rows) != 3 || rows[1]["agent"] != "codex" || rows[1]["line"] != NotTracked || rows[2]["agent"] != "cursor" || rows[2]["untracked"] != true ||
-		c.Vars["at_least"] != true || c.Lines[1] != "at least 5 million tokens." || !strings.HasPrefix(c.Lines[3], "\u2265 ") ||
-		c.Vars["bound_note"] != "At least, from your local records. Codex and Cursor don't keep token counts on this computer." ||
-		!strings.Contains(c.Footnote, "Not counted: Codex and Cursor, which keep no token counts locally.") {
+		c.Vars["at_least"] != true || c.Lines[1] != "at least 5 million tokens." || c.Footnote != TokensFootnoteAtLeast {
 		t.Fatalf("two untracked %q %+v", c.Lines, c.Vars)
 	}
 	r.Agents["codex"], r.Agents["cursor"] = Stats{Sessions: 3, Tokens: &Tokens{Total: 1}}, Stats{Sessions: 2, Tokens: &Tokens{Total: 1}}
 	c, _ = tokensCard(r)
-	if c.Vars["at_least"] != false || c.Vars["bound_note"] != "" || strings.Contains(strings.Join(c.Lines, " "), "\u2265") || strings.Contains(strings.Join(c.Lines, " "), "least") ||
-		strings.Contains(c.Footnote, "Not counted") || len(c.Vars["rows"].([]map[string]any)) != 3 {
+	if c.Vars["at_least"] != false || c.Footnote != TokensFootnote || strings.Contains(strings.Join(c.Lines, " "), "\u2265") || strings.Contains(strings.Join(c.Lines, " "), "least") ||
+		len(c.Vars["rows"].([]map[string]any)) != 3 {
 		t.Fatalf("none untracked %q %+v", c.Lines, c.Vars)
 	}
 	for _, r := range c.Vars["rows"].([]map[string]any) {

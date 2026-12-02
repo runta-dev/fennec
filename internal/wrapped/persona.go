@@ -80,19 +80,39 @@ type Persona struct {
 	Night, Team, Chatty bool
 }
 
+// DJTitle is the dj persona's display name (it replaced Raccoon King).
+const DJTitle = "Afterhours DJ"
+
 // Personas is the fixed enum. The art key is the ID.
 var Personas = []Persona{
 	{"speedrunner", "Speedrunner", "Quick asks, fast ships. You make it look easy.", false, false, false},
 	{"storyteller", "Storyteller", "You give your agent the whole story, and it shows in every answer.", false, false, true},
 	{"conductor", "Conductor", "A few words from you and the whole crew moves in time.", false, true, false},
 	{"dungeon_master", "Dungeon Master", "You build the world, set the quest, and your crew plays it out.", false, true, true},
-	{"midnight_tinkerer", "Midnight Tinkerer", "While the world sleeps, you quietly fix everything.", true, false, false},
+	{"midnight_tinker", "Midnight Tinker", "While the world sleeps, you quietly fix everything.", true, false, false},
 	{"night_philosopher", "Night Philosopher", "Big questions, late hours, and answers worth staying up for.", true, false, true},
-	{"raccoon_king", "Raccoon King", "Lights out, crew out. You rule the night shift.", true, true, false},
+	{"dj", DJTitle, "You drop commands. Your agents drop results.", true, true, false},
 	{"vampire_ceo", "Vampire CEO", "You run the whole company before the sun comes up.", true, true, true},
 }
 
+// PersonaAliases maps retired persona IDs to the ones that replaced them,
+// so saved JSON and old pasted lines still resolve.
+var PersonaAliases = map[string]string{"raccoon_king": "dj", "night_dj": "dj", "afterhours_dj": "dj"}
+
+// CanonicalPersona is id with any retired alias replaced.
+func CanonicalPersona(id string) string {
+	if to, ok := PersonaAliases[id]; ok {
+		return to
+	}
+	return id
+}
+
+// PersonaByID is the persona for id or its retired alias, or the zero
+// Persona.
+func PersonaByID(id string) Persona { return persona(id) }
+
 func persona(id string) Persona {
+	id = CanonicalPersona(id)
 	for _, p := range Personas {
 		if p.ID == id {
 			return p

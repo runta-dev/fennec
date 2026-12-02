@@ -1,6 +1,7 @@
 package wrapped
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -112,7 +113,7 @@ func says(agent, quote string) string { return displayNames[agent] + " says... \
 // opener; the persona reveal carries the share action and the advice card
 // after it collects the takeaways. A card with nothing to show (no
 // recorded tokens, no recorded models) is left out.
-var CardOrder = []string{"opening", "tokens", "words", "crew", "rhythm", "models", "persona", "advice"}
+var CardOrder = []string{"tokens", "words", "crew", "rhythm", "models", "models_by_agent", "persona", "advice"}
 
 // Compact writes a large count the way a headline says it: 2.4 billion,
 // 316 million, or the grouped number below a million.
@@ -140,7 +141,7 @@ func tokensCard(r Report) (Card, bool) {
 		return Card{}, false
 	}
 	var rows []map[string]any
-	var counted, missing []string
+	var missing []string
 	var untracked []map[string]any // agents with sessions but no local token counts, after the counted rows
 	gone := map[string]bool{}
 	for _, agent := range Untracked(r, "tokens") {
@@ -153,7 +154,6 @@ func tokensCard(r Report) (Card, bool) {
 		if !ok || gone[agent] || s.Tokens == nil {
 			continue
 		}
-		counted = append(counted, displayNames[agent])
 		t := *s.Tokens
 		rows = append(rows, map[string]any{"agent": agent, "total": t.Total, "input": t.Input, "output": t.Output,
 			"cache_read": t.CacheRead, "cache_write": t.CacheWrite, "line": grouped(int(t.Total)) + " tokens"})
@@ -163,33 +163,33 @@ func tokensCard(r Report) (Card, bool) {
 	total := r.Total.Tokens.Total
 	// With an agent's tokens untracked, the total is a lower bound.
 	atLeast := len(missing) > 0
-	foot := "Input, output and cached tokens from the " + joinAnd(counted) + " logs on this computer."
-	if len(missing) > 0 {
-		foot += " Not counted: " + joinAnd(missing) + ", which " + verb(missing, "keeps", "keep") + " no token counts locally."
+	// Each counted agent's share of the total draws its row's bar; the card
+	// shows the total once and no per-agent counts.
+	for _, row := range rows {
+		if n, ok := row["total"].(int64); ok && total > 0 {
+			row["part_pct"] = int((n*100 + total/2) / total)
+		}
+	}
+	foot := TokensFootnote
+	if atLeast {
+		foot = TokensFootnoteAtLeast
 	}
 	t := *r.Total.Tokens
 	beat := tokensBeat(r)
-	lines := []string{"Your crew went through", Compact(total) + " tokens.", grouped(int(total)) + " tokens, as their own logs counted them."}
-	bound := ""
+	lines := []string{"Your crew went through", Compact(total) + " tokens."}
 	if atLeast {
-		lines[1], lines[2] = "at least "+lines[1], "At least "+lines[2]
-		bound = "At least, from your local records. " + joinAnd(missing) + " " + verb(missing, "doesn't", "don't") + " keep token counts on this computer."
+		lines[1] = "at least " + lines[1]
 	}
-	// The comparison is picked by size; tiny totals get none.
+	// One comparison, picked by size; tiny totals get none.
 	eq, ref, hasRef := TokenEquation(total, atLeast)
-	stack := StackLine(total)
 	if hasRef {
-		lines = append(lines, eq.String(), ref.Tagline)
-		foot += " Comparisons are rough estimates."
-		if stack != "" {
-			lines = append(lines, stack)
-		}
+		lines = append(lines, eq.Sign+" "+eq.Right, ref.Tagline)
 	}
-	return Card{ID: "tokens", Speaker: "crew", TemplateID: "tokens_v2", Beat: &beat,
+	return Card{ID: "tokens", Speaker: "crew", TemplateID: "tokens_v3", Beat: &beat,
 		Lines:    lines,
 		Footnote: foot,
-		Vars: map[string]any{"total": total, "compare_eq": eq, "compare_ref": ref.ID, "stack_meters": round1(StackMeters(total)), "stack_line": stack, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
-			"rows": rows, "unavailable": missing, "at_least": atLeast, "bound_note": bound}}, true
+		Vars: map[string]any{"total": total, "compare_eq": eq, "compare_ref": ref.ID, "input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite,
+			"rows": rows, "unavailable": missing, "at_least": atLeast}}, true
 }
 
 // joinAnd lists names as "A", "A and B" or "A, B and C".
@@ -200,8 +200,25 @@ func joinAnd(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
+// The first page is not a card: it holds the opening copy, the name field
+// and Start, which goes straight to the first card.
+var (
+	OpeningTitle = []string{"Your agents have", "been talking."}
+	OpeningLines = []string{"About you,", "all year,", "and it's all good things..."}
+)
+
+// OpeningNote is the first page's small source line.
+const OpeningNote = "Read from logs already on your computer. No agents asked, no tokens used."
+
 // CallsignLine frames the persona reveal.
 const CallsignLine = "They gave you a callsign."
+
+// The tokens card's one-line footnote; the "at least" form shows only when
+// some agent keeps no token counts locally.
+const (
+	TokensFootnote        = "Counted from local input, output and cached token logs."
+	TokensFootnoteAtLeast = "At least: counted from local input, output and cached token logs; some agents don't keep token counts locally."
+)
 
 // NotTracked is the row line for an agent whose local data cannot supply
 // a metric.
@@ -229,15 +246,12 @@ func verb(names []string, one, many string) string {
 }
 
 func buildCards(r Report) []Card {
-	opening := Card{ID: "opening", Speaker: "fennec", TemplateID: "opening_v9", Vars: map[string]any{"art": "persona_silhouette", "title_lines": 2},
-		Footnote: "Counted from your local agent history.",
-		Lines:    []string{"Your agents have", "been talking.", "About you.", "All year.", "It's all good things."}}
 
 	// The speaker quotes its own count, never the total.
 	writer := pick(r, func(s Stats) int { return s.WordsFromMe })
 	w := r.Agents[writer].WordsFromMe
 	wordsCard := Card{ID: "words", Speaker: writer, TemplateID: "words_v8",
-		Lines:    []string{says(writer, "You never stop typing."), grouped(w) + " words to me.", WordEquation(w).String()},
+		Lines:    []string{says(writer, "You never stop typing."), grouped(w) + " words to me.", "That's " + strings.TrimSuffix(WordEquation(w).Right, " \U0001F4D6") + "."},
 		Footnote: "Book lengths are their published word counts.",
 		Vars:     map[string]any{"words": w, "book_eq": WordEquation(w)}}
 	if b, times, ok := WordBook(w); ok {
@@ -313,12 +327,15 @@ func buildCards(r Report) []Card {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b
 	}
-	byID := map[string]Card{"opening": opening, "words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona}
+	byID := map[string]Card{"words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona}
 	if tokens, ok := tokensCard(r); ok {
 		byID["tokens"] = tokens
 	}
 	if models, ok := modelsCard(r); ok {
 		byID["models"] = models
+	}
+	if byAgent, ok := modelsByAgentCard(r); ok {
+		byID["models_by_agent"] = byAgent
 	}
 	byID["advice"] = adviceCard(r)
 	var cards []Card
@@ -381,6 +398,7 @@ func ParsePasted(text string) (persona, line string, err error) {
 		if !knownPersona(persona) {
 			return "", "", errors.New("unknown persona")
 		}
+		persona = CanonicalPersona(persona)
 	}
 	if err := ValidateLine(line); err != nil {
 		return "", "", err
@@ -423,6 +441,22 @@ type PersonaResult struct {
 	Title   string `json:"title"`
 	Art     string `json:"art"`
 	Praise  string `json:"praise"`
+}
+
+// UnmarshalJSON reads a saved result; a retired persona ID comes back as
+// the persona that replaced it, with that persona's title, art and praise.
+func (p *PersonaResult) UnmarshalJSON(b []byte) error {
+	type plain PersonaResult
+	var q plain
+	if err := json.Unmarshal(b, &q); err != nil {
+		return err
+	}
+	*p = PersonaResult(q)
+	if to := CanonicalPersona(p.Persona); to != p.Persona {
+		np := persona(to)
+		p.Persona, p.Title, p.Art, p.Praise = np.ID, np.Title, np.ID, np.Praise
+	}
+	return nil
 }
 
 // Choose is the persona of the three axes and its fixed praise line.

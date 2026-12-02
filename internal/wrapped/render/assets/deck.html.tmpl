@@ -1,100 +1,103 @@
 {{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: 'self' file:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>Agents Wrapped</title><style>{{.CSS}}</style></head>{{end}}
+{{define "hdr"}}<div class="top"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="tag">Agents Wrapped {{.Year}}</div></div>
+<div class="label">{{if .Num}}<b>{{printf "%02d" .Num}}</b> / {{end}}{{.Title}}</div>{{end}}
+{{define "ftr"}}<div class="foot"><div class="dots" aria-hidden="true">{{range .Dots}}<i{{if .}} class="on"{{end}}></i>{{end}}</div><span class="url">fennec.runta.com</span>{{if .Story}}<div class="ctl"><button type="button" class="pz" aria-pressed="false" aria-label="Pause">&#x275A;&#x275A; Pause</button>{{if .PNG}}<button type="button" class="sv" data-png="{{.PNG}}" data-file="{{.File}}">Save image</button>{{end}}{{if .Share}}<button type="button" class="sx"{{if eq .ID "persona"}} id="share"{{end}} data-share="{{.ShareText}}" data-crew="{{.Crew}}"{{if .PNG}} data-png="{{.PNG}}"{{end}}>Share to X</button>{{end}}{{with .Zip}}<button type="button" class="sa" data-zip="{{.}}">Save all images</button>{{end}}</div>{{end}}</div>{{end}}
 {{define "brand"}}<div class="top"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="tag">{{.Tag}}</div></div>{{end}}
 {{define "icon"}}<div class="ic">{{if .Icon}}<img alt="" src="{{.Icon}}">{{else}}{{.Initial}}{{end}}</div>{{end}}
 {{define "speaker"}}<div class="spk">{{template "icon" .}}<span class="nm">{{.Name}}</span><span class="says">says&hellip;</span></div>{{end}}
 {{define "equation"}}<div class="bk eq"><span class="l">{{.Left}}</span> <span class="sg">{{.Sign}}</span> <span class="r">{{.Right}}</span></div>{{end}}
 {{define "insight"}}{{with .}}<div class="beats"><div class="in">{{.Insight}}</div></div>{{end}}{{end}}
-{{define "beats"}}{{with .}}<div class="beats"><div class="in">{{.Insight}}</div><div class="tk">{{.Takeaway}}</div></div>{{end}}{{end}}
-{{define "opening"}}<section class="card c1" id="card-{{index .Pos "opening"}}"><div class="wrap">{{template "brand" .Brand1}}
+{{define "opening"}}<section class="card c1" id="card-{{index .Pos "opening"}}"><div class="wrap">{{template "hdr" (frame . "opening" "Your year")}}
  <img class="art" alt="" src="{{.Opening}}">
  <div class="qs">{{range .Questions}}<div>{{.}}</div>{{end}}</div>
  <div class="subs">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
  {{if .Note}}<div class="src">&#x1F5C2;&#xFE0F; {{.Note}}</div>{{end}}</div>
- <div class="foot"><span>Agents Wrapped</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "actions"}}{{if .Story}}<div class="actions"><button type="button" id="share" data-share="{{.ShareText}}" data-crew="{{.Persona.Crew}}"{{if .SharePNG}} data-png="{{.SharePNG}}"{{end}}>Share to X</button><div class="as" id="as">Sharing as <b id="asn">You</b> &middot; <a href="#" id="edit">edit</a></div>{{if .SharePNG}}<button type="button" class="btn" id="save">Save image</button>{{end}}<div class="hint">{{if .HasPNG}}Save the image, then attach the image you saved to your post.{{else}}Run fen wrapped with a local Chrome to get a shareable image.{{end}}</div></div>{{end}}{{end}}
-{{define "words"}}<section class="card c2" id="card-{{index .Pos "words"}}"><div class="wrap">{{template "brand" .Brand}}
- <div class="label"><b>{{printf "%02d" (index .Pos "words")}}</b> / Your words</div>
+ {{template "ftr" (frame . "opening" "")}}</section>{{end}}
+{{define "words"}}<section class="card c2" id="card-{{index .Pos "words"}}"><div class="wrap">{{template "hdr" (frame . "words" "Your words")}}
  {{template "speaker" .Words.Speaker}}
  <div class="q">&ldquo;{{.Words.Quote}}&rdquo;</div>
  <div class="rule"></div>
  <div class="n"><span class="o">{{.Words.Count}}</span> {{.Words.CountRest}}</div>
- {{with .Words.Eq}}{{if .Sign}}{{template "equation" .}}{{end}}{{end}}
+ {{with .Words.Book}}<div class="bookq"><svg class="book" viewBox="0 0 120 140" aria-hidden="true"><rect x="14" y="10" width="92" height="118" rx="8" fill="#fde7cf"/><rect x="10" y="6" width="92" height="116" rx="8" fill="#f07818"/><rect x="10" y="6" width="16" height="116" rx="6" fill="#c95f0c"/><path d="M26 122 h76 v6 a6 6 0 0 1 -6 6 h-64 a6 6 0 0 1 -6 -6 z" fill="#fff8ef" stroke="#f6c9a0" stroke-width="2"/><path d="M80 6 v34 l8 -7 l8 7 v-34 z" fill="#fff4e8"/><rect x="40" y="40" width="44" height="5" rx="2.5" fill="#fff" opacity=".55"/><rect x="40" y="52" width="30" height="5" rx="2.5" fill="#fff" opacity=".4"/></svg><div class="bt">{{.}}</div></div>{{end}}
  {{template "insight" index .Beats "words"}}
  <div class="note">{{.Words.Footnote}}</div></div>
- <div class="foot"><span>Counted by {{.Words.Speaker.Name}}</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "crew"}}<section class="card c3" id="card-{{index .Pos "crew"}}"><div class="wrap">{{template "brand" .Brand}}
- <div class="label"><b>{{printf "%02d" (index .Pos "crew")}}</b> / Your crew</div>
+ {{template "ftr" (frame . "words" "")}}</section>{{end}}
+{{define "crew"}}<section class="card c3" id="card-{{index .Pos "crew"}}"><div class="wrap">{{template "hdr" (frame . "crew" "Your crew")}}
  {{template "speaker" .Crew.Speaker}}
  <div class="q">&ldquo;{{.Crew.Quote}}&rdquo;</div>
  <div class="panel">{{range .Crew.Rows}}
   <div class="m" data-agent="{{.ID}}"{{if .Hidden}} hidden{{end}}>{{template "icon" .Who}}<div><div class="who"><span class="mn">{{.Who.Name}}</span><span class="em">{{.Emoji}}</span><span class="rl">{{.Role}}</span></div><div class="sig">{{if .Pasted}}&ldquo;{{.Pasted}}&rdquo;{{else}}{{if .Stat}}<b>{{.Stat}}</b>. {{end}}{{.Tagline}}{{end}}</div></div></div>{{end}}
- </div>{{template "beats" index .Beats "crew"}}</div>
- <div class="foot"><span>&#x1F3AC; {{.Crew.Footnote}}</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "rhythm"}}<section class="card c4" id="card-{{index .Pos "rhythm"}}"><div class="wrap">{{template "brand" .Brand}}
- <div class="label"><b>{{printf "%02d" (index .Pos "rhythm")}}</b> / Your rhythm</div>
+ </div>{{template "insight" index .Beats "crew"}}</div>
+ {{template "ftr" (frame . "crew" "")}}</section>{{end}}
+{{define "rhythm"}}<section class="card c4" id="card-{{index .Pos "rhythm"}}"><div class="wrap">{{template "hdr" (frame . "rhythm" "Your rhythm")}}
  {{template "speaker" .Rhythm.Speaker}}
  <div class="q">&ldquo;{{.Rhythm.Quote}}&rdquo;</div>
  {{if .Rhythm.Day}}<div class="big"><span class="g">{{.Rhythm.Day}}</span> <span class="o">{{.Rhythm.Hour}}</span></div>
  <div class="ticks">{{range .Rhythm.Ticks}}<i{{if .}} class="on"{{end}}></i>{{end}}</div>
  <div class="tl"><span>12 AM</span><span>12 PM</span><span>11 PM</span></div>
- <div class="row"><div><b>{{.Rhythm.Month}}</b>your biggest month</div><div><b>{{.Rhythm.Hours}}</b>of agent work you directed</div></div>{{end}}{{template "beats" index .Beats "rhythm"}}</div>
- <div class="foot"><span>{{.Rhythm.Speaker.Name}}</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "persona"}}<section class="card c5" id="card-{{index .Pos "persona"}}"><div class="wrap">{{template "brand" .Brand}}
- <div class="label"><b>{{printf "%02d" (index .Pos "persona")}}</b> / Your persona</div>
+ <div class="row"><div><b>{{.Rhythm.Month}}</b>your biggest month</div><div><b>{{.Rhythm.Hours}}</b>of agent work you directed</div></div>{{end}}{{template "insight" index .Beats "rhythm"}}</div>
+ {{template "ftr" (frame . "rhythm" "")}}</section>{{end}}
+{{define "persona"}}<section class="card c5" id="card-{{index .Pos "persona"}}"><div class="wrap">{{template "hdr" (frame . "persona" "Your persona")}}
  <img class="art" alt="" src="{{.Persona.Art}}" data-slot="{{.Persona.Slot}}">
  {{with .Persona.Frame}}<div class="frame">{{.}}</div>{{end}}<div class="lede">{{.Persona.Lead}}</div>
  <div class="hero h o{{if gt (len .Persona.Name) 14}} long{{end}}">{{.Persona.Name}}</div>
  <div class="pl">{{.Persona.Line}}</div>
- <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sl"><span class="si">{{.Icon}}</span><span class="sn">{{.Trait}}</span><span class="lv">{{.Level}}</span></div><div class="sp sp-{{.Axis}}"><span class="tick"></span><span class="mk" style="left:{{.Marker}}%"></span></div><div class="ends"><span>{{.Left}}</span><span>{{.Right}}</span></div></div>{{end}}</div>
+ <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sp sp-{{.Axis}}"><span class="tick"></span><span class="mk" style="left:{{.Marker}}%"><span class="mw{{if .WordAt}} {{.WordAt}}{{end}}">{{.Word}}</span></span></div><div class="ends"><span{{if eq .Lean "left"}} class="lean"{{end}}>{{.Left}}</span><span{{if eq .Lean "right"}} class="lean"{{end}}>{{.Right}}</span></div></div>{{end}}</div>
  {{if .Persona.Badges}}<div class="ach"><div class="ah">Achievements unlocked</div><div class="al">{{range .Persona.Badges}}<div class="a a-{{.ID}} t-{{.Tier}}"><div class="tier">{{.Tier}}</div><div class="ai">{{.Icon}}</div><div class="an">{{.Name}}</div><div class="ap">{{.Perk}}</div></div>{{end}}</div></div>{{end}}
- {{template "actions" .}}</div>
- <div class="foot"><span>{{.Persona.Verdict}}</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "models"}}{{template "models" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "advice"}}{{template "advice" .}}{{end}}{{end}}{{end}}
-{{define "tokens"}}<section class="card ct" id="card-{{index .Pos "tokens"}}"><div class="wrap">{{template "brand" .Brand}}
- <div class="label"><b>{{printf "%02d" (index .Pos "tokens")}}</b> / Your tokens</div>
+</div>
+ {{template "ftr" (frame . "persona" "")}}</section>{{end}}
+{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "models"}}{{template "models" .}}{{else if eq $.ID "models_by_agent"}}{{template "models_by_agent" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "advice"}}{{template "advice" .}}{{end}}{{end}}{{end}}
+{{define "tokens"}}<section class="card ct" id="card-{{index .Pos "tokens"}}"><div class="wrap">{{template "hdr" (frame . "tokens" "Your tokens")}}
  <div class="q">{{.Tokens.Lead}}</div>
  {{if .Tokens.AtLeast}}<div class="atl">at least</div>{{end}}<div class="big{{if .Tokens.AtLeast}} lb{{end}}"><span class="o">{{.Tokens.Head}}</span></div>
  <div class="t">{{.Tokens.Unit}}</div>
- {{if .Tokens.Bound}}<div class="bnd">{{.Tokens.Bound}}</div>{{end}}
- {{with .Tokens.Eq}}{{if .Sign}}<div class="bk eq apollo">{{$.Tokens.RefIcon}} <span class="l">{{.Left}}</span> <span class="sg">{{.Sign}}</span> <span class="r">{{.Right}}</span>{{with $.Tokens.Tagline}}<div class="tg">{{.}}</div>{{end}}</div>{{end}}{{end}}
- {{with .Tokens.Stack}}<div class="stk">&#x1F4C4; {{.}}</div>{{end}}
+ {{with .Tokens.Eq}}{{if .Sign}}<div class="bk eq apollo">{{$.Tokens.RefIcon}} <span class="sg">{{.Sign}}</span> <span class="r">{{.Right}}</span>{{with $.Tokens.Tagline}}<div class="tg">{{.}}</div>{{end}}</div>{{end}}{{end}}
  <div class="panel">{{range .Tokens.Rows}}
-  <div class="m">{{template "icon" .Who}}<div><div class="mn">{{.Who.Name}}</div><div class="sig">{{if .Untracked}}<span class="ut">{{.Total}}</span>{{else}}<b>{{.Total}}</b> tokens{{end}}</div></div></div>{{end}}
+  <div class="m">{{template "icon" .Who}}<div><div class="mn">{{.Who.Name}}</div><div class="sig">{{if .Untracked}}<span class="ut">{{.Total}}</span>{{else}}<span class="shr"><i style="width:{{.Share}}%"></i></span>{{end}}</div></div></div>{{end}}
  </div>
  {{template "insight" index .Beats "tokens"}}
- <div class="note">{{.Tokens.Exact}} {{.Tokens.Footnote}}</div></div>
- <div class="foot"><span>Counted from local logs</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "models"}}<section class="card cm" id="card-{{index .Pos "models"}}"><div class="wrap">{{template "brand" .Brand}}
- <div class="label"><b>{{printf "%02d" (index .Pos "models")}}</b> / Your models</div>
+ <div class="note">{{.Tokens.Footnote}}</div></div>
+ {{template "ftr" (frame . "tokens" "")}}</section>{{end}}
+{{define "models"}}<section class="card cm{{if .Models.Flow}} timed{{end}}" id="card-{{index .Pos "models"}}"><div class="wrap">{{template "hdr" (frame . "models" "Your models")}}
  <div class="q">{{.Models.Lead}}</div>
  <div class="big o">{{.Models.Name}}</div>
  <div class="t">{{.Models.Tried}}</div>
- <div class="panel">{{range .Models.Agents}}
-  <div class="m"><div class="mh">{{template "icon" .Who}}<span class="mn">{{.Who.Name}}</span><span class="per">{{.Per}}</span></div>
-   {{if .Untracked}}<div class="ut">{{.Untracked}}</div>{{else}}<div class="sbar">{{range .Segs}}<i style="width:{{.Pct}}%;background:{{.Color}}"></i>{{end}}</div>
-   <div class="lg">{{range .Segs}}<span><i style="background:{{.Color}}"></i>{{.Label}}</span>{{end}}</div>{{end}}</div>{{end}}
- </div>
+ {{if .Models.Flow}}{{if .Models.TimeHead}}<div class="hd">{{.Models.TimeHead}}</div>{{end}}
+ <div class="flow-wrap">{{.Models.Flow}}</div>
+ {{if .Models.Legend}}<div class="lg">{{range .Models.Legend}}<span><i style="background:{{.Color}}"></i>{{.Label}}</span>{{end}}</div>{{end}}{{end}}
  <div class="note">{{.Models.Footnote}}</div></div>
- <div class="foot"><span>From the agents' own records</span><span>fennec.runta.com</span></div></section>{{end}}
-{{define "advice"}}<section class="card cv" id="card-{{index .Pos "advice"}}"><div class="wrap">{{template "brand" .Brand}}
- <div class="label"><b>{{printf "%02d" (index .Pos "advice")}}</b> / Your playbook</div>
+ {{template "ftr" (frame . "models" "")}}</section>{{end}}
+{{define "models_by_agent"}}<section class="card ca{{if gt (len .ByAgent.Rows) 3}} many{{end}}" id="card-{{index .Pos "models_by_agent"}}"><div class="wrap">{{template "hdr" (frame . "models_by_agent" "By agent")}}
+ <div class="stack">
+ <div class="persona o">{{.ByAgent.Name}}</div>
+ {{if .ByAgent.Style}}<div class="sty">{{.ByAgent.Style}}</div>{{end}}
+ <div class="kpi">{{.ByAgent.Hero}}</div>
+ {{if .ByAgent.Short}}<div class="excl">{{.ByAgent.Short}}</div>{{end}}
+ <div class="panel">{{range .ByAgent.Rows}}
+  <div class="ag">{{template "icon" .Who}}<div class="body"><div class="mn">{{.Who.Name}}</div>{{range .Segs}}
+   <div class="mr"><span class="ml">{{.Label}}</span><span class="mp">{{.Pct}}%</span></div>
+   <div class="sbar"><i style="width:{{.Pct}}%;background:{{.Color}}"></i></div>{{end}}
+  </div></div>{{end}}
+ </div>
+ </div>
+ <div class="note">{{.ByAgent.Footnote}}</div></div>
+ {{template "ftr" (frame . "models_by_agent" "")}}</section>{{end}}
+{{define "advice"}}<section class="card cv" id="card-{{index .Pos "advice"}}"><div class="wrap">{{template "hdr" (frame . "advice" "Your playbook")}}
  <div class="q">{{.Advice.Head}}</div>
- <div class="tips">{{range .Advice.Tips}}<div class="tp"><div class="ti">{{.Icon}}</div><div><div class="tl2">{{.Label}}</div><div class="tx">{{.Text}}</div><div class="bc">{{.Because}}</div></div></div>{{end}}{{with .Advice.Empty}}<div class="tp empty"><div class="ti">&#x1F31F;</div><div class="tx">{{.}}</div></div>{{end}}</div>
+ <div class="tips{{if gt (len .Advice.Tips) 3}} many{{end}}">{{range .Advice.Tips}}<div class="tp"><div class="ti">{{.Icon}}</div><div><div class="tl2">{{.Label}}</div><div class="tx">{{.Text}}</div><div class="bc">{{.Because}}</div></div></div>{{end}}{{with .Advice.Empty}}<div class="tp empty"><div class="ti">&#x1F31F;</div><div class="tx">{{.}}</div></div>{{end}}</div>
  <div class="note">{{.Advice.Footnote}}</div></div>
- <div class="foot"><span>See you next year</span><span>fennec.runta.com</span></div></section>{{end}}
+ {{template "ftr" (frame . "advice" "")}}</section>{{end}}
 {{define "deck"}}{{template "head" .}}<body class="story">
 <div class="bars" aria-hidden="true">{{range .Segments}}<span class="seg"><i></i></span>{{end}}</div>
 {{if .HasMusic}}<audio id="music" loop preload="none" src="music.mp3"></audio><button type="button" id="mute" aria-label="Mute music">Sound on</button>{{end}}
-<button type="button" id="pause" aria-pressed="false" aria-label="Pause">&#x275A;&#x275A; Pause</button>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div class="stage" id="stage">{{range .Order}}{{template "slot" (slot $ .)}}{{end}}</div>
-<div id="start" class="start"><div><div class="st">Agents Wrapped</div><div class="ss">Your agents had a lot to say about you.</div><label class="nmf">Share as <input id="nm" value="{{.Name}}" maxlength="60" placeholder="You" autocomplete="off"></label><button type="button" id="go">Start</button><div class="sh">Tap or use the arrow keys</div>
-<details class="paste"><summary>Add a line from an agent without local logs (optional)</summary>
-<label>Agent <select id="pa" data-personas="{{.PersonaIDs}}">{{range .Pasteable}}<option value="{{.ID}}"{{if eq .ID "grok"}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-<div class="pt">How to ask your <span id="pn">Grok Bot</span>: copy this and send it to the agent.</div>
-<textarea id="pq" readonly rows="4">{{.Prompt}}</textarea><button type="button" id="pc">Copy</button>
-<input id="pl" maxlength="200" placeholder="Paste its one-line answer here" autocomplete="off"><button type="button" id="pk">Add to crew</button>
-<div id="pm" class="pm" role="status"></div></details></div></div>
+<div id="start" class="start"><section class="card first on" aria-label="Agents Wrapped"><div class="wrap">{{template "hdr" (frame . "start" "Your year")}}
+ <div class="hero"><img class="sil" alt="" src="{{.Start}}"></div>
+ <h1 class="st">{{range .Questions}}<span>{{.}}</span>{{end}}</h1>
+ <div class="ss">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
+ {{if .Note}}<div class="note">{{.Note}}</div>{{end}}</div>
+ <div class="foot"><label class="nmf"><span>Sharing as</span><input id="nm" value="{{.Name}}" maxlength="60" placeholder="You" autocomplete="off" aria-label="Your name for sharing"></label><div class="ctl"><span class="sh">Tap or use the arrow keys</span><button type="button" id="go">Start</button></div></div></section></div>
 <script>{{.JS}}</script>
 </body></html>
 {{end}}

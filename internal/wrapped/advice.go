@@ -2,8 +2,9 @@ package wrapped
 
 // A Tip is one advice-card entry: it shows only when Fires holds for the
 // person's own numbers, with Because naming the stat that fired it. The
-// tips are the takeaways moved off the tokens and words cards; the neutral
-// takeaways have no trigger and never show. Card is the card the tip came
+// tips are the takeaways moved off the data cards (tokens, words, crew,
+// rhythm), which show data only; the neutral takeaways have no trigger and
+// never show. Card is the card the tip came
 // from; Rule is the trigger in words, for the report and tests.
 type Tip struct {
 	ID, Card, Rule string
@@ -70,25 +71,51 @@ var Tips = []Tip{
 	{"rich_context", "words", "median message >= 20 units",
 		func(r Report) bool { in := r.personaIn; return in.Messages > 0 && in.MedianUnits >= ChattyMedianUnits },
 		fixed("Because your typical message runs past " + numberWord(ChattyMedianUnits) + " words."),
-		"Lead with the goal in one sentence, then the details."},
+		"Big context fan? Drop it in a notes file once and let your agent reread it anytime."},
 	{"short_asks", "words", "median message < 8 units",
 		func(r Report) bool { in := r.personaIn; return in.Messages > 0 && in.MedianUnits < BriefMedianUnits },
 		fixed("Because your typical message is under " + numberWord(BriefMedianUnits) + " words."),
-		"Add one line on why. Your agent will guess less."},
+		"Short and punchy. If your agent starts guessing, one line of why goes a long way."},
+	{"parallel_sessions", "crew", "overlapping sessions >= 25 percent of active time",
+		parallelSessions,
+		fixed("Because you often kept several sessions running at once."),
+		"You're already running a crew. Try a commander agent to hand out the jobs and juggle all those sessions for you."},
+	{"late_nights", "rhythm", "activity 21:00 to 05:00 >= 30 percent",
+		lateNights,
+		fixed("Because a big share of your agent work happened late at night."),
+		"Queue long jobs before you sleep and review them fresh."},
+	{"weekend_builds", "rhythm", "activity on Saturday and Sunday >= 35 percent",
+		weekendBuilds,
+		fixed("Because weekends are when you built the most."),
+		"Line up the week's tasks on Sunday so your agents start strong."},
+	{"long_focus", "rhythm", "longest focused stretch >= 180 minutes",
+		longFocus,
+		fixed("Because your longest focused stretch ran past three hours."),
+		"Take a break between stretches. Your next prompt will be sharper."},
 }
 
 // AdviceFallback is the advice card's line when no tip fires.
 const AdviceFallback = "No tips this year. Your agent habits are already in great shape."
 
-// adviceCard shows every tip whose trigger fired, or the fallback line.
+// AdviceMaxTips is how many playbook tips fit on one card without
+// overlapping the footer. The card keeps the first AdviceMaxTips
+// that fire, in Tips order.
+const AdviceMaxTips = 4
+
+// adviceCard shows the highest-priority tips whose triggers fired, up
+// to AdviceMaxTips, or the fallback line when none fire.
 func adviceCard(r Report) Card {
 	tips := []map[string]any{}
 	lines := []string{"Your playbook for next year"}
 	for _, t := range Tips {
-		if t.Fires(r) {
-			because := t.Because(r)
-			tips = append(tips, map[string]any{"id": t.ID, "card": t.Card, "because": because, "takeaway": t.Text})
-			lines = append(lines, t.Text)
+		if !t.Fires(r) {
+			continue
+		}
+		because := t.Because(r)
+		tips = append(tips, map[string]any{"id": t.ID, "card": t.Card, "because": because, "takeaway": t.Text})
+		lines = append(lines, t.Text)
+		if len(tips) == AdviceMaxTips {
+			break
 		}
 	}
 	if len(tips) == 0 {
