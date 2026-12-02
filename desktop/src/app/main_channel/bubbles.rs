@@ -25,6 +25,7 @@ pub(in crate::app) struct Row {
     pub at: String,
     pub body: SharedString,
     pub images: Option<AnyElement>,
+    pub content: Option<AnyElement>,
     pub pending: bool,
     /// FEN-312: a thread event, drawn centred as it is instead of a bubble.
     pub note: Option<AnyElement>,
@@ -284,7 +285,8 @@ mod typing_dot_tests {
 /// when there is no text.
 fn bubble(row: Row, follows: bool) -> AnyElement {
     let fill = fill(row.agent);
-    let has_body = !row.body.trim().is_empty() || !row.sections.is_empty();
+    let has_text = !row.body.trim().is_empty() || !row.sections.is_empty();
+    let has_body = has_text || row.content.is_some();
     let agent = row.agent;
     let actions_row = |key: String, actions: Vec<AnyElement>, top: f32| {
         // Bottom-right of the bubble, one or several (FEN-316).
@@ -349,6 +351,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 let selector = key.clone();
                 d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
             })
+            .when_some(row.content, |d, content| d.child(div().min_w_0().max_w_full().mt(px(if has_text { 8.0 } else { 0.0 })).child(content)))
             .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, 10.0)))
     });
     // Grok Bot: the quote sits 4 px above the bubble (the column's gap is 8).

@@ -1399,7 +1399,7 @@ impl FennecWindow {
                     agent: true,
                     at: m.at.clone(),
                     body: if computer.state == "done" { SharedString::default() } else { SharedString::from(m.body.clone()) },
-                    images: Some(self.computer_message(computer, window)),
+                    content: Some(self.computer_message(computer, window)),
                     divider_spacer,
                     ..Default::default()
                 });
@@ -1443,6 +1443,7 @@ impl FennecWindow {
                 at: m.at.clone(),
                 body,
                 images,
+                content: None,
                 pending: false,
                 note: None,
                 on_link: m.agent.then(|| on_link.clone()),

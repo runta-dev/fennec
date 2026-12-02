@@ -142,6 +142,21 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
     unsafe {
         let window: Retained<AnyObject> = msg_send![web, window];
         match command["action"].as_str().unwrap_or("inspect") {
+            "frame-start" => {
+                let started = std::time::Instant::now();
+                let previous = std::cell::Cell::new(started);
+                let intervals = RefCell::new(Vec::<f64>::new());
+                let output = format!("{}.frame-times.json", path.display());
+                let block = block2::RcBlock::new(move |timer: *mut AnyObject| {
+                    let now = std::time::Instant::now();
+                    intervals.borrow_mut().push(now.duration_since(previous.replace(now)).as_secs_f64() * 1000.0);
+                    if started.elapsed().as_secs() >= 5 {
+                        let _: () = msg_send![timer, invalidate];
+                        let _ = std::fs::write(&output, serde_json::to_vec(&*intervals.borrow()).unwrap());
+                    }
+                });
+                let _: Retained<AnyObject> = msg_send![class!(NSTimer), scheduledTimerWithTimeInterval: (1.0f64 / 120.0), repeats: Bool::YES, block: &*block];
+            }
             "record-start" => {
                 let number: isize = msg_send![&*window, windowNumber];
                 let directory = std::path::PathBuf::from(format!("{}.recording", path.display()));
@@ -187,7 +202,9 @@ pub(super) fn perform(web: &AnyObject, container: &AnyObject, command: &Value, p
                 let target: Retained<AnyObject> = msg_send![&*content, hitTest: location];
                 let description: Retained<NSString> = msg_send![&*target, description];
                 hit_description = description.to_string();
-                let _: Bool = msg_send![&*window, makeFirstResponder: &*target];
+                if command["force_focus"].as_bool() == Some(true) {
+                    let _: Bool = msg_send![&*window, makeFirstResponder: &*target];
+                }
                 for kind in [1usize, 2usize] {
                     let event: Retained<AnyObject> = msg_send![class!(NSEvent), mouseEventWithType: kind, location: location, modifierFlags: 0usize, timestamp: 0.0f64, windowNumber: number, context: std::ptr::null::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32];
                     if kind == 1 {
