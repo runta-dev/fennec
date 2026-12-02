@@ -105,7 +105,7 @@ pub(super) fn project_switched() {
 }
 
 /// The opacity of a project's content now (1 at rest).
-pub(super) fn project_opacity(now: Instant) -> f32 {
+pub(crate) fn project_opacity(now: Instant) -> f32 {
     PROJECT_FADE.with(|f| match f.get().and_then(|since| progress(since, PROJECT, now)) {
         Some(k) => k,
         None => {
