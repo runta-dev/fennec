@@ -37,8 +37,23 @@ func (r *LocalRuntime) Read(ctx context.Context, address, id string, paint bool)
 	return json.Marshal(map[string]any{"terminal": terminal, "screen": json.RawMessage(raw)})
 }
 
+// IsLoneEnter reports whether text represents a single Enter key press
+// rather than text to paste and submit.
+func IsLoneEnter(text string) bool {
+	return text == "\r" || text == "\n" || text == "\r\n"
+}
+
+// ValidSendInput reports whether text is valid input for Send: either a
+// single lone Enter or non-blank text up to 16384 bytes without NUL.
+func ValidSendInput(text string) bool {
+	if len(text) > 16384 || strings.ContainsRune(text, 0) {
+		return false
+	}
+	return IsLoneEnter(text) || strings.TrimSpace(text) != ""
+}
+
 // Send types text into a live session once; an unknown outcome is reported,
-// never retried.
+// never retried. A lone Enter presses the Enter key without bracketed paste.
 func (r *LocalRuntime) Send(ctx context.Context, address, id, text string) (json.RawMessage, error) {
 	lookupStarted := time.Now()
 	terminal, err := r.Terminal(ctx, address, id)
@@ -50,7 +65,15 @@ func (r *LocalRuntime) Send(ctx context.Context, address, id, text string) (json
 		return nil, fmt.Errorf("terminal is not live")
 	}
 	sendStarted := time.Now()
-	raw, err := r.Run(ctx, "send", "--json", "--", address, text)
+	var raw []byte
+	if IsLoneEnter(text) {
+		if r.Query == nil {
+			return nil, fmt.Errorf("terminal query unavailable")
+		}
+		raw, err = r.Query(ctx, "terminal.keys", map[string]any{"terminal": address, "keys": []string{"enter"}})
+	} else {
+		raw, err = r.Run(ctx, "send", "--json", "--", address, text)
+	}
 	sendDuration := time.Since(sendStarted)
 	if err != nil {
 		return nil, fmt.Errorf("input outcome unknown; inspect before retrying")

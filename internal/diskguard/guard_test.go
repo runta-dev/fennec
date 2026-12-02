@@ -1,0 +1,403 @@
+package diskguard
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestIsProtectedBlocksUserDataAndBrowserProfile(t *testing.T) {
+	home := "/root"
+	mustProtect := []string{
+		"/",
+		"/root",
+		"/root/repos",
+		"/var/lib/fennec-browser",
+		"/var/lib/fennec-browser/.fennec-computer",
+		"/var/lib/fennec-browser/.fennec-computer/profile",
+		"/var/lib/fennec-browser/.fennec-computer/profile/Default/Cookies",
+		"/root/.fen",
+		"/root/.fen/board/projects/fennec-c98514",
+		"/root/.fen/67691062de27acec667302751684d041",
+		"/root/.local/fennec/previews",
+		"/root/.local/fennec/previews/pv_123",
+		"/root/.claude/projects",
+		"/root/.codex/sessions",
+		"/root/.gemini/antigravity-cli",
+		"/root/.ssh/id_ed25519",
+		"/root/.config/gh",
+	}
+	for _, p := range mustProtect {
+		if !IsProtected(p, home) {
+			t.Errorf("expected path %q to be protected", p)
+		}
+		if err := safeRemoveAll(p, home, false); err == nil {
+			t.Errorf("safeRemoveAll(%q) succeeded, want error", p)
+		}
+	}
+
+	allowed := []string{
+		"/root/repos/runta-dev/fennec-fen643",
+		"/root/.cache/go-build/ab",
+		"/root/.cache/cargo-target/debug/incremental/foo",
+		"/tmp/go-build12345",
+		"/tmp/puppeteer_dev_chrome_profile-abc",
+	}
+	for _, p := range allowed {
+		if IsProtected(p, home) {
+			t.Errorf("expected path %q to be reclaimable, not protected", p)
+		}
+	}
+}
+
+func TestReclaimWorktreesRespectsStatusActiveAndUnpushed(t *testing.T) {
+	home := t.TempDir()
+	// Create board request statuses:
+	// FEN-100: resolved (clean, pushed -> should remove whole worktree + target)
+	// FEN-101: resolved (dirty/unpushed -> keep checkout, remove desktop/target + node_modules)
+	// FEN-102: working (clean -> MUST KEEP everything)
+	// FEN-103: resolved (active process cwd inside -> MUST KEEP everything)
+	projDir := filepath.Join(home, ".fen", "board", "projects", "fennec-c98514")
+	reqDir := filepath.Join(projDir, "requests")
+	if err := os.MkdirAll(reqDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(projDir, "project.json"), []byte(`{"key":"FEN"}`), 0o644)
+	for _, r := range []struct {
+		name string
+		body string
+	}{
+		{"100.json", `{"number":100,"status":"resolved"}`},
+		{"101.json", `{"number":101,"status":"done"}`},
+		{"102.json", `{"number":102,"status":"working"}`},
+		{"103.json", `{"number":103,"status":"resolved"}`},
+	} {
+		if err := os.WriteFile(filepath.Join(reqDir, r.name), []byte(r.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ownerDir := filepath.Join(home, "repos", "runta-dev")
+	mkRepo := func(name string, withTarget bool, withNodeModules bool) string {
+		dir := filepath.Join(ownerDir, name)
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if withTarget {
+			p := filepath.Join(dir, "desktop", "target", "debug")
+			_ = os.MkdirAll(p, 0o755)
+			_ = os.WriteFile(filepath.Join(p, "bin"), make([]byte, 1024), 0o644)
+		}
+		if withNodeModules {
+			p := filepath.Join(dir, "website", "node_modules", "pkg")
+			_ = os.MkdirAll(p, 0o755)
+			_ = os.WriteFile(filepath.Join(p, "index.js"), make([]byte, 512), 0o644)
+		}
+		return dir
+	}
+
+	wt100 := mkRepo("fennec-fen100", true, true)
+	wt101 := mkRepo("fennec-fen101", true, true)
+	wt102 := mkRepo("fennec-fen102", true, false)
+	wt103 := mkRepo("fennec-fen103", true, false)
+	mainRepo := mkRepo("fennec", true, false)
+
+	cfg := Config{
+		Home:        home,
+		ProcRunning: func(names ...string) bool { return false },
+		RunCmd: func(ctx context.Context, name string, args ...string) (string, error) {
+			// args: ["-C", dir, "status", "--porcelain"] or ["-C", dir, "log", ...]
+			if name == "git" && len(args) >= 3 {
+				dir := args[1]
+				sub := args[2]
+				if sub == "status" {
+					if dir == wt100 {
+						// Vendor symlinks should be ignored when checking cleanliness.
+						return " T desktop/vendor/ghostty\n T desktop/vendor/herdr-core\n", nil
+					}
+					return "", nil
+				}
+				if sub == "log" {
+					if dir == wt101 {
+						return "abc1234 unpushed local commit\n", nil
+					}
+					return "", nil
+				}
+			}
+			return "", nil
+		},
+	}
+
+	statuses := LoadRequestStatuses(home)
+	active := []string{filepath.Join(wt103, "internal")}
+	res := ReclaimWorktrees(context.Background(), cfg, statuses, active)
+	if res.Removed == 0 {
+		t.Fatalf("expected worktree reclamations, got 0")
+	}
+
+	// wt100: clean & pushed resolved -> completely removed.
+	if _, err := os.Stat(wt100); !os.IsNotExist(err) {
+		t.Errorf("expected resolved clean worktree %s to be removed", wt100)
+	}
+	// wt101: unpushed resolved -> source kept, desktop/target & website/node_modules removed.
+	if _, err := os.Stat(wt101); err != nil {
+		t.Errorf("expected unpushed worktree %s to be preserved", wt101)
+	}
+	if _, err := os.Stat(filepath.Join(wt101, "desktop", "target")); !os.IsNotExist(err) {
+		t.Errorf("expected desktop/target in resolved unpushed worktree to be removed")
+	}
+	if _, err := os.Stat(filepath.Join(wt101, "website", "node_modules")); !os.IsNotExist(err) {
+		t.Errorf("expected website/node_modules in resolved unpushed worktree to be removed")
+	}
+	// wt102: working -> untouched.
+	if _, err := os.Stat(filepath.Join(wt102, "desktop", "target", "debug", "bin")); err != nil {
+		t.Errorf("expected working worktree %s and its target to stay untouched", wt102)
+	}
+	// wt103: active cwd -> untouched.
+	if _, err := os.Stat(filepath.Join(wt103, "desktop", "target", "debug", "bin")); err != nil {
+		t.Errorf("expected active-cwd worktree %s to stay untouched", wt103)
+	}
+	// mainRepo: protected -> untouched.
+	if _, err := os.Stat(filepath.Join(mainRepo, "desktop", "target", "debug", "bin")); err != nil {
+		t.Errorf("expected main checkout %s to stay untouched", mainRepo)
+	}
+}
+
+func TestTrimGoCacheEnforcesCapOldestFirst(t *testing.T) {
+	home := t.TempDir()
+	cacheDir := filepath.Join(home, ".cache", "go-build", "00")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC)
+
+	mkFile := func(name string, size int, age time.Duration) string {
+		p := filepath.Join(cacheDir, name)
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(-age)
+		_ = os.Chtimes(p, mt, mt)
+		return p
+	}
+
+	readme := mkFile("README", 100, 72*time.Hour)
+	oldest := mkFile("oldest", 800*1024, 5*time.Hour)
+	mid := mkFile("mid", 800*1024, 2*time.Hour)
+	recent := mkFile("recent", 800*1024, 2*time.Minute)
+
+	cfg := Config{
+		Home:         home,
+		GoCacheCapMB: 1, // 1 MiB cap; total is 2.4 MiB
+		Now:          func() time.Time { return now },
+	}
+	res := TrimGoCache(cfg, false)
+	if res.Removed != 2 {
+		t.Fatalf("expected 2 old cache files removed, got %d", res.Removed)
+	}
+	if _, err := os.Stat(oldest); !os.IsNotExist(err) {
+		t.Errorf("oldest file should be removed")
+	}
+	if _, err := os.Stat(mid); !os.IsNotExist(err) {
+		t.Errorf("mid file should be removed to fit under cap")
+	}
+	if _, err := os.Stat(recent); err != nil {
+		t.Errorf("recent (<10m) file must be preserved")
+	}
+	if _, err := os.Stat(readme); err != nil {
+		t.Errorf("README must be preserved")
+	}
+}
+
+func TestTrimCargoTargetsSkipsWhenCargoRunning(t *testing.T) {
+	home := t.TempDir()
+	inc := filepath.Join(home, ".cache", "cargo-target", "debug", "incremental", "old-session")
+	_ = os.MkdirAll(inc, 0o755)
+	f := filepath.Join(inc, "data")
+	_ = os.WriteFile(f, make([]byte, 4096), 0o644)
+	now := time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC)
+	old := now.Add(-48 * time.Hour)
+	_ = os.Chtimes(f, old, old)
+	_ = os.Chtimes(inc, old, old)
+
+	busyCfg := Config{
+		Home:        home,
+		Now:         func() time.Time { return now },
+		ProcRunning: func(names ...string) bool { return true },
+	}
+	res := TrimCargoTargets(busyCfg, true)
+	if res.Skipped == "" {
+		t.Fatalf("expected skip when cargo is running")
+	}
+	if _, err := os.Stat(inc); err != nil {
+		t.Fatalf("incremental dir should remain when cargo is running")
+	}
+
+	idleCfg := busyCfg
+	idleCfg.ProcRunning = func(names ...string) bool { return false }
+	res = TrimCargoTargets(idleCfg, true)
+	if res.Removed != 1 {
+		t.Fatalf("expected 1 stale incremental dir removed when idle, got %d", res.Removed)
+	}
+	if _, err := os.Stat(inc); !os.IsNotExist(err) {
+		t.Fatalf("stale incremental dir should be removed when idle")
+	}
+}
+
+func TestCleanTmpRespectsActiveAndSystemPaths(t *testing.T) {
+	home := t.TempDir()
+	tmpDir := t.TempDir()
+	now := time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC)
+
+	mkDir := func(rel string, age time.Duration) string {
+		p := filepath.Join(tmpDir, rel)
+		_ = os.MkdirAll(p, 0o755)
+		f := filepath.Join(p, "f")
+		_ = os.WriteFile(f, []byte("x"), 0o644)
+		mt := now.Add(-age)
+		_ = os.Chtimes(f, mt, mt)
+		_ = os.Chtimes(p, mt, mt)
+		return p
+	}
+
+	staleGoBuild := mkDir("go-build999", 3*time.Hour)
+	stalePerf := mkDir("perf-guard.abc", 3*time.Hour)
+	activePerf := mkDir("perf-guard.live", 3*time.Hour)
+	stalePuppeteer := mkDir("puppeteer_dev_chrome_profile-xyz", 3*time.Hour)
+	resolvedFen := mkDir("fen547-artifacts", 2*time.Hour)
+	workingFen := mkDir("fen668-artifacts", 2*time.Hour)
+	sysDir := mkDir("systemd-private-123", 96*time.Hour)
+
+	statuses := map[RequestKey]string{
+		{Prefix: "fen", Number: 547}: "resolved",
+		{Prefix: "fen", Number: 668}: "working",
+	}
+	cfg := Config{
+		Home:   home,
+		TmpDir: tmpDir,
+		Now:    func() time.Time { return now },
+	}
+
+	res := CleanTmp(cfg, statuses, []string{filepath.Join(activePerf, "f")}, false)
+	if res.Removed != 4 {
+		t.Fatalf("expected 4 tmp dirs removed, got %d", res.Removed)
+	}
+	for _, gone := range []string{staleGoBuild, stalePerf, stalePuppeteer, resolvedFen} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be removed", gone)
+		}
+	}
+	for _, kept := range []string{activePerf, workingFen, sysDir} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("expected %s to be preserved", kept)
+		}
+	}
+}
+
+func TestSelectObsoleteDockerImages(t *testing.T) {
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	imgs := []DockerImage{
+		{Repository: "public.ecr.aws/supabase/postgres", Tag: "17.12.0.002", ID: "sha256:newpg", CreatedAt: base},
+		{Repository: "public.ecr.aws/supabase/postgres", Tag: "17.6.1.165", ID: "sha256:oldpg", CreatedAt: base.Add(-90 * 24 * time.Hour)},
+		{Repository: "public.ecr.aws/supabase/storage-api", Tag: "v1.98.8", ID: "sha256:newst", CreatedAt: base},
+		{Repository: "public.ecr.aws/supabase/storage-api", Tag: "v1.70.3", ID: "sha256:inuse", CreatedAt: base.Add(-90 * 24 * time.Hour)},
+		{Repository: "fennec-cloud", Tag: "fen559", ID: "sha256:fen559", CreatedAt: base},
+		{Repository: "fennec-cloud", Tag: "fen668", ID: "sha256:fen668", CreatedAt: base.Add(time.Hour)},
+	}
+	inUse := map[string]bool{"sha256:inuse": true}
+	statuses := map[RequestKey]string{
+		{Prefix: "fen", Number: 559}: "resolved",
+		{Prefix: "fen", Number: 668}: "working",
+	}
+
+	got := SelectObsoleteDockerImages(imgs, inUse, statuses)
+	want := []string{
+		"fennec-cloud:fen559",
+		"public.ecr.aws/supabase/postgres:17.6.1.165",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("SelectObsoleteDockerImages() = %v, want %v", got, want)
+	}
+}
+
+func TestRotateLogsTruncatesOversizedLog(t *testing.T) {
+	home := t.TempDir()
+	logPath := filepath.Join(home, ".local", "state", "cloud-disk-sweep.log")
+	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
+	content := strings.Repeat("line of sweep output\n", 1000)
+	_ = os.WriteFile(logPath, []byte(content), 0o644)
+
+	cfg := Config{
+		Home:        home,
+		LogMaxBytes: 4096,
+		RunCmd:      func(ctx context.Context, name string, args ...string) (string, error) { return "", nil },
+	}
+	res := RotateLogs(context.Background(), cfg)
+	if res.Removed != 1 {
+		t.Fatalf("expected 1 log rotated, got %d", res.Removed)
+	}
+	info, err := os.Stat(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() > 1024 {
+		t.Fatalf("expected rotated log <= 1024 bytes, got %d", info.Size())
+	}
+}
+
+func TestRun85PercentGuardAutoCleansBeforeAlerting(t *testing.T) {
+	home := t.TempDir()
+	tmpDir := t.TempDir()
+
+	// Case 1: starts at 90%, auto-cleanup brings it to 72% -> StillOverThreshold = false.
+	calls := 0
+	cfg := Config{
+		Home:         home,
+		TmpDir:       tmpDir,
+		ThresholdPct: 85,
+		DiskUsage: func(path string) (DiskStats, error) {
+			calls++
+			if calls == 1 {
+				return DiskStats{TotalMB: 100000, UsedMB: 90000, AvailMB: 10000, UsePct: 90}, nil
+			}
+			return DiskStats{TotalMB: 100000, UsedMB: 72000, AvailMB: 28000, UsePct: 72}, nil
+		},
+		ActivePaths: func() []string { return nil },
+		ProcRunning: func(names ...string) bool { return false },
+		RunCmd:      func(ctx context.Context, name string, args ...string) (string, error) { return "", nil },
+	}
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Pressure {
+		t.Errorf("expected Pressure=true when starting at 90%%")
+	}
+	if rep.StillOverThreshold {
+		t.Errorf("expected StillOverThreshold=false after recovering to 72%%")
+	}
+	if rep.FreedMB != 18000 {
+		t.Errorf("expected FreedMB=18000, got %d", rep.FreedMB)
+	}
+
+	// Case 2: starts at 91%, still 88% after cleanup -> StillOverThreshold = true with TopDirs.
+	calls = 0
+	cfg.DiskUsage = func(path string) (DiskStats, error) {
+		calls++
+		if calls == 1 {
+			return DiskStats{TotalMB: 100000, UsedMB: 91000, AvailMB: 9000, UsePct: 91}, nil
+		}
+		return DiskStats{TotalMB: 100000, UsedMB: 88000, AvailMB: 12000, UsePct: 88}, nil
+	}
+	rep2, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep2.StillOverThreshold {
+		t.Errorf("expected StillOverThreshold=true when still 88%% >= 85%%")
+	}
+}

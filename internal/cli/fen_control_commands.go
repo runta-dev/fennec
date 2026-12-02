@@ -7,6 +7,7 @@ import (
 	"fennec/internal/computer"
 	"fennec/internal/control"
 	"fennec/internal/hookbridge"
+	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
 	"fennec/internal/updater"
 	"fmt"
@@ -237,8 +238,22 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		method = "sessions." + args[0]
 		params["session_id"] = args[1]
 	case "send":
+		if len(args) >= 2 && args[1] == "--enter" {
+			if len(args) == 4 && args[3] == "--json" {
+				args = args[:3]
+			}
+			if len(args) != 3 {
+				return true, fmt.Errorf("usage: fen send <session-id> <text> | fen send --enter <session-id>")
+			}
+			method = "sessions.send"
+			params = map[string]any{"session_id": args[2], "text": "\r"}
+			break
+		}
 		if len(args) != 3 {
-			return true, fmt.Errorf("usage: fen send <session-id> <text>")
+			return true, fmt.Errorf("usage: fen send <session-id> <text> | fen send --enter <session-id>")
+		}
+		if !cloudruntime.ValidSendInput(args[2]) {
+			return true, fmt.Errorf("input must contain 1-16384 bytes without NUL (use a lone newline/CR or --enter to press Enter)")
 		}
 		method = "sessions.send"
 		params = map[string]any{"session_id": args[1], "text": args[2]}
@@ -396,7 +411,7 @@ Usage: fen [attach [session-id]]
   fen agent account <agent> [local|cloud]
   fen agent finish|cancel <agent> <session-id>
   fen sessions | launch <agent> [-- <agent arguments>]
-  fen stop <session-id> | read <session-id> | send <session-id> <text>
+  fen stop <session-id> | read <session-id> | send <session-id> <text> | send --enter <session-id>  (lone CR/LF or --enter presses Enter)
   fen approvals | approve <id> [--always] | deny <id> | trust clear
   fen sandbox [status | ask | auto | full]
   fen audit [--blocked | --approved] [--limit <n>] [--clear]

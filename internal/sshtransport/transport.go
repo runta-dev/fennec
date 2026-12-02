@@ -7,7 +7,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -37,6 +36,10 @@ func Tunnel(address string) string {
 }
 
 func Dial(ctx context.Context, address, mode string, config *ssh.ClientConfig, noDelay bool) (*ssh.Client, error) {
+	return dialResolved(ctx, address, mode, config, noDelay, Tunnel, dialTCP, dialWebSocket)
+}
+
+func dialResolved(ctx context.Context, address, mode string, config *ssh.ClientConfig, noDelay bool, tunnelFor func(string) string, direct, tunnel dialFunc) (*ssh.Client, error) {
 	if mode == "" {
 		mode = "auto"
 	}
@@ -44,35 +47,50 @@ func Dial(ctx context.Context, address, mode string, config *ssh.ClientConfig, n
 		return nil, fmt.Errorf("FEN_SSH_TRANSPORT must be auto, ssh, or https")
 	}
 	if mode == "https" {
-		return dial(ctx, address, mode, config, noDelay, HandshakeTimeout, dialTCP, dialWebSocket)
+		return dialTransport(ctx, address, mode, config, noDelay, HandshakeTimeout, "", tunnelFor, direct, tunnel)
 	}
 	proxyURL, err := ResolveProxy(address)
 	if err != nil {
 		return nil, err
 	}
 	if proxyURL != nil {
-		timeout := ProxyHandshakeTimeout
-		if config != nil && config.Timeout > 0 {
-			timeout = config.Timeout
-		}
+		timeout := proxyHandshakeTimeout(mode, config)
 		connect := func(ctx context.Context, addr string) (net.Conn, error) {
 			return dialViaProxy(ctx, addr, proxyURL, noDelay)
 		}
-		return dial(ctx, address, "ssh", config, noDelay, timeout, connect, dialWebSocket)
+		return dialTransport(ctx, address, mode, config, noDelay, timeout, ProxyHostPort(proxyURL), tunnelFor, connect, tunnel)
 	}
-	return dial(ctx, address, mode, config, noDelay, HandshakeTimeout, dialTCP, dialWebSocket)
+	return dialTransport(ctx, address, mode, config, noDelay, HandshakeTimeout, "", tunnelFor, direct, tunnel)
+}
+
+func proxyHandshakeTimeout(mode string, config *ssh.ClientConfig) time.Duration {
+	if mode == "ssh" {
+		if config != nil && config.Timeout > 0 {
+			return config.Timeout
+		}
+		return ProxyHandshakeTimeout
+	}
+	timeout := HandshakeTimeout
+	if config != nil && config.Timeout > 0 && config.Timeout < timeout {
+		return config.Timeout
+	}
+	return timeout
 }
 
 type dialFunc func(context.Context, string) (net.Conn, error)
 
 func dial(ctx context.Context, address, mode string, config *ssh.ClientConfig, noDelay bool, timeout time.Duration, direct, tunnel dialFunc) (*ssh.Client, error) {
+	return dialTransport(ctx, address, mode, config, noDelay, timeout, "", Tunnel, direct, tunnel)
+}
+
+func dialTransport(ctx context.Context, address, mode string, config *ssh.ClientConfig, noDelay bool, timeout time.Duration, proxyHost string, tunnelFor func(string) string, direct, tunnel dialFunc) (*ssh.Client, error) {
 	if mode == "" {
 		mode = "auto"
 	}
 	if mode != "auto" && mode != "ssh" && mode != "https" {
 		return nil, fmt.Errorf("FEN_SSH_TRANSPORT must be auto, ssh, or https")
 	}
-	endpoint := Tunnel(address)
+	endpoint := tunnelFor(address)
 	if mode == "https" {
 		if endpoint == "" {
 			return nil, fmt.Errorf("HTTPS transport is not available for this SSH host")
@@ -84,6 +102,9 @@ func dial(ctx context.Context, address, mode string, config *ssh.ClientConfig, n
 		return client, err
 	}
 	client, err := handshake(ctx, address, address, config, noDelay, timeout, direct)
+	if err != nil && proxyHost != "" && isTimeoutError(err) {
+		err = fmt.Errorf("SSH handshake via proxy %s timed out (transport=%s, try FEN_SSH_TRANSPORT=https): %w", proxyHost, mode, err)
+	}
 	if err == nil || mode == "ssh" || endpoint == "" || ctx.Err() != nil || !networkFailure(err) {
 		return client, err
 	}
@@ -91,8 +112,20 @@ func dial(ctx context.Context, address, mode string, config *ssh.ClientConfig, n
 	if fallbackErr != nil {
 		return nil, fmt.Errorf("SSH connection failed (%v); HTTPS fallback failed (%w). Check your internet connection and allow HTTPS to runfennec.com", err, fallbackErr)
 	}
-	log.Printf("SSH transport: HTTPS connected to %s after direct SSH failed", address)
+	if proxyHost != "" {
+		log.Printf("SSH transport: HTTPS connected to %s after proxied SSH failed", address)
+	} else {
+		log.Printf("SSH transport: HTTPS connected to %s after direct SSH failed", address)
+	}
 	return client, nil
+}
+
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var network net.Error
+	return errors.As(err, &network) && network.Timeout()
 }
 
 func networkFailure(err error) bool {
@@ -136,7 +169,7 @@ func dialTCP(ctx context.Context, address string) (net.Conn, error) {
 }
 
 func dialWebSocket(ctx context.Context, endpoint string) (net.Conn, error) {
-	dialer := websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: HandshakeTimeout, WriteBufferSize: 32 << 10, ReadBufferSize: 32 << 10, Subprotocols: []string{"fen-ssh-v1"}}
+	dialer := websocket.Dialer{Proxy: webSocketProxy, HandshakeTimeout: HandshakeTimeout, WriteBufferSize: 32 << 10, ReadBufferSize: 32 << 10, Subprotocols: []string{"fen-ssh-v1"}}
 	socket, response, err := dialer.DialContext(ctx, endpoint, nil)
 	if err != nil {
 		if response != nil && response.Body != nil {

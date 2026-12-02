@@ -11,7 +11,6 @@ import (
 	"fennec/internal/tailnet"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 )
 
@@ -163,7 +162,7 @@ func (o Operation) Validate() error {
 	if !terminalAddress.MatchString(o.Address) || !runtime.ValidSessionID(o.SessionID) {
 		return fmt.Errorf("invalid session identity")
 	}
-	if o.Kind == "send" && (strings.TrimSpace(o.Text) == "" || len(o.Text) > 16384 || strings.ContainsRune(o.Text, 0)) {
+	if o.Kind == "send" && !runtime.ValidSendInput(o.Text) {
 		return fmt.Errorf("input must contain 1–16384 bytes without NUL")
 	}
 	return nil
