@@ -5,7 +5,7 @@
 use super::{FennecWindow, Route};
 use crate::board::{MainChannel, MainEvent, MainMessage, Project, Request, Run};
 use crate::sessions::{Session, State};
-use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{px, size, Context, Entity, Modifiers, TestAppContext, VisualTestContext};
 
 /// A debug selector built at run time (`debug_bounds` takes `&'static str`).
 fn sel(s: String) -> &'static str {
@@ -277,15 +277,25 @@ fn an_event_line_opens_the_thread_and_has_no_button(cx: &mut TestAppContext) {
     });
 }
 
+/// FEN-629: the project's requests as the request index read leaves them
+/// (`request_list.rs`). Since FEN-590 the list `board_loaded` carries is
+/// only a fallback for boards without the index, and the test window has
+/// no board to read the index from.
+fn requests_read(app: &mut FennecWindow, requests: Vec<Request>, cx: &mut Context<FennecWindow>) {
+    app.requests.insert("fennec".into(), requests);
+    cx.notify();
+}
+
 /// A quiet owner-agent/API close changes requests, not channel history.
 #[gpui::test]
 fn event_lines_follow_board_status_without_a_channel_message(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
     for status in ["review", "resolved", "you", "working"] {
         app.update(cx, |app, cx| {
             let mut requests = app.requests["fennec"].clone();
             requests.iter_mut().find(|r| r.number == 2).unwrap().status = status.into();
-            app.board_loaded((Ok(app.projects.clone()), Some(("fennec".into(), Ok(requests)))), cx);
+            requests_read(app, requests, cx);
         });
         cx.run_until_parked();
         for id in [1, 4] {
@@ -300,7 +310,7 @@ fn event_lines_follow_board_status_without_a_channel_message(cx: &mut TestAppCon
     // An unavailable request retains the historical state instead of hiding
     // the event or starting a separate fetch.
     app.update(cx, |app, cx| {
-        app.board_loaded((Ok(app.projects.clone()), Some(("fennec".into(), Ok(Vec::new())))), cx);
+        requests_read(app, Vec::new(), cx);
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("main-event-status-1-review").is_some());
@@ -660,6 +670,7 @@ fn main_channel_prepend_deduplicates_ids() {
 #[gpui::test]
 fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
     app.update(cx, |app, cx| {
         let mut reqs = app.requests["fennec"].clone();
         reqs.push(Request {
@@ -670,7 +681,7 @@ fn duplicate_and_routine_thread_events_do_not_render_twice(cx: &mut TestAppConte
             ..Default::default()
         });
         reqs.iter_mut().find(|r| r.number == 2).unwrap().status = "resolved".into();
-        app.board_loaded((Ok(app.projects.clone()), Some(("fennec".into(), Ok(reqs)))), cx);
+        requests_read(app, reqs, cx);
         app.main.channel.messages = vec![
             event(100, 2, "unknown"),
             event(101, 2, "unknown"),
