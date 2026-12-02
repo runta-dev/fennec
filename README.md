@@ -1,167 +1,173 @@
-<p align="center">
-  <img src="native/macos/UI/icons/fennec.svg" width="96" height="96" alt="Fennec fox" />
-</p>
-
-<h1 align="center">Fennec</h1>
-<h3 align="center">Run your coding agents in the cloud, connected to your Mac.</h3>
-
-<p align="center">English · <a href="docs/README_ZH.md" lang="zh-CN">简体中文</a></p>
+<h1 align="center">
+  <a href="https://fennec.runta.com"><img src="native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
+</h1>
 
 <p align="center">
-  <a href="#meet-fennec"><img src="https://img.shields.io/badge/macOS-menu_bar-181818?style=flat-square&amp;logo=apple&amp;logoColor=white" alt="macOS menu-bar app" /></a>
-  <a href="#get-started"><img src="https://img.shields.io/badge/Apple_Silicon-arm64-F38D25?style=flat-square" alt="Apple Silicon arm64" /></a>
-  <a href="DEVELOP.md"><img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.24 or newer" /></a>
-  <a href="DEVELOP.md"><img src="https://img.shields.io/badge/Swift-AppKit-F05138?style=flat-square&amp;logo=swift&amp;logoColor=white" alt="Swift and AppKit" /></a>
-  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered_by-Runta-F38D25?style=flat-square" alt="Powered by Runta" /></a>
+  <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
+  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="https://img.shields.io/github/v/release/runta-dev/fennec?style=flat&amp;color=181818&amp;label=release" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
+  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
+  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="Powered by Runta" /></a>
 </p>
 
-<p align="center"><strong><a href="#meet-fennec">Meet Fennec</a> · <a href="#get-started">Get started</a> · <a href="#meet-fen">The fen CLI</a> · <a href="https://github.com/runta-dev/fennec/issues">Feedback</a></strong></p>
+<p align="center">
+  <sub><a href="docs/README_ZH.md" lang="zh-CN">简体中文</a></sub>
+</p>
 
-<p align="center"><img src="docs/images/cloud-agent-loop.svg" width="960" alt="Architecture diagram: the agent loop runs in a persistent cloud session; your Mac provides the terminal and approved local tools. Detach and reattach without stopping cloud work." /></p>
+<h2 align="center">Any agent, long-horizon.</h2>
 
-## Meet Fennec
+<p align="center">
+  Run Codex, Claude Code, Antigravity, and other CLI agents in a persistent cloud computer connected to your Mac. Close your laptop—your agents keep working, and your iPhone stays in the loop.
+</p>
 
-Fennec runs the agent loop on a cloud computer while connecting it to approved files and tools on your Mac. Choose where each agent runs, keep using your terminal and favorite tools you already use—like **tmux**, **cmux**, and **Herdr**—and manage its sessions from the menu bar or `fen`.
+<h3 align="center">
+  <a href="https://fennec.runta.com/download/fennec/latest"><ins>Download for macOS</ins></a> &nbsp;·&nbsp;
+  <a href="https://fennec.runta.com/self-hosted/"><ins>Self-hosted →</ins></a> &nbsp;·&nbsp;
+  <a href="https://fennec.runta.com/"><ins>Website →</ins></a>
+</h3>
 
-**Brain in the cloud. Hands on your Mac.** The agent reasons and runs in its cloud session. When it needs your local project, files, or commands, it reaches your Mac through the access you approve.
+<p align="center">
+  <img src="docs/images/hero-loop.gif" alt="Codex, Claude Code, and Antigravity sessions launched on your laptop hand off to a 24/7 cloud computer and keep running while your Mac sleeps, with your iPhone following along" width="960" />
+</p>
 
-Cloud sessions can keep working around the clock while their cloud computer is running. Closing your laptop ends its availability as a local tool, not the cloud session. Work that needs your Mac waits until it is reachable again.
+## Features
 
-<p align="center"><img src="docs/features.svg" width="1120" alt="Fennec features: familiar terminal tools, local projects, persistent cloud work, Governance and Sandbox with credential protection and approval controls, session reattachment, and agent status tracking" /></p>
+<table>
+<tr>
+<td width="46%" valign="middle">
 
-## Get started
+### Keep Your Terminal
 
-1. **Open Fennec** from your menu bar and sign in with your Runta account.
-2. **Choose an agent.** Select **Cloud computer** to enable cloud execution.
-3. **Open your terminal** and launch that agent as usual—for example, `codex`.
-4. **Press Ctrl+C to detach.** Fennec prints the command for that specific session. Run it to return, or run `fen` to choose from your live sessions.
+Launch agents the way you already do—in your own terminal with **tmux**, **cmux**, **Herdr**, or **Rex**—and monitor live sessions from the macOS menu bar.
 
-Cloud execution needs a Runta account and model access configured for the agent. Cloud compute and model-provider charges are separate. To run on a server of your own instead, without a Runta account, see [Use your own server](#use-your-own-server).
+[Get started →](docs/get-started.md)
 
-Cloud controls are currently available for **Claude Code, Codex, Pi, Kimi Code, Cursor CLI, Grok Build, OpenCode, and Antigravity CLI**. Other discovered agents are shown as **Coming soon** at the end of the list. Fennec synchronizes supported local model settings and credentials; it doesn't require matching local and cloud CLI versions.
+</td>
+<td width="54%">
+  <img src="docs/images/feature-demo.png" alt="Fennec menu-bar popover alongside a terminal running a cloud Codex session" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
 
-Cursor CLI uses `cursor-agent` (or its `agent` alias) and Grok Build uses `grok`. Fennec leaves the Cursor editor's `cursor` command alone, and takes over `agent` only when it is Cursor's CLI: another vendor's `agent` runs unchanged. Grok Build uses Magpie and Fennec's model picker when Magpie is enabled, or its native account when disabled. Cursor CLI retains its native account because Magpie does not support routing it; sign in from its agent card or with `fen agent login cursor`, and choose models inside Cursor with `/model` or `--model`.
+### 24/7 Cloud Execution
 
-Antigravity CLI (`agy`) is installed on the cloud computer from Google's release manifest and always uses its own Google sign-in, copied from this Mac (the Keychain item agy keeps, or `~/.gemini/antigravity-cli/antigravity-oauth-token`). Fennec never routes it through Magpie: that would reverse-proxy Google's Gemini service, which can get the account suspended. Sign in to agy on the Mac, and Fennec copies the sign-in to the cloud.
+Brain in the cloud, hands on your Mac. Close your terminal or sleep your laptop without stopping long-running work—on Runta Cloud or your own Linux server.
 
-OpenCode supports cloud launch, Magpie model selection, and persistent terminal sessions with both CLI generations. Version 2 runs a private server for each Fennec session. Native credential migration currently covers the legacy `auth.json` format; credentials stored only in OpenCode 2's database are not synchronized. Use Magpie for OpenCode 2 accounts.
+[Self-hosted guide →](deploy/byoc/README.md)
 
-Magpie is optional. **It stays off unless an existing local installation is detected on first setup or you enable it.** Saved choices are preserved. Sign in to your agent locally; Fennec copies its supported native credentials into an isolated configuration directory in your cloud sandbox. Enable **Settings → Magpie** only if you want to select cloud models through Magpie. The same setting is available with `fen settings magpie on|off`.
+</td>
+<td width="54%">
+  <img src="docs/images/feature-cloud.png" alt="Architecture diagram showing Your Laptop connected over SSH to Runta Cloud or a self-hosted Linux server running persistent agent sessions" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
 
-## Meet `fen`
+### Detach &amp; Reattach with `fen`
 
-A short command for sessions that stay with you. Start with `fen` to open the live-session picker; you don't need to remember a session ID.
-
-When you detach, the terminal tells you exactly how to return. For a session named `cone-leaf`, the actual message is:
-
-```text
-Session detached.
-Run fen attach cone-leaf to reattach, or fen to manage sessions.
-```
-
-`cone-leaf` is the name assigned to that session, not something you need to invent. Use the name in your own detach message, or copy the attach command from Fennec's Sessions page.
-
-```sh
-fen                         # Pick a live session
-fen attach cone-leaf        # Reattach to a specific session
-fen sessions                # List sessions
-fen stop cone-leaf           # Explicitly stop a session
-```
-
-| In the session picker | Action |
-| --- | --- |
-| `↑` / `↓` or `j` / `k` | Select a session |
-| `Enter` | Attach |
-| `x` | Stop the selected session, with confirmation |
-| `r` | Refresh |
-| `Esc` or `q` | Leave the picker |
-
-<details>
-<summary><strong>More terminal commands</strong></summary>
+Press `Ctrl+C` to detach your terminal without ending the cloud session. Run `fen` anytime to jump straight back into any live session.
 
 ```sh
-fen status                  # Check Fennec's state
-fen agents                  # List discovered agents
-fen launch codex            # Start a cloud Codex session
-fen account                 # Inspect account state
-fen billing                 # Inspect account usage
-fen --help                  # See available commands
+fen                    # Pick a live session
+fen attach <name>      # Reattach directly
+fen stop <name>        # Stop a session
 ```
 
-Control commands return structured JSON, making them useful in scripts as well as your terminal.
+</td>
+<td width="54%">
+  <img src="docs/images/feature-reattach.png" alt="Running fen in the terminal to jump back into a live Codex cloud session" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
 
-</details>
+### Governance &amp; Sandbox
 
-## Use your own server
+Your Mac's files and tools stay behind explicit approval boundaries. Pick **Ask for approval**, **Approve for me**, or **Full access** per workflow.
 
-Prefer to run the cloud computer yourself? Fennec can use any Linux server you control instead of a Runta cloud computer. No Runta account is needed: your Mac connects straight to the server over SSH and checks the server's identity on every connection.
+</td>
+<td width="54%">
+  <img src="docs/images/feature-permissions.png" alt="Permission mode selector showing Ask for approval, Approve for me, and Full access" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
 
-You need a Linux server (amd64 or arm64) with Docker, that you can already reach with `ssh`, and one port your Mac can connect to (a VPN or private network works).
+### iPhone Companion
+
+Check every running session, follow replies and tool runs, and reply or stop agents from your iPhone when you're away from your desk.
+
+[Join iOS TestFlight →](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="docs/images/feature-mobile.png" alt="Fennec iOS companion app showing a live Codex cloud session" width="260" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### Optional Model Routing
+
+Use your agents' native accounts by default, or enable **Magpie** (`fen settings magpie on`) to route across API keys, subscriptions, and local models.
+
+[Magpie docs →](docs/magpie-runtime.md)
+
+</td>
+<td width="54%">
+  <img src="docs/images/feature-magpie.png" alt="Magpie routing diagram connecting coding agents to API keys, subscriptions, and local models" width="100%" />
+</td>
+</tr>
+</table>
+
+---
+
+## Supported Agents
+
+Cloud execution is built in for the following agents, with native credential sync into an isolated cloud sandbox:
+
+<p>
+  <a href="https://github.com/openai/codex"><kbd><img src="native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
+  <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="native/macos/UI/icons/claudecode-color.svg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://antigravity.google/docs/getting-started?tab=cli"><kbd><img src="native/macos/UI/icons/antigravity.svg" alt="Antigravity CLI" width="16" valign="middle" /> Antigravity CLI</kbd></a> &nbsp;
+  <a href="https://pi.dev"><kbd><img src="native/macos/UI/icons/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
+  <a href="https://cursor.com/cli"><kbd><img src="native/macos/UI/icons/cursor.svg" alt="Cursor CLI" width="16" valign="middle" /> Cursor CLI</kbd></a> &nbsp;
+  <a href="https://x.ai/cli"><kbd><img src="native/macos/UI/icons/xai.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
+  <a href="https://opencode.ai"><kbd><img src="native/macos/UI/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
+  <a href="https://www.kimi.com/code"><kbd><img src="native/macos/UI/icons/kimi-color.svg" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
+  <a href="https://github.com/shiqimei/inkwell"><kbd><img src="native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
+</p>
+
+<sub>Also bridges <a href="docs/codex-desktop-cloud.md">Codex Desktop</a> to the cloud. See <a href="docs/agent-shims.md">agent shims</a> and <a href="docs/native-agent-credentials.md">credential sync</a> for per-agent details.</sub>
+
+---
+
+## Install
+
+### macOS (Apple Silicon)
+
+- **[Download Fennec (Latest Stable)](https://fennec.runta.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
+- Open Fennec from your menu bar, sign in with Runta (or pair your own server below), switch an agent to **Cloud computer**, and launch it in your terminal (`codex`, `claude`, `agy`, etc.).
+
+### iOS Companion
+
+- **[Join TestFlight](https://testflight.apple.com/join/D7rsJRPs)** to monitor and steer your cloud sessions from your iPhone.
+
+### Self-hosted (Bring Your Own Server)
+
+Run the cloud computer on any Linux server (`amd64` or `arm64`) with Docker and SSH—no Runta account required:
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-This uses your own SSH setup to start the Fennec cloud image (`ghcr.io/runta-dev/fennec-cloud`) on the server, reads the server's key back over that same connection, and pairs this Mac with it. Fennec then prepares the server, and your agents launch there exactly as they would on a Runta cloud computer. Use `--port` (default 2222) to pick the port, or `--address <host>[:<port>]` when your Mac reaches the server at a different address than SSH does.
-
-```sh
-fen cloud byoc status                  # Show the paired server
-fen cloud byoc unpair <machine-id>     # Stop using it
-```
-
-Once paired, the menu bar shows **Your server** with its address and identity. Account, billing and iPhone pairing need a Runta account and are hidden; signing in to Runta requires unpairing first. The server image gives agents `sudo` inside the container, so the container is the boundary: don't mount the Docker socket or host directories you don't want agents to change. Restarting the container ends running agents, like restarting a machine; their files stay on the volume.
-
-<details>
-<summary><strong>Deploy by hand</strong></summary>
-
-```sh
-fen cloud byoc key        # On your Mac: this Mac's key
-```
-
-```sh
-# On the server:
-docker run -d --name fennec-cloud --restart unless-stopped \
-  -p 2222:22 -v fennec-home:/home/fennec \
-  -e FENNEC_AUTHORIZED_KEY='<output of fen cloud byoc key>' \
-  ghcr.io/runta-dev/fennec-cloud
-docker logs fennec-cloud  # Shows the host key fingerprint
-```
-
-```sh
-fen cloud byoc pair your-server:2222 --fingerprint SHA256:...
-```
-
-Read the fingerprint over a connection you trust. More in [deploy/byoc/README.md](deploy/byoc/README.md).
-
-</details>
-
-## Leave and come back
-
-**Ctrl+C detaches your terminal.** The cloud agent keeps running. Closing the Fennec popup also leaves sessions running.
-
-To end a session, use the agent's own exit command—such as `/exit` or Pi's `/quit`—or choose **Stop session** in Fennec.
-
-Cloud execution doesn't move every dependency off your Mac. If a task needs local files, commands, or services through the connector, your Mac must remain reachable for that access. Approve local access only for the work you intend to allow.
-
-<details>
-<summary><strong>Attach vs. resume</strong></summary>
-
-`fen attach` connects to an existing live process. For a finished Codex session, `fen resume <session-id>` can restore its saved conversation when Fennec can identify it unambiguously. It starts a new process; it is not a live attachment.
-
-</details>
-
-## Built with you
-
-Found a rough edge? [Open an issue](https://github.com/runta-dev/fennec/issues) with what you expected and what happened. Keep credentials and private terminal output out of public reports.
-
-Want to contribute? See [DEVELOP.md](DEVELOP.md) for architecture, builds, signing, and checks. Third-party assets and licenses are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [deploy/byoc/README.md](deploy/byoc/README.md) for manual Docker deployment and options.
 
 ---
 
-<div align="center">
+## Developing &amp; Feedback
 
-**If Fennec makes your terminal feel a little more free, give it a star. ⭐**
-
-Built by [Runta](https://runta.com/) · [Share feedback](https://github.com/runta-dev/fennec/issues)
-
-</div>
+- **Contribute:** See [DEVELOP.md](DEVELOP.md) for architecture, builds, signing, and checks.
+- **Docs:** Browse [docs/](docs/README.md) for setup, CLI, and runtime guides.
+- **Issues:** [Report a bug or share feedback](https://github.com/runta-dev/fennec/issues). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
