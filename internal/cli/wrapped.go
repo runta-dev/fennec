@@ -158,7 +158,7 @@ func cliAgentHistoryPath(agent, goos string) string {
 }
 
 func writeWrappedConsent(w io.Writer, found []string, goos string) {
-	fmt.Fprintln(w, "fen wrapped runs locally on this computer. It makes no model calls and uses 0 tokens.")
+	fmt.Fprintln(w, "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.")
 	fmt.Fprintln(w, "It computes counts only (sessions, messages, days, tokens where available).")
 	fmt.Fprintln(w, "No session or conversation content is shown, stored, or uploaded.")
 	fmt.Fprintln(w, "Reading local agent history:")
