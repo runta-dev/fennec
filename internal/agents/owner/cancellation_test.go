@@ -77,11 +77,7 @@ func TestFailureNoticeDoesNotExposeDiagnostics(t *testing.T) {
 			runner := Runner{Store: s}
 			runner.fail(project.ID, 1, "", failure)
 			channel, _ := s.Main(project.ID)
-			if errors.Is(failure, context.Canceled) {
-				if len(channel.Messages) != 0 {
-					t.Fatal("cancellation posted")
-				}
-			} else if len(channel.Messages) != 1 || channel.Messages[0].Body != board.MainFailedText || channel.Messages[0].Notice != "reply_failed" {
+			if len(channel.Messages) != 0 {
 				t.Fatalf("unsafe notice: %+v", channel.Messages)
 			}
 		})

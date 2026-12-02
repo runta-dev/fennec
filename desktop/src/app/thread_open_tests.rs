@@ -615,6 +615,19 @@ fn visible_channel_messages_dedups_collapses_and_hides_routine_events() {
 }
 
 #[test]
+fn visible_channel_messages_hide_cached_reply_failures() {
+    let messages = vec![
+        MainMessage { id: 1, agent: true, author: "owner".into(), notice: "reply_failed".into(), ..Default::default() },
+        MainMessage { id: 2, agent: true, author: "owner".into(), notice: "reply_retrying".into(), ..Default::default() },
+        MainMessage { id: 3, agent: false, author: "owner".into(), notice: "reply_failed".into(), ..Default::default() },
+        reply(4, "Recovered reply"),
+    ];
+    let visible: Vec<u64> = super::main_channel::visible_channel_messages(&messages, None)
+        .into_iter().map(|message| message.id).collect();
+    assert_eq!(visible, vec![3, 4]);
+}
+
+#[test]
 fn main_channel_prepend_deduplicates_ids() {
     let mut ch = MainChannel {
         messages: vec![reply(10, "newer")],

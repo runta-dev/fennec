@@ -123,9 +123,7 @@ func TestNoOtherModelPath(t *testing.T) {
 	}
 }
 
-// FEN-314: when Magpie is down the person is told once, the message is
-// kept, and it is answered when Magpie is back; nothing else is called.
-func TestMagpieUnavailableFailsVisiblyAndRetries(t *testing.T) {
+func TestMagpieUnavailableRetriesSilently(t *testing.T) {
 	defer func(a, b time.Duration) { retryFirst, retryMax = a, b }(retryFirst, retryMax)
 	retryFirst, retryMax = 300*time.Millisecond, 300*time.Millisecond
 	f := newFakeMagpie(t)
@@ -163,20 +161,16 @@ func TestMagpieUnavailableFailsVisiblyAndRetries(t *testing.T) {
 		}
 		return out
 	}
-	waitFor(t, 5*time.Second, func() bool { return len(agentPosts()) == 1 })
-	if got := agentPosts()[0]; got != "Temporarily unable to reply. Your message is saved and will be retried automatically." {
-		t.Fatalf("error post: %q", got)
-	}
 	time.Sleep(1200 * time.Millisecond) // a few more failed tries
 	c, _ := s.Main(p.ID)
 	if pending := c.MainPending(); len(pending) != 1 || pending[0].ID != posted.ID || c.Working {
 		t.Fatalf("message not kept: pending %+v working %v", pending, c.Working)
 	}
-	if n := len(agentPosts()); n != 1 {
+	if n := len(agentPosts()); n != 0 {
 		t.Fatalf("%d error posts for one outage", n)
 	}
 	target.Store(f.srv.Listener.Addr().String()) // Magpie is back
-	waitFor(t, 5*time.Second, func() bool { p := agentPosts(); return len(p) == 2 && p[1] == "answered" })
+	waitFor(t, 5*time.Second, func() bool { p := agentPosts(); return len(p) == 1 && p[0] == "answered" })
 	c, _ = s.Main(p.ID)
 	if len(c.MainPending()) != 0 {
 		t.Fatal("still pending after the answer")

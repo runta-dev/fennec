@@ -392,6 +392,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		if person || err != nil {
 			r.fail(project, start, lastText, err)
 		}
+		if err != nil {
+			settled = true
+		}
 		return err
 	}
 	for {

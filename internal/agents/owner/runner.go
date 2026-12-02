@@ -107,7 +107,8 @@ var (
 // runDone is how a run ended.
 type runDone struct {
 	project     string
-	unavailable error // Magpie could not be reached; nothing was done
+	through     int
+	unavailable error
 }
 
 // Run answers every project's channel until ctx ends: each project has its
@@ -179,6 +180,7 @@ func (r Runner) Run(ctx context.Context) error {
 	running := map[string]bool{}
 	retryAt := map[string]time.Time{}
 	retries := map[string]int{}
+	exhausted := map[string]int{}
 	done := make(chan runDone)
 	stamp, scanned := "", time.Time{}
 	woke, first := time.Now(), ""
@@ -199,10 +201,17 @@ func (r Runner) Run(ctx context.Context) error {
 			if err != nil || !ready(c.MainPending(), now) {
 				continue
 			}
+			if through, ok := exhausted[p]; ok {
+				if !hasNewPersonMessage(c.MainPending(), through) {
+					continue
+				}
+				delete(exhausted, p)
+				delete(retries, p)
+			}
 			running[p] = true
-			go func(p string, c board.MainChannel, woke time.Time, known bool) {
-				done <- r.start(ctx, p, c, woke, known)
-			}(p, c, woke, retries[p] > 0)
+			go func(p string, c board.MainChannel, woke time.Time) {
+				done <- r.start(ctx, p, c, woke)
+			}(p, c, woke)
 		}
 		// Also every eventRescan: an asking run's event may be waiting for
 		// its question without any board change to wake us.
@@ -222,6 +231,11 @@ func (r Runner) Run(ctx context.Context) error {
 			delete(running, d.project)
 			if d.unavailable != nil {
 				retries[d.project]++
+				if retries[d.project] > 3 && !errors.Is(d.unavailable, errUnavailable) {
+					exhausted[d.project] = d.through
+					log.Printf("main channel %s: automatic retries exhausted: %v", d.project, d.unavailable)
+					continue
+				}
 				wait := retryFirst
 				for attempt := 1; attempt < retries[d.project] && wait < retryMax; attempt++ {
 					wait = min(wait*2, retryMax)
@@ -248,38 +262,41 @@ func (r Runner) Run(ctx context.Context) error {
 	return nil
 }
 
-// start runs an owner agent on a project's pending messages. When Magpie
-// can't be reached it gives the messages back, so they are answered once
-// it is, and says so in the channel the first time (known: it already did
-// for this outage).
-func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time, known bool) runDone {
+func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time) runDone {
 	defer func() {
 		if err := r.Store.SetMainWorking(project, false); err != nil {
 			log.Printf("main channel %s: %v", project, err)
 		}
 	}()
 	err := r.answer(ctx, project, c, woke)
-	if !errors.Is(err, errUnavailable) {
+	if err == nil || ctx.Err() != nil {
 		if err != nil {
 			log.Printf("main channel %s: owner agent: %v", project, err)
 		}
 		return runDone{project: project}
 	}
-	pending := c.MainPending()
+	through := c.Handled
+	if pending := c.MainPending(); len(pending) > 0 {
+		through = pending[len(pending)-1].ID
+	}
 	if current, readErr := r.Store.Main(project); readErr != nil {
 		log.Printf("main channel %s: release pending messages: %v", project, readErr)
 	} else if current.InFlight != nil {
+		through = current.Handled
 		if releaseErr := r.Store.ReleaseMain(project, *current.InFlight, current.Handled); releaseErr != nil {
 			log.Printf("main channel %s: release pending messages: %v", project, releaseErr)
 		}
 	}
-	if !known && !errors.Is(err, context.Canceled) && ctx.Err() == nil && board.HasPersonMessage(pending) {
-		_, postErr := r.Store.PostMainReply(project, board.MainReply{Text: board.MainRetryText, Notice: "reply_retrying"})
-		if postErr != nil {
-			log.Printf("main channel %s: retry notice: %v", project, postErr)
+	return runDone{project: project, through: through, unavailable: err}
+}
+
+func hasNewPersonMessage(messages []board.MainMessage, through int) bool {
+	for _, message := range messages {
+		if message.ID > through && board.HasPersonMessage([]board.MainMessage{message}) {
+			return true
 		}
 	}
-	return runDone{project: project, unavailable: err}
+	return false
 }
 
 // noteEvents posts every project's finished threads to its channel.
@@ -310,10 +327,8 @@ func ready(pending []board.MainMessage, now time.Time) bool {
 	return now.Sub(pending[len(pending)-1].At) >= eventSettle
 }
 
-// fail posts what the person should know when an agent ended without
-// posting: its last words, or that it failed.
 func (r Runner) fail(project string, start int, last string, err error) {
-	if errors.Is(err, context.Canceled) {
+	if err != nil || strings.TrimSpace(last) == "" {
 		return
 	}
 	c, e := r.Store.Main(project)
@@ -326,15 +341,10 @@ func (r Runner) fail(project string, start int, last string, err error) {
 		}
 	}
 	text := strings.TrimSpace(last)
-	notice := ""
-	if text == "" {
-		text = board.MainFailedText
-		notice = "reply_failed"
-	}
 	if len(text) > board.MainMaxBody {
 		text = text[:board.MainMaxBody]
 	}
-	if _, err := r.Store.PostMainReply(project, board.MainReply{Text: text, Notice: notice}); err != nil {
+	if _, err := r.Store.PostMainReply(project, board.MainReply{Text: text}); err != nil {
 		log.Printf("main channel %s: reply notice: %v", project, err)
 	}
 }

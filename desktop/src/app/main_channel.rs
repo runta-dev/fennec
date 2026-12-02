@@ -427,13 +427,9 @@ impl FennecWindow {
     }
 
     pub(super) fn main_preview(&self, project: &str) -> Option<String> {
-        self.main.previews.get(project).filter(|(_, body, _)| !body.is_empty()).map(|(_, body, notice)| {
-            if matches!(notice.as_str(), "reply_failed" | "reply_retrying") {
-                crate::i18n::t(notice)
-            } else {
-                body.clone()
-            }
-        })
+        self.main.previews.get(project)
+            .filter(|(_, body, notice)| !body.is_empty() && !matches!(notice.as_str(), "reply_failed" | "reply_retrying"))
+            .map(|(_, body, _)| body.clone())
     }
 
     #[cfg(test)]
@@ -667,7 +663,7 @@ impl FennecWindow {
         } else {
             read
         };
-        channel.messages.retain(|message| !agenda_event(message));
+        channel.messages.retain(|message| !agenda_event(message) && !reply_failure_notice(message));
         if let (Some(project), Some(message)) = (
             self.main.project.clone(),
             channel.messages.iter().filter(|message| !message.system && !message.body.trim().is_empty()).max_by_key(|message| message.id),
@@ -1599,6 +1595,10 @@ pub(super) fn agenda_event(message: &board::MainMessage) -> bool {
             && event.r#ref.is_empty() && (event.state.is_empty() || event.state == "agenda_updated"))))
 }
 
+fn reply_failure_notice(message: &board::MainMessage) -> bool {
+    message.agent && message.author == "owner" && matches!(message.notice.as_str(), "reply_failed" | "reply_retrying")
+}
+
 fn resolved_event_status<'a>(requests: Option<&'a [board::Request]>, event: &'a board::MainEvent) -> &'a str {
     requests
         .and_then(|list| list.iter().find(|r| r.number == event.number))
@@ -1630,7 +1630,7 @@ pub(super) fn visible_channel_messages<'a>(
     let mut seen_ids = std::collections::HashSet::with_capacity(messages.len());
     let mut out: Vec<&'a board::MainMessage> = Vec::with_capacity(messages.len());
     for m in messages {
-        if agenda_event(m) || routine_thread_event(m, requests) {
+        if agenda_event(m) || reply_failure_notice(m) || routine_thread_event(m, requests) {
             continue;
         }
         if m.id != 0 && !seen_ids.insert(m.id) {
