@@ -123,7 +123,7 @@ Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作�
 
 預設直接使用各 Agent 的原生帳號；需要跨 API Key、訂閱方案或本機模型路由時，啟用 **Magpie**（`fen settings magpie on`）即可。
 
-[Magpie 文件 →](magpie-runtime.md)
+[Magpie 文件 →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

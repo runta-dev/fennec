@@ -123,7 +123,7 @@ Verifique cada sessão em andamento, acompanhe respostas e execuções de ferram
 
 Use as contas nativas dos seus agentes por padrão ou ative o **Magpie** (`fen settings magpie on`) para rotear entre chaves de API, assinaturas e modelos locais.
 
-[Documentação do Magpie →](magpie-runtime.md)
+[Documentação do Magpie →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

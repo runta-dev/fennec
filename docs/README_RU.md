@@ -123,7 +123,7 @@ fen stop <name>        # Остановить сессию
 
 По умолчанию используйте родные аккаунты агентов или включите **Magpie** (`fen settings magpie on`) для маршрутизации между API-ключами, подписками и локальными моделями.
 
-[Документация Magpie →](magpie-runtime.md)
+[Документация Magpie →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

@@ -123,7 +123,7 @@ Check every running session, follow replies and tool runs, and reply or stop age
 
 Use your agents' native accounts by default, or enable **Magpie** (`fen settings magpie on`) to route across API keys, subscriptions, and local models.
 
-[Magpie docs →](docs/magpie-runtime.md)
+[Magpie docs →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

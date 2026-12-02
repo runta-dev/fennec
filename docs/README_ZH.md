@@ -123,7 +123,7 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 
 默认直接使用各代理的原生账号；需要跨 API Key、订阅账号或本地模型路由时，开启 **Magpie**（`fen settings magpie on`）即可。
 
-[Magpie 文档 →](magpie-runtime.md)
+[Magpie 文档 →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

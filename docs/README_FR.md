@@ -123,7 +123,7 @@ Consultez chaque session en cours, suivez les réponses et les appels d'outils, 
 
 Utilisez par défaut les comptes natifs de vos agents, ou activez **Magpie** (`fen settings magpie on`) pour router entre clés API, abonnements et modèles locaux.
 
-[Documentation Magpie →](magpie-runtime.md)
+[Documentation Magpie →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

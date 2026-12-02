@@ -123,7 +123,7 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
 
 기본적으로는 각 에이전트의 네이티브 계정을 그대로 사용합니다. API 키, 구독, 로컬 모델을 넘나들며 라우팅하려면 **Magpie**(`fen settings magpie on`)를 켜세요.
 
-[Magpie 문서 →](magpie-runtime.md)
+[Magpie 문서 →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

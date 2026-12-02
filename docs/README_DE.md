@@ -123,7 +123,7 @@ Prüfe alle laufenden Sessions, verfolge Antworten und Tool-Aufrufe und antworte
 
 Nutze standardmäßig die nativen Konten deiner Agents oder aktiviere **Magpie** (`fen settings magpie on`), um über API-Keys, Abonnements und lokale Modelle hinweg zu routen.
 
-[Magpie-Dokumentation →](magpie-runtime.md)
+[Magpie-Dokumentation →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

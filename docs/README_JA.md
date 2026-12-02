@@ -123,7 +123,7 @@ Mac 上のファイルやツールは明確な承認境界で保護されます�
 
 デフォルトでは各エージェントのネイティブアカウントをそのまま利用します。API キー、サブスクリプション、ローカルモデルを横断してルーティングしたい場合は、**Magpie**（`fen settings magpie on`）を有効にできます。
 
-[Magpie ドキュメント →](magpie-runtime.md)
+[Magpie ドキュメント →](https://usemagpie.ai)
 
 </td>
 <td width="54%">

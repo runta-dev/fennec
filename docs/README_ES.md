@@ -123,7 +123,7 @@ Revisa cada sesión en curso, sigue respuestas y ejecuciones de herramientas, y 
 
 Usa por defecto las cuentas nativas de tus agentes, o activa **Magpie** (`fen settings magpie on`) para enrutar entre claves API, suscripciones y modelos locales.
 
-[Documentación de Magpie →](magpie-runtime.md)
+[Documentación de Magpie →](https://usemagpie.ai)
 
 </td>
 <td width="54%">
