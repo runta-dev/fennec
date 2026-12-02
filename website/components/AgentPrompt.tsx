@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 export const AGENT_SETUP_PROMPT = `Install and sign in to Fennec (\`fen\` CLI):
-1. If \`fen\` is not in PATH, install it from https://github.com/runta-dev/fennec (\`git clone --depth 1 https://github.com/runta-dev/fennec.git /tmp/fennec && cd /tmp/fennec && go build -o ~/.local/bin/fen ./cmd/fen && export PATH="$HOME/.local/bin:$PATH"\`).
+1. If \`fen\` is not in PATH, install the prebuilt binary: \`curl -fsSL https://fennec.runta.com/install-fen.sh | sh && export PATH="$HOME/.local/bin:$PATH"\` (selects the release binary for your OS/arch and falls back to \`go build\` from https://github.com/runta-dev/fennec if needed).
 2. Run \`fen login\` (it auto-starts the local daemon and outputs JSON with \`verification_url\` and \`user_code\`).
 3. Send me the \`verification_url\` and \`user_code\` so I can approve sign-in in my browser. Never print tokens or credentials.
 4. After I approve, run \`fen status\`, \`fen projects\`, and \`fen threads <project-id>\` to confirm access.`;

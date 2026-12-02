@@ -155,6 +155,18 @@ Cloud execution is built in for the following agents, with native credential syn
 
 - **[Join TestFlight](https://testflight.apple.com/join/D7rsJRPs)** to monitor and steer your cloud sessions from your iPhone.
 
+### For Agent (Grok Bot &amp; CLI agents)
+
+Send this prompt to Grok Bot or any shell-capable agent to install the prebuilt `fen` binary (no Go required; falls back to `go build` only if needed) and complete device sign-in:
+
+```text
+Install and sign in to Fennec (`fen` CLI):
+1. If `fen` is not in PATH, install the prebuilt binary: `curl -fsSL https://fennec.runta.com/install-fen.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (selects the release binary for your OS/arch and falls back to `go build` from https://github.com/runta-dev/fennec if needed).
+2. Run `fen login` (it auto-starts the local daemon and outputs JSON with `verification_url` and `user_code`).
+3. Send me the `verification_url` and `user_code` so I can approve sign-in in my browser. Never print tokens or credentials.
+4. After I approve, run `fen status`, `fen projects`, and `fen threads <project-id>` to confirm access.
+```
+
 ### Self-hosted (Bring Your Own Server)
 
 Run the cloud computer on any Linux server (`amd64` or `arm64`) with Docker and SSH—no Runta account required:

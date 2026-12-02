@@ -155,6 +155,18 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 
 - **[加入 TestFlight](https://testflight.apple.com/join/D7rsJRPs)**，在 iPhone 上随时查看和指挥云端会话。
 
+### For Agent（Grok Bot 及 CLI 代理）
+
+将以下提示词发给 Grok Bot 或任意具备 shell 能力的代理，优先下载对应系统和架构的预编译 `fen` 二进制（无需安装 Go；仅在无预编译包时回退到 `go build`）并完成端到端设备登录：
+
+```text
+Install and sign in to Fennec (`fen` CLI):
+1. If `fen` is not in PATH, install the prebuilt binary: `curl -fsSL https://fennec.runta.com/install-fen.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (selects the release binary for your OS/arch and falls back to `go build` from https://github.com/runta-dev/fennec if needed).
+2. Run `fen login` (it auto-starts the local daemon and outputs JSON with `verification_url` and `user_code`).
+3. Send me the `verification_url` and `user_code` so I can approve sign-in in my browser. Never print tokens or credentials.
+4. After I approve, run `fen status`, `fen projects`, and `fen threads <project-id>` to confirm access.
+```
+
 ### 自托管部署（自有服务器）
 
 在任意装有 Docker 且可 SSH 连接的 Linux 服务器（`amd64` 或 `arm64`）上运行云电脑，无需 Runta 账户：

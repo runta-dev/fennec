@@ -1,0 +1,56 @@
+name: Publish standalone fen CLI binaries
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/fen/**'
+      - 'internal/cli/**'
+      - 'internal/account/**'
+      - 'internal/board/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/fen-cli-release.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fen-cli-release
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Build and publish fen CLI binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Cross-compile fen binaries
+        run: |
+          set -euo pipefail
+          mkdir -p dist/fen-cli
+          for pair in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
+            os="${pair%/*}"
+            arch="${pair#*/}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "dist/fen-cli/fen-${os}-${arch}" ./cmd/fen
+          done
+          (cd dist/fen-cli && sha256sum fen-* > SHA256SUMS)
+      - name: Update fen-cli-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="fen-cli-latest"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/fen-cli/fen-* dist/fen-cli/SHA256SUMS --clobber
+          else
+            gh release create "$tag" dist/fen-cli/fen-* dist/fen-cli/SHA256SUMS \
+              --title "fen CLI (standalone)" \
+              --notes "Prebuilt standalone fen CLI binaries for Linux and macOS (amd64/arm64). Install with: curl -fsSL https://fennec.runta.com/install-fen.sh | sh" \
+              --latest=false
+          fi
