@@ -315,6 +315,31 @@ mod typing_dot_tests {
 /// text bubble, on the sender's side, 8 px apart; a message with only images
 /// has no bubble at all. Its buttons go in the bubble, or under the images
 /// when there is no text.
+/// FEN-675: the person's message keeps the lines they typed (Shift+Enter).
+/// Markdown reflows a single line break into a space, which suits an
+/// agent's wrapped prose but showed "line one line two" for two typed
+/// lines. Outside code fences, a break between two non-empty lines becomes
+/// a hard one (two trailing spaces).
+pub(super) fn keep_typed_lines(body: &str) -> String {
+    let mut out = String::with_capacity(body.len() + 16);
+    let mut fenced = false;
+    let mut lines = body.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let fence = matches!(line.trim_start().get(..3), Some("```" | "~~~"));
+        if fence {
+            fenced = !fenced;
+        }
+        out.push_str(line);
+        let Some(next) = lines.peek() else { break };
+        if !fenced && !fence && !line.trim().is_empty() && !next.trim().is_empty() && !line.ends_with("  ") {
+            out.push_str("  ");
+        }
+        out.push('\n');
+    }
+    out
+}
+
 fn bubble(row: Row, follows: bool) -> AnyElement {
     let fill = fill(row.agent);
     let has_text = !row.body.trim().is_empty() || !row.sections.is_empty();
@@ -434,4 +459,19 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
 /// list and the pinned scroll would swallow the motion (and then jump back).
 fn lowered<E: Styled>(inner: E, rise: f32) -> E {
     if rise > 0.0 { inner.relative().top(px(rise)) } else { inner }
+}
+
+#[cfg(test)]
+mod typed_lines_tests {
+    use super::keep_typed_lines;
+
+    #[test]
+    fn typed_line_breaks_survive_markdown() {
+        assert_eq!(keep_typed_lines("line one\nline two"), "line one  \nline two");
+        assert_eq!(keep_typed_lines("a\r\nb"), "a  \nb");
+        // Paragraphs, lines already ending in a hard break and code stay as written.
+        assert_eq!(keep_typed_lines("a\n\nb"), "a\n\nb");
+        assert_eq!(keep_typed_lines("a  \nb"), "a  \nb");
+        assert_eq!(keep_typed_lines("x\n```\nfn a()\nfn b()\n```\ny"), "x  \n```\nfn a()\nfn b()\n```\ny");
+    }
 }

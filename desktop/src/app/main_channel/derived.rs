@@ -93,6 +93,9 @@ impl DerivedCache {
             let sections = parts.into_iter().map(|(text, n)| (link(text), n)).collect();
             let body = if m.agent && m.author == "owner" && matches!(m.notice.as_str(), "reply_failed" | "reply_retrying") {
                 crate::i18n::t(&m.notice).into()
+            } else if !m.agent {
+                // FEN-675: the person's own lines stay as they typed them.
+                super::bubbles::keep_typed_lines(rest).into()
             } else {
                 link(rest)
             };
