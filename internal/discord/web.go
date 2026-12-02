@@ -79,7 +79,8 @@ type webPageState struct {
 const jsInspectState = `(() => {
 	const path = window.location.pathname || "";
 	const hasLoginForm = !!document.querySelector('input[name="email"], input[name="password"], form[class*="authBox"]');
-	const hasQR = !!document.querySelector('[class*="qrCode"] svg, [class*="qrCode"] img, [class*="qrCode"] canvas');
+	const qrEl = document.querySelector('[class*="qrCode"] svg[viewBox], [class*="qrCode"] img, [class*="qrCode"] canvas');
+	const hasQR = !!(qrEl && qrEl.getBoundingClientRect().width >= 100);
 	const loggedOut = path.startsWith("/login") || path.startsWith("/register") || hasLoginForm || hasQR;
 	const hasApp = !loggedOut && !!document.querySelector('nav[aria-label="Private channels"], nav[aria-label="Servers sidebar"], section[aria-label="User area"], div[class*="privateChannels"]');
 	let selfName = "";

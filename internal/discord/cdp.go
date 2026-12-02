@@ -64,6 +64,7 @@ func launchChrome(ctx context.Context, profileDir, startURL string) (*cdpSession
 		"--disable-component-update",
 		"--disable-sync",
 		"--disable-blink-features=AutomationControlled",
+		"--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--window-size=1280,900",
 		fmt.Sprintf("--remote-debugging-port=%d", port),
 		"--remote-debugging-address=127.0.0.1",
