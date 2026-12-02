@@ -525,8 +525,11 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	css, _ := assets.ReadFile("assets/style.css")
 	s := string(css)
 	for _, want := range []string{
-		".c5 .hl{", ".c5 .hh{", ".c5 .hlist{", ".c5 .hi{", ".c5 .hv{",
-		".c5 .he{", ".c5 .hn{font-family:var(--persona-font);", "color:var(--primary)",
+		".c5 .hl{margin-top:76px}",
+		".c5 .hh{font-size:30px;font-weight:700;letter-spacing:3.2px;text-transform:uppercase;color:#202020;line-height:1}",
+		".c5 .hlist{display:flex;align-items:flex-start;gap:44px;margin-top:38px}",
+		".c5 .hi{flex:1 1 0;min-width:min-content}",
+		".c5 .hv{", ".c5 .he{", ".c5 .hn{font-family:var(--persona-font);font-size:60px;", "color:var(--primary)",
 		"white-space:nowrap", ".c5 .ht{", "color:#202020",
 	} {
 		if !strings.Contains(s, want) {
