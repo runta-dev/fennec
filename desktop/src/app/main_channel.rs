@@ -1053,7 +1053,7 @@ impl FennecWindow {
     /// unconfigured agent, rechecks every 2 s until an agent is ready so the
     /// notice disappears as soon as the person signs in or picks a model.
     pub(super) fn refresh_agent_readiness(&mut self, cx: &mut Context<Self>) {
-        if self.board_scope.is_none() || crate::preview::active() || crate::shot::background() {
+        if self.board_scope.is_none() || crate::preview::active() {
             return;
         }
         self._tasks.push(cx.spawn(async move |this, cx| {
