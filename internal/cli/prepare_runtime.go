@@ -40,7 +40,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	if err != nil {
 		return err
 	}
-	artifacts := filepath.Join(filepath.Dir(executable), "..", "Resources")
+	artifacts := artifactsDir(executable)
 	prefs := newDesktopSettings(home).value
 	magpie := prefs.Magpie
 	go setup.PrewarmNativeEnvironment(ctx)
@@ -318,7 +318,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				return setup.Exec(stepCtx, connection, setup.HerdrSetupScript)
 			}},
 			{"Go terminal service installation failed", "terminal_binary", func(stepCtx context.Context) error {
-				return setup.InstallTerminalBinary(stepCtx, connection, filepath.Join(filepath.Dir(executable), "..", "Resources"))
+				return setup.InstallTerminalBinary(stepCtx, connection, artifactsDir(executable))
 			}},
 		}
 		stepCtx, cancelSteps := context.WithCancel(ctx)
@@ -637,4 +637,19 @@ func stablePreparedRoute(status string) bool {
 		return true
 	}
 	return false
+}
+
+// artifactsDir is where the Linux terminal service binaries the cloud
+// computer receives live: the app bundle's Resources, or for the standalone
+// fen CLI (install.sh puts fen in <prefix>/bin) <prefix>/share/fennec (FEN-540).
+func artifactsDir(executable string) string {
+	bundle := filepath.Join(filepath.Dir(executable), "..", "Resources")
+	if _, err := os.Stat(filepath.Join(bundle, "fennec-terminal-linux-amd64")); err == nil {
+		return bundle
+	}
+	standalone := filepath.Join(filepath.Dir(executable), "..", "share", "fennec")
+	if _, err := os.Stat(filepath.Join(standalone, "fennec-terminal-linux-amd64")); err == nil {
+		return standalone
+	}
+	return bundle
 }
