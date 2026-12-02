@@ -378,8 +378,12 @@ impl FennecWindow {
         if archived
             && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Knowledge(p)) if p == &id)
         {
-            self.route = self.home_route();
             self.settings = Default::default();
+            if let Some(home) = self.home_route() {
+                self.go(home, window, cx);
+            } else {
+                self.route = None;
+            }
         }
         if !archived && self.archived_projects().is_empty() {
             self.archived_projects_open = false;

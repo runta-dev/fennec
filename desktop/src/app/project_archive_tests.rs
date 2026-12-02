@@ -122,4 +122,22 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("rail-queue-beta").is_some());
     assert!(cx.debug_bounds("rail-archived-section").is_none());
     assert!(cx.debug_bounds("archived-project-bar").is_none());
+
+    // Archive the currently open project (Beta): both route and main channel
+    // switch to Alpha and no archived bar is shown.
+    test_board::set("/v1/projects/beta", json!({"id": "beta", "name": "Beta", "key": "BET", "archived": true}));
+    test_board::set("/v1/projects", json!([
+        {"id": "alpha", "name": "Alpha", "key": "ALP", "archived": false},
+        {"id": "beta", "name": "Beta", "key": "BET", "archived": true}
+    ]));
+    app.update_in(cx, |app, window, cx| {
+        app.set_project_archived("beta".into(), true, window, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert!(app.route == Some(Route::Project("alpha".into())));
+        assert_eq!(app.main.project.as_deref(), Some("alpha"));
+    });
+    assert!(cx.debug_bounds("archived-project-bar").is_none());
+    assert!(cx.debug_bounds("rail-archived-section").is_some());
 }

@@ -829,6 +829,9 @@ impl FennecWindow {
             (Some("archived-projects"), Some(which), _) if crate::preview::active() || crate::shot::background() => {
                 self.archived_projects_open = which == "open";
             }
+            (Some("archive-project"), Some(id), _) if crate::preview::active() => {
+                self.set_project_archived(id.to_owned(), true, window, cx);
+            }
             (Some("project-menu"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
                 self.open_context_menu(
                     context_menu::Target::Project(id.to_owned()),
