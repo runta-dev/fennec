@@ -6,3 +6,4 @@
 !cmd/fennec-cloud
 !internal/cloudimage
 !deploy/byoc
+!deploy/computer

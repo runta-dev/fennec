@@ -917,6 +917,7 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
+	pub computer: Option<ComputerMessage>,
     pub id: u64,
     pub author: String,
     pub agent: bool,
@@ -941,6 +942,13 @@ pub struct MainMessage {
     pub quote: Option<MainQuote>,
     /// FEN-441: the owner agent's watcher proposal card; `body` says why.
     pub proposal: Option<WatcherProposal>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ComputerMessage {
+    pub id: String,
+    pub state: String,
 }
 
 /// FEN-441: a watcher proposal card: what the owner agent wants to start,

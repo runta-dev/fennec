@@ -7,6 +7,7 @@ mod activity;
 mod agenda;
 mod card_preview;
 mod cloud;
+mod computer;
 mod context_menu;
 mod glide;
 mod local_state;
@@ -2907,6 +2908,7 @@ impl Render for FennecWindow {
             }
         }
         if !matches!(route, Some(Route::Project(_))) {
+            computer::retain(&[]);
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         }
