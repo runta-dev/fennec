@@ -2383,7 +2383,12 @@ impl FennecWindow {
                     .when(usage, |d| d.child(self.usage_view()))
                     // FEN-434: the skeleton crossfades into the cards.
                     .when(sessions, |d| {
-                        let content = (!unread).then(|| {
+                        // FEN-549: a read that failed with nothing to show is
+                        // not "Nothing in progress": the quiet "Couldn't load.
+                        // Retrying…" line stands there until a read succeeds
+                        // (the reader tries again by itself; no Retry button).
+                        let failed = self.load_failed.contains(&format!("requests:{}", p.id));
+                        let content = (!unread && !(failed && shown.is_empty())).then(|| {
                             v_flex()
                                 .w_full()
                                 .when(shown.is_empty(), |d| {
@@ -2416,17 +2421,12 @@ impl FennecWindow {
                             skeleton::reveal(
                                 format!("sessions-reveal-{}", p.id),
                                 content,
-                                self.load_failed.contains(&format!("requests:{}", p.id)),
+                                failed,
                                 || skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element(),
                                 || skeleton::sessions().into_any_element(),
                             )
                             .w_full(),
                         )
-                        .when(self.load_failed.contains(&format!("requests:{}", p.id)), |d| {
-                            d.child(secondary_button("request-list-retry", t("k_retry"), false)
-                                .debug_selector(|| "request-list-retry".into())
-                                .on_click(cx.listener(|this, _, _, cx| this.sessions_tab_opened(cx))))
-                        })
                     }),
                     ),
             )

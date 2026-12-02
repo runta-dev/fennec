@@ -226,7 +226,7 @@ const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long to wait before trying a failed first read again: 2, 4, 8, 16,
 /// then every 30 seconds, while the tab is open.
-fn retry_after(tries: usize) -> std::time::Duration {
+pub(super) fn retry_after(tries: usize) -> std::time::Duration {
     std::time::Duration::from_secs((2u64 << tries.min(4)).min(30))
 }
 
