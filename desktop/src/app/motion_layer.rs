@@ -62,6 +62,7 @@ enum Kind {
     /// FEN-410: a watcher card's highlight when the watcher acted: colour,
     /// corner radius, start. Painted for `FLASH`, then nothing.
     Flash(Hsla, f32, std::time::Instant),
+    AgendaFlash(Hsla, std::time::Instant),
 }
 
 /// FEN-410: how long a watcher card's highlight lasts.
@@ -186,6 +187,16 @@ pub(crate) fn flash(color: Hsla, radius: f32, start: std::time::Instant) -> Opti
     Some(slot_canvas(pane, Kind::Flash(color, radius, start)).absolute().inset_0().into_any_element())
 }
 
+pub(crate) fn agenda_flash(color: Hsla, start: std::time::Instant) -> Option<AnyElement> {
+    let pane = SLOTS.with(|s| s.borrow().building)?;
+    Some(slot_canvas(pane, Kind::AgendaFlash(color, start)).absolute().inset_0().into_any_element())
+}
+
+fn agenda_level(elapsed: std::time::Duration) -> Option<f32> {
+    let seconds = elapsed.as_secs_f32();
+    (seconds < 4.0).then(|| 1.0 - super::motion::EASE_IN_OUT.at((seconds - 3.0).clamp(0.0, 1.0)))
+}
+
 /// `ui::activity_spinner`, for a cached pane.
 pub(crate) fn spinner(id: impl Into<ElementId>) -> AnyElement {
     let id = id.into();
@@ -266,7 +277,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
             // A still spinner (Reduce motion) needs no frames; the typing
             // dots pulse their opacity even then (FEN-372).
             // The waiting fox says itself (FEN-384: still with Reduce motion).
-            moving |= !still && !matches!(slot.kind, Kind::Flash(..) | Kind::Mascot(..))
+            moving |= !still && !matches!(slot.kind, Kind::Flash(..) | Kind::AgendaFlash(..) | Kind::Mascot(..))
                 || matches!(slot.kind, Kind::Painted(..));
             window.with_content_mask(Some(slot.mask.clone()), |window| match slot.kind {
                 Kind::Spinner(color) => {
@@ -298,6 +309,12 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
                         flashing = true;
                         crate::bench::cause("flash");
                         window.paint_quad(fill(slot.bounds, color.opacity(color.a * level)).corner_radii(px(radius)));
+                    }
+                }
+                Kind::AgendaFlash(color, start) => {
+                    if let Some(level) = agenda_level(start.elapsed()) {
+                        flashing = true;
+                        window.paint_quad(fill(slot.bounds, color.opacity(color.a * level)).corner_radii(px(4.0)));
                     }
                 }
             });
@@ -404,6 +421,7 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
             .filter(|slot| s.present.contains(&slot.pane))
             // FEN-410: a highlight that is over is nothing to draw.
             .filter(|slot| !matches!(slot.kind, Kind::Flash(_, _, start) if flash_level(start.elapsed()).is_none()))
+            .filter(|slot| !matches!(slot.kind, Kind::AgendaFlash(_, start) if agenda_level(start.elapsed()).is_none()))
             // FEN-384: nor is a waiting fox that has faded out.
             .filter(|slot| !matches!(slot.kind, Kind::Mascot(_, shown) if !shown()))
             .map(|slot| {
@@ -417,7 +435,7 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
                     },
                     // FEN-410: a live highlight: the layer draws this second.
                     // FEN-384: the waiting fox too.
-                    Kind::Painted(_, false) | Kind::Flash(..) | Kind::Mascot(..) => return None,
+                    Kind::Painted(_, false) | Kind::Flash(..) | Kind::AgendaFlash(..) | Kind::Mascot(..) => return None,
                     Kind::Veil(color, radius) => Look::Veil {
                         color,
                         radius: radius as f64,

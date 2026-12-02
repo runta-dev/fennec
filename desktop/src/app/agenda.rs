@@ -47,6 +47,7 @@ pub(crate) struct Agenda {
     pub(crate) doc: Option<board::Concept>,
     focus: Option<changes::Focus>,
     focus_generation: u64,
+    glide: super::glide::Shared,
 }
 
 impl FennecWindow {
@@ -127,6 +128,8 @@ impl FennecWindow {
 
     fn agenda_doc(&self, p: &Project, doc: &board::Concept, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.agenda.get(&p.id).and_then(|state| state.focus.as_ref());
+        let glide = self.agenda.get(&p.id).map(|state| state.glide.clone()).unwrap_or_default();
+        glide.borrow_mut().frame(ui::reduce_motion() || cfg!(test), false);
         let body = shown_body(&doc.body);
         let page = v_flex()
             .id("agenda")
@@ -182,7 +185,8 @@ impl FennecWindow {
             let order = shown_order(&blocks, &times);
             let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
-            let mut doc_el = v_flex().id("agenda-doc").w_full().gap(px(5.0));
+            let mut doc_el = v_flex().id("agenda-doc").w_full().gap(px(5.0))
+                .child(super::glide::origin(&glide, p.id.clone()));
             for i in order {
                 let Some(block) = blocks[i].take() else { continue };
                 let fold = &folds[i];
@@ -320,6 +324,11 @@ impl FennecWindow {
                     }
                     Block::Text(md) => text(i, &strip_refs(&thread_link(&md).0), c("f_text")).into_any_element(),
                 };
+                let key = format!("agenda-row-{i}");
+                let opacity = glide.borrow_mut().appear(&p.id, &key, super::glide::now());
+                let row = div().w_full().opacity(opacity).child(row)
+                    .when(opacity < 1.0, |row| row.child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute()));
+                let row = super::glide::glided(&glide, key, row).into_any_element();
                 doc_el = doc_el.child(changes::decorate(row, i, focus));
             }
             page.child(doc_el)

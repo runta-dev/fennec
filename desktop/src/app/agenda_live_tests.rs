@@ -84,6 +84,7 @@ fn agenda_event_opens_its_changed_child_and_clears_highlight(cx: &mut TestAppCon
     let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "body": current}));
     cx.update(|_, cx| app.update(cx, |app, cx| {
         app.side_tab = SideTab::Sessions;
+        app.side_hidden = true;
         let event = |id| MainMessage { id, author: "agenda".into(), agent: true, system: true, body: "Agenda updated".into(), ..Default::default() };
         app.show_main(MainChannel { messages: vec![event(2), event(3), message(4), event(5)], next: 6, ..Default::default() }, false, cx);
     }));
@@ -97,7 +98,10 @@ fn agenda_event_opens_its_changed_child_and_clears_highlight(cx: &mut TestAppCon
         cx.update(|window, cx| { window.simulate_next_frame(cx); });
         cx.run_until_parked();
     }
-    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, SideTab::Agenda));
+    cx.update(|_, cx| {
+        assert_eq!(app.read(cx).side_tab, SideTab::Agenda);
+        assert!(!app.read(cx).side_hidden, "click opens a hidden sidebar");
+    });
     assert!(cx.debug_bounds("agenda-change-2").is_some(), "changed child expanded and highlighted");
     assert!(cx.debug_bounds("agenda-change-3").is_some(), "both updates contribute their changes");
     assert!(cx.debug_bounds("agenda-change-1").is_none(), "parent is unchanged");
