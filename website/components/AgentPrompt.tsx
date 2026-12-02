@@ -37,7 +37,14 @@ export default function AgentPrompt() {
   return (
     <div className="agent-prompt-card">
       <div className="agent-prompt-bar">
-        <span className="agent-prompt-title"><img src="/icons/grok-bot.svg" width="18" height="18" alt=""/>Prompt for Grok Bot &amp; CLI agents</span>
+        <span className="agent-prompt-title">
+          <span className="agent-icon-stack agent-icon-stack-sm" aria-hidden="true">
+            <span className="agent-icon-badge agent-icon-muse"><img src="/icons/muse.svg" width="16" height="16" alt=""/></span>
+            <span className="agent-icon-badge agent-icon-grok"><img src="/icons/grok-bot.svg" width="16" height="16" alt=""/></span>
+            <span className="agent-icon-badge agent-icon-openai"><img src="/icons/chatgpt.svg" width="11" height="11" alt=""/></span>
+          </span>
+          Connect your agent
+        </span>
         <button type="button" className="agent-copy-btn" onClick={handleCopy} aria-label="Copy prompt">
           {copied ? <><Check size={14}/>Copied</> : <><Copy size={14}/>Copy prompt</>}
         </button>
