@@ -70,10 +70,9 @@ func TestWrappedNonTTYNeedsYes(t *testing.T) {
 		t.Fatalf("err %v collected %d", err, f.collected)
 	}
 	want := "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.\n" +
+		"It makes no model calls and uses 0 tokens.\n" +
 		"It computes counts only (sessions, messages, days, tokens where available).\n" +
-		"No session or conversation content is shown, stored, or uploaded.\n" +
-		"Reading local agent history:\n" +
-		"  Claude Code  ~/.claude/{projects,transcripts}\n"
+		"No session or conversation content is shown, stored, or uploaded.\n"
 	if f.stderr.String() != want {
 		t.Fatalf("stderr %q, want %q", f.stderr.String(), want)
 	}
@@ -87,12 +86,9 @@ func TestWrappedDecline(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.\n" +
+			"It makes no model calls and uses 0 tokens.\n" +
 			"It computes counts only (sessions, messages, days, tokens where available).\n" +
 			"No session or conversation content is shown, stored, or uploaded.\n" +
-			"Reading local agent history:\n" +
-			"  Claude Code  ~/.claude/{projects,transcripts}\n" +
-			"  Codex        ~/.codex/{sessions,archived_sessions}\n" +
-			"  Cursor       ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats\n" +
 			"Continue? [Y/n] Nothing was read.\n"
 		if f.stderr.String() != want || f.collected != 0 || f.stdout.Len() != 0 || len(f.opened) != 0 {
 			t.Fatalf("%q: stderr %q collected %d", answer, f.stderr.String(), f.collected)
@@ -100,44 +96,73 @@ func TestWrappedDecline(t *testing.T) {
 	}
 }
 
-func TestWrappedConsentCopyAndLinuxPath(t *testing.T) {
-	f := newWrappedFake(t, wrapped.Agents, "n\n", true)
-	f.io.goos = "linux"
-	if err := runWrapped(nil, f.io); err != nil {
-		t.Fatal(err)
-	}
-	got := f.stderr.String()
-	for _, want := range []string{
+func TestWrappedConsentPrompt(t *testing.T) {
+	wantLines := []string{
 		"Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.",
+		"It makes no model calls and uses 0 tokens.",
 		"It computes counts only (sessions, messages, days, tokens where available).",
 		"No session or conversation content is shown, stored, or uploaded.",
-		"Reading local agent history:",
-		"  Claude Code  ~/.claude/{projects,transcripts}",
-		"  Codex        ~/.codex/{sessions,archived_sessions}",
-		"  Cursor       ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats",
-		"  Grok CLI     ~/.grok/sessions",
-		"  Grok Bot     ~/.grok/agent-host-daemon/sessions",
-		"  Pi           ~/.pi/agent/sessions",
-		"  Kimi Code    ~/.kimi-code/sessions",
-		"  Antigravity  ~/.gemini/antigravity-cli/brain",
 		"Continue? [Y/n] ",
+	}
+	wantPrompt := strings.Join(wantLines, "\n")
+
+	for _, tc := range []struct {
+		name  string
+		goos  string
+		found []string
+	}{
+		{name: "linux-all", goos: "linux", found: wrapped.Agents},
+		{name: "darwin-all", goos: "darwin", found: wrapped.Agents},
+		{name: "single-agent", goos: "darwin", found: []string{"codex"}},
 	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("consent output lacks %q:\n%s", want, got)
-		}
-	}
-	lower := strings.ToLower(got)
-	if strings.Contains(lower, "favorite") || strings.Contains(lower, "favourite") || strings.Contains(got, " AI") || strings.Contains(got, "AI ") || strings.Contains(got, "\u2014") {
-		t.Fatalf("consent violates copy rules:\n%s", got)
-	}
-	// Only detected agents are listed.
-	onlyOne := newWrappedFake(t, []string{"codex"}, "n\n", true)
-	if err := runWrapped(nil, onlyOne.io); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(onlyOne.stderr.String(), "Claude Code") || strings.Contains(onlyOne.stderr.String(), "Cursor") ||
-		!strings.Contains(onlyOne.stderr.String(), "  Codex  ~/.codex/{sessions,archived_sessions}\n") {
-		t.Fatalf("unexpected agent list:\n%s", onlyOne.stderr.String())
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWrappedFake(t, tc.found, "n\n", true)
+			f.io.goos = tc.goos
+			if err := runWrapped(nil, f.io); err != nil {
+				t.Fatal(err)
+			}
+			got := f.stderr.String()
+			want := wantPrompt + "Nothing was read.\n"
+			if got != want {
+				t.Fatalf("consent output = %q, want %q", got, want)
+			}
+			promptPart := strings.TrimSuffix(got, "Nothing was read.\n")
+			lines := strings.Split(promptPart, "\n")
+			if len(lines) != 5 {
+				t.Fatalf("prompt line count = %d, want 5: %q", len(lines), lines)
+			}
+			for i, wantLine := range wantLines {
+				if lines[i] != wantLine {
+					t.Fatalf("line %d = %q, want %q", i+1, lines[i], wantLine)
+				}
+			}
+			for _, forbidden := range []string{
+				"Reading local agent history:",
+				"~/.claude",
+				"~/.codex",
+				"~/.cursor",
+				"state.vscdb",
+				"~/.grok",
+				"~/.pi",
+				"~/.kimi-code",
+				"~/.gemini",
+				"Claude Code",
+				"Codex",
+				"Cursor",
+				"Grok CLI",
+				"Grok Bot",
+				"Kimi Code",
+				"Antigravity",
+			} {
+				if strings.Contains(got, forbidden) {
+					t.Fatalf("consent output unexpectedly contains %q:\n%s", forbidden, got)
+				}
+			}
+			lower := strings.ToLower(got)
+			if strings.Contains(lower, "favorite") || strings.Contains(lower, "favourite") || strings.Contains(got, " AI") || strings.Contains(got, "AI ") || strings.Contains(got, "\u2014") {
+				t.Fatalf("consent violates copy rules:\n%s", got)
+			}
+		})
 	}
 }
 
