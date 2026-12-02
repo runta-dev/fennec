@@ -30,7 +30,10 @@ read, or daemon polling is introduced. Existing Grok transitions are unchanged.
 Timing starts at UI action dispatch and ends after a non-clipped message row
 has painted and the CPU finishes that frame. Sending selects the new optimistic
 bubble, not an old row or a network receipt. Opening waits for loaded content;
-the loading indicator does not qualify. Project fades must exceed 10% opacity
+the loading indicator does not qualify. Cached row painting is remembered for
+the current action: later frames can replay the cached scene without executing
+its paint callback again. Visibility is evaluated at the root frame boundary,
+including on replay frames. Project fades must exceed 10% opacity
 and initial channel reveal must have run for at least 50 ms. Physical input
 delivery, GPU completion, display scanout, and network confirmation are outside
 this boundary. A screenshot taken after each operation is evidence of the final

@@ -968,9 +968,7 @@ impl FennecWindow {
     /// composer.
     pub(super) fn main_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         crate::interaction::view(self.main.project.as_deref().unwrap_or_default(),
-            self.main.loaded
-                && super::screen_motion::project_opacity(std::time::Instant::now()) > 0.1
-                && self.main.reveal.is_none_or(|(at, ..)| at.elapsed() >= Duration::from_millis(50)));
+            self.main.loaded, self.main.reveal.map(|(at, ..)| at + Duration::from_millis(50)));
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
             || self.request_images.has_images(&self.main.key);
         let key = self.main.key.clone();

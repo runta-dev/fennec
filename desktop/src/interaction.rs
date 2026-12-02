@@ -20,6 +20,7 @@ struct Sample {
     row: Option<String>,
     ready: bool,
     painted: bool,
+    reveal_after: Option<Instant>,
 }
 
 impl Sample {
@@ -38,7 +39,7 @@ thread_local! {
 pub fn begin(operation: &str, project: &str, cached: bool) {
     SAMPLE.with(|sample| *sample.borrow_mut() = Some(Sample {
         operation: operation.into(), project: project.into(), started: Instant::now(),
-        cached, row: None, ready: false, painted: false,
+        cached, row: None, ready: false, painted: false, reveal_after: None,
     }));
 }
 
@@ -58,10 +59,11 @@ pub fn rekey(from: &str, to: &str) {
     });
 }
 
-pub fn view(project: &str, visible: bool) {
+pub fn view(project: &str, loaded: bool, reveal_after: Option<Instant>) {
     SAMPLE.with(|sample| {
         if let Some(sample) = sample.borrow_mut().as_mut() {
-            sample.ready = sample.project == project && visible;
+            sample.ready = sample.project == project && loaded;
+            sample.reveal_after = reveal_after;
         }
     });
 }
@@ -77,7 +79,7 @@ pub fn row(key: &str, item: AnyElement) -> AnyElement {
                 SAMPLE.with(|sample| {
                     if let Some(sample) = sample.borrow_mut().as_mut() {
                         if sample.accepts(&key) {
-                            sample.painted = sample.ready;
+                            sample.painted = true;
                         }
                     }
                 });
@@ -111,7 +113,10 @@ mod tests {
 pub fn frame_end() {
     let complete = SAMPLE.with(|sample| {
         let mut sample = sample.borrow_mut();
-        if sample.as_ref().is_some_and(|sample| sample.painted && sample.ready) {
+        let now = Instant::now();
+        if sample.as_ref().is_some_and(|sample| sample.painted && sample.ready
+            && sample.reveal_after.is_none_or(|after| now >= after)
+            && crate::app::screen_motion::project_opacity(now) > 0.1) {
             sample.take()
         } else { None }
     });
