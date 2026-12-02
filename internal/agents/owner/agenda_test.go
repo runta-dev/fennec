@@ -446,13 +446,13 @@ func TestAgendaPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b strings.Builder
-	r.writeTurn(&b, p.ID, []board.MainMessage{m})
+	r.writeTurn(&b, p.ID, board.MainChannel{}, []board.MainMessage{m})
 	if !strings.Contains(b.String(), "Quota: tight") {
 		t.Fatalf("trigger wake lacks the quota:\n%s", b.String())
 	}
 	person, _ := s.PostMain(p.ID, "shiqimei", "hi", false)
 	b.Reset()
-	r.writeTurn(&b, p.ID, []board.MainMessage{person})
+	r.writeTurn(&b, p.ID, board.MainChannel{}, []board.MainMessage{person})
 	if strings.Contains(b.String(), "Quota:") {
 		t.Fatal("a person's message carries the quota")
 	}

@@ -411,7 +411,7 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 		b.WriteString("\n# The project right now\n\n")
 		b.WriteString(boardText)
 	}
-	r.writeTurn(&b, project, taken)
+	r.writeTurn(&b, project, c, taken)
 	var posted []board.MainMessage
 	for _, message := range c.Messages {
 		if message.ID >= taken[0].ID && message.Agent && !message.System && !message.Quiet && message.Notice == "" {
@@ -429,9 +429,9 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 
 // writeTurn is the new messages and what to do with them, the end of a
 // fresh conversation's first message and of a reused one's next.
-func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.MainMessage) {
+func (r Runner) writeTurn(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage) {
 	loc := r.zone(project)
-	if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
+	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil {
 		b.WriteString(needs)
 	}
 	writeNew(b, taken, loc)
@@ -483,7 +483,7 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
 	}
 	b.WriteString("\n# Board changes since your last turn\n\n")
 	b.WriteString(boardDelta(o.board, boardNow))
-	r.writeTurn(&b, project, taken)
+	r.writeTurn(&b, project, c, taken)
 	return b.String()
 }
 

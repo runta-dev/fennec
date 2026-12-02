@@ -52,6 +52,13 @@ func (c *MainChannel) trackNeedsMentions() {
 		if !message.Agent || message.System || message.Quiet || message.Notice != "" {
 			continue
 		}
+		// FEN-536: this runs on every owner wake and channel write; the
+		// regexp over every agent message took most of the 10 ms wake
+		// budget. A message that names a tracked request contains its
+		// reference, so the rest are skipped without changing the result.
+		if !mentionsAny(message.Body, c.NeedsFollowups) {
+			continue
+		}
 		for _, ref := range needsReference.FindAllString(message.Body, -1) {
 			state, exists := c.NeedsFollowups[ref]
 			if exists && message.At.After(state.LastMention) && !message.At.Before(state.Since) {
@@ -60,6 +67,15 @@ func (c *MainChannel) trackNeedsMentions() {
 			}
 		}
 	}
+}
+
+func mentionsAny(body string, refs map[string]NeedsFollowup) bool {
+	for ref := range refs {
+		if strings.Contains(body, ref) {
+			return true
+		}
+	}
+	return false
 }
 
 var needsReference = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9_-]*-[0-9]+\b`)
@@ -116,13 +132,28 @@ func needsStates(proj Project, requests []Request, channel *MainChannel) {
 	channel.trackNeedsMentions()
 }
 
+// NeedsYouContext is the prompt section on the project's needs-you
+// requests, read with the channel as it is now.
 func (s Store) NeedsYouContext(project string, now time.Time) (string, error) {
+	return s.needsYouContext(project, nil, now)
+}
+
+// NeedsYouContextIn is NeedsYouContext with the channel the caller has
+// already read (FEN-536): the owner's wake builds its prompt from one read,
+// and reading the channel again cost a second decode of the whole file.
+func (s Store) NeedsYouContextIn(project string, channel MainChannel, now time.Time) (string, error) {
+	return s.needsYouContext(project, &channel, now)
+}
+
+func (s Store) needsYouContext(project string, read *MainChannel, now time.Time) (string, error) {
 	proj, requests, err := s.needsRequests(project)
 	if err != nil || len(requests) == 0 {
 		return "", err
 	}
-	channel, err := s.Main(project)
-	if err != nil {
+	var channel MainChannel
+	if read != nil {
+		channel = *read
+	} else if channel, err = s.Main(project); err != nil {
 		return "", err
 	}
 	needsStates(proj, requests, &channel)
