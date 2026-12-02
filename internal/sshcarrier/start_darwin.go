@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -20,6 +21,10 @@ func startWorker(ctx context.Context, base, key string) error {
 		return err
 	}
 	label := "com.runta.fennec.transport." + key
+	// launchd starts the worker with the login HOME; give it the daemon's,
+	// whose ipc directory holds the configuration, so a fen running with
+	// another HOME (an agent sandbox, a test) is not refused (FEN-540).
+	home := strings.TrimSuffix(filepath.Dir(base), string(filepath.Separator)+filepath.Join(".config", "fennec", "ipc"))
 	escape := func(value string) string {
 		var out strings.Builder
 		xml.EscapeText(&out, []byte(value))
@@ -27,6 +32,7 @@ func startWorker(ctx context.Context, base, key string) error {
 	}
 	plist := `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>` +
 		`<key>Label</key><string>` + label + `</string><key>ProgramArguments</key><array><string>` + escape(executable) + `</string><string>transport-worker</string><string>` + escape(base+".json") + `</string></array>` +
+		`<key>EnvironmentVariables</key><dict><key>HOME</key><string>` + escape(home) + `</string></dict>` +
 		`<key>RunAtLoad</key><true/><key>ProcessType</key><string>Interactive</string><key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>` + escape(base+".log") + `</string></dict></plist>`
 	if err := os.WriteFile(base+".plist", []byte(plist), 0600); err != nil {
 		return err

@@ -76,11 +76,18 @@ actual="$(sha256 "$tmp/$archive")"
 echo "Verified SHA256 $actual"
 
 mkdir "$tmp/x"
-tar -xzf "$tmp/$archive" -C "$tmp/x" fen || fail "could not unpack $archive"
-[ -f "$tmp/x/fen" ] || fail "$archive holds no fen binary"
-mkdir -p "$dir"
+tar -xzf "$tmp/$archive" -C "$tmp/x" || fail "could not unpack $archive"
+[ -f "$tmp/x/bin/fen" ] || fail "$archive holds no fen binary"
+# fen uploads these to the cloud computer; it finds them in ../share/fennec.
+share="$dir/../share/fennec"
+mkdir -p "$dir" "$share"
+for f in "$tmp/x/share/fennec/"*; do
+  [ -f "$f" ] || continue
+  name="$(basename "$f")"
+  cp "$f" "$share/.$name.$$" && chmod 755 "$share/.$name.$$" && mv -f "$share/.$name.$$" "$share/$name"
+done
 # Stage next to the target, then rename: a running fen is never half-written.
-cp "$tmp/x/fen" "$dir/.fen.$$"
+cp "$tmp/x/bin/fen" "$dir/.fen.$$"
 chmod 755 "$dir/.fen.$$"
 mv -f "$dir/.fen.$$" "$dir/fen"
 echo "Installed fen $version to $dir/fen"
