@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"image"
+	"image/png"
 	"math"
 	"net"
 	"os"
+	"os/exec"
 	"sort"
 	"time"
 )
@@ -66,6 +69,7 @@ func inputBench(args []string) error {
 	out := flags.String("out", "", "report path")
 	source := flags.String("source", "", "source commit")
 	count := flags.Int("count", 50, "measured key presses after calibration")
+	guestInfo := flags.String("guest-info", "", "guest OS and VM specification provenance file")
 	flags.Parse(args)
 	host, _, err := net.SplitHostPort(*address)
 	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() || *out == "" || *count < 20 {
@@ -93,9 +97,22 @@ func inputBench(args []string) error {
 	}
 	defer client.Close()
 	localHost, _ := os.Hostname()
+	commandOutput := func(name string, arguments ...string) string {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		output, err := exec.CommandContext(ctx, name, arguments...).CombinedOutput()
+		if err != nil {
+			return fmt.Sprintf("unknown: %v", err)
+		}
+		return string(output)
+	}
+	guest, _ := os.ReadFile(*guestInfo)
 	report := map[string]any{
 		"kind": "system_input", "source": *source, "host": localHost,
 		"at": time.Now().UTC().Format(time.RFC3339), "requested_samples": *count,
+		"host_os": commandOutput("/usr/bin/sw_vers"), "host_load": commandOutput("/usr/bin/uptime"),
+		"host_hardware": commandOutput("/usr/sbin/sysctl", "hw.model", "hw.ncpu", "hw.memsize"),
+		"tart_version":  commandOutput("/opt/homebrew/bin/tart", "--version"), "guest": string(guest),
 		"boundary":    "Jarvis monotonic clock before RFB key-down write to first received Tart compositor framebuffer matching the typed glyph; includes virtual HID, guest input/render/composition and loopback capture/transport; excludes physical keyboard electronics and display scanout/photons",
 		"environment": map[string]any{"client_location": "unknown (Jarvis worker)", "client_network": "host loopback; no WAN", "server": "local Tart macOS VM on Jarvis; no cloud server", "cloud_provider_region_zone": "not applicable", "display_scale": region.Scale, "capture_region": bounds, "workload": "focused Desktop main composer, seed i, physical virtual-HID m then BackSpace, account preview fixture"},
 	}
@@ -103,7 +120,12 @@ func inputBench(args []string) error {
 	runErr := func() error {
 		capture := func() (*image.RGBA, error) {
 			start := time.Now()
-			frame, err := client.capture(bounds)
+			reader, err := connectFramebuffer(*address, password)
+			if err != nil {
+				return nil, err
+			}
+			frame, err := reader.capture(bounds)
+			reader.Close()
 			captures = append(captures, float64(time.Since(start))/float64(time.Millisecond))
 			return frame, err
 		}
@@ -128,6 +150,20 @@ func inputBench(args []string) error {
 		typedLater, err := capture()
 		if err != nil {
 			return err
+		}
+		for suffix, frame := range map[string]*image.RGBA{"before": blank, "after": typed} {
+			file, err := os.OpenFile(*out+"."+suffix+".png", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+			if err != nil {
+				return err
+			}
+			encodeErr := png.Encode(file, frame)
+			closeErr := file.Close()
+			if encodeErr != nil {
+				return encodeErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
 		}
 		mask, err := glyphMask(blank, blankLater, typed, typedLater)
 		if err != nil {

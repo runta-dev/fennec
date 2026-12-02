@@ -696,6 +696,7 @@ impl FennecWindow {
             (Some("input-benchmark"), _, _) if crate::preview::active()
                 && std::env::var("FENNEC_DESKTOP_INPUT_BENCH").as_deref() == Ok("1") => {
                 self.main.input.update(cx, |input, cx| input.set_value("i", window, cx));
+                cx.activate(true);
                 window.activate_window();
                 self.main.input.read(cx).focus_handle(cx).focus(window, cx);
                 cx.notify();

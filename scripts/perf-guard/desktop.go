@@ -33,6 +33,12 @@ func desktop(args []string) error {
 	if *binary == "" || *fixturePath == "" || *dir == "" || *out == "" {
 		return fmt.Errorf("-binary, -fixture, -dir and -out are required")
 	}
+	if *inputReady != "" {
+		model, err := exec.Command("/usr/sbin/sysctl", "-n", "hw.model").Output()
+		if err != nil || !strings.HasPrefix(strings.TrimSpace(string(model)), "VirtualMac") {
+			return fmt.Errorf("input preparation may activate a window and requires a VirtualMac guest")
+		}
+	}
 	var meta struct {
 		PerfGuard struct {
 			Project         string `json:"project"`
@@ -214,6 +220,8 @@ func desktop(args []string) error {
 		step("main:"+g.Project, false)
 		step("input-benchmark", false)
 		if failure == nil {
+			os.Remove(frameRequest)
+			time.Sleep(11 * time.Second)
 			failure = os.WriteFile(*inputReady, []byte(shot), 0600)
 		}
 		deadline := time.Now().Add(5 * time.Minute)
@@ -225,7 +233,6 @@ func desktop(args []string) error {
 				failure = errors.New("system input runner timed out")
 				break
 			}
-			os.WriteFile(frameRequest, nil, 0600)
 			time.Sleep(time.Second)
 		}
 	}

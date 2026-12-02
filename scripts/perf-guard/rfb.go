@@ -196,6 +196,9 @@ func (client *framebuffer) capture(region image.Rectangle) (*image.RGBA, error) 
 					start := client.pixels.PixOffset(region.Min.X, row)
 					copy(result.Pix[result.PixOffset(region.Min.X, row):], client.pixels.Pix[start:start+region.Dx()*4])
 				}
+				for offset := 3; offset < len(result.Pix); offset += 4 {
+					result.Pix[offset] = 255
+				}
 				return result, nil
 			}
 			if _, err := client.Write(request); err != nil {

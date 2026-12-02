@@ -1,4 +1,4 @@
-# Performance guard (FEN-600, FEN-648)
+# Performance guard (FEN-600, FEN-648, FEN-669)
 
 Two automated guards keep Fennec Desktop, Menubar, cloud board, and Mac→cloud
 network operations fast.
@@ -36,6 +36,61 @@ history. It needs no interactive account and wakes no owner agent.
    and over the link took ~5.5 s), `channel_page` the bare `last/30` page.
    Cloud egress is paced (bulk ~96 KB/s), so a Mac→cloud read costs about
    one round trip plus its gzipped size at that rate: keep payloads small.
+5. **System keyboard to compositor pixels**, in an exclusively leased Tart VM
+   on Jarvis. `vm-input.sh` installs the same signed build in the disposable
+   guest, prepares its main composer, and injects RFB key-down/key-up events
+   through Virtualization.Framework's virtual keyboard. It never activates or
+   types into a host window. The guest is released even on failure.
+
+## First visits and system input (FEN-669)
+
+The original `open_cold` clears in-memory channel state after already visiting
+the channel. Although preview runs use an empty isolated disk cache and skip
+disk writes, it does not prove a first visit to a previously unseen channel.
+`open_first` instead opens ten distinct fixture project IDs, each exactly once.
+They share the real channel workload through the fixture's server responses,
+but have no current, kept, or on-disk channel state. The action refuses a cache
+hit. The fixture aliases exist only in the private runner fixture, deleted
+afterward. Its 300 ms p95 budget matches the existing cold-channel budget;
+the boundary remains action dispatch to visible-row CPU paint, not WAN fetch.
+
+`desktop.system_input_to_pixels_ms` starts the host monotonic clock immediately
+before the RFB key-down write and ends when the received guest compositor
+framebuffer matches the new glyph. A preparation command focuses the real
+composer and seeds `i`; calibration and all measured `m` and BackSpace events
+go through the VM keyboard, never `set_value` or application event dispatch.
+Preparation activates only the guest application and then stops the synthetic
+background frame driver before timing; input uses the normal display path.
+Calibration compares settled `i`/`im` images, excludes changing pixels such as
+the caret, and requires a two-dimensional glyph. Each of 50 samples first
+observes the reset pixels, preventing stale typed frames from passing. A
+missing glyph, failed reset, partial run, or unavailable VM fails closed.
+
+The report includes every sample, p50/p95/worst, capture round-trip samples,
+glyph pixel count, before/after composer crops, source, host/guest OS and
+hardware, host load, Tart version, UTC timestamp, and the exact boundary.
+Location/provider are explicitly unknown; transport is local host loopback,
+with no cloud server. This is a virtual keyboard-to-observed-compositor
+measurement, **not hardware key-switch-to-photon latency**: it includes guest
+input, rendering, composition and VNC capture/transport, and excludes keyboard
+electronics and physical display scanout. Capture cost is not subtracted.
+Each snapshot uses a fresh authenticated loopback RFB reader because Tart can
+hold repeated requests for unchanged regions; connection cost is included.
+It must not be compared directly with CPU-paint-only or real-device numbers.
+
+The p95 ceiling is **100 ms**, using Google's RAIL input-to-paint response goal
+(`https://web.dev/articles/rail`, Response section: tap-to-paint under 100 ms).
+This is an end-to-end responsiveness ceiling, not a claim that 100 ms typing
+is ideal or a measured Grok Bot result. The existing two-consecutive-run
+20% median regression guard also applies, with 10 ms noise slack. Both new
+metrics are required, increasing the existing suite from 41 to 43 checks;
+the same `latest.md` and failure Routine handle regressions and missing data.
+
+iOS's existing 29 checks do not claim hardware input-to-presentation coverage.
+This probe targets the macOS virtual keyboard/compositor; it does not relabel
+XCUITest `typeText` return time or SwiftUI layout callbacks as displayed pixels.
+The Tart base has no Xcode/iOS simulator, so iOS physical-input coverage remains
+outside this run rather than contributing a misleading baseline.
 
 ## Pass / fail rules
 

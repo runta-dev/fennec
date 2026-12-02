@@ -28,8 +28,10 @@ guest_work=/tmp/perf-input
 desktop_pid=$!
 "$slot_tool" ssh "$slot" "for attempt in \$(seq 1 90); do test ! -f $guest_work/ready || exit 0; sleep 1; done; cat $guest_work/run/desktop.log; exit 1"
 "$slot_tool" scp-from "$slot" "$guest_work/run/shot.png.input-region.json" "$work/region.json"
+"$slot_tool" ssh "$slot" 'sw_vers; sysctl hw.model hw.ncpu hw.memsize; uptime' >"$work/guest.txt"
 rc=0
-PERF_GUARD_VNC_PASSWORD="$VNC_PASS" "$runner" input -vnc "$VNC_ADDR" -region "$work/region.json" -source "$source_sha" -out "$output" || rc=$?
+PERF_GUARD_VNC_PASSWORD="$VNC_PASS" "$runner" input -vnc "$VNC_ADDR" -region "$work/region.json" -guest-info "$work/guest.txt" -source "$source_sha" -out "$output" || rc=$?
+if [ "$rc" -ne 0 ]; then "$slot_tool" screenshot "$slot" "$output.screen.png" >/dev/null || true; fi
 "$slot_tool" ssh "$slot" "touch $guest_work/ready.done"
 wait "$desktop_pid" || rc=$?
 if [ "$rc" -ne 0 ]; then cat "$work/desktop.log"; fi
