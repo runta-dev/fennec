@@ -49,23 +49,26 @@ codesign --verify --deep --strict "$app"
 # Verify designated requirement stability and single-identity signing across all
 # bundled executables so macOS TCC / Keychain / Login Items recognize updates as
 # the same application and mixed-signature bundles cannot ship (FEN-531, FEN-575).
-app_dr=$(codesign -dr - "$app" 2>&1)
-printf '%s\n' "$app_dr" | grep -Fq 'identifier "com.runta.fennec"' || {
-  echo "Unexpected designated requirement for $app: $app_dr" >&2; exit 1
-}
 app_sig=$(codesign -dvv "$app" 2>&1)
-app_team=$(printf '%s\n' "$app_sig" | awk -F= '/^TeamIdentifier=/{print $2; exit}')
-app_authority=$(printf '%s\n' "$app_sig" | awk -F= '/^Authority=/{print $2; exit}')
-expected_team="${FENNEC_EXPECTED_TEAM_ID:-4J499G24H7}"
-if [[ "$app_authority" == "Developer ID Application:"* ]]; then
-  [[ "$app_team" == "$expected_team" ]] || {
-    echo "Unexpected Developer ID TeamIdentifier=$app_team (expected $expected_team)" >&2; exit 1
-  }
-  printf '%s\n' "$app_dr" | grep -Fq "certificate leaf[subject.OU] = \"$expected_team\"" || {
-    echo "Designated requirement missing stable TeamIdentifier $expected_team: $app_dr" >&2; exit 1
-  }
-fi
+printf '%s\n' "$app_sig" | grep -q '^Identifier=com\.runta\.fennec$' || {
+  echo "Unexpected code-signing identifier for $app: $app_sig" >&2; exit 1
+}
 if ! printf '%s\n' "$app_sig" | grep -q '^Signature=adhoc$'; then
+  app_dr=$(codesign -dr - "$app" 2>&1)
+  printf '%s\n' "$app_dr" | grep -Fq 'identifier "com.runta.fennec"' || {
+    echo "Unexpected designated requirement for $app: $app_dr" >&2; exit 1
+  }
+  app_team=$(printf '%s\n' "$app_sig" | awk -F= '/^TeamIdentifier=/{print $2; exit}')
+  app_authority=$(printf '%s\n' "$app_sig" | awk -F= '/^Authority=/{print $2; exit}')
+  expected_team="${FENNEC_EXPECTED_TEAM_ID:-4J499G24H7}"
+  if [[ "$app_authority" == "Developer ID Application:"* ]]; then
+    [[ "$app_team" == "$expected_team" ]] || {
+      echo "Unexpected Developer ID TeamIdentifier=$app_team (expected $expected_team)" >&2; exit 1
+    }
+    printf '%s\n' "$app_dr" | grep -Fq "certificate leaf[subject.OU] = \"$expected_team\"" || {
+      echo "Designated requirement missing stable TeamIdentifier $expected_team: $app_dr" >&2; exit 1
+    }
+  fi
   cert_work=$(mktemp -d "${TMPDIR:-/tmp}/fennec-verify-certs.XXXXXX")
   trap 'rm -rf "$cert_work"' EXIT
   leaf_sha() {
