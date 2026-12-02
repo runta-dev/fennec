@@ -196,7 +196,7 @@ final class QueueStore {
 
     private func readRequests(_ project: String?) async throws -> [BoardRequest]? {
         guard let project else { return nil }
-        return try await get("/v1/projects/\(project)/requests", as: [BoardRequest].self)
+        return try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self)
     }
 
     private func readBoard() async {

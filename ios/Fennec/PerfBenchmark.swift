@@ -146,7 +146,7 @@ final class PerfFixtureBoard {
                                 "request_bytes": requestBytes, "decoded_bytes": responseData.count,
                                 "response_wire_bytes": wireBytes, "modeled_delay_ms": delayMs])
         if delayMs > 0 {
-            try await Task.sleep(for: .milliseconds(delayMs))
+            try await Task.sleep(for: .milliseconds(delayMs), tolerance: .zero)
         }
         return responseData
     }
