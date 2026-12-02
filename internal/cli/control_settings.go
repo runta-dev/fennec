@@ -48,8 +48,9 @@ type desktopPreferences struct {
 	GetStartedHidden bool `json:"get_started_hidden,omitempty"`
 	GetStartedDone   bool `json:"get_started_done,omitempty"`
 	// FennecDesktop starts the Fennec Desktop window (Contents/MacOS/fennec-desktop)
-	// when the bundle carries it. Off unless the user turns it on (FEN-320); a
-	// stale fennec_terminal field from before FEN-171 does not count.
+	// when the bundle carries it. Off by default for new installs (FEN-320);
+	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
+	// preserve that opt-in until fennec_desktop is explicitly saved.
 	FennecDesktop bool `json:"fennec_desktop,omitempty"`
 }
 
@@ -121,6 +122,15 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 	if raw, err := os.ReadFile(settings.path); err == nil {
 		var value desktopPreferences
 		if json.Unmarshal(raw, &value) == nil && validDesktop(value) {
+			if !value.FennecDesktop {
+				var legacy struct {
+					FennecDesktop  *bool `json:"fennec_desktop"`
+					FennecTerminal *bool `json:"fennec_terminal"`
+				}
+				if json.Unmarshal(raw, &legacy) == nil && legacy.FennecDesktop == nil && legacy.FennecTerminal != nil && *legacy.FennecTerminal {
+					value.FennecDesktop = true
+				}
+			}
 			settings.value = value
 		}
 	}

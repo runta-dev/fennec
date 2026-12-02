@@ -46,6 +46,51 @@ done
 # components.json (read by incremental updates) must describe this bundle.
 go run ./cmd/release-components verify -app "$app"
 codesign --verify --deep --strict "$app"
+# Verify designated requirement stability and single-identity signing across all
+# bundled executables so macOS TCC / Keychain / Login Items recognize updates as
+# the same application and mixed-signature bundles cannot ship (FEN-531, FEN-575).
+app_dr=$(codesign -dr - "$app" 2>&1)
+printf '%s\n' "$app_dr" | grep -Fq 'identifier "com.runta.fennec"' || {
+  echo "Unexpected designated requirement for $app: $app_dr" >&2; exit 1
+}
+app_sig=$(codesign -dvv "$app" 2>&1)
+app_team=$(printf '%s\n' "$app_sig" | awk -F= '/^TeamIdentifier=/{print $2; exit}')
+app_authority=$(printf '%s\n' "$app_sig" | awk -F= '/^Authority=/{print $2; exit}')
+expected_team="${FENNEC_EXPECTED_TEAM_ID:-4J499G24H7}"
+if [[ "$app_authority" == "Developer ID Application:"* ]]; then
+  [[ "$app_team" == "$expected_team" ]] || {
+    echo "Unexpected Developer ID TeamIdentifier=$app_team (expected $expected_team)" >&2; exit 1
+  }
+  printf '%s\n' "$app_dr" | grep -Fq "certificate leaf[subject.OU] = \"$expected_team\"" || {
+    echo "Designated requirement missing stable TeamIdentifier $expected_team: $app_dr" >&2; exit 1
+  }
+fi
+if ! printf '%s\n' "$app_sig" | grep -q '^Signature=adhoc$'; then
+  cert_work=$(mktemp -d "${TMPDIR:-/tmp}/fennec-verify-certs.XXXXXX")
+  trap 'rm -rf "$cert_work"' EXIT
+  leaf_sha() {
+    local target="$1" prefix="$cert_work/cert"
+    rm -f "$prefix"*
+    codesign -d --extract-certificates="$prefix" "$target" >/dev/null 2>&1
+    [[ -s "${prefix}0" ]] || return 1
+    shasum -a 256 "${prefix}0" | awk '{print $1}'
+  }
+  app_leaf=$(leaf_sha "$app")
+  check_bins=(Fennec fen fennec-credentials fennec-clipboard)
+  if [[ -e "$app/Contents/MacOS/fennec-desktop" ]]; then
+    check_bins+=(fennec-desktop hc)
+  fi
+  for binary in "${check_bins[@]}"; do
+    bin_path="$app/Contents/MacOS/$binary"
+    bin_team=$(codesign -dvv "$bin_path" 2>&1 | awk -F= '/^TeamIdentifier=/{print $2; exit}')
+    bin_leaf=$(leaf_sha "$bin_path")
+    [[ "$bin_team" == "$app_team" && "$bin_leaf" == "$app_leaf" ]] || {
+      echo "Signing identity mismatch for $binary (team=$bin_team leaf=$bin_leaf; expected team=$app_team leaf=$app_leaf)" >&2; exit 1
+    }
+  done
+  rm -rf "$cert_work"
+  trap - EXIT
+fi
 "$app/Contents/MacOS/fennec-daemon" help >/dev/null
 "$app/Contents/MacOS/fen" install --check | jq -e '(.source | ascii_downcase | endswith(".app")) and (.application | ascii_downcase | endswith(".app")) and (.required | type == "boolean")' >/dev/null
 printf 'Verified Fennec %s (arm64)\n' "$version"
