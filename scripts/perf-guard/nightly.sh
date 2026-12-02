@@ -70,7 +70,7 @@ if gzip -9 -c "$work/fixture.json" | "${SSH_WORKER[@]}" "umask 077; mkdir -p $re
 # Mac local daemon + Mac → cloud network probe, only when the Mac is online.
 project=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field project)
 thread=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field thread)
-if ssh -o ConnectTimeout=15 "$MAC" true 2>/dev/null; then
+if ssh -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=15 "$MAC" true 2>/dev/null; then
   "$work/perf-guard" mac -ssh "$MAC" -project "$project" -thread "$thread" -out "$work/mac.json" && reports+=("$work/mac.json")
 fi
 for r in "${reports[@]}"; do cp "$r" "$RESULTS/raw-$(basename "$r")"; done

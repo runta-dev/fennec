@@ -559,6 +559,8 @@ impl FennecWindow {
             (Some("measure-interaction"), Some("open-cold"), Some(id))
                 if crate::shot::background() => {
                 self.main.kept.remove(id);
+                self.main.polling = None;
+                self.main.poll_gen += 1;
                 if self.main.project.as_deref() == Some(id) {
                     self.main.project = None;
                     self.main.loaded = false;
