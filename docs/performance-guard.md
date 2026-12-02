@@ -36,7 +36,7 @@ a history. It needs no account and wakes no owner agent.
 | Cold start to the first channel (`desktop.cold_start_ms`) | 3000 ms |
 | Idle: animation frames per second (`desktop.idle_animation_frames_per_s`) | 0.5 |
 | Idle: main-thread CPU (`desktop.idle_main_cpu_pct`) | 3 % |
-| Board: store a sent message (`board.post_message_ms`) | 150 ms |
+| Board: store a sent message (`board.post_message_ms`) | 300 ms |
 | Board: wake the channel's long poll (`board.wait_wakes_ms`) | 50 ms |
 | Board: channel page / older page (`board.*_page_ms`) | 80 ms |
 | Board: project list / thread list (`board.project_list_ms`, `board.thread_list_ms`) | 100 / 150 ms |

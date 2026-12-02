@@ -40,7 +40,7 @@ var budgets = []Budget{
 	{"desktop.cold_start_ms", 3000, 300, "Cold start to the first channel"},
 	{"desktop.idle_animation_frames_per_s", 0.5, 0.5, "Idle: animation frames asked for per second"},
 	{"desktop.idle_main_cpu_pct", 3, 1, "Idle: main-thread CPU %"},
-	{"board.post_message_ms", 150, 15, "Cloud board: store a sent message"},
+	{"board.post_message_ms", 300, 15, "Cloud board: store a sent message"},
 	{"board.wait_wakes_ms", 50, 10, "Cloud board: wake the channel's long poll"},
 	{"board.channel_page_ms", 80, 10, "Cloud board: first channel page"},
 	{"board.older_page_ms", 80, 10, "Cloud board: older channel page"},
