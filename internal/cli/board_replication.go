@@ -251,7 +251,13 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 					if markErr := store.MarkInitialSyncDone(); markErr != nil {
 						log.Printf("initial sync marker: %v", markErr)
 					}
-					err = store.SetPrimary(true)
+					if queueMayClaimPrimary(store, s.config.Device) {
+						err = store.SetPrimary(true)
+					} else if store.LocalControl().Primary {
+						// A peer that already holds routing stays non-primary so
+						// it does not start local runs for another device's board.
+						_ = store.SetPrimary(false)
+					}
 				}
 				// Only once the Mac holds the whole board can it tell a board
 				// without projects from one that has not arrived yet. Checked
@@ -465,17 +471,70 @@ func queueRouting(s *daemonServices, store board.Store) board.Routing {
 		}
 	}
 	if known {
+		return applyQueueRouting(result, device, selected)
+	}
+	return result
+}
+
+// routingHasLocations reports whether peers have already published where
+// agents run.
+func routingHasLocations(locations map[string]string) bool {
+	for _, location := range locations {
+		if location == "local" || location == "cloud" {
+			return true
+		}
+	}
+	return false
+}
+
+// queueOwnsRouting reports whether this device may rewrite the full agent
+// location map and Device. A newly joined peer must not claim an existing
+// board's routing; the first writer on an empty board may.
+func queueOwnsRouting(existing board.Routing, device string) bool {
+	if existing.Device != "" {
+		return device != "" && existing.Device == device
+	}
+	return !routingHasLocations(existing.Locations)
+}
+
+// applyQueueRouting merges this device's takeover selection into shared
+// routing without letting a new device wipe peers' locations.
+func applyQueueRouting(existing board.Routing, device string, selected map[string]bool) board.Routing {
+	result := board.Routing{
+		Device:    existing.Device,
+		Locations: map[string]string{},
+	}
+	for agent, location := range existing.Locations {
+		result.Locations[agent] = location
+	}
+	if queueOwnsRouting(existing, device) {
 		for agent := range board.Agents {
 			result.Locations[agent] = "local"
 			if selected[agent] {
 				result.Locations[agent] = "cloud"
 			}
 		}
+		if device != "" {
+			result.Device = device
+		}
+		return result
 	}
-	if device != "" {
-		result.Device = device
+	// Peer device: only promote agents this device explicitly took over to
+	// cloud. Never reset others to local and never steal Device.
+	for agent := range board.Agents {
+		if selected[agent] {
+			result.Locations[agent] = "cloud"
+		}
 	}
 	return result
+}
+
+// queueMayClaimPrimary is true when this Mac may become the board's local
+// scheduler primary. A newly joined device must not claim primary once the
+// board already has routing or another device owns it; the first device on an
+// empty board still may.
+func queueMayClaimPrimary(store board.Store, device string) bool {
+	return queueOwnsRouting(store.Routing(), device)
 }
 func shellArgument(value string) string {
 	out := "'"

@@ -1024,10 +1024,13 @@ func (s Store) CreateRequestForAgent(project, author, title string, body string,
 
 // Choice is the agent, model and reasoning effort a request asks for
 // (FEN-145: picked in the composer instead of the queue's Agents settings).
+// Location, when local or cloud, overrides shared routing for that request
+// only and must not rewrite routing.json.
 type Choice struct {
-	Agent  string `json:"agent"`
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
+	Agent    string `json:"agent"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	Location string `json:"run_location,omitempty"`
 }
 
 var (
@@ -1038,6 +1041,9 @@ var (
 // Valid reports whether the choice names a known agent (or none) and a
 // model and effort that are safe to pass on an agent's command line.
 func (c Choice) Valid() bool {
+	if c.Location != "" && c.Location != "local" && c.Location != "cloud" {
+		return false
+	}
 	if c.Agent == "" {
 		return c.Model == "" && c.Effort == ""
 	}
@@ -1136,7 +1142,7 @@ func (s Store) createRequest(project, author, title string, body string, images 
 	}
 	r := Request{Number: p.Next, Title: title, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now,
 		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}, Origin: origin}
-	s.begin(p, &r, now)
+	s.beginAt(p, &r, now, choice.Location)
 	p.Next++
 	release := s.holdStart(r)
 	if err = s.commit(s.requestPath(project, r.Number), r); err != nil {
