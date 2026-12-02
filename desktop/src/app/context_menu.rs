@@ -206,8 +206,7 @@ impl FennecWindow {
         self.open_context_menu(Target::Message { id, text }, position, window, cx);
     }
 
-    /// FEN-366: what a right-click on a channel message does. Selected text
-    /// keeps the window's own Copy menu.
+    /// FEN-366: what a right-click on a channel message does.
     pub(super) fn message_menu_handler(
         &self,
         id: u64,
