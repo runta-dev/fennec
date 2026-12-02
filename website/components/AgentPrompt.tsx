@@ -41,7 +41,7 @@ export default function AgentPrompt() {
           <span className="agent-icon-stack agent-icon-stack-sm" aria-hidden="true">
             <span className="agent-icon-badge agent-icon-muse"><img src="/icons/muse.svg" width="16" height="16" alt=""/></span>
             <span className="agent-icon-badge agent-icon-grok"><img src="/icons/grok-bot.svg" width="16" height="16" alt=""/></span>
-            <span className="agent-icon-badge agent-icon-openai"><img src="/icons/chatgpt.svg" width="11" height="11" alt=""/></span>
+            <span className="agent-icon-badge agent-icon-dots"><img src="/icons/dots.svg" width="16" height="16" alt=""/></span>
           </span>
           Connect your agent
         </span>

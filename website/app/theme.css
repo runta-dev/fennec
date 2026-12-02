@@ -251,10 +251,6 @@ body {
   content: url("/icons/kimi-color-dark.svg");
 }
 
-:root[data-theme="dark"] .agent-icon-openai img[src$="/chatgpt.svg"] {
-  filter: none;
-}
-
 @media (max-width: 360px) {
   .theme-toggle {
     width: 34px;

@@ -32,7 +32,7 @@ export default function Home() {
             <span className="agent-icon-stack" aria-hidden="true">
               <span className="agent-icon-badge agent-icon-muse"><img src="/icons/muse.svg" width="18" height="18" alt=""/></span>
               <span className="agent-icon-badge agent-icon-grok"><img src="/icons/grok-bot.svg" width="18" height="18" alt=""/></span>
-              <span className="agent-icon-badge agent-icon-openai"><img src="/icons/chatgpt.svg" width="13" height="13" alt=""/></span>
+              <span className="agent-icon-badge agent-icon-dots"><img src="/icons/dots.svg" width="18" height="18" alt=""/></span>
             </span>
             Connect your agent
           </a>
@@ -95,8 +95,9 @@ export default function Home() {
         <div className="for-agent-grid">
           <div className="for-agent-copy">
             <span className="for-agent-label">For agents</span>
-            <h2 id="for-agent-title">Connect your agent.<br/><span>One prompt, end to end.</span></h2>
-            <p>Copy this prompt and send it to Muse, Grok Bot, OpenAI Dots, or any shell-capable agent. It installs <code>fen</code>, starts device sign-in, and sends you a link to approve in your browser.</p>
+            <h2 id="for-agent-title">Connect your agent.<br/><span>Delegate coding to Fennec.</span></h2>
+            <p>Once connected, your personal agent — Muse, Grok Bot, or Dots — can hand coding tasks to Fennec to run on a cloud computer. You assign work, check progress, and review results right in chat.</p>
+            <p>Send this prompt to your agent to get started. It installs <code>fen</code> and sends you a link to approve sign-in.</p>
           </div>
           <AgentPrompt/>
         </div>
