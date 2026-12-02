@@ -669,7 +669,9 @@ func pickOptions(item board.QuestionItem, answer string) ([]int, string) {
 // find resolves a reference to one of the project's threads; another
 // project's threads belong to its own owner agent.
 func (t Tools) find(ref string) (board.Project, int, error) {
-	p, n, err := t.Store.Find(strings.TrimSpace(ref))
+	// FEN-553: this project's own threads first, whatever other projects
+	// share its key.
+	p, n, err := t.Store.FindIn(t.Project, strings.TrimSpace(ref))
 	if err != nil {
 		return p, n, fmt.Errorf("no thread %q", ref)
 	}

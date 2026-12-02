@@ -26,7 +26,7 @@ func Command(home, name string, args []string, stdin io.Reader, out io.Writer) e
 		}
 		p, n, err := s.Find(args[0])
 		if err != nil {
-			return fmt.Errorf("no request %s", args[0])
+			return fmt.Errorf("no request %s: %w", args[0], err)
 		}
 		r, err := s.Request(p.ID, n)
 		if err != nil {
@@ -43,7 +43,7 @@ func Command(home, name string, args []string, stdin io.Reader, out io.Writer) e
 		}
 		p, n, err := s.Find(flags.Arg(0))
 		if err != nil {
-			return fmt.Errorf("no request %s", flags.Arg(0))
+			return fmt.Errorf("no request %s: %w", flags.Arg(0), err)
 		}
 		body := flags.Arg(1)
 		if body == "-" {
