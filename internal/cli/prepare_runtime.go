@@ -148,7 +148,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	var resident *terminalstream.Transport
 	startResident := func(ctx context.Context, command string) error {
 		defer launchprofile.Begin("prepare.resident")()
-		transport, err := terminalstream.StartSSHContext(ctx, connection, command)
+		transport, err := terminalstream.ProbeSSHContext(ctx, connection, command)
 		if err == nil {
 			err = transport.Ready(ctx)
 		}
@@ -216,7 +216,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			var err error
 			if resident == nil && retained && retain[0].Terminal != nil {
 				var transport *terminalstream.Transport
-				transport, err = terminalstream.StartSSHContext(check, connection, checkpointTerminalCommandForMarker(fingerprint, ids, "prepared-runtime", magpie))
+				transport, err = terminalstream.ProbeSSHContext(check, connection, checkpointTerminalCommandForMarker(fingerprint, ids, "prepared-runtime", magpie))
 				if err == nil {
 					err = transport.Ready(check)
 				}

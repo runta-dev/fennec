@@ -122,6 +122,14 @@ func StartSSH(client *ssh.Client, command string) (*Transport, error) {
 // A stalled channel-open/exec cannot outlive its connection owner's deadline.
 // No remote agent has been launched by this protocol-service startup yet.
 func StartSSHContext(ctx context.Context, client *ssh.Client, command string) (*Transport, error) {
+	return startSSHContext(ctx, client, command, false)
+}
+
+func ProbeSSHContext(ctx context.Context, client *ssh.Client, command string) (*Transport, error) {
+	return startSSHContext(ctx, client, command, true)
+}
+
+func startSSHContext(ctx context.Context, client *ssh.Client, command string, probe bool) (*Transport, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -144,6 +152,12 @@ func StartSSHContext(ctx context.Context, client *ssh.Client, command string) (*
 	go ssh.DiscardRequests(requests)
 	go io.Copy(io.Discard, channel.Stderr())
 	transport := startTransport(channel, channel, func() error { return nil }, channel.Close, nil, client.Close)
+	if probe {
+		if err := transport.Ready(ctx); err != nil {
+			transport.Close()
+			return nil, err
+		}
+	}
 	unregister := commandstream.Register(client, func(ctx context.Context) (net.Conn, error) {
 		if err := transport.Ready(ctx); err != nil {
 			return nil, err
