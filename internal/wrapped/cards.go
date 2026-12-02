@@ -403,9 +403,9 @@ func buildCards(r Report) []Card {
 
 	p := r.Persona
 	pp := persona(p.Persona)
-	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Team"}[pp.Team],
+	axes := []string{map[bool]string{false: "Day", true: "Night"}[pp.Night], map[bool]string{false: "Solo", true: "Squad"}[pp.Squad],
 		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
-	bars := StatBars(p.Axes, pp.Night, pp.Team, pp.Chatty)
+	bars := StatBars(p.Axes, pp.Night, pp.Squad, pp.Chatty)
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v10", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: "Your crew agrees.",
 		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r)}}

@@ -2,6 +2,7 @@ package wrapped
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -13,21 +14,18 @@ import (
 //	Time  Night when NightShareCutoff percent or more of the person's
 //	      timestamped messages were sent from NightFrom to NightTo local
 //	      time (19:00 up to 06:00); else Day.
-//	Crew  Team when both conditions hold: TeamOverlapCutoff percent or more
-//	      of the active minutes had TeamMinSessions (2+) sessions running
-//	      concurrently (see Overlap.OverlapMinutes), and agents other than
-//	      the one with the most sessions hold TeamMixCutoff percent or more
-//	      of the sessions; else Solo.
+//	Crew  Squad when at least SquadMinAgents (3) agents each hold
+//	      SquadAgentSharePercent (20) percent or more of total user
+//	      messages (MessagesFromMe) with total > 0; else Solo.
 //	Talk  Chatty when the median message is ChattyMedianUnits (20) units or
 //	      more (see Units); else Brief.
 const (
-	NightFrom         = 19
-	NightTo           = 6
-	NightShareCutoff  = 30
-	TeamMinSessions   = 2
-	TeamOverlapCutoff = 50
-	TeamMixCutoff     = 35
-	ChattyMedianUnits = 20
+	NightFrom              = 19
+	NightTo                = 6
+	NightShareCutoff       = 30
+	SquadMinAgents         = 3
+	SquadAgentSharePercent = 20
+	ChattyMedianUnits      = 20
 )
 
 // isCJKish is a character that counts as one unit on its own: Han,
@@ -78,8 +76,8 @@ func Units(text string) int {
 // Persona is one of the eight fixed personas: one per combination of
 // the axes. Title is its name and Praise its card line.
 type Persona struct {
-	ID, Title, Praise   string
-	Night, Team, Chatty bool
+	ID, Title, Praise    string
+	Night, Squad, Chatty bool
 }
 
 // DJTitle is the dj persona's display name (it replaced Raccoon King).
@@ -124,9 +122,9 @@ func persona(id string) Persona {
 }
 
 // personaFor maps the three axes to their persona.
-func personaFor(night, team, chatty bool) Persona {
+func personaFor(night, squad, chatty bool) Persona {
 	for _, p := range Personas {
-		if p.Night == night && p.Team == team && p.Chatty == chatty {
+		if p.Night == night && p.Squad == squad && p.Chatty == chatty {
 			return p
 		}
 	}
@@ -136,8 +134,7 @@ func personaFor(night, team, chatty bool) Persona {
 // PersonaInput is what the persona rule looks at: the collector's numbers only.
 type PersonaInput struct {
 	Messages, TimedMessages, NightMessages int
-	ActiveMinutes, OverlapMinutes          int
-	Sessions, TopAgentSessions, Agents     int
+	AgentMessages                          map[string]int
 	MedianUnits                            int
 }
 
@@ -157,11 +154,11 @@ type Axes struct {
 		TimedMessages int     `json:"timed_messages"`
 	} `json:"time"`
 	Crew struct {
-		Value          string  `json:"value"`
-		OverlapPercent float64 `json:"overlap_percent"`
-		OverlapCutoff  int     `json:"overlap_cutoff_percent"`
-		OtherPercent   float64 `json:"other_agents_session_percent"`
-		MixCutoff      int     `json:"mix_cutoff_percent"`
+		Value               string             `json:"value"`
+		QualifyingAgents    int                `json:"qualifying_agents"`
+		MinAgents           int                `json:"min_agents"`
+		CutoffPercent       int                `json:"cutoff_percent"`
+		AgentMessagePercent map[string]float64 `json:"agent_message_percent,omitempty"`
 	} `json:"crew"`
 	Talk struct {
 		Value       string `json:"value"`
@@ -171,14 +168,37 @@ type Axes struct {
 	} `json:"talk"`
 }
 
-// isNightAxis, isTeam and isChatty apply the cutoffs in integers.
+// crewSummary counts total user messages, agents meeting SquadAgentSharePercent
+// in exact integer math, and each agent's rounded share percent.
+func (in PersonaInput) crewSummary() (total, qualifying int, shares map[string]float64) {
+	for _, m := range in.AgentMessages {
+		if m > 0 {
+			total += m
+		}
+	}
+	if len(in.AgentMessages) > 0 {
+		shares = make(map[string]float64, len(in.AgentMessages))
+		for id, m := range in.AgentMessages {
+			if m < 0 {
+				m = 0
+			}
+			if total > 0 && m*100 >= SquadAgentSharePercent*total {
+				qualifying++
+			}
+			shares[id] = pct(m, total)
+		}
+	}
+	return total, qualifying, shares
+}
+
+// isNightAxis, isSquad and isChatty apply the cutoffs in integers.
 func (in PersonaInput) isNightAxis() bool {
 	return in.TimedMessages > 0 && in.NightMessages*100 >= NightShareCutoff*in.TimedMessages
 }
 
-func (in PersonaInput) isTeam() bool {
-	return in.ActiveMinutes > 0 && in.OverlapMinutes*100 >= TeamOverlapCutoff*in.ActiveMinutes &&
-		in.Sessions > 0 && (in.Sessions-in.TopAgentSessions)*100 >= TeamMixCutoff*in.Sessions
+func (in PersonaInput) isSquad() bool {
+	total, qualifying, _ := in.crewSummary()
+	return total > 0 && qualifying >= SquadMinAgents
 }
 
 func (in PersonaInput) isChatty() bool { return in.Messages > 0 && in.MedianUnits >= ChattyMedianUnits }
@@ -191,11 +211,15 @@ func axesOf(in PersonaInput) *Axes {
 		}
 		return n
 	}
+	total, qualifying, shares := in.crewSummary()
+	squad := total > 0 && qualifying >= SquadMinAgents
 	a.Time.Value = pick(in.isNightAxis(), "night", "day")
 	a.Time.NightPercent, a.Time.Cutoff, a.Time.TimedMessages = pct(in.NightMessages, in.TimedMessages), NightShareCutoff, in.TimedMessages
-	a.Crew.Value = pick(in.isTeam(), "team", "solo")
-	a.Crew.OverlapPercent, a.Crew.OverlapCutoff = pct(in.OverlapMinutes, in.ActiveMinutes), TeamOverlapCutoff
-	a.Crew.OtherPercent, a.Crew.MixCutoff = pct(in.Sessions-in.TopAgentSessions, in.Sessions), TeamMixCutoff
+	a.Crew.Value = pick(squad, "squad", "solo")
+	a.Crew.QualifyingAgents = qualifying
+	a.Crew.MinAgents = SquadMinAgents
+	a.Crew.CutoffPercent = SquadAgentSharePercent
+	a.Crew.AgentMessagePercent = shares
 	a.Talk.Value = pick(in.isChatty(), "chatty", "brief")
 	a.Talk.MedianUnits, a.Talk.Cutoff, a.Talk.Messages = in.MedianUnits, ChattyMedianUnits, in.Messages
 	return a
@@ -203,21 +227,21 @@ func axesOf(in PersonaInput) *Axes {
 
 // rule is the deterministic pick: the persona of the three axes.
 func rule(in PersonaInput) string {
-	return personaFor(in.isNightAxis(), in.isTeam(), in.isChatty()).ID
+	return personaFor(in.isNightAxis(), in.isSquad(), in.isChatty()).ID
 }
 
 // PersonaInputFrom reads a report: message times and units come from the
-// collected sessions (kept on the report, never output), overlap from
-// Overlap, and the agent mix from each agent's sessions.
+// collected sessions (kept on the report, never output), and per-agent user
+// message counts come from each agent's MessagesFromMe.
 func PersonaInputFrom(r Report) PersonaInput {
 	in := r.personaIn
-	in.Sessions, in.TopAgentSessions, in.Agents = 0, 0, len(r.Agents)
-	for _, s := range r.Agents {
-		in.Sessions += s.Sessions
-		in.TopAgentSessions = max(in.TopAgentSessions, s.Sessions)
-	}
-	if r.Overlap != nil {
-		in.ActiveMinutes, in.OverlapMinutes = r.Overlap.ActiveMinutes, r.Overlap.OverlapMinutes
+	if len(r.Agents) > 0 {
+		in.AgentMessages = make(map[string]int, len(r.Agents))
+		for id, s := range r.Agents {
+			in.AgentMessages[id] = max(s.MessagesFromMe, 0)
+		}
+	} else {
+		in.AgentMessages = nil
 	}
 	return in
 }
@@ -255,13 +279,13 @@ type StatBar struct {
 	Fill  int    `json:"fill"`
 	Level string `json:"level"`
 	// Marker is where the value sits on the axis spectrum, 0 at the left
-	// end (Night, Solo, Brief) to 100 at the right (Day, Team, Chatty),
+	// end (Night, Solo, Brief) to 100 at the right (Day, Squad, Chatty),
 	// with the persona cutoff at 50 and clamped to the ends.
 	Marker int `json:"marker"`
 }
 
 // SpectrumEnds are each axis's left and right end labels.
-var SpectrumEnds = map[string][2]string{"time": {"Night", "Day"}, "crew": {"Solo", "Team"}, "talk": {"Brief", "Chatty"}}
+var SpectrumEnds = map[string][2]string{"time": {"Night", "Day"}, "crew": {"Solo", "Squad"}, "talk": {"Brief", "Chatty"}}
 
 // Strength cutoffs for the level words.
 const (
@@ -288,11 +312,12 @@ func clamp01(x float64) float64 { return math.Max(0, math.Min(1, x)) }
 
 // StatBars turns the axes into three bars. Each bar is how far past its
 // cutoff the winning side is: Night by the night share above the cutoff,
-// Day by how far below it; Team by the smaller of the overlap and mix
-// ratios above their cutoffs (since both are required), Solo by the larger
-// margin below either cutoff; Chatty by the median above its cutoff up to
-// ChattyFullUnits, Brief by how far below.
-func StatBars(a *Axes, night, team, chatty bool) []StatBar {
+// Day by how far below it; Squad by the stronger of how many agents pass the
+// share cutoff past MinAgents (up to 100/cutoff) and how far the MinAgents-th
+// agent's share rises above the cutoff toward an even split (100/MinAgents),
+// Solo by how far slots 2..MinAgents fall short of the share cutoff; Chatty
+// by the median above its cutoff up to ChattyFullUnits, Brief by how far below.
+func StatBars(a *Axes, night, squad, chatty bool) []StatBar {
 	strength := [3]float64{.5, .5, .5}
 	if a != nil {
 		c := float64(a.Time.Cutoff)
@@ -301,11 +326,50 @@ func StatBars(a *Axes, night, team, chatty bool) []StatBar {
 		} else if c > 0 {
 			strength[0] = (c - a.Time.NightPercent) / c
 		}
-		oc, mc := float64(a.Crew.OverlapCutoff), float64(a.Crew.MixCutoff)
-		if team {
-			strength[1] = math.Min((a.Crew.OverlapPercent-oc)/(100-oc), (a.Crew.OtherPercent-mc)/(100-mc))
-		} else if oc > 0 && mc > 0 {
-			strength[1] = math.Max((oc-a.Crew.OverlapPercent)/oc, (mc-a.Crew.OtherPercent)/mc)
+		minA, sc := a.Crew.MinAgents, float64(a.Crew.CutoffPercent)
+		if minA <= 0 {
+			minA = SquadMinAgents
+		}
+		if sc <= 0 {
+			sc = SquadAgentSharePercent
+		}
+		sorted := make([]float64, 0, len(a.Crew.AgentMessagePercent))
+		for _, sh := range a.Crew.AgentMessagePercent {
+			if sh > 0 {
+				sorted = append(sorted, sh)
+			}
+		}
+		slices.SortFunc(sorted, func(x, y float64) int {
+			switch {
+			case x > y:
+				return -1
+			case x < y:
+				return 1
+			default:
+				return 0
+			}
+		})
+		shareAt := func(rank int) float64 {
+			if rank < len(sorted) {
+				return sorted[rank]
+			}
+			return 0
+		}
+		if squad {
+			var extraAgents, thirdDepth float64
+			if maxAgents := 100.0 / sc; maxAgents > float64(minA) {
+				extraAgents = (float64(a.Crew.QualifyingAgents) - float64(minA)) / (maxAgents - float64(minA))
+			}
+			if evenSplit := 100.0 / float64(minA); evenSplit > sc {
+				thirdDepth = (shareAt(minA-1) - sc) / (evenSplit - sc)
+			}
+			strength[1] = math.Max(extraAgents, thirdDepth)
+		} else if minA > 1 {
+			var progress float64
+			for i := 1; i < minA; i++ {
+				progress += math.Min(shareAt(i), sc)
+			}
+			strength[1] = 1 - progress/(float64(minA-1)*sc)
 		}
 		u, tc := float64(a.Talk.MedianUnits), float64(a.Talk.Cutoff)
 		if chatty {
@@ -314,7 +378,7 @@ func StatBars(a *Axes, night, team, chatty bool) []StatBar {
 			strength[2] = (tc - u) / tc
 		}
 	}
-	traits := [3]string{map[bool]string{false: "Day", true: "Night"}[night], map[bool]string{false: "Solo", true: "Team"}[team],
+	traits := [3]string{map[bool]string{false: "Day", true: "Night"}[night], map[bool]string{false: "Solo", true: "Squad"}[squad],
 		map[bool]string{false: "Brief", true: "Chatty"}[chatty]}
 	var bars []StatBar
 	for i, axis := range []string{"time", "crew", "talk"} {

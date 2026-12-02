@@ -58,7 +58,7 @@ func TestGrokBotAndGrokCLIRender(t *testing.T) {
 			Sessions: 13, ActiveDays: 9, MessagesFromMe: 52, WordsFromMe: 1020, Events: 26,
 			Tokens: &wrapped.Tokens{Input: 1000, Output: 500, Total: 1500},
 		},
-		Persona: wrapped.Choose(wrapped.PersonaInput{Sessions: 13, TopAgentSessions: 8, Agents: 2, Messages: 52, MedianUnits: 12}),
+		Persona: wrapped.Choose(wrapped.PersonaInput{AgentMessages: map[string]int{"grok": 20, "grokbot": 32}, Messages: 52, MedianUnits: 12}),
 	}
 	// Rebuild cards through ApplyPasted(nil) so card copy uses displayNames.
 	if err := r.ApplyPasted(nil); err != nil {
@@ -93,7 +93,7 @@ func TestCrewCardRenderCapsAtFive(t *testing.T) {
 			"kimi":    {Sessions: 1, MessagesFromMe: 2, WordsFromMe: 40, Events: 1},
 		},
 		Total:   wrapped.Stats{Sessions: 87, ActiveDays: 30, MessagesFromMe: 397, WordsFromMe: 8140, Events: 87},
-		Persona: wrapped.Choose(wrapped.PersonaInput{Sessions: 87, TopAgentSessions: 28, Agents: 7, Messages: 397, MedianUnits: 20}),
+		Persona: wrapped.Choose(wrapped.PersonaInput{AgentMessages: map[string]int{"grokbot": 140, "claude": 110, "codex": 75, "grok": 40, "cursor": 25, "pi": 5, "kimi": 2}, Messages: 397, MedianUnits: 20}),
 	}
 	if err := r.ApplyPasted(nil); err != nil {
 		t.Fatal(err)

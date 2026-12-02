@@ -24,6 +24,7 @@ const (
 	ReexplainPercent       = 25  // continuations that open with a long first message
 	ReexplainMinSessions   = 5   // continuations needed before judging
 	BriefMedianUnits       = 8   // a median message below this is short and sharp
+	ParallelOverlapPercent = 50  // 2+ concurrent sessions hold this share of active time
 	NightActivityPercent   = 30  // timestamped activity from 21:00 to 05:00
 	WeekendActivityPercent = 35  // timestamped activity on Saturday and Sunday
 	LongFocusMinutes       = 180 // the longest focused stretch
@@ -75,11 +76,10 @@ func wordsBeat(r Report) Beat {
 
 // crewBeat, in priority order: parallel sessions, one dominant agent,
 // else neutral.
-// parallelSessions: TeamMinSessions (2+) concurrent sessions hold
-// TeamOverlapCutoff percent or more of active time.
+// parallelSessions: 2+ concurrent sessions hold ParallelOverlapPercent
+// percent or more of active time.
 func parallelSessions(r Report) bool {
-	in := PersonaInputFrom(r)
-	return in.ActiveMinutes > 0 && in.OverlapMinutes*100 >= TeamOverlapCutoff*in.ActiveMinutes
+	return r.Overlap != nil && r.Overlap.ActiveMinutes > 0 && r.Overlap.OverlapMinutes*100 >= ParallelOverlapPercent*r.Overlap.ActiveMinutes
 }
 
 // lateNights, weekendBuilds and longFocus read every agent's activity
@@ -102,12 +102,16 @@ func weekendBuilds(r Report) bool {
 func longFocus(r Report) bool { return r.Total.LongestFocusMinutes >= LongFocusMinutes }
 
 func crewBeat(r Report) Beat {
-	in := PersonaInputFrom(r)
 	if parallelSessions(r) {
 		return Beat{"parallel_sessions", "You keep several sessions running at once.",
 			"Give each session its own task so they never step on each other."}
 	}
-	if in.Sessions > 0 && in.TopAgentSessions*100 >= DominantAgentPercent*in.Sessions {
+	sessions, topSessions := 0, 0
+	for _, s := range r.Agents {
+		sessions += s.Sessions
+		topSessions = max(topSessions, s.Sessions)
+	}
+	if sessions > 0 && topSessions*100 >= DominantAgentPercent*sessions {
 		return Beat{"one_agent_crew", "One agent carries most of your work.", "Try a second agent on a side task to compare."}
 	}
 	return Beat{"crew_neutral", "You spread the work across your crew.", "Match each task to the agent that handles it best."}

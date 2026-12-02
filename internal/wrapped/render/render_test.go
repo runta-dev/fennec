@@ -609,7 +609,7 @@ func TestSpectrums(t *testing.T) {
 	p, _ := Card(r, pos(r, "persona"))
 	page := string(p)
 	for _, want := range []string{`<div class="sp sp-time"><span class="tick"></span><span class="mk" style="left:`, `<div class="sp sp-crew">`, `<div class="sp sp-talk">`,
-		"&#x1F319; Night", "&#x2600;&#xFE0F; Day", "&#x1F5E1;&#xFE0F; Solo", "&#x1F6E1;&#xFE0F; Team", "&#x26A1; Brief", "&#x1F4DC; Chatty"} {
+		"&#x1F319; Night", "&#x2600;&#xFE0F; Day", "&#x1F5E1;&#xFE0F; Solo", "&#x1F6E1;&#xFE0F; Squad", "&#x26A1; Brief", "&#x1F4DC; Chatty"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("persona card lacks %q", want)
 		}
@@ -632,7 +632,7 @@ func TestBarLean(t *testing.T) {
 	if got := leanWord(wrapped.StatBar{Trait: "Day", Fill: 93}); got != "Day" {
 		t.Fatalf("strong: %q", got)
 	}
-	if got := leanWord(wrapped.StatBar{Trait: "Team", Fill: 63}); got != "Mostly Team" {
+	if got := leanWord(wrapped.StatBar{Trait: "Squad", Fill: 63}); got != "Mostly Squad" {
 		t.Fatalf("lean: %q", got)
 	}
 	if got := leanWord(wrapped.StatBar{Trait: "Chatty", Fill: 51}); got != "Balanced" {

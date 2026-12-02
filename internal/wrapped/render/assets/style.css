@@ -190,7 +190,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .sb.day{--c1:#ffb703;--c2:#ffe14d}.c5 .sb.day .sn{color:#d98e00}
 .c5 .sb.night{--c1:#1a1f6b;--c2:#7b4dff}.c5 .sb.night .sn{color:#3b2fb5}
 .c5 .sb.night .tr i{background:linear-gradient(90deg,#0d1147,#3b2fb5 60%,#9d7bff);box-shadow:inset 0 6px 0 rgba(255,255,255,.2),0 0 18px #7b4dff}
-.c5 .sb.team{--c1:#0f9d6e;--c2:#4fe3a6}.c5 .sb.team .sn{color:#0f8a61}
+.c5 .sb.squad{--c1:#0f9d6e;--c2:#4fe3a6}.c5 .sb.squad .sn{color:#0f8a61}
 .c5 .sb.solo{--c1:#c62f2f;--c2:#ff7a59}.c5 .sb.solo .sn{color:#b72b2b}
 .c5 .sb.chatty{--c1:#c2188b;--c2:#ff6ec7}.c5 .sb.chatty .sn{color:#b0167e}
 .c5 .sb.brief{--c1:#0a84c6;--c2:#4fd2ff}.c5 .sb.brief .sn{color:#0a77b3}
@@ -317,7 +317,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .sb .sp .mk{width:18px;height:18px;margin:-9px 0 0 -9px;border:0;box-shadow:none;background:#4a5468;border-radius:50%}
 .c5 .sb .ends{display:flex;justify-content:space-between;margin-top:8px;font-size:20px;font-weight:500;letter-spacing:1px;text-transform:uppercase;color:#9aa0aa}
 .c5 .sb .ends .lean{font-weight:700;color:#202020}
-.c5 .sb.day .sn,.c5 .sb.night .sn,.c5 .sb.team .sn,.c5 .sb.solo .sn,.c5 .sb.chatty .sn,.c5 .sb.brief .sn{color:inherit}
+.c5 .sb.day .sn,.c5 .sb.night .sn,.c5 .sb.squad .sn,.c5 .sb.solo .sn,.c5 .sb.chatty .sn,.c5 .sb.brief .sn{color:inherit}
 .c5 .stats{gap:14px}
 
 /* persona: larger fox (~1.5x), tighter stack so title, bars and highlights still fit one screen */

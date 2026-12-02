@@ -196,7 +196,7 @@ func poleLabel(name string) template.HTML {
 // versions: moon and sun, dagger and shield, bolt and scroll.
 var poleEmoji = map[string]string{
 	"Night": "&#x1F319;", "Day": "&#x2600;&#xFE0F;",
-	"Solo": "&#x1F5E1;&#xFE0F;", "Team": "&#x1F6E1;&#xFE0F;",
+	"Solo": "&#x1F5E1;&#xFE0F;", "Squad": "&#x1F6E1;&#xFE0F;",
 	"Brief": "&#x26A1;", "Chatty": "&#x1F4DC;",
 }
 
@@ -283,7 +283,7 @@ var statLook = map[string]struct {
 	icon  template.HTML
 }{
 	"Day": {"day", "&#x2600;&#xFE0F;"}, "Night": {"night", "&#x1F319;"},
-	"Team": {"team", "&#x1F6E1;&#xFE0F;"}, "Solo": {"solo", "&#x1F5E1;&#xFE0F;"},
+	"Squad": {"squad", "&#x1F6E1;&#xFE0F;"}, "Solo": {"solo", "&#x1F5E1;&#xFE0F;"},
 	"Chatty": {"chatty", "&#x1F4DC;"}, "Brief": {"brief", "&#x26A1;"},
 }
 
