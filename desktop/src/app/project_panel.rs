@@ -81,11 +81,11 @@ impl FennecWindow {
                 .relative()
                 .flex_none()
                 .h(px(26.0))
-                .px(px(8.0))
+                .px(px(6.0))
                 .flex()
                 .items_center()
                 .rounded(px(13.0))
-                .text_size(px(12.5))
+                .text_size(px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c("f_muted").blend(c("f_text").opacity(lit)))
                 .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
@@ -125,7 +125,7 @@ impl FennecWindow {
         h_flex()
             .relative()
             .flex_none()
-            .gap(px(2.0))
+            .gap(px(1.0))
             // The pill, under the labels, between the two tabs' bounds of
             // this frame (prepaint runs for the whole tree before paint).
             .child(

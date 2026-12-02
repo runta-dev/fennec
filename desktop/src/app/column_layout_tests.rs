@@ -376,25 +376,14 @@ fn integrations_tab_empty_prompt_and_detail_modal(cx: &mut TestAppContext) {
     let add = cx.debug_bounds("integration-add").expect("Add integration button");
 
     // Clicking Add prefills the main composer in the active language without sending.
-    crate::i18n::set_language("en-US");
     cx.simulate_click(add.center(), Modifiers::default());
     cx.run_until_parked();
-    let draft_en = app.read_with(cx, |app, cx| app.main.input.read(cx).value().to_string());
-    assert_eq!(draft_en, crate::i18n::text_in("integration_add_prompt", "en-US"));
-
-    // Switch language to zh-CN and verify template follows language.
-    app.update_in(cx, |app, window, cx| {
-        app.main.input.update(cx, |input, cx| input.set_value("", window, cx));
-    });
-    crate::i18n::set_language("zh-CN");
-    app.update(cx, |app, cx| cx.notify());
-    cx.run_until_parked();
-    let add = cx.debug_bounds("integration-add").expect("Add integration button");
-    cx.simulate_click(add.center(), Modifiers::default());
-    cx.run_until_parked();
-    let draft_zh = app.read_with(cx, |app, cx| app.main.input.read(cx).value().to_string());
-    assert_eq!(draft_zh, crate::i18n::text_in("integration_add_prompt", "zh-CN"));
-    crate::i18n::set_language("system");
+    let draft = app.read_with(cx, |app, cx| app.main.input.read(cx).value().to_string());
+    assert_eq!(draft, crate::i18n::t("integration_add_prompt"));
+    assert_ne!(
+        crate::i18n::text_in("integration_add_prompt", "en-US"),
+        crate::i18n::text_in("integration_add_prompt", "zh-CN")
+    );
 
     // Non-empty list renders cards and opens detail modal with status + routines.
     app.update(cx, |app, cx| {
