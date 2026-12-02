@@ -315,6 +315,27 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
     assert!(cx.debug_bounds("session-card-summary").is_none());
 }
 
+/// FEN-581: a card that leaves the list (or moves) under a still pointer
+/// sends no "pointer left". The first launch showed old rows, the real list
+/// replaced them, and the old card's summary stayed over the channel.
+#[gpui::test]
+fn the_summary_goes_when_its_card_leaves_the_list(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let card = cx.debug_bounds("session-card-1").expect("card");
+    cx.simulate_mouse_move(card.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-summary").is_some());
+    app.update(cx, |app, cx| {
+        for requests in app.requests.values_mut() {
+            requests.retain(|r| r.number != 1);
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("session-card-1").is_none(), "the card left the list");
+    assert!(cx.debug_bounds("session-card-summary").is_none(), "its summary went with it");
+}
+
 /// FEN-472 (#699): what is left of the subscriptions is a tab of its own,
 /// Usages, after Triggers: bars until its first read, then a row per
 /// readable account; the other tabs don't show it.

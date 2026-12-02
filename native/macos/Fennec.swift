@@ -121,6 +121,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var lastLoginMessage = ""
     private var lastLoginBusy = false
     private var pendingInteractiveLogin = false
+    /// Opened by the person (Finder, Dock, the installer), not at login.
+    private var launchedByUser = true
+    private var signInOffered = false
     private var lastSessionsData: Data?
     private var terminalTransport: TerminalPTY?
     private var terminalGeneration: String?
@@ -149,6 +152,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        let launch = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = launch?.eventID == AEEventID(kAEOpenApplication)
+            && launch?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        launchedByUser = !atLogin && !CommandLine.arguments.contains("--background")
         installEditingCommands()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let icon = foxIcon()
@@ -1000,6 +1007,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if !authorized { profileLoaded = false; lastSessionsData = nil; desktopAccountName = "" }
             desktop.update(["account": ["signedIn": authorized, "name": desktopAccountName]])
             if authorized { render("renderAuthorized", [selfHosted]) } else { render("renderSignedOut") }
+            // FEN-581: a new user who opens Fennec saw nothing but an icon in
+            // the menu bar. Opened by hand and signed out, the panel with
+            // Sign in shows once; a launch at login stays in the menu bar.
+            if !authorized && launchedByUser && !signInOffered { signInOffered = true; showPopupInForeground() }
             // The pairing is local, so a self-hosted computer's details load offline too.
             if authorized, online || selfHosted { loadProfile() }
             if authorized, online { loadMetrics() }

@@ -2231,6 +2231,7 @@ impl FennecWindow {
             _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));
+        let visible: Vec<u64> = shown.iter().map(|r| r.number).collect();
         let now = sessions::now_ms();
         let glide_scope = format!("{}|{q}", p.id);
         let frame_at = glide::now();
@@ -2437,7 +2438,7 @@ impl FennecWindow {
             )
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
-            .when(sessions, |d| d.children(self.summary_panel(p, window)))
+            .when(sessions, |d| d.children(self.summary_panel(p, &visible, window)))
     }
 
     /// One Sessions card. `live: false` is the copy fading out after the
