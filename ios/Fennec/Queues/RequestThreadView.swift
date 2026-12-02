@@ -821,6 +821,7 @@ struct ImageDraftStrip: View {
                             }
                             .offset(x: 6, y: -6)
                             .accessibilityLabel(L10n.text("ios.remove_attachment"))
+                            .accessibilityIdentifier("remove-draft-image")
                         }
                     }
                     if draft.uploading {
