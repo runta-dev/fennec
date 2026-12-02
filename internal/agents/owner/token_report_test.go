@@ -90,3 +90,28 @@ func TestTokenComponentsAndWakeSources(t *testing.T) {
 		t.Fatal("schema estimate missed init-registered tools")
 	}
 }
+
+func TestToolResultsAggregateWithoutPromptReplayMultiplication(t *testing.T) {
+	start := time.Now()
+	var input strings.Builder
+	var measured ToolResultStatistic
+	measured.Add("a long result")
+	measured.Add("short")
+	for index := 0; index < 2; index++ {
+		json.NewEncoder(&input).Encode(usageRecord{At: start, WakeTypes: []string{"human"}, ToolResults: map[string]ToolResultStatistic{"thread_read": measured}})
+	}
+	json.NewEncoder(&input).Encode(usageRecord{At: start, WakeTypes: []string{"human"}})
+	report, err := ReadTokenReport(strings.NewReader(input.String()), start, start.Add(time.Minute), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"all", "wake/human"} {
+		if report.Groups[key].ToolResultRuns != 2 {
+			t.Fatal("legacy run counted as instrumented")
+		}
+		stat := report.Groups[key].ToolResults["thread_read"]
+		if stat.Calls != 4 || stat.Bytes != 36 || stat.Tokens != 2*measured.Tokens || stat.MaxTokens != measured.MaxTokens {
+			t.Fatalf("%s: %+v", key, stat)
+		}
+	}
+}

@@ -64,6 +64,7 @@ type run struct {
 	context      int        // the last call's prompt tokens plus its answer
 	lastCall     time.Time
 	components   map[string]float64
+	toolResults  map[string]ToolResultStatistic
 	missingUsage int
 }
 
@@ -116,16 +117,44 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			return turnResult{text: text}
 		}
 		done := []chatMessage{{Role: "assistant", Content: text, ToolCalls: m.ToolCalls}}
-		for _, call := range m.ToolCalls {
+		finished, failed, needsResults := false, false, false
+		for index, call := range m.ToolCalls {
 			out, err := r.call(ctx, call.Function.Name, call.Function.Arguments)
+			if toolNeedsInspection(call.Function.Name, call.Function.Arguments) {
+				needsResults = true
+			}
+			if call.Function.Name == "finish" {
+				if failed || needsResults || index != len(m.ToolCalls)-1 {
+					err = errors.New("finish was not accepted: inspect lookup results, resolve tool failures, and put finish last")
+				} else if err == nil {
+					finished = true
+				}
+			}
 			if err != nil {
+				failed = true
 				out = "Error: " + err.Error()
 			}
+			if call.Function.Name == "post" && strings.Contains(out, " No Mark done for ") {
+				failed = true
+			}
+			if r.toolResults == nil {
+				r.toolResults = make(map[string]ToolResultStatistic)
+			}
+			stat := r.toolResults[call.Function.Name]
+			stat.Add(out)
+			r.toolResults[call.Function.Name] = stat
 			done = append(done, chatMessage{Role: "tool", ToolCallID: call.ID, Content: out})
 		}
 		r.messages = append(r.messages, done...)
 		if ctx.Err() != nil {
 			return turnResult{err: ctx.Err()}
+		}
+		if finished && !failed {
+			if r.context > 0 {
+				pending, _ := json.Marshal(done[1:])
+				r.context += len(pending)
+			}
+			return turnResult{text: text}
 		}
 	}
 	return turnResult{err: fmt.Errorf("stopped after %d model calls", maxSteps)}
@@ -138,6 +167,9 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 	raw := json.RawMessage(args)
 	if strings.TrimSpace(args) == "" {
 		raw = json.RawMessage(`{}`)
+	}
+	if name == "finish" {
+		return r.tools.Call(name, raw)
 	}
 	if strings.HasPrefix(name, "history_") {
 		select {
@@ -153,6 +185,20 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 	r.acted = true
 	r.actions = append(r.actions, actionName(name, raw))
 	return r.tools.Call(name, raw)
+}
+
+func toolNeedsInspection(name, arguments string) bool {
+	if isLookup(name) || strings.HasPrefix(name, "history_") {
+		return true
+	}
+	var input struct{ Action string }
+	json.Unmarshal([]byte(arguments), &input)
+	switch name + ":" + input.Action {
+	case "knowledge:list", "knowledge:read", "knowledge:history", "watcher:list", "watcher:show",
+		"ingestion:status", "ingestion:probe", "ingestion:outcomes":
+		return true
+	}
+	return false
 }
 
 // add appends a user message, joined to a user message that ended the
@@ -411,7 +457,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				// conversation (FEN-420).
 				if !r.Strategy.NoReuse && !r.Reuse.Off && a.first != nil && a.context > 0 {
 					r.sessions.keep(project, &ownerSession{id: a.session, model: a.model, messages: a.messages, last: a.lastCall,
-						context: a.context, board: boardNow, knowledge: r.knowledgeContext(project), seen: seen, turns: turns + runTurns})
+						context: a.context, board: boardNow, knowledge: r.knowledgeDocuments(project), seen: seen, turns: turns + runTurns})
 				}
 				return nil
 			}
@@ -489,6 +535,10 @@ func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBy
 	p := r.pricesOf(a.model)
 	rec.Turns, rec.Calls = turns, a.usage
 	rec.Components, rec.MissingUsage, rec.Finished = a.components, a.missingUsage, r.now().UTC()
+	rec.ToolResults = a.toolResults
+	if rec.ToolResults == nil {
+		rec.ToolResults = make(map[string]ToolResultStatistic)
+	}
 	ttl := r.reuseFor(a.model).ttl()
 	rec.Cost, rec.Prompt = p.Cost(a.usage, ttl), p.PromptCost(a.usage, ttl)
 	prefix, firstTokens := 0, 0

@@ -112,7 +112,7 @@ func TestWatcherToolChangesStillNeedACard(t *testing.T) {
 func TestSystemPromptExplainsWatchers(t *testing.T) {
 	s, p := setup(t)
 	prompt := Runner{Store: s}.systemPrompt(p.ID)
-	for _, want := range []string{"- watcher:", "Your watchers:", "needs no approval", "Triggers tab", "proposal card", "RETIRE", "action=list", "FIRE", "python", "takes effect at once"} {
+	for _, want := range []string{"- watcher:", "Your watchers:", "needs no approval", "Routines details", "proposal card", "RETIRE", "action=list", "FIRE", "python", "takes effect at once"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("system prompt lacks %q", want)
 		}

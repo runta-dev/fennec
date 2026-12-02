@@ -30,7 +30,7 @@ type ownerSession struct {
 	board    string    // the board it was last given
 	// knowledge is the global TASTE, TASTE.md and AGENDA.md as of its last turn
 	// (FEN-449, FEN-454).
-	knowledge string
+	knowledge []knowledgeDocument
 	seen      int // newest channel message it was given
 	turns     int
 }
@@ -130,27 +130,28 @@ func newSessionID(project string) string {
 // usageRecord is one run's line in the project's owner-usage.jsonl, the
 // token benchmark's recorded mode reads it.
 type usageRecord struct {
-	WakeTypes    []string           `json:"wake_types,omitempty"`
-	MessageIDs   []int              `json:"message_ids,omitempty"`
-	Components   map[string]float64 `json:"component_estimates,omitempty"`
-	MissingUsage int                `json:"missing_usage_calls,omitempty"`
-	Finished     time.Time          `json:"finished,omitempty"`
-	At           time.Time          `json:"at"`
-	Session      string             `json:"session"`
-	Model        string             `json:"model,omitempty"` // FEN-485
-	Reused       bool               `json:"reused"`
-	Why          string             `json:"why,omitempty"`
-	Turns        int                `json:"turns"`
-	Context      int                `json:"context"` // C before the run (reused) or 0
-	CStar        float64            `json:"c_star,omitempty"`
-	Prefix       int                `json:"prefix,omitempty"` // S read by a fresh conversation
-	Dynamic      int                `json:"dynamic,omitempty"`
-	Message      int                `json:"message,omitempty"` // m written by a reused one
-	Calls        Calls              `json:"usage"`
-	Cost         float64            `json:"cost"`        // base input tokens, output included
-	Prompt       float64            `json:"prompt_cost"` // the same without the output
-	TTL          string             `json:"ttl"`
-	Messages     int                `json:"messages"` // channel messages handed over
+	WakeTypes    []string                       `json:"wake_types,omitempty"`
+	MessageIDs   []int                          `json:"message_ids,omitempty"`
+	Components   map[string]float64             `json:"component_estimates,omitempty"`
+	ToolResults  map[string]ToolResultStatistic `json:"tool_results"`
+	MissingUsage int                            `json:"missing_usage_calls,omitempty"`
+	Finished     time.Time                      `json:"finished,omitempty"`
+	At           time.Time                      `json:"at"`
+	Session      string                         `json:"session"`
+	Model        string                         `json:"model,omitempty"` // FEN-485
+	Reused       bool                           `json:"reused"`
+	Why          string                         `json:"why,omitempty"`
+	Turns        int                            `json:"turns"`
+	Context      int                            `json:"context"` // C before the run (reused) or 0
+	CStar        float64                        `json:"c_star,omitempty"`
+	Prefix       int                            `json:"prefix,omitempty"` // S read by a fresh conversation
+	Dynamic      int                            `json:"dynamic,omitempty"`
+	Message      int                            `json:"message,omitempty"` // m written by a reused one
+	Calls        Calls                          `json:"usage"`
+	Cost         float64                        `json:"cost"`        // base input tokens, output included
+	Prompt       float64                        `json:"prompt_cost"` // the same without the output
+	TTL          string                         `json:"ttl"`
+	Messages     int                            `json:"messages"` // channel messages handed over
 }
 
 // UsageFile is where a project's owner agent runs log their tokens.

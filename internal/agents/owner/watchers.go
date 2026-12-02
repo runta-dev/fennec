@@ -23,16 +23,9 @@ import (
 
 var watcherTool = map[string]any{
 	"name": "watcher",
-	"description": "Your own routines: small programs you write that run on the cloud computer without you, watch anything, and wake you when something you care about happens, so you can follow up on your own. People see these as Routines; use that name and the localized routine term in Chinese. Internal watcher and trigger identifiers remain compatible. " +
-		"A trigger is any process: a bash one-liner, a python or node script, a go or rust program; a check that runs and exits (run again later), or one that keeps running (tail -F a log, hold a websocket, watch files). The condition is yours, in the script: Fennec has no fixed parameters for it. " +
+	"description": "Manage cloud-script Routines; see Your watchers for policy. Scripts may exit and repeat or run continuously, in any installed language. " +
 		board.TriggerProtocol + " " +
-		"action=list shows this project's triggers (with how often each fired), proposals waiting, and the ones the person stopped or rejected, with their reasons: read it before creating one. action=show name=… gives one trigger's script, state and the last lines of its log, to debug or change it. " +
-		"action=create starts a new routine at once, no approval needed: a plain Markdown notice in the channel tells the person its ongoing purpose; they open its detail from Routines to see results or stop it. Do not promise it runs immediately: first, events, and script conditions determine when it acts. " +
-		"action=update changes an active trigger: a new script (run, files) or every posts a proposal card the person approves, and takes effect the moment they do; changing only title, what, icon, why, expect or note applies at once. " +
-		"action=retire proposes retiring an active trigger (needs name, why); a one-shot trigger retires itself with RETIRE. " +
-		"action=update with logic proposes a new version of how a built-in trigger judges what it sees (name=board-patrol; logic, why): a card the person approves; versions are kept, so going back is proposing an old version again (ingestion action=outcomes shows them). " +
-		"action=reason saves the person's reason for rejecting a card or stopping a trigger (needs proposal: the card's or notice's message id, and text: their reason in their words), when they tell you why afterwards, e.g. in a reply quoting it; it goes to the project's knowledge so the idea isn't tried again. " +
-		"The notice or card is the message: don't also describe it in a post.",
+		"list: routines, fires, pending proposals and stopped/rejected reasons; read before creating. show: script/state/log tail. create: starts without approval and posts a notice; actual action depends on first/events/script conditions, not necessarily immediately. update: run/files/every changes require approval; metadata (title/what/icon/why/expect/note) applies immediately. retire: propose retirement (name, why). update logic for board-patrol proposes a version; ingestion outcomes shows earlier versions, which can be proposed again. reason: save rejection/stop feedback to knowledge (proposal message id, text). Notices/cards are the message; do not repeat in post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{

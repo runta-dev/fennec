@@ -40,12 +40,12 @@ package. A new board call means a new method on `Board`.
 |---|---|
 | `service.go` | `Start`, `Deps`: the entry point |
 | `board.go` | `Board`: what it needs from the board |
-| `runner.go` | per-project loop, wake triggers, prompts (system prompt, events, follow-ups) |
+| `runner.go`, `prompt.go` | per-project loop, wake triggers, compact system policy, events and follow-ups |
 | `direct.go` | one run: the model/tool loop, interrupts, usage accounting |
 | `session.go`, `cost.go` | conversation reuse by cost (FEN-420) |
 | `magpie.go` | the Magpie-only model client |
 | `model.go` | which model a run takes: `OwnerModels` in `OwnerModelOrder` (Claude > Codex > others, #944; its own order, not the Usages tab's `board.ProviderOrder`), skipping a tight allowance, an unlisted or failing model (FEN-485) |
-| `tools.go` | `post`, `thread` |
+| `tools.go` | `post`, `thread`, explicit `finish` |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |
@@ -57,6 +57,21 @@ package. A new board call means a new method on `Board`.
 | `watch_*.go` | channel file watch |
 
 ## Checks
+
+`finish` must be the last call in a final action batch. The loop retains every
+tool response and stops without an otherwise redundant confirmation request.
+Tool errors, refused review buttons and unread lookup results cancel it; the
+model receives the results and can recover. Ordinary completion and interruption
+handling are unchanged. Reusable sessions retain the pending tool responses;
+their encoded byte length conservatively accounts for them in the context
+estimate until the next provider usage reading. Pricing, TTL, model routing and
+the Magpie warm pool are unchanged.
+
+Knowledge continuations replace only changed fixed notes. `thread_read
+view=latest` retains the original request, latest agent report and all subsequent
+messages; full chronology remains the default and both views paginate complete
+text. Tool-result telemetry measures new outputs separately from repeated prompt
+input. See `docs/benchmarks/owner-wake-reductions.md` for matched replay results.
 
 ```sh
 go test ./internal/agents/owner              # includes the quick token bench

@@ -68,19 +68,57 @@ func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 	}
 	// A kept conversation gets them again only when they changed.
 	c, _ := s.Main(p.ID)
-	o := &ownerSession{board: r.boardContext(p.ID), knowledge: know, seen: m.ID}
+	o := &ownerSession{board: r.boardContext(p.ID), knowledge: r.knowledgeDocuments(p.ID), seen: m.ID}
 	m2, _ := s.PostMain(p.ID, "shiqimei", "next", false)
 	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); strings.Contains(next, "taste or the project's agenda changed") {
 		t.Fatalf("unchanged knowledge sent again:\n%s", next)
 	}
 	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Design", Text: "- Restrained UI", Why: "w"})
-	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.Contains(next, "taste or the project's agenda changed") || !strings.Contains(next, "- Restrained UI") {
+	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.Contains(next, "taste or the project's agenda changed") || !strings.Contains(next, "- Restrained UI") || strings.Contains(next, "## GLOBAL_TASTE") || strings.Contains(next, "## AGENDA.md") {
 		t.Fatalf("changed knowledge not sent:\n%s", next)
 	}
 	// A long document is cut, with a pointer to the rest.
 	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Wording", Text: strings.Repeat("- a long entry about wording\n", 400), Why: "w"})
 	if know := r.knowledgeContext(p.ID); len(know) > 2*maxDocPrompt || !strings.Contains(know, "knowledge action=read id=TASTE has the rest") {
 		t.Fatalf("not cut: %d bytes", len(know))
+	}
+	beforeTailEdit := r.knowledgeDocuments(p.ID)
+	if _, _, err := s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.TasteDoc, Action: board.KnowledgeAppend, Section: "Wording", Text: "- A new preference after the excerpt", Why: "w"}); err != nil {
+		t.Fatal(err)
+	}
+	if delta := r.knowledgeDelta(p.ID, beforeTailEdit); !strings.Contains(delta, "Changed outside the excerpt") || strings.Contains(delta, "## AGENDA.md") {
+		t.Fatalf("change beyond excerpt lost or unrelated note resent: %s", delta)
+	}
+}
+
+func TestKnowledgeDeltaReplacements(t *testing.T) {
+	store, project := setup(t)
+	runner := Runner{Store: store}
+	edit := func(id, action, text, old string) {
+		t.Helper()
+		_, _, err := store.EditKnowledge(project.ID, board.KnowledgeEdit{ID: id, Action: action, Section: "Wording", Text: text, Old: old, Why: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := runner.knowledgeDocuments(project.ID)
+	edit(board.GlobalTasteDoc, board.KnowledgeAppend, "- Use concise wording", "")
+	delta := runner.knowledgeDelta(project.ID, before)
+	if !strings.Contains(delta, "## GLOBAL_TASTE") || strings.Contains(delta, "## TASTE.md") || strings.Contains(delta, "## AGENDA.md") {
+		t.Fatalf("global change sent unrelated notes: %s", delta)
+	}
+	before = runner.knowledgeDocuments(project.ID)
+	edit(board.GlobalTasteDoc, board.KnowledgeReplace, "", "- Use concise wording")
+	edit(board.TasteDoc, board.KnowledgeAppend, "- Show outcomes", "")
+	delta = runner.knowledgeDelta(project.ID, before)
+	if !strings.Contains(delta, "## GLOBAL_TASTE") || !strings.Contains(delta, "(empty so far)") || !strings.Contains(delta, "- Show outcomes") || strings.Contains(delta, "## AGENDA.md") {
+		t.Fatalf("deletion or simultaneous change lost: %s", delta)
+	}
+	if runner.knowledgeDelta(project.ID, runner.knowledgeDocuments(project.ID)) != "" {
+		t.Fatal("unchanged notes resent")
+	}
+	if runner.knowledgeDelta(project.ID, nil) != runner.knowledgeContext(project.ID) {
+		t.Fatal("fresh context lost notes")
 	}
 }
 

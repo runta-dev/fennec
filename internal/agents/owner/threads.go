@@ -58,13 +58,13 @@ var threadLookupTools = []map[string]any{
 		},
 	},
 	{
-		"name": "thread_read",
-		"description": "Read one of this project's threads in full by its ref (e.g. FEN-312): title, status, agent, times, links, the person's original request (their words and image ids), every message (the request for the agent, follow-ups, the agent's reports), its question if it waits on one, and its status history (each run of its agent and how it ended). " +
-			"Long threads come in pages of lines, with line numbers: pass offset (first line, 1-based) and limit (default 400). The header always comes first; to see only the newest messages, read on from the offset it tells you.",
+		"name":        "thread_read",
+		"description": "Read a project thread: metadata, original request/images, waiting question and messages. For current status/outcome use view=latest: original request, latest agent report and all subsequent messages, without earlier reports/run history. Use view=full (default) for chronology or investigation. Both paginate complete text with offset (1-based line) and limit (default 400); continue with the same view. No report text is summarized.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"ref":    map[string]any{"type": "string", "description": "The thread, e.g. FEN-312."},
+				"view":   map[string]any{"type": "string", "enum": []string{"full", "latest"}},
 				"offset": map[string]any{"type": "integer"},
 				"limit":  map[string]any{"type": "integer"},
 			},
@@ -151,11 +151,14 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 		return b.String(), nil
 	case "thread_read":
 		var in struct {
-			Ref           string
+			Ref, View     string
 			Offset, Limit int
 		}
 		if json.Unmarshal(raw, &in) != nil || strings.TrimSpace(in.Ref) == "" {
 			return "", errors.New("thread_read needs a ref, e.g. " + p.Key + "-12")
+		}
+		if in.View != "" && in.View != "full" && in.View != "latest" {
+			return "", errors.New("view must be full or latest")
 		}
 		_, n, err := t.find(in.Ref)
 		if err != nil {
@@ -166,6 +169,9 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("no thread %q", in.Ref)
 		}
 		lines := threadLines(p, r)
+		if in.View == "latest" {
+			lines = threadLatestLines(p, r)
+		}
 		in.Offset = max(in.Offset, 1)
 		if in.Limit <= 0 || in.Limit > 2000 {
 			in.Limit = threadReadLines
@@ -180,7 +186,11 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 			fmt.Fprintf(&b, "%d: %s\n", i+1, lines[i])
 		}
 		if i < len(lines) {
-			fmt.Fprintf(&b, "(%d of %d lines; read on with offset %d)\n", i, len(lines), i+1)
+			view := ""
+			if in.View == "latest" {
+				view = ", view=latest"
+			}
+			fmt.Fprintf(&b, "(%d of %d lines; read on with offset %d%s)\n", i, len(lines), i+1, view)
 		}
 		return b.String(), nil
 	}
@@ -190,6 +200,21 @@ func (t Tools) Lookup(name string, raw json.RawMessage) (string, error) {
 // threadLines renders a thread for thread_read: a header, the person's
 // request, the messages, and the status history.
 func threadLines(p board.Project, r board.Request) []string {
+	return renderThreadLines(p, r, true)
+}
+
+func threadLatestLines(project board.Project, request board.Request) []string {
+	for index := len(request.Messages) - 1; index > 0; index-- {
+		if request.Messages[index].Agent != "" {
+			messages := request.Messages[:1:1]
+			request.Messages = append(messages, request.Messages[index:]...)
+			break
+		}
+	}
+	return renderThreadLines(project, request, false)
+}
+
+func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 	loc := p.Location()
 	var out []string
 	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
@@ -266,6 +291,9 @@ func threadLines(p board.Project, r board.Request) []string {
 		for _, a := range m.Attachments {
 			add("  [image %s, %d×%d]", a.ID, a.Width, a.Height)
 		}
+	}
+	if !full {
+		return append(out, "", "(view=latest: earlier messages and run history omitted; use view=full for chronology)")
 	}
 	out = append(out, "", "## Status history")
 	add("%s filed (working)", when(r.Created, loc))

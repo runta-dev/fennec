@@ -9,6 +9,21 @@ import (
 	"fennec/internal/board"
 )
 
+type ToolResultStatistic struct {
+	Calls     int     `json:"calls"`
+	Bytes     int     `json:"bytes"`
+	Tokens    float64 `json:"estimated_tokens"`
+	MaxTokens float64 `json:"max_estimated_tokens"`
+}
+
+func (stat *ToolResultStatistic) Add(text string) {
+	tokens := estimatedTextTokens(text)
+	stat.Calls++
+	stat.Bytes += len(text)
+	stat.Tokens += tokens
+	stat.MaxTokens = max(stat.MaxTokens, tokens)
+}
+
 func wakeType(message board.MainMessage) string {
 	if message.Wake != nil {
 		switch message.Wake.Ingestion {

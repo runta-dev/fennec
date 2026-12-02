@@ -1,0 +1,1405 @@
+{
+  "from": "2026-12-01T01:52:40.011476071Z",
+  "until": "2026-12-02T01:52:40.011476071Z",
+  "first_run": "2026-12-02T01:44:21.150765Z",
+  "last_run": "2026-12-02T01:48:13.862269334Z",
+  "groups": {
+    "all": {
+      "tool_result_runs": 15,
+      "tool_results": {
+        "demand": {
+          "calls": 30,
+          "bytes": 1320,
+          "estimated_tokens": 356.7567567567567,
+          "max_estimated_tokens": 28.378378378378375
+        },
+        "finish": {
+          "calls": 15,
+          "bytes": 135,
+          "estimated_tokens": 36.486486486486484,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "history_grep": {
+          "calls": 1,
+          "bytes": 12,
+          "estimated_tokens": 3.243243243243243,
+          "max_estimated_tokens": 3.243243243243243
+        },
+        "knowledge": {
+          "calls": 6,
+          "bytes": 31758,
+          "estimated_tokens": 9868.972972972973,
+          "max_estimated_tokens": 3240.081081081081
+        },
+        "post": {
+          "calls": 6,
+          "bytes": 132,
+          "estimated_tokens": 35.67567567567567,
+          "max_estimated_tokens": 5.945945945945946
+        },
+        "thread": {
+          "calls": 2,
+          "bytes": 52,
+          "estimated_tokens": 14.054054054054053,
+          "max_estimated_tokens": 7.027027027027026
+        },
+        "thread_read": {
+          "calls": 8,
+          "bytes": 48932,
+          "estimated_tokens": 14652.135135135133,
+          "max_estimated_tokens": 1941.2972972972973
+        },
+        "thread_search": {
+          "calls": 4,
+          "bytes": 3638,
+          "estimated_tokens": 1044.918918918919,
+          "max_estimated_tokens": 366.7027027027027
+        },
+        "watcher": {
+          "calls": 4,
+          "bytes": 4248,
+          "estimated_tokens": 1202.5945945945946,
+          "max_estimated_tokens": 300.64864864864865
+        }
+      },
+      "runs": 15,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 48468.26666666667,
+          "median": 53859,
+          "sum": 727024
+        },
+        "cache_write": {
+          "mean": 29952.333333333332,
+          "median": 28040,
+          "sum": 449285
+        },
+        "calls": {
+          "mean": 1.9333333333333333,
+          "median": 2,
+          "sum": 29
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 3.8666666666666667,
+          "median": 4,
+          "sum": 58
+        },
+        "output": {
+          "mean": 1133.2,
+          "median": 941,
+          "sum": 16998
+        },
+        "prompt": {
+          "mean": 78424.46666666666,
+          "median": 89650,
+          "sum": 1176367
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 15
+        }
+      },
+      "component_runs": 15,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 9992.354954954952,
+          "median": 10336.918918918913,
+          "sum": 149885.32432432426
+        },
+        "assistant_history": {
+          "mean": 159.69189189189188,
+          "median": 81.89189189189189,
+          "sum": 2395.3783783783783
+        },
+        "board": {
+          "mean": 1756.3027027027028,
+          "median": 1816.8648648648652,
+          "sum": 26344.540540540544
+        },
+        "channel_history": {
+          "mean": 10897.67027027026,
+          "median": 6475.3783783783765,
+          "sum": 163465.0540540539
+        },
+        "system": {
+          "mean": 12654.470270270265,
+          "median": 13090.756756756753,
+          "sum": 189817.05405405397
+        },
+        "tool_results": {
+          "mean": 2659.816216216217,
+          "median": 1994.27027027027,
+          "sum": 39897.243243243254
+        },
+        "tool_schemas": {
+          "mean": 13252.477477477472,
+          "median": 13709.459459459458,
+          "sum": 198787.16216216207
+        },
+        "turn_and_other": {
+          "mean": 1325.2396396396398,
+          "median": 1210.081081081081,
+          "sum": 19878.594594594597
+        }
+      }
+    },
+    "model/claude/claude-opus-5-5": {
+      "tool_result_runs": 15,
+      "tool_results": {
+        "demand": {
+          "calls": 30,
+          "bytes": 1320,
+          "estimated_tokens": 356.7567567567567,
+          "max_estimated_tokens": 28.378378378378375
+        },
+        "finish": {
+          "calls": 15,
+          "bytes": 135,
+          "estimated_tokens": 36.486486486486484,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "history_grep": {
+          "calls": 1,
+          "bytes": 12,
+          "estimated_tokens": 3.243243243243243,
+          "max_estimated_tokens": 3.243243243243243
+        },
+        "knowledge": {
+          "calls": 6,
+          "bytes": 31758,
+          "estimated_tokens": 9868.972972972973,
+          "max_estimated_tokens": 3240.081081081081
+        },
+        "post": {
+          "calls": 6,
+          "bytes": 132,
+          "estimated_tokens": 35.67567567567567,
+          "max_estimated_tokens": 5.945945945945946
+        },
+        "thread": {
+          "calls": 2,
+          "bytes": 52,
+          "estimated_tokens": 14.054054054054053,
+          "max_estimated_tokens": 7.027027027027026
+        },
+        "thread_read": {
+          "calls": 8,
+          "bytes": 48932,
+          "estimated_tokens": 14652.135135135133,
+          "max_estimated_tokens": 1941.2972972972973
+        },
+        "thread_search": {
+          "calls": 4,
+          "bytes": 3638,
+          "estimated_tokens": 1044.918918918919,
+          "max_estimated_tokens": 366.7027027027027
+        },
+        "watcher": {
+          "calls": 4,
+          "bytes": 4248,
+          "estimated_tokens": 1202.5945945945946,
+          "max_estimated_tokens": 300.64864864864865
+        }
+      },
+      "runs": 15,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 48468.26666666667,
+          "median": 53859,
+          "sum": 727024
+        },
+        "cache_write": {
+          "mean": 29952.333333333332,
+          "median": 28040,
+          "sum": 449285
+        },
+        "calls": {
+          "mean": 1.9333333333333333,
+          "median": 2,
+          "sum": 29
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 3.8666666666666667,
+          "median": 4,
+          "sum": 58
+        },
+        "output": {
+          "mean": 1133.2,
+          "median": 941,
+          "sum": 16998
+        },
+        "prompt": {
+          "mean": 78424.46666666666,
+          "median": 89650,
+          "sum": 1176367
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 15
+        }
+      },
+      "component_runs": 15,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 9992.354954954952,
+          "median": 10336.918918918913,
+          "sum": 149885.32432432426
+        },
+        "assistant_history": {
+          "mean": 159.69189189189188,
+          "median": 81.89189189189189,
+          "sum": 2395.3783783783783
+        },
+        "board": {
+          "mean": 1756.3027027027028,
+          "median": 1816.8648648648652,
+          "sum": 26344.540540540544
+        },
+        "channel_history": {
+          "mean": 10897.67027027026,
+          "median": 6475.3783783783765,
+          "sum": 163465.0540540539
+        },
+        "system": {
+          "mean": 12654.470270270265,
+          "median": 13090.756756756753,
+          "sum": 189817.05405405397
+        },
+        "tool_results": {
+          "mean": 2659.816216216217,
+          "median": 1994.27027027027,
+          "sum": 39897.243243243254
+        },
+        "tool_schemas": {
+          "mean": 13252.477477477472,
+          "median": 13709.459459459458,
+          "sum": 198787.16216216207
+        },
+        "turn_and_other": {
+          "mean": 1325.2396396396398,
+          "median": 1210.081081081081,
+          "sum": 19878.594594594597
+        }
+      }
+    },
+    "model_wake/claude/claude-opus-5-5/demand_review": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "demand": {
+          "calls": 30,
+          "bytes": 1320,
+          "estimated_tokens": 356.7567567567567,
+          "max_estimated_tokens": 28.378378378378375
+        },
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "thread_read": {
+          "calls": 2,
+          "bytes": 11120,
+          "estimated_tokens": 3255.135135135135,
+          "max_estimated_tokens": 1627.5675675675675
+        },
+        "thread_search": {
+          "calls": 4,
+          "bytes": 3638,
+          "estimated_tokens": 1044.918918918919,
+          "max_estimated_tokens": 366.7027027027027
+        },
+        "watcher": {
+          "calls": 1,
+          "bytes": 1062,
+          "estimated_tokens": 300.64864864864865,
+          "max_estimated_tokens": 300.64864864864865
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 68766.66666666667,
+          "median": 54145,
+          "sum": 206300
+        },
+        "cache_write": {
+          "mean": 35361.333333333336,
+          "median": 35502,
+          "sum": 106084
+        },
+        "calls": {
+          "mean": 2.3333333333333335,
+          "median": 2,
+          "sum": 7
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 4.666666666666667,
+          "median": 4,
+          "sum": 14
+        },
+        "output": {
+          "mean": 2228,
+          "median": 2252,
+          "sum": 6684
+        },
+        "prompt": {
+          "mean": 104132.66666666667,
+          "median": 89941,
+          "sum": 312398
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 12059.738738738733,
+          "median": 10336.918918918913,
+          "sum": 36179.2162162162
+        },
+        "assistant_history": {
+          "mean": 369.90990990990986,
+          "median": 120.27027027027026,
+          "sum": 1109.7297297297296
+        },
+        "board": {
+          "mean": 2119.6756756756763,
+          "median": 1816.8648648648652,
+          "sum": 6359.027027027028
+        },
+        "channel_history": {
+          "mean": 20856.720720720696,
+          "median": 17877.18918918917,
+          "sum": 62570.16216216209
+        },
+        "system": {
+          "mean": 15273.99099099099,
+          "median": 13092.378378378377,
+          "sum": 45821.972972972966
+        },
+        "tool_results": {
+          "mean": 1677.045045045045,
+          "median": 1994.27027027027,
+          "sum": 5031.135135135135
+        },
+        "tool_schemas": {
+          "mean": 15994.36936936937,
+          "median": 13709.459459459458,
+          "sum": 47983.10810810811
+        },
+        "turn_and_other": {
+          "mean": 2033.2162162162165,
+          "median": 1742.7567567567569,
+          "sum": 6099.648648648649
+        }
+      }
+    },
+    "model_wake/claude/claude-opus-5-5/human": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "history_grep": {
+          "calls": 1,
+          "bytes": 12,
+          "estimated_tokens": 3.243243243243243,
+          "max_estimated_tokens": 3.243243243243243
+        },
+        "post": {
+          "calls": 3,
+          "bytes": 66,
+          "estimated_tokens": 17.83783783783784,
+          "max_estimated_tokens": 5.945945945945946
+        },
+        "thread": {
+          "calls": 2,
+          "bytes": 52,
+          "estimated_tokens": 14.054054054054053,
+          "max_estimated_tokens": 7.027027027027026
+        },
+        "thread_read": {
+          "calls": 6,
+          "bytes": 37812,
+          "estimated_tokens": 11397,
+          "max_estimated_tokens": 1941.2972972972973
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 64952.333333333336,
+          "median": 79737,
+          "sum": 194857
+        },
+        "cache_write": {
+          "mean": 31339.666666666668,
+          "median": 28040,
+          "sum": 94019
+        },
+        "calls": {
+          "mean": 2.6666666666666665,
+          "median": 3,
+          "sum": 8
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 5.333333333333333,
+          "median": 6,
+          "sum": 16
+        },
+        "output": {
+          "mean": 1534,
+          "median": 1462,
+          "sum": 4602
+        },
+        "prompt": {
+          "mean": 96297.33333333333,
+          "median": 107286,
+          "sum": 288892
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 13782.55855855855,
+          "median": 15505.37837837837,
+          "sum": 41347.67567567565
+        },
+        "assistant_history": {
+          "mean": 242.9009009009009,
+          "median": 224.32432432432432,
+          "sum": 728.7027027027027
+        },
+        "board": {
+          "mean": 2422.486486486487,
+          "median": 2725.297297297298,
+          "sum": 7267.459459459462
+        },
+        "channel_history": {
+          "mean": 5755.89189189189,
+          "median": 6475.3783783783765,
+          "sum": 17267.67567567567
+        },
+        "system": {
+          "mean": 17450.73873873873,
+          "median": 19632.081081081073,
+          "sum": 52352.2162162162
+        },
+        "tool_results": {
+          "mean": 5689.072072072075,
+          "median": 5663.189189189191,
+          "sum": 17067.216216216224
+        },
+        "tool_schemas": {
+          "mean": 18279.27927927928,
+          "median": 20564.189189189186,
+          "sum": 54837.83783783783
+        },
+        "turn_and_other": {
+          "mean": 305.44144144144144,
+          "median": 343.62162162162167,
+          "sum": 916.3243243243244
+        }
+      }
+    },
+    "model_wake/claude/claude-opus-5-5/routine_review": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 11237,
+          "median": 11237,
+          "sum": 33711
+        },
+        "cache_write": {
+          "mean": 23059,
+          "median": 23060,
+          "sum": 69177
+        },
+        "calls": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 2,
+          "median": 2,
+          "sum": 6
+        },
+        "output": {
+          "mean": 214,
+          "median": 216,
+          "sum": 642
+        },
+        "prompt": {
+          "mean": 34298,
+          "median": 34299,
+          "sum": 102894
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 5168.459459459456,
+          "median": 5168.459459459456,
+          "sum": 15505.37837837837
+        },
+        "board": {
+          "mean": 908.4324324324326,
+          "median": 908.4324324324326,
+          "sum": 2725.297297297298
+        },
+        "channel_history": {
+          "mean": 2158.4594594594587,
+          "median": 2158.4594594594587,
+          "sum": 6475.3783783783765
+        },
+        "system": {
+          "mean": 6546.3693693693685,
+          "median": 6546.459459459458,
+          "sum": 19639.108108108107
+        },
+        "tool_schemas": {
+          "mean": 6854.729729729729,
+          "median": 6854.729729729729,
+          "sum": 20564.189189189186
+        },
+        "turn_and_other": {
+          "mean": 1210.081081081081,
+          "median": 1210.081081081081,
+          "sum": 3630.2432432432433
+        }
+      }
+    },
+    "model_wake/claude/claude-opus-5-5/thread_event": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "post": {
+          "calls": 3,
+          "bytes": 66,
+          "estimated_tokens": 17.83783783783784,
+          "max_estimated_tokens": 5.945945945945946
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 11237,
+          "median": 11237,
+          "sum": 33711
+        },
+        "cache_write": {
+          "mean": 22479.666666666668,
+          "median": 22480,
+          "sum": 67439
+        },
+        "calls": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 2,
+          "median": 2,
+          "sum": 6
+        },
+        "output": {
+          "mean": 767.3333333333334,
+          "median": 774,
+          "sum": 2302
+        },
+        "prompt": {
+          "mean": 33718.666666666664,
+          "median": 33719,
+          "sum": 101156
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 5168.459459459456,
+          "median": 5168.459459459456,
+          "sum": 15505.37837837837
+        },
+        "board": {
+          "mean": 908.4324324324326,
+          "median": 908.4324324324326,
+          "sum": 2725.297297297298
+        },
+        "channel_history": {
+          "mean": 1881.0270270270257,
+          "median": 1881.0270270270257,
+          "sum": 5643.081081081077
+        },
+        "system": {
+          "mean": 6545.828828828828,
+          "median": 6545.918918918918,
+          "sum": 19637.486486486483
+        },
+        "tool_schemas": {
+          "mean": 6854.729729729729,
+          "median": 6854.729729729729,
+          "sum": 20564.189189189186
+        },
+        "turn_and_other": {
+          "mean": 1187.5135135135133,
+          "median": 1187.5135135135133,
+          "sum": 3562.54054054054
+        }
+      }
+    },
+    "model_wake/claude/claude-opus-5-5/work_session": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "knowledge": {
+          "calls": 6,
+          "bytes": 31758,
+          "estimated_tokens": 9868.972972972973,
+          "max_estimated_tokens": 3240.081081081081
+        },
+        "watcher": {
+          "calls": 3,
+          "bytes": 3186,
+          "estimated_tokens": 901.9459459459459,
+          "max_estimated_tokens": 300.64864864864865
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 86148.33333333333,
+          "median": 102263,
+          "sum": 258445
+        },
+        "cache_write": {
+          "mean": 37522,
+          "median": 37672,
+          "sum": 112566
+        },
+        "calls": {
+          "mean": 2.6666666666666665,
+          "median": 3,
+          "sum": 8
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 5.333333333333333,
+          "median": 6,
+          "sum": 16
+        },
+        "output": {
+          "mean": 922.6666666666666,
+          "median": 941,
+          "sum": 2768
+        },
+        "prompt": {
+          "mean": 123675.66666666667,
+          "median": 139941,
+          "sum": 371027
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 13782.55855855855,
+          "median": 15505.37837837837,
+          "sum": 41347.67567567565
+        },
+        "assistant_history": {
+          "mean": 185.64864864864865,
+          "median": 236.35135135135133,
+          "sum": 556.9459459459459
+        },
+        "board": {
+          "mean": 2422.486486486487,
+          "median": 2725.297297297298,
+          "sum": 7267.459459459462
+        },
+        "channel_history": {
+          "mean": 23836.25225225222,
+          "median": 26815.78378378375,
+          "sum": 71508.75675675666
+        },
+        "system": {
+          "mean": 17455.42342342342,
+          "median": 19637.756756756753,
+          "sum": 52366.27027027026
+        },
+        "tool_results": {
+          "mean": 5932.963963963967,
+          "median": 7123.2162162162185,
+          "sum": 17798.8918918919
+        },
+        "tool_schemas": {
+          "mean": 18279.27927927928,
+          "median": 20564.189189189186,
+          "sum": 54837.83783783783
+        },
+        "turn_and_other": {
+          "mean": 1889.945945945946,
+          "median": 2126.189189189189,
+          "sum": 5669.837837837838
+        }
+      }
+    },
+    "wake/demand_review": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "demand": {
+          "calls": 30,
+          "bytes": 1320,
+          "estimated_tokens": 356.7567567567567,
+          "max_estimated_tokens": 28.378378378378375
+        },
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "thread_read": {
+          "calls": 2,
+          "bytes": 11120,
+          "estimated_tokens": 3255.135135135135,
+          "max_estimated_tokens": 1627.5675675675675
+        },
+        "thread_search": {
+          "calls": 4,
+          "bytes": 3638,
+          "estimated_tokens": 1044.918918918919,
+          "max_estimated_tokens": 366.7027027027027
+        },
+        "watcher": {
+          "calls": 1,
+          "bytes": 1062,
+          "estimated_tokens": 300.64864864864865,
+          "max_estimated_tokens": 300.64864864864865
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 68766.66666666667,
+          "median": 54145,
+          "sum": 206300
+        },
+        "cache_write": {
+          "mean": 35361.333333333336,
+          "median": 35502,
+          "sum": 106084
+        },
+        "calls": {
+          "mean": 2.3333333333333335,
+          "median": 2,
+          "sum": 7
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 4.666666666666667,
+          "median": 4,
+          "sum": 14
+        },
+        "output": {
+          "mean": 2228,
+          "median": 2252,
+          "sum": 6684
+        },
+        "prompt": {
+          "mean": 104132.66666666667,
+          "median": 89941,
+          "sum": 312398
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 12059.738738738733,
+          "median": 10336.918918918913,
+          "sum": 36179.2162162162
+        },
+        "assistant_history": {
+          "mean": 369.90990990990986,
+          "median": 120.27027027027026,
+          "sum": 1109.7297297297296
+        },
+        "board": {
+          "mean": 2119.6756756756763,
+          "median": 1816.8648648648652,
+          "sum": 6359.027027027028
+        },
+        "channel_history": {
+          "mean": 20856.720720720696,
+          "median": 17877.18918918917,
+          "sum": 62570.16216216209
+        },
+        "system": {
+          "mean": 15273.99099099099,
+          "median": 13092.378378378377,
+          "sum": 45821.972972972966
+        },
+        "tool_results": {
+          "mean": 1677.045045045045,
+          "median": 1994.27027027027,
+          "sum": 5031.135135135135
+        },
+        "tool_schemas": {
+          "mean": 15994.36936936937,
+          "median": 13709.459459459458,
+          "sum": 47983.10810810811
+        },
+        "turn_and_other": {
+          "mean": 2033.2162162162165,
+          "median": 1742.7567567567569,
+          "sum": 6099.648648648649
+        }
+      }
+    },
+    "wake/human": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "history_grep": {
+          "calls": 1,
+          "bytes": 12,
+          "estimated_tokens": 3.243243243243243,
+          "max_estimated_tokens": 3.243243243243243
+        },
+        "post": {
+          "calls": 3,
+          "bytes": 66,
+          "estimated_tokens": 17.83783783783784,
+          "max_estimated_tokens": 5.945945945945946
+        },
+        "thread": {
+          "calls": 2,
+          "bytes": 52,
+          "estimated_tokens": 14.054054054054053,
+          "max_estimated_tokens": 7.027027027027026
+        },
+        "thread_read": {
+          "calls": 6,
+          "bytes": 37812,
+          "estimated_tokens": 11397,
+          "max_estimated_tokens": 1941.2972972972973
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 64952.333333333336,
+          "median": 79737,
+          "sum": 194857
+        },
+        "cache_write": {
+          "mean": 31339.666666666668,
+          "median": 28040,
+          "sum": 94019
+        },
+        "calls": {
+          "mean": 2.6666666666666665,
+          "median": 3,
+          "sum": 8
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 5.333333333333333,
+          "median": 6,
+          "sum": 16
+        },
+        "output": {
+          "mean": 1534,
+          "median": 1462,
+          "sum": 4602
+        },
+        "prompt": {
+          "mean": 96297.33333333333,
+          "median": 107286,
+          "sum": 288892
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 13782.55855855855,
+          "median": 15505.37837837837,
+          "sum": 41347.67567567565
+        },
+        "assistant_history": {
+          "mean": 242.9009009009009,
+          "median": 224.32432432432432,
+          "sum": 728.7027027027027
+        },
+        "board": {
+          "mean": 2422.486486486487,
+          "median": 2725.297297297298,
+          "sum": 7267.459459459462
+        },
+        "channel_history": {
+          "mean": 5755.89189189189,
+          "median": 6475.3783783783765,
+          "sum": 17267.67567567567
+        },
+        "system": {
+          "mean": 17450.73873873873,
+          "median": 19632.081081081073,
+          "sum": 52352.2162162162
+        },
+        "tool_results": {
+          "mean": 5689.072072072075,
+          "median": 5663.189189189191,
+          "sum": 17067.216216216224
+        },
+        "tool_schemas": {
+          "mean": 18279.27927927928,
+          "median": 20564.189189189186,
+          "sum": 54837.83783783783
+        },
+        "turn_and_other": {
+          "mean": 305.44144144144144,
+          "median": 343.62162162162167,
+          "sum": 916.3243243243244
+        }
+      }
+    },
+    "wake/routine_review": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 11237,
+          "median": 11237,
+          "sum": 33711
+        },
+        "cache_write": {
+          "mean": 23059,
+          "median": 23060,
+          "sum": 69177
+        },
+        "calls": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 2,
+          "median": 2,
+          "sum": 6
+        },
+        "output": {
+          "mean": 214,
+          "median": 216,
+          "sum": 642
+        },
+        "prompt": {
+          "mean": 34298,
+          "median": 34299,
+          "sum": 102894
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 5168.459459459456,
+          "median": 5168.459459459456,
+          "sum": 15505.37837837837
+        },
+        "board": {
+          "mean": 908.4324324324326,
+          "median": 908.4324324324326,
+          "sum": 2725.297297297298
+        },
+        "channel_history": {
+          "mean": 2158.4594594594587,
+          "median": 2158.4594594594587,
+          "sum": 6475.3783783783765
+        },
+        "system": {
+          "mean": 6546.3693693693685,
+          "median": 6546.459459459458,
+          "sum": 19639.108108108107
+        },
+        "tool_schemas": {
+          "mean": 6854.729729729729,
+          "median": 6854.729729729729,
+          "sum": 20564.189189189186
+        },
+        "turn_and_other": {
+          "mean": 1210.081081081081,
+          "median": 1210.081081081081,
+          "sum": 3630.2432432432433
+        }
+      }
+    },
+    "wake/thread_event": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "post": {
+          "calls": 3,
+          "bytes": 66,
+          "estimated_tokens": 17.83783783783784,
+          "max_estimated_tokens": 5.945945945945946
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 11237,
+          "median": 11237,
+          "sum": 33711
+        },
+        "cache_write": {
+          "mean": 22479.666666666668,
+          "median": 22480,
+          "sum": 67439
+        },
+        "calls": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 2,
+          "median": 2,
+          "sum": 6
+        },
+        "output": {
+          "mean": 767.3333333333334,
+          "median": 774,
+          "sum": 2302
+        },
+        "prompt": {
+          "mean": 33718.666666666664,
+          "median": 33719,
+          "sum": 101156
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 5168.459459459456,
+          "median": 5168.459459459456,
+          "sum": 15505.37837837837
+        },
+        "board": {
+          "mean": 908.4324324324326,
+          "median": 908.4324324324326,
+          "sum": 2725.297297297298
+        },
+        "channel_history": {
+          "mean": 1881.0270270270257,
+          "median": 1881.0270270270257,
+          "sum": 5643.081081081077
+        },
+        "system": {
+          "mean": 6545.828828828828,
+          "median": 6545.918918918918,
+          "sum": 19637.486486486483
+        },
+        "tool_schemas": {
+          "mean": 6854.729729729729,
+          "median": 6854.729729729729,
+          "sum": 20564.189189189186
+        },
+        "turn_and_other": {
+          "mean": 1187.5135135135133,
+          "median": 1187.5135135135133,
+          "sum": 3562.54054054054
+        }
+      }
+    },
+    "wake/work_session": {
+      "tool_result_runs": 3,
+      "tool_results": {
+        "finish": {
+          "calls": 3,
+          "bytes": 27,
+          "estimated_tokens": 7.297297297297297,
+          "max_estimated_tokens": 2.4324324324324325
+        },
+        "knowledge": {
+          "calls": 6,
+          "bytes": 31758,
+          "estimated_tokens": 9868.972972972973,
+          "max_estimated_tokens": 3240.081081081081
+        },
+        "watcher": {
+          "calls": 3,
+          "bytes": 3186,
+          "estimated_tokens": 901.9459459459459,
+          "max_estimated_tokens": 300.64864864864865
+        }
+      },
+      "runs": 3,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 86148.33333333333,
+          "median": 102263,
+          "sum": 258445
+        },
+        "cache_write": {
+          "mean": 37522,
+          "median": 37672,
+          "sum": 112566
+        },
+        "calls": {
+          "mean": 2.6666666666666665,
+          "median": 3,
+          "sum": 8
+        },
+        "equivalent_input": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "input": {
+          "mean": 5.333333333333333,
+          "median": 6,
+          "sum": 16
+        },
+        "output": {
+          "mean": 922.6666666666666,
+          "median": 941,
+          "sum": 2768
+        },
+        "prompt": {
+          "mean": 123675.66666666667,
+          "median": 139941,
+          "sum": 371027
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 3,
+      "component_estimates": {
+        "agenda_taste": {
+          "mean": 13782.55855855855,
+          "median": 15505.37837837837,
+          "sum": 41347.67567567565
+        },
+        "assistant_history": {
+          "mean": 185.64864864864865,
+          "median": 236.35135135135133,
+          "sum": 556.9459459459459
+        },
+        "board": {
+          "mean": 2422.486486486487,
+          "median": 2725.297297297298,
+          "sum": 7267.459459459462
+        },
+        "channel_history": {
+          "mean": 23836.25225225222,
+          "median": 26815.78378378375,
+          "sum": 71508.75675675666
+        },
+        "system": {
+          "mean": 17455.42342342342,
+          "median": 19637.756756756753,
+          "sum": 52366.27027027026
+        },
+        "tool_results": {
+          "mean": 5932.963963963967,
+          "median": 7123.2162162162185,
+          "sum": 17798.8918918919
+        },
+        "tool_schemas": {
+          "mean": 18279.27927927928,
+          "median": 20564.189189189186,
+          "sum": 54837.83783783783
+        },
+        "turn_and_other": {
+          "mean": 1889.945945945946,
+          "median": 2126.189189189189,
+          "sum": 5669.837837837838
+        }
+      }
+    }
+  },
+  "incomplete_tail": false,
+  "notes": [
+    "One sample is a recorded Go owner run, including all successful model calls and any follow-up turns; not one API call or one reused conversation. Failed requests without returned usage are not measured.",
+    "Input is uncached input; prompt = input + cache_read + cache_write. Provider usage is authoritative, but historical missing usage cannot be recovered from these rows.",
+    "Legacy wake labels are inferred only for single-turn runs with the recorded number of messages within 5 seconds before the start; all other legacy rows remain unknown. Mixed runs form one group and are not counted twice.",
+    "Component estimates sum transmitted text on each successful call (ASCII/3.7 + non-ASCII characters); exclude images, protocol framing and hidden provider instructions. They are not billed tokens or cache attribution. Legacy rows have no component measurements.",
+    "Equivalent input tokens use the model/TTL prices recorded by the runtime; not subscription quota or a monetary charge. Compare like models and wake types.",
+    "Tool result statistics count newly returned outputs once, including errors, by tool name: calls, bytes, estimated tokens and largest result. They do not multiply outputs replayed in later prompts. tool_result_runs counts instrumented runs; legacy missing results cannot be reconstructed."
+  ]
+}

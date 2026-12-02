@@ -21,13 +21,15 @@ type TokenStatistic struct {
 }
 
 type TokenGroup struct {
-	Runs          int                       `json:"runs"`
-	Reused        int                       `json:"reused"`
-	Inferred      int                       `json:"inferred_wake_types"`
-	MissingUsage  int                       `json:"missing_usage_calls"`
-	Metrics       map[string]TokenStatistic `json:"metrics"`
-	ComponentRuns int                       `json:"component_runs"`
-	Components    map[string]TokenStatistic `json:"component_estimates"`
+	ToolResultRuns int                            `json:"tool_result_runs"`
+	ToolResults    map[string]ToolResultStatistic `json:"tool_results,omitempty"`
+	Runs           int                            `json:"runs"`
+	Reused         int                            `json:"reused"`
+	Inferred       int                            `json:"inferred_wake_types"`
+	MissingUsage   int                            `json:"missing_usage_calls"`
+	Metrics        map[string]TokenStatistic      `json:"metrics"`
+	ComponentRuns  int                            `json:"component_runs"`
+	Components     map[string]TokenStatistic      `json:"component_estimates"`
 }
 
 type TokenReport struct {
@@ -64,6 +66,7 @@ func ReadTokenReport(reader io.Reader, from, until time.Time, history []board.Ma
 		"Legacy wake labels are inferred only for single-turn runs with the recorded number of messages within 5 seconds before the start; all other legacy rows remain unknown. Mixed runs form one group and are not counted twice.",
 		"Component estimates sum transmitted text on each successful call (ASCII/3.7 + non-ASCII characters); exclude images, protocol framing and hidden provider instructions. They are not billed tokens or cache attribution. Legacy rows have no component measurements.",
 		"Equivalent input tokens use the model/TTL prices recorded by the runtime; not subscription quota or a monetary charge. Compare like models and wake types.",
+		"Tool result statistics count newly returned outputs once, including errors, by tool name: calls, bytes, estimated tokens and largest result. They do not multiply outputs replayed in later prompts. tool_result_runs counts instrumented runs; legacy missing results cannot be reconstructed.",
 	}}
 	groups := make(map[string][]usageRecord)
 	buffer := bufio.NewReader(reader)
@@ -132,6 +135,20 @@ func ReadTokenReport(reader io.Reader, from, until time.Time, history []board.Ma
 		group.Metrics, group.Components = make(map[string]TokenStatistic), make(map[string]TokenStatistic)
 		metrics, components := make(map[string][]float64), make(map[string][]float64)
 		for _, record := range records {
+			if record.ToolResults != nil {
+				group.ToolResultRuns++
+			}
+			for name, result := range record.ToolResults {
+				if group.ToolResults == nil {
+					group.ToolResults = make(map[string]ToolResultStatistic)
+				}
+				total := group.ToolResults[name]
+				total.Calls += result.Calls
+				total.Bytes += result.Bytes
+				total.Tokens += result.Tokens
+				total.MaxTokens = max(total.MaxTokens, result.MaxTokens)
+				group.ToolResults[name] = total
+			}
 			if record.Reused {
 				group.Reused++
 			}

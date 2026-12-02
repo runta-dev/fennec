@@ -137,6 +137,36 @@ func TestThreadReadLong(t *testing.T) {
 	}
 }
 
+func TestThreadLatestKeepsRequestReportAndSubsequentMessages(t *testing.T) {
+	project := board.Project{Key: "NR"}
+	request := board.Request{Number: 1, Title: "Long investigation", Status: "review", Messages: []board.Message{
+		{ID: 1, Body: "Original acceptance criteria"},
+		{ID: 2, Agent: "codex", Body: strings.Repeat("Old investigation\n", 500)},
+		{ID: 3, Body: "Earlier correction"},
+		{ID: 4, Agent: "codex", Body: strings.Repeat("Latest report\n", 450)},
+		{ID: 5, Body: "Latest correction"},
+	}}
+	latest := strings.Join(threadLatestLines(project, request), "\n")
+	full := strings.Join(threadLines(project, request), "\n")
+	for _, text := range []string{"Original acceptance criteria", "Latest correction", "view=full"} {
+		if !strings.Contains(latest, strings.TrimRight(text, "\n")) {
+			t.Fatalf("latest view lost %q", text)
+		}
+	}
+	if strings.Count(latest, "Latest report") != 450 {
+		t.Fatal("latest report truncated")
+	}
+	if strings.Contains(latest, "Old investigation") || strings.Contains(latest, "Earlier correction") || strings.Contains(latest, "## Status history") {
+		t.Fatal("latest view includes superseded history")
+	}
+	if !strings.Contains(full, "Old investigation") || !strings.Contains(full, "Earlier correction") || !strings.Contains(full, "## Status history") {
+		t.Fatal("full chronology changed")
+	}
+	if request.Messages[1].ID != 2 || len(request.Messages) != 5 {
+		t.Fatal("rendering mutated the request")
+	}
+}
+
 // TestLookupIsNotActing: the lookup tools reach the model, and calling one
 // doesn't count as acting (that would post a fallback reply).
 func TestLookupIsNotActing(t *testing.T) {

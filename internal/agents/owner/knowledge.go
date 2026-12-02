@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,13 +28,8 @@ import (
 // where they differ.
 
 var knowledgeTool = map[string]any{
-	"name": "knowledge",
-	"description": "The project's knowledge: notes the person reads in Fennec, which you and the coding agents keep. Three are fixed, and you were given all three at the start: GLOBAL_TASTE (the person's taste shared by all their projects: authorisation, how work is done, wording habits; every project's owner agent reads it), TASTE (this project's own taste: its product's design, wording, how its work is done; it wins over GLOBAL_TASTE where they differ) and AGENDA (your agenda for this project, which the person reads beside the channel: Goal, Recently done, Now, Next, Later, titled in the person's language, each a nested task tree). " +
-		"action=list lists the notes (id, title), optionally only those matching query. action=read gives one note's whole text and its recent changes. action=history lists recent edits (all, or one note's), each with its reason. " +
-		"Edits are targeted and need why (one line: what the person said, with its message #N or thread): " +
-		"action=append adds text (usually one \"- \" line) to a section of a note (section: its heading, e.g. Design; a missing section is added); action=replace swaps an exact passage (old) for text, or removes it with empty text; action=replace_section rewrites one section; " +
-		"action=set changes a note's title, description, status (deprecated retires it), tags or sources; action=create makes a new note (id, title, text, optional type, description, tags, sources). " +
-		"Every edit is logged and shown to the person; an entry that is already there is refused, so edit it with replace instead of adding it again. Notes can't be deleted; GLOBAL_TASTE, TASTE and AGENDA can't be renamed.",
+	"name":        "knowledge",
+	"description": "Read/edit project knowledge. Fixed GLOBAL_TASTE, TASTE and AGENDA follow the system's Taste and agenda rules. list: ids/titles, optionally filtered by query; read: full note and recent changes; history: edits/reasons, optionally by id. append adds text under section (creates missing heading); replace swaps unique exact old for text (empty removes); replace_section rewrites a section; set changes metadata (status=deprecated retires); create adds a note. Edits require why and are logged visibly. Duplicate entries are refused. Notes cannot be deleted; fixed notes cannot be renamed.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -204,12 +200,25 @@ func writeChanges(b *strings.Builder, changes []board.KnowledgeChange, max int, 
 // rest with the knowledge tool.
 const maxDocPrompt = 6000
 
+type knowledgeDocument struct {
+	id, source, prompt string
+}
+
 // knowledgeContext is the global TASTE, TASTE.md and AGENDA.md for the
 // prompt: their bodies without front matter or blank lines, each capped.
 // Reading them costs three small file reads per run.
 func (r Runner) knowledgeContext(project string) string {
 	var b strings.Builder
+	for _, document := range r.knowledgeDocuments(project) {
+		b.WriteString(document.prompt)
+	}
+	return b.String()
+}
+
+func (r Runner) knowledgeDocuments(project string) []knowledgeDocument {
+	var documents []knowledgeDocument
 	for _, id := range append([]string{board.GlobalTasteDoc}, board.FixedKnowledge...) {
+		var b strings.Builder
 		c, _, err := r.Store.KnowledgeDoc(project, id)
 		if err != nil {
 			continue
@@ -238,6 +247,7 @@ func (r Runner) knowledgeContext(project string) string {
 		}
 		if entries == 0 {
 			b.WriteString("(empty so far)\n")
+			documents = append(documents, knowledgeDocument{id, c.Body, b.String()})
 			continue
 		}
 		text := strings.Join(lines, "\n")
@@ -249,8 +259,24 @@ func (r Runner) knowledgeContext(project string) string {
 			text = strings.ToValidUTF8(text[:cut], "") + fmt.Sprintf("\n… (cut; knowledge action=read id=%s has the rest)", id)
 		}
 		b.WriteString(text + "\n")
+		documents = append(documents, knowledgeDocument{id, c.Body, b.String()})
 	}
-	return b.String()
+	return documents
+}
+
+func (r Runner) knowledgeDelta(project string, previous []knowledgeDocument) string {
+	var changed strings.Builder
+	for _, document := range r.knowledgeDocuments(project) {
+		if !slices.Contains(previous, document) {
+			changed.WriteString(document.prompt)
+			for _, old := range previous {
+				if old.id == document.id && old.prompt == document.prompt {
+					fmt.Fprintf(&changed, "(Changed outside the excerpt; knowledge action=read id=%s has the complete current text.)\n", document.id)
+				}
+			}
+		}
+	}
+	return changed.String()
 }
 
 func init() {

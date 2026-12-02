@@ -241,6 +241,11 @@ func personIDs(messages []board.MainMessage) []int {
 
 var toolList = []map[string]any{
 	{
+		"name":        "finish",
+		"description": "End this turn explicitly, without another model call. Put last in the same batch as final actions once no further results need inspection. Human messages must already be answered with post. Any tool error or refused review button cancels finish so you can recover. Do not use with lookups whose results you still need.",
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+	},
+	{
 		"name":        "post",
 		"description": "Post a message to the project's channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
 		"inputSchema": map[string]any{
@@ -294,6 +299,12 @@ var toolList = []map[string]any{
 // Call runs one tool and returns its text result.
 func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	switch name {
+	case "finish":
+		var parameters map[string]any
+		if json.Unmarshal(raw, &parameters) != nil || parameters == nil || len(parameters) != 0 {
+			return "", errors.New("finish takes an empty object")
+		}
+		return "Finished.", nil
 	case "post":
 		var in struct {
 			Text, After string
