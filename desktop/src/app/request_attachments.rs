@@ -201,6 +201,17 @@ fn collect_paste_paths(paths: impl IntoIterator<Item = PathBuf>) -> (Vec<PasteSo
     (sources, first_error)
 }
 
+/// FEN-611: why a pasted or dropped image didn't join the draft. A lost
+/// connection or a file it may not read says so, like other files do; the
+/// rest (too many pixels, too large, can't be decoded) is the image itself.
+/// Images aren't held to the 8 MB file limit, so they don't quote it.
+fn classify_image_import_error(msg: &str) -> &'static str {
+    match classify_import_error(msg) {
+        kind @ ("attachment_disconnected" | "attachment_permission" | "attachment_not_found") => kind,
+        _ => "image_unreadable",
+    }
+}
+
 /// Visual format category for non-image file attachment thumbnails (FEN-537).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FileFormatKind {
@@ -876,16 +887,11 @@ impl FennecWindow {
                                         cx.notify();
                                     }
                                 });
-                                import.await.map_err(|e| {
-                                    let msg = format!("{e:#}");
-                                    if msg.contains("too large") || msg.contains("8 MB") {
-                                        "attachment_too_large"
-                                    } else {
-                                        "request_image_error"
-                                    }
-                                })
+                                import
+                                    .await
+                                    .map_err(|e| classify_image_import_error(&format!("{e:#}")))
                             }
-                            Err(_) => Err("request_image_error"),
+                            Err(_) => Err("image_unreadable"),
                         }
                     }
                 };
@@ -1551,7 +1557,7 @@ pub(super) fn file_url_path(url: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_import_error, collect_paste_paths, file_format_kind, file_url_path, hits_image,
+        classify_image_import_error, classify_import_error, collect_paste_paths, file_format_kind, file_url_path, hits_image,
         main_draft, paste_source_from_path, preview, truncate_middle_filename, FileFormatKind,
         PasteSource, FILE_THUMB_H, FILE_THUMB_W, MAX_FILE_BYTES,
     };
@@ -1829,6 +1835,16 @@ mod tests {
         assert_eq!(classify_import_error("Fennec isn't running"), "attachment_disconnected");
         assert_eq!(classify_import_error("queue scope not loaded"), "attachment_disconnected");
         assert_eq!(classify_import_error("something else"), "attachment_error");
+
+        // FEN-611: a pasted screenshot while the app is reconnecting doesn't
+        // ask for "a PNG or JPEG up to 8 MB".
+        assert_eq!(classify_image_import_error("Fennec isn't running"), "attachment_disconnected");
+        assert_eq!(classify_image_import_error("No permission to read this file"), "attachment_permission");
+        assert_eq!(classify_image_import_error("image is too large"), "image_unreadable");
+        assert_eq!(classify_image_import_error("invalid image dimensions"), "image_unreadable");
+        assert_eq!(classify_image_import_error("clipboard image dimensions are too large"), "image_unreadable");
+        assert_eq!(classify_image_import_error("The image format could not be determined"), "image_unreadable");
+        assert_eq!(classify_image_import_error("unexpected EOF"), "image_unreadable");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

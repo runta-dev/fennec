@@ -78,6 +78,7 @@
     "desktop.attachment_not_found": {"en-GB":"File not found","en-US":"File not found","zh-CN":"找不到该文件"},
     "desktop.attachment_folder": {"en-GB":"Folders cannot be attached","en-US":"Folders cannot be attached","zh-CN":"暂不支持添加文件夹"},
     "desktop.attachment_disconnected": {"en-GB":"Reconnecting; try again","en-US":"Reconnecting; try again","zh-CN":"正在重新连接，请稍后重试"},
+    "desktop.image_unreadable": {"en-GB":"Image is too large or can't be read","en-US":"Image is too large or can't be read","zh-CN":"图片过大或无法读取"},
     "desktop.attachment_error": {"en-GB":"Could not attach file","en-US":"Could not attach file","zh-CN":"无法添加文件"},
     "desktop.attachment_adding": {"en-GB":"Adding attachment…","en-US":"Adding attachment…","zh-CN":"正在添加附件…"},
     "desktop.attachment_not_ready": {"en-GB":"The file is still syncing","en-US":"The file is still syncing","zh-CN":"文件仍在同步"},
