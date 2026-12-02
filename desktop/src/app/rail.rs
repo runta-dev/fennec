@@ -259,6 +259,66 @@ impl FennecWindow {
         }
     }
 
+    /// A project row's second line: the channel's last message, else the
+    /// project's description.
+    fn project_detail(&self, p: &Project) -> SharedString {
+        match self.main_preview(&p.id).map(|body| super::card_preview::preview(&body).text) {
+            Some(text) if !text.trim().is_empty() => text.into(),
+            // A project row always has two lines, so drag slots stay
+            // one height.
+            _ => match p.display_description() {
+                d if d.trim().is_empty() => " ".into(),
+                d => d.into(),
+            },
+        }
+    }
+
+    /// The projects the sidebar shows for a search (`query` lowercased;
+    /// empty keeps them all), in sidebar order.
+    pub(super) fn search_hits(&self, query: &str) -> Vec<&Project> {
+        let mut projects = self.visible_projects();
+        if !query.is_empty() {
+            projects.retain(|p| {
+                [p.display_name(), p.display_description(), self.project_detail(p).to_string()]
+                    .iter()
+                    .any(|text| text.to_lowercase().contains(query))
+            });
+        }
+        projects
+    }
+
+    /// FEN-675: Enter in search opens the first project it keeps, so ⌘K, a
+    /// few letters and Enter reach a project without the mouse. The search
+    /// closes and the cursor goes to that project's message box.
+    pub(super) fn open_search_hit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.query(cx);
+        if query.is_empty() {
+            return;
+        }
+        let Some(id) = self.search_hits(&query).first().map(|p| p.id.clone()) else {
+            return;
+        };
+        self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        self.search_shown.set(false);
+        if self.route == Some(Route::Project(id.clone())) {
+            self.show_channel(window, cx);
+        } else {
+            self.go(Route::Project(id), window, cx);
+        }
+    }
+
+    /// FEN-675: Esc in an empty search closes it (the field clears itself
+    /// on the first Esc) and gives the cursor back to the message box.
+    pub(super) fn leave_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_shown.set(false);
+        if matches!(self.route, Some(Route::Project(_))) {
+            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
     /// The project details panel's knowledge book (FEN-211): opens the
     /// current project's knowledge, or goes back to the project when it's
     /// already showing.
@@ -611,25 +671,8 @@ impl FennecWindow {
         let query = self.query(cx);
         let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
         self.search_shown.set(focused || !query.is_empty());
-        let detail = |p: &Project| -> SharedString {
-            match self.main_preview(&p.id).map(|body| super::card_preview::preview(&body).text) {
-                Some(text) if !text.trim().is_empty() => text.into(),
-                // A project row always has two lines, so drag slots stay
-                // one height.
-                _ => match p.display_description() {
-                    d if d.trim().is_empty() => " ".into(),
-                    d => d.into(),
-                },
-            }
-        };
-        let mut projects = self.visible_projects();
-        if !query.is_empty() {
-            projects.retain(|p| {
-                [p.display_name(), p.display_description(), detail(p).to_string()]
-                    .iter()
-                    .any(|text| text.to_lowercase().contains(&query))
-            });
-        }
+        let detail = |p: &Project| self.project_detail(p);
+        let mut projects = self.search_hits(&query);
         if let Some((id, slot)) = &dragging {
             let order = moved(projects.iter().map(|p| p.id.clone()).collect(), id, *slot);
             projects.sort_by_key(|p| order.iter().position(|o| o == &p.id).unwrap_or(usize::MAX));

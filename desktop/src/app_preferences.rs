@@ -829,14 +829,20 @@ impl FennecWindow {
                             )
                             .child(
                                 card(
+                                    // FEN-675: what works anywhere first
+                                    // (⌘N, ⌘K, ⌘[ / ⌘] were missing), then a
+                                    // session's tabs.
                                     [
+                                        ("request.new", "new_request"),
+                                        ("mod.open:picker", "search"),
+                                        ("history.back", "go_back"),
+                                        ("history.forward", "go_forward"),
+                                        ("app.knowledge", "knowledge"),
+                                        ("app.settings", "settings"),
                                         ("tab.new", "new_tab"),
                                         ("tab.close", "close_tab"),
                                         ("tab.prev", "app_prev_tab"),
                                         ("tab.next", "app_next_tab"),
-                                        ("mod.open:picker", "search"),
-                                        ("app.knowledge", "knowledge"),
-                                        ("app.settings", "settings"),
                                     ]
                                     .into_iter()
                                     .map(|(action, label)| {

@@ -177,6 +177,8 @@
     "desktop.app_horizontal": {"en-US":"Horizontal","zh-CN":"水平"},
     "desktop.app_vertical": {"en-US":"Vertical","zh-CN":"垂直"},
     "desktop.app_shortcuts": {"en-US":"Keyboard shortcuts","zh-CN":"快捷键"},
+    "desktop.go_back": {"en-US":"Back","zh-CN":"后退"},
+    "desktop.go_forward": {"en-US":"Forward","zh-CN":"前进"},
     "desktop.app_prev_tab": {"en-US":"Previous tab","zh-CN":"上一个标签"},
     "desktop.app_next_tab": {"en-US":"Next tab","zh-CN":"下一个标签"},
     "desktop.app_troubleshooting": {"en-US":"Troubleshooting","zh-CN":"故障排查"},

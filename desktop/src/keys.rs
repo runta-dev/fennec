@@ -6,12 +6,19 @@ use gpui_shell::action::ShellAction;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 static ACTIVE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+/// Keys the window handles itself rather than through the keymap: ⌘K goes
+/// to search from its key-down handler (app.rs), after a terminal had its
+/// chance at it, so it is not rebindable and stays out of `DEFAULTS`.
+const FIXED: &[(&str, &str)] = &[("cmd-k", "mod.open:picker")];
+
+/// How Settings › Keyboard shortcuts writes the keys for `action`.
 pub fn shortcut(action: &str) -> String {
-    ACTIVE
-        .get()
-        .into_iter()
-        .flat_map(|keys| keys.iter())
-        .filter(|(_, v)| v.as_str() == action)
+    let active = ACTIVE.get().into_iter().flat_map(|keys| keys.iter()).map(|(k, v)| (k.as_str(), v.as_str()));
+    FIXED
+        .iter()
+        .copied()
+        .chain(active)
+        .filter(|(_, v)| *v == action)
         .map(|(k, _)| {
             k.replace("cmd-", "⌘")
                 .replace("ctrl-", "⌃")
@@ -120,4 +127,14 @@ pub fn install(bindings: Bindings, cx: &mut App) {
             .into_iter()
             .map(|(key, action)| KeyBinding::new(&key, ShellAction::new(action), Some("Terminal"))),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    /// FEN-675: Settings › Keyboard shortcuts named only ⌘P for search while
+    /// the search field says ⌘K; both work.
+    #[test]
+    fn search_lists_the_key_its_field_shows() {
+        assert!(super::shortcut("mod.open:picker").starts_with("⌘K"));
+    }
 }

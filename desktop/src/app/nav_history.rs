@@ -78,6 +78,33 @@ impl FennecWindow {
         }
     }
 
+    /// FEN-675: Esc leaves Settings, a project's settings or its knowledge
+    /// the way their back arrow does. Not while a text field there has the
+    /// cursor (Esc belongs to it); the channel's box counts as none, since
+    /// those pages don't show it.
+    pub(super) fn escape_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let focused = window.focused(cx);
+        let typing = focused.as_ref().is_some_and(|f| {
+            f != &self.focus && f != &self.main.input.read(cx).focus_handle(cx)
+        });
+        // A dialog over the page (backup, close tabs) keeps Esc to itself.
+        if typing || self.archive.is_some() || self.close_others.is_some() {
+            return false;
+        }
+        match self.route.clone() {
+            Some(Route::AppSettings) => match self.app_preferences.previous.clone() {
+                Some(route) => self.go(route, window, cx),
+                None => {
+                    self.route = None;
+                    cx.notify();
+                }
+            },
+            Some(Route::Settings(id, _) | Route::Knowledge(id)) => self.go(Route::Project(id), window, cx),
+            _ => return false,
+        }
+        true
+    }
+
     /// ⌘[ (FEN-203); `back` false is ⌘]. FEN-318 took the title bar, and
     /// with it the arrows, away; the shortcuts remain.
     pub(super) fn go_history(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {

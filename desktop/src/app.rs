@@ -293,10 +293,11 @@ impl FennecWindow {
         let main = main_channel::MainState::new(window, cx);
         let mut subs = vec![
             Self::main_subscription(&main.input, window, cx),
-            cx.subscribe_in(&search, window, |_, _, ev: &InputEvent, _, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    cx.notify();
-                }
+            cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => cx.notify(),
+                // FEN-675: Enter opens the first project the search keeps.
+                InputEvent::PressEnter { .. } => this.open_search_hit(window, cx),
+                _ => {}
             }),
         ];
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
@@ -3228,6 +3229,16 @@ impl Render for FennecWindow {
             // Captured first: a focused reply box would otherwise copy its own empty selection.
             // Any click clears the window selection, so a non-empty one is what was just selected.
             .capture_action(cx.listener(|_, _: &gpui_base::input::Copy, window, cx| copy_selected_text(window, cx)))
+            // FEN-675: Esc in an empty search closes it; with text in it the
+            // field clears itself first. Captured: the field takes Esc as an
+            // action before any key-down listener hears it.
+            .capture_action(cx.listener(|this, _: &gpui_base::input::Escape, window, cx| {
+                let search = this.search.read(cx);
+                if search.value().is_empty() && search.focus_handle(cx).is_focused(window) {
+                    this.leave_search(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .capture_action(cx.listener(|this,_:&gpui_base::input::Paste,window,cx|{
                 if this.paste_request_image(window,cx){cx.stop_propagation();}
             }))
@@ -3298,6 +3309,13 @@ impl Render for FennecWindow {
                     && this.session_modal.as_ref().is_some_and(|m| m.tab == session_modal::ModalTab::Overview)
                 {
                     this.close_session_modal(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                // FEN-675: Esc on Settings, a project's settings or its
+                // knowledge does what their back arrow does, unless a text
+                // field there has the cursor.
+                if k.key == "escape" && this.escape_page(window, cx) {
                     cx.stop_propagation();
                     return;
                 }

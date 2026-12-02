@@ -283,6 +283,76 @@ fn sidebar_search_shows_its_field_and_filters_projects(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds("rail-queue-fennec").is_none());
 }
 
+/// FEN-675: without the mouse, ⌘K, a few letters and Enter open the
+/// project the search keeps first, with the cursor in its message box.
+#[gpui::test]
+fn enter_in_search_opens_the_first_project_it_keeps(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| app.update(cx, |app, cx| app.focus_search(window, cx)));
+    cx.run_until_parked();
+    cx.simulate_input("webs");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("website".into()))));
+    assert!(cx.debug_bounds("rail-search-field").is_none(), "the search closes");
+    cx.update(|window, cx| {
+        let app = app.read(cx);
+        assert!(app.search.read(cx).value().is_empty());
+        assert!(app.main.input.read(cx).focus_handle(cx).is_focused(window));
+    });
+    // Nothing kept: Enter stays put.
+    cx.update(|window, cx| app.update(cx, |app, cx| app.focus_search(window, cx)));
+    cx.simulate_input("nothing like it");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("website".into()))));
+}
+
+/// FEN-675: Esc in search clears it; Esc again closes the empty field and
+/// gives the cursor back to the message box (it used to stay there).
+#[gpui::test]
+fn escape_clears_the_search_then_closes_it(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| app.update(cx, |app, cx| app.focus_search(window, cx)));
+    cx.run_until_parked();
+    cx.simulate_input("webs");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(app.read(cx).search.read(cx).value().is_empty()));
+    assert!(cx.debug_bounds("rail-search-field").is_some(), "the first Esc only clears");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-search-field").is_none());
+    cx.update(|window, cx| {
+        let app = app.read(cx);
+        assert!(app.main.input.read(cx).focus_handle(cx).is_focused(window));
+    });
+    app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("fennec".into()))));
+}
+
+/// FEN-675: Esc leaves Settings and a project's settings the way their back
+/// arrow does.
+#[gpui::test]
+fn escape_leaves_settings_like_its_back_arrow(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| app.update(cx, |app, cx| app.open_app_settings(window, cx)));
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert!(app.route == Some(Route::AppSettings)));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("fennec".into()))));
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.go(Route::Settings("website".into(), crate::project_settings::Tab::General), window, cx);
+            app.focus.focus(window, cx);
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("website".into()))));
+}
+
 #[gpui::test]
 fn clicking_a_rail_queue_switches_to_it(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
