@@ -98,7 +98,7 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 					if body["auth_code"] != "test-code" || base64.RawURLEncoding.EncodeToString(hash[:]) != challenge || r.URL.Query().Get("grant_type") != "pkce" {
 						t.Error("invalid PKCE exchange")
 					}
-					ioJSON(w, `{"access_token":"supabase-secret","refresh_token":"unused-refresh"}`)
+					ioJSON(w, `{"access_token":"supabase-secret","refresh_token":"unused-refresh","provider_refresh_token":"apple-refresh-secret"}`)
 				case "/auth/v1/verify":
 					exchanges.Add(1)
 					if body["email"] != "person@example.com" || body["type"] != "email" {
@@ -110,6 +110,13 @@ func TestNativeAuthenticationCreatesKeyWithoutDeviceConsent(t *testing.T) {
 					}
 					ioJSON(w, `{"access_token":"supabase-secret"}`)
 				case "/v1/auth/session":
+					if provider == "apple" {
+						if body["apple_refresh_token"] != "apple-refresh-secret" {
+							t.Error("missing Apple token custody")
+						}
+					} else if _, exists := body["apple_refresh_token"]; exists {
+						t.Error("non-Apple provider token submitted for custody")
+					}
 					if r.Header.Get("Authorization") != "Bearer supabase-secret" {
 						t.Error("wrong session")
 					}

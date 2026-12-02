@@ -40,6 +40,7 @@ type nativeAttempt struct {
 	callbackUsed        bool
 	email               string
 	turnstileToken      string
+	provider            string
 }
 
 // DeepLinkRoute recognizes complete literal routes, never a scheme alone.
@@ -147,7 +148,7 @@ func (m *Manager) loginNativeWith(provider string, config NativeOAuthConfig, ema
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	oldCancel := m.cancel
 	m.cancel = func() { cancel(); oldCancel() }
-	a := &nativeAttempt{config: config, expires: time.Now().Add(10 * time.Minute), email: email, turnstileToken: turnstileToken}
+	a := &nativeAttempt{config: config, expires: time.Now().Add(10 * time.Minute), email: email, turnstileToken: turnstileToken, provider: provider}
 	verifier := make([]byte, 32)
 	if _, e := rand.Read(verifier); e != nil {
 		cancel()
@@ -292,19 +293,27 @@ func (m *Manager) exchangeNative(parent context.Context, epoch uint64, a *native
 	ctx, cancel := context.WithDeadline(parent, a.expires)
 	defer cancel()
 	var session struct {
-		AccessToken string `json:"access_token"`
+		AccessToken          string `json:"access_token"`
+		ProviderRefreshToken string `json:"provider_refresh_token"`
 	}
 	if e := m.loginRequest(ctx, "POST", a.config.AuthURL+"/auth/v1/token?grant_type=pkce", "", a.config.PublishableKey, map[string]string{"auth_code": code, "code_verifier": a.verifier}, &session); e != nil || session.AccessToken == "" {
 		m.fail(epoch, "authorization_failed")
 		return
 	}
-	m.registerNative(ctx, epoch, a, session.AccessToken)
+	appleRefreshToken := ""
+	if a.provider == "apple" {
+		appleRefreshToken = session.ProviderRefreshToken
+	}
+	m.registerNative(ctx, epoch, a, session.AccessToken, appleRefreshToken)
 }
 
-func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAttempt, token string) {
+func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAttempt, token, appleRefreshToken string) {
 	body := map[string]string{}
 	if a.attemptID != "" {
 		body["attempt_id"] = a.attemptID
+	}
+	if appleRefreshToken != "" {
+		body["apple_refresh_token"] = appleRefreshToken
 	}
 	if e := m.nativeRequest(ctx, a, "POST", "/v1/auth/session", token, body, nil); e != nil {
 		m.fail(epoch, "authorization_failed")
@@ -413,7 +422,7 @@ func (m *Manager) VerifyEmail(code string, epoch uint64) bool {
 			}
 			return
 		}
-		m.registerNative(ctx, epoch, a, session.AccessToken)
+		m.registerNative(ctx, epoch, a, session.AccessToken, "")
 	}()
 	return true
 }
