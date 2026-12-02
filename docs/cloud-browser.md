@@ -43,6 +43,20 @@ not displayed frame rate; background throttling prevents a smoothness claim.
 
 ## Setup
 
+On 2026-12-02, an authenticated production catalog read selected `clean` for a
+temporary managed runtime with 2 vCPU, 4 GiB RAM and 32 GiB disk. Its fresh Ubuntu
+24.04 installation already contained `Xtigervnc`, `google-chrome-stable`,
+`certutil` and `xauth`; `computer.Start` successfully launched a private browser
+as `runta` without running setup. The API does not expose the underlying bundle
+digest, so this validates the deployed `clean` selector, not a particular image
+digest. A background Desktop attempt through a test-only loopback SSH bridge
+did not obtain a rendered login result before the cleanup deadline. Fresh-machine
+Desktop login and the ordinary managed connection path remain unverified.
+The runtime was created at 20:29:56 and deletion was confirmed by an API 404 at
+20:47:59 (UTC+8), within the owner's one-machine, US$1, 30-minute authorization.
+No second runtime was created. This is separate from the successful existing-
+machine Desktop synthetic login and native focus/scroll regression checks.
+
 For an existing Debian or Ubuntu machine:
 
 ```sh
