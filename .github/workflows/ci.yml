@@ -18,6 +18,8 @@ jobs:
       - run: make test
       - name: Owner latency budgets (isolated, without race instrumentation)
         run: make test-owner-performance
+      - name: Board operation budgets (FEN-600 performance guard)
+        run: make test-board-performance
       - run: make build
       - run: make check-ui
       - run: make test-connector

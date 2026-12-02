@@ -527,6 +527,38 @@ impl FennecWindow {
                 self.show_channel(window, cx);
                 cx.notify();
             }
+            // FEN-600: a thread's session modal, a side tab (sessions,
+            // agenda, ingestions) or a scroll through the shown channel.
+            (Some("measure-interaction"), Some("thread"), Some(n)) if crate::shot::background() => {
+                if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
+                    crate::interaction::begin_view("thread", &project, &format!("session-overview-reveal-{n}"), false);
+                    self.open_thread(project, n, window, cx);
+                    cx.notify();
+                }
+            }
+            (Some("measure-interaction"), Some("tab"), Some(which)) if crate::shot::background() => {
+                let (operation, marker, tab) = match which {
+                    "agenda" => ("roadmap", "agenda-reveal-", SideTab::Agenda),
+                    "ingestions" => ("routines", "senses-reveal-", SideTab::Ingestions),
+                    _ => ("sessions", "sessions-reveal-", SideTab::Sessions),
+                };
+                if let Some(project) = self.project_id() {
+                    crate::interaction::begin_view(operation, &project, marker, false);
+                    self.side_tab = tab;
+                    match tab {
+                        SideTab::Ingestions => self.ingestions_tab_opened(cx),
+                        SideTab::Agenda => self.agenda_tab_opened(cx),
+                        _ => self.sessions_tab_opened(cx),
+                    }
+                    cx.notify();
+                }
+            }
+            (Some("measure-interaction"), Some("scroll"), Some(frames)) if crate::shot::background() => {
+                if let Some(project) = self.main.project.clone() {
+                    crate::interaction::begin_scroll(&project, 120.0, frames.parse().unwrap_or(120));
+                    cx.notify();
+                }
+            }
             (Some("measure-interaction"), Some("send"), Some(text))
                 if crate::shot::background() => {
                 if let Some(project) = self.main.project.clone() {

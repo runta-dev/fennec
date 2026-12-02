@@ -9,6 +9,10 @@ build:
 	go build -trimpath -o bin/fennec .
 test:
 	go test -race ./...
+.PHONY: test-board-performance
+# FEN-600: board operations behind send/open/scroll at a real account's size.
+test-board-performance:
+	FENNEC_BOARD_PERF=1 go test ./internal/board -run '^TestBoardOperationBudgets$$' -count=1 -v
 .PHONY: test-owner-performance
 test-owner-performance:
 	FENNEC_OWNER_PERF=1 go test ./internal/agents/owner -run '^TestOverheadUnderTenMilliseconds$$' -count=3 -v

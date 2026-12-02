@@ -74,6 +74,7 @@ pub(crate) fn test_tmp() -> std::path::PathBuf {
 }
 
 fn main() {
+    let process_start = std::time::Instant::now();
     panic_log::install();
     // FEN-368: frames/s and frame times, see bench.rs.
     bench::start();
@@ -86,6 +87,11 @@ fn main() {
                 .unwrap_or_else(|_| "warn,fennec_desktop=info".into()),
         )
         .init();
+    // FEN-600: the benchmark's cold start, from here to the first channel
+    // row drawn (background test windows only).
+    if shot::background() && std::env::var_os("FENNEC_DESKTOP_MEASURE_COLD_START").is_some() {
+        interaction::begin_at("cold_start", "", false, process_start);
+    }
     // Buttons and links keep the arrow cursor (cursor.rs).
     gpui::Application::with_platform(cursor::platform(gpui_platform::current_platform(false)))
         .with_assets(ui::Assets)

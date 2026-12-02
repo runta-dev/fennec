@@ -84,14 +84,36 @@ pub fn call(method: &str, path: &str) -> Option<anyhow::Result<Value>> {
         fixture["writes"]
             .get(format!("{method} {path}"))
             .cloned()
+            .map(|reply| fresh_message(path, reply))
             .ok_or_else(|| anyhow::anyhow!("Visual preview is read-only"))
     } else {
         fixture["responses"]
             .get(path)
+            .or_else(|| prefixed(fixture, path))
             .cloned()
             .map(|value| with_statuses(path, value))
             .ok_or_else(|| anyhow::anyhow!("No preview fixture for {path}"))
     })
+}
+/// FEN-600: each post to a channel gets its own id (the fixture's plus how
+/// many went before), as the board would give it.
+fn fresh_message(path: &str, mut reply: Value) -> Value {
+    static POSTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if path.ends_with("/main/messages") && let Some(id) = reply["id"].as_u64() {
+        reply["id"] = Value::from(id + POSTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    }
+    reply
+}
+/// FEN-600: `"prefixes": {"<path prefix>": <reply>}` answers reads whose path
+/// carries a stamp or id (long polls, deltas) by their longest matching
+/// prefix; pair them with `delays` so a long poll waits as it would.
+fn prefixed<'a>(fixture: &'a Value, path: &str) -> Option<&'a Value> {
+    fixture["prefixes"]
+        .as_object()?
+        .iter()
+        .filter(|(prefix, _)| path.starts_with(prefix.as_str()))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map(|(_, value)| value)
 }
 /// FEN-434: `"swap_pin": 0.5` holds every `Swap` transition (status text,
 /// skeleton crossfade) at that point, for screenshots of the motion.
