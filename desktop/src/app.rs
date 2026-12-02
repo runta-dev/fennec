@@ -1139,7 +1139,8 @@ impl FennecWindow {
         }
         match requests {
             Some((id, Ok(mut list))) => {
-                if let Some(state) = self.request_lists.get_mut(&id) {
+                if !crate::preview::active() {
+                    let state = self.request_lists.entry(id.clone()).or_default();
                     state.fallback = list.clone();
                     if !state.legacy {
                         if let Some(project) = refresh_requests { self.refresh_request_list(project, cx); }

@@ -52,7 +52,7 @@ func (r MainReply) Compose() (string, []ReviewItem, []int) {
 	var anchors []ReviewItem
 	reviews := slices.Clone(r.Reviews)
 	add := func(text string) bool {
-		text = strings.TrimSpace(text)
+		text = strings.TrimSpace(publicReportText(text))
 		if text == "" {
 			return false
 		}
