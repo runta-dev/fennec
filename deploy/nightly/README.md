@@ -20,7 +20,7 @@ The source is the main SHA at the start of the run. Its Check workflow must pass
 
 GitHub releases use `--prerelease --latest=false`. `release-r2.yml` publishes `fennec/nightly.json`, never `fennec/latest.json`. Download at `https://runfennec.com/download/fennec/nightly` (or the alias `fennec.runta.com`); append `/checksums` or `/zip` for those files. The public DMG is downloaded again and checked before recording the successful source SHA in `/root/.local/state/fennec-nightly/success-sha`. An unchanged main skips the next build. Retrying after partial publication reuses the existing release and retries the R2 synchronization.
 
-The updater still uses GitHub's stable `/releases/latest` endpoint and rejects prereleases. There is no nightly channel selector; nightly users install manually. Do not change stable users' preferences or feed URLs.
+The updater still uses GitHub's `/releases/latest` endpoint, which excludes prereleases. There is no nightly channel selector; nightly users install manually. The installed nightly also keeps the stable feed and can offer a stable version when its semantic version compares newer; choosing that update returns to stable. Do not change users' preferences or feed URLs.
 
 Every run dispatches the `macOS nightly` result workflow on Fennec main. Failures exit nonzero there, with the build URL, so the existing main CI failure sensor can handle them. Inspect that workflow, the linked errand build, `Publish release downloads to R2`, and the cloud journal. A failure to report (for example an expired cloud GitHub login) also fails the systemd service; restore the login and rerun the service. State and per-version verification files are retained under `/root/.local/state/fennec-nightly/`.
 
