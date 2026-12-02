@@ -126,13 +126,29 @@ impl PasteSource {
     }
 }
 
-fn paste_source_from_path(path: PathBuf) -> Option<PasteSource> {
-    let meta = std::fs::metadata(&path).ok()?;
+fn paste_source_from_path(path: PathBuf) -> Result<PasteSource, &'static str> {
+    let meta = std::fs::metadata(&path).map_err(|e| {
+        tracing::warn!("attach file metadata failed ({}): {e}", path.display());
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => "attachment_permission",
+            std::io::ErrorKind::NotFound => "attachment_not_found",
+            _ => "attachment_error",
+        }
+    })?;
+    if meta.is_dir() {
+        return Err("attachment_folder");
+    }
     if !meta.is_file() {
-        return None;
+        return Err("attachment_error");
     }
     if is_image_path(&path) {
-        return Some(PasteSource::ImageFile(path));
+        return Ok(PasteSource::ImageFile(path));
+    }
+    if meta.len() == 0 {
+        return Err("attachment_empty");
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err("attachment_too_large");
     }
     let name = path
         .file_name()
@@ -140,11 +156,49 @@ fn paste_source_from_path(path: PathBuf) -> Option<PasteSource> {
         .filter(|s| !s.is_empty())
         .unwrap_or("file")
         .to_owned();
-    Some(PasteSource::File {
+    Ok(PasteSource::File {
         path,
         name,
         size: meta.len(),
     })
+}
+
+fn classify_import_error(msg: &str) -> &'static str {
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("too_large") || lower.contains("8 mb") || lower.contains("too large") {
+        "attachment_too_large"
+    } else if lower.contains("empty_file") || lower.contains("empty files") {
+        "attachment_empty"
+    } else if lower.contains("permission_denied") || lower.contains("permission") {
+        "attachment_permission"
+    } else if lower.contains("not_found") || lower.contains("not found") {
+        "attachment_not_found"
+    } else if lower.contains("isn't running")
+        || lower.contains("scope not loaded")
+        || lower.contains("connection refused")
+        || lower.contains("broken pipe")
+        || lower.contains("timed out")
+    {
+        "attachment_disconnected"
+    } else {
+        "attachment_error"
+    }
+}
+
+fn collect_paste_paths(paths: impl IntoIterator<Item = PathBuf>) -> (Vec<PasteSource>, Option<&'static str>) {
+    let mut sources = Vec::new();
+    let mut first_error = None;
+    for path in paths {
+        match paste_source_from_path(path) {
+            Ok(source) => sources.push(source),
+            Err(err) => {
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+            }
+        }
+    }
+    (sources, first_error)
 }
 
 pub(super) fn file_icon_name(media_type: &str, name: &str) -> &'static str {
@@ -206,27 +260,76 @@ pub(super) fn file_icon_name(media_type: &str, name: &str) -> &'static str {
     }
 }
 
-fn import_file(path: PathBuf) -> Result<board::Attachment, &'static str> {
-    let meta = std::fs::metadata(&path).map_err(|_| "attachment_error")?;
-    if !meta.is_file() || meta.len() == 0 {
-        return Err("attachment_error");
-    }
-    if meta.len() > MAX_FILE_BYTES {
-        return Err("attachment_too_large");
-    }
-    let value = board::control_call(
-        "board.attachment.import",
-        serde_json::json!({"path": path, "kind": "file"}),
-    )
-    .map_err(|e| {
-        let msg = format!("{e:#}");
-        if msg.contains("too_large") || msg.contains("8 MB") {
-            "attachment_too_large"
-        } else {
-            "attachment_error"
+fn import_file(path: PathBuf, name: String) -> Result<board::Attachment, &'static str> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(&path).map_err(|e| {
+        tracing::warn!("attach file open failed ({}): {e}", path.display());
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => "attachment_permission",
+            std::io::ErrorKind::NotFound => "attachment_not_found",
+            _ => "attachment_error",
         }
     })?;
-    serde_json::from_value(value).map_err(|_| "attachment_error")
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            tracing::warn!("attach file read failed ({}): {e}", path.display());
+            match e.kind() {
+                std::io::ErrorKind::PermissionDenied => "attachment_permission",
+                _ => "attachment_error",
+            }
+        })?;
+    if bytes.is_empty() {
+        return Err("attachment_empty");
+    }
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err("attachment_too_large");
+    }
+    // Stage into a private temporary file (like import_image) so the daemon
+    // can always read it even when macOS TCC restricts the daemon from reading
+    // the original folder directly.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let staged = std::env::temp_dir().join(format!(
+        "fennec-file-{}-{stamp}.bin",
+        std::process::id()
+    ));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let result = (|| {
+        let mut out = options.open(&staged).map_err(|e| {
+            tracing::warn!("attach file stage open failed ({}): {e}", staged.display());
+            "attachment_error"
+        })?;
+        out.write_all(&bytes).map_err(|e| {
+            tracing::warn!("attach file stage write failed ({}): {e}", staged.display());
+            "attachment_error"
+        })?;
+        drop(out);
+        let value = board::control_call(
+            "board.attachment.import",
+            serde_json::json!({"path": staged, "kind": "file", "name": name}),
+        )
+        .map_err(|e| {
+            let msg = format!("{e:#}");
+            tracing::warn!("board.attachment.import failed ({name}): {msg}");
+            classify_import_error(&msg)
+        })?;
+        serde_json::from_value(value).map_err(|e| {
+            tracing::warn!("board.attachment.import decode failed ({name}): {e}");
+            "attachment_error"
+        })
+    })();
+    let _ = std::fs::remove_file(&staged);
+    result
 }
 
 fn open_path_with_system(path: &std::path::Path) -> bool {
@@ -382,19 +485,18 @@ impl FennecWindow {
             return false;
         };
         let mut file_sources = Vec::new();
+        let mut first_error = None;
         let mut image_source = None;
         for entry in clipboard.into_entries() {
             match entry {
                 // Prefer real file paths over clipboard image thumbnails:
                 // Finder puts both the file URL and its icon image on the pasteboard.
                 ClipboardEntry::ExternalPaths(files) if !files.paths().is_empty() => {
-                    file_sources.extend(
-                        files
-                            .paths()
-                            .iter()
-                            .cloned()
-                            .filter_map(paste_source_from_path),
-                    );
+                    let (sources, err) = collect_paste_paths(files.paths().iter().cloned());
+                    file_sources.extend(sources);
+                    if first_error.is_none() {
+                        first_error = err;
+                    }
                 }
                 ClipboardEntry::Image(image) if image_source.is_none() => {
                     image_source = Some(PasteSource::Image(image.bytes));
@@ -404,12 +506,20 @@ impl FennecWindow {
         }
         let sources = if !file_sources.is_empty() {
             file_sources
+        } else if let Some(err) = first_error {
+            self.request_images.errors.insert(key, err);
+            cx.notify();
+            return true;
         } else if let Some(image) = image_source {
             vec![image]
         } else {
             return false;
         };
-        self.add_draft_images(key, sources, window, cx);
+        self.add_draft_images(key.clone(), sources, window, cx);
+        if let Some(err) = first_error {
+            self.request_images.errors.entry(key).or_insert(err);
+            cx.notify();
+        }
         true
     }
 
@@ -424,14 +534,13 @@ impl FennecWindow {
         if crate::preview::active() {
             return;
         }
-        let sources: Vec<PasteSource> = paths
-            .paths()
-            .iter()
-            .cloned()
-            .filter_map(paste_source_from_path)
-            .collect();
+        let (sources, first_error) = collect_paste_paths(paths.paths().iter().cloned());
         if !sources.is_empty() {
-            self.add_draft_images(key, sources, window, cx);
+            self.add_draft_images(key.clone(), sources, window, cx);
+        }
+        if let Some(err) = first_error {
+            self.request_images.errors.entry(key).or_insert(err);
+            cx.notify();
         }
     }
 
@@ -451,14 +560,19 @@ impl FennecWindow {
             let Ok(Ok(Some(paths))) = selected.await else {
                 return;
             };
-            let sources: Vec<PasteSource> = paths
-                .into_iter()
-                .filter_map(paste_source_from_path)
-                .collect();
-            if sources.is_empty() {
+            let (sources, first_error) = collect_paste_paths(paths);
+            if sources.is_empty() && first_error.is_none() {
                 return;
             }
-            let _ = this.update_in(cx, |this, window, cx| this.add_draft_images(key, sources, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !sources.is_empty() {
+                    this.add_draft_images(key.clone(), sources, window, cx);
+                }
+                if let Some(err) = first_error {
+                    this.request_images.errors.entry(key).or_insert(err);
+                    cx.notify();
+                }
+            });
         }));
     }
 
@@ -498,7 +612,7 @@ impl FennecWindow {
                 if *size == 0 {
                     self.request_images
                         .errors
-                        .insert(project.clone(), "attachment_error");
+                        .insert(project.clone(), "attachment_empty");
                     continue;
                 }
             }
@@ -519,10 +633,12 @@ impl FennecWindow {
             let scope = scope.clone();
             self._tasks.push(cx.spawn_in(window, async move |this, cx| {
                 let result: Result<board::Attachment, &'static str> = match source {
-                    PasteSource::File { path, .. } => {
+                    PasteSource::File { path, name, .. } => {
                         let worker_scope = scope.clone();
-                        cx.background_spawn(async move { worker_scope.run(|| import_file(path)) })
-                            .await
+                        cx.background_spawn(async move {
+                            worker_scope.run(|| import_file(path, name))
+                        })
+                        .await
                     }
                     image_source => {
                         match cx.background_spawn(async move { image_source.image_bytes() }).await {
@@ -1233,7 +1349,10 @@ pub(super) fn file_url_path(url: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_icon_name, file_url_path, hits_image, preview};
+    use super::{
+        classify_import_error, collect_paste_paths, file_icon_name, file_url_path, hits_image,
+        paste_source_from_path, preview, PasteSource, MAX_FILE_BYTES,
+    };
     use crate::board::{format_bytes, Attachment};
     use gpui::{bounds, point, px, size};
     use std::path::PathBuf;
@@ -1322,5 +1441,55 @@ mod tests {
             ..Default::default()
         };
         assert!(img.is_image());
+    }
+
+    #[test]
+    fn paste_and_drop_paths_report_specific_errors() {
+        let dir = std::env::temp_dir().join(format!("fen537-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let pdf = dir.join("brief.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4\nhello").unwrap();
+        assert!(matches!(
+            paste_source_from_path(pdf.clone()),
+            Ok(PasteSource::File { ref name, size: 14, .. }) if name == "brief.pdf"
+        ));
+
+        let png = dir.join("shot.png");
+        std::fs::write(&png, b"\x89PNG").unwrap();
+        assert!(matches!(
+            paste_source_from_path(png.clone()),
+            Ok(PasteSource::ImageFile(_))
+        ));
+
+        let empty = dir.join("empty.txt");
+        std::fs::write(&empty, b"").unwrap();
+        assert_eq!(paste_source_from_path(empty.clone()).err(), Some("attachment_empty"));
+
+        let big = dir.join("big.bin");
+        std::fs::write(&big, vec![0u8; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        assert_eq!(paste_source_from_path(big.clone()).err(), Some("attachment_too_large"));
+
+        let subdir = dir.join("folder");
+        std::fs::create_dir_all(&subdir).unwrap();
+        assert_eq!(paste_source_from_path(subdir.clone()).err(), Some("attachment_folder"));
+
+        let missing = dir.join("nope.txt");
+        assert_eq!(paste_source_from_path(missing.clone()).err(), Some("attachment_not_found"));
+
+        let (sources, err) = collect_paste_paths([pdf, empty, png]);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(err, Some("attachment_empty"));
+
+        assert_eq!(classify_import_error("Use a file up to 8 MB"), "attachment_too_large");
+        assert_eq!(classify_import_error("Empty files cannot be attached"), "attachment_empty");
+        assert_eq!(classify_import_error("No permission to read this file"), "attachment_permission");
+        assert_eq!(classify_import_error("File not found"), "attachment_not_found");
+        assert_eq!(classify_import_error("Fennec isn't running"), "attachment_disconnected");
+        assert_eq!(classify_import_error("queue scope not loaded"), "attachment_disconnected");
+        assert_eq!(classify_import_error("something else"), "attachment_error");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -35,6 +35,9 @@ const MaxAttachments = 8
 // ErrTooLarge reports an attachment that exceeds MaxImageBytes / MaxFileBytes.
 var ErrTooLarge = errors.New("attachment too large")
 
+// ErrEmpty reports a zero-byte file attachment.
+var ErrEmpty = errors.New("attachment is empty")
+
 var attachmentID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var attachmentMediaType = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$`)
 var safeFileExt = regexp.MustCompile(`^\.[a-z0-9]{1,12}$`)
@@ -229,6 +232,13 @@ func (s Store) ImportAttachment(path string) (Attachment, error) {
 // ImportFile stores a non-image regular file (PDF, text, log, zip, code, etc.)
 // content-addressed in the board's attachments directory.
 func (s Store) ImportFile(path string) (Attachment, error) {
+	return s.ImportFileNamed(path, "")
+}
+
+// ImportFileNamed is ImportFile with an explicit display name, used when the
+// desktop app stages a file into a temporary path so the daemon can read it
+// regardless of macOS folder TCC permissions.
+func (s Store) ImportFileNamed(path, name string) (Attachment, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return Attachment{}, err
@@ -239,7 +249,7 @@ func (s Store) ImportFile(path string) (Attachment, error) {
 		return Attachment{}, ErrInvalid
 	}
 	if info.Size() == 0 {
-		return Attachment{}, ErrInvalid
+		return Attachment{}, ErrEmpty
 	}
 	if info.Size() > MaxFileBytes {
 		return Attachment{}, ErrTooLarge
@@ -249,13 +259,15 @@ func (s Store) ImportFile(path string) (Attachment, error) {
 		return Attachment{}, err
 	}
 	if len(data) == 0 {
-		return Attachment{}, ErrInvalid
+		return Attachment{}, ErrEmpty
 	}
 	if len(data) > MaxFileBytes {
 		return Attachment{}, ErrTooLarge
 	}
-	name := sanitizeFileName(filepath.Base(path))
-	return s.SaveFile(name, "", data)
+	if strings.TrimSpace(name) == "" {
+		name = filepath.Base(path)
+	}
+	return s.SaveFile(sanitizeFileName(name), "", data)
 }
 
 // SaveFile stores raw file bytes content-addressed under the board's
