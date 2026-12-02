@@ -158,3 +158,23 @@ Fennec draws ```mermaid fences in Markdown as diagrams (FEN-264).
 - Fennec for iPhone: mermaid 12.4.0 (https://github.com/mermaid-js/mermaid),
   MIT, `dist/mermaid.min.js` copied unchanged into `ios/Vendor/mermaid/` with
   its license in `ios/Vendor/mermaid/LICENSE`.
+
+## Wrapped agent brand assets
+
+`internal/wrapped/render/assets/` bundles official vendor marks for nominative
+product identification in `fen wrapped` (no affiliation or endorsement is
+implied; marks remain property of their respective owners):
+
+- Pi (`pi.svg`): Primary logo SVG from Pi's official press kit
+  (https://pi.dev/press-kit, https://pi.dev/logo.svg; repository
+  https://github.com/earendil-works/pi, MIT License, Copyright 2026 Earendil Inc.),
+  with outer `viewBox` padding trimmed from `0 0 800 800` to `120 120 560 560`
+  (original paths and colors unchanged).
+- Kimi Code (`kimi.png`): Official 128x128 brand icon from Moonshot's Kimi Code
+  repository
+  (https://raw.githubusercontent.com/MoonshotAI/kimi-code/main/apps/vscode/webview-ui/public/kimi-logo.png,
+  MIT License, Copyright 2026 Moonshot).
+- Antigravity (`antigravity.svg`): Official full-color icon SVG from Google
+  Antigravity Press Assets
+  (https://antigravity.google/press/,
+  https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg).

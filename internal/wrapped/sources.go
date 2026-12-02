@@ -290,9 +290,10 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 				seenRequest[r.RequestID] = r.RequestID != ""
 				t := Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheCreation,
 					Total: u.Input + u.Output + u.CacheRead + u.CacheCreation}
-				data.addTokens(r.Message.Model, t)
+				ms := timeMS(r.Timestamp)
+				data.addTokensAt(ms, r.Message.Model, t)
 				if t != (Tokens{}) {
-					toks = append(toks, tokenEvent{timeMS(r.Timestamp), t})
+					toks = append(toks, tokenEvent{ms, t})
 				}
 			}
 			return false
@@ -368,7 +369,7 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 						folder = projectKey("folder", r.Payload.Cwd)
 					case r.Type == "turn_context" && r.Payload.Model != "":
 						model = r.Payload.Model
-						if inYear(timeMS(r.Timestamp)) && (r.Payload.TurnID == "" || !seenTurn[r.Payload.TurnID]) {
+						if !isNonUserModel(model) && inYear(timeMS(r.Timestamp)) && (r.Payload.TurnID == "" || !seenTurn[r.Payload.TurnID]) {
 							seenTurn[r.Payload.TurnID] = r.Payload.TurnID != ""
 							uses = append(uses, modelUse{timeMS(r.Timestamp), model})
 						}
@@ -392,9 +393,10 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 							// Codex counts cached input inside input_tokens, and its
 							// total is input plus output.
 							t := Tokens{Input: d.Input - d.Cached, CacheRead: d.Cached, Output: d.Output, Total: d.Total}
-							tokens.addTokens(model, t)
+							ms := timeMS(r.Timestamp)
+							tokens.addTokensAt(ms, model, t)
 							if t != (Tokens{}) {
-								toks = append(toks, tokenEvent{timeMS(r.Timestamp), t})
+								toks = append(toks, tokenEvent{ms, t})
 							}
 						}
 					}
@@ -424,9 +426,7 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 	for _, key := range order {
 		r := byID[key]
 		data.sessions = append(data.sessions, r.s)
-		for model, t := range r.tokens.tokens {
-			data.addTokens(model, t)
-		}
+		data.mergeTokens(r.tokens)
 	}
 	return data
 }
@@ -485,7 +485,9 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 			if raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "usage.json")); err == nil {
 				var usage any
 				if json.Unmarshal(raw, &usage) == nil {
-					grokUsage(usage, meta.Model, data.addTokens)
+					grokUsage(usage, meta.Model, func(model string, t Tokens) {
+						data.addTokensAt(created, model, t)
+					})
 				}
 			}
 		}
@@ -676,8 +678,9 @@ func collectCursor(home string, inYear func(int64) bool) agentData {
 			if err != nil {
 				continue
 			}
-			for id, s := range cursorSessions(db, inYear) {
-				add(id, cursorCandidate{s: s, source: "0:" + file})
+			for id, cand := range cursorSessions(db, inYear) {
+				cand.source = "0:" + file
+				add(id, cand)
 			}
 			db.Close()
 		}
@@ -744,9 +747,7 @@ func collectCursor(home string, inYear func(int64) bool) agentData {
 	for _, id := range ids {
 		c := byID[id]
 		data.sessions = append(data.sessions, c.s)
-		for model, t := range c.tokens.tokens {
-			data.addTokens(model, t)
-		}
+		data.mergeTokens(c.tokens)
 	}
 	return data
 }
@@ -864,7 +865,7 @@ func cursorCLISession(store *runtime.CursorStore, sidecar runtime.CursorSidecarM
 				if useModel == "" {
 					useModel = store.Meta.LastUsedModel
 				}
-				tokens.addTokens(useModel, t)
+				tokens.addTokensAt(when, useModel, t)
 				s.tokens = append(s.tokens, tokenEvent{when, t})
 			}
 		case "tool":
@@ -902,7 +903,7 @@ func cursorCLISession(store *runtime.CursorStore, sidecar runtime.CursorSidecarM
 				usageTime = s.times[0]
 			}
 			if inYear(usageTime) {
-				tokens.addTokens(store.Meta.LastUsedModel, t)
+				tokens.addTokensAt(usageTime, store.Meta.LastUsedModel, t)
 				s.tokens = append(s.tokens, tokenEvent{usageTime, t})
 			}
 		}
@@ -1042,15 +1043,18 @@ func parseCursorUsage(raw json.RawMessage) (Tokens, bool) {
 	return t, true
 }
 
-func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
+func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandidate {
 	created := map[string]int64{}
 	subagent, aborted := map[string]bool{}, map[string]bool{}
 	space := map[string]string{}
+	composerModel := map[string]string{}
 	type cursorEvent struct {
 		event
 		key   string
 		words int
 		units int
+		model string
+		toks  Tokens
 	}
 	timeline := map[string][]cursorEvent{}
 	// last is each conversation's latest bubble: time, then key, so ties
@@ -1078,6 +1082,9 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 			Space    *struct {
 				ID string `json:"id"`
 			} `json:"workspaceIdentifier"`
+			ModelConfig *struct {
+				ModelName string `json:"modelName"`
+			} `json:"modelConfig"`
 		}
 		id := strings.TrimPrefix(key, "composerData:")
 		if json.Unmarshal(value, &c) == nil {
@@ -1086,6 +1093,9 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 			aborted[id] = c.Status == "aborted"
 			if c.Space != nil {
 				space[id] = projectKey("cursor-workspace", c.Space.ID)
+			}
+			if c.ModelConfig != nil && c.ModelConfig.ModelName != "" {
+				composerModel[id] = c.ModelConfig.ModelName
 			}
 		}
 	}
@@ -1113,6 +1123,12 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 			ModelInfo *struct {
 				ModelName string `json:"modelName"`
 			} `json:"modelInfo"`
+			TokenCount *struct {
+				InputTokens      int64 `json:"inputTokens"`
+				OutputTokens     int64 `json:"outputTokens"`
+				CacheReadTokens  int64 `json:"cacheReadTokens"`
+				CacheWriteTokens int64 `json:"cacheWriteTokens"`
+			} `json:"tokenCount"`
 			Tool *struct {
 				Status string `json:"status"`
 			} `json:"toolFormerData"`
@@ -1134,8 +1150,25 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 			byComposer[parts[1]] = s
 		}
 		s.times = append(s.times, when)
-		if b.Type == 1 && b.ModelInfo != nil && b.ModelInfo.ModelName != "" {
-			s.models = append(s.models, modelUse{when, b.ModelInfo.ModelName})
+		bubbleModel := ""
+		if b.ModelInfo != nil {
+			bubbleModel = b.ModelInfo.ModelName
+		}
+		if b.Type == 1 && bubbleModel != "" {
+			s.models = append(s.models, modelUse{when, bubbleModel})
+		}
+		var bubbleToks Tokens
+		if tc := b.TokenCount; tc != nil && tc.InputTokens >= 0 && tc.OutputTokens >= 0 && tc.CacheReadTokens >= 0 && tc.CacheWriteTokens >= 0 {
+			total := tc.InputTokens + tc.OutputTokens + tc.CacheReadTokens + tc.CacheWriteTokens
+			if total > 0 {
+				bubbleToks = Tokens{
+					Input:      tc.InputTokens,
+					Output:     tc.OutputTokens,
+					CacheRead:  tc.CacheReadTokens,
+					CacheWrite: tc.CacheWriteTokens,
+					Total:      total,
+				}
+			}
 		}
 		if b.Tool != nil {
 			s.pain.toolCalls++
@@ -1146,7 +1179,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 				s.pain.cancelled++
 			}
 		}
-		e := cursorEvent{event{when, 'a', b.Steer}, key, 0, 0}
+		e := cursorEvent{event: event{when, 'a', b.Steer}, key: key, model: bubbleModel, toks: bubbleToks}
 		switch {
 		case b.Type == 1:
 			e.kind, e.words, e.units = 'u', words(b.Text), Units(b.Text)
@@ -1164,9 +1197,10 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 			s.replies++
 		}
 	}
-	sessions := make(map[string]session, len(byComposer))
+	sessions := make(map[string]cursorCandidate, len(byComposer))
 	for id, ptr := range byComposer {
 		s := *ptr
+		var tokens agentData
 		if aborted[id] {
 			s.pain.interrupted = 1
 		}
@@ -1179,15 +1213,41 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]session {
 			}
 			return events[i].key < events[j].key
 		})
-		for _, e := range events {
+		lastModel := ""
+		for i, e := range events {
 			s.events = append(s.events, e.event)
 			if e.kind == 'u' {
 				s.userWords = append(s.userWords, e.words)
 				s.userTimes = append(s.userTimes, e.ms)
 				s.userUnits = append(s.userUnits, e.units)
 			}
+			if e.model != "" {
+				lastModel = e.model
+			}
+			if e.toks.Total > 0 {
+				useModel := e.model
+				if useModel == "" {
+					useModel = lastModel
+				}
+				if useModel == "" {
+					for j := i + 1; j < len(events); j++ {
+						if events[j].model != "" {
+							useModel = events[j].model
+							break
+						}
+					}
+				}
+				if useModel == "" {
+					useModel = composerModel[id]
+				}
+				tokens.addTokensAt(e.ms, useModel, e.toks)
+				s.tokens = append(s.tokens, tokenEvent{e.ms, e.toks})
+			}
 		}
-		sessions[id] = s
+		if len(s.models) == 0 && composerModel[id] != "" && len(events) > 0 {
+			s.models = append(s.models, modelUse{events[0].ms, composerModel[id]})
+		}
+		sessions[id] = cursorCandidate{s: s, tokens: tokens}
 	}
 	return sessions
 }
@@ -1258,9 +1318,10 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 			if u := r.Message.Usage; r.Type == "message" && r.Message.Role == "assistant" && u != nil && inYear(timeMS(r.Timestamp)) {
 				t := Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
 					Total: u.Input + u.Output + u.CacheRead + u.CacheWrite}
-				data.addTokens(r.Message.Model, t)
+				ms := timeMS(r.Timestamp)
+				data.addTokensAt(ms, r.Message.Model, t)
 				if t != (Tokens{}) {
-					toks = append(toks, tokenEvent{timeMS(r.Timestamp), t})
+					toks = append(toks, tokenEvent{ms, t})
 				}
 			}
 			return false

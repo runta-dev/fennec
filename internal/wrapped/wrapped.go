@@ -84,6 +84,8 @@ type Stats struct {
 	// never estimated from words.
 	Tokens        *Tokens           `json:"tokens,omitempty"`
 	TokensByModel map[string]Tokens `json:"tokens_by_model,omitempty"`
+	// TokensByMonth maps YYYY-MM to each model's total tokens that month.
+	TokensByMonth map[string]map[string]int64 `json:"tokens_by_month,omitempty"`
 	// Models is which model answered, from the agent's own records; agents
 	// that record none list "models" in Unavailable.
 	Models *ModelStats `json:"models,omitempty"`
@@ -142,9 +144,16 @@ type session struct {
 	tokens               []tokenEvent // this session's share of the token total
 }
 
+type modelToken struct {
+	ms    int64
+	model string
+	total int64
+}
+
 type agentData struct {
 	sessions    []session
 	tokens      map[string]Tokens
+	modelTokens []modelToken
 	unavailable []string
 }
 
@@ -159,6 +168,44 @@ func (a *agentData) addTokens(model string, t Tokens) {
 	sum := a.tokens[model]
 	sum.add(t)
 	a.tokens[model] = sum
+}
+
+func (a *agentData) addTokensAt(ms int64, model string, t Tokens) {
+	if t == (Tokens{}) {
+		return
+	}
+	a.addTokens(model, t)
+	if ms > 0 && t.Total > 0 {
+		a.modelTokens = append(a.modelTokens, modelToken{ms: ms, model: modelName(model), total: t.Total})
+	}
+}
+
+func (a *agentData) mergeTokens(other agentData) {
+	for model, t := range other.tokens {
+		a.addTokens(model, t)
+	}
+	a.modelTokens = append(a.modelTokens, other.modelTokens...)
+}
+
+func summarizeTokensByMonth(events []modelToken, loc *time.Location) map[string]map[string]int64 {
+	if len(events) == 0 {
+		return nil
+	}
+	months := map[string]map[string]int64{}
+	for _, ev := range events {
+		if ev.ms <= 0 || ev.total <= 0 {
+			continue
+		}
+		month := time.UnixMilli(ev.ms).In(loc).Format("2006-01")
+		if months[month] == nil {
+			months[month] = map[string]int64{}
+		}
+		months[month][modelName(ev.model)] += ev.total
+	}
+	if len(months) == 0 {
+		return nil
+	}
+	return months
 }
 
 var modelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -207,6 +254,7 @@ func Collect(home string, opt Options) Report {
 			continue
 		}
 		stats.TokensByModel = data.tokens
+		stats.TokensByMonth = summarizeTokensByMonth(data.modelTokens, opt.Location)
 		stats.Tokens = sumTokens(data.tokens)
 		stats.Unavailable = data.unavailable
 		if stats.Tokens == nil && !slices.Contains(stats.Unavailable, "tokens") {
@@ -246,12 +294,11 @@ func Collect(home string, opt Options) Report {
 		}
 		report.Agents[agent] = stats
 		all.sessions = append(all.sessions, data.sessions...)
-		for model, t := range data.tokens {
-			all.addTokens(model, t)
-		}
+		all.mergeTokens(data)
 	}
 	report.Total = summarize(all.sessions, opt.Location)
 	report.Total.TokensByModel = all.tokens
+	report.Total.TokensByMonth = summarizeTokensByMonth(all.modelTokens, opt.Location)
 	report.Total.Tokens = sumTokens(all.tokens)
 	report.Total.Models = summarizeModels(allUses, opt.Location)
 	report.Total.Signals = totalSignals
@@ -259,6 +306,15 @@ func Collect(home string, opt Options) Report {
 	report.Habits = computeHabits(tagged, opt.Location)
 	report.TokenSpread = computeTokenSpread(tagged, opt.Location)
 	report.Story = computeStory(tagged, report.Total.Models, opt.Location)
+	if report.Story != nil {
+		rollup := modelRollup(report)
+		for m, mo := range report.Story.Months {
+			if best := topScore(rollup.monthScores[m]); best != "" {
+				mo.TopModel = best
+				report.Story.Months[m] = mo
+			}
+		}
+	}
 	report.personaIn = messageAxes(all.sessions, opt.Location)
 	report.highlightIn = highlightInputs(tagged, opt.Location)
 	report.Highlights = computeHighlights(report)

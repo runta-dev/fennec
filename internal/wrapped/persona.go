@@ -12,20 +12,22 @@ import (
 //
 //	Time  Night when NightShareCutoff percent or more of the person's
 //	      timestamped messages were sent from NightFrom to NightTo local
-//	      time (21:00 up to 06:00); else Day.
-//	Crew  Team when TeamOverlapCutoff percent or more of the active
-//	      minutes had 2+ sessions running (see Overlap), or when agents
-//	      other than the one with the most sessions hold TeamMixCutoff
-//	      percent or more of the sessions; else Solo.
+//	      time (19:00 up to 06:00); else Day.
+//	Crew  Team when both conditions hold: TeamOverlapCutoff percent or more
+//	      of the active minutes had TeamMinSessions (3+) sessions running
+//	      concurrently (see Overlap.ParallelMinutes), and agents other than
+//	      the one with the most sessions hold TeamMixCutoff percent or more
+//	      of the sessions; else Solo.
 //	Talk  Chatty when the median message is ChattyMedianUnits units or
 //	      more (see Units); else Brief.
 const (
-	NightFrom         = 21
+	NightFrom         = 19
 	NightTo           = 6
 	NightShareCutoff  = 30
-	TeamOverlapCutoff = 25
-	TeamMixCutoff     = 25
-	ChattyMedianUnits = 20
+	TeamMinSessions   = 3
+	TeamOverlapCutoff = 50
+	TeamMixCutoff     = 35
+	ChattyMedianUnits = 30
 )
 
 // isCJKish is a character that counts as one unit on its own: Han,
@@ -175,7 +177,7 @@ func (in PersonaInput) isNightAxis() bool {
 }
 
 func (in PersonaInput) isTeam() bool {
-	return in.ActiveMinutes > 0 && in.OverlapMinutes*100 >= TeamOverlapCutoff*in.ActiveMinutes ||
+	return in.ActiveMinutes > 0 && in.OverlapMinutes*100 >= TeamOverlapCutoff*in.ActiveMinutes &&
 		in.Sessions > 0 && (in.Sessions-in.TopAgentSessions)*100 >= TeamMixCutoff*in.Sessions
 }
 
@@ -215,7 +217,7 @@ func PersonaInputFrom(r Report) PersonaInput {
 		in.TopAgentSessions = max(in.TopAgentSessions, s.Sessions)
 	}
 	if r.Overlap != nil {
-		in.ActiveMinutes, in.OverlapMinutes = r.Overlap.ActiveMinutes, r.Overlap.OverlapMinutes
+		in.ActiveMinutes, in.OverlapMinutes = r.Overlap.ActiveMinutes, r.Overlap.ParallelMinutes
 	}
 	return in
 }
@@ -286,9 +288,10 @@ func clamp01(x float64) float64 { return math.Max(0, math.Min(1, x)) }
 
 // StatBars turns the axes into three bars. Each bar is how far past its
 // cutoff the winning side is: Night by the night share above the cutoff,
-// Day by how far below it; Team by the larger of overlap and mix above
-// their cutoffs, Solo by the smaller margin below; Chatty by the median
-// above its cutoff up to ChattyFullUnits, Brief by how far below.
+// Day by how far below it; Team by the smaller of the overlap and mix
+// ratios above their cutoffs (since both are required), Solo by the larger
+// margin below either cutoff; Chatty by the median above its cutoff up to
+// ChattyFullUnits, Brief by how far below.
 func StatBars(a *Axes, night, team, chatty bool) []StatBar {
 	strength := [3]float64{.5, .5, .5}
 	if a != nil {
@@ -300,9 +303,9 @@ func StatBars(a *Axes, night, team, chatty bool) []StatBar {
 		}
 		oc, mc := float64(a.Crew.OverlapCutoff), float64(a.Crew.MixCutoff)
 		if team {
-			strength[1] = math.Max((a.Crew.OverlapPercent-oc)/(100-oc), (a.Crew.OtherPercent-mc)/(100-mc))
+			strength[1] = math.Min((a.Crew.OverlapPercent-oc)/(100-oc), (a.Crew.OtherPercent-mc)/(100-mc))
 		} else if oc > 0 && mc > 0 {
-			strength[1] = math.Min((oc-a.Crew.OverlapPercent)/oc, (mc-a.Crew.OtherPercent)/mc)
+			strength[1] = math.Max((oc-a.Crew.OverlapPercent)/oc, (mc-a.Crew.OtherPercent)/mc)
 		}
 		u, tc := float64(a.Talk.MedianUnits), float64(a.Talk.Cutoff)
 		if chatty {

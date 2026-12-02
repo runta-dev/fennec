@@ -160,11 +160,21 @@ func TestOverlap(t *testing.T) {
 		{"codex", session{times: []int64{m(100), m(105), m(140), m(150)}}}, // 100-105, 140-150 (gap > 30)
 	}
 	o := computeOverlap(sessions)
-	want := &Overlap{ActiveMinutes: 60 + 10 + 5 + 10 + 10, SerialMinutes: 95 - 15, SerialPercent: 84, OverlapMinutes: 10 + 5, CrossAgentMinutes: 5,
+	want := &Overlap{ActiveMinutes: 60 + 10 + 5 + 10 + 10, SerialMinutes: 95 - 15, SerialPercent: 84, OverlapMinutes: 10 + 5, ParallelMinutes: 0, CrossAgentMinutes: 5,
 		MaxSessions: 2, MaxAgents: 2, Sessions: 5, Overlapping: 3, CrossAgent: 2,
 		ByAgent: map[string]OverlapCount{"codex": {3, 2, 1}, "cursor": {1, 1, 1}, "claude": {1, 0, 0}}}
 	if !reflect.DeepEqual(o, want) {
 		t.Fatalf("overlap %+v\nwant %+v", o, want)
+	}
+	// Three concurrent sessions: 0-40, 10-30, 15-25 gives 40 active minutes,
+	// 20 minutes with 2+ sessions (10-30), and 10 minutes with 3+ sessions (15-25).
+	three := computeOverlap([]taggedSession{
+		{"claude", session{times: []int64{m(0), m(20), m(40)}}},
+		{"cursor", session{times: []int64{m(10), m(30)}}},
+		{"codex", session{times: []int64{m(15), m(25)}}},
+	})
+	if three.ActiveMinutes != 40 || three.SerialMinutes != 20 || three.OverlapMinutes != 20 || three.ParallelMinutes != 10 || three.MaxSessions != 3 {
+		t.Fatalf("three-way overlap %+v", three)
 	}
 	if computeOverlap(nil) != nil {
 		t.Fatal("overlap without sessions")

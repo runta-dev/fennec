@@ -61,18 +61,31 @@ func Write(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
 	if !pngs {
 		fmt.Fprintln(log, "no local Chrome found: writing the HTML only. Pass --chrome <path> to make the PNG cards.")
 	}
-	for n := 1; pngs && n <= Cards(r); n++ {
-		page, err := Card(r, n)
-		if err != nil {
-			return err
+	if pngs && Cards(r) > 0 {
+		pages := make([][]byte, Cards(r))
+		for n := 1; n <= Cards(r); n++ {
+			page, err := Card(r, n)
+			if err != nil {
+				return err
+			}
+			pages[n-1] = page
 		}
-		png := filepath.Join(dir, fmt.Sprintf("card-%d.png", n))
-		if err = Screenshot(chrome, page, png); err != nil {
+		browser, err := startChrome(chrome)
+		if err != nil {
 			fmt.Fprintf(log, "PNG cards skipped: %v\n", err)
 			pngs = false
-			break
+		} else {
+			defer browser.Close()
+			for n, page := range pages {
+				png := filepath.Join(dir, fmt.Sprintf("card-%d.png", n+1))
+				if err := browser.Screenshot(page, png); err != nil {
+					fmt.Fprintf(log, "PNG cards skipped: %v\n", err)
+					pngs = false
+					break
+				}
+				fmt.Fprintf(log, "wrote %s\n", png)
+			}
 		}
-		fmt.Fprintf(log, "wrote %s\n", png)
 	}
 	opt := Options{PNG: pngs, Music: hasMusic, Name: name}
 	if n := personaCard(r); pngs && n > 0 {
