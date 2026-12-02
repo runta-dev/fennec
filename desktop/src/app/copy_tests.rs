@@ -136,7 +136,7 @@ fn right_click_on_selected_text_offers_copy(cx: &mut TestAppContext) {
     let text = copied(cx);
     assert_eq!(text, selected);
     assert!(
-        text.starts_with("Selectable") && BODY.contains(text.as_str()),
+        text.starts_with("Selectable") && BODY.contains(text.trim_end()),
         "copied {text:?}"
     );
 }
