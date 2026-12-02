@@ -92,3 +92,14 @@ assert.equal(panel.attrs['aria-busy'],'false','deleted cloud is not still prepar
 assert.equal(panel.children.length,1);
 assert.equal(panel.children.filter(x=>x.tag==='button').length,0,'disabled cloud does not expose deletion/management UI');
 console.log('PASS disabled cloud state renders cleanly without failure, loading, or deletion UI');
+
+for (const stage of ['installing_session_service', 'installing_magpie', 'configuring_routes']) {
+ context.window.renderPreparation({stage, session_service_ready:'true'});
+ assert.equal(panel.hidden,true,'a ready session service must not wait for background configuration');
+ assert.equal(runtimePanel.hidden,false,'a ready empty list remains available');
+ assert.equal(context.sessionListConnecting,false);
+ assert.equal(panel.children.length,0);
+}
+context.window.renderPreparation({stage:'connecting',session_service_ready:'false'});
+assert.equal(panel.hidden,false,'a lost connection must restore preparation');
+assert.equal(context.sessionListConnecting,true);

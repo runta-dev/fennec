@@ -856,7 +856,8 @@ window.renderApprovals = requests => {
 window.renderPreparation = state => {
   const previousStage = window.fennecPreparationStage || '';
   window.fennecPreparationStage = state.stage || '';
-  sessionListConnecting = !['agents_installed', 'disabled'].includes(state.stage);
+  const sessionServiceReady = state.session_service_ready === 'true';
+  sessionListConnecting = !sessionServiceReady && !['agents_installed', 'disabled'].includes(state.stage);
   document.querySelector('#runtime-panel').hidden = !authorized || state.stage === 'disabled' || (sessionListConnecting && visibleSessionCount === 0);
   const panel = document.querySelector('#preparation');
   panel.replaceChildren();
@@ -869,7 +870,7 @@ window.renderPreparation = state => {
 	}
   // Completed infrastructure is not a global error when individual agents
   // still need sign-in or model selection; those actions belong to their cards.
-  panel.hidden = !state.stage || ['waiting_credentials', 'credentials_required', 'agents_installed'].includes(state.stage);
+  panel.hidden = sessionServiceReady || !state.stage || ['waiting_credentials', 'credentials_required', 'agents_installed'].includes(state.stage);
   window.fennecPreparationVisible = !panel.hidden;
   if (!panel.hidden) {
     const runtimeNote = document.querySelector('#runtime-message');

@@ -33,6 +33,8 @@ func Run(arguments []string, output io.Writer) error {
 		return nil
 	}
 	switch arguments[0] {
+	case "prepare-session-update":
+		return prepareSessionUpdateCommand(arguments[1:])
 	case "preview":
 		home, err := os.UserHomeDir()
 		if err != nil {

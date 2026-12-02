@@ -191,6 +191,9 @@ check_signature() {
 }
 
 install_app() {
+  step "preparing session service while the installed app remains available"
+  "$app/Contents/MacOS/fen" prepare-session-update "$app/Contents/Resources" 9>&- ||
+    step "session service prewarm unavailable; startup will prepare it"
   if [ -d "$installed_app" ]; then
     backup="/Applications/Fennec.before-$tag-$(date +%m%d).app"
     n=2
