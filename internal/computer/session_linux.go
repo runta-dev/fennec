@@ -173,6 +173,21 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 }
 
 func (session *Session) URLs(ctx context.Context) []string {
+	var urls []string
+	for _, page := range session.pages(ctx) {
+		urls = append(urls, page.URL)
+	}
+	return urls
+}
+
+// devtoolsPage is a browser tab as Chromium's DevTools endpoint lists it.
+type devtoolsPage struct {
+	Type      string `json:"type"`
+	URL       string `json:"url"`
+	WebSocket string `json:"webSocketDebuggerUrl"`
+}
+
+func (session *Session) pages(ctx context.Context) []devtoolsPage {
 	data, err := os.ReadFile(filepath.Join(session.Root, "profile", "DevToolsActivePort"))
 	if err != nil {
 		return nil
@@ -191,20 +206,17 @@ func (session *Session) URLs(ctx context.Context) []string {
 		return nil
 	}
 	defer response.Body.Close()
-	var pages []struct {
-		Type string `json:"type"`
-		URL  string `json:"url"`
-	}
+	var pages []devtoolsPage
 	if json.NewDecoder(response.Body).Decode(&pages) != nil {
 		return nil
 	}
-	var urls []string
+	var result []devtoolsPage
 	for _, page := range pages {
 		if page.Type == "page" {
-			urls = append(urls, page.URL)
+			result = append(result, page)
 		}
 	}
-	return urls
+	return result
 }
 
 func (session *Session) start(command *exec.Cmd) error {
