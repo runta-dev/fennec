@@ -10,7 +10,14 @@ The client reuses Errand's noVNC 1.5.0 dependency, shared-session setup,
 scaled viewport, fixed remote resolution, read-only preview/fullscreen interaction
 pattern, and visual-frame readiness check. Fennec replaces Errand's public
 VNC gateway/tickets with the existing authenticated resident byte stream.
-The local daemon's loopback WebSocket bridge accepts only its own origin.
+The local daemon binds a system-assigned loopback port and atomically publishes
+its URL in `~/.config/fennec/ipc/computer.endpoint` (mode 0600). The URL includes
+a fresh random capability for every daemon start. All HTML, script and WebSocket
+requests require that capability and the matching Host/Origin; knowing another
+user's port does not authorize access. Desktop reads only its user's IPC file,
+refreshes it off the UI thread while browser surfaces exist, and reloads existing
+surfaces when the daemon replaces the endpoint. There is no fixed-port fallback.
+The daemon removes its own endpoint on shutdown without deleting a replacement.
 Desktop hosts noVNC in a nonpersistent WKWebView. Browser credentials stay
 in the Linux profile; the WebView only receives RFB pixels and input.
 

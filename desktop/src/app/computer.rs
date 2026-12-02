@@ -5,6 +5,22 @@ use super::*;
 mod acceptance;
 
 impl FennecWindow {
+    #[cfg(target_os = "macos")]
+    pub(super) fn follow_computer_endpoint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(active) = this.update(cx, |_, _| native::active()) else { break; };
+                if active {
+                    let endpoint = cx.background_spawn(async { crate::control::computer_endpoint() }).await;
+                    if this.update(cx, |_, cx| {
+                        if native::set_endpoint(endpoint) { cx.notify(); }
+                    }).is_err() { break; }
+                }
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+        }));
+    }
+
     pub(super) fn computer_message(&self, computer: &board::ComputerMessage, _window: &mut Window) -> AnyElement {
         if computer.state == "done" {
             return self.state_badge(true, t("done"), None, 12.0);
@@ -89,6 +105,28 @@ mod native {
         } }
     }
     thread_local! { static SURFACES: RefCell<HashMap<String, Surface>> = RefCell::new(HashMap::new()); }
+    thread_local! { static ENDPOINT: RefCell<Option<String>> = const { RefCell::new(None) }; }
+
+    pub(super) fn active() -> bool { SURFACES.with(|surfaces| !surfaces.borrow().is_empty()) }
+
+    pub(super) fn set_endpoint(endpoint: Option<String>) -> bool {
+        ENDPOINT.with(|current| {
+            if *current.borrow() == endpoint { return false; }
+            *current.borrow_mut() = endpoint.clone();
+            SURFACES.with(|surfaces| {
+                for (id, surface) in surfaces.borrow().iter() { load(&surface.web, id, endpoint.as_deref()); }
+            });
+            true
+        })
+    }
+
+    fn load(web: &AnyObject, id: &str, endpoint: Option<&str>) { unsafe {
+        let reconnecting = super::t("computer_reconnecting").as_bytes().iter().map(|byte| format!("%{byte:02X}")).collect::<String>();
+        let address = NSString::from_str(&endpoint.map(|endpoint| format!("{endpoint}/s/{id}?reconnecting={reconnecting}")).unwrap_or_else(|| "about:blank".to_owned()));
+        let url: Retained<AnyObject> = msg_send![class!(NSURL), URLWithString: &*address];
+        let request: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: &*url];
+        let _: *mut AnyObject = msg_send![web, loadRequest: &*request];
+    } }
 
     fn paste(web: &AnyObject, event: &AnyObject) -> bool {
         unsafe {
@@ -232,11 +270,7 @@ mod native {
                 let color: *const std::ffi::c_void = msg_send![&*color, CGColor];
                 let _: () = msg_send![&*layer, setBorderColor: color];
                 let _: () = msg_send![&*container, addSubview: &*web];
-                let reconnecting = super::t("computer_reconnecting").as_bytes().iter().map(|byte| format!("%{byte:02X}")).collect::<String>();
-                let address = NSString::from_str(&format!("http://127.0.0.1:47824/s/{id}?reconnecting={reconnecting}"));
-                let url: Retained<AnyObject> = msg_send![class!(NSURL), URLWithString: &*address];
-                let request: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: &*url];
-                let _: *mut AnyObject = msg_send![&*web, loadRequest: &*request];
+                ENDPOINT.with(|endpoint| load(&web, id, endpoint.borrow().as_deref()));
                 let _: () = msg_send![host, addSubview: &*container];
                 Surface { container, web, expanded: None, closing: false, inline_frame: Rect::default(), clip_frame: Rect::default() }
             });

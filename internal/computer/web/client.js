@@ -52,7 +52,8 @@ function connect() {
   clearTimeout(frameTimeout);
   rfb?.disconnect();
   status.hidden = false;
-  rfb = new RFB(target, `ws://${location.host}/vnc?id=${encodeURIComponent(id)}`, {shared: true, wsProtocols: ['binary']});
+  const prefix = location.pathname.slice(0, location.pathname.lastIndexOf('/s/'));
+  rfb = new RFB(target, `ws://${location.host}${prefix}/vnc?id=${encodeURIComponent(id)}`, {shared: true, wsProtocols: ['binary']});
   rfb.viewOnly = !interactive;
   rfb.focusOnClick = interactive;
   rfb.scaleViewport = true;

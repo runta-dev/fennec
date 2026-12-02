@@ -9,7 +9,7 @@ function client() {
   const target = {querySelector: () => ({dispatchEvent() {}})};
   const status = {};
   class RFB {
-    constructor() { this.handlers = {}; this.pastes = []; this.keys = []; RFB.current = this; }
+    constructor(target, url) { this.url = url; this.handlers = {}; this.pastes = []; this.keys = []; RFB.current = this; }
     addEventListener(name, callback) { this.handlers[name] = callback; }
     disconnect() {}
     blur() {}
@@ -20,7 +20,7 @@ function client() {
   const context = {
     RFB, URLSearchParams, clearTimeout() {}, setTimeout() {}, clearInterval() {}, setInterval() {}, getKeysym: () => 0xffe3,
     MouseEvent: class { constructor(type, props) { Object.assign(this, {type}, props); } },
-    location: {pathname: '/s/test', host: '127.0.0.1:47824', search: ''},
+    location: {pathname: '/user-capability/s/test', host: '127.0.0.1:54321', search: ''},
     document: {captureElement: null, getElementById: id => id === 'screen' ? target : status, addEventListener: add, documentElement: {addEventListener: add}},
     window: {addEventListener: add, webkit: {messageHandlers: {computer: {postMessage: message => messages.push(message)}}}},
     releaseCapture() { context.document.captureElement = null; },
@@ -28,6 +28,10 @@ function client() {
   vm.runInNewContext(readFileSync(__dirname + '/client.js', 'utf8').replace(/^import .*;\n/gm, ''), context);
   return {context, messages, rfb: RFB.current, event(name, values = {}) { for (const handler of handlers.get(name) || []) handler({preventDefault() {}, stopImmediatePropagation() {}, ...values}); }};
 }
+
+test('websocket retains the daemon capability and allocated port', () => {
+  assert.equal(client().rfb.url, 'ws://127.0.0.1:54321/user-capability/vnc?id=test');
+});
 
 test('inline preview never forwards clipboard or enables input on a click', () => {
   const check = client();
