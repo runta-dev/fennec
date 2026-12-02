@@ -792,8 +792,8 @@ func TestPersonaSilhouetteReveal(t *testing.T) {
 		t.Fatal("story persona card lacks You are... teaser and revealed lead")
 	}
 	for _, want := range []string{
-		`.c5{--persona-font:inherit}`,
-		`.c5 .persona-name{font-family:var(--persona-font)}`,
+		`.c5{--persona-font:"Bricolage Grotesque"`,
+		`.c5 .persona-name{font-family:var(--persona-font);font-weight:700;letter-spacing:-3.5px}`,
 		`.story .c5.pre:not(.skip) .art{filter:brightness(0)}`,
 		`.story .c5.pre:not(.skip) .pre-lede{display:inline}`,
 		`.story .c5.pre:not(.skip) .rev-lede{display:none}`,
@@ -802,6 +802,28 @@ func TestPersonaSilhouetteReveal(t *testing.T) {
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("style.css lacks %q", want)
+		}
+	}
+
+	// Bricolage Grotesque display font is embedded locally with its OFL 1.1 license
+	// and scoped solely to the persona name via --persona-font.
+	fontBytes, err := assets.ReadFile("assets/fonts/BricolageGrotesque-Bold.woff2")
+	if err != nil || len(fontBytes) == 0 {
+		t.Fatalf("missing embedded Bricolage Grotesque font: %v", err)
+	}
+	oflBytes, err := assets.ReadFile("assets/fonts/BricolageGrotesque-OFL.txt")
+	if err != nil || !strings.Contains(string(oflBytes), "SIL OPEN FONT LICENSE Version 1.1") ||
+		!strings.Contains(string(oflBytes), "Copyright 2022 The Bricolage Grotesque Project Authors") {
+		t.Fatalf("missing or incomplete OFL 1.1 license file: %v", err)
+	}
+	for _, hay := range []string{deck, card} {
+		for _, want := range []string{
+			`font-src data:;`,
+			`@font-face{font-family:"Bricolage Grotesque";src:url("data:font/woff2;base64,`,
+		} {
+			if !strings.Contains(hay, want) {
+				t.Errorf("rendered page lacks %q", want)
+			}
 		}
 	}
 

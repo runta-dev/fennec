@@ -446,6 +446,14 @@ func short(s string) string {
 	return s
 }
 
+func personaFontCSS() template.CSS {
+	u := dataURL("fonts/BricolageGrotesque-Bold.woff2", "font/woff2")
+	if u == "" {
+		return ""
+	}
+	return template.CSS(`@font-face{font-family:"Bricolage Grotesque";src:url("` + string(u) + `") format("woff2");font-weight:700;font-style:normal;font-display:block}` + "\n")
+}
+
 func build(r wrapped.Report) view {
 	css, _ := assets.ReadFile("assets/style.css")
 	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year), Year: r.Year}
@@ -610,6 +618,7 @@ func ShareText(r wrapped.Report) string {
 // post page opens only when the person clicks Share.
 func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	v := build(r)
+	v.CSS = personaFontCSS() + v.CSS
 	js, _ := assets.ReadFile("assets/story.js")
 	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, len(v.Order)), template.JS(js)
 	v.Prompt = PastePrompt()
@@ -640,6 +649,9 @@ func Card(r wrapped.Report, n int) ([]byte, error) {
 	}
 	v := build(r)
 	v.Only = r.Cards[n-1].ID
+	if v.Only == "persona" {
+		v.CSS = personaFontCSS() + v.CSS
+	}
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "single", v)
 	return b.Bytes(), err

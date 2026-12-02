@@ -313,13 +313,13 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .stats{gap:14px}
 
 /* persona: larger fox (~1.5x), tighter stack so title, bars and highlights still fit one screen */
-.c5{--persona-font:inherit}
+.c5{--persona-font:"Bricolage Grotesque","SF Pro","SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif}
 .c5 .art{width:510px;height:510px;margin:26px auto 0}
 .c5 .lede{margin-top:18px;font-size:42px}
 .c5 .pre-lede{display:none}
 .c5 .h{margin-top:4px;font-size:112px;letter-spacing:-4.5px}
 .c5 .h.long{font-size:92px;letter-spacing:-3.5px}
-.c5 .persona-name{font-family:var(--persona-font)}
+.c5 .persona-name{font-family:var(--persona-font);font-weight:700;letter-spacing:-3.5px}
 .c5 .pl{margin-top:10px;font-size:36px;line-height:1.22}
 .c5 .stats{margin-top:16px;gap:10px}
 .c5 .sb .sp{margin-top:10px}
