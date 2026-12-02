@@ -389,7 +389,7 @@ Usage: fen [attach [session-id]]
   fen settings [theme|language <value> | magpie on|off | auto-update on|off]
   fen login-item status|on|off|settings
   fen predict-stats [--json] [--all] [--since <24h|date>]  (local predictive echo statistics per agent version)
-  fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]  (your year with your agents, read from this computer only: Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity; asks before reading, --yes skips the question; writes the page to the cache folder and opens it in your browser, --no-open only prints the path, --html writes it to a folder you choose (wrapped-out when none is given), --json prints the numbers instead; PNG cards when a local Chrome is found; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
+  fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]  (your year with your agents, read from this computer only: Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity; lists the agents it found and asks before reading, --yes skips the question; writes the page to the cache folder and opens it in your browser, --no-open only prints the path, --html writes it to a folder you choose (wrapped-out when none is given), --json prints the numbers instead; PNG cards when a local Chrome is found; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
 
 Picker: ↑/↓ j/k select · enter attach · x kill · r refresh · esc quit
 Control commands return JSON; --json is accepted explicitly.
