@@ -26,6 +26,12 @@ Google's signed Chrome apt repository, as Runta does, to avoid the Chromium
 Snap dependency. Root launches the browser as the dedicated unprivileged
 `fennec-browser` account. Chromium's sandbox stays enabled.
 
+The default Docker runtime tested for FEN-559 blocks Chromium's namespace
+sandbox even with `chromium-sandbox` installed. The image's SSH and bootstrap
+tests pass, but its live browser test does not. Do not publish this image as
+a validated browser runtime or disable the browser sandbox as a workaround.
+The live browser test passes on the current Ubuntu cloud computer.
+
 `deploy/byoc/Dockerfile` includes the same dependencies for new self-hosted
 machines. `deploy/computer/Dockerfile` can extend an existing Fennec image.
 Runta-managed image rollout must be verified separately: the production
