@@ -343,3 +343,69 @@ fn only_the_content_scrolls(cx: &mut TestAppContext) {
     assert_eq!(cx.debug_bounds("side-head").unwrap(), head, "the tabs didn't move");
     assert_eq!(cx.debug_bounds("agenda").unwrap().top(), doc.top() - px(300.0), "the agenda did");
 }
+
+/// FEN-630: unchecked items linked to a running thread show the activity
+/// spinner aligned with sibling checkboxes, non-running states keep their
+/// checkbox, checked items stay ticked, and live thread status changes update
+/// without a manual refresh.
+#[gpui::test]
+fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
+    let project = "fen630-spinner";
+    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Ship login\n  - [ ] Fix iOS email scope (FEN-10)\n  - [ ] Verify release notes (FEN-11)\n  - [ ] Confirm billing test (FEN-12)\n  - [x] Already checked item (FEN-13)\n  - [ ] Resolved thread item (FEN-6)\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    let req = |number: u64, status: &str| Request {
+        number,
+        title: format!("Req {number}"),
+        status: status.into(),
+        updated: "2026-12-02T16:00:00Z".into(),
+        ..Default::default()
+    };
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(10, "working"),
+                req(11, "review"),
+                req(12, "needs_you"),
+                req(13, "working"),
+                req(6, "resolved"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks: 0 Priorities, 1 Ship login, 2 FEN-10, 3 FEN-11, 4 FEN-12, 5 FEN-13, 6 FEN-6.
+    open_fold(cx, "agenda-fold-1");
+
+    let spinner = cx.debug_bounds("agenda-running-2").expect("working thread shows spinner");
+    assert_eq!(spinner.size, size(px(crate::ui::SPINNER_SIZE), px(crate::ui::SPINNER_SIZE)));
+    let mark_running = cx.debug_bounds("agenda-mark-2").expect("running mark gutter");
+    let mark_review = cx.debug_bounds("agenda-mark-3").expect("review mark gutter");
+    assert_eq!(mark_running.origin.x, mark_review.origin.x, "spinner aligns with sibling checkboxes");
+    assert_eq!(spinner.center(), mark_running.center(), "spinner sits centered in the mark gutter");
+
+    assert!(cx.debug_bounds("agenda-running-3").is_none() && cx.debug_bounds("agenda-ticked-3").is_none(), "review stays unchecked");
+    assert!(cx.debug_bounds("agenda-running-4").is_none() && cx.debug_bounds("agenda-ticked-4").is_none(), "needs_you stays unchecked");
+    assert!(cx.debug_bounds("agenda-running-5").is_none() && cx.debug_bounds("agenda-ticked-5").is_some(), "checked item stays ticked even if working");
+    assert!(cx.debug_bounds("agenda-running-6").is_none() && cx.debug_bounds("agenda-ticked-6").is_some(), "resolved thread is ticked");
+
+    // Live status updates: FEN-10 stops running, FEN-11 starts running, FEN-12 resolves.
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(10, "review"),
+                req(11, "working"),
+                req(12, "resolved"),
+                req(13, "working"),
+                req(6, "resolved"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("agenda-running-2").is_none(), "FEN-10 left running -> back to checkbox");
+    assert!(cx.debug_bounds("agenda-running-3").is_some(), "FEN-11 started running -> spinner");
+    assert!(cx.debug_bounds("agenda-ticked-4").is_some() && cx.debug_bounds("agenda-running-4").is_none(), "FEN-12 resolved -> ticked");
+}

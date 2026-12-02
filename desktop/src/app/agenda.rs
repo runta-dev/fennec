@@ -301,12 +301,8 @@ impl FennecWindow {
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
                         let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
                         let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
-                        // #776: a thread's item is ticked once the thread is done.
-                        let check = match (check, request) {
-                            (Some(_), Some(r)) if r.resolved() => Some(true),
-                            _ => check,
-                        };
-                        let color = if check == Some(true) { c("f_muted") } else { c("f_text") };
+                        let mark = item_mark_kind(check, request);
+                        let color = if mark == ItemMark::Checkbox(true) { c("f_muted") } else { c("f_text") };
                         // #796: sub-items step in under their parent's text, whether or not
                         // the row is clickable (its hover inset below keeps this indent).
                         let indent = depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 };
@@ -342,7 +338,7 @@ impl FennecWindow {
                                     None => div().flex_none().size(px(FOLD - 8.0)).into_any_element(),
                                 })
                             })
-                            .child(item_mark(i, check))
+                            .child(item_mark(i, mark))
                             .child(
                                 h_flex()
                                     .flex_1()
@@ -585,13 +581,48 @@ pub(crate) fn blocks(shown: &str) -> Vec<Block> {
     out
 }
 
+/// FEN-630: what an agenda item's leading mark shows.
+///
+/// An unchecked item whose linked thread is running (`CardState::Running`)
+/// shows the shared activity spinner in place of the checkbox; a checked item
+/// stays ticked, a resolved thread ticks its checkbox, non-running states keep
+/// the unchecked box, and plain bullets keep their dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ItemMark {
+    Bullet,
+    Checkbox(bool),
+    Running,
+}
+
+pub(crate) fn item_mark_kind(check: Option<bool>, request: Option<&Request>) -> ItemMark {
+    match check {
+        None => ItemMark::Bullet,
+        Some(true) => ItemMark::Checkbox(true),
+        Some(false) => match request {
+            Some(r) if r.resolved() => ItemMark::Checkbox(true),
+            Some(r) if ui::CardState::of(&r.status, &r.failure) == ui::CardState::Running => ItemMark::Running,
+            _ => ItemMark::Checkbox(false),
+        },
+    }
+}
+
 /// An item's mark, in a gutter one line tall so it sits level with the
 /// first line however far the text wraps: a thin read-only checkbox (#669:
-/// the agenda isn't edited here), ticked and muted when done, or a small
+/// the agenda isn't edited here), ticked and muted when done, the shared
+/// activity spinner when its linked thread is running (FEN-630), or a small
 /// dot for a plain bullet.
-fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
-    let mark = match check {
-        Some(done) => div()
+fn item_mark(i: usize, mark: ItemMark) -> impl IntoElement {
+    let glyph = match mark {
+        ItemMark::Running => div()
+            .id(SharedString::from(format!("agenda-running-{i}")))
+            .debug_selector(move || format!("agenda-running-{i}"))
+            .size(px(ui::SPINNER_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(super::motion_layer::spinner(SharedString::from(format!("agenda-spinner-{i}"))))
+            .into_any_element(),
+        ItemMark::Checkbox(done) => div()
             .size(px(12.0))
             .rounded(px(3.0))
             .border_1()
@@ -609,7 +640,7 @@ fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
                 )
             })
             .into_any_element(),
-        None => div().size(px(4.0)).rounded_full().bg(c("f_muted").opacity(0.8)).into_any_element(),
+        ItemMark::Bullet => div().size(px(4.0)).rounded_full().bg(c("f_muted").opacity(0.8)).into_any_element(),
     };
     div()
         .id(SharedString::from(format!("agenda-mark-{i}")))
@@ -620,7 +651,7 @@ fn item_mark(i: usize, check: Option<bool>) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(mark)
+        .child(glyph)
 }
 
 /// #786: how each block folds. `key` names a top-level item that has
@@ -1188,5 +1219,42 @@ mod tests {
     fn headings_in_code_are_text() {
         let body = "## Focus\n\n```\n## not a heading\n```\n\n## Not now\n";
         assert_eq!(shown_body(body), "## Focus\n\n```\n## not a heading\n```");
+    }
+
+    /// FEN-630: unchecked items linked to a running thread show the spinner;
+    /// checked items stay ticked, resolved threads tick, non-running states
+    /// keep the unchecked box, and plain bullets keep their dot.
+    #[test]
+    fn item_mark_kind_follows_thread_status() {
+        use super::{item_mark_kind, ItemMark};
+        use crate::board::{Request, STALLED_FAILURE};
+        let req = |status: &str, failure: &str| Request {
+            number: 1,
+            status: status.into(),
+            failure: failure.into(),
+            ..Default::default()
+        };
+        let working = req("working", "");
+        let running = req("running", "");
+        let queued = req("queued", "");
+        let review = req("review", "");
+        let needs_you = req("needs_you", "");
+        let you = req("you", "");
+        let stalled = req("needs_you", STALLED_FAILURE);
+        let failed = req("failed", "");
+        let resolved = req("resolved", "");
+
+        assert_eq!(item_mark_kind(None, Some(&working)), ItemMark::Bullet);
+        assert_eq!(item_mark_kind(Some(true), Some(&working)), ItemMark::Checkbox(true));
+        assert_eq!(item_mark_kind(Some(false), Some(&working)), ItemMark::Running);
+        assert_eq!(item_mark_kind(Some(false), Some(&running)), ItemMark::Running);
+        assert_eq!(item_mark_kind(Some(false), Some(&queued)), ItemMark::Running);
+        assert_eq!(item_mark_kind(Some(false), Some(&review)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&needs_you)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&you)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&stalled)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&failed)), ItemMark::Checkbox(false));
+        assert_eq!(item_mark_kind(Some(false), Some(&resolved)), ItemMark::Checkbox(true));
+        assert_eq!(item_mark_kind(Some(false), None), ItemMark::Checkbox(false));
     }
 }
