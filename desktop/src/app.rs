@@ -126,6 +126,8 @@ pub struct FennecWindow {
     /// FEN-468: each cloud view's state file (`FENNEC_VIEW_STATE`) and the
     /// state last written to it (true: hidden).
     view_states: HashMap<String, (std::path::PathBuf, Option<bool>)>,
+    /// FEN-468: cloud views an older build left running were ended once.
+    old_views_retired: bool,
     cloud_attach_pending: std::collections::HashSet<String>,
     cloud_attach_failed: std::collections::HashSet<String>,
     /// What `fen attach` printed before it exited, shown with "try again".
@@ -327,6 +329,7 @@ impl FennecWindow {
             cloud_generation: 0,
             cloud_views: HashMap::new(),
             view_states: HashMap::new(),
+            old_views_retired: false,
             cloud_attach_pending: Default::default(),
             cloud_attach_failed: Default::default(),
             cloud_attach_error: HashMap::new(),
@@ -1539,6 +1542,40 @@ impl FennecWindow {
                 *last = Some(hidden);
             }
         }
+    }
+
+    /// FEN-468: cloud views started by an older build don't follow a view
+    /// state file, so their output is never held. End them once (the cloud
+    /// sessions stay); a view reattaches, following its state, when shown.
+    fn retire_old_views(&mut self, cx: &mut Context<Self>) {
+        if self.old_views_retired {
+            return;
+        }
+        let (Some(core), Some(events)) = (self.local.clone(), self.events.as_ref()) else {
+            return;
+        };
+        self.old_views_retired = true;
+        let kept: std::collections::HashSet<&String> = self.cloud_views.values().collect();
+        let old: Vec<String> = events.live()["terminals"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["labels"]["fennec.cloud-view"].is_string() && r["labels"]["fennec.view-state"] != "1")
+            .filter_map(|r| r["address"].as_str().map(str::to_owned))
+            .filter(|a| !kept.contains(a))
+            .collect();
+        if old.is_empty() {
+            return;
+        }
+        self._tasks.push(cx.spawn(async move |_, cx| {
+            let _ = cx
+                .background_spawn(async move {
+                    for address in old {
+                        let _ = core.call("terminal.kill", serde_json::json!({"terminal": address}));
+                    }
+                })
+                .await;
+        }));
     }
 
     fn shown_terminal(&self) -> Option<Entity<TerminalView>> {
@@ -2837,6 +2874,7 @@ impl Render for FennecWindow {
         let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
         motion_layer::begin_frame();
+        self.retire_old_views(cx);
         self.sync_view_states(window);
         // FEN-424: every `.hover()` background fades in and out over Grok
         // Bot's 150 ms (gpui patch, `set_hover_fade`); Reduce motion
