@@ -106,12 +106,12 @@ func with(in PersonaInput, f func(*PersonaInput)) PersonaInput { f(&in); return 
 
 func TestEveryPersonaMapping(t *testing.T) {
 	want := map[[3]bool]string{
-		{false, false, false}: "speedrunner", {false, false, true}: "storyteller",
+		{false, false, false}: "sprinter", {false, false, true}: "storyteller",
 		{false, true, false}: "conductor", {false, true, true}: "dungeon_master",
 		{true, false, false}: "midnight_tinker", {true, false, true}: "night_philosopher",
 		{true, true, false}: "dj", {true, true, true}: "vampire_ceo",
 	}
-	names := map[string]string{"speedrunner": "Speedrunner", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Dungeon Master",
+	names := map[string]string{"sprinter": "Sprinter", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Dungeon Master",
 		"midnight_tinker": "Midnight Tinker", "night_philosopher": "Night Philosopher", "dj": DJTitle, "vampire_ceo": "Vampire CEO"}
 	if len(Personas) != 8 {
 		t.Fatal("persona count")

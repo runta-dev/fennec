@@ -459,7 +459,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "speedrunner" || len(r.Highlights) != 0 || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "sprinter" || len(r.Highlights) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }

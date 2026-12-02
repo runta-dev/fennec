@@ -87,7 +87,7 @@ const DJTitle = "Afterhours DJ"
 
 // Personas is the fixed enum. The art key is the ID.
 var Personas = []Persona{
-	{"speedrunner", "Speedrunner", "Quick asks, fast ships. You make it look easy.", false, false, false},
+	{"sprinter", "Sprinter", "Quick asks, fast ships. You make it look easy.", false, false, false},
 	{"storyteller", "Storyteller", "You give your agent the whole story, and it shows in every answer.", false, false, true},
 	{"conductor", "Conductor", "A few words from you and the whole crew moves in time.", false, true, false},
 	{"dungeon_master", "Dungeon Master", "You build the world, set the quest, and your crew plays it out.", false, true, true},

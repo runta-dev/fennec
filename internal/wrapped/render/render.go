@@ -627,7 +627,7 @@ func build(r wrapped.Report) view {
 			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
 			v.Persona.Art = art(id, dataURL(PersonaArtSlot(id), "image/svg+xml"))
 			v.Persona.Verdict = c.Footnote
-			head := line(c, 0) // You're the Speedrunner
+			head := line(c, 0) // You're the Sprinter
 			if id != str(c.Vars["persona"]) {
 				// A saved card under a retired ID shows the persona that replaced it.
 				np := wrapped.PersonaByID(id)
