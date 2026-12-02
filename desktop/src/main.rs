@@ -135,6 +135,7 @@ fn main() {
                 // On macOS the window is shown by `show_after_first_frame`.
                 show: !cfg!(target_os = "macos"),
                 focus: !shot::background(),
+                inactive_frame_interval: if shot::background() && std::env::var_os("FENNEC_DESKTOP_BACKGROUND_FRAMES").is_some() { None } else { Some(std::time::Duration::from_micros(33_333)) },
                 ..Default::default()
             };
             let handle = cx

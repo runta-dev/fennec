@@ -48,6 +48,13 @@ pub(crate) struct Agenda {
     focus: Option<changes::Focus>,
     focus_generation: u64,
     glide: super::glide::Shared,
+    text: std::cell::RefCell<AgendaText>,
+}
+
+#[derive(Default)]
+struct AgendaText {
+    body: String,
+    states: HashMap<(usize, String), Entity<gpui_base::text::TextViewState>>,
 }
 
 impl FennecWindow {
@@ -131,6 +138,13 @@ impl FennecWindow {
         let glide = self.agenda.get(&p.id).map(|state| state.glide.clone()).unwrap_or_default();
         glide.borrow_mut().frame(ui::reduce_motion() || cfg!(test), false);
         let body = shown_body(&doc.body);
+        let mut text_cache = self.agenda.get(&p.id).map(|state| state.text.borrow_mut());
+        if let Some(cache) = text_cache.as_mut() {
+            if cache.body != body {
+                cache.body = body.clone();
+                cache.states.clear();
+            }
+        }
         let page = v_flex()
             .id("agenda")
             .debug_selector(|| "agenda".into())
@@ -156,12 +170,13 @@ impl FennecWindow {
                     None => cx.open_url(url),
                 }
             };
-            let text = |i: usize, md: &str, color: Hsla| {
+            let mut text = |i: usize, md: &str, color: Hsla, cx: &mut Context<Self>| {
                 let on_link = on_link.clone();
-                gpui_base::text::TextView::markdown(
-                    SharedString::from(format!("agenda-{}-{i}", p.id)),
-                    thread_refs::link_refs(md, &p.key, &known),
-                )
+                let markdown = thread_refs::link_refs(md, &p.key, &known);
+                let state = text_cache.as_mut().map(|cache| {
+                    cache.states.entry((i, markdown.clone())).or_insert_with(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(&markdown, cx))).clone()
+                }).unwrap_or_else(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(&markdown, cx)));
+                gpui_base::text::TextView::new(&state)
                 .style(ui::markdown_style().with_foreground(color).with_paragraph_gap(gpui::rems(0.)))
                 .text_size(px(TEXT_SIZE))
                 .line_height(px(LINE))
@@ -266,7 +281,7 @@ impl FennecWindow {
                                             .flex_1()
                                             .flex_basis(px(180.0))
                                             .min_w_0()
-                                            .child(text(i, &md, color)),
+                                            .child(text(i, &md, color, cx)),
                                     )
                                     .when(label.is_some() || times[i].is_some(), |content| {
                                         content.child(
@@ -322,7 +337,7 @@ impl FennecWindow {
                             })
                             .into_any_element()
                     }
-                    Block::Text(md) => text(i, &strip_refs(&thread_link(&md).0), c("f_text")).into_any_element(),
+                    Block::Text(md) => text(i, &strip_refs(&thread_link(&md).0), c("f_text"), cx).into_any_element(),
                 };
                 let key = format!("agenda-row-{i}");
                 let opacity = glide.borrow_mut().appear(&p.id, &key, super::glide::now());
