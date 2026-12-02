@@ -176,7 +176,7 @@ impl FennecWindow {
             .w_full()
             .pt(px(super::SIDE_LIST_TOP))
             .children(rows)
-            .child(div().px(px(11.0)).pt(px(12.0)).child(add_button))
+            .child(h_flex().px(px(11.0)).pt(px(12.0)).child(add_button))
             .into_any_element()
     }
 
@@ -334,7 +334,7 @@ impl FennecWindow {
             .overflow_hidden()
             .border_1()
             .border_color(c("f_line"))
-            .bg(c("f_bg"))
+            .bg(c("background"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
             .child(body);
@@ -343,6 +343,7 @@ impl FennecWindow {
             .id("integration-modal-backdrop")
             .absolute()
             .inset_0()
+            .occlude()
             .flex()
             .items_center()
             .justify_center()
