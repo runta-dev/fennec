@@ -3807,7 +3807,7 @@
     "ui.plan_pro": {"en-GB": "Pro", "en-US": "Pro", "ja": "Pro", "ko": "Pro", "zh-CN": "Pro", "zh-TW": "Pro"},
     "ui.plan_included_this_month": {"en-GB": "Left in your plan this month", "en-US": "Left in your plan this month", "ja": "今月のプラン残量", "ko": "이번 달 요금제 잔여량", "zh-CN": "本月套餐剩余", "zh-TW": "本月方案剩餘"},
     "ui.plan_renews_on": {"en-GB": "Renews on {date}", "en-US": "Renews on {date}", "ja": "{date} に更新", "ko": "{date}에 갱신", "zh-CN": "{date} 续费", "zh-TW": "{date} 續訂"},
-    "ui.plan_ends_on": {"en-GB": "Ends on {date}", "en-US": "Ends on {date}", "ja": "{date} に終了", "ko": "{date}에 종료", "zh-CN": "{date} 到期", "zh-TW": "{date} 到期"},
+    "ui.plan_ends_on": {"en-GB": "Ends on {date}, then pay as you go", "en-US": "Ends on {date}, then pay as you go", "ja": "{date} に終了、その後は従量課金", "ko": "{date}에 종료, 이후 사용량 기반 과금", "zh-CN": "{date} 到期，之后按量付费", "zh-TW": "{date} 到期，之後隨用隨付"},
     "ui.plan_changes_on": {"en-GB": "Changes to {plan} on {date}", "en-US": "Changes to {plan} on {date}", "ja": "{date} に {plan} へ変更", "ko": "{date}에 {plan}(으)로 변경", "zh-CN": "{date} 切换为 {plan}", "zh-TW": "{date} 切換為 {plan}"},
     "ui.choose_plan_or_add_credits_to_create_cloud_computer": {"en-GB": "Choose a plan or add credits in Runta to create your cloud computer", "en-US": "Choose a plan or add credits in Runta to create your cloud computer", "ja": "クラウドコンピュータを作成するには Runta でプランを選ぶかクレジットを追加してください", "ko": "클라우드 컴퓨터를 만들려면 Runta에서 요금제를 선택하거나 크레딧을 충전하세요", "zh-CN": "选择套餐或充值后即可创建云电脑", "zh-TW": "選擇方案或儲值後即可建立雲端電腦"},
     "ui.cloud_agent_loop": {
