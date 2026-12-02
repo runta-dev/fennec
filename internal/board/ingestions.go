@@ -375,6 +375,74 @@ func (s Store) VisibleMain(project string, c MainChannel) MainChannel {
 	return c
 }
 
+// VisibleMainPage returns the same result as s.VisibleMain(project, c).Page(before, limit),
+// but for the newest page (before == 0) scans backwards and stops once limit+1
+// visible messages are found so it avoids reading historical request files for
+// older messages that will be sliced away (FEN-582).
+func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int) MainChannel {
+	if before > 0 {
+		return s.VisibleMain(project, c).Page(before, limit)
+	}
+	limit = max(1, min(limit, MainPageMax))
+	checked := map[int]bool{}
+	rev := make([]MainMessage, 0, limit+1)
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		m := c.Messages[i]
+		if m.Quiet {
+			continue
+		}
+		if m.System && m.Event != nil && m.Event.Trigger != "" {
+			continue
+		}
+		msg, visible := visibleMainMessage(m)
+		if !visible {
+			continue
+		}
+		if msg.System && msg.Event != nil && msg.Event.Number > 0 {
+			isTrigger, ok := checked[msg.Event.Number]
+			if !ok {
+				if req, err := s.Request(project, msg.Event.Number); err == nil {
+					isTrigger = req.Trigger != ""
+				}
+				checked[msg.Event.Number] = isTrigger
+			}
+			if isTrigger {
+				continue
+			}
+		}
+		if msg.System && msg.Event != nil && len(rev) > 0 {
+			newer := rev[len(rev)-1]
+			if newer.System && newer.Event != nil &&
+				newer.Event.Number == msg.Event.Number && newer.Event.Status == msg.Event.Status {
+				continue
+			}
+		}
+		rev = append(rev, msg)
+		if len(rev) > limit {
+			break
+		}
+	}
+	c.Older = len(rev) > limit
+	if c.Older {
+		rev = rev[:limit]
+	}
+	for l, r := 0, len(rev)-1; l < r; l, r = l+1, r-1 {
+		rev[l], rev[r] = rev[r], rev[l]
+	}
+	c.Messages = rev
+	c.Ends = nil
+	return c
+}
+
+// VisibleMainAfter filters only the messages returned by c.After(after) so
+// empty or small delta reads avoid reading historical request files (FEN-582).
+func (s Store) VisibleMainAfter(project string, c MainChannel, after int) MainChannel {
+	if after <= 0 {
+		return s.VisibleMain(project, c)
+	}
+	return s.VisibleMain(project, c.After(after))
+}
+
 // AttachMain adds images to a message already in the channel: an owner
 // agent's reply showing a thread's screenshots (FEN-334). Each image must
 // already be on this computer.

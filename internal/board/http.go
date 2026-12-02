@@ -494,7 +494,7 @@ func (s Store) Handler() http.Handler {
 			}
 			project := r.PathValue("id")
 			c, err := s.Main(project)
-			send(w, s.VisibleMain(project, c).After(after), err)
+			send(w, s.VisibleMainAfter(project, c, after), err)
 		})
 		// FEN-358: one page of the channel, the newest {limit} messages
 		// (before message {before}, for the page above the one shown);
@@ -508,7 +508,7 @@ func (s Store) Handler() http.Handler {
 			}
 			project := r.PathValue("id")
 			c, err := s.Main(project)
-			send(w, s.VisibleMain(project, c).Page(b, limit), err)
+			send(w, s.VisibleMainPage(project, c, b, limit), err)
 		}
 		mux.HandleFunc("GET "+prefix+"/last/{limit}", func(w http.ResponseWriter, r *http.Request) {
 			mainPage(w, r, "0")
@@ -524,7 +524,7 @@ func (s Store) Handler() http.Handler {
 			}
 			project := r.PathValue("id")
 			c, err := s.WaitMain(r.Context(), project, r.PathValue("stamp"), 20*time.Second)
-			send(w, s.VisibleMain(project, c).After(after), err)
+			send(w, s.VisibleMainAfter(project, c, after), err)
 		})
 		mux.HandleFunc("GET "+prefix+"/wait/{stamp}", func(w http.ResponseWriter, r *http.Request) {
 			project := r.PathValue("id")

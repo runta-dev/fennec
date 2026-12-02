@@ -940,7 +940,7 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 /// One line of a project's main channel (FEN-291; one channel and owner
 /// agent per project since FEN-298): the person's message, or the owner
 /// agent's answer (`agent`).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
     pub form: Option<MessageForm>,
@@ -973,7 +973,7 @@ pub struct MainMessage {
     pub proposal: Option<WatcherProposal>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MessageForm {
     pub kind: String,
@@ -984,7 +984,7 @@ pub struct MessageForm {
     pub session: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct FormField {
     pub id: String,
@@ -997,7 +997,7 @@ pub struct FormField {
     pub r#use: Option<FormSecretUse>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct FormSecretUse {
     pub url: String,
@@ -1008,7 +1008,7 @@ pub struct FormSecretUse {
     pub body: std::collections::HashMap<String, String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct FormOption { pub id: String, pub label: String }
 
@@ -1021,14 +1021,14 @@ pub struct FormValue {
     pub secret_ref: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct FormResponse {
     pub action: String,
     pub values: std::collections::HashMap<String, FormValue>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct ComputerMessage {
     pub id: String,
@@ -1037,7 +1037,7 @@ pub struct ComputerMessage {
 
 /// FEN-441: a watcher proposal card: what the owner agent wants to start,
 /// change or retire, and what the person decided.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherProposal {
     /// create, update or retire.
@@ -1062,7 +1062,7 @@ pub struct WatcherProposal {
 }
 
 /// FEN-545: the thread a decision message is about.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Decision {
     pub number: u64,
@@ -1082,7 +1082,7 @@ impl Decision {
 /// FEN-471: an agenda card: the week's (kind "week") or one aligning the
 /// priorities when progress calls for it (kind "align"). The message body
 /// is its Markdown.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct AgendaWeek {
     pub kind: String,
@@ -1096,7 +1096,7 @@ pub struct AgendaWeek {
 
 /// FEN-451: what a proposal card for a new thread carries; the message
 /// body is the one line of what the thread does.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct DemandIdea {
     pub title: String,
@@ -1105,7 +1105,7 @@ pub struct DemandIdea {
 }
 
 /// FEN-451: a thread or channel message a proposal comes from.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct DemandEvidence {
     #[serde(rename = "ref")]
@@ -1114,7 +1114,7 @@ pub struct DemandEvidence {
 }
 
 /// #546: a standing fix: the thread title it files when it fires.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct FixRule {
     pub title: String,
@@ -1122,7 +1122,7 @@ pub struct FixRule {
 
 /// FEN-442: a new version of a watcher's logic, proposed on a card: the
 /// version it replaces, the logic, and the version it became once approved.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct LogicChange {
     pub from: u64,
@@ -1131,7 +1131,7 @@ pub struct LogicChange {
 }
 
 /// FEN-441: one watcher's declaration, as far as the card shows it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Watcher {
     pub name: String,
@@ -1155,7 +1155,7 @@ pub struct Watcher {
     pub stats: WatcherStats,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatchSource {
     /// thread, command or timer.
@@ -1165,14 +1165,14 @@ pub struct WatchSource {
     pub run: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherWake {
     pub on: String,
     pub statuses: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherRetire {
     pub after: String,
@@ -1181,7 +1181,7 @@ pub struct WatcherRetire {
     pub thread_done: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherStats {
     pub checks: u64,
@@ -1189,7 +1189,7 @@ pub struct WatcherStats {
 }
 
 /// FEN-366: the message a quote reply answers: its id, author and start.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainQuote {
     pub id: u64,
@@ -1209,7 +1209,7 @@ impl MainQuote {
 
 /// A review-list item: its thread and the byte offset in the body where
 /// the item ends (FEN-338).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct ReviewItem {
     pub number: u64,
@@ -1217,7 +1217,7 @@ pub struct ReviewItem {
 }
 
 /// The thread a system line is about (FEN-312).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainEvent {
     pub number: u64,
@@ -1271,7 +1271,7 @@ pub fn main_heads(since: &str, wait: std::time::Duration) -> Result<MainHeads> {
 
 /// The main channel as the cloud board keeps it; `working` while an owner
 /// agent handles it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainChannel {
     pub messages: Vec<MainMessage>,

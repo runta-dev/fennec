@@ -378,3 +378,57 @@ fn show_main_plays_notifying_sound_in_same_update_under_budget(cx: &mut TestAppC
         events[0].delay_ms
     );
 }
+
+#[gpui::test]
+fn disk_cache_shows_project_immediately_after_restart_without_loading_wait(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("fen582-disk-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    unsafe { std::env::set_var("FENNEC_DESKTOP_CHANNEL_CACHE_DIR", &dir); }
+
+    let scope_a = crate::board::Scope("a".repeat(64));
+    let scope_b = crate::board::Scope("b".repeat(64));
+    let mut beta_channel = channel(80);
+    beta_channel.messages[79].attachments.push(crate::board::Attachment {
+        id: "1".repeat(64),
+        thumbnail: "data:image/jpeg;base64,AAAA".to_owned(),
+        ..Default::default()
+    });
+    super::main_channel::disk_cache::save_project(&scope_a.0, "beta", &beta_channel);
+
+    // Loaded copy is bare (inline thumbnail stripped) and capped at 60 messages with older=true.
+    let persisted = super::main_channel::disk_cache::load_project(&scope_a.0, "beta").expect("saved on disk");
+    assert_eq!(persisted.messages.len(), 60);
+    assert!(persisted.older);
+    assert!(persisted.messages.last().unwrap().attachments[0].thumbnail.is_empty());
+    assert!(super::main_channel::disk_cache::load_project(&scope_b.0, "beta").is_none(), "scope isolated");
+
+    // Simulate a fresh window after restart (kept is empty).
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.board_scope = Some(scope_a.clone());
+            assert!(app.main.kept.is_empty());
+            let wait_before = app.main.wait_episode;
+            app.main.switch_project("beta", Some(&scope_a), window, cx);
+            assert!(app.main.loaded, "disk-cached channel must show immediately without loading wait");
+            assert!(app.main.from_disk);
+            assert_eq!(app.main.wait_episode, wait_before, "must not start Loading messages wait");
+            assert_eq!(app.main.channel.messages.len(), 60);
+            assert_eq!(app.main.channel.last_id(), 80);
+
+            // First server refresh after disk hydration clears from_disk without spurious chime.
+            crate::sound::start_capture();
+            app.app_preferences.value.notification_sounds = true;
+            let mut refreshed = page(51, 81, true);
+            refreshed.messages.last_mut().unwrap().agent = true;
+            refreshed.messages.last_mut().unwrap().notify = true;
+            app.show_main(refreshed, false, cx);
+            assert!(!app.main.from_disk);
+            assert_eq!(app.main.channel.last_id(), 81);
+            assert!(crate::sound::take_captured().is_empty(), "disk refresh must not chime");
+        });
+    });
+
+    unsafe { std::env::remove_var("FENNEC_DESKTOP_CHANNEL_CACHE_DIR"); }
+    let _ = std::fs::remove_dir_all(&dir);
+}

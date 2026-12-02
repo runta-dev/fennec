@@ -517,7 +517,8 @@ impl FennecWindow {
             (Some("measure-interaction"), Some(operation @ ("open" | "switch")), Some(id))
                 if crate::shot::background() => {
                 let cached = self.main.project.as_deref() == Some(id) && self.main.loaded
-                    || self.main.kept.contains_key(id);
+                    || self.main.kept.contains_key(id)
+                    || self.board_scope.as_ref().is_some_and(|s| main_channel::disk_cache::has_project(&s.0, id));
                 crate::interaction::begin(operation, id, cached);
                 self.go(Route::Project(id.into()), window, cx);
                 self.show_channel(window, cx);
@@ -1130,6 +1131,7 @@ impl FennecWindow {
                     self.projects = p;
                 }
                 self.check_restored_queue();
+                self.warm_uncached_main_channels(cx);
             }
             Err(e) if self.projects.is_empty() => tracing::debug!("board unavailable: {e:#}"),
             Err(_) => {}
@@ -1227,7 +1229,8 @@ impl FennecWindow {
         if let Route::Project(project) = &route {
             let operation = if matches!(&self.route, Some(Route::Project(previous)) if previous != project) { "switch" } else { "open" };
             let cached = self.main.project.as_deref() == Some(project.as_str()) && self.main.loaded
-                || self.main.kept.contains_key(project);
+                || self.main.kept.contains_key(project)
+                || self.board_scope.as_ref().is_some_and(|s| main_channel::disk_cache::has_project(&s.0, project));
             crate::interaction::action(operation, project, cached);
         }
         self.close_session_modal(window, cx);

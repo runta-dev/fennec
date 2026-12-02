@@ -128,11 +128,12 @@ impl FennecWindow {
             .get(&scope.0)
             .cloned()
             .unwrap_or_default();
-        self.board_scope = Some(scope);
+        self.board_scope = Some(scope.clone());
         self.side_tab = saved.side_tab;
         self.side_hidden = saved.side_hidden;
         self.agenda_open = saved.agenda_open.clone();
         self.main.reset_unread(saved.main_read.clone());
+        self.preload_main_disk_cache(scope, window, cx);
         self.projects.clear();
         self.deleted_projects.clear();
         self.requests.clear();
