@@ -22,6 +22,7 @@ type sample struct {
 
 func main() {
 	shot := flag.String("shot", "", "Background Desktop screenshot path")
+	frames := flag.String("background-frames", "", "FENNEC_DESKTOP_BACKGROUND_FRAMES output path (60 Hz test-only frame delivery)")
 	project := flag.String("project", "", "Real project for channel opens")
 	other := flag.String("other-project", "", "Second real project for switches")
 	send := flag.String("send-project", "", "Project receiving ten real benchmark messages")
@@ -40,6 +41,12 @@ func main() {
 		os.Exit(1)
 	}
 	run := func(command string, measured bool) error {
+		if *frames != "" {
+			request := (*frames)[:len(*frames)-len(filepath.Ext(*frames))] + ".request"
+			if err := os.WriteFile(request, nil, 0600); err != nil {
+				return err
+			}
+		}
 		for _, path := range []string{*shot, *shot + ".interaction.json"} {
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return err
@@ -134,6 +141,11 @@ func main() {
 		"workload":  "warm real channels; background window; actual sends to explicit send-project",
 		"budget_ms": *budget, "paint_budget_passed": passed, "samples": samples, "summary": summary,
 		"boundary_limit": "CPU paint after programmatic dispatch of the UI action; excludes OS input delivery and GPU presentation; not photon latency",
+	}
+	if *frames != "" {
+		report["frame_delivery"] = "test-only AppKit displayLayer callbacks paced at 60 Hz in a background window; not physical display FPS"
+	} else {
+		report["frame_delivery"] = "native background window delivery; occlusion may suspend callbacks"
 	}
 	if failure != nil {
 		report["failure"] = failure.Error()

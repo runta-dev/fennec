@@ -24,6 +24,11 @@ struct Sample {
 }
 
 impl Sample {
+    fn complete(&self, now: Instant, opacity: f32) -> bool {
+        self.painted && self.ready && opacity > 0.1
+            && self.reveal_after.is_none_or(|after| now >= after)
+    }
+
     fn accepts(&self, key: &str) -> bool {
         match self.row.as_deref() {
             Some(expected) => expected == key,
@@ -93,6 +98,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cached_rows_become_visible_without_another_child_paint() {
+        begin("open", "project", true);
+        let now = Instant::now();
+        view("project", true, Some(now + std::time::Duration::from_millis(50)));
+        SAMPLE.with(|sample| {
+            let mut pending = sample.borrow_mut();
+            let sample = pending.as_mut().unwrap();
+            sample.painted = true;
+            assert!(!sample.complete(now, 1.0));
+            let later = now + std::time::Duration::from_millis(60);
+            assert!(!sample.complete(later, 0.0));
+            assert!(sample.complete(later, 0.2));
+            pending.take();
+        });
+    }
+
+    #[test]
     fn sending_requires_its_own_bubble_even_when_confirmed_before_paint() {
         begin("send", "project", true);
         SAMPLE.with(|sample| assert!(!sample.borrow().as_ref().unwrap().accepts("old")));
@@ -114,9 +136,8 @@ pub fn frame_end() {
     let complete = SAMPLE.with(|sample| {
         let mut sample = sample.borrow_mut();
         let now = Instant::now();
-        if sample.as_ref().is_some_and(|sample| sample.painted && sample.ready
-            && sample.reveal_after.is_none_or(|after| now >= after)
-            && crate::app::screen_motion::project_opacity(now) > 0.1) {
+        if sample.as_ref().is_some_and(|sample| sample.complete(now,
+            crate::app::screen_motion::project_opacity(now))) {
             sample.take()
         } else { None }
     });
