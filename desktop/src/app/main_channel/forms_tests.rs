@@ -4,6 +4,28 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use gpui_base::input::InputEvent;
 
 #[gpui::test]
+fn context_click_on_form_option_does_not_answer(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let at = cx.debug_bounds("form-1-region-a").unwrap().center();
+    for (button, modifiers) in [
+        (gpui::MouseButton::Right, Modifiers::default()),
+        (gpui::MouseButton::Left, Modifiers { control: true, ..Modifiers::default() }),
+    ] {
+        cx.simulate_mouse_down(at, button, modifiers);
+        cx.simulate_mouse_up(at, button, modifiers);
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.message_menu_open(), Some(1));
+            let drafts = app.main.forms.borrow();
+            assert_eq!(drafts[&("forms".into(), 1)].step, 0);
+            assert!(drafts[&("forms".into(), 1)].values.is_empty());
+        });
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
 fn closed_form_releases_focus_and_cannot_advance(cx: &mut TestAppContext) {
     use gpui::Focusable as _;
     let (app, cx) = window(cx);

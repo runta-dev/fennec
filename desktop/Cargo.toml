@@ -40,6 +40,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 fancy-regex = "0.19"
 regex = "1"
+markdown = "1.0.0"
 notify = "7"
 sha2 = "0.10"
 # Mermaid fences in Markdown, drawn without a browser (FEN-264).

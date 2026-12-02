@@ -111,7 +111,9 @@ pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) ->
         let measurement_key = row.key.clone();
         let item = match row.note {
             Some(note) => h_flex()
+                .debug_selector({ let key = row.key.clone(); move || format!("main-message-{key}") })
                 .w_full()
+                .when_some(row.on_menu, |d, open| d.capture_any_mouse_down(open))
                 .justify_center()
                 .pt(px(10.0))
                 .child(lowered(h_flex().w_full().min_w_0().justify_center().child(note), row.rise))
@@ -410,7 +412,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 .children(loose_actions)
                 .children(text_bubble)
                 .children(row.tray)
-                .when_some(row.on_menu, |d, open| d.on_mouse_down(MouseButton::Right, open)),
+                .when_some(row.on_menu, |d, open| d.capture_any_mouse_down(open)),
             row.rise,
         ))
         .into_any_element()

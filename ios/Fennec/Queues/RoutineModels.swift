@@ -234,6 +234,7 @@ struct RoutineMessage: Decodable, Identifiable {
     var form: MessageForm?
     var attachments: [BoardAttachment]?
     var event: RoutineThreadEvent?
+    var quote: ChannelQuote?
 
     var isAgendaUpdate: Bool {
         guard system == true else { return false }
@@ -243,6 +244,11 @@ struct RoutineMessage: Decodable, Identifiable {
             (event.status ?? "").isEmpty && (event.title ?? "").isEmpty &&
             ["", "agenda_updated"].contains(event.state ?? "")
     }
+}
+
+struct ChannelQuote: Decodable {
+    var id: Int
+    var body: String?
 }
 
 struct RoutineThreadEvent: Decodable {

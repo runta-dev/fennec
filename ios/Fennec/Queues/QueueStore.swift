@@ -126,8 +126,10 @@ final class QueueStore {
         return try await get("/v1/projects/\(project)/main/bare\(page)", as: RoutineChannel.self)
     }
 
-    func sendRoutineMessage(_ project: String, text: String) async throws {
-        _ = try await call("POST", "/v1/projects/\(project)/main/messages", ["author": author, "body": text])
+    func sendRoutineMessage(_ project: String, text: String, quote: Int? = nil) async throws {
+        var payload: [String: Any] = ["author": author, "body": text]
+        if let quote { payload["quote"] = quote }
+        _ = try await call("POST", "/v1/projects/\(project)/main/messages", payload)
     }
 
     func channelThumbnails(_ project: String, message: Int) async throws -> [String: String] {

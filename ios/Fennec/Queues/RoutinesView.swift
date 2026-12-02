@@ -105,6 +105,7 @@ struct RoutineDetailView: View {
     @State private var implementation = false
     @State private var channel = false
     @State private var loadingOlder = false
+    @State private var replying: RoutineMessage?
     @State private var showHistory = false
 
     var body: some View {
@@ -238,15 +239,18 @@ struct RoutineChannelView: View {
                     if hasOlder {
                         Button(L10n.text("desktop.routine_older")) { Task { await older() } }.disabled(loadingOlder)
                     }
-                    ForEach((channel?.messages ?? []).filter { $0.system != true }) { message in
+                    ForEach((channel?.messages ?? []).filter { !$0.isAgendaUpdate }) { message in
                         VStack(alignment: .leading, spacing: 8) {
+                            if let quote = message.quote {
+                                Text(channelPlainText(quote.body ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
                             Text(message.agent == true ? "Fennec" : queues.shownAuthor(message.author))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let proposal = message.proposal, proposal.isRoutine, let routine = proposal.watcher {
                                 Text(routine.displayTitle).fontWeight(.medium)
                             }
                             if message.form?.state == "submitted" || message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                                MarkdownText(text: message.body ?? "")
+                                MarkdownText(text: message.body ?? "").textSelection(.enabled)
                             }
                             ChannelMessageImages(projectID: projectID, message: message)
                             if let form = message.form {
@@ -258,6 +262,33 @@ struct RoutineChannelView: View {
                         }.frame(maxWidth: .infinity, alignment: .leading)
                             .padding(message.form?.kind == "form" ? 16 : 0)
                             .background(message.form?.kind == "form" ? Theme.formSurface : .clear, in: RoundedRectangle(cornerRadius: 24))
+                            .contentShape(Rectangle())
+                            .contextMenu {
+                                Button { replying = message; composerFocused = true } label: {
+                                    Label(L10n.text("desktop.main_quote_reply"), systemImage: "arrowshape.turn.up.left")
+                                }
+                                Button { UIPasteboard.general.string = channelPlainText(message.body ?? "") } label: {
+                                    Label(L10n.text("desktop.context_copy_text"), systemImage: "doc.on.doc")
+                                }
+                                ForEach(channelLinks(message.body ?? ""), id: \.self) { link in
+                                    Button { UIPasteboard.general.url = link } label: {
+                                        Label(L10n.text("desktop.context_copy_link"), systemImage: "link")
+                                    }
+                                }
+                                ForEach((message.attachments ?? []).filter { $0.media_type?.hasPrefix("image/") == true }) { image in
+                                    Button {
+                                        Task {
+                                            do {
+                                                let data = try await queues.imageData(image)
+                                                guard let decoded = UIImage(data: data) else { failed = true; return }
+                                                UIPasteboard.general.image = decoded
+                                            } catch { failed = true }
+                                        }
+                                    } label: {
+                                        Label(L10n.text("desktop.context_copy_image"), systemImage: "photo")
+                                    }
+                                }
+                            }
                     }
                     if channel?.working == true { ProgressView() }
                     if failed {
@@ -268,6 +299,15 @@ struct RoutineChannelView: View {
             }
             .defaultScrollAnchor(.bottom)
             .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 6) {
+                if let replying {
+                    HStack {
+                        Text(channelPlainText(replying.body ?? "")).font(.caption).lineLimit(2)
+                        Spacer()
+                        Button { self.replying = nil } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel(L10n.text("desktop.cancel"))
+                    }.padding(.horizontal)
+                }
                 HStack(alignment: .bottom) {
                     TextField(L10n.text("desktop.routine_message"), text: $draft, axis: .vertical).lineLimit(1...6)
                         .focused($composerFocused).tint(.primary)
@@ -275,6 +315,7 @@ struct RoutineChannelView: View {
                         .buttonStyle(.bordered).disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel(L10n.text("desktop.send"))
                 }.padding().background(.bar)
+                }
             }
             .navigationTitle(L10n.text("desktop.routine_channel"))
             .navigationBarTitleDisplayMode(.inline)
@@ -374,7 +415,7 @@ struct RoutineChannelView: View {
         guard !text.isEmpty, !busy else { return }
         busy = true
         defer { busy = false }
-        do { try await queues.sendRoutineMessage(projectID, text: text); draft = ""; await load() }
+        do { try await queues.sendRoutineMessage(projectID, text: text, quote: replying?.id); draft = ""; replying = nil; await load() }
         catch { failed = true }
     }
 
@@ -384,6 +425,27 @@ struct RoutineChannelView: View {
         do { try await queues.decideRoutine(projectID, message: id, decision: decision); await load() }
         catch { failed = true }
     }
+}
+
+@MainActor func channelPlainText(_ source: String) -> String {
+    MarkdownBlock.blocks(source).map { block in
+        switch block {
+        case .paragraph(let text), .heading(_, let text), .quote(let text):
+            return String(MarkdownBlock.inline(text).characters)
+        case .code(let text), .mermaid(let text): return text
+        case .list(let items): return items.map { String(MarkdownBlock.inline($0.text).characters) }.joined(separator: "\n")
+        case .table(let header, _, let rows):
+            return ([header] + rows).map { row in row.map { String(MarkdownBlock.inline($0).characters) }.joined(separator: "\t") }.joined(separator: "\n")
+        case .rule: return ""
+        }
+    }.filter { !$0.isEmpty }.joined(separator: "\n")
+}
+
+func channelLinks(_ source: String) -> [URL] {
+    let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    let links = detector?.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap(\.url) ?? []
+    var seen = Set<URL>()
+    return links.filter { seen.insert($0).inserted }
 }
 
 private struct ChannelMessageImages: View {

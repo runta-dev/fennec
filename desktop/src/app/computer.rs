@@ -585,6 +585,13 @@ mod native {
         let hit: *mut AnyObject = unsafe { msg_send![super(view, class!(NSView)), hitTest: point] };
         let identifier: Option<Retained<NSString>> = unsafe { msg_send![view, identifier] };
         let expanded = identifier.is_some_and(|identifier| identifier.to_string() == "fennec-computer-expanded");
+        let app: Retained<AnyObject> = unsafe { msg_send![class!(NSApplication), sharedApplication] };
+        let event: Option<Retained<AnyObject>> = unsafe { msg_send![&*app, currentEvent] };
+        if !expanded && event.is_some_and(|event| unsafe {
+            let kind: usize = msg_send![&*event, type];
+            let modifiers: usize = msg_send![&*event, modifierFlags];
+            matches!(kind, 3 | 4) || (matches!(kind, 1 | 2) && modifiers & (1 << 18) != 0)
+        }) { return std::ptr::null_mut(); }
         if hit.is_null() || expanded { hit } else { view as *const AnyObject as *mut AnyObject }
     }
 

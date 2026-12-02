@@ -351,8 +351,7 @@ func (s Store) PostMainWith(project, author, body string, agent bool, images []A
 
 // PostMainQuoting is PostMainWith for a reply that quotes message quote
 // (FEN-366; 0 quotes nothing). The quoted message must be in the channel
-// and be the person's or the owner agent's, not a thread event or a quiet
-// wake-up.
+// and must not be a quiet wake-up.
 func (s Store) PostMainQuoting(project, author, body string, agent bool, images []Attachment, quote int) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
@@ -381,7 +380,7 @@ func (s Store) PostMainQuoting(project, author, body string, agent bool, images 
 		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
 		if quote > 0 {
 			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
-			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].System || c.Messages[i].Quiet {
+			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].Quiet {
 				return ErrInvalid
 			}
 			m.Quote = quoteOf(c.Messages[i])

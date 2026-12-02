@@ -2,6 +2,14 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    @MainActor func testChannelCopyUsesPlainMessageContent() {
+        XCTAssertEqual(channelPlainText("## Heading\n\n**Bold** and `code`\n\n- [Read](https://example.com)\n- Second"), "Heading\nBold and code\nRead\nSecond")
+        XCTAssertEqual(channelLinks("[Read](https://example.com)"), [URL(string: "https://example.com")!])
+        for key in ["main_quote_reply", "context_copy_text", "context_copy_link", "context_copy_image"] {
+            XCTAssertNotEqual(L10n.text("desktop.\(key)", language: "en-US"), L10n.text("desktop.\(key)", language: "zh-CN"))
+        }
+    }
+
     func testBuiltinsHaveDistinctIconsAndConditionalSchedules() throws {
         let names = ["agenda", "agenda-align", "board-patrol", "watcher-review"]
         let rows = try names.map { name in

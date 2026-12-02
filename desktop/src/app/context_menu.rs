@@ -2,6 +2,50 @@
 use super::*;
 use crate::i18n::tf;
 
+fn message_content(source: &str) -> (String, Vec<String>) {
+    use markdown::mdast::Node;
+    fn visit(node: &Node, text: &mut String, links: &mut Vec<String>) {
+        let url = match node {
+            Node::Link(link) => Some(&link.url),
+            Node::Image(image) => Some(&image.url),
+            Node::Definition(definition) => Some(&definition.url),
+            _ => None,
+        };
+        if let Some(url) = url {
+            if !links.contains(url) { links.push(url.clone()); }
+        }
+        if let Some(children) = node.children() {
+            for child in children { visit(child, text, links); }
+        } else {
+            match node {
+                Node::Image(image) => text.push_str(&image.alt),
+                Node::Break(_) => text.push('\n'),
+                Node::Html(_) => {},
+                _ => text.push_str(&node.to_string()),
+            }
+        }
+        if matches!(node, Node::Paragraph(_) | Node::Heading(_) | Node::Code(_) | Node::ListItem(_) | Node::TableRow(_)) && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        if matches!(node, Node::TableCell(_)) { text.push('\t'); }
+    }
+    let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) else { return (source.to_owned(), Vec::new()); };
+    let mut text = String::new();
+    let mut links = Vec::new();
+    visit(&root, &mut text, &mut links);
+    (text.trim_end().to_owned(), links)
+}
+
+#[cfg(test)]
+mod message_content_tests {
+    #[test]
+    fn copy_preserves_plain_blocks_and_extracts_links() {
+        let (text, links) = super::message_content("## Heading\n\n**Bold** and `code`\n\n- [Read](https://example.com)\n- Second\n\n```rs\nlet value = 1;\n```");
+        assert_eq!(text, "Heading\nBold and code\nRead\nSecond\nlet value = 1;");
+        assert_eq!(links, ["https://example.com"]);
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum Target {
     Project(String),
@@ -28,6 +72,7 @@ enum Action {
     CloseTab(String),
     SplitTab(String),
     CopyText(String),
+    CopyImage(String),
     /// FEN-366: quote-reply to a channel message.
     Reply(u64),
     /// FEN-491: the project's single agent, picked in Settings.
@@ -68,6 +113,34 @@ fn next_menu_key() -> u64 {
 
 
 impl FennecWindow {
+    fn copy_message_image(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return; };
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move {
+                scope.run(|| -> anyhow::Result<Image> {
+                    let value = board::control_call("board.attachment.url", serde_json::json!({"id": id}))?;
+                    let path = value["url"].as_str().and_then(super::request_attachments::file_url_path)
+                        .ok_or_else(|| anyhow::anyhow!("attachment has no local file"))?;
+                    let bytes = std::fs::read(path)?;
+                    let format = match image::guess_format(&bytes)? {
+                        image::ImageFormat::Png => ImageFormat::Png,
+                        image::ImageFormat::Jpeg => ImageFormat::Jpeg,
+                        image::ImageFormat::Gif => ImageFormat::Gif,
+                        image::ImageFormat::WebP => ImageFormat::Webp,
+                        image::ImageFormat::Tiff => ImageFormat::Tiff,
+                        image::ImageFormat::Bmp => ImageFormat::Bmp,
+                        _ => anyhow::bail!("unsupported clipboard image"),
+                    };
+                    Ok(Image::from_bytes(format, bytes))
+                })
+            }).await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(image) => cx.write_to_clipboard(ClipboardItem::new_image(&image)),
+                Err(_) => this.say(t("attachment_not_ready").to_string(), cx),
+            });
+        }));
+    }
+
     pub(super) fn context_row(
         &self,
         row: Stateful<Div>,
@@ -143,7 +216,7 @@ impl FennecWindow {
     ) -> Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)> {
         let text = text.to_owned();
         Box::new(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-            if !gpui_base::TextSelection::selected_text(window, cx).trim().is_empty() {
+            if event.button != MouseButton::Right && !(event.button == MouseButton::Left && event.modifiers.control) {
                 return;
             }
             cx.stop_propagation();
@@ -171,10 +244,23 @@ impl FennecWindow {
                 .into_iter()
                 .map(|a| Item { label: "", icon: "", action: Action::ProjectAgent(project.clone(), a) })
                 .collect(),
-            Target::Message { id, text } => vec![
-                Item { label: "main_reply", icon: "reply", action: Action::Reply(id) },
-                Item { label: "context_copy", icon: "copy", action: Action::CopyText(text) },
-            ],
+            Target::Message { id, text } => {
+                let (plain, links) = message_content(&text);
+                let selection = gpui_base::TextSelection::selected_text(window, cx);
+                let mut items = vec![
+                    Item { label: "main_quote_reply", icon: "reply", action: Action::Reply(id) },
+                    Item { label: "context_copy_text", icon: "copy", action: Action::CopyText(if selection.is_empty() { plain } else { selection }) },
+                ];
+                for link in links {
+                    items.push(Item { label: "context_copy_link", icon: "copy", action: Action::CopyText(link) });
+                }
+                if let Some(message) = self.main.channel.messages.iter().find(|message| message.id == id) {
+                    for image in message.attachments.iter().filter(|image| image.is_image()) {
+                        items.push(Item { label: "context_copy_image", icon: "copy", action: Action::CopyImage(image.id.clone()) });
+                    }
+                }
+                items
+            },
             Target::Request { project, number } => vec![Item {
                 label: "delete_request",
                 icon: "trash",
@@ -341,6 +427,7 @@ impl FennecWindow {
             Some(Action::CopyDirectory(path) | Action::CopyText(path)) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(path))
             }
+            Some(Action::CopyImage(id)) => self.copy_message_image(id, cx),
             Some(Action::CloseTab(key)) if !crate::preview::active() => {
                 self.close_tab_key(key, window, cx)
             }

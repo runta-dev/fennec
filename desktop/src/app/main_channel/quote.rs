@@ -39,7 +39,7 @@ impl FennecWindow {
     /// Reply on a message: its quote goes above the box, and the cursor
     /// into the box.
     pub(crate) fn start_reply(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(m) = self.main.channel.messages.iter().find(|m| m.id == id && !m.system) else { return };
+        let Some(m) = self.main.channel.messages.iter().find(|m| m.id == id) else { return };
         let quote = board::MainQuote::of(m);
         self.keep_bottom();
         self.main.replying = Some(quote);
