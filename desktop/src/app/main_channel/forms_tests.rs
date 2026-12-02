@@ -42,6 +42,39 @@ fn single_choice_advances_without_submit_button(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("form-input-1-name").is_some());
 }
 
+#[gpui::test]
+fn settled_forms_remove_native_carets(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    use gpui_base::input::native_caret;
+    let previous = native_caret::enabled();
+    native_caret::set_enabled(true);
+    let (app, cx) = window(cx);
+    for kind in ["single", "multi", "text"] {
+        for state in ["submitted", "closed"] {
+            cx.update(|window, cx| app.update(cx, |app, cx| {
+                let form = app.main.channel.messages[0].form.as_mut().unwrap();
+                form.state = "pending".into();
+                form.fields[0].kind = kind.into();
+                window.activate_window();
+                cx.notify();
+            }));
+            cx.run_until_parked();
+            let input = app.read_with(cx, |app, _| app.main.forms.borrow()[&("forms".into(), 1)].inputs["region"].clone());
+            cx.update(|window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
+            cx.run_until_parked();
+            assert!(native_caret::carets().iter().any(|caret| caret.input == input.entity_id()));
+            cx.update(|_, cx| app.update(cx, |app, cx| {
+                app.main.channel.messages[0].form.as_mut().unwrap().state = state.into();
+                cx.notify();
+            }));
+            cx.run_until_parked();
+            assert!(!native_caret::carets().iter().any(|caret| caret.input == input.entity_id()));
+            cx.update(|window, cx| assert!(app.read(cx).main.input.read(cx).focus_handle(cx).is_focused(window)));
+        }
+    }
+    native_caret::set_enabled(previous);
+}
+
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
     cx.update(gpui_base::init);
     let (app, cx) = cx.add_window_view(|window, cx| {

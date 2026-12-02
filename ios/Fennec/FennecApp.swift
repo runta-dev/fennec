@@ -23,7 +23,7 @@ struct FennecApp: App {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Please fill in the details below.")
-                            MessageFormView(projectID: "preview", messageID: 1, form: form) {}
+                            MessageFormView(projectID: "preview", messageID: 1, form: form, refresh: {})
                         }.padding(16).background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 24)).padding(16)
                     }.environment(app.queues)
                 } else if app.auth.status == .restoring && !app.preview {

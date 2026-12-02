@@ -28,6 +28,7 @@ impl FennecWindow {
         let closed = form.state == "closed";
         if form.state != "pending" {
             if let Some(draft) = self.main.forms.borrow().get(&key) {
+                for input in draft.inputs.values() { gpui_base::input::native_caret::forget(input.entity_id()); }
                 if draft.inputs.values().any(|input| input.read(cx).focus_handle(cx).is_focused(window)) {
                     self.main.input.read(cx).focus_handle(cx).focus(window, cx);
                 }
@@ -162,6 +163,7 @@ impl FennecWindow {
                         if let Some(draft) = this.main.forms.borrow_mut().get_mut(&draft_key) {
                             if !draft.busy {
                                 this.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                                for input in draft.inputs.values() { gpui_base::input::native_caret::forget(input.entity_id()); }
                                 draft.step = draft.step.saturating_sub(1); draft.error = None;
                             }
                         }
@@ -211,6 +213,7 @@ impl FennecWindow {
             if form.stepwise && draft.step + 1 < form.fields.len() {
                 if form_values(draft, &form.fields[draft.step..draft.step + 1], cx).is_some() {
                     self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+                    for input in draft.inputs.values() { gpui_base::input::native_caret::forget(input.entity_id()); }
                     draft.step += 1;
                     draft.error = None;
                 } else { draft.error = Some(t("form_invalid")); }
@@ -248,6 +251,7 @@ impl FennecWindow {
                 match answer {
                     Ok(message) => {
                         if let Some(draft) = this.main.forms.borrow().get(&key) {
+                            for input in draft.inputs.values() { gpui_base::input::native_caret::forget(input.entity_id()); }
                             if draft.inputs.values().any(|input| input.read(cx).focus_handle(cx).is_focused(window)) {
                                 this.main.input.read(cx).focus_handle(cx).focus(window, cx);
                             }
