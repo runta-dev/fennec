@@ -16,7 +16,7 @@
 //! the dark channel has no visible edge: the eye takes the shapes inside the
 //! picture (a grey panel with square corners) for its outline, and the
 //! radius seems to cut at random places.
-use super::super::request_attachments::file_url_path;
+use super::super::request_attachments::{file_icon_name, file_url_path};
 use super::*;
 
 /// The largest box a lone image is fitted into, in points.
@@ -60,9 +60,113 @@ pub(super) fn grid(count: usize) -> (usize, f32) {
 }
 
 impl FennecWindow {
-    /// The images of a channel message (`key` keeps element IDs apart),
-    /// lined up on the sender's side.
+    /// The attachments (images and files) of a channel message (`key` keeps
+    /// element IDs apart), lined up on the sender's side.
     pub(in crate::app) fn chat_images(
+        &self,
+        attachments: &[board::Attachment],
+        key: u64,
+        agent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let images: Vec<board::Attachment> =
+            attachments.iter().filter(|a| a.is_image()).cloned().collect();
+        let files: Vec<board::Attachment> =
+            attachments.iter().filter(|a| !a.is_image()).cloned().collect();
+        let images_el = (!images.is_empty())
+            .then(|| self.chat_image_tiles(&images, key, agent, window, cx));
+        let files_el = (!files.is_empty())
+            .then(|| self.chat_file_cards(&files, key, agent, cx));
+        match (images_el, files_el) {
+            (Some(imgs), Some(fls)) => v_flex()
+                .gap(px(6.0))
+                .when(!agent, |d| d.items_end())
+                .when(agent, |d| d.items_start())
+                .child(imgs)
+                .child(fls)
+                .into_any_element(),
+            (Some(imgs), None) => imgs,
+            (None, Some(fls)) => fls,
+            (None, None) => div().into_any_element(),
+        }
+    }
+
+    fn chat_file_cards(
+        &self,
+        files: &[board::Attachment],
+        key: u64,
+        agent: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        v_flex()
+            .gap(px(6.0))
+            .when(!agent, |d| d.items_end())
+            .when(agent, |d| d.items_start())
+            .children(files.iter().enumerate().map(|(index, file)| {
+                let id = file.id.clone();
+                let selector = format!("chat-file-{}", file.id);
+                let icon_name = file_icon_name(&file.media_type, &file.name);
+                let meta = match file.short_ext() {
+                    Some(ext) => format!("{ext} · {}", file.display_size()),
+                    None => file.display_size(),
+                };
+                h_flex()
+                    .id(SharedString::from(format!("chat-file-{key}-{index}")))
+                    .debug_selector(move || selector.clone())
+                    .min_w(px(180.0))
+                    .max_w(px(280.0))
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(11.0))
+                    .py(px(9.0))
+                    .rounded(px(RADIUS))
+                    .bg(c("f_card"))
+                    .border_1()
+                    .border_color(c("f_line"))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c("f_expanded")))
+                    .active(|s| s.opacity(ui::PRESS_OPACITY))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_attachment_file(id.clone(), cx);
+                    }))
+                    .child(
+                        div()
+                            .size(px(32.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(8.0))
+                            .bg(c("f_expanded"))
+                            .child(ui::icon(icon_name, 16.0, c("f_text"))),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c("f_text"))
+                                    .truncate()
+                                    .child(file.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(c("f_muted"))
+                                    .truncate()
+                                    .child(meta),
+                            ),
+                    )
+            }))
+            .into_any_element()
+    }
+
+    fn chat_image_tiles(
         &self,
         images: &[board::Attachment],
         key: u64,

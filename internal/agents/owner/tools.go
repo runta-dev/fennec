@@ -261,8 +261,9 @@ var toolList = []map[string]any{
 							"ref":  map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
 							"text": map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it."},
 						}}},
-				"after":  map[string]any{"type": "string", "description": "Text after the items, if any."},
-				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images to show with it: from the channel, or from a thread's original request (e.g. its screenshots in a review message)."},
+				"after":       map[string]any{"type": "string", "description": "Text after the items, if any."},
+				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images or files to show with it: from the channel, or from a thread's original request."},
+				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of files or images to show with it: from the channel, or from a thread's original request."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,
@@ -283,12 +284,13 @@ var toolList = []map[string]any{
 				"title":   map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
 				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
 					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
-				"body":   map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"agent":  map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
-				"ref":    map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
-				"status": map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
-				"text":   map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
-				"images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images the person posted in the channel, to give the thread's agent."},
+				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
+				"agent":       map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
+				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer: the thread, e.g. FEN-12."},
+				"status":      map[string]any{"type": "string", "enum": []string{"done", "reopen", "retry"}},
+				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
+				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images or files the person posted in the channel, to give the thread's agent."},
+				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of files or images the person posted in the channel, to give the thread's agent."},
 			},
 			"required":             []string{"action"},
 			"additionalProperties": false,
@@ -311,6 +313,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Review      []string
 			Items       []struct{ Ref, Text string }
 			Images      []string
+			Attachments []string
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -331,15 +334,21 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			refs = []string{}
 		}
 		var images []board.Attachment
-		for _, id := range in.Images {
-			a, err := t.image(strings.TrimSpace(id))
+		seen := map[string]bool{}
+		for _, id := range append(append([]string(nil), in.Attachments...), in.Images...) {
+			id = strings.TrimSpace(id)
+			if id == "" || seen[id] {
+				continue
+			}
+			a, err := t.image(id)
 			if err != nil {
 				return "", err
 			}
+			seen[id] = true
 			images = append(images, a)
 		}
 		if len(images) > board.MaxAttachments {
-			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
 		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events}
@@ -386,10 +395,10 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Action, Title, Body, Agent, Ref, Status, Text string
 			// Project is not in the schema; an agent that still names
 			// another project is told it can't file there.
-			Project         string
-			Images, Answers []string
-			Allow           *bool
-			RequestMessages []int `json:"request_messages"`
+			Project                      string
+			Images, Attachments, Answers []string
+			Allow                        *bool
+			RequestMessages              []int `json:"request_messages"`
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
@@ -403,15 +412,21 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			}
 		}
 		var images []board.Attachment
-		for _, id := range in.Images {
-			a, err := t.Store.MainAttachment(t.Project, strings.TrimSpace(id))
-			if err != nil {
-				return "", fmt.Errorf("no image %q in the channel", id)
+		seen := map[string]bool{}
+		for _, id := range append(append([]string(nil), in.Attachments...), in.Images...) {
+			id = strings.TrimSpace(id)
+			if id == "" || seen[id] {
+				continue
 			}
+			a, err := t.Store.MainAttachment(t.Project, id)
+			if err != nil {
+				return "", fmt.Errorf("no attachment %q in the channel", id)
+			}
+			seen[id] = true
 			images = append(images, a)
 		}
 		if len(images) > board.MaxAttachments {
-			return "", fmt.Errorf("at most %d images", board.MaxAttachments)
+			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		var origin *board.Origin
 		if in.Action == "create" {

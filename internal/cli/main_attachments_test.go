@@ -7,12 +7,16 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"fennec/internal/board"
 )
 
-// cloudBoard answers attachment uploads with a board of its own.
+// cloudBoard answers attachment uploads and downloads with a board of its own.
 type cloudBoard struct {
 	store board.Store
 	calls int
@@ -20,6 +24,22 @@ type cloudBoard struct {
 
 func (c *cloudBoard) call(_ context.Context, method, path string, body any) (json.RawMessage, error) {
 	c.calls++
+	if method == "GET" && strings.HasPrefix(path, "/v1/attachments/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/v1/attachments/"), "/")
+		if len(parts) != 2 {
+			return nil, board.ErrInvalid
+		}
+		offset, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil {
+			return nil, board.ErrInvalid
+		}
+		chunk, err := c.store.ReadAttachmentChunk(parts[0], offset)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(chunk)
+		return raw, err
+	}
 	raw, _ := json.Marshal(body)
 	var chunk board.AttachmentChunk
 	if method != "POST" || json.Unmarshal(raw, &chunk) != nil || path != "/v1/attachments/"+chunk.Attachment.ID {
@@ -67,5 +87,40 @@ func TestMainPostSendsItsImagesToTheCloudFirst(t *testing.T) {
 	cloud.calls = 0
 	if err := pushMainAttachments(context.Background(), cloud, mac, json.RawMessage(`{"body":"hi"}`)); err != nil || cloud.calls != 0 {
 		t.Fatalf("text post: %v, %d calls", err, cloud.calls)
+	}
+}
+
+func TestMainPostSendsFilesAndPullsOnDemand(t *testing.T) {
+	mac := board.Store{Home: t.TempDir(), Role: "local"}
+	otherMac := board.Store{Home: t.TempDir(), Role: "local"}
+	cloud := &cloudBoard{store: board.Store{Home: t.TempDir(), Role: "cloud"}}
+
+	dir := t.TempDir()
+	pdfPath := filepath.Join(dir, "spec.pdf")
+	pdfBytes := bytes.Repeat([]byte("%PDF-1.4\n(spec content) Tj\n"), 8000)
+	if err := os.WriteFile(pdfPath, pdfBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := mac.ImportFile(pdfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, _ := json.Marshal(map[string]any{"author": "p", "body": "check spec", "attachments": []board.Attachment{saved}})
+	if err := pushMainAttachments(context.Background(), cloud, mac, post); err != nil {
+		t.Fatal(err)
+	}
+	if !cloud.store.HasAttachment(saved) {
+		t.Fatal("cloud did not receive uploaded file")
+	}
+	// Another Mac pulls the file on demand when opening it.
+	if err := pullMainAttachment(context.Background(), cloud, otherMac, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !otherMac.HasAttachment(saved) {
+		t.Fatal("other Mac did not save pulled file")
+	}
+	got, err := os.ReadFile(otherMac.AttachmentPath(saved))
+	if err != nil || !bytes.Equal(got, pdfBytes) {
+		t.Fatal("pulled file bytes differ")
 	}
 }

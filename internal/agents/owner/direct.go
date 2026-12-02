@@ -601,7 +601,16 @@ func (r Runner) contentWith(text string, messages []board.MainMessage, extra []b
 	}
 	all = append(all, extra...)
 	for _, a := range all {
-		data, err := os.ReadFile(r.Store.AttachmentPath(a))
+		path := r.Store.AttachmentPath(a)
+		data, err := os.ReadFile(path)
+		if !a.IsImage() {
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("file %s (%s) could not be read here", a.ID, a.Name))
+				continue
+			}
+			images = append(images, map[string]any{"type": "text", "text": formatFileAttachment(path, a, data)})
+			continue
+		}
 		switch {
 		case err != nil:
 			notes = append(notes, fmt.Sprintf("image %s could not be read here", a.ID))

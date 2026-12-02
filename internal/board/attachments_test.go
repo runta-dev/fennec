@@ -264,3 +264,95 @@ func TestNoMissingAttachmentsIsKeptUntilSomethingChanges(t *testing.T) {
 		t.Fatalf("a replicated request's image wasn't requested: %+v", got)
 	}
 }
+
+func TestFileAttachmentsPersistReplicateAndRejectOversized(t *testing.T) {
+	a, b := testStore(t), testStore(t)
+	dir := t.TempDir()
+	txtPath := filepath.Join(dir, "notes.txt")
+	txtData := []byte("hello from fennec file attachment\nline 2\n")
+	if err := os.WriteFile(txtPath, txtData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pdfPath := filepath.Join(dir, "report.pdf")
+	pdfData := bytes.Repeat([]byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n"), 12000) // > 256 KB to test chunking
+	if err := os.WriteFile(pdfPath, pdfData, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	txt, err := a.ImportFile(txtPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if txt.IsImage() || txt.Name != "notes.txt" || txt.MediaType != "text/plain" || txt.Size != int64(len(txtData)) || txt.Width != 0 || txt.Height != 0 || txt.Thumbnail != "" {
+		t.Fatalf("unexpected text attachment: %+v", txt)
+	}
+	if filepath.Ext(a.AttachmentPath(txt)) != ".txt" {
+		t.Fatalf("expected .txt path, got %s", a.AttachmentPath(txt))
+	}
+	if a.RefreshThumbnail(txt) != "" {
+		t.Fatal("non-image attachment returned a thumbnail")
+	}
+
+	pdf, err := a.ImportFile(pdfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pdf.IsImage() || pdf.Name != "report.pdf" || pdf.MediaType != "application/pdf" || !a.HasAttachment(pdf) {
+		t.Fatalf("unexpected pdf attachment: %+v", pdf)
+	}
+
+	// Empty and oversized files are rejected with clear errors.
+	emptyPath := filepath.Join(dir, "empty.txt")
+	if err := os.WriteFile(emptyPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ImportFile(emptyPath); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty file error = %v, want ErrInvalid", err)
+	}
+	bigPath := filepath.Join(dir, "big.bin")
+	if err := os.WriteFile(bigPath, make([]byte, MaxFileBytes+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ImportFile(bigPath); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("oversized file error = %v, want ErrTooLarge", err)
+	}
+
+	// Chunked replication to another store preserves bytes and metadata.
+	for offset := int64(0); offset < pdf.Size; {
+		chunk, err := a.ReadAttachmentChunk(pdf.ID, offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.WriteAttachmentChunk(chunk); err != nil {
+			t.Fatal(err)
+		}
+		offset += int64(len(chunk.Data))
+	}
+	if !b.HasAttachment(pdf) {
+		t.Fatal("replicated pdf not present in destination store")
+	}
+	got, err := os.ReadFile(b.AttachmentPath(pdf))
+	if err != nil || !bytes.Equal(got, pdfData) {
+		t.Fatal("replicated pdf bytes differ")
+	}
+
+	// Main channel post + MainThumbnails skips non-image attachments cleanly.
+	p, err := a.CreateProject(Project{Name: "Files"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := a.PostMainWith(p.ID, "me", "please read", false, []Attachment{txt, pdf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msg.Attachments) != 2 || msg.Attachments[0].Name != "notes.txt" || msg.Attachments[1].Name != "report.pdf" {
+		t.Fatalf("unexpected channel attachments: %+v", msg.Attachments)
+	}
+	thumbs, err := a.MainThumbnails(p.ID, []int{msg.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(thumbs) != 0 {
+		t.Fatalf("expected no thumbnails for non-image files, got %+v", thumbs)
+	}
+}

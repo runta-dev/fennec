@@ -35,6 +35,9 @@ pub(super) struct PendingImage {
     /// A small square preview made here from the clipboard bytes, when the
     /// image crate can read them (PNG, TIFF, BMP).
     preview: Option<Arc<Image>>,
+    /// Non-image file metadata shown immediately while importing.
+    file_name: Option<String>,
+    file_size: u64,
 }
 
 impl Drafts {
@@ -92,16 +95,25 @@ fn hits_image(stage: Bounds<Pixels>, size: (u32, u32), click: Point<Pixels>) -> 
     fitted.contains(&click)
 }
 
+/// Maximum size of one non-image file attachment (matches board.MaxFileBytes
+/// and herdr-core terminal.put).
+pub(super) const MAX_FILE_BYTES: u64 = 8 << 20;
+
 enum PasteSource {
     Image(Vec<u8>),
-    File(PathBuf),
+    ImageFile(PathBuf),
+    File {
+        path: PathBuf,
+        name: String,
+        size: u64,
+    },
 }
 
 impl PasteSource {
-    fn bytes(self) -> anyhow::Result<Vec<u8>> {
+    fn image_bytes(self) -> anyhow::Result<Vec<u8>> {
         match self {
             PasteSource::Image(bytes) => Ok(bytes),
-            PasteSource::File(path) => {
+            PasteSource::ImageFile(path) => {
                 use std::io::Read as _;
                 let mut bytes = Vec::new();
                 std::fs::File::open(path)?
@@ -109,8 +121,120 @@ impl PasteSource {
                     .read_to_end(&mut bytes)?;
                 Ok(bytes)
             }
+            PasteSource::File { .. } => anyhow::bail!("not an image"),
         }
     }
+}
+
+fn paste_source_from_path(path: PathBuf) -> Option<PasteSource> {
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    if is_image_path(&path) {
+        return Some(PasteSource::ImageFile(path));
+    }
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("file")
+        .to_owned();
+    Some(PasteSource::File {
+        path,
+        name,
+        size: meta.len(),
+    })
+}
+
+pub(super) fn file_icon_name(media_type: &str, name: &str) -> &'static str {
+    if media_type.starts_with("text/")
+        || matches!(
+            media_type,
+            "application/pdf"
+                | "application/json"
+                | "application/x-ndjson"
+                | "application/yaml"
+                | "application/toml"
+                | "application/xml"
+                | "application/sql"
+                | "application/javascript"
+                | "application/typescript"
+                | "application/x-sh"
+                | "application/x-shellscript"
+        )
+    {
+        return "file-text";
+    }
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase());
+    if matches!(
+        ext.as_deref(),
+        Some(
+            "pdf"
+                | "txt"
+                | "log"
+                | "md"
+                | "markdown"
+                | "json"
+                | "jsonl"
+                | "yaml"
+                | "yml"
+                | "toml"
+                | "xml"
+                | "csv"
+                | "tsv"
+                | "go"
+                | "rs"
+                | "py"
+                | "js"
+                | "ts"
+                | "tsx"
+                | "jsx"
+                | "swift"
+                | "sh"
+                | "sql"
+                | "html"
+                | "css"
+        )
+    ) {
+        "file-text"
+    } else {
+        "file"
+    }
+}
+
+fn import_file(path: PathBuf) -> Result<board::Attachment, &'static str> {
+    let meta = std::fs::metadata(&path).map_err(|_| "attachment_error")?;
+    if !meta.is_file() || meta.len() == 0 {
+        return Err("attachment_error");
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err("attachment_too_large");
+    }
+    let value = board::control_call(
+        "board.attachment.import",
+        serde_json::json!({"path": path, "kind": "file"}),
+    )
+    .map_err(|e| {
+        let msg = format!("{e:#}");
+        if msg.contains("too_large") || msg.contains("8 MB") {
+            "attachment_too_large"
+        } else {
+            "attachment_error"
+        }
+    })?;
+    serde_json::from_value(value).map_err(|_| "attachment_error")
+}
+
+fn open_path_with_system(path: &std::path::Path) -> bool {
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(not(target_os = "macos"))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(path).spawn().is_ok()
 }
 
 /// The draft key of a project's channel box (FEN-294, `MainState::key`; one
@@ -235,7 +359,7 @@ impl FennecWindow {
     pub(super) fn request_image_status(&self, project: &str) -> Option<&'static str> {
         // Only a draft waiting to be sent says so; tiles show the rest.
         if self.request_images.send_when_ready.contains(project) {
-            Some("request_image_adding")
+            Some("attachment_adding")
         } else {
             self.request_images.errors.get(project).copied()
         }
@@ -257,35 +381,39 @@ impl FennecWindow {
         let Some(clipboard) = cx.read_from_clipboard() else {
             return false;
         };
-        let mut sources = Vec::new();
+        let mut file_sources = Vec::new();
+        let mut image_source = None;
         for entry in clipboard.into_entries() {
             match entry {
-                ClipboardEntry::Image(image) => {
-                    sources = vec![PasteSource::Image(image.bytes)];
-                    break;
+                // Prefer real file paths over clipboard image thumbnails:
+                // Finder puts both the file URL and its icon image on the pasteboard.
+                ClipboardEntry::ExternalPaths(files) if !files.paths().is_empty() => {
+                    file_sources.extend(
+                        files
+                            .paths()
+                            .iter()
+                            .cloned()
+                            .filter_map(paste_source_from_path),
+                    );
                 }
-                ClipboardEntry::ExternalPaths(files)
-                    if !files.paths().is_empty() && files.paths().iter().all(|p| is_image_path(p)) =>
-                {
-                    sources = files
-                        .paths()
-                        .iter()
-                        .cloned()
-                        .map(PasteSource::File)
-                        .collect();
+                ClipboardEntry::Image(image) if image_source.is_none() => {
+                    image_source = Some(PasteSource::Image(image.bytes));
                 }
                 _ => {}
             }
         }
-        if sources.is_empty() {
+        let sources = if !file_sources.is_empty() {
+            file_sources
+        } else if let Some(image) = image_source {
+            vec![image]
+        } else {
             return false;
-        }
+        };
         self.add_draft_images(key, sources, window, cx);
         true
     }
 
-    /// Image files dropped on a message box (FEN-294) join its draft, as if
-    /// pasted. Other files are left out.
+    /// Files or images dropped on the channel box join its draft, as if pasted.
     pub(super) fn drop_draft_images(
         &mut self,
         key: String,
@@ -299,17 +427,16 @@ impl FennecWindow {
         let sources: Vec<PasteSource> = paths
             .paths()
             .iter()
-            .filter(|p| is_image_path(p))
             .cloned()
-            .map(PasteSource::File)
+            .filter_map(paste_source_from_path)
             .collect();
         if !sources.is_empty() {
             self.add_draft_images(key, sources, window, cx);
         }
     }
 
-    /// FEN-318: the channel box's + button: pick images in a file panel;
-    /// they join the draft as if dropped on the box.
+    /// FEN-318: the channel box's + button: pick files or images in a file
+    /// panel; they join the draft as if dropped on the box.
     pub(super) fn pick_draft_images(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         if crate::preview::active() {
             return;
@@ -318,14 +445,16 @@ impl FennecWindow {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some(t("attach_images").into()),
+            prompt: Some(t("attach_files").into()),
         });
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = selected.await else {
                 return;
             };
-            let sources: Vec<PasteSource> =
-                paths.into_iter().filter(|p| is_image_path(p)).map(PasteSource::File).collect();
+            let sources: Vec<PasteSource> = paths
+                .into_iter()
+                .filter_map(paste_source_from_path)
+                .collect();
             if sources.is_empty() {
                 return;
             }
@@ -344,7 +473,7 @@ impl FennecWindow {
         let held = drafts.by_queue.get(&project).map_or(0, Vec::len)
             + drafts.pending.get(&project).map_or(0, Vec::len);
         if held + sources.len() > 8 {
-            drafts.errors.insert(project, "request_image_limit");
+            drafts.errors.insert(project, "request_attachment_limit");
             cx.notify();
             return;
         }
@@ -352,9 +481,27 @@ impl FennecWindow {
         let Some(scope) = self.board_scope.clone() else {
             return;
         };
-        // FEN-191: every image shows as a tile now; reading, previewing and
-        // the daemon's import (WebP encode, thumbnail) run in the background.
+        // FEN-191: every attachment shows at once; reading, previewing and
+        // the daemon's import run in the background.
         for source in sources {
+            let (file_name, file_size) = match &source {
+                PasteSource::File { name, size, .. } => (Some(name.clone()), *size),
+                PasteSource::Image(_) | PasteSource::ImageFile(_) => (None, 0),
+            };
+            if let PasteSource::File { size, .. } = &source {
+                if *size > MAX_FILE_BYTES {
+                    self.request_images
+                        .errors
+                        .insert(project.clone(), "attachment_too_large");
+                    continue;
+                }
+                if *size == 0 {
+                    self.request_images
+                        .errors
+                        .insert(project.clone(), "attachment_error");
+                    continue;
+                }
+            }
             let drafts = &mut self.request_images;
             drafts.next_token += 1;
             let token = drafts.next_token;
@@ -365,35 +512,52 @@ impl FennecWindow {
                 .push(PendingImage {
                     token,
                     preview: None,
+                    file_name,
+                    file_size,
                 });
             let key = project.clone();
             let scope = scope.clone();
             self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-                let result = match cx.background_spawn(async move { source.bytes() }).await {
-                    Ok(bytes) => {
-                        let shown = bytes.clone();
-                        let preview = cx.background_spawn(async move { preview(&shown) });
+                let result: Result<board::Attachment, &'static str> = match source {
+                    PasteSource::File { path, .. } => {
                         let worker_scope = scope.clone();
-                        let import =
-                            cx.background_spawn(
-                                async move { worker_scope.run(|| import_image(bytes)) },
-                            );
-                        let preview = preview.await;
-                        let preview_key = key.clone();
-                        let _ = this.update(cx, |this, cx| {
-                            if let Some(p) = this
-                                .request_images
-                                .pending
-                                .get_mut(&preview_key)
-                                .and_then(|list| list.iter_mut().find(|p| p.token == token))
-                            {
-                                p.preview = preview;
-                                cx.notify();
-                            }
-                        });
-                        import.await
+                        cx.background_spawn(async move { worker_scope.run(|| import_file(path)) })
+                            .await
                     }
-                    Err(e) => Err(e),
+                    image_source => {
+                        match cx.background_spawn(async move { image_source.image_bytes() }).await {
+                            Ok(bytes) => {
+                                let shown = bytes.clone();
+                                let preview = cx.background_spawn(async move { preview(&shown) });
+                                let worker_scope = scope.clone();
+                                let import = cx.background_spawn(async move {
+                                    worker_scope.run(|| import_image(bytes))
+                                });
+                                let preview = preview.await;
+                                let preview_key = key.clone();
+                                let _ = this.update(cx, |this, cx| {
+                                    if let Some(p) = this
+                                        .request_images
+                                        .pending
+                                        .get_mut(&preview_key)
+                                        .and_then(|list| list.iter_mut().find(|p| p.token == token))
+                                    {
+                                        p.preview = preview;
+                                        cx.notify();
+                                    }
+                                });
+                                import.await.map_err(|e| {
+                                    let msg = format!("{e:#}");
+                                    if msg.contains("too large") || msg.contains("8 MB") {
+                                        "attachment_too_large"
+                                    } else {
+                                        "request_image_error"
+                                    }
+                                })
+                            }
+                            Err(_) => Err("request_image_error"),
+                        }
+                    }
                 };
                 let _ = this.update_in(cx, |this, window, cx| {
                     if this.board_scope.as_ref() != Some(&scope) {
@@ -406,13 +570,13 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// Moves an imported image from pending into the draft, and sends the
+    /// Moves an imported attachment from pending into the draft, and sends the
     /// draft if Post/Send was pressed while it was pending.
     fn finish_pending_image(
         &mut self,
         key: String,
         token: u64,
-        result: anyhow::Result<board::Attachment>,
+        result: Result<board::Attachment, &'static str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -435,9 +599,9 @@ impl FennecWindow {
                     draft.push(image);
                 }
             }
-            Err(_) => {
-                drafts.errors.insert(key.clone(), "request_image_error");
-                // Don't send a draft that just lost an image; the error shows.
+            Err(error_key) => {
+                drafts.errors.insert(key.clone(), error_key);
+                // Don't send a draft that just lost an attachment; the error shows.
                 drafts.send_when_ready.remove(&key);
             }
         }
@@ -453,75 +617,101 @@ impl FennecWindow {
         }
     }
 
+    /// Resolves a stored file attachment to its local path (pulling from the
+    /// cloud on demand when needed) and opens it with the system default app.
+    pub(super) fn open_attachment_file(&mut self, id: String, cx: &mut Context<Self>) {
+        if crate::preview::active() {
+            return;
+        }
+        if let Some(path) = self.request_images.files.get(&id).cloned() {
+            if !open_path_with_system(&path) {
+                self.say(t("attachment_not_ready").to_string(), cx);
+            }
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else {
+            return;
+        };
+        let worker_scope = scope.clone();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let request = id.clone();
+            let result = cx
+                .background_spawn(async move {
+                    worker_scope.run(|| {
+                        board::control_call(
+                            "board.attachment.url",
+                            serde_json::json!({"id": request}),
+                        )
+                    })
+                })
+                .await;
+            let path = result
+                .ok()
+                .and_then(|value| value["url"].as_str().and_then(file_url_path));
+            let opened = path.as_deref().is_some_and(open_path_with_system);
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                if let Some(path) = path {
+                    this.request_images.files.insert(id, path);
+                }
+                if !opened {
+                    this.say(t("attachment_not_ready").to_string(), cx);
+                }
+            });
+        }));
+    }
+
     pub(super) fn draft_images(&self, project: &str, cx: &Context<Self>) -> Option<AnyElement> {
-        let images = self
+        let attachments = self
             .request_images
             .by_queue
             .get(project)
             .cloned()
             .unwrap_or_default();
-        let pending: Vec<(u64, Option<Arc<Image>>)> = self
+        let pending: Vec<(u64, Option<Arc<Image>>, Option<String>, u64)> = self
             .request_images
             .pending
             .get(project)
-            .map(|list| list.iter().map(|p| (p.token, p.preview.clone())).collect())
+            .map(|list| {
+                list.iter()
+                    .map(|p| (p.token, p.preview.clone(), p.file_name.clone(), p.file_size))
+                    .collect()
+            })
             .unwrap_or_default();
-        if images.is_empty() && pending.is_empty() {
+        if attachments.is_empty() && pending.is_empty() {
             return None;
         }
+        let image_ids: Vec<(String, (u32, u32))> = attachments
+            .iter()
+            .filter(|a| a.is_image())
+            .map(|a| (a.id.clone(), (a.width, a.height)))
+            .collect();
+        let mut image_index = 0usize;
         Some(
             v_flex()
                 .w_full()
                 .flex_none()
                 .mt(px(8.0))
                 .gap(px(6.0))
-                .child(h_flex().gap(px(8.0)).flex_wrap().children(
-                    images.iter().cloned().enumerate().map(|(index, image)| {
-                        let project = project.to_owned();
-                        let remove = image.id.clone();
-                        let ids: Vec<(String, (u32, u32))> = images
-                            .iter()
-                            .map(|a| (a.id.clone(), (a.width, a.height)))
-                            .collect();
-                        let (width, height) = (80.0, 80.0);
-                        div()
-                            .id(SharedString::from(format!("draft-image-{}", image.id)))
-                            .group("request-attachment")
-                            .relative()
-                            .w(px(width))
-                            .h(px(height))
-                            .flex_none()
-                            .rounded(px(10.0))
-                            .border_1()
-                            .border_color(c("f_line"))
-                            .hover(|s| s.border_color(c("f_field")))
-                            .active(|s| s.opacity(ui::PRESS_OPACITY))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_request_image(ids.clone(), index, window, cx)
-                            }))
-                            .child(
-                                div()
-                                    .size(px(width))
-                                    .rounded(px(10.0))
-                                    .overflow_hidden()
-                                    .child(
-                                        match self.request_images.previews.get(&image.id) {
-                                            Some(preview) => img(preview.clone())
-                                                .w(px(width))
-                                                .h(px(height))
-                                                .object_fit(ObjectFit::Cover)
-                                                .rounded(px(10.0))
-                                                .into_any_element(),
-                                            None => thumbnail(&image, width, height),
-                                        },
-                                    ),
-                            )
-                            .child(
-                                div().absolute().top(px(-5.0)).right(px(-5.0)).child(
+                .child(
+                    h_flex()
+                        .gap(px(8.0))
+                        .flex_wrap()
+                        .items_end()
+                        .children(attachments.iter().cloned().map(|attachment| {
+                            let project = project.to_owned();
+                            let remove = attachment.id.clone();
+                            let remove_button = div()
+                                .absolute()
+                                .top(px(-5.0))
+                                .right(px(-5.0))
+                                .child(
                                     div()
                                         .id(SharedString::from(format!(
                                             "remove-image-{}",
-                                            image.id
+                                            attachment.id
                                         )))
                                         .flex()
                                         .items_center()
@@ -539,79 +729,242 @@ impl FennecWindow {
                                         .child(ui::icon("close", 10.0, c("f_card")))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
-                                            if let Some(images) =
+                                            if let Some(list) =
                                                 this.request_images.by_queue.get_mut(&project)
                                             {
-                                                images.retain(|a| a.id != remove);
+                                                list.retain(|a| a.id != remove);
                                             }
                                             this.request_images.errors.remove(&project);
                                             cx.notify();
                                         })),
-                                ),
-                            )
-                    }),
-                ).children(pending.into_iter().map(|(token, preview)| {
-                    let project = project.to_owned();
-                    let side = 80.0;
-                    let body = match preview {
-                        Some(preview) => img(preview)
-                            .w(px(side))
-                            .h(px(side))
-                            .object_fit(ObjectFit::Cover)
-                            .rounded(px(10.0))
-                            .into_any_element(),
-                        None => div().size(px(side)).into_any_element(),
-                    };
-                    div()
-                        .id(SharedString::from(format!("pending-image-{token}")))
-                        .group("request-attachment")
-                        .relative()
-                        .w(px(side))
-                        .h(px(side))
-                        .flex_none()
-                        .rounded(px(10.0))
-                        .border_1()
-                        .border_color(c("f_line"))
-                        .child(
-                            div()
-                                .size(px(side))
-                                .rounded(px(10.0))
-                                .overflow_hidden()
-                                .child(body),
-                        )
-                        .child(
-                            div().absolute().top(px(-5.0)).right(px(-5.0)).child(
+                                );
+                            if attachment.is_image() {
+                                let index = image_index;
+                                image_index += 1;
+                                let ids = image_ids.clone();
+                                let (width, height) = (80.0, 80.0);
                                 div()
-                                    .id(SharedString::from(format!("remove-pending-{token}")))
-                                    .flex()
+                                    .id(SharedString::from(format!("draft-image-{}", attachment.id)))
+                                    .group("request-attachment")
+                                    .relative()
+                                    .w(px(width))
+                                    .h(px(height))
+                                    .flex_none()
+                                    .rounded(px(10.0))
+                                    .border_1()
+                                    .border_color(c("f_line"))
+                                    .hover(|s| s.border_color(c("f_field")))
+                                    .active(|s| s.opacity(ui::PRESS_OPACITY))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_request_image(ids.clone(), index, window, cx)
+                                    }))
+                                    .child(
+                                        div()
+                                            .size(px(width))
+                                            .rounded(px(10.0))
+                                            .overflow_hidden()
+                                            .child(
+                                                match self.request_images.previews.get(&attachment.id) {
+                                                    Some(preview) => img(preview.clone())
+                                                        .w(px(width))
+                                                        .h(px(height))
+                                                        .object_fit(ObjectFit::Cover)
+                                                        .rounded(px(10.0))
+                                                        .into_any_element(),
+                                                    None => thumbnail(&attachment, width, height),
+                                                },
+                                            ),
+                                    )
+                                    .child(remove_button)
+                                    .into_any_element()
+                            } else {
+                                let open_id = attachment.id.clone();
+                                let selector = format!("draft-file-{}", attachment.id);
+                                let icon_name = file_icon_name(&attachment.media_type, &attachment.name);
+                                let size_label = attachment.display_size();
+                                h_flex()
+                                    .id(SharedString::from(format!("draft-file-{}", attachment.id)))
+                                    .debug_selector(move || selector.clone())
+                                    .group("request-attachment")
+                                    .relative()
+                                    .h(px(48.0))
+                                    .min_w(px(140.0))
+                                    .max_w(px(220.0))
+                                    .flex_none()
                                     .items_center()
-                                    .justify_center()
-                                    .size(px(20.0))
-                                    .invisible()
-                                    .group_hover("request-attachment", |s| s.visible())
-                                    .rounded_full()
-                                    .bg(c("f_text"))
-                                    .hover(|s| s.bg(c("f_text").opacity(0.9)))
-                                    .active(|s| s.bg(c("f_text").opacity(0.8)))
+                                    .gap(px(9.0))
+                                    .px(px(10.0))
+                                    .rounded(px(10.0))
+                                    .bg(c("f_expanded"))
+                                    .border_1()
+                                    .border_color(c("f_line"))
+                                    .cursor_pointer()
+                                    .hover(|s| s.border_color(c("f_field")))
+                                    .active(|s| s.opacity(ui::PRESS_OPACITY))
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
-                                    .child(ui::icon("close", 10.0, c("f_card")))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
-                                        // The import finishes in the background
-                                        // and is then dropped.
-                                        let drafts = &mut this.request_images;
-                                        drafts.take_pending(&project, token);
-                                        if !drafts.is_pending(&project) {
-                                            drafts.send_when_ready.remove(&project);
-                                        }
-                                        drafts.errors.remove(&project);
-                                        cx.notify();
-                                    })),
-                            ),
-                        )
-                })))
+                                        this.open_attachment_file(open_id.clone(), cx);
+                                    }))
+                                    .child(
+                                        div()
+                                            .size(px(28.0))
+                                            .flex_none()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(7.0))
+                                            .bg(c("f_card"))
+                                            .child(ui::icon(icon_name, 15.0, c("f_text"))),
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap(px(1.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.5))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(c("f_text"))
+                                                    .truncate()
+                                                    .child(attachment.name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.0))
+                                                    .text_color(c("f_muted"))
+                                                    .truncate()
+                                                    .child(size_label),
+                                            ),
+                                    )
+                                    .child(remove_button)
+                                    .into_any_element()
+                            }
+                        }))
+                        .children(pending.into_iter().map(|(token, preview, file_name, file_size)| {
+                            let project = project.to_owned();
+                            let remove_pending = div()
+                                .absolute()
+                                .top(px(-5.0))
+                                .right(px(-5.0))
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("remove-pending-{token}")))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(px(20.0))
+                                        .invisible()
+                                        .group_hover("request-attachment", |s| s.visible())
+                                        .rounded_full()
+                                        .bg(c("f_text"))
+                                        .hover(|s| s.bg(c("f_text").opacity(0.9)))
+                                        .active(|s| s.bg(c("f_text").opacity(0.8)))
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .child(ui::icon("close", 10.0, c("f_card")))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            // The import finishes in the background
+                                            // and is then dropped.
+                                            let drafts = &mut this.request_images;
+                                            drafts.take_pending(&project, token);
+                                            if !drafts.is_pending(&project) {
+                                                drafts.send_when_ready.remove(&project);
+                                            }
+                                            drafts.errors.remove(&project);
+                                            cx.notify();
+                                        })),
+                                );
+                            if let Some(name) = file_name {
+                                let icon_name = file_icon_name("", &name);
+                                h_flex()
+                                    .id(SharedString::from(format!("pending-file-{token}")))
+                                    .group("request-attachment")
+                                    .relative()
+                                    .h(px(48.0))
+                                    .min_w(px(140.0))
+                                    .max_w(px(220.0))
+                                    .flex_none()
+                                    .items_center()
+                                    .gap(px(9.0))
+                                    .px(px(10.0))
+                                    .rounded(px(10.0))
+                                    .bg(c("f_expanded"))
+                                    .border_1()
+                                    .border_color(c("f_line"))
+                                    .opacity(0.75)
+                                    .child(
+                                        div()
+                                            .size(px(28.0))
+                                            .flex_none()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(7.0))
+                                            .bg(c("f_card"))
+                                            .child(ui::icon(icon_name, 15.0, c("f_muted"))),
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap(px(1.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.5))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(c("f_text"))
+                                                    .truncate()
+                                                    .child(name),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.0))
+                                                    .text_color(c("f_muted"))
+                                                    .truncate()
+                                                    .child(board::format_bytes(file_size)),
+                                            ),
+                                    )
+                                    .child(remove_pending)
+                                    .into_any_element()
+                            } else {
+                                let side = 80.0;
+                                let body = match preview {
+                                    Some(preview) => img(preview)
+                                        .w(px(side))
+                                        .h(px(side))
+                                        .object_fit(ObjectFit::Cover)
+                                        .rounded(px(10.0))
+                                        .into_any_element(),
+                                    None => div().size(px(side)).into_any_element(),
+                                };
+                                div()
+                                    .id(SharedString::from(format!("pending-image-{token}")))
+                                    .group("request-attachment")
+                                    .relative()
+                                    .w(px(side))
+                                    .h(px(side))
+                                    .flex_none()
+                                    .rounded(px(10.0))
+                                    .border_1()
+                                    .border_color(c("f_line"))
+                                    .child(
+                                        div()
+                                            .size(px(side))
+                                            .rounded(px(10.0))
+                                            .overflow_hidden()
+                                            .child(body),
+                                    )
+                                    .child(remove_pending)
+                                    .into_any_element()
+                            }
+                        })),
+                )
                 .into_any_element(),
         )
     }
@@ -880,7 +1233,8 @@ pub(super) fn file_url_path(url: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_url_path, hits_image, preview};
+    use super::{file_icon_name, file_url_path, hits_image, preview};
+    use crate::board::{format_bytes, Attachment};
     use gpui::{bounds, point, px, size};
     use std::path::PathBuf;
 
@@ -927,5 +1281,46 @@ mod tests {
         );
         assert_eq!(file_url_path("https://example.com/a.png"), None);
         assert_eq!(file_url_path("file:///bad%2"), None);
+    }
+
+    #[test]
+    fn file_attachments_format_and_classify_cleanly() {
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(2048), "2.0 KB");
+        assert_eq!(format_bytes(45 * 1024), "45 KB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 / 2), "1.5 MB");
+
+        let pdf = Attachment {
+            id: "a".repeat(64),
+            name: "spec.pdf".into(),
+            media_type: "application/pdf".into(),
+            size: 120_000,
+            ..Default::default()
+        };
+        assert!(!pdf.is_image());
+        assert_eq!(pdf.short_ext().as_deref(), Some("PDF"));
+        assert_eq!(file_icon_name(&pdf.media_type, &pdf.name), "file-text");
+
+        let zip = Attachment {
+            id: "b".repeat(64),
+            name: "logs.zip".into(),
+            media_type: "application/zip".into(),
+            size: 4096,
+            ..Default::default()
+        };
+        assert!(!zip.is_image());
+        assert_eq!(zip.short_ext().as_deref(), Some("ZIP"));
+        assert_eq!(file_icon_name(&zip.media_type, &zip.name), "file");
+
+        let img = Attachment {
+            id: "c".repeat(64),
+            name: "shot.webp".into(),
+            media_type: "image/webp".into(),
+            size: 8192,
+            width: 100,
+            height: 100,
+            ..Default::default()
+        };
+        assert!(img.is_image());
     }
 }

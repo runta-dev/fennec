@@ -261,6 +261,44 @@ pub struct Attachment {
     pub thumbnail: String,
 }
 
+impl Attachment {
+    pub fn is_image(&self) -> bool {
+        matches!(self.media_type.as_str(), "image/png" | "image/jpeg" | "image/webp")
+            || (self.media_type.is_empty() && (self.width > 0 || !self.thumbnail.is_empty()))
+    }
+
+    pub fn display_size(&self) -> String {
+        format_bytes(self.size)
+    }
+
+    pub fn short_ext(&self) -> Option<String> {
+        let ext = std::path::Path::new(&self.name).extension()?.to_str()?;
+        let ext = ext.trim();
+        if ext.is_empty() || ext.len() > 6 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return None;
+        }
+        Some(ext.to_ascii_uppercase())
+    }
+}
+
+pub fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if (bytes as f64) < MB {
+        let kb = bytes as f64 / KB;
+        if kb < 10.0 {
+            format!("{kb:.1} KB")
+        } else {
+            format!("{} KB", kb.round() as u64)
+        }
+    } else {
+        let mb = bytes as f64 / MB;
+        format!("{mb:.1} MB")
+    }
+}
+
 /// `failure` of a request whose agent stopped without replying
 /// (board.StalledFailure); shown localized.
 pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";

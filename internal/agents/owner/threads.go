@@ -264,7 +264,11 @@ func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 		add("## The person's request (%s, %s)", nonEmpty(o.Author, r.Author), when(o.At, loc))
 		text(o.Body)
 		for _, a := range o.Attachments {
-			add("  [image %s, %d×%d]", a.ID, a.Width, a.Height)
+			if a.IsImage() {
+				add("  [image %s, %d×%d]", a.ID, a.Width, a.Height)
+			} else {
+				add("  [file %s, %s, %d bytes]", a.ID, a.Name, a.Size)
+			}
 		}
 	}
 	out = append(out, "", "## Messages")
@@ -289,7 +293,11 @@ func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 		add("### #%d %s (%s)", m.ID, who, when(m.At, loc))
 		text(m.Body)
 		for _, a := range m.Attachments {
-			add("  [image %s, %d×%d]", a.ID, a.Width, a.Height)
+			if a.IsImage() {
+				add("  [image %s, %d×%d]", a.ID, a.Width, a.Height)
+			} else {
+				add("  [file %s, %s, %d bytes]", a.ID, a.Name, a.Size)
+			}
 		}
 	}
 	if !full {

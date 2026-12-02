@@ -601,6 +601,9 @@ func (s Store) MainThumbnails(project string, ids []int) (map[string]string, err
 			continue
 		}
 		for _, a := range m.Attachments {
+			if !a.IsImage() {
+				continue
+			}
 			if _, done := out[a.ID]; !done {
 				out[a.ID] = s.RefreshThumbnail(a)
 			}
