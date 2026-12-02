@@ -2,8 +2,9 @@
 
 The login screen uses Apple's logo and localized Sign in with Apple text in a
 black or white button, opening AuthenticationServices' native authorization.
-The unmodified logo asset comes from Apple's `Logo-Sign-in-with-Apple.dmg`
-on the Apple Design Resources page. Button text uses the shared translation
+The logo path comes unchanged from Apple's `Logo-Sign-in-with-Apple.dmg`
+on the Apple Design Resources page; the sample square background is removed.
+Button text uses the shared translation
 catalog because the system button does not follow the app's language override.
 The app requests an identity token bound to a fresh SHA-256 nonce. The shared Go
 account manager retains the original nonce only in memory and exchanges the
