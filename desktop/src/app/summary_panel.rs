@@ -83,7 +83,11 @@ impl FennecWindow {
             return None;
         }
         let r = self.requests.get(&p.id)?.iter().find(|r| r.number == n)?;
-        let body = r.latest.as_ref().map(|m| m.body.trim().to_owned()).filter(|b| !b.is_empty());
+        let body = r
+            .latest
+            .as_ref()
+            .map(|m| super::card_preview::readable_body(m.body.trim()))
+            .filter(|b| !b.is_empty());
         // Why an open thread isn't moving (stalled agent, a question in its
         // session) says more than its last message, so it leads.
         let reason = match r.failure.as_str() {

@@ -260,7 +260,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				// of the last two.
 				if caughtUp && !store.HasProjects() {
 					name, description := starterQueueCopy(s.home)
-					if added, e := store.AddStarterProject(name, description); e != nil {
+					if added, e := store.AddStarterProject(name, description, cloudReadyAgents(step, remote)...); e != nil {
 						log.Printf("starter queue: %v", e)
 					} else if added {
 						log.Printf("starter queue added to a board without projects")
@@ -547,4 +547,34 @@ func (e queueMacExecutor) Start(ctx context.Context, p board.Project, request bo
 		return err
 	}
 	return queuescheduler.SendRequest(ctx, e.board(), e.core.call, terminal.Address, request, prompt.For(continued))
+}
+
+// cloudReadyAgents is the agents ready on the cloud computer (its
+// /v1/agents), for the starter project's agents (FEN-603). Nil when the cloud
+// can't say in time; the starter then keeps the old default.
+func cloudReadyAgents(ctx context.Context, remote boardClient) []string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	raw, err := remote.call(ctx, "GET", agentsPath, nil)
+	if err != nil {
+		log.Printf("starter queue: cloud agents: %v", err)
+		return nil
+	}
+	return parseReadyAgents(raw)
+}
+
+func parseReadyAgents(raw json.RawMessage) []string {
+	var list struct {
+		Agents []struct {
+			Agent string `json:"agent"`
+		} `json:"agents"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range list.Agents {
+		out = append(out, a.Agent)
+	}
+	return out
 }

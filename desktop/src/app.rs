@@ -100,6 +100,9 @@ pub(crate) enum Route {
 /// set in the queue's settings, and the agent is picked per request.
 struct NewProject {
     name: Entity<InputState>,
+    /// FEN-603: Create was pressed and the board hasn't answered yet; a
+    /// second Enter or click is ignored (it made a second project).
+    creating: bool,
     _enter: Subscription,
 }
 
@@ -2148,36 +2151,49 @@ impl FennecWindow {
         });
         self.new_project = Some(NewProject {
             name,
+            creating: false,
             _enter: enter,
         });
         cx.notify();
     }
 
     fn create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(np) = self.new_project.as_ref() else {
+        let Some(np) = self.new_project.as_mut() else {
             return;
         };
         let name = np.name.read(cx).value().trim().to_owned();
-        if name.is_empty() {
+        if name.is_empty() || np.creating {
             return;
         }
-        let color = board::COLORS[self.projects.len() % board::COLORS.len()];
         let Some(scope) = self.board_scope.clone() else { return; };
+        np.creating = true;
+        cx.notify();
+        let color = board::COLORS[self.projects.len() % board::COLORS.len()];
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let created = cx
                 .background_spawn(async move { worker_scope.run(|| {
-                    board::create_project(&name, "", "", "", color, "claude")
+                    // FEN-603: every agent ready on the cloud computer; if
+                    // the list can't be read, Claude Code as before.
+                    let agents = board::ready_agents().unwrap_or_default();
+                    board::create_project(&name, "", "", "", color, &agents)
                 }) })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| { if this.board_scope.as_ref() != Some(&scope) { return; } match created {
-                Ok(p) => {
-                    this.close_new_project(cx);
-                    this.projects.push(p.clone());
-                    this.go(Route::Project(p.id), window, cx);
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Some(np) = this.new_project.as_mut() {
+                    np.creating = false;
                 }
-                Err(_) => this.say(t("create_queue_failed"), cx),
-            } });
+                if this.board_scope.as_ref() != Some(&scope) { return; }
+                match created {
+                    Ok(p) => {
+                        this.close_new_project(cx);
+                        this.projects.push(p.clone());
+                        this.go(Route::Project(p.id), window, cx);
+                    }
+                    Err(_) => this.say(t("create_queue_failed"), cx),
+                }
+                cx.notify();
+            });
         }));
     }
 
@@ -2192,6 +2208,7 @@ impl FennecWindow {
         const WIDTH: f32 = 380.0;
         let np = self.new_project.as_ref()?;
         let empty = np.name.read(cx).value().trim().is_empty();
+        let creating = np.creating;
         let card = v_flex()
             .id("new-project")
             .w(px(WIDTH))
@@ -2232,8 +2249,8 @@ impl FennecWindow {
                         cx.listener(|this, _, _, cx| this.close_new_project(cx)),
                     ))
                     .child(
-                        primary_button("np-create", t("create"))
-                            .when(empty, |b| b.opacity(0.4))
+                        primary_button("np-create", if creating { t("creating_project") } else { t("create") })
+                            .when(empty || creating, |b| b.opacity(0.4))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.create_project(window, cx)
                             })),

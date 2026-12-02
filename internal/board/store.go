@@ -727,7 +727,11 @@ const StarterProjectID = "starter"
 // deleted the last two at once. A deleted starter's tombstone stays; the
 // replacement takes the first free id of starter, starter-2, …, which replicas
 // holding the same board agree on.
-func (s Store) AddStarterProject(name, description string) (bool, error) {
+//
+// FEN-603: ready lists the agents ready on the cloud computer; the starter
+// project picks among all of them (see WithReadyAgents). Empty keeps the old
+// default, Claude Code alone.
+func (s Store) AddStarterProject(name, description string, ready ...string) (bool, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return false, err
@@ -743,8 +747,32 @@ func (s Store) AddStarterProject(name, description string) (bool, error) {
 		}
 		id = fmt.Sprintf("%s-%d", StarterProjectID, i)
 	}
-	_, err = s.addProject(Project{ID: id, Key: "TASK", Name: name, Description: description})
+	_, err = s.addProject(WithReadyAgents(Project{ID: id, Key: "TASK", Name: name, Description: description}, ready))
 	return err == nil, err
+}
+
+// WithReadyAgents makes a new project use every agent in ready (the agents
+// ready on the cloud computer, in their usual order) under the default
+// "Multiple agents" dispatch: they become its Agents set and its workers
+// (FEN-603: new projects carried Claude Code alone, so a person with only
+// Codex signed in had their first request handed to Claude Code). Unknown or
+// repeated names are dropped; with none left, p is returned unchanged.
+func WithReadyAgents(p Project, ready []string) Project {
+	var agents []string
+	for _, a := range ready {
+		if Agents[a] && !slices.Contains(agents, a) {
+			agents = append(agents, a)
+		}
+	}
+	if len(agents) == 0 {
+		return p
+	}
+	p.Agents = agents
+	p.Workers = make([]Worker, 0, len(agents))
+	for _, a := range agents {
+		p.Workers = append(p.Workers, Worker{Agent: a, On: true})
+	}
+	return p
 }
 
 // HasProjects reports whether the board has a live project. A read error

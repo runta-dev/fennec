@@ -236,6 +236,7 @@
     "desktop.composer_hint": {"en-US": "The first line is the title, ⌘↩ to post", "zh-CN": "第一行是标题，⌘↩ 发布"},
     "desktop.connecting": {"en-US": "Connecting to your cloud computer…", "zh-CN": "正在连接云电脑…"},
     "desktop.create": {"en-US": "Create", "zh-CN": "创建"},
+    "desktop.creating_project": {"en-GB": "Creating…", "en-US": "Creating…", "zh-CN": "正在创建…"},
     "desktop.days": {"en-US": "{n}d", "zh-CN": "{n} 天"},
     "desktop.chat_today": {"en-US": "Today {time}", "zh-CN": "今天 {time}"},
     "desktop.chat_yesterday": {"en-US": "Yesterday {time}", "zh-CN": "昨天 {time}"},

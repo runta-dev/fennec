@@ -561,6 +561,17 @@ mod thread_tests {
     }
 
     #[test]
+    fn a_new_project_uses_the_ready_agents() {
+        let body = super::new_project_body(serde_json::json!({"name": "x"}), &["codex".into(), "kimi".into(), "codex".into()]);
+        assert_eq!(body["agents"], serde_json::json!(["codex", "kimi"]));
+        assert_eq!(body["workers"].as_array().unwrap().len(), 2);
+        assert_eq!(body["workers"][0]["agent"], "codex");
+        let none = super::new_project_body(serde_json::json!({"name": "x"}), &[]);
+        assert!(none.get("agents").is_none());
+        assert_eq!(none["workers"], serde_json::json!([{"agent": "claude", "model": "", "on": true}]));
+    }
+
+    #[test]
     fn thread_link_prefers_latest_active_conversation_over_sidebar_order() {
         let request: super::Request = serde_json::from_value(
             serde_json::json!({"runs":[{"session":"older"},{"session":"latest"}]}),
@@ -800,14 +811,29 @@ pub fn create_project(
     description: &str,
     repository: &str,
     color: &str,
-    agent: &str,
+    agents: &[String],
 ) -> Result<Project> {
-    let body = json!({"name": name, "org": org, "description": description, "repository": repository, "color": color, "workers": [{"agent": agent, "model": "", "on": true}]});
-    Ok(serde_json::from_value(call(
-        "POST",
-        "/v1/projects",
-        Some(body),
-    )?)?)
+    let body = json!({"name": name, "org": org, "description": description, "repository": repository, "color": color});
+    Ok(serde_json::from_value(call("POST", "/v1/projects", Some(new_project_body(body, agents)))?)?)
+}
+
+/// FEN-603: a new project uses every agent ready on the cloud computer
+/// (`ready_agents`) as its "Multiple agents" set and workers, like the
+/// starter (`board.WithReadyAgents`). None known: Claude Code, as before.
+pub fn new_project_body(mut body: Value, agents: &[String]) -> Value {
+    let mut picked: Vec<&str> = Vec::new();
+    for a in agents {
+        if !a.is_empty() && !picked.contains(&a.as_str()) {
+            picked.push(a);
+        }
+    }
+    if picked.is_empty() {
+        body["workers"] = json!([{"agent": "claude", "model": "", "on": true}]);
+    } else {
+        body["workers"] = picked.iter().map(|a| json!({"agent": a, "model": "", "on": true})).collect();
+        body["agents"] = json!(picked);
+    }
+    body
 }
 
 /// Puts the projects in this order (FEN-281, dragged in the rail).
