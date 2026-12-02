@@ -147,7 +147,8 @@ fn advance(entity: WeakEntity<FennecWindow>, project: String, generation: u64, b
             let now = Instant::now();
             let began = began.unwrap_or(now);
             let instant = ui::reduce_motion() || cfg!(test);
-            let expanding = !instant && now.duration_since(began) < Duration::from_secs_f32(super::super::glide::SECONDS);
+            let expanding = (!instant && now.duration_since(began) < Duration::from_secs_f32(super::super::glide::SECONDS))
+                || (!focus.rows.is_empty() && focus.target.get().is_none());
             let mut next = glide;
             let mut moving = expanding;
             if !expanding {
