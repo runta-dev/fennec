@@ -203,6 +203,25 @@
     "calls": null
   },
   {
+    "name": "native_account opencode signed in",
+    "result": {
+      "accounts": [
+        {
+          "auth_type": "api_key",
+          "provider": "anthropic"
+        },
+        {
+          "auth_type": "oauth",
+          "provider": "openai"
+        }
+      ],
+      "agent": "opencode",
+      "location": "cloud",
+      "status": "signed_in"
+    },
+    "calls": null
+  },
+  {
     "name": "native_account unsupported",
     "error": "unsupported native model agent",
     "calls": null
